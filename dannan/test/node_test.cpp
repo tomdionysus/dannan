@@ -137,9 +137,10 @@ TEST(Node, TwoNodesFormOneCluster) {
 TEST(Node, LargeTransfersGoRoundTheNodesBufferPool) {
   constexpr net::MessageType echo{1100};
   Pair pair({}, [&](Node& a) {
-    a.context().routes().add(
-        echo, {"echo", net::Lanes::data, net::Frames::not_control, false},
-        [](const NodeRecord&, sched::FrameType, const net::Message& request) { return net::Handled::processed({net::message::ok, request.payload, {}}); });
+    a.context().routes().add(echo, {"echo", net::Lanes::data, net::Frames::not_control, false},
+                             [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
+                               return net::Handled::processed({net::message::ok, request.payload, {}});
+                             });
   });
   pair.b->start();
   const auto a = pair.a->context().identity().id();
