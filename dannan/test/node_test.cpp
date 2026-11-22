@@ -147,7 +147,7 @@ TEST(Node, LargeTransfersGoRoundTheNodesBufferPool) {
   const auto peer = [&] {
     for (const auto& node : pair.b->context().nodes().active())
       if (node.id == a) return node;
-    return NodeRecord{};
+    return membership::NodeRecord{};
   }();
   const net::Bytes payload(4 * 1024 * 1024, 0x42);
   for (int i = 0; i < 2; ++i) {
