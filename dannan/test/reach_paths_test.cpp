@@ -545,7 +545,8 @@ TEST(LevelZero, ManyTransfersAtOnceCrossARelayIntact) {
 TEST(LevelZero, ARelayedPairMovesUpToAPunch) {
   Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, 200ms);
   ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
-  ASSERT_TRUE(cluster.echo(*cluster.a, *cluster.b, false).reply);
+  const auto first = cluster.echo(*cluster.a, *cluster.b, false);
+  ASSERT_TRUE(first.reply) << first.failure;
   const auto a = cluster.a->context().identity().id();
   const auto b = cluster.b->context().identity().id();
   ASSERT_EQ(cluster.a->context().nodes().path(b, net::Lane::control), net::Purpose::relayed);
