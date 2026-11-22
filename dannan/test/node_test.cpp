@@ -142,6 +142,8 @@ TEST(Node, LargeTransfersGoRoundTheNodesBufferPool) {
                                return net::Handled::processed({net::message::ok, request.payload, {}});
                              });
   });
+  // The caller knows the type's wire rules too: its lane is DATA.
+  pair.b->context().routes().add(echo, {"echo", net::Lanes::data, net::Frames::not_control, false}, {});
   pair.b->start();
   const auto a = pair.a->context().identity().id();
   ASSERT_TRUE(eventually([&] { return knows(*pair.b, a); }));
