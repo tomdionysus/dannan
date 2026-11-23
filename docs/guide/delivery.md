@@ -50,3 +50,11 @@ A caller decides what is enough.
 
 - dannan::Routes, dannan::net::Answer, dannan::net::ServerLimits.
 - dannan::Channels, dannan::net::Delivery, dannan::net::Fanout.
+
+## The examples
+
+examples/routes.cpp and examples/delivery.cpp, built and run with the tests:
+
+\include routes.cpp
+
+\include delivery.cpp

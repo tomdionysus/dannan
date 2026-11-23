@@ -44,3 +44,9 @@ replicas took it. Something that happened on more than one node is never a bare 
 ## Where to read on
 
 - dannan::contract::Outcome, dannan::contract::Fault, dannan::contract::Completion.
+
+## The example
+
+examples/deadlines.cpp, built and run with the tests:
+
+\include deadlines.cpp

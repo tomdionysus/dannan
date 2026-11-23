@@ -46,3 +46,9 @@ ceiling is written only while stamps are issued: an idle node writes nothing.
 - dannan::contract::TimeSource, dannan::contract::WallClock, dannan::contract::TimeWait.
 - dannan::contract::HlcClock and dannan::contract::HlcStamp.
 - dannan::Nodes::clock_offset and dannan::Nodes::clock_in_bounds.
+
+## Testing on simulated nodes
+
+A test runs whole nodes in one seeded world, on its time and network: the same seed replays the same run. examples/simulated_test.cpp:
+
+\include simulated_test.cpp

@@ -38,3 +38,9 @@ genesis set is configuration, and Lugh's and Mimir's own init commands found the
 - dannan::agree::Agreement: found, change, read, transfer.
 - dannan::NodeConfig::agreement_slots and dannan::NodeConfig::agreement_genesis.
 - TODO/2026-11-15-agreement-design.md: the design.
+
+## The example
+
+examples/founding_three.cpp, built and run with the tests:
+
+\include founding_three.cpp

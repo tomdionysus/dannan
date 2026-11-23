@@ -44,3 +44,11 @@ Now a binary's main is the helper and its own root, and an operator runs every b
 - dannan::config::add_node_settings and dannan::config::node_config.
 - dannan::supervise::run_node_program and dannan::supervise::ProgramSpec.
 - docs/config.md: the naming rule and the shared keys.
+
+## The examples
+
+examples/settings.cpp, and examples/hosted_node.cpp: a hosted system on its Context as a node binary.
+
+\include settings.cpp
+
+\include hosted_node.cpp
