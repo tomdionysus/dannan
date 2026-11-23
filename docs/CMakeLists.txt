@@ -28,6 +28,7 @@ set(DANNAN_DOC_HEADERS
   net/scheduler.h
   placement/placement.h
   sched/buffer_pool.h
+  sched/retained_memory.h
   status/readiness.h
   supervise/command.h
   supervise/node_program.h
