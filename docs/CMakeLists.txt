@@ -19,6 +19,7 @@ set(DANNAN_DOC_HEADERS
   listen/backoff.h
   listen/rate_limiter.h
   net/fanout.h
+  net/scheduler.h
   placement/placement.h
   sched/buffer_pool.h
   status/readiness.h
