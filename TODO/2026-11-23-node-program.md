@@ -121,3 +121,17 @@ Louhi, Mimir and Kvasir confirmed the drawing; Lugh's answer is awaited. Their a
   optional. Louhi renames api.* onto it, Kvasir listen.* and tls.* onto `mysql`, each with
   cluster.* in the minor it adopts the helper.
 - Kvasir moves onto the helper when it joins the cluster, not at 0.12.0's tag.
+
+## Lugh's answer (2026-11-23): the shape is complete
+
+Lugh confirmed (P8.1: settings, listener paths for HTTPS, LDAP, LDAPS and the OAuth mTLS port, each
+by its own prefix; the drain; on_stop for its hashing and blocking pools; custody; line output;
+the --version form, which its package and process tests will read). Two additions:
+- **Reload on SIGHUP** (lugh.service's ExecReload=kill -HUP, a certificate renewal's hook): SIGHUP
+  is never a stop. `Program::on_reload(step)` runs each step posted to the io context, and the
+  helper's own listeners reread their CertificatePaths.
+- **Command words** (as Kvasir's): `lugh-node init [--passphrase]` until founding (item 4) comes.
+  `ProgramSpec::commands` names each, run with the settings read and before any node starts; an
+  unknown word exits 2. When founding lands, Lugh's init becomes its hook.
+
+All four consumers have answered; code starts on this shape.
