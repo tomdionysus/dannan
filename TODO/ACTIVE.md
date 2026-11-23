@@ -35,7 +35,17 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
      SimNodes::start before each node starts, so a hosted system registers its routes (Mimir,
      2026-11-23); the hybrid clock's ceiling written only for stamps issued (the approved 0.9.3
      fix, never shipped: `keep_ahead()` still follows the wall, hlc.cpp:159).
-2. **0.13.0, target 2026-12-05:**
+2. **0.13.0, target 2026-12-05** (with Manannan's four small asks, 2026-11-23, relayed by the
+   coordinating session; Manannan's 0.5.0 waits on 0.13.0's HTTP server anyway, and depends on
+   nothing it does not ask for here):
+   - Named-slot placement: a pure function filling N named slots (ns1 to ns4) from a candidate
+     set, distinct nodes, each slot moving only when its own node leaves the set; recomputed on
+     Nodes::watch.
+   - A true-time interval for signing (RRSIG windows): the wall time with the bound the node's
+     clock is held to, empty while the node is out of bounds.
+   - Revocations watched: Identity gains a watch that tells each revocation applied here.
+   - The external address per family: IPv4 and IPv6 each with when it was observed, beside the
+     one external address PublicConnectivityStatus has now.
    - The HTTP core (24): Lir, Louhi, Kvasir and Mimir's dashboards, and Lugh; the health route
      behind 7.
    - The register layer (2): Lugh P8.6, Mimir, Louhi, Kvasir.
