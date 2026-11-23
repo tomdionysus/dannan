@@ -108,3 +108,14 @@ Health health_of(const membership::NodeRecord& node);
   Reasons stay on Status and telemetry, behind the caller's credential. Pushes `lugh.hashing`
   and `lugh.caught_up`.
 - **Macha:** awaited.
+
+## As built (2026-11-23)
+
+- `dannan.gates` is dropped: the class gates pace work and never refuse it, so "refused for
+  more than 5 s" has no honest reading. Memory pressure is `dannan.memory` (degraded while the
+  ledger's headroom above its control reserve is used up). Dannan's checks are dannan.clock,
+  dannan.memory, dannan.certificate (with a certificate), and dannan.drain for the drain.
+- A starting node is not_ready but advertises it only after health_hold, so a startup shorter
+  than the hold never moves placement; a long recovery does, as it should.
+- rendezvous takes `ignore_health` as an argument (it has no Scheme).
+- Context's threads() gained a const overload beside readiness()'s (Macha's audit asked both).
