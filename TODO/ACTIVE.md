@@ -55,6 +55,10 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
      - Louhi: A and AAAA with a deadline now (its CLI's HTTPS client); later, SRV and A against
        servers named per call (one VPC's), TTL honoured, waiting on the maintainer's design.
      - Macha: nothing; its libcurl does its own lookups.
+     - Mimir: nothing direct; the connector (MIGRATE's target, a name a client typed) and the
+       node's seeds and advertised address on the client, the lookup inside the connect's one
+       timeout, A and AAAA tried as the connect tries addresses, and a name that does not resolve
+       ending the connect at once with its reason.
    - Slow peers (8): Lir, Dagda's joiner survey.
 3. **0.14.0, target mid-December:** atomic commit across replica sets (26): Kvasir step 3 and
    every multi-key write in Mimir. Its intents live in register values, so it needs 2. Its design
