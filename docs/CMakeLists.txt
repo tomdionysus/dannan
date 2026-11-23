@@ -18,6 +18,8 @@ set(DANNAN_DOC_HEADERS
   identity/password.h
   listen/backoff.h
   listen/rate_limiter.h
+  net/fanout.h
+  placement/placement.h
   sched/buffer_pool.h
   status/readiness.h
   supervise/command.h

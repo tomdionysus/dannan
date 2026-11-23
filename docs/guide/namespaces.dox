@@ -17,6 +17,10 @@
 /// Who a node is and what it holds secret: node ids, keys and custody, certificates, and the
 /// cryptographic helpers every project shares (Argon2id, stored passwords, AES-GCM).
 
+/// @namespace dannan::net
+/// The transport: sessions and lanes, calls and replies, the request scheduler, and channels
+/// (Fanout) with their delivery kinds.
+
 /// @namespace dannan::listen
 /// The public side: listeners for a hosted system's own clients, their TLS, and the limits on
 /// callers (RateLimiter, Backoff).
