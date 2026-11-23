@@ -283,8 +283,9 @@ words, so a session does not re-derive it.
   gossip. The event system's broker is built on top, not in.
 - (2026-11-02, design) **CONTROL relay is unconditional, DATA relay is
   budgeted**; a path change is a reconnect under the same identity.
-- (2026-11-02, design; the maintainer, 2026-11-23) **Dannan has no namespace and no resolver**:
-  the cluster's DNS is Manannan's, a full cluster DNS server of its own.
+- (2026-11-02, design; the maintainer, 2026-11-23) **Dannan serves no DNS.** A project resolves
+  names with the system's resolver, or with a resolver in Dannan if that is ever simpler. Manannan
+  is a full cluster DNS server, its own project; no project depends on it.
 - (2026-11-02, design) **The hosted-system ABI is the C++ ABI with a build
   identity check**, as both repositories do today. No C ABI is promised.
 - (2026-11-02, design) **One wire protocol number for the whole cluster**,
