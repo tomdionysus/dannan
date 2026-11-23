@@ -30,6 +30,7 @@ namespace dannan::sched {
 enum class MemoryOwner : uint16_t {
   rpc_frame = 1,         // inbound frames being reassembled, and requests until their handler returns
   transfer_buffers = 2,  // large buffers the node's BufferPool holds for reuse
+  deferred_reply = 3,    // what a deferring handler holds for its answer (Answer::hold)
   hosted_first = 256,
 };
 

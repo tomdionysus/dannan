@@ -52,6 +52,9 @@ struct ServerLimits {
   // Requests of one work class running or answered later (Handled::deferred)
   // at once; past it the class's next request is refused to try later.
   size_t max_deferred = 4096;
+  // The most of those one peer may hold (0.12.0; Macha): 0 is a quarter of max_deferred, at least
+  // one, so no one peer takes a class's whole allowance.
+  size_t max_deferred_per_peer = 0;
 };
 
 struct Timing {
@@ -113,11 +116,18 @@ class Handled {
 // handler that returns Handled::deferred() has moved it out of the call.
 // Given once; later calls do nothing. Dropped ungiven, it refuses the call
 // (500 "abandoned"), so the caller never waits out its deadline for it. Until
-// given it counts against its class's ServerLimits::max_deferred and keeps
-// the request's bytes charged. For a notification giving it sends nothing.
-// After the session closes it goes nowhere. Thread-safe to give; one owner.
+// given it counts against its class's ServerLimits::max_deferred, and its
+// peer's share of it, and keeps the request's bytes charged. For a
+// notification giving it sends nothing. After the session closes it goes
+// nowhere. Thread-safe to give; one owner.
 class Answer {
  public:
+  // What the handler holds for its answer while it waits (0.12.0; Macha: a deferring handler
+  // knows its reply's size when it parks), charged to the node's retained-memory ledger under the
+  // request's work class and released when the answer is given or dropped. Holds add up. Refused
+  // by the ledger, the answer is given at once, a 503 to try later, and it returns false. An
+  // answer with no ledger behind it (Answer::to) holds without a charge.
+  bool hold(size_t bytes);
   Answer() noexcept;
   Answer(Answer&& other) noexcept;
   Answer& operator=(Answer&& other) noexcept;
@@ -208,8 +218,21 @@ class RequestScheduler {
   const ServerLimits _limits;
   const DeferringHandler _handler;
   sched::RetainedMemoryLedger* const _memory;
-  // Requests running or deferred, by work class; each Answer gives its back.
-  const std::shared_ptr<std::array<std::atomic<size_t>, 4>> _answering = std::make_shared<std::array<std::atomic<size_t>, 4>>();
+
+ public:
+  // Requests running or deferred, by work class and by peer; each Answer gives its back.
+  struct Answering {
+    std::array<std::atomic<size_t>, 4> by_class{};
+    contract::Mutex mutex;
+    std::map<identity::NodeId, std::array<size_t, 4>> by_peer DANNAN_GUARDED_BY(mutex);
+    void begin(const identity::NodeId& peer, size_t work);
+    void end(const identity::NodeId& peer, size_t work);
+    size_t of(const identity::NodeId& peer, size_t work);
+  };
+
+ private:
+  // Taken inside _mutex at submit, never the other way round.
+  const std::shared_ptr<Answering> _answering = std::make_shared<Answering>();
   const contract::TimeSource* const _time;
   const status::ScopedLogger _log;
 
