@@ -59,6 +59,13 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
        node's seeds and advertised address on the client, the lookup inside the connect's one
        timeout, A and AAAA tried as the connect tries addresses, and a name that does not resolve
        ending the connect at once with its reason.
+     - AthenaSIP: moves its own resolver onto Dannan's once it covers NAPTR, so NAPTR joins the
+       types (order, preference, flags, service, regexp, replacement), with SRV's priority, weight,
+       port and target; empty told apart from failed; negative answers cached (RFC 2308); RFC
+       5452's checks (a fresh port per query, a reply only from the server asked with the id
+       sent). It keeps a query-by-name-and-type call, so its RFC 3263 locator moves over unchanged.
+       Its resolver (athenasip/src/dns/: each server in turn twice round as resolv.conf(5) does,
+       TCP on truncation, the wire format with a fuzz target) is read for what it does, not copied.
    - Slow peers (8): Lir, Dagda's joiner survey.
 3. **0.14.0, target mid-December:** atomic commit across replica sets (26): Kvasir step 3 and
    every multi-key write in Mimir. Its intents live in register values, so it needs 2. Its design
