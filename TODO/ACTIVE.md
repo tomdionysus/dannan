@@ -44,7 +44,7 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    every multi-key write in Mimir. Its intents live in register values, so it needs 2. Its design
    (Mimir's proposal with Kvasir's corrections) is drawn and sent to both during 0.13.0, so code
    starts the day 2 lands; earlier than the plan's "after 3".
-4. **Then:** DNS (25: Lir, Kvasir, Lugh, Mimir), selective channel interest (31: Lir), and the
+4. **Then:** selective channel interest (31: Lir), and the
    stack plan's third minor (3, 4, 5, 22). After those, the earlier list, unless a waiting
    project says one blocks it: DTLS and UDP for `dannan::listen`; the peer-witnessed high-water
    mark (it also covers the hybrid clock's restore without custody); loader promotion at the peer
@@ -283,8 +283,8 @@ words, so a session does not re-derive it.
   gossip. The event system's broker is built on top, not in.
 - (2026-11-02, design) **CONTROL relay is unconditional, DATA relay is
   budgeted**; a path change is a reconnect under the same identity.
-- (2026-11-02, design) **Dannan has no namespace and no resolver**; bind9
-  serves; a zone is a store head with a DNS-tolerant merge.
+- (2026-11-02, design; the maintainer, 2026-11-23) **Dannan has no namespace and no resolver**:
+  the cluster's DNS is Manannan's, a full cluster DNS server of its own.
 - (2026-11-02, design) **The hosted-system ABI is the C++ ABI with a build
   identity check**, as both repositories do today. No C ABI is promised.
 - (2026-11-02, design) **One wire protocol number for the whole cluster**,
@@ -538,6 +538,14 @@ changes nothing it does not have to.
 
 ### Workflow
 
+- **No preferred node** (the maintainer, 2026-11-23, through the coordinating session). A job takes
+  whichever Pi has the cores free now, never queues for one because it holds a warm build tree or
+  an earlier build: rsync the tree there and build from scratch. A missing build tool, compiler
+  or -dev package is installed there (one core claimed, `nice -n 19 apt-get install -y`, a board
+  note naming the package and the Pi). Wait only when no machine has the cores, naming every
+  machine (`claim-board wait --any`). The one exception is a job that must run on one machine (a
+  service or instance that lives there, or build-1 for TSan with clang 19), said in the claim's
+  job text.
 - **Two kinds of session.** A *build session* takes one step here, on
   `feature/<step>` off this repository's `develop`, writes the tests from
   the inventory rows and the design first, watches them fail, builds the
