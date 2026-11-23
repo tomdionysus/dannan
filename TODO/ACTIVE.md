@@ -66,6 +66,12 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
        sent). It keeps a query-by-name-and-type call, so its RFC 3263 locator moves over unchanged.
        Its resolver (athenasip/src/dns/: each server in turn twice round as resolv.conf(5) does,
        TCP on truncation, the wire format with a fuzz target) is read for what it does, not copied.
+     - Lugh: nothing direct once Dannan's HTTPS client takes its issuer lookups (A and AAAA, each
+       address tried in turn within the caller's deadline). For outbound posts to an app's host
+       (back-channel logout), a filter that sees the addresses after resolution and before the
+       dial, so loopback, link-local and private ranges the operator has not allowed are refused
+       (a request to the inside is refused, never made). Negative answers cached briefly (the
+       SOA minimum, capped).
    - Slow peers (8): Lir, Dagda's joiner survey.
 3. **0.14.0, target mid-December:** atomic commit across replica sets (26): Kvasir step 3 and
    every multi-key write in Mimir. Its intents live in register values, so it needs 2. Its design
