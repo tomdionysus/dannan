@@ -44,7 +44,17 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
      its answers cached by TTL, servers from the system's resolv.conf or named, over UDP with TCP
      on truncation. It works with any DNS servers and never relies on Manannan. Every project on
      Dannan gets it, and Dannan's own name lookups move onto it: seeds named by host, the stream
-     connector's dials, and the HTTP client. The shape goes to the consumers first.
+     connector's dials, and the HTTP client. The shape goes to the consumers first. Their answers
+     (2026-11-23):
+     - Lir: none of its own; the connector's dials must look up within the dial's own deadline,
+       and try a name's several A and AAAA answers within it, interleaved as RFC 8305 does, so a
+       dead first address does not fail the attempt. resolv.conf's servers are enough.
+     - Kvasir: a reverse lookup (PTR) and its forward confirmation, for MySQL's host-named
+       accounts; a lookup that failed or timed out told apart from "no such name" (not_found
+       against unavailable or timed_out), since MySQL then falls back to the address.
+     - Louhi: A and AAAA with a deadline now (its CLI's HTTPS client); later, SRV and A against
+       servers named per call (one VPC's), TTL honoured, waiting on the maintainer's design.
+     - Macha: nothing; its libcurl does its own lookups.
    - Slow peers (8): Lir, Dagda's joiner survey.
 3. **0.14.0, target mid-December:** atomic commit across replica sets (26): Kvasir step 3 and
    every multi-key write in Mimir. Its intents live in register values, so it needs 2. Its design
