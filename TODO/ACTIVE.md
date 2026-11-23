@@ -42,8 +42,9 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    - A DNS client (the maintainer, 2026-11-23), beside the HTTP client, which needs it: asynchronous
      on the caller's executor with a deadline (getaddrinfo blocks a thread), A, AAAA, SRV and TXT,
      its answers cached by TTL, servers from the system's resolv.conf or named, over UDP with TCP
-     on truncation. It works with any DNS servers and never relies on Manannan. The shape goes to
-     the consumers first.
+     on truncation. It works with any DNS servers and never relies on Manannan. Every project on
+     Dannan gets it, and Dannan's own name lookups move onto it: seeds named by host, the stream
+     connector's dials, and the HTTP client. The shape goes to the consumers first.
    - Slow peers (8): Lir, Dagda's joiner survey.
 3. **0.14.0, target mid-December:** atomic commit across replica sets (26): Kvasir step 3 and
    every multi-key write in Mimir. Its intents live in register values, so it needs 2. Its design
