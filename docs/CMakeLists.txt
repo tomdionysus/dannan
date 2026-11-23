@@ -13,6 +13,7 @@
 find_package(Doxygen 1.9 REQUIRED)
 
 set(DANNAN_DOC_HEADERS
+  agree/agreement.h
   config/config.h
   config/node_settings.h
   context.h
