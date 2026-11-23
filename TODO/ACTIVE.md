@@ -39,6 +39,11 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    - The HTTP core (24): Lir, Louhi, Kvasir and Mimir's dashboards, and Lugh; the health route
      behind 7.
    - The register layer (2): Lugh P8.6, Mimir, Louhi, Kvasir.
+   - A DNS client (the maintainer, 2026-11-23), beside the HTTP client, which needs it: asynchronous
+     on the caller's executor with a deadline (getaddrinfo blocks a thread), A, AAAA, SRV and TXT,
+     its answers cached by TTL, servers from the system's resolv.conf or named, over UDP with TCP
+     on truncation. It works with any DNS servers and never relies on Manannan. The shape goes to
+     the consumers first.
    - Slow peers (8): Lir, Dagda's joiner survey.
 3. **0.14.0, target mid-December:** atomic commit across replica sets (26): Kvasir step 3 and
    every multi-key write in Mimir. Its intents live in register values, so it needs 2. Its design
@@ -283,9 +288,10 @@ words, so a session does not re-derive it.
   gossip. The event system's broker is built on top, not in.
 - (2026-11-02, design) **CONTROL relay is unconditional, DATA relay is
   budgeted**; a path change is a reconnect under the same identity.
-- (2026-11-02, design; the maintainer, 2026-11-23) **Dannan serves no DNS.** A project resolves
-  names with the system's resolver, or with a resolver in Dannan if that is ever simpler. Manannan
-  is a full cluster DNS server, its own project; no project depends on it.
+- (2026-11-02, design; the maintainer, 2026-11-23) **Dannan serves no DNS.** Manannan is a full
+  cluster DNS server, its own project; no project depends on it. Dannan does get a **DNS client**,
+  better than the system's lookup calls, that works with any DNS servers (the system's configured
+  ones by default, or servers named) and never relies on Manannan.
 - (2026-11-02, design) **The hosted-system ABI is the C++ ABI with a build
   identity check**, as both repositories do today. No C ABI is promised.
 - (2026-11-02, design) **One wire protocol number for the whole cluster**,
