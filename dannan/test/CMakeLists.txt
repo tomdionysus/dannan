@@ -92,6 +92,7 @@ add_executable(dannan_tests
   status_readiness_test.cpp
   status_thread_cpu_test.cpp
   contract_time_wait_test.cpp
+  examples_test.cpp
   contract_wall_clock_test.cpp
   supervise_command_test.cpp
   supervise_node_program_test.cpp

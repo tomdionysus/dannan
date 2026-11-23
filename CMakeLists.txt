@@ -96,6 +96,11 @@ endif()
 if(DANNAN_BUILD_TESTING)
   find_package(GTest 1.14 CONFIG REQUIRED)
   add_subdirectory(dannan/test)
+  # The examples the guides quote, run by dannan_tests (examples/CMakeLists.txt).
+  add_subdirectory(examples)
+  target_compile_definitions(dannan_tests PRIVATE DANNAN_EXAMPLES_DIR="${PROJECT_BINARY_DIR}/examples")
+  add_dependencies(dannan_tests example_founding_three example_routes example_delivery example_settings example_deadlines example_hosted_node
+                   example_simulated_test)
   if(DANNAN_BUILD_COMPOSE_TESTS)
     add_subdirectory(test/compose)
   endif()
