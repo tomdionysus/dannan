@@ -89,7 +89,8 @@ int main(int argc, char** argv) {
     auto& context = nodes.back()->context();
     // Each node serves the space's acceptors, here from memory, and says so with an advert, so the
     // others count it towards a majority.
-    context.agreement().serve("example", "example", std::make_shared<dannan::agree::MemoryStore>());
+    // Ready at once: it holds nothing yet, so it has lost nothing a restart would make it vote on.
+    context.agreement().serve("example", "example", std::make_shared<dannan::agree::MemoryStore>(io.get_executor(), true));
     nodes.back()->start();
     context.nodes().advertise("example", {});
   }

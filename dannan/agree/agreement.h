@@ -149,7 +149,7 @@ struct Outcome {
 ///
 /// @code
 /// auto& agreement = context.agreement();
-/// agreement.serve("mine", "mine", std::make_shared<agree::MemoryStore>());  // on every serving node
+/// agreement.serve("mine", "mine", std::make_shared<agree::MemoryStore>(executor, true));  // on every serving node
 /// const auto slot = agree::slot_of(name, agreement.table().slots);
 /// agreement.change("mine", slot, {name}, replicas, version, [&](auto current) {
 ///   agree::Changed out;
