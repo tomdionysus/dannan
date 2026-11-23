@@ -13,6 +13,8 @@
 find_package(Doxygen 1.9 REQUIRED)
 
 set(DANNAN_DOC_HEADERS
+  config/config.h
+  config/node_settings.h
   context.h
   contract/completion.h
   contract/hlc.h
