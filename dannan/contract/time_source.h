@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 
 namespace dannan::contract {
 
@@ -35,6 +36,20 @@ class TimeSource {
   virtual std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept {
     return std::min(remaining, std::chrono::milliseconds(5));
   }
+
+  // A source whose time moves only when told (a stepped or frozen one) may say when it moves, so
+  // a waiter arms no timer while it stands (0.12.0; Dagda's stalls under TSan, 2026-11-20, where
+  // thousands of waiters polling a frozen clock starved a shared io_context). `moved` is called
+  // after each move, on the thread that moved it: it must be quick, never throw, and take no
+  // lock the mover may hold. Returns an id for unwatch(), or 0: this source does not say, and its
+  // waiters poll by wake_within. Thread-safe.
+  virtual uint64_t watch(std::function<void()> moved) const {
+    (void)moved;
+    return 0;
+  }
+  // Once it returns, `moved` is not begun again; a call already under way on another thread may
+  // finish. May be called from inside a `moved`.
+  virtual void unwatch(uint64_t id) const noexcept { (void)id; }
 };
 
 // The process's steady clock. Stateless.
