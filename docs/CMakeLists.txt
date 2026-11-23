@@ -13,6 +13,7 @@
 find_package(Doxygen 1.9 REQUIRED)
 
 set(DANNAN_DOC_HEADERS
+  context.h
   contract/hlc.h
   contract/time_source.h
   contract/time_wait.h
