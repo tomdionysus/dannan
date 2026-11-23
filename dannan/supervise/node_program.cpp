@@ -148,7 +148,9 @@ class Running final : public Program {
     auto left = std::make_shared<size_t>(steps.size());
     auto timer = std::make_shared<asio::steady_timer>(_io);
     timer->expires_after(drain_for);
-    timer->async_wait([this](const boost::system::error_code& error) {
+    // The handler holds the timer: a step that never calls done drops its copy, and the deadline
+    // must still fire.
+    timer->async_wait([this, timer](const boost::system::error_code& error) {
       if (error) return;
       status::ScopedLogger(_log, _name).warn("the drain did not finish within " + std::to_string(drain_for.count()) + " ms: stopping regardless");
       finish(0);
