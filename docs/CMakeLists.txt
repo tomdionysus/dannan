@@ -23,6 +23,7 @@ set(DANNAN_DOC_HEADERS
   identity/password.h
   listen/backoff.h
   listen/rate_limiter.h
+  node.h
   net/fanout.h
   net/scheduler.h
   placement/placement.h
