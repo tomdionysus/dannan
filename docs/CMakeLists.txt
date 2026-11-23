@@ -34,6 +34,13 @@ set(DANNAN_DOC_HEADERS
 )
 set(DANNAN_DOC_GUIDES
   guide/index.md
+  guide/nodes.md
+  guide/membership.md
+  guide/founding.md
+  guide/clocks.md
+  guide/delivery.md
+  guide/faults.md
+  guide/settings.md
   guide/namespaces.dox
 )
 
