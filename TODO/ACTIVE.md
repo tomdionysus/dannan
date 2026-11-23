@@ -55,6 +55,33 @@ The split of the plan's second minor into 0.12.0 and 0.13.0 is the maintainer's 
 (2026-11-23, through the coordinating session): sooner pins for the most-waited items, at one more
 repin for each consumer.
 
+**Documentation: a gate and a backfill** (the maintainer's ruling, 2026-11-23, through the
+coordinating session). From 0.12.0 no release is tagged without documentation for everything it
+adds or changes; in parallel the existing public API is backfilled, most used first. 0.12.0 may
+slip about a day for it. The form: Doxygen comments on every public declaration (what it does,
+parameters, return, errors and Outcome cases, threading, ownership and lifetime, deadlines),
+rendered by a `docs` target (Doxygen a build tool only, never a library dependency), built in
+hosted CI with warnings as errors so an undocumented public symbol fails it; Markdown concept
+guides in docs/ with the why as well as the what; real programs under examples/, built in CI
+and run as tests, quoted by the guides. No identifying data in any example. The order:
+1. The machinery: docs/Doxyfile.in, `-DDANNAN_BUILD_DOCS=ON` and a `docs` target, `tools/ci.sh
+   docs` and its CI job, examples/ with `-DDANNAN_BUILD_EXAMPLES=ON`, each example run by a test.
+   The Doxygen input is the list of headers held to the gate, growing with the backfill, so the
+   gate is whole for what it covers from the first day. Target 2026-11-24.
+2. 0.12.0's own additions, under the gate: readiness and health, RateLimiter and Backoff, the
+   stored password, ProcessCommands, the node-program helper, TimeWait and TimeSource::watch,
+   unix_us, Answer::hold and the per-peer share, placement's health, BufferPool's bound, and
+   Delivery::ordered. 0.12.0 is tagged once these pass, about 2026-11-29.
+3. The backfill, first part (target 2026-11-26): node.h and NodeConfig, context.h; config, the
+   node settings and docs/config.md; contract/ (Outcome, Fault, Completion); net/ fanout,
+   routes and Delivery; the clocks and TimeSource; BufferPool; the HLC.
+4. The concept guides, with the first part: the model (nodes and identity, membership and the
+   agreed roster, founding, the clocks, the delivery kinds, settings, faults and evidence).
+5. The examples, with the guides: founding a cluster of three, routes and message types, each
+   delivery kind, a hosted system on Context, settings, deadlines and Outcome, the simulated
+   nodes in a test.
+6. The rest of the public API, header by header, each joining the gate's input as it is done.
+
 **Outcomes of earlier open items:**
 - LevelZero.AChunkLostOnTheWayToTheFarEndEndsItWithinTheBound (hosted ASan, 0.10.2): found and
   fixed in 0.11.0. A circuit end's close sent while its session to the relay was gone was dropped;
