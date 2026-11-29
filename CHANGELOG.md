@@ -25,6 +25,13 @@ Changed and Outcome gain members.
   from a ready replica (never a whole slot in one message), each register handed over, then
   `AcceptorStore::caught_up()`. `MemoryStore` becomes ready by it.
 - `KeyCustody::adopt()`: custody under a root the source already holds (Lugh's P8.1).
+- `identity::Sha1Hasher`: incremental SHA-1 with collision detection (Ilmarinen's git objects),
+  Stevens and Shumow's sha1collisiondetection vendored unmodified (MIT) in third_party/sha1dc;
+  `Sha1Collision` for an input carrying a collision attack. The one-shot `sha1()` stays plain.
+- `encoding/zlib.h`: streaming inflate and deflate over Debian's zlib1g, exact stream ends for
+  concatenated streams, a bound per stream, one-shot forms, a fuzz target. A new build dependency,
+  `zlib1g-dev`, private to libdannan (the maintainer, 2026-11-29).
+- The library package is `libdannan0.13`.
 - Core message types `agree_notice` (28), `agree_names` (29) and `agree_names_reply` (116).
 
 # Current release
