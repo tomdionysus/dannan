@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/agree/operations.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/net/codec.h"
@@ -135,6 +136,10 @@ struct Outcome {
   bool fast = false;
   /// forget(): every replica held the tombstone and was told to purge it.
   bool forgotten = false;
+  /// The change's function declined (Changed::decline, 0.13.0): nothing was written, `committed`
+  /// and `unknown` are false, and `values` hold what the function was given, read from a
+  /// majority. Told apart from not decided (a minority side, the deadline, unknown).
+  bool declined = false;
   /// change_deltas(): the acceptors that needed a name whole, which it does not carry; the owner
   /// catches them up by its own copy, or by an identity change().
   std::vector<identity::NodeId> need_whole;
@@ -214,6 +219,10 @@ class Agreement {
 
   /// The slot table.
   const Table& table() const noexcept;
+
+  /// A new operation id: this node's id, its durability epoch and a counter, so no node and no
+  /// restart ever issues one twice (Mimir 2c). Thread-safe; waits on nothing.
+  OperationId operation_id();
 
   /// The nodes whose advert says they serve `slot` of `space`, sorted: where to look first for a
   /// slot that has moved. A stale or wrong hint costs one refusal, which names the set and its
