@@ -18,6 +18,7 @@ add_executable(dannan_tests
   contract_hlc_test.cpp
   agree_caspaxos_test.cpp
   agree_memory_store_test.cpp
+  agree_registers_test.cpp
   contract_completion_test.cpp
   contract_test.cpp
   config_node_settings_test.cpp

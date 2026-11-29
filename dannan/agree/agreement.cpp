@@ -236,6 +236,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     lasts[key] = std::move(last);
   }
   std::atomic<uint64_t> counter{0};
+  // Operation ids' counter (operation_id()); the epoch keeps a restart's from repeating.
+  std::atomic<uint64_t> operations{0};
   // Each change's own, so two on one node never share a backoff sequence.
   std::atomic<uint64_t> runs{0};
   mutable contract::Mutex mutex;
@@ -721,7 +723,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (!accept.to) {
       // Remembered, so a later attempt that finds it newest commits it rather than changing it
       // again, and one that cannot tell never changes it twice.
-      sent.push_back(Sent{accept.ballot, attempt->result(), generation, attempt->recipients().size(), {}, {}});
+      // A decline's identity accept is not: found by a retry, it would read as this change taken.
+      if (!attempt->declined_change()) sent.push_back(Sent{accept.ballot, attempt->result(), generation, attempt->recipients().size(), {}, {}});
       // This node's next ballot, reserved by the acceptors that take this, for the fast path.
       accept.reserve = core->next_ballot(0);
       reserved = accept.reserve;
@@ -847,7 +850,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   void succeed() {
     finished = true;
     auto out = evidence();
-    out.committed = true;
+    // A decline commits only its read: told as declined, never as committed.
+    out.declined = attempt->declined_change();
+    out.committed = !out.declined;
+    if (out.declined) out.why = "declined";
     out.fast = attempt->is_fast();
     // A value-less change has no values to give.
     if (!attempt->is_deltas()) out.values = attempt->values();
@@ -938,6 +944,15 @@ Agreement::~Agreement() {
 }
 
 const Agreement::Table& Agreement::table() const noexcept { return _core->table; }
+
+OperationId Agreement::operation_id() {
+  const auto count = _core->operations.fetch_add(1, std::memory_order_relaxed) + 1;
+  OperationId out;
+  std::copy(_core->self.bytes.begin(), _core->self.bytes.end(), out.bytes.begin());
+  std::copy(_core->epoch.bytes.begin(), _core->epoch.bytes.end(), out.bytes.begin() + 16);
+  for (int i = 0; i < 8; ++i) out.bytes[static_cast<size_t>(39 - i)] = static_cast<uint8_t>(count >> (8 * i));
+  return out;
+}
 
 void Agreement::serve(std::string space, std::string capability, std::shared_ptr<AcceptorStore> store) {
   if (space.empty() || space.size() > max_space) throw std::invalid_argument("a space is named in 1 to 255 bytes");

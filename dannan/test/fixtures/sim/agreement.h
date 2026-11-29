@@ -278,6 +278,8 @@ class Cluster {
   agree::Agreement& agreement(size_t i) { return *_nodes.at(i)->agreement; }
   Store& store(size_t i) { return *_nodes.at(i)->store; }
   NetworkFaults& faults() { return _faults; }
+  // The world's time, as every node's Agreement measures on it: for what a test builds beside them.
+  const contract::TimeSource* time() const { return &_time; }
 
   // Every answer that crossed the world while `recording`: who asked whom, the request's type,
   // and the answer's bytes. A node's own acceptor answers it without the world.
