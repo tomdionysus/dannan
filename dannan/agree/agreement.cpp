@@ -1898,31 +1898,31 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     TxnRecord pending;
     pending.expiry_stamp = id.stamp() + lifetime;
     Change change = [id = id, record_slot, carries_record, pending](std::span<const std::optional<Bytes>> values) {
-      Changed out;
-      out.repeatable = true;
+      Changed made;
+      made.repeatable = true;
       const auto count = values.size() - (carries_record ? 1 : 0);
       for (size_t n = 0; n < count; ++n) {
         if (values[n]) {
           if (const auto held = decode_intent(*values[n])) {
             // Another transaction's: this one gives way (older wins comes with finishing).
             if (held->id != id) {
-              out.decline = true;
-              return out;
+              made.decline = true;
+              return made;
             }
-            out.values.push_back(values[n]);
+            made.values.push_back(values[n]);
             continue;
           }
         }
-        out.values.push_back(encode_intent(Intent{id, record_slot, values[n]}));
+        made.values.push_back(encode_intent(Intent{id, record_slot, values[n]}));
       }
       if (carries_record) {
         if (values.back() && decode_record(*values.back()).state != TxnState::pending) {
-          out.decline = true;
-          return out;
+          made.decline = true;
+          return made;
         }
-        out.values.push_back(values.back() ? values.back() : std::optional<Bytes>(encode_record(pending)));
+        made.values.push_back(values.back() ? values.back() : std::optional<Bytes>(encode_record(pending)));
       }
-      return out;
+      return made;
     };
     const auto& part = parts[i];
     Agreement::any_change_on(core, space, part.slot, names, part.replicas, part.version, change, {}, left(), executor,
@@ -1972,15 +1972,15 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
         decided.values.push_back(out.values[p]);
       }
     Change change = [decided](std::span<const std::optional<Bytes>> values) {
-      Changed out;
-      out.repeatable = true;
+      Changed made;
+      made.repeatable = true;
       // Decided already (by another that found it expired, or a retry of this): as it stands.
       if (values[0] && decode_record(*values[0]).state != TxnState::pending) {
-        out.values = {values[0]};
-        return out;
+        made.values = {values[0]};
+        return made;
       }
-      out.values = {encode_record(decided)};
-      return out;
+      made.values = {encode_record(decided)};
+      return made;
     };
     const auto& first = parts[0];
     Agreement::any_change_on(core, space, first.slot, {record}, first.replicas, first.version, change, {}, left(), executor,
@@ -2018,16 +2018,16 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     for (size_t p = 0; p < parts.size(); ++p) {
       const auto values = committed && p < decided.values.size() ? decided.values[p] : std::vector<std::optional<Bytes>>{};
       Change change = [id = id, committed, values](std::span<const std::optional<Bytes>> current_values) {
-        Changed out;
-        out.repeatable = true;
+        Changed made;
+        made.repeatable = true;
         for (size_t n = 0; n < current_values.size(); ++n) {
           const auto held = current_values[n] ? decode_intent(*current_values[n]) : std::nullopt;
           if (!held || held->id != id)
-            out.values.push_back(current_values[n]);
+            made.values.push_back(current_values[n]);
           else
-            out.values.push_back(committed && n < values.size() ? values[n] : held->kept);
+            made.values.push_back(committed && n < values.size() ? values[n] : held->kept);
         }
-        return out;
+        return made;
       };
       const auto& part = parts[p];
       Agreement::any_change_on(core, space, part.slot, part.names, part.replicas, part.version, change, {}, left(), executor,
