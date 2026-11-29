@@ -84,6 +84,16 @@ configure_file(dannan/include/dannan/version.h.in ${PROJECT_BINARY_DIR}/generate
 # libdannan; nothing of it is installed.
 add_library(dannan_sha1dc OBJECT third_party/sha1dc/sha1.c third_party/sha1dc/ubc_check.c)
 set_target_properties(dannan_sha1dc PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+# Aligned access always: on x86-64 sha1.c otherwise reads a caller's buffer as uint32_t at any
+# address, which is undefined in C (UBSan's misaligned load, Ilmarinen's report, 2026-11-29); git
+# builds it so under UBSan. One 64-byte copy a block. DANNAN_SHA1DC_ACCESS overrides it for the
+# test that proves it (unaligned: the old behaviour, on any target).
+set(DANNAN_SHA1DC_ACCESS "aligned" CACHE STRING "sha1dc's buffer access: aligned (always) or unaligned (the red run's)")
+if(DANNAN_SHA1DC_ACCESS STREQUAL "unaligned")
+  target_compile_definitions(dannan_sha1dc PRIVATE SHA1DC_FORCE_UNALIGNED_ACCESS)
+else()
+  target_compile_definitions(dannan_sha1dc PRIVATE SHA1DC_FORCE_ALIGNED_ACCESS)
+endif()
 
 add_subdirectory(dannan)
 if(DANNAN_SANITIZER_FLAGS)
