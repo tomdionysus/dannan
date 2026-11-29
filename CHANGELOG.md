@@ -17,7 +17,8 @@ Changed and Outcome gain members.
 - Commit notices: `serve()` with `ServeOptions::on_committed`. After a change that altered a
   register commits, its proposer tells each replica that asked: the name, its version, the version
   it replaced (so a receiver sees a gap), and the value inline up to `cluster.agree.notice_inline`
-  (4 KiB by default, 16 KiB at most). Best effort, at most once.
+  (4 KiB by default, at most `cluster.agree.notice_ceiling`, 16 KiB by default). Best effort, at
+  most once.
 - Anti-entropy, opt-in (`ServeOptions::anti_entropy`): a per-slot digest of what notices told this
   node, compared each interval with a replica's, and a slot that differs two rounds running is
   read and each register delivered as a repair notice. `Agreement::anti_entropy()` for Status.
