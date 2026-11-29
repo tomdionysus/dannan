@@ -27,9 +27,10 @@ using CpuSource = std::function<CpuSample()>;
 // The real clocks. Waits on nothing.
 CpuSample system_cpu_sample() noexcept;
 
-// The fraction of its budget background work keeps over `wall_seconds`.
+// The fraction of its budget background work keeps over `wall_seconds`; a target of 0
+// (or less) paces nothing.
 inline double background_cpu_scale(double process_seconds, double own_seconds, double wall_seconds, double cpu_target) noexcept {
-  if (wall_seconds <= 0.0) return 1.0;
+  if (wall_seconds <= 0.0 || cpu_target <= 0.0) return 1.0;
   const double load = std::max(0.0, process_seconds - own_seconds) / wall_seconds;
   if (load <= cpu_target) return 1.0;
   return std::clamp(cpu_target / load, 0.0, 1.0);

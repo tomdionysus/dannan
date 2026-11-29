@@ -130,8 +130,9 @@ class RetainedMemoryLedger {
   };
 
   /// @param capacity_bytes the total.
-  /// @throws std::invalid_argument unless every reserve is nonzero and they fit inside the total:
-  ///   control, then foreground, then loader, then the reassembly reserve.
+  /// @throws std::invalid_argument unless the control and reassembly reserves are nonzero and
+  ///   every reserve fits inside the total: control, then foreground, then loader, then the
+  ///   reassembly reserve. Foreground's and loader's may be 0 (0.13.0).
   RetainedMemoryLedger(uint64_t capacity_bytes, uint64_t control_reserve_bytes, uint64_t foreground_reserve_bytes, uint64_t loader_reserve_bytes,
                        uint64_t reassembly_reserve_bytes);
   /// Leases still held go quiet: their release does nothing. Waits for a release in flight on

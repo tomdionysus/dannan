@@ -29,10 +29,16 @@ struct GateConfig {
   uint32_t higher_weight = 95;
   uint32_t own_weight = 5;
   std::chrono::milliseconds slice{25};
-  // The share of a core the rest of the process may use before this class loses
-  // budget (Macha's maintenance cpu_target), over windows of `cpu_window`.
-  double cpu_target = 0.5;
+  // The cores' worth of CPU the rest of the process may use before this class loses
+  // budget (Macha's maintenance cpu_target, 0.5), over windows of `cpu_window`: any
+  // positive figure, 4.0 being four cores. 0, the default (0.13.0, the audit): no CPU
+  // pacing, the host's to ask for.
+  double cpu_target = 0.0;
   std::chrono::milliseconds cpu_window{1000};
+  // A task's CPU earns a rest only while work above this class contends (0.13.0, the
+  // audit: a class with the host to itself runs flat out). False: whenever the load
+  // passes the target.
+  bool pace_only_when_contended = true;
   // The least the scale falls to: paced, never stopped.
   double min_scale = 0.05;
 };
@@ -51,7 +57,7 @@ struct GateConfig {
 class ClassGate {
  public:
   // Throws std::invalid_argument for control or foreground, which are never paced,
-  // and for a config DutyShare refuses or a target outside (0, 1].
+  // and for a config DutyShare refuses or a negative or non-finite target.
   ClassGate(WorkClass work, GateConfig config = {}, const contract::TimeSource* time = &contract::steady_time_source(),
             ProcessCpu process_cpu = process_cpu_seconds);
 
@@ -86,7 +92,8 @@ class ClassGate {
   // CPU seconds this class's own work used, taken out of the load it is paced by.
   void charge(double cpu_seconds);
   // A task that used `cpu_seconds` earns a rest of cpu_seconds x (1/scale - 1)
-  // before the class's next task; what it returns.
+  // before the class's next task (none uncontended, if pace_only_when_contended);
+  // what it returns.
   std::chrono::milliseconds charge_and_rest(double cpu_seconds);
 
  private:
