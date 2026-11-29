@@ -116,6 +116,20 @@ void Agreement::txn_abort(std::string space, const Intent&, std::chrono::millise
    (0.10.0's), so no node with a fast clock aborts a transaction its proposer still runs; Kvasir's
    long transactions move it on with extend().
 
+## Found while building the register layer: who may propose a part
+
+Acceptors refuse a proposer that is not a member of the set it names (the register layer, 2026-11-29;
+it is what keeps a space founded onto some nodes theirs). So a transaction's proposer can lay
+intents only in parts whose sets include it. While every set is the genesis set (Mimir's and
+Kvasir's clusters today) every node is in every set and nothing changes. Once sets differ (Lugh's
+spaces founded onto some nodes; item 3's sets that follow membership), a part whose set excludes
+the proposer needs its lock forwarded to a member: a request "lay this part's intents for
+transaction T", answered with the part's values, which the member runs as its own change. That
+forwarding is the same as item 3's (Mimir's ruling 38). **Proposed:** 0.14.0's transact() and
+Transaction take parts on sets that include the proposer, and refuse any other part at once,
+saying which; forwarding arrives with item 3 and lifts the limit for both. **To confirm with Mimir
+and Kvasir:** does that limit hold any of your 0.14.0 cases?
+
 ## Merge-class writes
 
 Ruled (a) (ruling 29): Mimir's cross-slot MSET and DEL go through transact() as agreement-class
