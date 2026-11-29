@@ -18,9 +18,11 @@ to 0.12.1, which changes nothing else; Mimir pins 0.10.1 until its 0.2.0. Athena
 consumer (the maintainer, 2026-11-23: a dagda:// datastore and a dannan:// event system, one
 Dannan per node).
 
-**Next:** the register layer (2), first in 0.13.0, then atomic commit's code the day it is on
-develop (the maintainer's reprioritisation, 2026-11-24, below); the backfill's first part
-alongside.
+**Next:** the register layer (2) is on develop (2026-11-29; the CHANGELOG's Unreleased entry and
+`2026-11-29-register-layer.md`), so atomic commit's code starts now (the maintainer's
+reprioritisation, 2026-11-24, below), its design (`2026-11-29-atomic-commit.md`) going to Mimir and
+Kvasir first; Lugh has read the facade, Mimir, Kvasir and Louhi have the interface through the
+coordinator. Then Ilmarinen's zlib and SHA-1, the HTTP core, the DNS client and slow peers.
 
 Shipped since the stack plan, so no longer to do: items 1, 6, 9, 12, 13, 15, 16, 17 (the fuzz
 export, the stream carrier), 19, 28, 24's JSON half, the shared node settings under cluster.*, the

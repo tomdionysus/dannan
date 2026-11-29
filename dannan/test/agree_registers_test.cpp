@@ -16,6 +16,7 @@
 #include <set>
 
 #include "dannan/agree/agreement.h"
+#include "dannan/agree/memory_store.h"
 #include "dannan/agree/operations.h"
 #include "dannan/agree/registers.h"
 #include "dannan/test/fixtures/sim/agreement.h"
@@ -37,6 +38,11 @@ identity::NodeId node(uint8_t b) {
 Ballot ballot(uint64_t counter, uint8_t n, uint8_t e) { return Ballot{counter, node(n), node(e)}; }
 
 Bytes reply(std::string_view text) { return Bytes(text.begin(), text.end()); }
+
+Name numbered(size_t i) {
+  const auto text = "n" + std::to_string(i);
+  return Name(text.begin(), text.end());
+}
 
 // The bytes' order is the ballots' order, so a version compares without decoding (Mimir 2d).
 TEST(Versions, ByteOrderIsBallotOrder) {
@@ -528,6 +534,84 @@ TEST(Notices, AForgetIsToldAsDeleted) {
   EXPECT_EQ(last.previous, version_of(written.changed_at[0]));
 }
 
+// Anti-entropy: what chaining cannot see, a lost notice on a name never changed again, is
+// repaired; a cluster that lost nothing is left alone.
+std::shared_ptr<Told> repairing(World& world, Cluster& cluster, std::chrono::milliseconds interval) {
+  auto told = std::make_shared<Told>();
+  told->by_node.resize(cluster.size());
+  cluster.options_for = [told, interval, &world](size_t i) {
+    ServeOptions options;
+    options.on_committed = [told, i](Notice notice) { told->by_node[i].push_back(std::move(notice)); };
+    options.executor = world.io.get_executor();
+    options.anti_entropy = interval;
+    return options;
+  };
+  for (size_t i = 0; i < cluster.size(); ++i) {
+    cluster.crash(i);
+    cluster.restart(i);
+  }
+  return told;
+}
+
+void run_for(World& world, uint64_t ms) {
+  const auto until = world.now_ms() + ms;
+  world.run_until([&] { return world.now_ms() >= until; }, 20'000'000);
+}
+
+TEST(AntiEntropy, ALostNoticeOnANameNeverChangedAgainIsRepaired) {
+  World world(51);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = repairing(world, cluster, 1000ms);
+  const Name name{'q'};
+  ASSERT_TRUE(changed(world, cluster, 0, name, set_to(reply("first"))).committed);
+  // Every slot known everywhere: the start's repairs done.
+  run_for(world, 3000);
+  for (auto& notices : told->by_node) notices.clear();
+  const auto repairs_before = cluster.agreement(2).anti_entropy(Cluster::space)->repairs;
+  // Node 2 cut off while the name changes for the last time: its notice is lost.
+  for (size_t j = 0; j < 2; ++j) {
+    cluster.block(j, 2);
+    cluster.block(2, j);
+  }
+  const auto last = changed(world, cluster, 0, name, set_to(reply("last")));
+  ASSERT_TRUE(last.committed);
+  run_for(world, 200);
+  EXPECT_TRUE(told->by_node[2].empty());
+  cluster.unblock_all();
+  // Within a few intervals, node 2 is told by repair.
+  run_for(world, 5000);
+  const auto repaired = std::find_if(told->by_node[2].begin(), told->by_node[2].end(), [&](const Notice& notice) { return notice.name == name; });
+  ASSERT_NE(repaired, told->by_node[2].end());
+  EXPECT_TRUE(repaired->repair);
+  EXPECT_TRUE(repaired->previous.empty());
+  EXPECT_EQ(repaired->version, version_of(last.changed_at[0]));
+  EXPECT_EQ(repaired->value, reply("last"));
+  EXPECT_GT(cluster.agreement(2).anti_entropy(Cluster::space)->repairs, repairs_before);
+}
+
+TEST(AntiEntropy, ACalmClusterIsComparedAndLeftAlone) {
+  World world(52);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = repairing(world, cluster, 1000ms);
+  for (size_t i = 0; i < 10; ++i) ASSERT_TRUE(changed(world, cluster, i % 3, numbered(i), set_to(reply("v"))).committed);
+  run_for(world, 3000);
+  const auto before = *cluster.agreement(1).anti_entropy(Cluster::space);
+  for (size_t i = 10; i < 20; ++i) ASSERT_TRUE(changed(world, cluster, i % 3, numbered(i), set_to(reply("v"))).committed);
+  run_for(world, 5000);
+  const auto after = *cluster.agreement(1).anti_entropy(Cluster::space);
+  EXPECT_GT(after.rounds, before.rounds);
+  EXPECT_EQ(after.repairs, before.repairs);
+}
+
+TEST(AntiEntropy, ItNeedsNoticesAndIsOffByDefault) {
+  World world(53);
+  Cluster cluster(world, 1, NetworkFaults{});
+  EXPECT_FALSE(cluster.agreement(0).anti_entropy(Cluster::space));
+  ServeOptions without;
+  without.anti_entropy = 1000ms;
+  EXPECT_THROW(cluster.agreement(0).serve("other", "other", std::make_shared<MemoryStore>(world.io.get_executor(), true), without), std::invalid_argument);
+}
+
 // Recovery (Mimir 2a): a node that lost its state learns its slots, pages their names, catches
 // them up, hands each register over, and only then may vote.
 struct Recovered {
@@ -551,11 +635,6 @@ Outcome changed_in(World& world, Cluster& cluster, size_t at, Slot slot, const N
                                world.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
   world.run_until([&] { return out.has_value(); }, 2'000'000);
   return out ? *out : Outcome{};
-}
-
-Name numbered(size_t i) {
-  const auto text = "n" + std::to_string(i);
-  return Name(text.begin(), text.end());
 }
 
 TEST(Recovery, AWipedNodeRecoversEveryRegisterBeforeItVotes) {
