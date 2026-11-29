@@ -282,8 +282,8 @@ Settings Reader::read(const std::vector<std::string>& arguments) const {
     out.path = path;
     // Secrets sit beside the configuration, in the same shape, and win
     // over it.
-    const auto secrets = (std::filesystem::path(path).parent_path() / "secrets.yaml").string();
-    if (std::filesystem::is_regular_file(secrets)) {
+    const auto secrets = secrets_name.empty() ? std::string() : (std::filesystem::path(path).parent_path() / secrets_name).string();
+    if (!secrets.empty() && std::filesystem::is_regular_file(secrets)) {
       layers.file(secrets);
       out.secrets_path = secrets;
     }

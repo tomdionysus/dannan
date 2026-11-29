@@ -88,8 +88,11 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
 
 NodeConfig node_config(const Settings& settings) {
   NodeConfig out;
+  // Any positive span a timer can hold (0.13.0, the audit: a day was the ceiling): the steady
+  // clock's range, halved so a deadline from now cannot overflow.
+  const auto longest_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::duration::max()).count() / 2);
   const auto ms = [&](const std::string& key) -> std::optional<std::chrono::milliseconds> {
-    if (const auto value = settings.number(key, 1, 86400000)) return std::chrono::milliseconds(*value);
+    if (const auto value = settings.number(key, 1, longest_ms)) return std::chrono::milliseconds(*value);
     return std::nullopt;
   };
   if (const auto state = settings.path_of("cluster.state")) out.state_path = *state;

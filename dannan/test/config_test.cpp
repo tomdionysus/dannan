@@ -56,6 +56,22 @@ struct Bed {
   }
 };
 
+// The secrets file's name is the binary's, and empty reads none (0.13.0, the audit).
+TEST(Config, TheSecretsFileIsTheBinarysToNameOrRefuse) {
+  Bed bed;
+  const auto file = bed.write("config.yaml", "server:\n  port: 1000\n");
+  bed.write("secrets.yaml", "server:\n  port: 2000\n");
+  bed.write("vault.yaml", "server:\n  port: 3000\n");
+  bed.reader.secrets_name = "vault.yaml";
+  auto settings = bed.reader.read({"--config", file});
+  EXPECT_EQ(settings.secrets_path, (bed.dir.path() / "vault.yaml").string());
+  EXPECT_EQ(settings.number("server.port", 0, 65535), 3000u);
+  bed.reader.secrets_name.clear();
+  settings = bed.reader.read({"--config", file});
+  EXPECT_TRUE(settings.secrets_path.empty());
+  EXPECT_EQ(settings.number("server.port", 0, 65535), 1000u);
+}
+
 TEST(Config, EachLayerOverridesTheOneBefore) {
   Bed bed;
   const auto file = bed.write("config.yaml", "server:\n  port: 1000\n  address: 10.0.0.1\ntls:\n  key: /etc/key.pem\nlog:\n  level: info\n");

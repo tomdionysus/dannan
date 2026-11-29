@@ -11,7 +11,8 @@ Each layer overrides the one before:
 
 1. the binary's defaults;
 2. the YAML file: `--config <path>`, or `$<PREFIX>_CONFIG`;
-3. `secrets.yaml` beside that file, in the same shape, for what should not sit in the main file;
+3. `secrets.yaml` beside that file (`Reader::secrets_name`, empty for none), in the same shape, for
+   what should not sit in the main file;
 4. the environment: `<PREFIX>_<KEY>`;
 5. the command line: `--<key>`.
 
