@@ -70,12 +70,17 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.bootstrap` | a list of `HOST:PORT` seeds |
 | `cluster.state` | the state directory |
 | `cluster.name`, `cluster.domain` | the node's name and failure domain |
-| `cluster.relay` | toggle: forward circuits for others |
+| `cluster.relay` | toggle: forward circuits for others (on by default from 0.13.0) |
 | `cluster.listen.address`, `.port`, `.advertise` | where it listens, and the host peers dial |
 | `cluster.listen.inbound` | `yes`, `no` or `auto` |
 | `cluster.heartbeat_ms` | the heartbeat; liveness is six of them |
 | `cluster.path_class` | `public`, `punchable` or `relay_only`; none: classified |
 | `cluster.punch_ms`, `cluster.reprobe_ms` | a punch's window; the reprobe while incapable |
+| `cluster.agree.notice_inline` | bytes a commit notice carries inline (4096), up to the ceiling |
+| `cluster.agree.notice_ceiling` | the most a notice carries inline, sent or taken (16384); alike on every node |
+
+A span (`*_ms`) is any positive number of milliseconds a timer can hold (from 0.13.0; a day was the
+ceiling before).
 | `cluster.custody.passphrase_env`, `.credential`, `.credentials_dir` | the key custody's source |
 | `cluster.identity.ca`, `.certificate`, `.revocations`, `.no_cluster_key` | certificates |
 
