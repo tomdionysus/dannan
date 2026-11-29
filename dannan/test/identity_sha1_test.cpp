@@ -11,8 +11,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +30,26 @@ TEST(Sha1, MatchesFips180) {
   EXPECT_EQ(hex(sha1(bytes(""))), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
   EXPECT_EQ(hex(sha1(bytes("abc"))), "a9993e364706816aba3e25717850c26c9cd0d89d");
   EXPECT_EQ(hex(sha1(bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+}
+
+// A caller's bytes at any address (Ilmarinen's report, 2026-11-29: a commit at an odd offset in a
+// pack): whole blocks read from a span starting at every offset 0 to 7 give the same digest, and
+// nothing reads a uint32_t from an address not aligned for it (UBSan, in the ASan step, refuses
+// such a read).
+TEST(Sha1Hasher, TakesBytesAtAnyAlignment) {
+  std::vector<uint8_t> backing(8 + 1000);
+  for (size_t i = 0; i < backing.size(); ++i) backing[i] = static_cast<uint8_t>(i * 31 + 7);
+  std::optional<std::string> first;
+  for (size_t offset = 0; offset < 8; ++offset) {
+    std::vector<uint8_t> shifted(backing.size());
+    std::copy(backing.begin() + 8, backing.end(), shifted.begin() + static_cast<std::ptrdiff_t>(offset));
+    Sha1Hasher hasher;
+    hasher.update(std::span(shifted).subspan(offset, 1000));
+    const auto digest = hex(hasher.finish());
+    if (!first) first = digest;
+    EXPECT_EQ(digest, *first) << offset;
+  }
+  EXPECT_EQ(*first, hex(sha1(std::span(backing).subspan(8))));
 }
 
 // Incremental (Ilmarinen's git objects and packs): the same digest however the input is split,
