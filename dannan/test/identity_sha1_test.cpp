@@ -11,6 +11,8 @@
 
 #include <gtest/gtest.h>
 
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,8 +56,35 @@ TEST(Sha1Hasher, MovesAndSaysWhetherItDetects) {
   Sha1Hasher moved(std::move(first));
   moved.update(bytes("c"));
   EXPECT_EQ(hex(moved.finish()), "a9993e364706816aba3e25717850c26c9cd0d89d");
-  // Plain SHA-1 until the detector lands; then this says so.
-  EXPECT_FALSE(Sha1Hasher::collision_detection());
+  EXPECT_TRUE(Sha1Hasher::collision_detection());
+}
+
+std::vector<uint8_t> data_file(const char* name) {
+  std::ifstream in(std::string(DANNAN_TEST_FIXTURES) + "/sha1dc/" + name, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// The SHAttered pair's first 320 bytes: two different inputs with one plain SHA-1
+// (f92d74e3874587aaf443d1db961d4e26dde13e9c), which a git server must refuse (Ilmarinen's).
+TEST(Sha1Hasher, RefusesTheShatteredCollision) {
+  const auto one = data_file("shattered-1-prefix.bin");
+  const auto two = data_file("shattered-2-prefix.bin");
+  ASSERT_EQ(one.size(), 320u);
+  ASSERT_EQ(two.size(), 320u);
+  ASSERT_NE(one, two);
+  // The collision is real: the one-shot, plain, gives both the same digest.
+  EXPECT_EQ(hex(sha1(one)), "f92d74e3874587aaf443d1db961d4e26dde13e9c");
+  EXPECT_EQ(hex(sha1(two)), "f92d74e3874587aaf443d1db961d4e26dde13e9c");
+  for (const auto* input : {&one, &two}) {
+    Sha1Hasher hasher;
+    hasher.update(*input);
+    EXPECT_THROW(hasher.finish(), Sha1Collision);
+  }
+  // Fed in pieces, the same.
+  Sha1Hasher pieces;
+  for (size_t at = 0; at < one.size(); at += 7) pieces.update(std::span(one).subspan(at, std::min<size_t>(7, one.size() - at)));
+  EXPECT_THROW(pieces.finish(), Sha1Collision);
+  EXPECT_THROW(pieces.finish(), std::runtime_error);
 }
 
 TEST(HmacSha1, MatchesRfc2202) {
