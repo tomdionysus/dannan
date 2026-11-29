@@ -1,5 +1,19 @@
 # Current release
 
+## 0.12.2: the transfer-buffer pool keeps a large block over small idle ones
+
+A patch: the ABI is 0.12.1's.
+
+Fixed: at its bound, `sched::BufferPool` freed whatever buffer was given back, so during Dagda's
+repair, with the pool full of idle 256 KiB frame buffers, each 16 MiB extent given back was the
+one freed, and glibc kept it in an arena for good: memory beyond the pools climbed by 16 MiB a
+round. Now a buffer given back displaces idle smaller ones, smallest first, when together they
+make room for it (counted as `freed_bound`); otherwise nothing held is touched and the returning
+one is freed as before. Dagda's memory gate passes 16 of 16 on it (4 to 8 of 16 before), memory
+beyond the pools flat across its rounds.
+
+Adopting 0.12.2: move a pin from 0.12.0 or 0.12.1; nothing else changes.
+
 ## 0.12.1: a call's watchdog counts from the call, not from its arming
 
 A patch: the ABI is 0.12.0's.

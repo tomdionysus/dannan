@@ -111,6 +111,37 @@ TEST(BufferPool, WhatItHoldsStaysWithinItsBound) {
   EXPECT_EQ(pool.stats().freed, 1u);
 }
 
+// At its bound, a large buffer given back is kept and smaller idle ones are freed to make room,
+// smallest first (Dagda's repair gate: idle 256 KiB frame buffers filled the pool, and each 16 MiB
+// extent given back was the one freed, into a glibc arena for good). Only when that makes room:
+// otherwise nothing held is freed, and the returning buffer goes.
+TEST(BufferPool, AtItsBoundALargerBufferDisplacesSmallerIdleOnes) {
+  BufferPool pool(20 * mib, mib);
+  for (int i = 0; i < 4; ++i) pool.give(filled(4 * mib));
+  pool.give(filled(2 * mib));
+  pool.give(filled(2 * mib));
+  ASSERT_EQ(pool.stats().held_bytes, 20 * mib);
+  pool.give(filled(16 * mib));
+  // The two 2 MiB and three of the 4 MiB went: 16 + 4 is the bound.
+  EXPECT_EQ(pool.stats().held_bytes, 20 * mib);
+  EXPECT_EQ(pool.stats().held_buffers, 2u);
+  EXPECT_EQ(pool.stats().freed_bound, 5u);
+  EXPECT_GE(pool.take(16 * mib).capacity(), 16 * mib);
+  // A buffer no smaller ones could make room for is the one freed, and nothing else.
+  BufferPool full(20 * mib, mib);
+  full.give(filled(16 * mib));
+  full.give(filled(2 * mib));
+  full.give(filled(2 * mib));
+  full.give(filled(8 * mib));
+  EXPECT_EQ(full.stats().held_bytes, 20 * mib);
+  EXPECT_EQ(full.stats().held_buffers, 3u);
+  EXPECT_EQ(full.stats().freed_bound, 1u);
+  // One no larger than what is idle never displaces it.
+  full.give(filled(2 * mib));
+  EXPECT_EQ(full.stats().held_buffers, 3u);
+  EXPECT_EQ(full.stats().freed_bound, 2u);
+}
+
 TEST(BufferPool, WhatItHoldsIsChargedToTheLedger) {
   RetainedMemoryLedger ledger(256 * mib, 16 * mib, 16 * mib, 16 * mib, 16 * mib);
   BufferPool pool(64 * mib, mib, &ledger);
