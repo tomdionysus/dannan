@@ -55,7 +55,7 @@ void inflate_both_ways(std::span<const uint8_t> data) {
 const Registration zlib_inflate("zlib_inflate", inflate_both_ways, [] {
   const std::vector<uint8_t> text{'a', 'b', 'c', 'a', 'b', 'c', 'a', 'b', 'c'};
   std::vector<std::vector<uint8_t>> out;
-  for (const uint8_t steer : {0x00, 0x3f, 0xf1}) {
+  for (const uint8_t steer : std::initializer_list<uint8_t>{0x00, 0x3f, 0xf1}) {
     std::vector<uint8_t> seed{steer};
     const auto packed = encoding::deflate(text);
     seed.insert(seed.end(), packed.begin(), packed.end());
