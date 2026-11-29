@@ -32,22 +32,37 @@ using tcp = asio::ip::tcp;
 
 namespace {
 
-std::shared_ptr<X509_STORE> load_store(const std::filesystem::path& bundle) {
+std::shared_ptr<X509_STORE> load_store(const std::filesystem::path& bundle, const std::filesystem::path& directory) {
   std::shared_ptr<X509_STORE> store(X509_STORE_new(), X509_STORE_free);
   if (!store) throw std::runtime_error("cannot make a certificate store");
-  // No bundle named: the system's default file (SSL_CERT_FILE when set), read now like
-  // any bundle. Not its lookup directory, which would read files during a handshake and
-  // pass an empty store until the first connection (Lugh's review).
-  std::filesystem::path path = bundle;
-  if (path.empty()) {
+  const auto load_file = [&](const std::filesystem::path& path) {
+    if (X509_STORE_load_file(store.get(), path.c_str()) != 1) {
+      ERR_clear_error();
+      throw std::runtime_error(path.string() + ": not a PEM certificate bundle");
+    }
+  };
+  // A directory is read lazily by OpenSSL, during handshakes (c_rehash's hashed names).
+  const auto load_directory = [&](const std::filesystem::path& path) {
+    if (X509_STORE_load_path(store.get(), path.c_str()) != 1) {
+      ERR_clear_error();
+      throw std::runtime_error(path.string() + ": not a certificate directory");
+    }
+  };
+  if (!bundle.empty()) load_file(bundle);
+  if (!directory.empty()) load_directory(directory);
+  if (bundle.empty() && directory.empty()) {
+    // Neither named: the system's default file (SSL_CERT_FILE when set), and its default
+    // directory (SSL_CERT_DIR when set) when there is no such file.
     const char* named = std::getenv(X509_get_default_cert_file_env());
-    path = named && *named ? named : X509_get_default_cert_file();
+    const std::filesystem::path file = named && *named ? named : X509_get_default_cert_file();
+    std::error_code missing;
+    if (std::filesystem::exists(file, missing)) {
+      load_file(file);
+    } else {
+      const char* dir = std::getenv(X509_get_default_cert_dir_env());
+      load_directory(dir && *dir ? dir : X509_get_default_cert_dir());
+    }
   }
-  if (X509_STORE_load_file(store.get(), path.c_str()) != 1) {
-    ERR_clear_error();
-    throw std::runtime_error(path.string() + ": not a PEM certificate bundle");
-  }
-  if (sk_X509_OBJECT_num(X509_STORE_get0_objects(store.get())) <= 0) throw std::runtime_error(path.string() + ": holds no certificate");
   return store;
 }
 
@@ -70,12 +85,14 @@ ListenerConfig listener_config(const ConnectorConfig& config) {
 
 // --- ClientTrust -------------------------------------------------------------------
 
-ClientTrust::ClientTrust(std::filesystem::path bundle) : _bundle(std::move(bundle)) { reload(); }
+ClientTrust::ClientTrust(std::filesystem::path bundle, std::filesystem::path directory) : _bundle(std::move(bundle)), _directory(std::move(directory)) {
+  reload();
+}
 
 ClientTrust::~ClientTrust() = default;
 
 void ClientTrust::reload() {
-  auto store = load_store(_bundle);
+  auto store = load_store(_bundle, _directory);
   contract::Lock lock(_mutex);
   _store = std::move(store);
   ++_generation;
@@ -93,16 +110,22 @@ std::shared_ptr<X509_STORE> ClientTrust::store() const {
 
 namespace detail {
 
-std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, TlsVersion minimum, const std::vector<std::string>& alpn,
-                                      const Certificates::Material* material, const std::string& connector) {
+std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, const ClientTls& tls, const Certificates::Material* material,
+                                      const std::string& connector) {
   auto out = std::make_shared<ServerTls>(ssl::context::tls_client);
   SSL_CTX* native = out->context.native_handle();
-  if (SSL_CTX_set_min_proto_version(native, minimum == TlsVersion::tls13 ? TLS1_3_VERSION : TLS1_2_VERSION) != 1)
-    throw std::runtime_error(connector + ": cannot set the minimum TLS version");
-  // The store is shared, read once (Lugh's review): the context takes a reference.
-  if (!store) throw std::runtime_error(connector + ": cannot use its trust");
-  SSL_CTX_set1_cert_store(native, store.get());
-  SSL_CTX_set_verify(native, SSL_VERIFY_PEER, nullptr);
+  apply_tuning(native, tls.minimum, tls.tuning, connector);
+  out->verify = tls.verify;
+  out->pinned = tls.pinned;
+  out->sni = tls.sni;
+  out->partial_wildcards = tls.partial_wildcards;
+  // The store is shared, read once (Lugh's review): the context takes a reference. Under
+  // record_only and none the chain is still checked when there is a store, for the verdict.
+  const bool refusing = tls.verify == ServerVerify::chain_and_name || tls.verify == ServerVerify::chain_only;
+  if (refusing && !store) throw std::runtime_error(connector + ": cannot use its trust");
+  if (store) SSL_CTX_set1_cert_store(native, store.get());
+  SSL_CTX_set_verify(native, refusing ? SSL_VERIFY_PEER : SSL_VERIFY_NONE, nullptr);
+  const auto& alpn = tls.alpn;
   if (material) {
     boost::system::error_code error;
     out->context.use_certificate_chain(asio::buffer(material->chain), error);
@@ -291,9 +314,17 @@ void StreamConnector::connect(asio::any_io_executor executor, std::string host, 
 }
 
 std::pair<std::shared_ptr<detail::ServerTls>, std::string> StreamConnector::client_tls(const ClientTls& tls, const std::string& host) const {
-  if (!tls.trust) throw std::invalid_argument(_config.name + ": TLS out needs its trust");
   const auto material = tls.certificate ? tls.certificate->current() : nullptr;
-  return {detail::client_tls(tls.trust->store(), tls.minimum, tls.alpn, material.get(), _config.name), tls.server_name.empty() ? host : tls.server_name};
+  // No trust given: the system's, made once by this connector when first needed.
+  std::shared_ptr<X509_STORE> store;
+  if (tls.trust) {
+    store = tls.trust->store();
+  } else if (tls.verify == ServerVerify::chain_and_name || tls.verify == ServerVerify::chain_only) {
+    contract::Lock lock(_system_trust_mutex);
+    if (!_system_trust) _system_trust = std::make_shared<ClientTrust>();
+    store = _system_trust->store();
+  }
+  return {detail::client_tls(store, tls, material.get(), _config.name), tls.server_name.empty() ? host : tls.server_name};
 }
 
 void StreamConnector::hand_over(const std::shared_ptr<Attempt>& attempt, std::unique_ptr<Carrier> carrier, std::shared_ptr<detail::ServerTls> context,
