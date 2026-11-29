@@ -80,11 +80,17 @@ TEST(Rs256, VerifiesWhatItsKeySignedAndNothingElse) {
   EXPECT_FALSE(verify_rs256(other.n, other.e, message, signature));
 }
 
-// The bounds Lugh asked for, and malformed input: false, never a throw.
+// The minimum modulus is the caller's (0.13.0, the audit): 1024 bits by default, Lugh's 2048 when
+// it asks; past 8192 and malformed input stay false, never a throw.
 TEST(Rs256, RefusesWeakKeysAndMalformedInput) {
   const RsaKey small(1024);
   const auto message = text("m");
-  EXPECT_FALSE(verify_rs256(small.n, small.e, message, small.sign(message)));
+  const auto small_signature = small.sign(message);
+  EXPECT_TRUE(verify_rs256(small.n, small.e, message, small_signature));
+  EXPECT_FALSE(verify_rs256(small.n, small.e, message, small_signature, 2048));
+  const RsaKey tiny(768);
+  EXPECT_FALSE(verify_rs256(tiny.n, tiny.e, message, tiny.sign(message)));
+  EXPECT_TRUE(verify_rs256(tiny.n, tiny.e, message, tiny.sign(message), 512));
   const RsaKey key(2048);
   const auto signature = key.sign(message);
   EXPECT_FALSE(verify_rs256(key.n, Bytes{4}, message, signature));

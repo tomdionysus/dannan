@@ -50,17 +50,27 @@ TEST(Password, TheHashIsArgon2idOfThePasswordUnderItsSaltAndCosts) {
   EXPECT_TRUE(std::equal(stored.hash.begin(), stored.hash.end(), expected.reveal().begin()));
 }
 
+// Costs that are not well formed are refused before any work; a record's costs past the ceiling
+// (the caller's, Argon2Limits) verify false at once. Costs the caller chooses are its own (0.13.0,
+// the audit): a password made past the default ceiling verifies under limits raised to match.
 TEST(Password, CostsOutOfBoundsAreRefusedBeforeAnyWork) {
   const std::string password = "x";
   EXPECT_THROW(make_password(bytes(password), Argon2Costs{0, 1, 1}), std::invalid_argument);
-  EXPECT_THROW(make_password(bytes(password), Argon2Costs{Argon2Costs::max_memory_kib + 1, 1, 1}), std::invalid_argument);
-  // A record's costs past the ceiling: false, and nothing allocated for them.
+  EXPECT_THROW(make_password(bytes(password), Argon2Costs{1024, 0, 1}), std::invalid_argument);
   auto stored = make_password(bytes(password), cheap);
   stored.costs.memory_kib = Argon2Costs::max_memory_kib * 2;
   EXPECT_FALSE(verify_password(bytes(password), stored));
   stored.costs = Argon2Costs{64, 0, 1};
   EXPECT_FALSE(verify_password(bytes(password), stored));
   EXPECT_FALSE(verify_decoy(bytes(password), Argon2Costs{0, 0, 0}));
+  const Argon2Costs heavy{1024, Argon2Costs::max_iterations + 1, 1};
+  const auto own = make_password(bytes(password), heavy);
+  EXPECT_FALSE(verify_password(bytes(password), own));
+  Argon2Limits raised;
+  raised.max_iterations = heavy.iterations;
+  EXPECT_TRUE(verify_password(bytes(password), own, raised));
+  EXPECT_FALSE(from_phc(to_phc(own)));
+  EXPECT_TRUE(from_phc(to_phc(own), raised));
 }
 
 TEST(Password, ADecoyNeverVerifies) {

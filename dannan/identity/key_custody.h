@@ -51,6 +51,11 @@ struct KeySource {
   std::filesystem::path credentials_directory;
   std::function<Secret()> ask;
   Argon2Costs costs;
+  // The ceiling the file's costs are held to when opened (0.13.0, the audit): create refuses
+  // costs past it, since nothing could open what it made.
+  Argon2Limits limits;
+  // The node key's algorithm, at create (0.13.0, the audit); open reads whichever it holds.
+  SigningAlgorithm node_key_algorithm = SigningAlgorithm::es256;
 };
 
 // A node's custody, open. Immutable; thread-safe.
