@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <vector>
@@ -32,8 +33,9 @@ enum class Framing : uint8_t {
 /// The bounds on one inflated stream. At namespace scope so it can be a default argument inside
 /// Inflater (GCC refuses a nested one with member defaults there).
 struct InflateLimits {
-  /// Output past this is refused, as an inflation bomb would make it.
-  uint64_t max_output = 64ull << 20;
+  /// Output past this is refused, as an inflation bomb would make it. None by default (the audit:
+  /// the caller bounds what it inflates; the inflater never grows a buffer of its own).
+  uint64_t max_output = std::numeric_limits<uint64_t>::max();
 };
 
 /// A streaming inflater: fed input, it writes into the caller's buffer only, never growing one, and

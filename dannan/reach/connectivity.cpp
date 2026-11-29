@@ -21,9 +21,11 @@
 namespace dannan::reach {
 namespace {
 
-bool ipv4_literal(const std::string& value) {
-  in_addr address{};
-  return ::inet_pton(AF_INET, value.c_str(), &address) == 1;
+// An address literal of either family (0.13.0, the audit: IPv4 only before).
+bool ip_literal(const std::string& value) {
+  in_addr v4{};
+  in6_addr v6{};
+  return ::inet_pton(AF_INET, value.c_str(), &v4) == 1 || ::inet_pton(AF_INET6, value.c_str(), &v6) == 1;
 }
 
 }  // namespace
@@ -200,7 +202,7 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
         }
         upnp.mapping_active = active;
         upnp.mapping_owned = active && _owned;
-        if (active && ipv4_literal(upnp.external_address)) {
+        if (active && ip_literal(upnp.external_address)) {
           status.advertised = {upnp.external_address, external_port};
           status.advertised_source = "upnp";
         }
@@ -212,7 +214,7 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
   }
 
   const bool needs_lookup = _config.external_ip.enabled &&
-                            (status.advertised_source == "configured" || upnp.private_wan || (upnp.mapping_active && !ipv4_literal(upnp.external_address)));
+                            (status.advertised_source == "configured" || upnp.private_wan || (upnp.mapping_active && !ip_literal(upnp.external_address)));
   if (needs_lookup) {
     status.external_ip.attempted = true;
     try {

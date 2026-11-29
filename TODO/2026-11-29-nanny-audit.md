@@ -22,6 +22,13 @@ plus the designs written on 2026-11-29. Each item: where, what it does, the opti
 - Decoding is lenient by default (padding, whitespace, malformed escapes accepted); canonical is
   an option for token comparisons.
 
+## Where it stands (2026-11-29, evening)
+
+Done on develop or in the second batch on its way there: every item of section A (1 to 35), the
+section B net items (session caps passed through, max_pre_auth 256, the dial backoff), section C's
+zlib bound, and section D (the UPnP bound). Left: the rest of section B, item by item, each a
+setting with its current default; section C's HTTP, DNS and SSH items land with those features.
+
 ## A. Refusals a caller cannot get past (worst first)
 
 1. listen/connector.h:70-74, connector.cpp:105: outbound TLS verification cannot be turned off,

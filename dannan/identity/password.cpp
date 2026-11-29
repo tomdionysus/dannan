@@ -30,7 +30,8 @@ std::optional<std::array<uint8_t, N>> exact_base64(std::string_view text) {
   if (text.find('=') != std::string_view::npos) return std::nullopt;
   std::string padded(text);
   while (padded.size() % 4) padded.push_back('=');
-  const auto decoded = encoding::base64_decode(padded);
+  // A stored hash has one spelling: canonical.
+  const auto decoded = encoding::base64_decode(padded, encoding::Strictness::canonical);
   if (!decoded || decoded->size() != N) return std::nullopt;
   std::array<uint8_t, N> out{};
   std::copy(decoded->begin(), decoded->end(), out.begin());

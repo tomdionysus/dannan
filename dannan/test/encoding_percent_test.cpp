@@ -24,12 +24,23 @@ TEST(Percent, StrictDecodingTakesOnlyEscapes) {
   EXPECT_EQ(percent_decode("%e2%82%ac %E2%82%AC"), "\u20ac \u20ac");
   EXPECT_EQ(percent_decode(""), "");
   EXPECT_EQ(percent_decode("%00", Decoding::strict), std::string(1, '\0'));
-  for (const auto* malformed : {"%", "100%", "%1", "%zz", "%g0", "a%2", "%%41"}) EXPECT_THROW(percent_decode(malformed), std::invalid_argument) << malformed;
+  for (const auto* malformed : {"%", "100%", "%1", "%zz", "%g0", "a%2", "%%41"})
+    EXPECT_THROW(percent_decode(malformed, Decoding::strict, MalformedEscape::refuse), std::invalid_argument) << malformed;
+}
+
+// Lenient by default (0.13.0, the maintainer's ruling): a malformed escape is kept as written, and
+// the escapes around it still decoded.
+TEST(Percent, AMalformedEscapeIsKeptAsWrittenByDefault) {
+  EXPECT_EQ(percent_decode("100%"), "100%");
+  EXPECT_EQ(percent_decode("%zz"), "%zz");
+  EXPECT_EQ(percent_decode("a%2"), "a%2");
+  EXPECT_EQ(percent_decode("%%41"), "%A");
+  EXPECT_EQ(percent_decode("a+%zz%20", Decoding::form), "a %zz ");
 }
 
 TEST(Percent, FormDecodingTakesPlusAsSpace) {
   EXPECT_EQ(percent_decode("a+b%2Bc", Decoding::form), "a b+c");
-  EXPECT_THROW(percent_decode("a+%zz", Decoding::form), std::invalid_argument);
+  EXPECT_THROW(percent_decode("a+%zz", Decoding::form, MalformedEscape::refuse), std::invalid_argument);
 }
 
 TEST(Percent, EncodingLeavesItsSetLiteralInUpperCaseHex) {

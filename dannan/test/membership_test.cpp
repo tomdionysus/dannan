@@ -146,6 +146,62 @@ TEST(Membership, AbsenceSurvivesARestart) {
   EXPECT_TRUE(again.absent_since(node(3).id));
 }
 
+// forget_after is taken as given, even under dead_after (0.13.0, the audit: it was raised to
+// twice dead_after): gossip of a node unheard of for longer is not taken.
+TEST(Membership, ForgetAfterIsTakenAsGiven) {
+  Clocks clocks;
+  auto members = make(clocks, {}, 10s);
+  auto old = node(2);
+  old.seen_unix_ms = clocks.wall.unix_ms() - 20000;
+  members.observe(old, false);
+  EXPECT_FALSE(listed(members.all(), node(2).id));
+  auto recent = node(3);
+  recent.seen_unix_ms = clocks.wall.unix_ms() - 5000;
+  members.observe(recent, false);
+  EXPECT_TRUE(listed(members.all(), node(3).id));
+}
+
+// The roster file's caps are the caller's (0.13.0, the audit): a roster past them is neither
+// written nor read, and one within them is.
+TEST(Membership, TheRosterFilesCapsAreTheCallers) {
+  test::TempDir dir;
+  const auto path = dir.path() / "membership" / "known-nodes.bin";
+  Clocks clocks;
+  {
+    auto members = Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+    for (uint8_t n = 2; n < 6; ++n) {
+      auto peer = node(n, "10.0.0." + std::to_string(n));
+      peer.seen_unix_ms = clocks.wall.unix_ms();
+      members.observe(peer, true);
+    }
+    members.flush();
+  }
+  RosterLimits small;
+  small.max_nodes = 3;
+  EXPECT_THROW(Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, small), net::DecodeError);
+  RosterLimits enough;
+  enough.max_nodes = 4;
+  auto reloaded = Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, enough);
+  // The four peers, and the node itself.
+  EXPECT_EQ(reloaded.all().size(), 5u);
+  RosterLimits tiny;
+  tiny.max_bytes = 16;
+  EXPECT_THROW(Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, tiny), std::runtime_error);
+}
+
+// The node's own record is held to the roster's record limits (0.13.0, the audit), not fixed ones.
+TEST(Membership, ItsOwnAdvertsAreHeldToTheLimitsItWasGiven) {
+  Clocks clocks;
+  RosterLimits wide;
+  wide.records.max_advert_value = 4096;
+  wide.records.max_adverts = 2;
+  auto members = Membership(node(1, "10.0.0.1"), 30s, {}, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, wide);
+  EXPECT_TRUE(members.set_advert("big", net::Bytes(4096, 1)));
+  EXPECT_THROW(members.set_advert("bigger", net::Bytes(4097, 1)), std::invalid_argument);
+  EXPECT_TRUE(members.set_advert("two", {}));
+  EXPECT_THROW(members.set_advert("three", {}), std::invalid_argument);
+}
+
 // A record without an address is no use to anyone; self is never a member.
 TEST(Membership, IgnoresIncompleteRecordsAndItself) {
   Clocks clocks;
@@ -237,16 +293,16 @@ TEST(Membership, AnAdvertChangedInTheMillisecondOfASnapshotIsNewerThanIt) {
   EXPECT_TRUE(mine->advert("interest"));
 }
 
-// Unheard of for the horizon (never under twice dead_after): forgotten.
+// Unheard of for the horizon, as given (0.13.0: no longer raised to twice dead_after): forgotten.
 // Gossip that old does not teach it back; its own connection does.
 TEST(Membership, ForgetsAtTheHorizonAndOldGossipDoesNotTeachBack) {
   Clocks clocks;
-  auto members = make(clocks, {}, 10s);  // raised to 2 * dead_after = 60 s
+  auto members = make(clocks, {}, 59s);
   auto peer = node(2, "10.0.0.2");
   peer.seen_unix_ms = clocks.wall.unix_ms();
   members.observe(peer, true);
-  clocks.steady.advance(59s);
-  clocks.wall.advance(59s);
+  clocks.steady.advance(58s);
+  clocks.wall.advance(58s);
   EXPECT_EQ(members.forget_unseen(), 0u);
   clocks.steady.advance(2s);
   clocks.wall.advance(2s);

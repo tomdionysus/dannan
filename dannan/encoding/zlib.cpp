@@ -62,7 +62,9 @@ Inflater::Step Inflater::inflate(std::span<const uint8_t> input, std::span<uint8
   if (state.finished) throw std::runtime_error("inflate after the end of the stream");
   auto& z = state.stream;
   // One byte past the bound is room enough to see the bound broken.
-  const uint64_t allowed = state.limits.max_output >= z.total_out ? state.limits.max_output - z.total_out + 1 : 1;
+  // Saturating: with no bound (the largest value) the +1 would wrap to no room at all.
+  const uint64_t left = state.limits.max_output >= z.total_out ? state.limits.max_output - z.total_out : 0;
+  const uint64_t allowed = left == std::numeric_limits<uint64_t>::max() ? left : left + 1;
   z.next_in = const_cast<Bytef*>(input.data());
   z.avail_in = clamp(input.size());
   z.next_out = output.data();

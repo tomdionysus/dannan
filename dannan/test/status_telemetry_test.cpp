@@ -197,7 +197,7 @@ TEST(TelemetryStore, AResetDropsTheStaleRecordAndOldGossipStaysOut) {
   EXPECT_EQ(s.store.all().size(), 1u);
 }
 
-// Persisted as a set, newest per node, at most 1024; a corrupt file never
+// Persisted as a set, newest per node, at most the bound; a corrupt file never
 // stops a start.
 TEST(TelemetryStore, PersistsAndIgnoresACorruptFile) {
   test::TempDir dir;
@@ -215,6 +215,39 @@ TEST(TelemetryStore, PersistsAndIgnoresACorruptFile) {
   std::ofstream(path, std::ios::binary) << "garbage";
   TelemetryStore corrupt(id(1), path, &s.time, &s.wall);
   EXPECT_TRUE(corrupt.persisted().empty());
+}
+
+// How much is persisted is the store's to set (0.13.0, the audit), and a file holding more than it
+// keeps keeps its newest, not none; one past the byte bound is not read.
+TEST(TelemetryStore, ItsPersistenceBoundsAreTheCallersAndAFilePastThemKeepsTheNewest) {
+  test::TempDir dir;
+  const auto path = dir.path() / "telemetry";
+  {
+    Store s;
+    TelemetryStore store(id(1), path, &s.time, &s.wall);
+    store.observe(sample(2, 1, 100));
+    store.observe(sample(3, 1, 300));
+    store.observe(sample(4, 1, 200));
+    store.persist();
+  }
+  Store s;
+  TelemetryPersistence one;
+  one.max_records = 1;
+  TelemetryStore fewer(id(1), path, &s.time, &s.wall, {}, std::nullopt, one);
+  EXPECT_TRUE(fewer.load_error().empty()) << fewer.load_error();
+  ASSERT_EQ(fewer.persisted().size(), 1u);
+  EXPECT_EQ(fewer.persisted().front().node_id(), id(3));
+  TelemetryPersistence two;
+  two.max_records = 2;
+  TelemetryStore writing(id(1), path, &s.time, &s.wall, {}, std::nullopt, two);
+  writing.persist();
+  TelemetryStore reread(id(1), path, &s.time, &s.wall);
+  EXPECT_EQ(reread.persisted().size(), 2u);
+  TelemetryPersistence tiny;
+  tiny.max_bytes = 8;
+  TelemetryStore refused(id(1), path, &s.time, &s.wall, {}, std::nullopt, tiny);
+  EXPECT_FALSE(refused.load_error().empty());
+  EXPECT_TRUE(refused.persisted().empty());
 }
 
 // The local record: core fields from the node, the hosted system's own from

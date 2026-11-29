@@ -247,6 +247,28 @@ TEST(NodeRecord, RefusesWhatIsOutOfBounds) {
   EXPECT_TRUE(refused([](NodeRecord& n) { n.path_class = static_cast<PathClass>(3); }));
 }
 
+// The bounds are the cluster's to set (0.13.0, the audit): a record past the defaults is decoded
+// against limits that take it, and refused by ones that do not.
+TEST(NodeRecord, ItsBoundsAreTheClustersToSet) {
+  auto node = sample();
+  node.adverts["big"] = net::Bytes(4096, 1);
+  for (int i = 0; i < 100; ++i) node.adverts["k" + std::to_string(i)] = {};
+  net::Writer writer;
+  encode(writer, node);
+  const auto bytes = writer.take();
+  {
+    net::Reader reader(bytes);
+    EXPECT_THROW((void)decode(reader), net::DecodeError);
+  }
+  RecordLimits wide;
+  wide.max_adverts = 256;
+  wide.max_advert_value = 8192;
+  net::Reader reader(bytes);
+  const auto back = decode(reader, wide);
+  EXPECT_EQ(back.adverts.size(), node.adverts.size());
+  EXPECT_EQ(back.advert("big")->size(), 4096u);
+}
+
 // A plain node is dialable, relays for nobody, and is public until level 0
 // learns otherwise.
 TEST(NodeRecord, DefaultsToADialablePublicNode) {

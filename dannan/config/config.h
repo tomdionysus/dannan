@@ -136,6 +136,9 @@ struct Reader {
   std::string config_variable;
   /// Read when neither names a file, and only if it exists; empty: none.
   std::string default_path;
+  /// The secrets file read beside the configuration file, if it exists, in the same shape and
+  /// winning over it (0.13.0: the binary's to name); empty: none is read.
+  std::string secrets_name = "secrets.yaml";
   /// Where variables are read; the process's by default.
   const Environment* environment = &process_environment();
 

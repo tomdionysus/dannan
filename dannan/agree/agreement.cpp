@@ -245,7 +245,7 @@ net::Bytes encode_notice(const Notice& notice) {
   return out.take();
 }
 
-Notice decode_notice(std::span<const uint8_t> payload) {
+Notice decode_notice(std::span<const uint8_t> payload, size_t ceiling) {
   net::Reader in(payload);
   Notice out;
   out.space = in.string(max_space);
@@ -258,7 +258,7 @@ Notice decode_notice(std::span<const uint8_t> payload) {
   if (flags & ~(notice_has_value | notice_deleted | notice_repair)) throw net::DecodeError("a notice with flags this build does not know");
   out.deleted = flags & notice_deleted;
   out.repair = flags & notice_repair;
-  if (flags & notice_has_value) out.value = in.bytes(max_notice_inline);
+  if (flags & notice_has_value) out.value = in.bytes(ceiling);
   in.finish();
   return out;
 }
@@ -588,8 +588,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     call(to, type, std::move(payload), deadline, std::move(done));
   }
 
-  // The inline bound for notices this node sends (agree.notice_inline).
+  // The inline bound for notices this node sends (agree.notice_inline), and the most it sends or
+  // takes inline (agree.notice_ceiling).
   std::atomic<size_t> notice_inline{default_notice_inline};
+  std::atomic<size_t> notice_ceiling{max_notice_inline};
 
   // After a commit: one notice per register it altered, to each replica of its set that asks for
   // the space's notices, this node included. Never retried, never waited on.
@@ -626,7 +628,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   std::optional<net::Message> receive_notice(const identity::NodeId& from, const net::Message& message) {
     Notice notice;
     try {
-      notice = decode_notice(message.payload);
+      notice = decode_notice(message.payload, notice_ceiling.load(std::memory_order_relaxed));
     } catch (const net::DecodeError& error) {
       return net::error_reply(400, "invalid_request", error.what());
     }
@@ -1187,8 +1189,17 @@ std::optional<AntiEntropyStats> Agreement::anti_entropy(const std::string& space
 }
 
 void Agreement::set_notice_inline(size_t bytes) {
-  if (bytes > max_notice_inline) throw std::invalid_argument("agree.notice_inline is at most " + std::to_string(max_notice_inline) + " bytes");
+  const auto ceiling = _core->notice_ceiling.load(std::memory_order_relaxed);
+  if (bytes > ceiling) throw std::invalid_argument("agree.notice_inline is at most agree.notice_ceiling, " + std::to_string(ceiling) + " bytes");
   _core->notice_inline.store(bytes, std::memory_order_relaxed);
+}
+
+void Agreement::set_notice_ceiling(size_t bytes) {
+  _core->notice_ceiling.store(bytes, std::memory_order_relaxed);
+  // The bound never passes the ceiling: lowered with it.
+  auto bound = _core->notice_inline.load(std::memory_order_relaxed);
+  while (bound > bytes && !_core->notice_inline.compare_exchange_weak(bound, bytes, std::memory_order_relaxed)) {
+  }
 }
 
 void Agreement::serve(std::string space, std::string capability, std::shared_ptr<AcceptorStore> store, ServeOptions options) {

@@ -594,10 +594,11 @@ Node::Node(asio::io_context& io, NodeConfig config)
       _hlc(std::make_unique<contract::HybridClock>(*_config.wall, *_hlc_ceiling, _config.hlc_max_ahead)),
       _inbound(_config.inbound, _config.state_path, _config.wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
       _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after,
-               _config.state_path / "membership" / "known-nodes.bin", _config.forget_after, _config.time, _config.wall),
+               _config.state_path / "membership" / "known-nodes.bin", _config.forget_after, _config.time, _config.wall, _config.roster_limits),
       _agreed(_identity.id, _config.state_path / "membership" / "agreed-nodes.bin"),
       _telemetry(_identity.id, _config.state_path / "telemetry" / "last-known.bin", _config.time, _config.wall, _config.telemetry_layout,
-                 _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt),
+                 _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt, _config.telemetry_persistence),
+      _events(_config.event_kinds),
       _readiness(_config.planes, _config.wall),
       _activity(_config.time),
       _threads(std::chrono::seconds(1), std::chrono::seconds(60), _config.wall, _config.time, _config.log),
@@ -648,6 +649,8 @@ Node::Node(asio::io_context& io, NodeConfig config)
     _credentials.certificate = std::move(credential);
   }
   if (_config.use_cluster_key || !_config.certificate) _credentials.key = _identity.key;
+  _credentials.speak = _config.wire_versions;
+  _credentials.record_limits = _config.roster_limits.records;
   // The slot table, published on this node's record and checked on every peer's at the
   // handshake: a node with another one never joins (the maintainer, 2026-11-16). A peer that publishes
   // none (an older node) joins, and is refused at every agreement request instead.
@@ -720,6 +723,7 @@ Node::Node(asio::io_context& io, NodeConfig config)
           if (const auto value = record.advert(key)) out.emplace_back(record.id, net::Bytes(value->begin(), value->end()));
         return out;
       });
+  _agreement->set_notice_ceiling(_config.agreement_notice_ceiling);
   _agreement->set_notice_inline(_config.agreement_notice_inline);
   // Tombstones loaded with the roster fence telemetry before anything runs.
   for (const auto& reset : _members.identity_resets()) _telemetry.apply_identity_reset(reset);
@@ -872,10 +876,12 @@ void Node::start() {
   _bound_port = _net->bound_port();
   const auto self = _members.self();
   if (!self.host.empty() && self.port != _bound_port) _members.set_endpoint(self.host, _bound_port);
-  _connectivity =
-      std::make_unique<reach::PublicConnectivity>(_config.connectivity, _identity.id, net::Endpoint{_members.self().host, _bound_port}, _config.gateway,
-                                                  _config.external_ip ? _config.external_ip : reach::ExternalIpLookup(reach::checkip_external_ip),
-                                                  _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _config.wall, _config.log);
+  _connectivity = std::make_unique<reach::PublicConnectivity>(
+      _config.connectivity, _identity.id, net::Endpoint{_members.self().host, _bound_port}, _config.gateway,
+      _config.external_ip ? _config.external_ip : reach::ExternalIpLookup([family = _config.connectivity.external_ip.family](auto timeout) {
+        return reach::checkip_external_ip(timeout, family);
+      }),
+      _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _config.wall, _config.log);
   {
     contract::Lock lock(_refresh_mutex);
     _refreshes_open = true;
@@ -1067,7 +1073,7 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
       try {
         net::Reader reader(request.payload);
         if (reader.u32() != 1) throw net::DecodeError("a pushed record is one record");
-        auto pushed = membership::decode(reader);
+        auto pushed = membership::decode(reader, _config.roster_limits.records);
         reader.finish();
         if (pushed.id != peer.id) return net::Handled::failed(403, "not_permitted", "a pushed record is the sender's own");
         observe_direct(pushed);
@@ -1299,7 +1305,7 @@ void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, 
   auto gathered = std::make_shared<Gathered>();
   gathered->left = peers.size();
   gathered->done = std::move(done);
-  const auto answered = [gathered, self](const identity::NodeId& peer, net::CallOutcome outcome) {
+  const auto answered = [gathered, self, limits = _config.roster_limits.records](const identity::NodeId& peer, net::CallOutcome outcome) {
     // Held: the roster the peer sent back, after merging, carries this node's record as
     // pushed or newer. Anything else, an older peer that ignored the push included, missed.
     std::optional<std::string> why;
@@ -1313,7 +1319,7 @@ void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, 
         const auto count = reader.u32();
         std::optional<NodeRecord> mine;
         for (uint32_t i = 0; i < count && i < 100000; ++i) {
-          auto record = membership::decode(reader);
+          auto record = membership::decode(reader, limits);
           if (record.id == self.id) mine = std::move(record);
         }
         if (!mine)
@@ -1352,9 +1358,10 @@ void Node::merge(std::span<const uint8_t> payload) {
   bool changed = false;
   net::Reader reader(payload);
   const auto count = reader.u32();
-  if (count > 100000) throw net::DecodeError("member list too large");
+  // A peer's list is bounded, never past what this node's own roster may hold.
+  if (count > std::max<uint32_t>(100000, _config.roster_limits.max_nodes)) throw net::DecodeError("member list too large");
   for (uint32_t i = 0; i < count; ++i) {
-    auto node = membership::decode(reader);
+    auto node = membership::decode(reader, _config.roster_limits.records);
     const auto previous = std::find_if(before_all.begin(), before_all.end(), [&](const NodeRecord& n) { return n.id == node.id; });
     changed = changed || previous == before_all.end() || shape_changed(*previous, node);
     if (node.id != _identity.id && _net) _net->note_peer(node);

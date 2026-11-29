@@ -30,7 +30,7 @@ constexpr std::string_view alphanumerics = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij
 
 }  // namespace
 
-std::string percent_decode(std::string_view text, Decoding mode) {
+std::string percent_decode(std::string_view text, Decoding mode, MalformedEscape malformed) {
   std::string out;
   out.reserve(text.size());
   for (size_t i = 0; i < text.size(); ++i) {
@@ -38,6 +38,10 @@ std::string percent_decode(std::string_view text, Decoding mode) {
     if (c == '%') {
       const int high = i + 2 < text.size() ? hex_value(text[i + 1]) : -1;
       const int low = i + 2 < text.size() ? hex_value(text[i + 2]) : -1;
+      if ((high < 0 || low < 0) && malformed == MalformedEscape::literal) {
+        out += c;
+        continue;
+      }
       if (high < 0 || low < 0) throw std::invalid_argument("malformed percent escape at offset " + std::to_string(i) + " of \"" + std::string(text) + "\"");
       out += static_cast<char>((high << 4) | low);
       i += 2;

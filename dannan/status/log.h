@@ -89,19 +89,25 @@ class JsonSink final : public LogSink {
 // returns, and one thread of the stage's own writes the queue through in order.
 // The queue holds `capacity` records; one that finds it full is dropped and
 // counted, and the count is written through as a WARN line, scope "log",
-// after the records queued before it, saying how many went. enabled() is the inner sink's.
+// after the records queued before it, saying how many went. Or, with
+// `on_full` block (0.13.0, the audit), the writer waits for room instead and
+// nothing is dropped; a record from the stage's own thread is still dropped,
+// never waited for. enabled() is the inner sink's.
 // Each record keeps the time write() took it and goes to the inner sink by
 // write_at, so a line's time is its record's, not the queue's wait after it.
 // Destruction writes what is queued and joins the thread. Thread-safe.
 class AsyncSink final : public LogSink {
  public:
-  explicit AsyncSink(std::shared_ptr<LogSink> inner, size_t capacity = 4096);
+  // What a record that finds the queue full does.
+  enum class OnFull : uint8_t { drop, block };
+
+  explicit AsyncSink(std::shared_ptr<LogSink> inner, size_t capacity = 4096, OnFull on_full = OnFull::drop);
   ~AsyncSink() override;
   AsyncSink(const AsyncSink&) = delete;
   AsyncSink& operator=(const AsyncSink&) = delete;
 
   bool enabled(LogLevel level) const noexcept override { return _inner->enabled(level); }
-  // Waits on nothing but the queue's lock.
+  // Waits on nothing but the queue's lock, or, blocking, for room in the queue.
   void write(LogLevel, std::string_view scope, std::string_view message) override;
   void write_at(std::chrono::system_clock::time_point at, LogLevel, std::string_view scope, std::string_view message) override;
   // Records dropped since it was made.
@@ -121,6 +127,7 @@ class AsyncSink final : public LogSink {
 
   const std::shared_ptr<LogSink> _inner;
   const size_t _capacity;
+  const OnFull _on_full;
   mutable contract::Mutex _mutex;
   std::condition_variable _wake;
   std::condition_variable _written;

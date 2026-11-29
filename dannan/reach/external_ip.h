@@ -8,19 +8,24 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
 namespace dannan::reach {
 
-// The address in a lookup service's answer: an IPv4 literal, surrounding
-// space trimmed. Throws std::runtime_error for anything else.
-std::string external_ip_from_body(std::string_view body);
+// Which address family a lookup uses and takes.
+enum class AddressFamily : uint8_t { any, v4, v6 };
+
+// The address in a lookup service's answer: an address literal of `family`,
+// surrounding space trimmed. Throws std::runtime_error for anything else.
+std::string external_ip_from_body(std::string_view body, AddressFamily family = AddressFamily::any);
 
 // This node's address as the internet sees it, from
-// https://checkip.amazonaws.com/ over IPv4, the certificate verified
-// against the system's roots and the host name. Throws with the reason.
-// Waits on the network, within `timeout`.
-std::string checkip_external_ip(std::chrono::milliseconds timeout);
+// https://checkip.amazonaws.com/ over `family` (either, by default: whichever
+// connects first), the certificate verified against the system's roots and
+// the host name. Throws with the reason. Waits on the network, within
+// `timeout`.
+std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family = AddressFamily::any);
 
 }  // namespace dannan::reach

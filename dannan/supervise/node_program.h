@@ -11,11 +11,13 @@
 /// A node binary's main, as a library call: settings, io threads, the node, signals and the drain.
 
 #include <boost/asio/io_context.hpp>
+#include <csignal>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "dannan/config/config.h"
 #include "dannan/contract/completion.h"
@@ -53,6 +55,14 @@ struct ProgramSpec {
   /// Called on the built node before it starts: where a hosted system registers its message types,
   /// before the routes freeze.
   std::function<void(Node&)> prepare;
+  /// The signals that drain the node and stop it, and those that reload (0.13.0: the program's to
+  /// choose; a signal in neither is left as it was). Empty: none caught.
+  std::vector<int> stop_signals{SIGINT, SIGTERM};
+  std::vector<int> reload_signals{SIGHUP};
+  /// Whether a stop signal during the drain ends it at once, exit 1; false: it is ignored.
+  bool second_signal_hard_stop = true;
+  /// Whether SIGPIPE is ignored, so a write to a closed socket or pipe fails rather than kills.
+  bool ignore_sigpipe = true;
 };
 
 /// What the hosted root is given once its node has started. Every member is thread-safe.
@@ -99,12 +109,13 @@ class Program {
 ///   - `--init-custody` makes the node's key custody and prints its root; `--show-identity` prints
 ///     the node's id and public key; each exits;
 ///   - otherwise configure, before_start, then io threads (node.io_threads), the node, prepare,
-///     start, the revocations file applied, and `host`, running until SIGTERM, SIGINT,
-///     Program::stop() or node.seconds.
+///     start, the revocations file applied, and `host`, running until a stop signal (SIGTERM,
+///     SIGINT by default), Program::stop() or node.seconds.
 ///
 /// The first stop drains: readiness.drain(true), every on_drain step within node.drain_ms, then
-/// on_stop, the node's stop, on_exit, exit 0. A second signal stops at once, exit 1. SIGHUP runs
-/// the on_reload steps. A setting that cannot be used exits 2, a failure to start 1, each with one
+/// on_stop, the node's stop, on_exit, exit 0. A second signal stops at once, exit 1, unless
+/// ProgramSpec::second_signal_hard_stop is false. A reload signal (SIGHUP by default) runs the
+/// on_reload steps. A setting that cannot be used exits 2, a failure to start 1, each with one
 /// line on stderr. The helper prints nothing on stdout but `{"event":"node.status",...}` lines,
 /// when node.status_ms is set.
 ///

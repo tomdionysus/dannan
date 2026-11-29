@@ -18,6 +18,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/net/client.h"
+#include "dannan/reach/external_ip.h"
 #include "dannan/status/log.h"
 
 namespace dannan::reach {
@@ -33,6 +34,8 @@ struct ConnectivityConfig {
   struct ExternalIp {
     bool enabled = false;
     std::chrono::milliseconds timeout{3000};
+    // Which family the built-in lookup asks over and takes (0.13.0: IPv4 only before).
+    AddressFamily family = AddressFamily::any;
   } external_ip;
   struct Check {
     bool enabled = false;

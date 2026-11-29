@@ -173,10 +173,10 @@ struct Notice {
   bool repair = false;
 };
 
-/// The inline bound's default and ceiling (the maintainer, 2026-11-29): the node setting
-/// agree.notice_inline.
+/// The inline bound's default (the maintainer, 2026-11-29): the node setting agree.notice_inline.
 inline constexpr size_t default_notice_inline = 4096;
-/// The inline bound's ceiling.
+/// The ceiling's default: the most a notice carries inline, sent or taken (agree.notice_ceiling;
+/// 0.13.0, the audit: the node's to set, alike on every node).
 inline constexpr size_t max_notice_inline = 16384;
 
 /// How a space is served beyond its store.
@@ -286,8 +286,13 @@ class Agreement {
 
   /// The inline bound for the notices this node sends: a value at most this long travels in the
   /// notice. The node sets it from agree.notice_inline.
-  /// @throws std::invalid_argument above max_notice_inline.
+  /// @throws std::invalid_argument above the ceiling (set_notice_ceiling, max_notice_inline by
+  ///   default).
   void set_notice_inline(size_t bytes);
+  /// The most a notice carries inline, sent or taken: a notice whose value is longer is refused
+  /// (400). The node sets it from agree.notice_ceiling; every node of a cluster sets the same. An
+  /// inline bound above it is lowered to it.
+  void set_notice_ceiling(size_t bytes);
   /// Stops serving `space`.
   void unserve(const std::string& space);
 
