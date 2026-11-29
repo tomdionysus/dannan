@@ -731,8 +731,12 @@ Node::~Node() {
 }
 
 void Node::start() {
-  // A cluster nobody could connect to is refused before anything listens.
-  reach::refuse_impossible_cluster(_config.inbound, _config.bootstrap, _members.all(), _identity.id);
+  // A node nobody could connect to is warned of, and refused before anything listens only when
+  // the operator asks.
+  if (const auto why = reach::impossible_cluster(_config.inbound, _config.bootstrap, _members.all(), _identity.id)) {
+    if (_config.refuse_unreachable_cluster) throw std::runtime_error(*why);
+    status::ScopedLogger(_config.log, "node").warn(*why + "; starting anyway");
+  }
   if (_started.exchange(true)) return;
   // Before everything else, so a startup that never finishes still leaves its
   // windows behind.

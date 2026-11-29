@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -84,9 +85,13 @@ class InboundResolver {
   contract::IoMutex _persist_mutex;
 };
 
-// Refuses, with the reason in the operator's terms, a node that takes no
-// inbound connection and either founds the cluster or has only bootstrap
-// peers known to take none either: nothing could ever reach it.
+// Why, in the operator's terms, a node that takes no inbound connection could be reached by
+// nobody (it founds the cluster, or its every bootstrap peer is known to take none either); or
+// nothing when it could be. The node warns of it, and refuses to start only when told to
+// (NodeConfig::refuse_unreachable_cluster, 0.13.0, the audit).
+std::optional<std::string> impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,
+                                              const identity::NodeId& self);
+// As impossible_cluster(), thrown as std::runtime_error.
 void refuse_impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,
                                const identity::NodeId& self);
 

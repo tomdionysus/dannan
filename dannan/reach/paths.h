@@ -185,8 +185,8 @@ struct PathsConfig {
   // Whether this node forwards circuits for others. CONTROL circuits are
   // unconditional (a member must always be able to gossip, commit and hold
   // leases); DATA circuits are budgeted: at most this many at once, the
-  // rest refused, and every byte counted per circuit in Status.
-  bool relay = false;
+  // rest refused, and every byte counted per circuit in Status. On by default (0.13.0, the audit).
+  bool relay = true;
   size_t max_data_circuits = 32;
   // A forced path class (tests and the compose bed); nothing: classified.
   std::optional<membership::PathClass> forced_class;
