@@ -43,11 +43,21 @@ struct Candidate {
   bool operator==(const Candidate&) const = default;
 };
 
-// Bounds every decoder checks and every setter refuses past.
+// The defaults of the bounds every decoder checks and every setter refuses past.
 inline constexpr size_t max_candidates = 16;
 inline constexpr size_t max_adverts = 64;
 inline constexpr size_t max_advert_key = 256;
 inline constexpr size_t max_advert_value = 1024;
+
+// The bounds a node record is held to, its own by the setters and a peer's by every decoder
+// (0.13.0, the audit: the node's to set, the same on every node of a cluster, as a node refuses a
+// peer's record past its own). The counts are u16 on the wire.
+struct RecordLimits {
+  size_t max_candidates = membership::max_candidates;
+  size_t max_adverts = membership::max_adverts;
+  size_t max_advert_key = membership::max_advert_key;
+  size_t max_advert_value = membership::max_advert_value;
+};
 
 // A node as the roster gossips it and every handshake carries it (wire v1,
 // section 3). The adverts are the hosted system's: a store puts its
@@ -94,8 +104,8 @@ struct Pushed {
 };
 
 void encode(net::Writer&, const NodeRecord&);
-// Strings are bounded at 4096 bytes, candidates, adverts and their sizes as
-// above. Throws net::DecodeError, also for a path class out of range.
-NodeRecord decode(net::Reader&);
+// Strings are bounded at 4096 bytes, candidates, adverts and their sizes by
+// `limits`. Throws net::DecodeError, also for a path class out of range.
+NodeRecord decode(net::Reader&, const RecordLimits& limits = {});
 
 }  // namespace dannan::membership

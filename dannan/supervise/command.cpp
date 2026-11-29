@@ -35,14 +35,12 @@ namespace {
 
 using Socket = asio::local::stream_protocol::socket;
 
-// Where a program is looked for: the system's own directories, never the caller's PATH.
-constexpr std::array<const char*, 4> search_path{"/usr/sbin", "/usr/bin", "/sbin", "/bin"};
 constexpr std::chrono::milliseconds reap_every{10};
 
-std::string resolve(const std::string& program) {
+std::string resolve(const std::string& program, const std::vector<std::string>& search_path) {
   if (program.find('/') != std::string::npos) return ::access(program.c_str(), X_OK) == 0 ? program : std::string();
-  for (const char* directory : search_path) {
-    const std::string candidate = std::string(directory) + "/" + program;
+  for (const auto& directory : search_path) {
+    const std::string candidate = directory + "/" + program;
     if (::access(candidate.c_str(), X_OK) == 0) return candidate;
   }
   return {};
@@ -87,7 +85,8 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
   void begin(Invocation invocation, contract::Deadline deadline) {
     const auto& program = invocation.argv.front();
     _max_output = invocation.max_output;
-    const std::string path = resolve(program);
+    _kill_group_on_exit = invocation.kill_group_on_exit;
+    const std::string path = resolve(program, invocation.search_path);
     if (path.empty()) return answer(CommandOutcome::failure(contract::Fault::unavailable, "starting " + program + ": no such program"));
 
     Socket child_input(_strand), child_output(_strand);
@@ -97,7 +96,7 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
     if (failed) return answer(CommandOutcome::failure(contract::Fault::unavailable, "starting " + program + ": " + failed.message()));
     int output_fd = invocation.output_file ? -1 : child_output.native_handle();
     if (invocation.output_file) {
-      _file = ::open(invocation.output_file->c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+      _file = ::open(invocation.output_file->c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, static_cast<mode_t>(invocation.output_mode));
       if (_file < 0)
         return answer(CommandOutcome::failure(contract::Fault::unavailable, "opening " + invocation.output_file->string() + ": " + std::strerror(errno)));
       output_fd = _file;
@@ -130,9 +129,9 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
     std::vector<char*> argv;
     for (auto& argument : invocation.argv) argv.push_back(argument.data());
     argv.push_back(nullptr);
-    std::string path_variable = "PATH=/usr/sbin:/usr/bin:/sbin:/bin";
-    std::string locale = "LC_ALL=C";
-    std::array<char*, 3> environment{path_variable.data(), locale.data(), nullptr};
+    std::vector<char*> environment;
+    for (auto& variable : invocation.environment) environment.push_back(variable.data());
+    environment.push_back(nullptr);
     const int spawned = ::posix_spawn(&_pid, path.c_str(), &actions, &attributes, argv.data(), environment.data());
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
@@ -146,7 +145,7 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
     if (spawned != 0) return answer(CommandOutcome::failure(contract::Fault::unavailable, "starting " + program + ": " + std::strerror(spawned)));
     _running = true;
     // Before it is given its input, so whatever it reads it reads at its niceness.
-    if (invocation.nice > 0) (void)::setpriority(PRIO_PROCESS, static_cast<id_t>(_pid), invocation.nice);
+    if (invocation.nice != 0) (void)::setpriority(PRIO_PROCESS, static_cast<id_t>(_pid), invocation.nice);
 
     _deadline.expires_after(deadline);
     _deadline.async_wait([self = shared_from_this()](const boost::system::error_code& ec) {
@@ -183,10 +182,10 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
 
   void read() {
     _output.async_read_some(asio::buffer(_chunk), [self = shared_from_this()](const boost::system::error_code& ec, size_t got) {
-      if (got > 0) {
-        const size_t room = self->_max_output - std::min(self->_max_output, self->_result.output.size());
-        self->_result.output.append(self->_chunk.data(), std::min(room, got));
-        if (got > room) self->_result.truncated = true;
+      self->keep(got);
+      if (self->_drain_at_exit && (!ec || ec == asio::error::operation_aborted)) {
+        self->drain_and_close_output();
+        return self->maybe_finish();
       }
       if (ec) {
         boost::system::error_code ignored;
@@ -199,7 +198,7 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
   }
 
   // Polls for the leader's exit without blocking the io context. On it, whatever the leader left
-  // in its group is killed, then the leader is reaped.
+  // in its group is killed (unless the caller keeps it), then the leader is reaped.
   void reap() {
     siginfo_t info{};
     if (::waitid(P_PID, static_cast<id_t>(_pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == 0) {
@@ -207,7 +206,8 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
       _reap.async_wait([self = shared_from_this()](const boost::system::error_code&) { self->reap(); });
       return;
     }
-    kill_group();
+    const bool keep_group = !_kill_group_on_exit && !_timed_out && !_cancelled;
+    if (!keep_group) kill_group();
     int status = 0;
     const pid_t gone = ::waitpid(_pid, &status, 0);
     _reaped = true;
@@ -215,7 +215,32 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
     _deadline.cancel();
     if (gone < 0) return answer(CommandOutcome::failure(contract::Fault::unavailable, std::string("waiting for the program: ") + std::strerror(errno)));
     _result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+    // What it started may hold the output open for good: the pending read is cancelled, and its
+    // handler takes what is there now and lets go.
+    if (keep_group && !_output_closed) {
+      _drain_at_exit = true;
+      boost::system::error_code ignored;
+      _output.cancel(ignored);
+    }
     maybe_finish();
+  }
+
+  // With no read pending: what the output holds now, then closed.
+  void drain_and_close_output() {
+    boost::system::error_code ec;
+    for (size_t waiting = _output.available(ec); !ec && waiting > 0; waiting = _output.available(ec)) {
+      const size_t got = _output.read_some(asio::buffer(_chunk.data(), std::min(waiting, _chunk.size())), ec);
+      keep(got);
+    }
+    _output.close(ec);
+    _output_closed = true;
+  }
+
+  void keep(size_t got) {
+    if (got == 0) return;
+    const size_t room = _max_output - std::min(_max_output, _result.output.size());
+    _result.output.append(_chunk.data(), std::min(room, got));
+    if (got > room) _result.truncated = true;
   }
 
   // Answered once the leader is reaped and its output has ended (the group's killed, so it does).
@@ -256,13 +281,16 @@ class ProcessCommands::Run : public std::enable_shared_from_this<Run> {
   bool _output_closed = false;
   bool _timed_out = false;
   bool _cancelled = false;
+  bool _kill_group_on_exit = true;
+  // The leader has gone and its group is kept: the read in flight ends the output.
+  bool _drain_at_exit = false;
 };
 
 ProcessCommands::~ProcessCommands() { stop(); }
 
 uint64_t ProcessCommands::run(Invocation invocation, contract::Deadline deadline, contract::Executor executor, contract::Done<CommandOutcome> done) {
   if (invocation.argv.empty() || invocation.argv.front().empty()) throw std::invalid_argument("a command needs a program to run");
-  if (invocation.nice < 0 || invocation.nice > 19) throw std::invalid_argument("a command's nice value is 0 to 19");
+  if (invocation.nice < -20 || invocation.nice > 19) throw std::invalid_argument("a command's nice value is -20 to 19");
   std::shared_ptr<Run> run;
   uint64_t id = 0;
   {

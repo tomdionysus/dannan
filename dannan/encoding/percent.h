@@ -26,10 +26,14 @@ enum class Decoding : uint8_t {
   form,
 };
 
-// Decodes `text`. Throws std::invalid_argument for a malformed escape ('%'
-// not followed by two hex digits, as in "%zz" or "100%"): never passed
-// through.
-std::string percent_decode(std::string_view text, Decoding mode = Decoding::strict);
+// What a malformed escape ('%' not followed by two hex digits, as in "%zz" or
+// "100%") does: kept as it is written, as a browser does (the default from
+// 0.13.0, the maintainer's ruling: decoding is lenient), or refused.
+enum class MalformedEscape : uint8_t { literal, refuse };
+
+// Decodes `text`. With MalformedEscape::refuse, throws std::invalid_argument
+// for a malformed escape.
+std::string percent_decode(std::string_view text, Decoding mode = Decoding::strict, MalformedEscape malformed = MalformedEscape::literal);
 
 // The bytes an encoding leaves literal; everything else becomes %XX. '%' is
 // always encoded, and so is '+' where a space is written as '+', so every

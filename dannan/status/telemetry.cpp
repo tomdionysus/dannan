@@ -22,9 +22,6 @@ namespace dannan::status {
 namespace {
 
 constexpr std::array<uint8_t, 8> magic{'D', 'N', 'N', 'T', 'E', 'L', '0', '1'};
-constexpr uint32_t max_set_records = 65536;
-constexpr size_t max_persisted = 1024;
-constexpr uint64_t max_persisted_bytes = 16ull * 1024 * 1024;
 
 // The width each core field must have; zero for a text field.
 std::optional<size_t> core_width(uint16_t id) {
@@ -284,21 +281,23 @@ net::Bytes encode_telemetry_set(const std::vector<Telemetry>& records) {
   return writer.take();
 }
 
-std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes) {
+std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes, uint32_t max_records) {
   net::Reader reader(bytes);
   if (reader.fixed<8>() != magic) throw net::DecodeError("bad telemetry set");
   const auto count = reader.u32();
-  if (count > max_set_records) throw net::DecodeError("too many telemetry records");
+  if (count > max_records) throw net::DecodeError("too many telemetry records");
   std::vector<Telemetry> out;
-  out.reserve(count);
+  // A count is a claim until its records are read: reserved only up to a modest figure.
+  out.reserve(std::min<uint32_t>(count, 1024));
   for (uint32_t i = 0; i < count; ++i) out.push_back(decode_record(reader));
   reader.finish();
   return out;
 }
 
 TelemetryStore::TelemetryStore(identity::NodeId self, std::filesystem::path persisted_path, const contract::TimeSource* time, const contract::WallClock* wall,
-                               std::vector<uint16_t> layout, std::optional<identity::NodeId> boot)
-    : _self(self),
+                               std::vector<uint16_t> layout, std::optional<identity::NodeId> boot, TelemetryPersistence limits)
+    : _limits(limits),
+      _self(self),
       _boot(boot ? *boot : identity::NodeId::random()),
       _path(std::move(persisted_path)),
       _time(time),
@@ -311,13 +310,17 @@ TelemetryStore::TelemetryStore(identity::NodeId self, std::filesystem::path pers
   if (_path.empty() || !std::filesystem::exists(_path)) return;
   try {
     const auto size = std::filesystem::file_size(_path);
-    if (size > max_persisted_bytes) throw std::runtime_error("persisted telemetry is too large");
+    if (size > _limits.max_bytes) throw std::runtime_error("persisted telemetry is too large");
     std::ifstream input(_path, std::ios::binary);
     net::Bytes bytes(static_cast<size_t>(size));
     if (!input || (size && !input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))))
       throw std::runtime_error("cannot read persisted telemetry");
-    auto records = decode_telemetry_set(bytes);
-    if (records.size() > max_persisted) throw std::runtime_error("persisted telemetry has too many records");
+    auto records = decode_telemetry_set(bytes, std::numeric_limits<uint32_t>::max());
+    // Past the bound (a file from a node that kept more): the newest are kept, never none.
+    if (records.size() > _limits.max_records) {
+      std::sort(records.begin(), records.end(), [](const Telemetry& a, const Telemetry& b) { return a.observed_unix_ms() > b.observed_unix_ms(); });
+      records.resize(_limits.max_records);
+    }
     for (auto& record : records) {
       const auto node = record.node_id();
       const auto held = _persisted.find(node);
@@ -480,7 +483,7 @@ void TelemetryStore::persist() {
   std::vector<Telemetry> records;
   for (auto& [_, record] : merged) records.push_back(std::move(record));
   std::sort(records.begin(), records.end(), [](const Telemetry& a, const Telemetry& b) { return a.observed_unix_ms() > b.observed_unix_ms(); });
-  if (records.size() > max_persisted) records.resize(max_persisted);
+  if (records.size() > _limits.max_records) records.resize(_limits.max_records);
   const auto encoded = encode_telemetry_set(records);
   identity::durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
   contract::Lock lock(_mutex);
