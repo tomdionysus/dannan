@@ -669,8 +669,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       out.served = held.slot.served;
       std::vector<size_t> order;
       for (size_t i = 0; i < held.names.size() && i < held.states.size(); ++i)
-        if (!request.after || *request.after < held.names[i]) order.push_back(i);
-      std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return held.names[a] < held.names[b]; });
+        if (!request.after || name_before(*request.after, held.names[i])) order.push_back(i);
+      std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return name_before(held.names[a], held.names[b]); });
       // Bounded by count and by bytes, so a page of long names stays one message.
       size_t bytes = 0;
       for (const auto i : order) {

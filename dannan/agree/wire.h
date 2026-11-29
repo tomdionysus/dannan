@@ -101,6 +101,11 @@ struct NamesAnswer {
   std::vector<uint8_t> has_value;
   bool more = false;
 };
+// Whether `a` sorts before `b` in byte order, compared a byte at a time: the order a names page
+// keeps. Written out because GCC 14 at -O2 misreads std::vector's operator< (a memcmp whose bound
+// it cannot see) as reading past an object (-Wstringop-overread), in release builds only.
+bool name_before(std::span<const uint8_t> a, std::span<const uint8_t> b) noexcept;
+
 // The most names one page carries, whatever a request asks for.
 inline constexpr uint32_t max_names_page = 1024;
 
