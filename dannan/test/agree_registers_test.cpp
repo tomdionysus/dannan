@@ -355,20 +355,299 @@ TEST(Registers, FoundedOntoASetOnlyItVotes) {
   for (const auto& node : out.accepted) EXPECT_TRUE(std::find(ours.begin(), ours.end(), node) != ours.end());
 }
 
-// Another node's facade, which has never seen the move, learns it from the refusal and retries
-// within the call's deadline.
+// A member of the new set whose facade has never seen the move learns it from the refusal and
+// retries within the call's deadline.
 TEST(Registers, AFacadeFollowsAMoveItWasNotTold) {
   World world(24);
   Cluster cluster(world, 5, NetworkFaults{});
   const auto exec = world.io.get_executor();
   Registers mover(cluster.agreement(0), Cluster::space, cluster.time());
   ASSERT_TRUE(ran(world, [&](auto done) { mover.found_on(cluster.ids({2, 3, 4}), 20000ms, exec, done); }).committed);
-  Registers stale(cluster.agreement(1), Cluster::space, cluster.time());
+  Registers stale(cluster.agreement(3), Cluster::space, cluster.time());
   const Name name{'s'};
   EXPECT_EQ(stale.serving(slot_of(name, Cluster::slots)).version, 0u);
   const auto out = ran(world, [&](auto done) { stale.change(name, write(reply("v")), 5000ms, exec, done); });
   ASSERT_TRUE(out.committed) << out.why;
   EXPECT_EQ(stale.serving(slot_of(name, Cluster::slots)).version, 1u);
+}
+
+// A node outside the slot's set cannot change its names (the acceptors refuse a proposer that is
+// not a member, which is what keeps a Lugh-only set Lugh's): it is told so, never left waiting.
+// Forwarding a change to a member is item 3's.
+TEST(Registers, ANodeOutsideTheSetIsRefusedSayingSo) {
+  World world(26);
+  Cluster cluster(world, 5, NetworkFaults{});
+  const auto exec = world.io.get_executor();
+  Registers mover(cluster.agreement(2), Cluster::space, cluster.time());
+  ASSERT_TRUE(ran(world, [&](auto done) { mover.found_on(cluster.ids({2, 3, 4}), 20000ms, exec, done); }).committed);
+  Registers outside(cluster.agreement(0), Cluster::space, cluster.time());
+  const auto out = ran(world, [&](auto done) { outside.change(Name{'x'}, write(reply("v")), 5000ms, exec, done); });
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.declined);
+  EXPECT_NE(out.why.find("not in the replica set"), std::string::npos) << out.why;
+}
+
+// Commit notices: every node in `asking` serves with a handler recording what it is told.
+struct Told {
+  std::vector<std::vector<Notice>> by_node;
+};
+std::shared_ptr<Told> asking(World& world, Cluster& cluster, std::vector<size_t> nodes) {
+  auto told = std::make_shared<Told>();
+  told->by_node.resize(cluster.size());
+  cluster.options_for = [told, nodes, &world](size_t i) {
+    ServeOptions options;
+    if (std::find(nodes.begin(), nodes.end(), i) != nodes.end()) {
+      options.on_committed = [told, i](Notice notice) { told->by_node[i].push_back(std::move(notice)); };
+      options.executor = world.io.get_executor();
+    }
+    return options;
+  };
+  for (size_t i = 0; i < cluster.size(); ++i) {
+    cluster.crash(i);
+    cluster.restart(i);
+  }
+  return told;
+}
+
+// Every notice in flight delivered: the world run on past the change's own end.
+void settle(World& world) {
+  const auto until = world.now_ms() + 5000;
+  world.run_until([&] { return world.now_ms() >= until; }, 2'000'000);
+}
+
+TEST(Notices, ACommitIsToldToEveryReplicaThatAsks) {
+  World world(31);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = asking(world, cluster, {0, 1, 2});
+  const Name name{'n'};
+  const auto out = changed(world, cluster, 0, name, set_to(reply("v1")));
+  ASSERT_TRUE(out.committed);
+  settle(world);
+  for (size_t i = 0; i < 3; ++i) {
+    ASSERT_EQ(told->by_node[i].size(), 1u) << i;
+    const auto& notice = told->by_node[i][0];
+    EXPECT_EQ(notice.space, Cluster::space);
+    EXPECT_EQ(notice.slot, 0u);
+    EXPECT_EQ(notice.name, name);
+    EXPECT_EQ(notice.version, version_of(out.changed_at[0]));
+    EXPECT_TRUE(notice.previous.empty()) << "a new name replaced nothing";
+    EXPECT_EQ(notice.value, reply("v1"));
+    EXPECT_FALSE(notice.deleted);
+    EXPECT_FALSE(notice.repair);
+  }
+}
+
+// Each notice names the version it replaced, so a receiver that missed one sees the gap.
+TEST(Notices, EachIsChainedToTheVersionItReplaced) {
+  World world(32);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = asking(world, cluster, {1});
+  const Name name{'c'};
+  const auto first = changed(world, cluster, 0, name, set_to(reply("a")));
+  const auto second = changed(world, cluster, 2, name, set_to(reply("b")));
+  ASSERT_TRUE(first.committed && second.committed);
+  settle(world);
+  ASSERT_EQ(told->by_node[1].size(), 2u);
+  // Delivered in any order; chained all the same.
+  const auto& by_version = told->by_node[1][0].version == version_of(second.changed_at[0]) ? told->by_node[1][0] : told->by_node[1][1];
+  EXPECT_EQ(by_version.version, version_of(second.changed_at[0]));
+  EXPECT_EQ(by_version.previous, version_of(first.changed_at[0]));
+}
+
+TEST(Notices, OnlyReplicasThatAskAreTold) {
+  World world(33);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = asking(world, cluster, {0, 2});
+  ASSERT_TRUE(changed(world, cluster, 1, Name{'o'}, set_to(reply("v"))).committed);
+  settle(world);
+  EXPECT_EQ(told->by_node[0].size(), 1u);
+  EXPECT_TRUE(told->by_node[1].empty());
+  EXPECT_EQ(told->by_node[2].size(), 1u);
+}
+
+// What alters nothing tells nothing: a read, a decline, a change that writes the same value.
+TEST(Notices, ReadsDeclinesAndUnchangedValuesTellNothing) {
+  World world(34);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = asking(world, cluster, {0, 1, 2});
+  const Name name{'r'};
+  ASSERT_TRUE(changed(world, cluster, 0, name, set_to(reply("same"))).committed);
+  settle(world);
+  for (size_t i = 0; i < 3; ++i) told->by_node[i].clear();
+  std::optional<Outcome> read;
+  cluster.agreement(1).read(Cluster::space, 0, {name}, cluster.genesis().nodes, Cluster::genesis_version, {}, 5000ms, world.io.get_executor(),
+                            [&](Outcome outcome) { read = std::move(outcome); });
+  world.run_until([&] { return read.has_value(); }, 2'000'000);
+  ASSERT_TRUE(read && read->committed);
+  EXPECT_TRUE(changed(world, cluster, 2, name, declining()).declined);
+  ASSERT_TRUE(changed(world, cluster, 0, name, set_to(reply("same"))).committed);
+  settle(world);
+  for (size_t i = 0; i < 3; ++i) EXPECT_TRUE(told->by_node[i].empty()) << i;
+}
+
+// A value past the inline bound goes as its version only, for the receiver to read.
+TEST(Notices, AValuePastTheInlineBoundGoesAsItsVersionOnly) {
+  World world(35);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = asking(world, cluster, {1});
+  cluster.agreement(0).set_notice_inline(4);
+  ASSERT_TRUE(changed(world, cluster, 0, Name{'b'}, set_to(reply("12345"))).committed);
+  ASSERT_TRUE(changed(world, cluster, 0, Name{'s'}, set_to(reply("1234"))).committed);
+  settle(world);
+  ASSERT_EQ(told->by_node[1].size(), 2u);
+  for (const auto& notice : told->by_node[1]) {
+    if (notice.name == Name{'b'}) {
+      EXPECT_FALSE(notice.value);
+    }
+    if (notice.name == Name{'s'}) {
+      EXPECT_EQ(notice.value, reply("1234"));
+    }
+    EXPECT_FALSE(notice.deleted);
+  }
+  EXPECT_THROW(cluster.agreement(0).set_notice_inline(max_notice_inline + 1), std::invalid_argument);
+  EXPECT_NO_THROW(cluster.agreement(0).set_notice_inline(max_notice_inline));
+}
+
+TEST(Notices, AForgetIsToldAsDeleted) {
+  World world(36);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = asking(world, cluster, {2});
+  const Name name{'d'};
+  const auto written = changed(world, cluster, 0, name, set_to(reply("v")));
+  ASSERT_TRUE(written.committed);
+  std::optional<Outcome> forgot;
+  cluster.agreement(1).forget(Cluster::space, 0, {name}, cluster.genesis().nodes, Cluster::genesis_version, 5000ms, world.io.get_executor(),
+                              [&](Outcome outcome) { forgot = std::move(outcome); });
+  world.run_until([&] { return forgot.has_value(); }, 2'000'000);
+  ASSERT_TRUE(forgot && forgot->committed) << (forgot ? forgot->why : "");
+  settle(world);
+  ASSERT_EQ(told->by_node[2].size(), 2u);
+  const auto& last = told->by_node[2][0].deleted ? told->by_node[2][0] : told->by_node[2][1];
+  EXPECT_TRUE(last.deleted);
+  EXPECT_FALSE(last.value);
+  EXPECT_EQ(last.previous, version_of(written.changed_at[0]));
+}
+
+// Recovery (Mimir 2a): a node that lost its state learns its slots, pages their names, catches
+// them up, hands each register over, and only then may vote.
+struct Recovered {
+  std::map<std::pair<Slot, Name>, std::pair<std::optional<Bytes>, Bytes>> registers;
+};
+
+Outcome recovered(World& world, Cluster& cluster, size_t at, Recovered& into, std::chrono::milliseconds deadline = 60000ms) {
+  std::optional<Outcome> out;
+  cluster.agreement(at).recover(
+      Cluster::space, deadline, world.io.get_executor(),
+      [&](Slot slot, const Name& name, const std::optional<Bytes>& value, const Bytes& version) { into.registers[{slot, name}] = {value, version}; },
+      [&](Outcome outcome) { out = std::move(outcome); });
+  world.run_until([&] { return out.has_value(); }, 20'000'000);
+  EXPECT_TRUE(out);
+  return out ? *out : Outcome{};
+}
+
+Outcome changed_in(World& world, Cluster& cluster, size_t at, Slot slot, const Name& name, Bytes value) {
+  std::optional<Outcome> out;
+  cluster.agreement(at).change(Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version, set_to(std::move(value)), {}, 5000ms,
+                               world.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
+  world.run_until([&] { return out.has_value(); }, 2'000'000);
+  return out ? *out : Outcome{};
+}
+
+Name numbered(size_t i) {
+  const auto text = "n" + std::to_string(i);
+  return Name(text.begin(), text.end());
+}
+
+TEST(Recovery, AWipedNodeRecoversEveryRegisterBeforeItVotes) {
+  World world(41);
+  Cluster cluster(world, 3, NetworkFaults{});
+  // More than one page in slot 0, and some in every other slot.
+  std::map<std::pair<Slot, Name>, Bytes> written;
+  for (size_t i = 0; i < 1100; ++i) {
+    const auto name = numbered(i);
+    const Slot slot = i < 1050 ? 0 : static_cast<Slot>(1 + i % 3);
+    const auto out = changed_in(world, cluster, i % 3, slot, name, reply("v" + std::to_string(i)));
+    ASSERT_TRUE(out.committed) << i << " " << out.why;
+    written[{slot, name}] = reply("v" + std::to_string(i));
+  }
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  ASSERT_FALSE(cluster.store(2).ready());
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(2).ready());
+  ASSERT_EQ(into.registers.size(), written.size());
+  for (const auto& [key, value] : written) {
+    const auto found = into.registers.find(key);
+    ASSERT_NE(found, into.registers.end());
+    EXPECT_EQ(found->second.first, value);
+    EXPECT_TRUE(ballot_of(found->second.second));
+  }
+  // It votes again: with another node silent, a change commits on it.
+  for (size_t j = 0; j < 3; ++j) {
+    cluster.block(0, j);
+    cluster.block(j, 0);
+  }
+  EXPECT_TRUE(changed_in(world, cluster, 1, 0, numbered(0), reply("after")).committed);
+}
+
+// Nobody else to learn from: a cluster of one is recovered at once.
+TEST(Recovery, AClusterOfOneRecoversAtOnce) {
+  World world(42);
+  Cluster cluster(world, 1, NetworkFaults{});
+  cluster.crash(0);
+  cluster.restart(0, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, 0, into);
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(into.registers.empty());
+  EXPECT_TRUE(cluster.store(0).ready());
+}
+
+// Only this node's slots: one moved to a set without it is left alone.
+TEST(Recovery, ASlotThisNodeDoesNotServeIsLeft) {
+  World world(43);
+  Cluster cluster(world, 5, NetworkFaults{});
+  const auto exec = world.io.get_executor();
+  for (Slot slot = 0; slot < Cluster::slots; ++slot) ASSERT_TRUE(changed_in(world, cluster, 0, slot, Name{'k'}, reply("v")).committed);
+  std::optional<Outcome> moved;
+  cluster.agreement(0).transfer(Cluster::space, 0, cluster.genesis().nodes, 0, cluster.ids({0, 1, 2}), 1, 10000ms, exec,
+                                [&](Outcome outcome) { moved = std::move(outcome); });
+  world.run_until([&] { return moved.has_value(); }, 4'000'000);
+  ASSERT_TRUE(moved && moved->committed);
+  cluster.crash(4);
+  cluster.restart(4, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, 4, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(into.registers.size(), Cluster::slots - 1u);
+  EXPECT_FALSE(into.registers.contains({0, Name{'k'}}));
+}
+
+// Every replica gone: told why within the deadline, not left waiting, and not made ready.
+TEST(Recovery, NoReplicaAnsweringEndsItSayingSo) {
+  World world(44);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, Name{'k'}, reply("v")).committed);
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  for (size_t j = 0; j < 3; ++j)
+    if (j != 2) {
+      cluster.block(2, j);
+      cluster.block(j, 2);
+    }
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into, 10000ms);
+  EXPECT_FALSE(out.committed);
+  EXPECT_NE(out.why.find("slot 0"), std::string::npos) << out.why;
+  EXPECT_FALSE(cluster.store(2).ready());
+}
+
+TEST(Recovery, AnUnservedSpaceIsRefused) {
+  World world(45);
+  Cluster cluster(world, 1, NetworkFaults{});
+  EXPECT_THROW(cluster.agreement(0).recover("other", 1000ms, world.io.get_executor(), {}, [](Outcome) {}), std::invalid_argument);
 }
 
 TEST(Registers, FoundingOntoNoNodesIsRefused) {

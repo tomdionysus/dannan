@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "dannan/agree/wire.h"
 #include "dannan/net/codec.h"
 
 namespace dannan::agree {
@@ -21,12 +22,10 @@ constexpr uint32_t max_window_entries = 1u << 20;
 
 }  // namespace
 
+// The wire's own ordered form (encode_ballot, Louhi's fencing token), as bytes.
 Bytes version_of(const Ballot& ballot) {
-  net::Writer out;
-  out.u64(ballot.counter);
-  out.fixed(ballot.node.bytes);
-  out.fixed(ballot.epoch.bytes);
-  return out.take();
+  const auto bytes = encode_ballot(ballot);
+  return Bytes(bytes.begin(), bytes.end());
 }
 
 std::optional<Ballot> ballot_of(std::span<const uint8_t> version) {

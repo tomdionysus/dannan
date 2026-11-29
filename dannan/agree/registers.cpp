@@ -19,7 +19,8 @@ namespace asio = boost::asio;
 // rarely, and a call chasing them past this is better told why.
 constexpr int max_moves = 8;
 
-using Attempt = std::function<void(const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> done)>;
+// One try of a call on a set, told once.
+using Try = std::function<void(const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> done)>;
 
 }  // namespace
 
@@ -51,8 +52,16 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   }
 
   // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.
-  void run(Slot slot, Attempt attempt, contract::TimePoint until, int moves, std::function<void(Outcome)> done) {
+  void run(Slot slot, Try attempt, contract::TimePoint until, int moves, std::function<void(Outcome)> done) {
     const auto set = serving(slot);
+    // The acceptors refuse a proposer outside the set, so it is told at once rather than at its
+    // deadline. Forwarding to a member is item 3's.
+    if (moves > 0 && !set.contains(agreement.self())) {
+      Outcome out;
+      out.serving = set;
+      out.why = "this node is not in the replica set that serves slot " + std::to_string(slot) + ", which alone may change its names";
+      return done(std::move(out));
+    }
     auto next = [self = shared_from_this(), slot, attempt, until, moves, done = std::move(done), set](Outcome out) mutable {
       const bool moved = !out.committed && !out.declined && !out.unknown && out.serving && out.serving->version > set.version;
       if (moved) self->learn(slot, *out.serving);
@@ -158,9 +167,10 @@ void Registers::found_on(std::vector<identity::NodeId> set, std::chrono::millise
   founding->executor = executor;
   founding->done = std::move(done);
   if (founding->set.empty()) return founding->finish("a space is founded onto a set of at least one node");
+  // Founded already, its slots refuse the genesis set: the moves decide, slot by slot, and a slot
+  // that cannot be moved says why.
   _shared->agreement.found(_shared->space, deadline, executor, [founding](Outcome founded) {
     founding->out.attempts += founded.attempts;
-    if (!founded.committed) return founding->finish("not founded: " + founded.why);
     founding->step();
   });
 }
