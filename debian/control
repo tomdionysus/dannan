@@ -8,6 +8,7 @@ Build-Depends:
  libboost-dev (>= 1.83),
  libssl-dev,
  libyaml-cpp-dev,
+ zlib1g-dev,
  libgtest-dev <!nocheck>,
  libgmock-dev <!nocheck>,
 Standards-Version: 4.7.0

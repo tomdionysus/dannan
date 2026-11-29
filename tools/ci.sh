@@ -25,7 +25,7 @@
 #                          DEB_BUILD_OPTIONS (parallel=N, say) is kept, with nocheck added
 #
 # Builds go under build-ci/ (DANNAN_CI_OUT to move it). Needs g++ cmake
-# ninja-build libboost-dev libssl-dev libyaml-cpp-dev libgtest-dev libgmock-dev,
+# ninja-build libboost-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev,
 # and for its step clang, clang-format, lcov, abigail-tools (abi; the tags fetched), or doxygen.
 
 set -eu

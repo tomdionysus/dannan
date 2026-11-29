@@ -3,7 +3,7 @@
 ## From source
 
 Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.83 or later (Asio,
-headers only), OpenSSL 3 and yaml-cpp; GoogleTest for the tests.
+headers only), OpenSSL 3, yaml-cpp and zlib; GoogleTest for the tests.
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDANNAN_BUILD_TESTING=ON

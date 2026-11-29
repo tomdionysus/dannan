@@ -10,7 +10,7 @@
 # runs on each gate; with DANNAN_BUILD_FUZZING, each also builds as its own
 # binary: a libFuzzer fuzzer where the compiler has libFuzzer, otherwise a
 # replay driver over files. The harness itself is dannan::testing's.
-set(DANNAN_FUZZ_TARGETS agree handshake level0 records)
+set(DANNAN_FUZZ_TARGETS agree handshake level0 records zlib)
 
 add_library(dannan_fuzz_targets OBJECT)
 foreach(target ${DANNAN_FUZZ_TARGETS})
