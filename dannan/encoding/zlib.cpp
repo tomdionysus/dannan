@@ -17,7 +17,18 @@
 namespace dannan::encoding {
 namespace {
 
-int window_bits(Framing framing) { return framing == Framing::zlib ? 15 : -15; }
+// zlib's own spelling of each framing: 15 the zlib header, negative none, 16 added gzip's.
+int window_bits(Framing framing) {
+  switch (framing) {
+    case Framing::zlib:
+      return 15;
+    case Framing::raw:
+      return -15;
+    case Framing::gzip:
+      return 15 + 16;
+  }
+  return 15;
+}
 
 // zlib counts in uInt: a span past that is fed in turns.
 uInt clamp(size_t size) { return static_cast<uInt>(std::min<size_t>(size, UINT_MAX)); }

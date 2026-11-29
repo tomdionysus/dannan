@@ -41,8 +41,25 @@ TEST(Zlib, InflatesAKnownStream) {
   EXPECT_EQ(out.consumed, stream.size());
 }
 
+// gzip (RFC 1952), git's Content-Encoding for large upload-pack bodies: its magic, its trailer
+// checked, and never mistaken for the zlib framing.
+TEST(Zlib, GzipFramingIsGzips) {
+  const auto input = varied(5000);
+  const auto packed = deflate(input, 6, Framing::gzip);
+  ASSERT_GE(packed.size(), 18u);
+  EXPECT_EQ(packed[0], 0x1f);
+  EXPECT_EQ(packed[1], 0x8b);
+  EXPECT_EQ(inflate(packed, 5000, Framing::gzip).bytes, input);
+  EXPECT_THROW(inflate(packed, 5000, Framing::zlib), std::runtime_error);
+  EXPECT_THROW(inflate(deflate(input), 5000, Framing::gzip), std::runtime_error);
+  // A corrupt CRC-32 in the trailer is refused.
+  auto bad = packed;
+  bad[bad.size() - 5] ^= 0xff;
+  EXPECT_THROW(inflate(bad, 5000, Framing::gzip), std::runtime_error);
+}
+
 TEST(Zlib, RoundTripsEverySizeLevelAndFraming) {
-  for (const auto framing : {Framing::zlib, Framing::raw})
+  for (const auto framing : {Framing::zlib, Framing::raw, Framing::gzip})
     for (const int level : {0, 1, 6, 9})
       for (const size_t size : {size_t{0}, size_t{1}, size_t{100}, size_t{70000}, size_t{300000}}) {
         const auto input = varied(size);
