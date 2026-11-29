@@ -23,6 +23,7 @@
 
 #include "dannan/agree/caspaxos.h"
 #include "dannan/agree/operations.h"
+#include "dannan/agree/transaction.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/net/codec.h"
@@ -206,6 +207,53 @@ struct AntiEntropyStats {
   uint64_t names_repaired = 0;
 };
 
+/// One slot's part of a transaction (atomic commit, 0.14.0): its slot, its set as for change(), and
+/// its names. The proposing node must be in the set until item 3's forwarding.
+struct TxnPart {
+  /// The slot.
+  Slot slot = 0;
+  /// Its replica set, as for change().
+  std::vector<identity::NodeId> replicas;
+  /// The set's version.
+  uint64_t version = 0;
+  /// Its names, none reserved.
+  std::vector<Name> names;
+};
+
+/// What a transaction's function makes of every part's current values (part by part, name by
+/// name): the new values in the same shape and a result; or a decline, and nothing is written.
+struct TxnChanged {
+  /// New values, part by part, name by name (none: absent).
+  std::vector<std::vector<std::optional<Bytes>>> values;
+  /// The caller's result.
+  Bytes result;
+  /// Nothing is written: the transaction aborts, told as declined.
+  bool decline = false;
+};
+
+/// What transact() did: never a boolean.
+struct TxnOutcome {
+  /// Whether it committed: its record decided committed, so every part's new values are the
+  /// transaction's, whatever is still being resolved.
+  bool committed = false;
+  /// The function declined: nothing was written.
+  bool declined = false;
+  /// The transaction.
+  TxnId id;
+  /// The hybrid clock's stamp chosen at decide.
+  uint64_t commit_stamp = 0;
+  /// Committed: the new values, part by part.
+  std::vector<std::vector<std::optional<Bytes>>> values;
+  /// Committed: the function's result.
+  Bytes result;
+  /// Not committed: the part that could not be locked, when one could not.
+  std::optional<size_t> refused_part;
+  /// Not committed: why.
+  std::string why;
+  /// Not committed, and the decide may have been taken: settled by reading the record.
+  bool unknown = false;
+};
+
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
 ///
 /// Each space a hosted system serves is divided into slots (slot_of()), each served by a replica set
@@ -359,6 +407,25 @@ class Agreement {
   void catch_up(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
                 std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
+  /// Changes names in several slots together (atomic commit, item 26, 0.14.0;
+  /// TODO/2026-11-29-atomic-commit.md): every part's names locked, each by an intent in its value,
+  /// with the transaction's record written pending in the first part's slot; then `fn` run once
+  /// over every current value; then one change of the record, pending to committed, the commit
+  /// point, and the caller answered; then each intent resolved to its new value and the record
+  /// cleared, after the answer. Any part that cannot be locked aborts it: its record is decided
+  /// aborted and every intent laid goes back to its kept value.
+  ///
+  /// So far (the first slice): a name held by another transaction's intent aborts this one, saying
+  /// so, rather than waiting for or aborting the other (older wins comes with intents' finishing);
+  /// and a part whose set excludes this node is refused at once (item 3's forwarding lifts it).
+  /// @param now the hybrid clock's stamp now: the id's at begin and the commit stamp at decide.
+  /// @param lifetime how many stamp units after begin another may abort it while pending.
+  /// @param resolved told once the intents are resolved and the record cleared, or why not; may be
+  ///   empty.
+  void transact(std::string space, std::vector<TxnPart> parts, std::function<uint64_t()> now, uint64_t lifetime,
+                std::function<TxnChanged(const std::vector<std::vector<std::optional<Bytes>>>&)> fn, std::chrono::milliseconds deadline,
+                boost::asio::any_io_executor executor, std::function<void(TxnOutcome)> done, std::function<void(std::string)> resolved = {});
+
   /// A register recover() hands over: its slot, its name, its value (none: absent) and its version.
   using Recovered = std::function<void(Slot slot, const Name& name, const std::optional<Bytes>& value, const Bytes& version)>;
 
@@ -385,6 +452,7 @@ class Agreement {
   struct Run;
   struct Recovery;
   struct Repair;
+  struct Transacting;
 
   // The core's own forms of any_change() and catch_up(), for work that must not hold the Agreement
   // (recover()); and a read's identity change.
