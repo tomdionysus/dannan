@@ -28,21 +28,34 @@ namespace dannan::supervise {
 /// A program to run (0.12.0; Louhi's net/command.h, moved here so Louhi and Macha link one copy).
 ///
 /// The argument list is passed as it is, never through a shell, so no argument is ever parsed: the
-/// caller checks every name it puts in one. The program's environment is PATH (the directories
-/// below) and LC_ALL=C, nothing else.
+/// caller checks every name it puts in one. By default the program's environment is PATH (the
+/// directories below) and LC_ALL=C, nothing else; each default is the caller's to change (0.13.0).
 struct Invocation {
-  /// The program and its arguments. argv[0] is found on a fixed PATH of the system's own
-  /// directories (/usr/sbin, /usr/bin, /sbin, /bin), never the caller's, unless it names a path.
+  /// The program and its arguments. argv[0] is looked for in `search_path` in order, unless it
+  /// names a path.
   std::vector<std::string> argv;
+  /// Where argv[0] is looked for: the system's own directories by default, never this process's
+  /// PATH unless the caller puts it here.
+  std::vector<std::string> search_path{"/usr/sbin", "/usr/bin", "/sbin", "/bin"};
+  /// Its whole environment, as NAME=value strings.
+  std::vector<std::string> environment{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"};
   /// Written to its stdin, which is then closed.
   std::string input;
   /// Its stdout and stderr together go to this file instead of the result (created or emptied,
-  /// mode 0600), which another reader may tail while it runs (Macha's mobitool). Unbounded.
+  /// with `output_mode`), which another reader may tail while it runs (Macha's mobitool).
+  /// Unbounded.
   std::optional<std::filesystem::path> output_file;
+  /// The permissions an output file is created with (before the umask).
+  unsigned output_mode = 0600;
   /// The most output kept in the result; past it the cut is said (CommandResult::truncated).
   size_t max_output = 64 * 1024;
-  /// Its niceness, 0 to 19, set before it is given its input.
+  /// Its niceness, -20 to 19, set before it is given its input. Best effort: a value the kernel
+  /// refuses (below 0, unprivileged) leaves it at this process's.
   int nice = 0;
+  /// Whether what the program leaves running in its group is killed when it exits. A deadline, a
+  /// cancel and stop() kill the group either way while the program runs. False: the run answers
+  /// at the program's exit with the output read by then, and what it started runs on.
+  bool kill_group_on_exit = true;
 };
 
 /// How a run ended. On a timeout or a cancellation, what it had written so far, as evidence.

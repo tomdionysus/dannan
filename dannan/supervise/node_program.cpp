@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -89,9 +90,12 @@ class Running final : public Program {
     asio::post(_io, [this] { begin_drain(); });
   }
 
-  // A second stop while draining ends it at once, exit 1.
-  void signalled() {
-    if (_draining.load()) return hard_stop();
+  // A second stop while draining ends it at once, exit 1, if the program asks for that.
+  void signalled(bool second_is_hard) {
+    if (_draining.load()) {
+      if (second_is_hard) hard_stop();
+      return;
+    }
     begin_drain();
   }
 
@@ -288,10 +292,14 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
     log = status::console_sink(format, level);
     config.log = log;
     config.version = spec.version;
-    if (const auto threads = settings.number("node.io_threads", 1, 256)) io_threads = static_cast<size_t>(*threads);
-    if (const auto drain = settings.number("node.drain_ms", 0, 86400000)) drain_for = std::chrono::milliseconds(*drain);
-    if (const auto every = settings.number("node.status_ms", 0, 86400000)) status_every = std::chrono::milliseconds(*every);
-    if (const auto seconds = settings.number("node.seconds", 0, 31536000)) run_for = std::chrono::seconds(*seconds);
+    // Bounded only by what a timer can hold (0.13.0, the audit): the steady clock's range, halved
+    // so a deadline from now cannot overflow.
+    const auto longest_ms =
+        static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::duration::max()).count() / 2);
+    if (const auto threads = settings.number("node.io_threads", 1, std::numeric_limits<size_t>::max())) io_threads = static_cast<size_t>(*threads);
+    if (const auto drain = settings.number("node.drain_ms", 0, longest_ms)) drain_for = std::chrono::milliseconds(*drain);
+    if (const auto every = settings.number("node.status_ms", 0, longest_ms)) status_every = std::chrono::milliseconds(*every);
+    if (const auto seconds = settings.number("node.seconds", 0, longest_ms / 1000)) run_for = std::chrono::seconds(*seconds);
     if (spec.configure) spec.configure(settings, config);
   } catch (const std::exception& error) {
     return refuse(spec.name, error.what(), 2);
@@ -326,11 +334,13 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
     }
   }
 
-  signal(SIGPIPE, SIG_IGN);
+  if (spec.ignore_sigpipe) signal(SIGPIPE, SIG_IGN);
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   // Set before the threads run, so no signal is missed while they start.
-  asio::signal_set signals(io, SIGINT, SIGTERM, SIGHUP);
+  asio::signal_set signals(io);
+  for (const auto& list : {spec.stop_signals, spec.reload_signals})
+    for (const int number : list) signals.add(number);
   std::vector<std::thread> threads;
   for (size_t i = 0; i < io_threads; ++i) threads.emplace_back([&io] { io.run(); });
   const auto end_threads = [&] {
@@ -351,13 +361,13 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
     running.drain_for = drain_for;
     std::function<void(const boost::system::error_code&, int)> on_signal = [&](const boost::system::error_code& error, int number) {
       if (error) return;
-      if (number == SIGHUP)
+      if (std::find(spec.reload_signals.begin(), spec.reload_signals.end(), number) != spec.reload_signals.end())
         running.reload();
       else
-        running.signalled();
+        running.signalled(spec.second_signal_hard_stop);
       signals.async_wait(on_signal);
     };
-    signals.async_wait(on_signal);
+    if (!spec.stop_signals.empty() || !spec.reload_signals.empty()) signals.async_wait(on_signal);
     asio::steady_timer status_timer(io);
     std::function<void(const boost::system::error_code&)> on_status = [&](const boost::system::error_code& error) {
       if (error) return;
