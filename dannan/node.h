@@ -117,8 +117,11 @@ struct NodeConfig {
   std::chrono::milliseconds heartbeat{5000};
   /// A peer not heard of for this long leaves the active roster.
   std::chrono::milliseconds dead_after{30000};
-  /// A node not heard of for this long is forgotten. Never under twice dead_after.
+  /// A node not heard of for this long is forgotten, taken as given (0.13.0: it was raised to twice
+  /// dead_after).
   std::chrono::milliseconds forget_after = std::chrono::hours(24 * 30);
+  /// How large a roster file the node writes and reads (0.13.0).
+  membership::RosterLimits roster_limits;
   /// How often telemetry is sampled; gossiped at most once a second.
   std::chrono::milliseconds telemetry_interval{10000};
   /// How long a dial may take.

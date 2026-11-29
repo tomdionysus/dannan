@@ -146,6 +146,48 @@ TEST(Membership, AbsenceSurvivesARestart) {
   EXPECT_TRUE(again.absent_since(node(3).id));
 }
 
+// forget_after is taken as given, even under dead_after (0.13.0, the audit: it was raised to
+// twice dead_after): gossip of a node unheard of for longer is not taken.
+TEST(Membership, ForgetAfterIsTakenAsGiven) {
+  Clocks clocks;
+  auto members = make(clocks, {}, 10s);
+  auto old = node(2);
+  old.seen_unix_ms = clocks.wall.unix_ms() - 20000;
+  members.observe(old, false);
+  EXPECT_FALSE(listed(members.all(), node(2).id));
+  auto recent = node(3);
+  recent.seen_unix_ms = clocks.wall.unix_ms() - 5000;
+  members.observe(recent, false);
+  EXPECT_TRUE(listed(members.all(), node(3).id));
+}
+
+// The roster file's caps are the caller's (0.13.0, the audit): a roster past them is neither
+// written nor read, and one within them is.
+TEST(Membership, TheRosterFilesCapsAreTheCallers) {
+  test::TempDir dir;
+  const auto path = dir.path() / "membership" / "known-nodes.bin";
+  Clocks clocks;
+  {
+    auto members = Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+    for (uint8_t n = 2; n < 6; ++n) {
+      auto peer = node(n, "10.0.0." + std::to_string(n));
+      peer.seen_unix_ms = clocks.wall.unix_ms();
+      members.observe(peer, true);
+    }
+    members.flush();
+  }
+  RosterLimits small;
+  small.max_nodes = 3;
+  EXPECT_THROW(Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, small), net::DecodeError);
+  RosterLimits enough;
+  enough.max_nodes = 4;
+  auto reloaded = Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, enough);
+  EXPECT_EQ(reloaded.all().size(), 4u);
+  RosterLimits tiny;
+  tiny.max_bytes = 16;
+  EXPECT_THROW(Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, tiny), std::runtime_error);
+}
+
 // A record without an address is no use to anyone; self is never a member.
 TEST(Membership, IgnoresIncompleteRecordsAndItself) {
   Clocks clocks;

@@ -594,7 +594,7 @@ Node::Node(asio::io_context& io, NodeConfig config)
       _hlc(std::make_unique<contract::HybridClock>(*_config.wall, *_hlc_ceiling, _config.hlc_max_ahead)),
       _inbound(_config.inbound, _config.state_path, _config.wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
       _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after,
-               _config.state_path / "membership" / "known-nodes.bin", _config.forget_after, _config.time, _config.wall),
+               _config.state_path / "membership" / "known-nodes.bin", _config.forget_after, _config.time, _config.wall, _config.roster_limits),
       _agreed(_identity.id, _config.state_path / "membership" / "agreed-nodes.bin"),
       _telemetry(_identity.id, _config.state_path / "telemetry" / "last-known.bin", _config.time, _config.wall, _config.telemetry_layout,
                  _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt),
