@@ -314,7 +314,8 @@ TEST(Channel, ANodeMaySpeakCertificatesOnly) {
   Credentials unprovable(k);
   unprovable.speak = WireVersions{2, 2};
   EXPECT_THROW(ClientHandshake(unprovable, a, 65536, Lane::control), std::invalid_argument);
-  EXPECT_THROW(server_handshake(unprovable, b, 65536, body(key_only.hello_blob()), {"h", 1}), std::invalid_argument);
+  // A server speaking only what it cannot prove shares nothing with any hello.
+  EXPECT_THROW(server_handshake(unprovable, b, 65536, body(key_only.hello_blob()), {"h", 1}), HandshakeRefused);
 }
 
 // A peer's record in the handshake is held to the credentials' record limits, which are the

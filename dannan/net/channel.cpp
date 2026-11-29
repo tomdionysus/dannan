@@ -256,8 +256,6 @@ ServerReply server_handshake(const Credentials& credentials, const membership::N
   validate_frame_limit(max_frame);
   const auto versions = versions_given ? *versions_given : credentials.versions();
   validate_versions(versions);
-  if (!(credentials.key && versions.min <= 1) && !(credentials.certificate && versions.max >= 2))
-    throw std::invalid_argument("the credentials prove no version in the range");
   return refusing([&] {
     Reader envelope(envelope_bytes);
     const auto hello = envelope.bytes(max_handshake_blob);

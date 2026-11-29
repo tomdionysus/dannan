@@ -182,7 +182,8 @@ TEST(Membership, TheRosterFilesCapsAreTheCallers) {
   RosterLimits enough;
   enough.max_nodes = 4;
   auto reloaded = Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, enough);
-  EXPECT_EQ(reloaded.all().size(), 4u);
+  // The four peers, and the node itself.
+  EXPECT_EQ(reloaded.all().size(), 5u);
   RosterLimits tiny;
   tiny.max_bytes = 16;
   EXPECT_THROW(Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, tiny), std::runtime_error);
@@ -292,16 +293,16 @@ TEST(Membership, AnAdvertChangedInTheMillisecondOfASnapshotIsNewerThanIt) {
   EXPECT_TRUE(mine->advert("interest"));
 }
 
-// Unheard of for the horizon (never under twice dead_after): forgotten.
+// Unheard of for the horizon, as given (0.13.0: no longer raised to twice dead_after): forgotten.
 // Gossip that old does not teach it back; its own connection does.
 TEST(Membership, ForgetsAtTheHorizonAndOldGossipDoesNotTeachBack) {
   Clocks clocks;
-  auto members = make(clocks, {}, 10s);  // raised to 2 * dead_after = 60 s
+  auto members = make(clocks, {}, 59s);
   auto peer = node(2, "10.0.0.2");
   peer.seen_unix_ms = clocks.wall.unix_ms();
   members.observe(peer, true);
-  clocks.steady.advance(59s);
-  clocks.wall.advance(59s);
+  clocks.steady.advance(58s);
+  clocks.wall.advance(58s);
   EXPECT_EQ(members.forget_unseen(), 0u);
   clocks.steady.advance(2s);
   clocks.wall.advance(2s);
