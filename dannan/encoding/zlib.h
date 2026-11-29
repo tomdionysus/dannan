@@ -27,6 +27,13 @@ enum class Framing : uint8_t {
   raw
 };
 
+/// The bounds on one inflated stream. At namespace scope so it can be a default argument inside
+/// Inflater (GCC refuses a nested one with member defaults there).
+struct InflateLimits {
+  /// Output past this is refused, as an inflation bomb would make it.
+  uint64_t max_output = 64ull << 20;
+};
+
 /// A streaming inflater: fed input, it writes into the caller's buffer only, never growing one, and
 /// says exactly where its stream ended in the input, so concatenated streams with no length between
 /// them (a git pack's objects) are each found exactly.
@@ -48,10 +55,7 @@ enum class Framing : uint8_t {
 class Inflater {
  public:
   /// The bounds on one stream.
-  struct Limits {
-    /// Output past this is refused, as an inflation bomb would make it.
-    uint64_t max_output = 64ull << 20;
-  };
+  using Limits = InflateLimits;
   /// What one inflate() did.
   struct Step {
     /// Input bytes used by this call. When `finished`, the stream's last byte is the last of them,
