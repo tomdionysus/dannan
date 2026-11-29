@@ -53,6 +53,9 @@ struct RosterLimits {
   uint32_t max_nodes = 65536;
   uint32_t max_resets = 65536;
   uint64_t max_bytes = 16ull * 1024 * 1024;
+  // What a record is held to: this node's own by the setters, and every record the roster file
+  // holds (the same on every node of a cluster; net::Credentials carries it to the handshake).
+  RecordLimits records;
 };
 
 // Thread-safe. Waits only to write the roster file, never while holding

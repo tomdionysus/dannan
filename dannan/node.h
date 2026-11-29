@@ -123,8 +123,12 @@ struct NodeConfig {
   /// A node not heard of for this long is forgotten, taken as given (0.13.0: it was raised to twice
   /// dead_after).
   std::chrono::milliseconds forget_after = std::chrono::hours(24 * 30);
-  /// How large a roster file the node writes and reads (0.13.0).
+  /// How large a roster file the node writes and reads, and what a node record is held to, its own
+  /// and every peer's, on the roster, in gossip and in the handshake (0.13.0): the same on every
+  /// node of a cluster.
   membership::RosterLimits roster_limits;
+  /// The wire versions the node speaks (0.13.0); none: every version its credentials prove.
+  std::optional<net::WireVersions> wire_versions;
   /// How much telemetry the node persists (0.13.0).
   status::TelemetryPersistence telemetry_persistence;
   /// How many event kinds Context::events() has room for, Dannan's two among them (0.13.0).

@@ -188,6 +188,19 @@ TEST(Membership, TheRosterFilesCapsAreTheCallers) {
   EXPECT_THROW(Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, tiny), std::runtime_error);
 }
 
+// The node's own record is held to the roster's record limits (0.13.0, the audit), not fixed ones.
+TEST(Membership, ItsOwnAdvertsAreHeldToTheLimitsItWasGiven) {
+  Clocks clocks;
+  RosterLimits wide;
+  wide.records.max_advert_value = 4096;
+  wide.records.max_adverts = 2;
+  auto members = Membership(node(1, "10.0.0.1"), 30s, {}, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, wide);
+  EXPECT_TRUE(members.set_advert("big", net::Bytes(4096, 1)));
+  EXPECT_THROW(members.set_advert("bigger", net::Bytes(4097, 1)), std::invalid_argument);
+  EXPECT_TRUE(members.set_advert("two", {}));
+  EXPECT_THROW(members.set_advert("three", {}), std::invalid_argument);
+}
+
 // A record without an address is no use to anyone; self is never a member.
 TEST(Membership, IgnoresIncompleteRecordsAndItself) {
   Clocks clocks;

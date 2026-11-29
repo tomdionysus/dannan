@@ -119,9 +119,15 @@ struct Credentials {
   // Whether an authenticated peer, by the record it sent, may join: empty, or why not (a
   // slot table that differs, say). Both sides ask it; null: every peer may.
   std::function<std::string(const membership::NodeRecord& peer)> admit;
+  // The versions to speak (0.13.0, the audit): {2, 2} is "certificates only" for a node that
+  // holds a cluster key too. None: every version these prove.
+  std::optional<WireVersions> speak;
+  // What a peer's record in a handshake is held to: the same on every node of a cluster
+  // (NodeConfig::roster_limits.records).
+  membership::RecordLimits record_limits;
 
-  // The versions these prove: 1 with a key, 2 with a certificate. Throws
-  // std::logic_error with neither.
+  // The versions to speak: `speak`, or those these prove (1 with a key, 2 with a certificate).
+  // Throws std::logic_error with neither.
   WireVersions versions() const;
 };
 

@@ -61,7 +61,7 @@ void Membership::load() {
   const auto wall = _wall->unix_ms();
   const auto stale = now - _dead_after - std::chrono::milliseconds(1);
   for (uint32_t i = 0; i < count; ++i) {
-    auto node = decode(reader);
+    auto node = decode(reader, _limits.records);
     const uint64_t heard = reader.u64();
     if (node.id == identity::NodeId{} || node.id == _self.id || node.host.empty() || !node.port) throw net::DecodeError("bad known-node roster entry");
     const auto id = node.id;
@@ -183,7 +183,8 @@ bool Membership::set_path_class(PathClass path) {
 }
 
 bool Membership::set_candidates(std::vector<Candidate> candidates) {
-  if (candidates.size() > max_candidates) throw std::invalid_argument("too many candidates");
+  // The count is a u16 on the wire, whatever the limits say.
+  if (candidates.size() > std::min<size_t>(_limits.records.max_candidates, UINT16_MAX)) throw std::invalid_argument("too many candidates");
   contract::Lock lock(_mutex);
   if (_self.candidates == candidates) return false;
   _self.candidates = std::move(candidates);
@@ -192,12 +193,15 @@ bool Membership::set_candidates(std::vector<Candidate> candidates) {
 }
 
 bool Membership::set_advert(const std::string& key, net::Bytes value) {
-  if (key.empty() || key.size() > max_advert_key) throw std::invalid_argument("an advert key is 1 to 256 bytes");
-  if (value.size() > max_advert_value) throw std::invalid_argument("an advert is at most 1 KiB");
+  const auto& limits = _limits.records;
+  if (key.empty() || key.size() > limits.max_advert_key)
+    throw std::invalid_argument("an advert key is 1 to " + std::to_string(limits.max_advert_key) + " bytes");
+  if (value.size() > limits.max_advert_value) throw std::invalid_argument("an advert is at most " + std::to_string(limits.max_advert_value) + " bytes");
   contract::Lock lock(_mutex);
   const auto found = _self.adverts.find(key);
   if (found != _self.adverts.end() && found->second == value) return false;
-  if (found == _self.adverts.end() && _self.adverts.size() >= max_adverts) throw std::invalid_argument("a node advertises at most 64 things");
+  if (found == _self.adverts.end() && _self.adverts.size() >= std::min<size_t>(limits.max_adverts, UINT16_MAX))
+    throw std::invalid_argument("a node advertises at most " + std::to_string(limits.max_adverts) + " things");
   _self.adverts[key] = std::move(value);
   _self.seen_unix_ms = changed_stamp(*_wall, _self.seen_unix_ms);
   return true;
