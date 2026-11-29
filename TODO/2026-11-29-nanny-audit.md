@@ -12,6 +12,16 @@ placement/ contract/, reach/ sched/ status/, and node/ supervise/ config/ storag
 plus the designs written on 2026-11-29. Each item: where, what it does, the option that replaces it
 (default in brackets). The genuine invariants that stay are listed at the end.
 
+## The maintainer's answers (2026-11-29)
+
+- All of it is fixed now, in 0.13.0, before the HTTP core and the DNS client (they build on the
+  listener and TLS code); the UPnP bound first. 0.13.0 changes the ABI already, so the stack
+  repins once.
+- Outbound TLS verifies chain and name by default, with an off switch (chain only, record the
+  verdict and carry on, off, pinned fingerprints).
+- Decoding is lenient by default (padding, whitespace, malformed escapes accepted); canonical is
+  an option for token comparisons.
+
 ## A. Refusals a caller cannot get past (worst first)
 
 1. listen/connector.h:70-74, connector.cpp:105: outbound TLS verification cannot be turned off,

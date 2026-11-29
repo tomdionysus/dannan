@@ -47,7 +47,13 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
      fix, never shipped: `keep_ahead()` still follows the wall, hlc.cpp:159).
 2. **0.13.0, target 2026-12-05** (with Manannan's four small asks, 2026-11-23, relayed by the
    coordinating session; Manannan's 0.5.0 waits on 0.13.0's HTTP server anyway, and depends on
-   nothing it does not ask for here). **The register layer goes first** (the maintainer's
+   nothing it does not ask for here). **Next, before the HTTP core and the DNS client: the
+   nanny-code audit's fixes** (the maintainer, 2026-11-29; `2026-11-29-nanny-audit.md`): every
+   refusal and hard-coded policy that is not a protocol or safety invariant becomes a caller
+   option with a permissive default; the UPnP response bound first. Also here: TimeWait's race
+   (Dagda's TSan, 2026-11-29): cancel() posts a handler reading `_timer` while poll() writes it,
+   both on the wait's executor, unguarded on a multi-threaded io context; TimeWait makes its own
+   strand, and its header says cancel() is safe from any thread. **The register layer went first** (the maintainer's
    reprioritisation, 2026-11-24, from the coordinator's critical-path pass): it heads the longest
    chain in the group (the register layer, atomic commit in 0.14.0, Mimir's multi-key writes,
    AthenaSIP's Mimir scripts; Kvasir's cluster, its step 4, needs atomic commit too). Its shape
