@@ -17,8 +17,8 @@
 
 // Text forms of bytes, and UTF-8 checks (TODO/2026-11-20-stack-plan.md, item 9; from Lugh's
 // core/encoding.h, with Louhi's padded base64url). Every decoder takes the alphabet only. Lenient
-// by default (0.13.0, the maintainer's ruling): padding may be there or not, and trailing bits an
-// encoder would leave zero are ignored. Canonical, as a token API asks: no length, padding or
+// by default (0.13.0, the maintainer's ruling): padding may be there or not, whitespace is skipped,
+// and trailing bits an encoder would leave zero are ignored. Canonical, as a token API asks: no length, padding or
 // trailing bits an encoder would not make, so one value has one spelling (a token compared and
 // hashed as it is written). A decoder takes the buffer to decode into, so a secret (a TOTP key)
 // can go straight into identity::SecureBuffer.
@@ -53,6 +53,8 @@ bool decode_bits(std::string_view text, int bits_per, Value value, Out& out, Str
   int bits = 0;
   out.reserve(text.size() * static_cast<size_t>(bits_per) / 8);
   for (const char c : text) {
+    // Lenient: whitespace (a line-wrapped PEM body, a pasted secret) is skipped.
+    if (decoding == Strictness::lenient && (c == ' ' || c == '\t' || c == '\r' || c == '\n')) continue;
     const int v = value(c);
     if (v < 0) return false;
     buffer = (buffer << bits_per) | static_cast<unsigned>(v);
@@ -69,11 +71,22 @@ int base64url_value(char c) noexcept;
 int base32_value(char c) noexcept;
 // The unpadded body of a padded base64 or base64url text, or nothing if its padding is wrong.
 std::optional<std::string_view> unpadded(std::string_view text) noexcept;
-// Lenient: the text less up to `most` trailing '=', whatever its length.
+inline bool space(char c) noexcept { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+// Lenient: the text less trailing whitespace and up to `most` trailing '=' among it.
 inline std::string_view without_padding(std::string_view text, size_t most) noexcept {
   size_t padding = 0;
-  while (padding < most && padding < text.size() && text[text.size() - 1 - padding] == '=') ++padding;
-  return text.substr(0, text.size() - padding);
+  while (!text.empty() && (space(text.back()) || (text.back() == '=' && padding < most))) {
+    if (text.back() == '=') ++padding;
+    text.remove_suffix(1);
+  }
+  return text;
+}
+// The symbols in `text`, whitespace not counted: what a length check is made on.
+inline size_t symbols(std::string_view text, Strictness decoding) noexcept {
+  if (decoding == Strictness::canonical) return text.size();
+  size_t out = 0;
+  for (const char c : text) out += space(c) ? 0 : 1;
+  return out;
 }
 }  // namespace detail
 
@@ -87,7 +100,7 @@ std::optional<Out> base64url_decode(std::string_view text, Padding padding = Pad
     if (!body) return std::nullopt;
     text = *body;
   }
-  if (text.size() % 4 == 1) return std::nullopt;
+  if (detail::symbols(text, decoding) % 4 == 1) return std::nullopt;
   Out out;
   if (!detail::decode_bits(text, 6, detail::base64url_value, out, decoding)) return std::nullopt;
   return out;
@@ -97,7 +110,7 @@ std::optional<Out> base64url_decode(std::string_view text, Padding padding = Pad
 template <class Out = Bytes>
 std::optional<Out> base64_decode(std::string_view text, Strictness decoding = Strictness::lenient) {
   const auto body = decoding == Strictness::lenient ? std::optional<std::string_view>(detail::without_padding(text, 2)) : detail::unpadded(text);
-  if (!body || body->size() % 4 == 1) return std::nullopt;
+  if (!body || detail::symbols(*body, decoding) % 4 == 1) return std::nullopt;
   const auto value = [](char c) -> int {
     if (c == '+') return 62;
     if (c == '/') return 63;

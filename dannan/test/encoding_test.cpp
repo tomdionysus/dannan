@@ -62,8 +62,13 @@ TEST(Base64, LenientByDefault) {
   EXPECT_EQ(base64_decode("Zh=="), bytes("f"));
   EXPECT_FALSE(base64_decode("-_-_"));
   EXPECT_FALSE(base64_decode("Z==="));
-  EXPECT_FALSE(base64_decode("Zm9v\n"));
   EXPECT_FALSE(base64_decode("Z=g="));
+  // Whitespace is skipped, wherever it falls.
+  EXPECT_EQ(base64_decode("Zm9v\n"), bytes("foo"));
+  EXPECT_EQ(base64_decode("Zm9v\r\nYmFy\n"), bytes("foobar"));
+  EXPECT_EQ(base64_decode(" Zg = = \n"), bytes("f"));
+  EXPECT_EQ(base64_decode("Zg==\n"), bytes("f"));
+  EXPECT_FALSE(base64_decode("Z\n"));
 }
 
 TEST(Base64Url, UnpaddedByDefault) {
@@ -122,6 +127,7 @@ TEST(Base32, CanonicalRefusesAnyOtherSpelling) {
 TEST(Base32, LenientByDefault) {
   EXPECT_EQ(base32_decode("MZXW6YTBOI======"), bytes("foobar"));
   EXPECT_EQ(base32_decode("MZ"), bytes("f"));
+  EXPECT_EQ(base32_decode("MZXW 6YTB OI"), bytes("foobar"));
   EXPECT_FALSE(base32_decode("M"));
   EXPECT_FALSE(base32_decode("MZ1"));
 }
