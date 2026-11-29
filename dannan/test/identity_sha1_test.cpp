@@ -28,6 +28,36 @@ TEST(Sha1, MatchesFips180) {
   EXPECT_EQ(hex(sha1(bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
 }
 
+// Incremental (Ilmarinen's git objects and packs): the same digest however the input is split,
+// FIPS 180's million-a vector among them, and a hasher used once.
+TEST(Sha1Hasher, MatchesTheOneShotHoweverSplit) {
+  const auto text = bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq");
+  for (size_t split = 0; split <= text.size(); ++split) {
+    Sha1Hasher hasher;
+    hasher.update(std::span(text).first(split));
+    hasher.update(std::span(text).subspan(split));
+    EXPECT_EQ(hex(hasher.finish()), "84983e441c3bd26ebaae4aa1f95129e5e54670f1") << split;
+  }
+  Sha1Hasher million;
+  const std::vector<uint8_t> chunk(1000, 'a');
+  for (int i = 0; i < 1000; ++i) million.update(chunk);
+  EXPECT_EQ(hex(million.finish()), "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
+  Sha1Hasher empty;
+  EXPECT_EQ(hex(empty.finish()), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+  EXPECT_THROW(empty.finish(), std::runtime_error);
+  EXPECT_THROW(empty.update(text), std::runtime_error);
+}
+
+TEST(Sha1Hasher, MovesAndSaysWhetherItDetects) {
+  Sha1Hasher first;
+  first.update(bytes("ab"));
+  Sha1Hasher moved(std::move(first));
+  moved.update(bytes("c"));
+  EXPECT_EQ(hex(moved.finish()), "a9993e364706816aba3e25717850c26c9cd0d89d");
+  // Plain SHA-1 until the detector lands; then this says so.
+  EXPECT_FALSE(Sha1Hasher::collision_detection());
+}
+
 TEST(HmacSha1, MatchesRfc2202) {
   EXPECT_EQ(hex(hmac_sha1(std::vector<uint8_t>(20, 0x0b), bytes("Hi There"))), "b617318655057264e28bc0b6fb378c8ef146be00");
   EXPECT_EQ(hex(hmac_sha1(bytes("Jefe"), bytes("what do ya want for nothing?"))), "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");
