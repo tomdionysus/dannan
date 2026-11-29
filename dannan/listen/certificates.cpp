@@ -70,8 +70,9 @@ void check(const Certificates::Material& material, const CertificatePaths& paths
   // use_private_key refuses a mismatched pair itself, which read as "not a key"
   // (Lugh's finding), so each failure is told for what it is.
   std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(material.key.data(), static_cast<int>(material.key.size())), BIO_free);
-  // A passphrase is never asked for (OpenSSL's default would prompt on a terminal,
-  // and fail under systemd): an encrypted key is refused for what it is (Lugh).
+  // A passphrase is never prompted for (OpenSSL's default would ask a terminal, and fail
+  // under systemd): an encrypted key given no passphrase is refused for
+  // what it is (Lugh).
   bool encrypted = false;
   const auto refuse_passphrase = [](char*, int, int, void* asked) -> int {
     *static_cast<bool*>(asked) = true;
@@ -81,7 +82,7 @@ void check(const Certificates::Material& material, const CertificatePaths& paths
                                                           EVP_PKEY_free);
   if (!key) {
     ERR_clear_error();
-    throw std::runtime_error(paths.key.string() + (encrypted ? ": an encrypted key, which is not supported" : ": not a PEM private key"));
+    throw std::runtime_error(paths.key.string() + (encrypted ? ": an encrypted key, and no passphrase given for it" : ": not a PEM private key"));
   }
   X509* leaf = SSL_CTX_get0_certificate(context.native_handle());
   if (!leaf || X509_check_private_key(leaf, key.get()) != 1) {
@@ -96,9 +97,74 @@ void check(const Certificates::Material& material, const CertificatePaths& paths
   }
 }
 
+// An encrypted key, decrypted with the operator's passphrase into the PEM the contexts use, so
+// nothing downstream asks again. Throws naming the path, never a value.
+std::string decrypted(const std::string& pem, const std::function<std::string()>& ask, const std::filesystem::path& path) {
+  std::unique_ptr<BIO, decltype(&BIO_free)> in(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), BIO_free);
+  struct Asked {
+    const std::function<std::string()>* ask;
+  } asked{&ask};
+  const auto give = [](char* buffer, int size, int, void* user) -> int {
+    const auto phrase = (*static_cast<Asked*>(user)->ask)();
+    const auto length = std::min<size_t>(phrase.size(), static_cast<size_t>(size));
+    std::copy_n(phrase.data(), length, buffer);
+    return static_cast<int>(length);
+  };
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(in ? PEM_read_bio_PrivateKey(in.get(), nullptr, give, &asked) : nullptr, EVP_PKEY_free);
+  if (!key) {
+    ERR_clear_error();
+    throw std::runtime_error(path.string() + ": not a PEM private key that the passphrase opens");
+  }
+  std::unique_ptr<BIO, decltype(&BIO_free)> out(BIO_new(BIO_s_mem()), BIO_free);
+  if (!out || PEM_write_bio_PrivateKey(out.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) != 1) {
+    ERR_clear_error();
+    throw std::runtime_error(path.string() + ": cannot hold the decrypted key");
+  }
+  char* data = nullptr;
+  const auto size = BIO_get_mem_data(out.get(), &data);
+  std::string plain(data, static_cast<size_t>(size));
+  OPENSSL_cleanse(data, static_cast<size_t>(size));
+  return plain;
+}
+
+int openssl_version(TlsVersion version) {
+  switch (version) {
+    case TlsVersion::tls10:
+      return TLS1_VERSION;
+    case TlsVersion::tls11:
+      return TLS1_1_VERSION;
+    case TlsVersion::tls12:
+      return TLS1_2_VERSION;
+    case TlsVersion::tls13:
+      return TLS1_3_VERSION;
+  }
+  return TLS1_2_VERSION;
+}
+
 }  // namespace
 
-Certificates::Certificates(CertificatePaths paths) : _paths(std::move(paths)) { reload(); }
+namespace detail {
+
+void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, const std::string& who) {
+  // The security level first: it decides what the versions and lists below may name.
+  if (tuning.security_level) SSL_CTX_set_security_level(native, *tuning.security_level);
+  if (SSL_CTX_set_min_proto_version(native, openssl_version(minimum)) != 1) throw std::runtime_error(who + ": cannot set the minimum TLS version");
+  if (tuning.maximum && SSL_CTX_set_max_proto_version(native, openssl_version(*tuning.maximum)) != 1)
+    throw std::runtime_error(who + ": cannot set the maximum TLS version");
+  if (tuning.ciphers && SSL_CTX_set_cipher_list(native, tuning.ciphers->c_str()) != 1) throw std::runtime_error(who + ": cannot use its cipher list");
+  if (tuning.ciphersuites && SSL_CTX_set_ciphersuites(native, tuning.ciphersuites->c_str()) != 1)
+    throw std::runtime_error(who + ": cannot use its TLS 1.3 suites");
+  if (tuning.groups && SSL_CTX_set1_groups_list(native, tuning.groups->c_str()) != 1) throw std::runtime_error(who + ": cannot use its groups");
+  if (tuning.signature_algorithms && SSL_CTX_set1_sigalgs_list(native, tuning.signature_algorithms->c_str()) != 1)
+    throw std::runtime_error(who + ": cannot use its signature algorithms");
+  ERR_clear_error();
+}
+
+}  // namespace detail
+
+Certificates::Certificates(CertificatePaths paths, std::function<std::string()> passphrase) : _paths(std::move(paths)), _passphrase(std::move(passphrase)) {
+  reload();
+}
 
 Certificates::~Certificates() = default;
 
@@ -106,6 +172,7 @@ void Certificates::reload() {
   auto material = std::make_shared<Material>();
   material->chain = read(_paths.chain);
   material->key = read(_paths.key);
+  if (_passphrase) material->key = decrypted(material->key, _passphrase, _paths.key);
   if (!_paths.client_ca.empty()) material->client_ca = read(_paths.client_ca);
   check(*material, _paths);
   contract::Lock lock(_mutex);
@@ -129,10 +196,10 @@ std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, co
   auto out = std::make_shared<ServerTls>(ssl::context::tls_server);
   auto& context = out->context;
   SSL_CTX* native = context.native_handle();
-  context.set_options(ssl::context::default_workarounds | ssl::context::no_sslv2 | ssl::context::no_sslv3 | ssl::context::no_tlsv1 | ssl::context::no_tlsv1_1 |
-                      ssl::context::single_dh_use);
-  if (SSL_CTX_set_min_proto_version(native, policy.minimum == TlsVersion::tls13 ? TLS1_3_VERSION : TLS1_2_VERSION) != 1)
-    throw std::runtime_error(listener + ": cannot set the minimum TLS version");
+  // The versions are the policy's (TlsVersion has nothing below TLS 1.0), as is the rest of
+  // what the context offers (0.13.0, the audit: none of it forced).
+  context.set_options(ssl::context::default_workarounds | ssl::context::no_sslv2 | ssl::context::no_sslv3);
+  apply_tuning(native, policy.minimum, policy.tuning, listener);
   boost::system::error_code error;
   context.use_certificate_chain(asio::buffer(material.chain), error);
   if (!error) context.use_private_key(asio::buffer(material.key), ssl::context::pem, error);

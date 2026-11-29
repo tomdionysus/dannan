@@ -9,6 +9,7 @@
 
 #include <openssl/x509_vfy.h>
 
+#include <array>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -42,11 +43,12 @@ struct ConnectAttempt;
 // handshake reads a file (Lugh's review). Thread-safe.
 class ClientTrust {
  public:
-  // A PEM bundle of the CAs trusted; an empty path: the system's default bundle file
-  // (SSL_CERT_FILE when set; Debian's /etc/ssl/certs/ca-certificates.crt), read now, not
-  // its lookup directory. Throws std::runtime_error naming the path when it cannot be
-  // read or holds no certificate. Waits on the device.
-  explicit ClientTrust(std::filesystem::path bundle = {});
+  // A PEM bundle of the CAs trusted, and or a hashed directory of them (c_rehash's). Both
+  // empty: the system's default bundle file (SSL_CERT_FILE when set; Debian's
+  // /etc/ssl/certs/ca-certificates.crt), and its default directory when there is no such
+  // file. Throws std::runtime_error naming the path when a file or directory given cannot be
+  // read. Waits on the device.
+  explicit ClientTrust(std::filesystem::path bundle = {}, std::filesystem::path directory = {});
   ~ClientTrust();
   ClientTrust(const ClientTrust&) = delete;
   ClientTrust& operator=(const ClientTrust&) = delete;
@@ -62,19 +64,42 @@ class ClientTrust {
 
  private:
   const std::filesystem::path _bundle;
+  const std::filesystem::path _directory;
   mutable contract::Mutex _mutex;
   std::shared_ptr<X509_STORE> _store DANNAN_GUARDED_BY(_mutex);
   uint64_t _generation DANNAN_GUARDED_BY(_mutex) = 0;
 };
 
-// TLS out. The server's chain is checked against `trust` and its name against
-// `server_name` (a DNS name with one wildcard label at most, never a partial one; an
-// IP literal against the certificate's IP addresses, and then no SNI is sent, RFC 6066
-// section 3). There is no option that turns verification off, and no OCSP or CRL
-// check (Lugh's review).
+// How a connection checks the server it reached (0.13.0, the audit). Whatever is chosen,
+// the server's certificate and the verdict on it are kept on the stream (peer_certificate()).
+enum class ServerVerify : uint8_t {
+  // Its chain against `trust`, and its name against `server_name`: the default.
+  chain_and_name,
+  // Its chain only, whatever name it carries.
+  chain_only,
+  // Nothing refused: the verdict is recorded for the caller to judge.
+  record_only,
+  // Nothing checked (a pinned fingerprint, when set, still is).
+  none
+};
+
+// TLS out. By default the server's chain is checked against `trust` and its name against
+// `server_name` (a DNS name with one wildcard label at most; an IP literal against the
+// certificate's IP addresses, and then no SNI is sent, RFC 6066 section 3); every check is
+// the caller's to change. No OCSP or CRL check (Lugh's review).
 struct ClientTls {
-  // Required.
+  // The CAs a chain is checked against; none: the system's (a ClientTrust() made once by the
+  // connector). Not read under record_only or none.
   std::shared_ptr<const ClientTrust> trust;
+  ServerVerify verify = ServerVerify::chain_and_name;
+  // SHA-256 thumbprints of the server certificates accepted; set, the server's leaf must be one
+  // of them, whatever `verify` says.
+  std::vector<std::array<uint8_t, 32>> pinned;
+  // The SNI sent, when it should differ from the name checked; an empty string sends none.
+  std::optional<std::string> sni;
+  // Partial wildcards ("w*.example.com") accepted in the name check.
+  bool partial_wildcards = false;
+  TlsTuning tuning;
   // The name the server's certificate must carry, also sent as SNI; empty: the host
   // connected to. An IPv6 address is given bare ("::1"), not bracketed: "[::1]" is
   // refused as a name that cannot be checked (Lir's review), as is a scoped one
@@ -178,8 +203,8 @@ class StreamConnector {
   struct Attempts;
 
   // TLS out as `tls` asks: the context, and the name its server must carry (`host` when the
-  // name is not given). Throws std::invalid_argument without trust, std::runtime_error when the
-  // context cannot be set up.
+  // name is not given). Throws std::runtime_error when the context cannot be set up (the
+  // system's trust unreadable, say).
   std::pair<std::shared_ptr<detail::ServerTls>, std::string> client_tls(const ClientTls& tls, const std::string& host) const;
   // A connected carrier made a Stream of `attempt`'s, then its handshake with `context`, then told.
   static void hand_over(const std::shared_ptr<detail::ConnectAttempt>& attempt, std::unique_ptr<Carrier> carrier, std::shared_ptr<detail::ServerTls> context,
@@ -188,6 +213,9 @@ class StreamConnector {
   const ConnectorConfig _config;
   std::shared_ptr<ListenerShared> _shared;
   std::shared_ptr<Attempts> _attempts;
+  // The system's trust, for a ClientTls that names none; made at its first use.
+  mutable contract::Mutex _system_trust_mutex;
+  mutable std::shared_ptr<const ClientTrust> _system_trust DANNAN_GUARDED_BY(_system_trust_mutex);
 };
 
 }  // namespace dannan::listen

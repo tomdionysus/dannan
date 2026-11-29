@@ -24,6 +24,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/listen/certificates.h"
+#include "dannan/listen/connector.h"
 #include "dannan/listen/limits.h"
 #include "dannan/listen/listener.h"
 
@@ -50,16 +51,25 @@ struct ServerTls {
   boost::asio::ssl::context context;
   std::string alpn_wire;
   bool client_bundle = false;
+  // A client context's checks of the server, as its ClientTls said.
+  ServerVerify verify = ServerVerify::chain_and_name;
+  std::vector<std::array<uint8_t, 32>> pinned;
+  std::optional<std::string> sni;
+  bool partial_wildcards = false;
 };
+
+// The versions and the tuning on a context, either end. Throws std::runtime_error naming
+// `who`, never a value.
+void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, const std::string& who);
 
 // Throws std::runtime_error naming the listener, never a value.
 std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, const TlsPolicy& policy, const std::string& listener);
 
-// A client context (the connector's): verifying the server against `store`, offering
-// `alpn` and, with `material`, a client certificate. Throws std::runtime_error naming
-// the connector, never a value.
-std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, TlsVersion minimum, const std::vector<std::string>& alpn,
-                                      const Certificates::Material* material, const std::string& connector);
+// A client context (the connector's), as `tls` says: verifying the server against `store`
+// (null: only where `tls` reads none), offering `alpn` and, with `material`, a client
+// certificate. Throws std::runtime_error naming the connector, never a value.
+std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, const ClientTls& tls, const Certificates::Material* material,
+                                      const std::string& connector);
 
 // Runs `fire` on `timer`'s executor once `time` reaches `at`, unless the timer is
 // cancelled first. Looks again as the source says (a stepped source moves without
