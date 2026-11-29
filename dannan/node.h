@@ -80,8 +80,13 @@ struct NodeConfig {
   /// With certificates, whether the node also speaks version 1 with `key`, while a cluster moves;
   /// false: by certificate alone.
   bool use_cluster_key = true;
-  /// Whether this node forwards circuits for others (the relay capability).
-  bool relay = false;
+  /// Whether this node forwards circuits for others (the relay capability). On by default (0.13.0,
+  /// the audit): a relay sees only ciphertext and its data circuits are budgeted, and a node
+  /// behind a relay-only NAT has no path if no member relays.
+  bool relay = true;
+  /// Whether start() refuses a node that takes no inbound connection and could be reached by
+  /// nobody (reach::impossible_cluster); false, the default: it warns and starts (0.13.0, the audit).
+  bool refuse_unreachable_cluster = false;
   /// Level 0: a forced path class (tests, the compose bed). Nothing: classified from what peers
   /// observe.
   std::optional<membership::PathClass> path_class;
