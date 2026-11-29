@@ -44,7 +44,9 @@ between transactions, so none deadlocks and every wait has its deadline (law 2).
 ```cpp
 namespace dannan::agree {
 
-// Ordered and unique across the cluster and restarts: an older transaction is a smaller id.
+// Ordered and unique across the cluster and restarts: an older transaction is a smaller id. The
+// hybrid clock's stamp at begin (8), the node (16), its epoch (16): a per-node counter first, as the
+// proposal had it, would order by node, not by age, and older-wins needs age (2026-11-29).
 struct TxnId { std::array<uint8_t, 40> bytes{}; auto operator<=>(const TxnId&) const = default; };
 
 // What an intent says, inside a value the hosted system keeps: whose it is, where its record is,
