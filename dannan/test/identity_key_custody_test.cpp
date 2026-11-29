@@ -232,5 +232,89 @@ TEST(KeyCustody, DerivesNodeLocalKeysByLabel) {
   EXPECT_THROW(custody.derive(""), std::invalid_argument);
 }
 
+// Adopting (0.13.0, Lugh's P8.1): custody made under a root the operator already holds, a
+// credential already sealed and loaded, so an install keeps its one credential and nothing new is
+// ever in clear or handed back to seal.
+TEST(KeyCustody, AdoptedUnderALoadedCredentialOpensUnderIt) {
+  test::TempDir dir;
+  const auto credentials = dir.path() / "credentials";
+  const auto source = KeySource::systemd_credential("lugh-master-key", credentials);
+  const auto existing = Secret::random(32);
+  put_credential(credentials, "lugh-master-key", existing);
+  KeyCustody::adopt(dir.path(), source);
+  EXPECT_TRUE(KeyCustody::exists(dir.path()));
+  const auto custody = KeyCustody::open(dir.path(), source);
+  EXPECT_EQ(custody.node_key().algorithm(), SigningAlgorithm::es256);
+  EXPECT_EQ(KeyCustody::open(dir.path(), source).node_key().public_key(), custody.node_key().public_key());
+  EXPECT_TRUE(custody.derive("lugh/keyring/1") == KeyCustody::open(dir.path(), source).derive("lugh/keyring/1"));
+  // Under that root and no other.
+  put_credential(credentials, "lugh-master-key", Secret::random(32));
+  EXPECT_THROW(KeyCustody::open(dir.path(), source), std::runtime_error);
+}
+
+// The root as an operator may have typed it, 64 hex digits and a line end, is the same root.
+TEST(KeyCustody, AdoptsACredentialWrittenInHex) {
+  test::TempDir dir;
+  const auto credentials = dir.path() / "credentials";
+  const auto source = KeySource::systemd_credential("k", credentials);
+  const auto existing = Secret::random(32);
+  const auto digits = hex(existing.reveal()) + "\n";
+  std::filesystem::create_directories(credentials);
+  std::ofstream(credentials / "k", std::ios::binary) << digits;
+  KeyCustody::adopt(dir.path(), source);
+  put_credential(credentials, "k", existing);
+  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source));
+}
+
+TEST(KeyCustody, AdoptedNothingIsOnDiskInClear) {
+  test::TempDir dir;
+  const auto source = KeySource::systemd_credential("k", dir.path() / "credentials");
+  const auto existing = Secret::random(32);
+  put_credential(dir.path() / "credentials", "k", existing);
+  KeyCustody::adopt(dir.path(), source);
+  const auto custody = KeyCustody::open(dir.path(), source);
+  std::ifstream input(dir.path() / "identity" / "custody", std::ios::binary);
+  const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+  const auto pkcs8 = custody.node_key().to_pkcs8();
+  EXPECT_EQ(bytes.find(std::string(reinterpret_cast<const char*>(pkcs8.reveal().data()), pkcs8.size())), std::string::npos);
+  EXPECT_EQ(bytes.find(std::string(reinterpret_cast<const char*>(existing.reveal().data()), existing.size())), std::string::npos);
+}
+
+// Never replaced, as create: adopting over custody that exists throws and leaves it as it was.
+TEST(KeyCustody, AdoptNeverReplacesCustody) {
+  test::TempDir dir;
+  const auto credentials = dir.path() / "credentials";
+  const auto source = KeySource::systemd_credential("k", credentials);
+  const auto existing = Secret::random(32);
+  put_credential(credentials, "k", existing);
+  KeyCustody::adopt(dir.path(), source);
+  const auto key = KeyCustody::open(dir.path(), source).node_key().public_key();
+  EXPECT_THROW(KeyCustody::adopt(dir.path(), source), std::runtime_error);
+  EXPECT_EQ(KeyCustody::open(dir.path(), source).node_key().public_key(), key);
+}
+
+// A credential not loaded, or not a key, is refused before anything is written: no custody is
+// left that nothing could open.
+TEST(KeyCustody, AdoptRefusesACredentialItCannotReadAndWritesNothing) {
+  test::TempDir dir;
+  const auto credentials = dir.path() / "credentials";
+  const auto source = KeySource::systemd_credential("k", credentials);
+  EXPECT_THROW(KeyCustody::adopt(dir.path(), source), std::runtime_error);
+  EXPECT_FALSE(KeyCustody::exists(dir.path()));
+  std::filesystem::create_directories(credentials);
+  std::ofstream(credentials / "k", std::ios::binary) << "too short";
+  EXPECT_THROW(KeyCustody::adopt(dir.path(), source), std::runtime_error);
+  EXPECT_FALSE(KeyCustody::exists(dir.path()));
+}
+
+// A passphrase is the operator's already: adopting under one is creating under it.
+TEST(KeyCustody, AdoptUnderAPassphraseIsCreateUnderIt) {
+  test::TempDir dir;
+  const auto source = KeySource::typed_passphrase([] { return phrase("held already"); }, light);
+  KeyCustody::adopt(dir.path(), source);
+  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source));
+  EXPECT_THROW(KeyCustody::open(dir.path(), KeySource::typed_passphrase([] { return phrase("another"); }, light)), std::runtime_error);
+}
+
 }  // namespace
 }  // namespace dannan::identity
