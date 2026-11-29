@@ -468,6 +468,13 @@ FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes) {
   return out;
 }
 
+bool name_before(std::span<const uint8_t> a, std::span<const uint8_t> b) noexcept {
+  const auto common = std::min(a.size(), b.size());
+  for (size_t i = 0; i < common; ++i)
+    if (a[i] != b[i]) return a[i] < b[i];
+  return a.size() < b.size();
+}
+
 net::Bytes encode(const NamesMessage& message) {
   Writer out;
   out.u8(message_version);
@@ -522,7 +529,7 @@ NamesAnswer decode_names_answer(std::span<const uint8_t> bytes) {
   if (count > max_names_page) throw DecodeError("a names page of " + std::to_string(count) + " names");
   for (uint32_t i = 0; i < count; ++i) {
     auto name = in.bytes(max_name);
-    if (!out.names.empty() && !(out.names.back() < name)) throw DecodeError("a names page out of byte order");
+    if (!out.names.empty() && !name_before(out.names.back(), name)) throw DecodeError("a names page out of byte order");
     out.names.push_back(std::move(name));
     out.changed_at.push_back(get_ballot(in));
     const auto has = in.u8();
