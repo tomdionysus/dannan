@@ -151,7 +151,11 @@ KeySource KeySource::typed_passphrase(std::function<Secret()> ask, Argon2Costs c
 
 bool KeyCustody::exists(const std::filesystem::path& state) { return std::filesystem::exists(custody_path(state)); }
 
-std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, const KeySource& source) {
+std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, const KeySource& source) { return make(state, source, false); }
+
+void KeyCustody::adopt(const std::filesystem::path& state, const KeySource& source) { (void)make(state, source, true); }
+
+std::optional<Secret> KeyCustody::make(const std::filesystem::path& state, const KeySource& source, bool adopted) {
   if (exists(state)) throw std::runtime_error("key custody already exists at " + custody_path(state).string() + ": it is never replaced");
   Header header;
   header.kind = source.kind;
@@ -162,7 +166,8 @@ std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, con
   std::optional<Secret> root;
   std::optional<Secret> stretched;
   if (source.kind == KeySource::Kind::credential) {
-    root = Secret::random(32);
+    // Adopted, the operator's own root, read before anything is written; made, a new one.
+    root = adopted ? read_credential(source) : Secret::random(32);
   } else {
     if (!source.ask) throw std::invalid_argument("a passphrase source needs a way to ask");
     const auto passphrase = source.ask();
@@ -197,6 +202,8 @@ std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, con
       throw std::runtime_error("key custody already exists at " + custody_path(state).string() + ": it is never replaced");
     throw;
   }
+  // An adopted root is the operator's already: nothing is handed back.
+  if (adopted) return std::nullopt;
   return root;
 }
 
