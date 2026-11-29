@@ -2074,6 +2074,50 @@ void Agreement::transact(std::string space, std::vector<TxnPart> parts, std::fun
   asio::post(executor, [txn] { txn->start(); });
 }
 
+void Agreement::txn_state(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, std::chrono::milliseconds deadline,
+                          asio::any_io_executor executor, std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done) {
+  any_change_on(_core, std::move(space), intent.record_slot, {record_name(intent.id)}, std::move(replicas), version, identity_change(), {}, deadline,
+                std::move(executor), [done = std::move(done)](Outcome read) {
+                  if (!read.committed) return done(std::nullopt, TxnRecord{}, std::move(read));
+                  if (!read.values.at(0)) {
+                    TxnRecord absent;
+                    absent.state = TxnState::aborted;
+                    return done(TxnState::aborted, absent, std::move(read));
+                  }
+                  auto record = decode_record(*read.values[0]);
+                  const auto state = record.state;
+                  done(state, std::move(record), std::move(read));
+                });
+}
+
+void Agreement::txn_abort(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, uint64_t now,
+                          std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(std::optional<TxnState>, Outcome)> done) {
+  Change change = [now](std::span<const std::optional<Bytes>> values) {
+    Changed made;
+    made.repeatable = true;
+    TxnRecord aborted;
+    aborted.state = TxnState::aborted;
+    if (!values[0]) {
+      made.values = {encode_record(aborted)};
+      return made;
+    }
+    const auto record = decode_record(*values[0]);
+    if (record.state == TxnState::pending && record.expiry_stamp < now) {
+      aborted.expiry_stamp = record.expiry_stamp;
+      made.values = {encode_record(aborted)};
+      return made;
+    }
+    made.values = {values[0]};
+    return made;
+  };
+  any_change_on(_core, std::move(space), intent.record_slot, {record_name(intent.id)}, std::move(replicas), version, change, {}, deadline, std::move(executor),
+                [done = std::move(done)](Outcome result) {
+                  if (!result.committed || !result.values.at(0)) return done(std::nullopt, std::move(result));
+                  const auto state = decode_record(*result.values[0]).state;
+                  done(state, std::move(result));
+                });
+}
+
 void Agreement::start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval) {
   auto repair = std::make_shared<Repair>();
   repair->weak = core;
