@@ -81,6 +81,29 @@ struct FetchAnswer {
   bool past = false;
 };
 
+// A page of the names one replica holds in a slot (the register layer, 0.13.0): for recovery and
+// repair, so a slot of any size moves in pieces. Names after `after` (none: from the first), in
+// byte order, at most `limit`. Changes nothing.
+struct NamesMessage {
+  std::string space;
+  Slot slot = 0;
+  uint64_t table = 0;
+  std::optional<Name> after{};
+  uint32_t limit = 0;
+};
+// The slot's record as this replica holds it (none: unrecorded), and a page of names, each with
+// the ballot that last altered it and whether it holds a value; `more` when names lie past it.
+struct NamesAnswer {
+  std::optional<Refusal> refused;
+  std::optional<ReplicaSet> served;
+  std::vector<Name> names;
+  std::vector<Ballot> changed_at;
+  std::vector<uint8_t> has_value;
+  bool more = false;
+};
+// The most names one page carries, whatever a request asks for.
+inline constexpr uint32_t max_names_page = 1024;
+
 // FNV-1a 64 over the slot count (4 bytes) and the genesis set as the wire writes it.
 uint64_t table_fingerprint(uint32_t slots, const ReplicaSet& genesis);
 
@@ -92,6 +115,8 @@ net::Bytes encode(const PrepareAnswer& answer);
 net::Bytes encode(const AcceptAnswer& answer);
 net::Bytes encode(const FetchMessage& message);
 net::Bytes encode(const FetchAnswer& answer);
+net::Bytes encode(const NamesMessage& message);
+net::Bytes encode(const NamesAnswer& answer);
 
 PrepareMessage decode_prepare(std::span<const uint8_t> bytes);
 AcceptMessage decode_accept(std::span<const uint8_t> bytes);
@@ -104,6 +129,10 @@ FetchMessage decode_fetch(std::span<const uint8_t> bytes);
 // Refuses an answer whose piece lies outside its total, is over max_piece, or comes with
 // "not held".
 FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes);
+// Refuses a limit of zero or over max_names_page.
+NamesMessage decode_names(std::span<const uint8_t> bytes);
+// Refuses a page over max_names_page, or names out of byte order.
+NamesAnswer decode_names_answer(std::span<const uint8_t> bytes);
 
 // A ballot as a third party compares it (Louhi's fencing token): the counter, then the
 // node id, then the epoch, 40 bytes big-endian, so byte order is ballot order.

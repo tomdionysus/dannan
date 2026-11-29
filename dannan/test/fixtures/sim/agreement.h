@@ -137,6 +137,7 @@ class Store final : public agree::AcceptorStore {
   const std::map<agree::Slot, agree::SlotState>& slots_held() const noexcept { return _current.slots; }
   const agree::Ballot& floor() const noexcept { return _current.floor; }
   void set_ready(bool ready) { _ready = ready; }
+  void caught_up() override { _ready = true; }
   // A sync that reports success and keeps nothing (the broken store a checker must catch).
   bool lying_sync = false;
 
@@ -298,6 +299,10 @@ class Cluster {
   // is one it must catch.
   std::function<void(size_t)> on_wipe;
 
+  // How node `i` serves the space from its next start (restart() it to apply): commit notices
+  // asked for, say. Empty: plain serving.
+  std::function<agree::ServeOptions(size_t)> options_for;
+
   // A request from node `from` to node `to` through the world, as the runtime's own calls go:
   // for a test's own proposer (a broken one).
   void call(size_t from, size_t to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
@@ -365,7 +370,10 @@ class Cluster {
             if (at.second == key) out.emplace_back(id(at.first), value);
           return out;
         });
-    node.agreement->serve(space, space, node.store);
+    if (options_for)
+      node.agreement->serve(space, space, node.store, options_for(i));
+    else
+      node.agreement->serve(space, space, node.store);
   }
 
   size_t index(const identity::NodeId& id) const {

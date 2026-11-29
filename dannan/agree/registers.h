@@ -32,6 +32,10 @@ namespace dannan::agree {
 /// TOTP steps, Louhi's revisions. A space with its own slot scheme (Mimir's hash tags) calls
 /// Agreement with its slot instead.
 ///
+/// Only the slot's set may change its names (its acceptors refuse any other proposer: that is what
+/// keeps a space founded onto some nodes theirs). A node outside the set learned from a refusal is
+/// told so at once, with Outcome::serving; forwarding a change to a member is item 3's.
+///
 /// Every call takes a deadline, an executor and a `done` posted to it once, never inline; any thread
 /// may call. The Agreement must outlive this.
 ///
