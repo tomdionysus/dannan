@@ -1797,6 +1797,40 @@ TEST(Journal, ATypesOwnNoticeReplacesItsLanes) {
   stepper.join();
 }
 
+// 0.12.1's fix, proven (the seam waited for 0.13.0): the clock moves after a call is handed to its
+// session, its request already written, and before its watchdog arms. The first notice is counted
+// from the call's own last progress, so it is due at once; counted from the arm, as 0.12.0's was,
+// it would be an hour late, and no clock moves again here.
+TEST(Journal, TheFirstNoticeCountsFromTheCallNotFromItsArming) {
+  Io io;
+  test::SteppedTime time;
+  auto log = std::make_shared<test::RecordingSink>();
+  ClientOptions tuning;
+  tuning.log = log;
+  tuning.time = &time;
+  tuning.heartbeat = 24h;
+  tuning.dead_after = 72h;
+  std::atomic<bool> armed{false};
+  std::optional<Writes> writes;
+  tuning.before_watch = [&] {
+    if (!armed.exchange(false)) return;
+    writes->recorded();
+    time.advance(1h);
+  };
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  writes.emplace(a, FrameType::control, true);
+  armed = true;
+  std::thread stepper([&] {
+    b.gate.wait_for_entries(1);
+    EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, " message=noticed age_ms=") >= 1; }));
+    b.gate.open();
+  });
+  EXPECT_TRUE(call(a, b.self, noticed).reply);
+  stepper.join();
+  EXPECT_FALSE(armed.load());
+}
+
 // The options on the sockets the transport itself dialled and accepted, read
 // back from the kernel. Every connected TCP socket of this process that has
 // the server's port on either end.

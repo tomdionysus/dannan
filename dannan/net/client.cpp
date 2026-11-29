@@ -809,6 +809,7 @@ void Client::place(const std::shared_ptr<Session>& session, Call call, const Tar
   if (deadline.count() <= 0 && notice.count() <= 0) return;
   const std::weak_ptr<Session> watched = session;
   const auto request_id = admitted.request_id;
+  if (_options.before_watch) _options.before_watch();
   auto watchdog = std::make_shared<Watchdog>(
       _io, idle_on(watched, request_id),
       [watched, request_id] {
