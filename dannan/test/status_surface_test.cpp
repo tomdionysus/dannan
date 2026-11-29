@@ -90,8 +90,20 @@ TEST(NodeEvents, AChangeWakesAStoppableWaiter) {
 
 TEST(NodeEvents, KindsAreBounded) {
   NodeEvents events;
-  for (size_t i = NodeEvents::dannan_kinds; i < NodeEvents::max_kinds; ++i) events.kind("kind " + std::to_string(i));
+  for (size_t i = NodeEvents::dannan_kinds; i < events.max_kinds(); ++i) events.kind("kind " + std::to_string(i));
   EXPECT_THROW(events.kind("one too many"), std::length_error);
+}
+
+// The bound is the node's to set (0.13.0, the audit): room for more kinds than 32, each counted.
+TEST(NodeEvents, TheBoundIsTheCallers) {
+  NodeEvents events(100);
+  std::vector<NodeEvents::Kind> kinds;
+  for (size_t i = NodeEvents::dannan_kinds; i < 100; ++i) kinds.push_back(events.kind("kind " + std::to_string(i)));
+  EXPECT_THROW(events.kind("one too many"), std::length_error);
+  events.notify(kinds.back());
+  EXPECT_EQ(events.count(kinds.back()), 1u);
+  EXPECT_EQ(events.total(), 1u);
+  EXPECT_EQ(NodeEvents(0).max_kinds(), NodeEvents::dannan_kinds);
 }
 
 // What a hosted system publishes, and its counters, as one snapshot.

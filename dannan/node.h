@@ -125,6 +125,10 @@ struct NodeConfig {
   std::chrono::milliseconds forget_after = std::chrono::hours(24 * 30);
   /// How large a roster file the node writes and reads (0.13.0).
   membership::RosterLimits roster_limits;
+  /// How much telemetry the node persists (0.13.0).
+  status::TelemetryPersistence telemetry_persistence;
+  /// How many event kinds Context::events() has room for, Dannan's two among them (0.13.0).
+  size_t event_kinds = status::NodeEvents::default_max_kinds;
   /// How often telemetry is sampled; gossiped at most once a second.
   std::chrono::milliseconds telemetry_interval{10000};
   /// How long a dial may take.

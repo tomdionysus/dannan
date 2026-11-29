@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -36,10 +37,17 @@ class NodeEvents {
   static constexpr Kind membership = 1;
   // Dannan's kinds; a hosted system's are numbered after them.
   static constexpr size_t dannan_kinds = 2;
-  static constexpr size_t max_kinds = 32;
+  static constexpr size_t default_max_kinds = 32;
 
+  // Room for `max_kinds` kinds, Dannan's two among them (0.13.0, the audit: 32 was fixed;
+  // NodeConfig::event_kinds). At least dannan_kinds.
+  explicit NodeEvents(size_t max_kinds = default_max_kinds);
+  NodeEvents(const NodeEvents&) = delete;
+  NodeEvents& operator=(const NodeEvents&) = delete;
+
+  size_t max_kinds() const noexcept { return _max_kinds; }
   // The kind with this name, made on first use. Throws std::length_error
-  // past max_kinds. Takes a lock: call it at start, not per event.
+  // past max_kinds(). Takes a lock: call it at start, not per event.
   Kind kind(const std::string& name);
 
   void notify(Kind kind);
@@ -54,7 +62,8 @@ class NodeEvents {
   bool wait_for_change(uint64_t seen, std::chrono::milliseconds timeout, std::stop_token stop);
 
  private:
-  std::array<std::atomic<uint64_t>, max_kinds> _counts{};
+  const size_t _max_kinds;
+  const std::unique_ptr<std::atomic<uint64_t>[]> _counts;
   mutable contract::Mutex _names_mutex;
   std::vector<std::string> _names DANNAN_GUARDED_BY(_names_mutex){"topology", "membership"};
   // Guards nothing: orders a notify against a waiter's check.

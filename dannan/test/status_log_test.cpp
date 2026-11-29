@@ -162,6 +162,30 @@ TEST(AsyncSink, NeverWaitsOnItsSinkAndReportsWhatItDropped) {
   EXPECT_EQ(sink.dropped(), 3u);
 }
 
+// Asked to block (0.13.0, the audit), a writer that finds the queue full waits for room, and
+// nothing is dropped.
+TEST(AsyncSink, MayBlockRatherThanDrop) {
+  auto inner = std::make_shared<Held>();
+  AsyncSink sink(inner, 2, AsyncSink::OnFull::block);
+  test::GateOpener opener(inner->gate);
+  sink.write(LogLevel::info, "net", "record 0");
+  ASSERT_TRUE(inner->gate.wait_for_entries(1));
+  sink.write(LogLevel::info, "net", "record 1");
+  sink.write(LogLevel::info, "net", "record 2");
+  std::atomic<bool> writing{false};
+  std::thread release([&] {
+    while (!writing.load()) std::this_thread::yield();
+    inner->gate.open();
+  });
+  writing = true;
+  sink.write(LogLevel::info, "net", "record 3");
+  release.join();
+  sink.flush();
+  EXPECT_EQ(sink.dropped(), 0u);
+  const std::vector<std::string> expected{"INFO net: record 0", "INFO net: record 1", "INFO net: record 2", "INFO net: record 3"};
+  EXPECT_EQ(inner->taken(), expected);
+}
+
 // Destruction writes what is still queued before it joins.
 TEST(AsyncSink, WritesWhatIsQueuedWhenDestroyed) {
   auto inner = std::make_shared<Held>();

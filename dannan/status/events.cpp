@@ -12,11 +12,13 @@
 
 namespace dannan::status {
 
+NodeEvents::NodeEvents(size_t max_kinds) : _max_kinds(std::max(max_kinds, dannan_kinds)), _counts(std::make_unique<std::atomic<uint64_t>[]>(_max_kinds)) {}
+
 NodeEvents::Kind NodeEvents::kind(const std::string& name) {
   contract::Lock lock(_names_mutex);
   const auto found = std::find(_names.begin(), _names.end(), name);
   if (found != _names.end()) return static_cast<Kind>(found - _names.begin());
-  if (_names.size() == max_kinds) throw std::length_error("too many node event kinds");
+  if (_names.size() >= _max_kinds) throw std::length_error("too many node event kinds");
   _names.push_back(name);
   return _names.size() - 1;
 }
@@ -32,7 +34,7 @@ void NodeEvents::notify(Kind kind) {
 
 uint64_t NodeEvents::total() const noexcept {
   uint64_t sum = 0;
-  for (const auto& count : _counts) sum += count.load(std::memory_order_acquire);
+  for (size_t i = 0; i < _max_kinds; ++i) sum += _counts[i].load(std::memory_order_acquire);
   return sum;
 }
 
