@@ -426,6 +426,19 @@ class Agreement {
                 std::function<TxnChanged(const std::vector<std::vector<std::optional<Bytes>>>&)> fn, std::chrono::milliseconds deadline,
                 boost::asio::any_io_executor executor, std::function<void(TxnOutcome)> done, std::function<void(std::string)> resolved = {});
 
+  /// Where the transaction an intent names stands: a strict read of its record (in the intent's
+  /// record slot, served by `replicas` at `version`). A record absent was never decided, or was
+  /// cleared after every intent was resolved; either way the intent's kept value stands, and it is
+  /// told as aborted. `done` gets the state and the record as read.
+  void txn_state(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, std::chrono::milliseconds deadline,
+                 boost::asio::any_io_executor executor, std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done);
+  /// Aborts the transaction an intent names, if it may be: a record absent becomes aborted (so a
+  /// lock still in flight can never decide it); a pending one becomes aborted once its expiry is
+  /// below `now` (the hybrid clock's); a decided one stands. One register: a racing decide and abort
+  /// are ordered, and exactly one wins. `done` gets the state the record holds after.
+  void txn_abort(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, uint64_t now,
+                 std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(std::optional<TxnState>, Outcome)> done);
+
   /// A register recover() hands over: its slot, its name, its value (none: absent) and its version.
   using Recovered = std::function<void(Slot slot, const Name& name, const std::optional<Bytes>& value, const Bytes& version)>;
 

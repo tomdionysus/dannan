@@ -209,6 +209,50 @@ TEST(Transact, ADeclineWritesNothing) {
   EXPECT_FALSE(t.get(2, bytes("c")));
 }
 
+// Finishing another's: a met intent's record read, and aborted only when it may be.
+TEST(Transact, AnIntentsRecordIsReadAndAbortedOnlyWhenItMayBe) {
+  Txn t(65);
+  auto& agreement = t.cluster.agreement(0);
+  const auto replicas = t.cluster.genesis().nodes;
+  auto state = [&](const Intent& intent) {
+    std::optional<std::optional<TxnState>> out;
+    agreement.txn_state(Cluster::space, intent, replicas, 0, 5000ms, t.world.io.get_executor(),
+                        [&](std::optional<TxnState> s, TxnRecord, Outcome) { out = s; });
+    t.world.run_until([&] { return out.has_value(); }, 4'000'000);
+    return out ? *out : std::nullopt;
+  };
+  auto abort = [&](const Intent& intent, uint64_t now) {
+    std::optional<std::optional<TxnState>> out;
+    agreement.txn_abort(Cluster::space, intent, replicas, 0, now, 5000ms, t.world.io.get_executor(), [&](std::optional<TxnState> s, Outcome) { out = s; });
+    t.world.run_until([&] { return out.has_value(); }, 4'000'000);
+    return out ? *out : std::nullopt;
+  };
+  // Pending, expiring at 100: not abortable at 50, abortable at 200.
+  const Intent pending{TxnId::of(10, node(7), node(7)), 2, bytes("kept")};
+  TxnRecord record;
+  record.expiry_stamp = 100;
+  ASSERT_TRUE(t.set(0, 2, record_name(pending.id), encode_record(record)).committed);
+  EXPECT_EQ(state(pending), TxnState::pending);
+  EXPECT_EQ(abort(pending, 50), TxnState::pending);
+  EXPECT_EQ(abort(pending, 200), TxnState::aborted);
+  EXPECT_EQ(state(pending), TxnState::aborted);
+  // No record: never decided, so aborted; and the abort is written, so a late lock cannot decide it.
+  const Intent orphan{TxnId::of(11, node(7), node(7)), 1, std::nullopt};
+  EXPECT_EQ(state(orphan), TxnState::aborted);
+  EXPECT_FALSE(t.get(1, record_name(orphan.id)));
+  EXPECT_EQ(abort(orphan, 0), TxnState::aborted);
+  EXPECT_TRUE(t.get(1, record_name(orphan.id)));
+  // Decided committed: an abort, however late, leaves it so.
+  const Intent done{TxnId::of(12, node(7), node(7)), 3, std::nullopt};
+  TxnRecord committed;
+  committed.state = TxnState::committed;
+  committed.names = {{bytes("x")}};
+  committed.values = {{bytes("new")}};
+  ASSERT_TRUE(t.set(0, 3, record_name(done.id), encode_record(committed)).committed);
+  EXPECT_EQ(abort(done, ~0ull), TxnState::committed);
+  EXPECT_EQ(state(done), TxnState::committed);
+}
+
 // Refused before anything is written: a reserved name, one slot twice, a set without this node.
 TEST(Transact, RefusesWhatItCannotLock) {
   Txn t(64, 5);
