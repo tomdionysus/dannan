@@ -12,10 +12,17 @@
 
 #include <algorithm>
 
+#include "dannan/agree/agreement.h"
 #include "dannan/agree/transaction.h"
+#include "dannan/test/fixtures/sim/agreement.h"
 
 namespace dannan::agree {
 namespace {
+
+using namespace std::chrono_literals;
+using test::sim::Cluster;
+using test::sim::NetworkFaults;
+using test::sim::World;
 
 identity::NodeId node(uint8_t b) {
   identity::NodeId out;
@@ -105,6 +112,123 @@ TEST(TxnRecords, NamesUnderTheReservedPrefix) {
   EXPECT_FALSE(is_reserved(bytes("dannan.txn/")));
   EXPECT_FALSE(is_reserved(Bytes{0xFF, 0x00}));
   EXPECT_TRUE(is_reserved(Name(reserved_prefix().begin(), reserved_prefix().end())));
+}
+
+// transact(), the first slice: across slots on a simulated cluster.
+struct Txn {
+  World world;
+  Cluster cluster;
+  uint64_t clock = 1'000'000;
+  explicit Txn(uint64_t seed, size_t nodes = 3) : world(seed), cluster(world, nodes, NetworkFaults{}) {}
+
+  Outcome set(size_t at, Slot slot, const Name& name, std::optional<Bytes> value) {
+    std::optional<Outcome> out;
+    cluster.agreement(at).change(
+        Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version,
+        [value](std::span<const std::optional<Bytes>>) { return Changed{{value}, {}}; }, {}, 5000ms, world.io.get_executor(),
+        [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    return out ? *out : Outcome{};
+  }
+  std::optional<Bytes> get(Slot slot, const Name& name) {
+    std::optional<Outcome> out;
+    cluster.agreement(1).read(Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version, {}, 5000ms, world.io.get_executor(),
+                              [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed);
+    return out && out->committed ? out->values.at(0) : std::nullopt;
+  }
+  // The transaction's answer, and how its resolving ended ("" when it did).
+  std::pair<TxnOutcome, std::string> run(std::vector<TxnPart> parts, std::function<TxnChanged(const std::vector<std::vector<std::optional<Bytes>>>&)> fn,
+                                         size_t at = 0) {
+    std::optional<TxnOutcome> out;
+    std::optional<std::string> resolved;
+    cluster.agreement(at).transact(
+        Cluster::space, std::move(parts), [this] { return ++clock; }, 60'000, std::move(fn), 10000ms, world.io.get_executor(),
+        [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out && resolved);
+    return {out ? *out : TxnOutcome{}, resolved ? *resolved : std::string("never")};
+  }
+  TxnPart part(Slot slot, std::vector<Name> names) { return TxnPart{slot, cluster.genesis().nodes, Cluster::genesis_version, std::move(names)}; }
+};
+
+// Two names in two slots swapped in one transaction: both or neither, and nothing of the
+// transaction left once it is resolved.
+TEST(Transact, CommitsAcrossSlotsAndResolves) {
+  Txn t(61);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto& current) {
+    TxnChanged made;
+    made.values = {{current[1][0]}, {current[0][0]}};
+    made.result = bytes("swapped");
+    return made;
+  });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.result, bytes("swapped"));
+  EXPECT_GT(out.commit_stamp, out.id.stamp());
+  EXPECT_EQ(resolved, "");
+  EXPECT_EQ(t.get(0, bytes("a")), bytes("2"));
+  EXPECT_EQ(t.get(1, bytes("b")), bytes("1"));
+  EXPECT_FALSE(t.get(0, record_name(out.id)));
+}
+
+// A name another transaction holds: this one aborts, saying which part, and every intent it
+// laid goes back to the value it kept.
+TEST(Transact, ANameLockedByAnotherAbortsAndRestores) {
+  Txn t(62);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto other = encode_intent(Intent{TxnId::of(5, node(9), node(9)), 3, bytes("2")});
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), other).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto& current) {
+    TxnChanged made;
+    made.values = {{current[1][0]}, {current[0][0]}};
+    return made;
+  });
+  EXPECT_FALSE(out.committed);
+  EXPECT_EQ(out.refused_part, 1u);
+  EXPECT_NE(out.why.find("another transaction"), std::string::npos) << out.why;
+  EXPECT_EQ(resolved, "");
+  EXPECT_EQ(t.get(0, bytes("a")), bytes("1"));
+  EXPECT_EQ(t.get(1, bytes("b")), other);
+}
+
+TEST(Transact, ADeclineWritesNothing) {
+  Txn t(63);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(2, {bytes("c")})}, [](const auto&) {
+    TxnChanged made;
+    made.decline = true;
+    return made;
+  });
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.declined);
+  EXPECT_EQ(resolved, "");
+  EXPECT_EQ(t.get(0, bytes("a")), bytes("1"));
+  EXPECT_FALSE(t.get(2, bytes("c")));
+}
+
+// Refused before anything is written: a reserved name, one slot twice, a set without this node.
+TEST(Transact, RefusesWhatItCannotLock) {
+  Txn t(64, 5);
+  auto run_refused = [&](std::vector<TxnPart> parts) {
+    const auto [out, resolved] = t.run(std::move(parts), [](const auto& current) {
+      TxnChanged made;
+      for (const auto& part : current) made.values.emplace_back(part.size());
+      return made;
+    });
+    EXPECT_FALSE(out.committed);
+    EXPECT_TRUE(out.refused_part);
+    return out.why;
+  };
+  EXPECT_NE(run_refused({t.part(0, {record_name(TxnId::of(1, node(1), node(1)))})}).find("reserved"), std::string::npos);
+  EXPECT_NE(run_refused({t.part(0, {bytes("a")}), t.part(0, {bytes("b")})}).find("one slot"), std::string::npos);
+  EXPECT_NE(run_refused({TxnPart{0, t.cluster.ids({1, 2, 3}), 0, {bytes("a")}}}).find("does not include this node"), std::string::npos);
+  EXPECT_THROW(
+      t.cluster.agreement(0).transact(
+          Cluster::space, {}, [] { return uint64_t{1}; }, 1, [](const auto&) { return TxnChanged{}; }, 1000ms, t.world.io.get_executor(), [](TxnOutcome) {}),
+      std::invalid_argument);
 }
 
 }  // namespace

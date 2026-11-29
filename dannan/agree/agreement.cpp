@@ -1829,6 +1829,251 @@ struct Agreement::Repair : std::enable_shared_from_this<Repair> {
   }
 };
 
+// One transaction (atomic commit's first slice): lock every part, run the function once, decide by
+// one change of the record, answer, then resolve. Holds itself through each step, and reaches
+// only the core.
+struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
+  using Values = std::vector<std::vector<std::optional<Bytes>>>;
+
+  std::shared_ptr<Core> core;
+  std::string space;
+  std::vector<TxnPart> parts;
+  std::function<uint64_t()> now;
+  uint64_t lifetime = 0;
+  std::function<TxnChanged(const Values&)> fn;
+  contract::TimePoint until;
+  asio::any_io_executor executor;
+  std::function<void(TxnOutcome)> done;
+  std::function<void(std::string)> resolved;
+  TxnId id;
+  Name record;
+  Values current;
+  size_t locked = 0;
+  size_t answered = 0;
+  bool failing = false;
+  TxnOutcome out;
+
+  std::chrono::milliseconds left() const {
+    return std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
+  }
+
+  void tell(TxnOutcome outcome) {
+    if (!done) return;
+    asio::post(executor, [done = std::move(done), outcome = std::move(outcome)] { done(outcome); });
+    done = nullptr;
+  }
+
+  // Refused before anything is written.
+  void refuse(std::optional<size_t> part, std::string why) {
+    out.refused_part = part;
+    out.why = std::move(why);
+    tell(out);
+    if (resolved) asio::post(executor, [resolved = std::move(resolved)] { resolved({}); });
+  }
+
+  void start() {
+    out.id = id;
+    current.assign(parts.size(), {});
+    for (size_t i = 0; i < parts.size(); ++i) {
+      const auto& part = parts[i];
+      if (part.slot >= core->table.slots) return refuse(i, "part " + std::to_string(i) + "'s slot is past this cluster's table");
+      if (part.names.empty()) return refuse(i, "part " + std::to_string(i) + " names no register");
+      for (const auto& name : part.names)
+        if (is_reserved(name)) return refuse(i, "part " + std::to_string(i) + " names a register under the reserved prefix");
+      if (std::find(part.replicas.begin(), part.replicas.end(), core->self) == part.replicas.end())
+        return refuse(i, "part " + std::to_string(i) + "'s set does not include this node, which alone may lock it (forwarding is item 3's)");
+      for (size_t j = 0; j < i; ++j)
+        if (parts[j].slot == part.slot) return refuse(i, "parts " + std::to_string(j) + " and " + std::to_string(i) + " are one slot: one part per slot");
+    }
+    for (size_t i = 0; i < parts.size(); ++i) lock(i);
+  }
+
+  // Lays this transaction's intent on each of the part's names, and on the first part the record,
+  // pending. Repeatable: an intent of its own is laid again as it is.
+  void lock(size_t i) {
+    auto names = parts[i].names;
+    const bool carries_record = i == 0;
+    if (carries_record) names.push_back(record);
+    const auto record_slot = parts[0].slot;
+    TxnRecord pending;
+    pending.expiry_stamp = id.stamp() + lifetime;
+    Change change = [id = id, record_slot, carries_record, pending](std::span<const std::optional<Bytes>> values) {
+      Changed out;
+      out.repeatable = true;
+      const auto count = values.size() - (carries_record ? 1 : 0);
+      for (size_t n = 0; n < count; ++n) {
+        if (values[n]) {
+          if (const auto held = decode_intent(*values[n])) {
+            // Another transaction's: this one gives way (older wins comes with finishing).
+            if (held->id != id) {
+              out.decline = true;
+              return out;
+            }
+            out.values.push_back(values[n]);
+            continue;
+          }
+        }
+        out.values.push_back(encode_intent(Intent{id, record_slot, values[n]}));
+      }
+      if (carries_record) {
+        if (values.back() && decode_record(*values.back()).state != TxnState::pending) {
+          out.decline = true;
+          return out;
+        }
+        out.values.push_back(values.back() ? values.back() : std::optional<Bytes>(encode_record(pending)));
+      }
+      return out;
+    };
+    const auto& part = parts[i];
+    Agreement::any_change_on(core, space, part.slot, names, part.replicas, part.version, change, {}, left(), executor,
+                             [self = shared_from_this(), i, carries_record](Outcome result) { self->locked_part(i, carries_record, std::move(result)); });
+  }
+
+  void locked_part(size_t i, bool carries_record, Outcome result) {
+    ++answered;
+    if (result.committed) {
+      ++locked;
+      const auto count = result.values.size() - (carries_record ? 1 : 0);
+      for (size_t n = 0; n < count; ++n) {
+        const auto held = result.values[n] ? decode_intent(*result.values[n]) : std::nullopt;
+        current[i].push_back(held ? held->kept : std::nullopt);
+      }
+    } else if (!failing) {
+      failing = true;
+      out.refused_part = i;
+      out.why = result.declined ? "part " + std::to_string(i) + " holds a name another transaction has locked"
+                                : "part " + std::to_string(i) + " was not locked: " + result.why;
+    }
+    if (answered < parts.size()) return;
+    if (failing) return decide(false);
+    const auto made = fn(current);
+    if (made.decline) {
+      out.declined = true;
+      out.why = "declined";
+      return decide(false);
+    }
+    if (made.values.size() != parts.size()) throw std::logic_error("a transaction's function returned a different count of parts");
+    for (size_t p = 0; p < parts.size(); ++p)
+      if (made.values[p].size() != parts[p].names.size()) throw std::logic_error("a transaction's function returned a different count of names");
+    out.values = made.values;
+    out.result = made.result;
+    decide(true);
+  }
+
+  // The record from pending to committed (with every new value) or to aborted: the one decision.
+  void decide(bool commit) {
+    TxnRecord decided;
+    decided.state = commit ? TxnState::committed : TxnState::aborted;
+    decided.expiry_stamp = id.stamp() + lifetime;
+    decided.commit_stamp = commit ? now() : 0;
+    if (commit)
+      for (size_t p = 0; p < parts.size(); ++p) {
+        decided.names.push_back(parts[p].names);
+        decided.values.push_back(out.values[p]);
+      }
+    Change change = [decided](std::span<const std::optional<Bytes>> values) {
+      Changed out;
+      out.repeatable = true;
+      // Decided already (by another that found it expired, or a retry of this): as it stands.
+      if (values[0] && decode_record(*values[0]).state != TxnState::pending) {
+        out.values = {values[0]};
+        return out;
+      }
+      out.values = {encode_record(decided)};
+      return out;
+    };
+    const auto& first = parts[0];
+    Agreement::any_change_on(core, space, first.slot, {record}, first.replicas, first.version, change, {}, left(), executor,
+                             [self = shared_from_this(), commit](Outcome decided_out) { self->decided(commit, std::move(decided_out)); });
+  }
+
+  void decided(bool commit, Outcome result) {
+    if (!result.committed) {
+      out.committed = false;
+      out.unknown = commit;
+      out.why = (out.why.empty() ? std::string() : out.why + "; ") + "the record was not decided: " + result.why;
+      tell(out);
+      if (resolved) asio::post(executor, [resolved = std::move(resolved), why = out.why] { resolved(why); });
+      return;
+    }
+    const auto record_state = result.values[0] ? decode_record(*result.values[0]) : TxnRecord{};
+    const bool committed = record_state.state == TxnState::committed;
+    if (commit && !committed) {
+      out.why = "aborted by another before it was decided";
+      out.values.clear();
+      out.result.clear();
+    }
+    out.committed = committed;
+    out.commit_stamp = record_state.commit_stamp;
+    tell(out);
+    resolve(committed, record_state);
+  }
+
+  // Each intent of this transaction to its new value (committed) or its kept one (aborted); then
+  // the record cleared. After the answer.
+  size_t resolving = 0;
+  std::string unresolved;
+  void resolve(bool committed, const TxnRecord& decided) {
+    resolving = parts.size();
+    for (size_t p = 0; p < parts.size(); ++p) {
+      const auto values = committed && p < decided.values.size() ? decided.values[p] : std::vector<std::optional<Bytes>>{};
+      Change change = [id = id, committed, values](std::span<const std::optional<Bytes>> current_values) {
+        Changed out;
+        out.repeatable = true;
+        for (size_t n = 0; n < current_values.size(); ++n) {
+          const auto held = current_values[n] ? decode_intent(*current_values[n]) : std::nullopt;
+          if (!held || held->id != id)
+            out.values.push_back(current_values[n]);
+          else
+            out.values.push_back(committed && n < values.size() ? values[n] : held->kept);
+        }
+        return out;
+      };
+      const auto& part = parts[p];
+      Agreement::any_change_on(core, space, part.slot, part.names, part.replicas, part.version, change, {}, left(), executor,
+                               [self = shared_from_this(), p](Outcome result) { self->resolved_part(p, std::move(result)); });
+    }
+  }
+
+  void resolved_part(size_t p, Outcome result) {
+    if (!result.committed && unresolved.empty()) unresolved = "part " + std::to_string(p) + " was not resolved: " + result.why;
+    if (--resolving > 0) return;
+    // Every intent resolved: the record is no longer needed. Left in place when one was not, so
+    // whoever meets the intent can still read how it was decided.
+    if (!unresolved.empty()) {
+      if (resolved) asio::post(executor, [resolved = std::move(resolved), why = unresolved] { resolved(why); });
+      return;
+    }
+    const auto& first = parts[0];
+    Change clear = [](std::span<const std::optional<Bytes>> values) { return Changed{std::vector<std::optional<Bytes>>(values.size()), {}, {}, true}; };
+    Agreement::any_change_on(core, space, first.slot, {record}, first.replicas, first.version, clear, {}, left(), executor,
+                             [self = shared_from_this()](Outcome cleared) {
+                               if (self->resolved) self->resolved(cleared.committed ? std::string() : "the record was not cleared: " + cleared.why);
+                             });
+  }
+};
+
+void Agreement::transact(std::string space, std::vector<TxnPart> parts, std::function<uint64_t()> now, uint64_t lifetime,
+                         std::function<TxnChanged(const std::vector<std::vector<std::optional<Bytes>>>&)> fn, std::chrono::milliseconds deadline,
+                         asio::any_io_executor executor, std::function<void(TxnOutcome)> done, std::function<void(std::string)> resolved) {
+  if (parts.empty()) throw std::invalid_argument("a transaction has at least one part");
+  if (!now || !fn) throw std::invalid_argument("a transaction needs its clock and its function");
+  auto txn = std::make_shared<Transacting>();
+  txn->core = _core;
+  txn->space = std::move(space);
+  txn->parts = std::move(parts);
+  txn->now = std::move(now);
+  txn->lifetime = lifetime;
+  txn->fn = std::move(fn);
+  txn->until = _core->time->now() + deadline;
+  txn->executor = executor;
+  txn->done = std::move(done);
+  txn->resolved = std::move(resolved);
+  txn->id = TxnId::of(txn->now(), _core->self, _core->epoch);
+  txn->record = record_name(txn->id);
+  asio::post(executor, [txn] { txn->start(); });
+}
+
 void Agreement::start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval) {
   auto repair = std::make_shared<Repair>();
   repair->weak = core;
