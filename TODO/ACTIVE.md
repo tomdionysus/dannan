@@ -53,7 +53,11 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    option with a permissive default; the UPnP response bound first. Also here: TimeWait's race
    (Dagda's TSan, 2026-11-29): cancel() posts a handler reading `_timer` while poll() writes it,
    both on the wait's executor, unguarded on a multi-threaded io context; TimeWait makes its own
-   strand, and its header says cancel() is safe from any thread. **The register layer went first** (the maintainer's
+   strand, and its header says cancel() is safe from any thread. Then the principles and laws
+   in Dannan's own words (the maintainer, 2026-11-29, relayed by Ilmarinen: each project states
+   them for itself, keeping the stack's numbering, rather than carrying Macha's verbatim):
+   docs/principles-and-laws.md rewritten for a network layer, and CLAUDE.md pointing at it.
+   **The register layer went first** (the maintainer's
    reprioritisation, 2026-11-24, from the coordinator's critical-path pass): it heads the longest
    chain in the group (the register layer, atomic commit in 0.14.0, Mimir's multi-key writes,
    AthenaSIP's Mimir scripts; Kvasir's cluster, its step 4, needs atomic commit too). Its shape
