@@ -55,9 +55,10 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.identity.certificate",
                           "cluster.identity.revocations",
                           "cluster.identity.no_cluster_key",
-                          "cluster.agree.notice_inline"})
+                          "cluster.agree.notice_inline",
+                          "cluster.agree.notice_ceiling"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 22u);
+  EXPECT_EQ(reader.settings.size(), 23u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -80,6 +81,10 @@ TEST(NodeSettings, TheNoticeInlineBoundIsSetAndHeldToItsCeiling) {
   EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "16384"})).agreement_notice_inline, 16384u);
   EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "0"})).agreement_notice_inline, 0u);
   EXPECT_THROW(node_config(reader.read({"--cluster-agree-notice-inline", "16385"})), ConfigError);
+  // The ceiling is the node's (0.13.0, the audit): raised, the bound may follow it.
+  const auto raised = node_config(reader.read({"--cluster-agree-notice-ceiling", "65536", "--cluster-agree-notice-inline", "65536"}));
+  EXPECT_EQ(raised.agreement_notice_ceiling, 65536u);
+  EXPECT_EQ(raised.agreement_notice_inline, 65536u);
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.
