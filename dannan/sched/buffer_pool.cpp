@@ -45,6 +45,8 @@ Bytes BufferPool::take(size_t n) {
 void BufferPool::give(Bytes buffer) {
   const auto capacity = buffer.capacity();
   std::optional<RetainedMemoryLedger::Lease> lease;
+  // Smaller idle buffers displaced to keep this one: freed after the lock, as `buffer` would be.
+  std::vector<Held> displaced;
   contract::Lock lock(_mutex);
   // Why it is freed, if it is: freed as `buffer` goes, after the lock.
   uint64_t BufferPoolStats::* why = nullptr;
@@ -52,7 +54,7 @@ void BufferPool::give(Bytes buffer) {
     why = &BufferPoolStats::freed_detached;
   } else if (capacity < _floor) {
     why = &BufferPoolStats::freed_small;
-  } else if (_stats.held_bytes + capacity > _bound) {
+  } else if (_stats.held_bytes + capacity > _bound && !make_room_locked(capacity, displaced)) {
     why = &BufferPoolStats::freed_bound;
   } else if (_ledger) {
     lease = _ledger->try_acquire(WorkClass::speculative, MemoryOwner::transfer_buffers, capacity);
@@ -67,6 +69,28 @@ void BufferPool::give(Bytes buffer) {
   _stats.held_bytes += capacity;
   ++_stats.held_buffers;
   ++_stats.kept;
+}
+
+bool BufferPool::make_room_locked(size_t capacity, std::vector<Held>& displaced) {
+  if (capacity > _bound) return false;
+  const uint64_t needed = _stats.held_bytes + capacity - _bound;
+  // Only smaller ones go, smallest first, and only if together they make the room: a large block
+  // is what glibc keeps for good once freed, a small one it reuses (Dagda's repair gate).
+  uint64_t smaller = 0;
+  for (auto it = _held.begin(); it != _held.end() && it->first < capacity && smaller < needed; ++it) smaller += it->first;
+  if (smaller < needed) return false;
+  uint64_t freed = 0;
+  while (freed < needed) {
+    const auto smallest = _held.begin();
+    freed += smallest->first;
+    _stats.held_bytes -= smallest->first;
+    --_stats.held_buffers;
+    ++_stats.freed;
+    ++_stats.freed_bound;
+    displaced.push_back(std::move(smallest->second));
+    _held.erase(smallest);
+  }
+  return true;
 }
 
 void BufferPool::detach() {
