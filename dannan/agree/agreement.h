@@ -186,6 +186,24 @@ struct ServeOptions {
   std::function<void(Notice)> on_committed;
   /// Where on_committed runs.
   boost::asio::any_io_executor executor;
+  /// Anti-entropy (0.13.0, opt-in, needs on_committed): each slot this node serves is compared with
+  /// a replica's once per interval, and repaired when what notices told this node differs from what
+  /// the replicas hold two rounds running (once may be an accept not yet committed). It finds what
+  /// chaining cannot: a lost notice on a name never changed again. A repair delivers each of the
+  /// slot's registers as a Notice with `repair` set. Zero, the default: off.
+  std::chrono::milliseconds anti_entropy{0};
+};
+
+/// What anti-entropy has done for a space on this node, for Status.
+struct AntiEntropyStats {
+  /// Slots compared.
+  uint64_t rounds = 0;
+  /// Comparisons that differed (or found nothing known yet).
+  uint64_t mismatches = 0;
+  /// Slots repaired.
+  uint64_t repairs = 0;
+  /// Registers delivered by repairs.
+  uint64_t names_repaired = 0;
 };
 
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
@@ -262,6 +280,9 @@ class Agreement {
   void serve(std::string space, std::string capability, std::shared_ptr<AcceptorStore> store);
   /// As above, with commit notices asked for (ServeOptions::on_committed).
   void serve(std::string space, std::string capability, std::shared_ptr<AcceptorStore> store, ServeOptions options);
+
+  /// What anti-entropy has done for `space` here; nothing when it is not on for it.
+  std::optional<AntiEntropyStats> anti_entropy(const std::string& space) const;
 
   /// The inline bound for the notices this node sends: a value at most this long travels in the
   /// notice. The node sets it from agree.notice_inline.
@@ -363,6 +384,7 @@ class Agreement {
   struct Core;
   struct Run;
   struct Recovery;
+  struct Repair;
 
   // The core's own forms of any_change() and catch_up(), for work that must not hold the Agreement
   // (recover()); and a read's identity change.
@@ -372,6 +394,8 @@ class Agreement {
   static void catch_up_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                           uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   static Change identity_change();
+  // Starts anti-entropy's rounds for a space just served.
+  static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);
 
   // change() without its one-name rule: a read's identity change may name several.
   void any_change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,
