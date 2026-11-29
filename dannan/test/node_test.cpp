@@ -115,6 +115,30 @@ struct Pair {
   }
 };
 
+// A node nobody could reach (inbound off, founding) is warned of and starts; refused only when the
+// operator asks (0.13.0, the audit: a lone node in a test or a lab is legitimate). Relaying is on
+// by default.
+TEST(Node, AnUnreachableNodeIsWarnedOfAndStartsUnlessToldToRefuse) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  auto lonely = config(dir.path() / "lonely", key);
+  lonely.inbound = reach::Inbound::no;
+  auto log = std::make_shared<test::RecordingSink>();
+  lonely.log = log;
+  EXPECT_TRUE(lonely.relay);
+  EXPECT_FALSE(lonely.refuse_unreachable_cluster);
+  {
+    Node node(io.context, lonely);
+    EXPECT_NO_THROW(node.start());
+    EXPECT_GE(log->count(status::LogLevel::warn, "starting anyway"), 1u);
+    node.stop();
+  }
+  lonely.refuse_unreachable_cluster = true;
+  Node strict(io.context, lonely);
+  EXPECT_THROW(strict.start(), std::runtime_error);
+}
+
 // A founding node and one that bootstraps from it: each lists the other,
 // directly, and each has the other's telemetry.
 TEST(Node, TwoNodesFormOneCluster) {
