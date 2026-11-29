@@ -105,6 +105,8 @@ target_link_libraries(dannan
   PUBLIC Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads
   PRIVATE dannan_warnings yaml-cpp::yaml-cpp
 )
+# The vendored SHA-1DC (the top CMakeLists): its objects inside libdannan.
+target_sources(dannan PRIVATE $<TARGET_OBJECTS:dannan_sha1dc>)
 # The SONAME is major.minor: a patch release keeps the ABI (tools/ci.sh abi checks
 # it against the minor's last release), so a host built against 0.5.x loads any
 # later 0.5 patch. An ABI change is a minor release, with its own SONAME and package.

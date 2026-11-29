@@ -61,14 +61,15 @@ case "$step" in
   check)
     cd "$top"
     missing=0
-    for f in $(git ls-files '*.h' '*.cpp' '*.h.in'); do
+    # third_party/ is vendored unmodified under its own licence: neither header block nor format.
+    for f in $(git ls-files '*.h' '*.cpp' '*.h.in' ':!:third_party/*'); do
       if ! head -3 "$f" | grep -qx '// Dannan - The Distributed Substrate'; then
         echo "no header block: $f"
         missing=1
       fi
     done
     [ "$missing" = 0 ]
-    git ls-files '*.h' '*.cpp' | xargs clang-format --dry-run -Werror
+    git ls-files '*.h' '*.cpp' ':!:third_party/*' | xargs clang-format --dry-run -Werror
     ;;
   release)
     configure release -DCMAKE_BUILD_TYPE=Release
