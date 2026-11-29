@@ -96,6 +96,15 @@ struct SessionHandlers {
   std::function<void(std::string)> closed;
 };
 
+// How much one session holds of a peer's messages (0.13.0, the audit: set through ClientOptions
+// and ServerOptions, which never passed them before). Bounds on a peer's untrusted input; the
+// node's to set.
+struct SessionLimits {
+  size_t max_incomplete_messages = 64;
+  size_t max_incomplete_bytes = 256ull * 1024 * 1024;
+  size_t max_message_bytes = 128ull * 1024 * 1024;
+};
+
 struct SessionOptions {
   sched::RetainedMemoryLedger* memory = nullptr;
   // Where a frame's opened bytes and a joined message come from, and where an outbound

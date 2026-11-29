@@ -128,6 +128,15 @@ struct ClientOptions {
   InboundHandlers inbound;
   // Bounds a dial (resolve, connect, handshake), and a call's wait for one.
   std::chrono::milliseconds connect_timeout{5000};
+  // After a failed dial to an address, the client's own lane upkeep waits before dialling it
+  // again: `dial_backoff` at first, doubling to `dial_backoff_max`; zero: no wait (0.13.0, the
+  // audit). A call made meanwhile dials at once, unless `fail_in_backoff`, when it fails as
+  // "in retry backoff" without a dial.
+  // What each session this client opens holds of a peer's messages.
+  SessionLimits session_limits;
+  std::chrono::milliseconds dial_backoff{250};
+  std::chrono::milliseconds dial_backoff_max{4000};
+  bool fail_in_backoff = false;
   // A call that has received no byte of its reply for this long is
   // cancelled and fails transiently, for the caller to retry; zero waits for
   // ever. Per lane, since a DATA reply may legitimately take long to start.
