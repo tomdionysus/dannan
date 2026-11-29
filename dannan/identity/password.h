@@ -66,7 +66,8 @@ struct PasswordHash {
 /// @param password the password's bytes, of any length, empty included (RFC 9106 allows it).
 /// @param costs the Argon2id costs; the default is RFC 9106's second recommendation.
 /// @return the stored password.
-/// @throws std::invalid_argument for costs that are not Argon2Costs::valid(), before any work.
+/// @throws std::invalid_argument for costs that are not Argon2Costs::well_formed(), before any
+///   work. The costs are the caller's own: no ceiling (0.13.0, the audit).
 PasswordHash make_password(std::span<const uint8_t> password, const Argon2Costs& costs = {});
 
 /// Whether `password` is the one `stored` was made from, compared in constant time.
@@ -76,16 +77,18 @@ PasswordHash make_password(std::span<const uint8_t> password, const Argon2Costs&
 /// CPU and memory the stored costs name; takes no lock.
 /// @param password the password given.
 /// @param stored what was kept.
+/// @param limits the ceiling a record's costs are held to; raise it for records made past it.
 /// @return true when it matches; false when it does not, or at once, spending nothing, when the
-///   stored costs are not Argon2Costs::valid().
-bool verify_password(std::span<const uint8_t> password, const PasswordHash& stored);
+///   stored costs are not within `limits`.
+bool verify_password(std::span<const uint8_t> password, const PasswordHash& stored, const Argon2Limits& limits = {});
 
 /// Spends the same work as verify_password() under `costs`, for a name that has no password.
 ///
 /// Why: an absent name must take as long as a wrong password, or timing tells an attacker which
 /// names exist.
 /// @param password the password given.
-/// @param costs the costs a real stored password would have; invalid costs spend nothing.
+/// @param costs the costs a real stored password would have (the caller's own); costs that are
+///   not well formed spend nothing.
 /// @return always false.
 bool verify_decoy(std::span<const uint8_t> password, const Argon2Costs& costs = {});
 
@@ -97,8 +100,9 @@ bool needs_rehash(const PasswordHash& stored, const Argon2Costs& wanted);
 /// hash in unpadded standard base64, as the reference argon2 tool writes it.
 std::string to_phc(const PasswordHash& stored);
 /// Reads a PHC string.
+/// @param limits the ceiling its costs are held to.
 /// @return the stored password, or nothing for any other text: another algorithm or version, a
-///   cost out of bounds, a salt or hash of another length, padding, or anything after the hash.
-std::optional<PasswordHash> from_phc(std::string_view text);
+///   cost past `limits`, a salt or hash of another length, padding, or anything after the hash.
+std::optional<PasswordHash> from_phc(std::string_view text, const Argon2Limits& limits = {});
 
 }  // namespace dannan::identity
