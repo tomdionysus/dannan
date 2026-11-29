@@ -24,7 +24,9 @@ enum class Framing : uint8_t {
   /// RFC 1950: a two-byte header and an Adler-32 trailer around the deflate data (git's).
   zlib,
   /// RFC 1951 alone.
-  raw
+  raw,
+  /// RFC 1952: gzip's header and CRC-32 trailer (git's Content-Encoding: gzip request bodies).
+  gzip
 };
 
 /// The bounds on one inflated stream. At namespace scope so it can be a default argument inside
