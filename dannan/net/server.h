@@ -54,8 +54,11 @@ struct ServerOptions {
   // Where the workers' faults are recorded; none, nowhere readable.
   supervise::SupervisedThreads* threads = nullptr;
   // Connections accepted and not yet authenticated; past it a new one is
-  // closed at once, so unauthenticated sockets cost bounded resources.
-  size_t max_pre_auth = 8;
+  // closed at once, so unauthenticated sockets cost bounded resources. 256 by default (0.13.0, the
+  // audit: 8 dropped honest peers when many nodes restarted together, two lanes each).
+  size_t max_pre_auth = 256;
+  // What each accepted session holds of a peer's messages.
+  SessionLimits session_limits;
   // Called as each connection is admitted; a test's way to make admitting fail.
   std::function<void()> admit_hook;
   std::chrono::milliseconds handshake_timeout{5000};
