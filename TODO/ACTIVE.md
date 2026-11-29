@@ -106,7 +106,8 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
        per-route deadlines: a no-progress (idle) deadline, and a total deadline that may be off,
        so a slow but progressing clone or push is never cut off.
      - The HTTP and HTTPS client (in item 24 already) serves Ilmarinen's webhooks too, through
-       the DNS client and Lugh's address filter (private ranges refused unless allowed).
+       the DNS client; its address filter is opt-in, refused prefixes the caller names, none by
+       default (the maintainer, 2026-11-29: the stack runs on private networks).
    - A ClientOptions seam called after a call is handed to its session and before its watchdog
      arms, and the test 0.12.1's fix waited for: the clock moved exactly in that gap, the first
      notice still on time (a test that fails every run on 0.12.0's watchdog).
@@ -140,9 +141,9 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
      - Lugh: nothing direct once Dannan's HTTPS client takes its issuer lookups (A and AAAA, each
        address tried in turn within the caller's deadline). For outbound posts to an app's host
        (back-channel logout), a filter that sees the addresses after resolution and before the
-       dial, so loopback, link-local and private ranges the operator has not allowed are refused
-       (a request to the inside is refused, never made). Negative answers cached briefly (the
-       SOA minimum, capped).
+       dial. Superseded (the maintainer, 2026-11-29): no default-deny, since the stack runs on
+       private networks; the filter is opt-in, refused prefixes a caller names, empty by default.
+       Negative answers cached briefly (the SOA minimum, capped).
    - Slow peers (8): Lir, Dagda's joiner survey. It covers Lir's SUBACK hold, its L2 (asked
      again 2026-11-24; Answer::hold in 0.12.0 is not it): Channels::subscribe and the other
      advertise-with-deadline and bulk-publish calls take a per-peer bound beside the one deadline,
