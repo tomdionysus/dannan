@@ -59,6 +59,21 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
      receiver the slot has a gap, and it catches up with catch_up); per-slot anti-entropy follows
      as an opt-in. The notice's inline payload is a node setting, default 4 KiB, ceiling 16 KiB;
      a larger value goes as its version only.
+   - For Ilmarinen's git objects and packs (the maintainer, 2026-11-29), landed on develop early
+     so its smart HTTP can serve packs on 0.13.0:
+     - zlib (RFC 1950 and 1951), a thin wrapper over Debian's zlib1g (a new dependency, the
+       maintainer's decision: one zlib for every project; zlib's types stay out of Dannan's
+       headers, so only Build-Depends gains zlib1g-dev). Streaming inflate as a state machine
+       into the caller's buffer only, never growing, reporting the input consumed when a stream
+       ends (a pack concatenates streams with no length prefix); a maximum output per stream,
+       refused past it (inflation bombs); streaming deflate with a level; a one-shot form for
+       small objects; a fuzz target over inflate. Errors throw std::runtime_error naming the
+       reason, never the data.
+     - Sha1Hasher, incremental, as Sha256Hasher is, with SHA-1 collision detection: Stevens and
+       Shumow's sha1collisiondetection (MIT, the code git ships), vendored unmodified under
+       third_party/ and compiled into libdannan (the maintainer, 2026-11-29: vendored, not
+       hand-written), refusing a digest whose input shows a collision attack; tested with the
+       SHAttered pair. Plain SHA-1 over OpenSSL first, the detector after it.
    - Done on develop (2026-11-29): `KeyCustody::adopt`, custody under a root the source already
      holds (a loaded systemd credential's own bytes), so an install keeps its one credential and
      has nothing new to seal (Lugh's P8.1, whose keyring re-seals once under derive("lugh/keyring/1")).
