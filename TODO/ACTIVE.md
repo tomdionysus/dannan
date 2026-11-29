@@ -53,7 +53,12 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    on its own branch the day the register layer is on develop, before 0.13.0 is tagged. The HTTP
    core follows within 0.13.0: it unblocks four dashboards and Manannan's API, none of which chain
    further. Then the DNS client, slow peers, Manannan's asks and the watchdog seam.
-   - The register layer (2), first: Lugh P8.6, Mimir, Louhi, Kvasir.
+   - The register layer (2), first: Lugh P8.6, Mimir, Louhi, Kvasir. Its open points settled
+     (the maintainer, 2026-11-29): a missed "something moved" notice is both reported and,
+     later, repaired. 0.13.0 reports gaps (a per-slot sequence on each notice; a jump tells the
+     receiver the slot has a gap, and it catches up with catch_up); per-slot anti-entropy follows
+     as an opt-in. The notice's inline payload is a node setting, default 4 KiB, ceiling 16 KiB;
+     a larger value goes as its version only.
    - Done on develop (2026-11-29): `KeyCustody::adopt`, custody under a root the source already
      holds (a loaded systemd credential's own bytes), so an install keeps its one credential and
      has nothing new to seal (Lugh's P8.1, whose keyring re-seals once under derive("lugh/keyring/1")).
