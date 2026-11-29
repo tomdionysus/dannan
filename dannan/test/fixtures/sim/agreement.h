@@ -137,6 +137,7 @@ class Store final : public agree::AcceptorStore {
   const std::map<agree::Slot, agree::SlotState>& slots_held() const noexcept { return _current.slots; }
   const agree::Ballot& floor() const noexcept { return _current.floor; }
   void set_ready(bool ready) { _ready = ready; }
+  void caught_up() override { _ready = true; }
   // A sync that reports success and keeps nothing (the broken store a checker must catch).
   bool lying_sync = false;
 
@@ -278,6 +279,8 @@ class Cluster {
   agree::Agreement& agreement(size_t i) { return *_nodes.at(i)->agreement; }
   Store& store(size_t i) { return *_nodes.at(i)->store; }
   NetworkFaults& faults() { return _faults; }
+  // The world's time, as every node's Agreement measures on it: for what a test builds beside them.
+  const contract::TimeSource* time() const { return &_time; }
 
   // Every answer that crossed the world while `recording`: who asked whom, the request's type,
   // and the answer's bytes. A node's own acceptor answers it without the world.
@@ -295,6 +298,10 @@ class Cluster {
   // the acceptors' state starts that acceptor afresh. A loss it is not told of (a lying sync)
   // is one it must catch.
   std::function<void(size_t)> on_wipe;
+
+  // How node `i` serves the space from its next start (restart() it to apply): commit notices
+  // asked for, say. Empty: plain serving.
+  std::function<agree::ServeOptions(size_t)> options_for;
 
   // A request from node `from` to node `to` through the world, as the runtime's own calls go:
   // for a test's own proposer (a broken one).
@@ -363,7 +370,10 @@ class Cluster {
             if (at.second == key) out.emplace_back(id(at.first), value);
           return out;
         });
-    node.agreement->serve(space, space, node.store);
+    if (options_for)
+      node.agreement->serve(space, space, node.store, options_for(i));
+    else
+      node.agreement->serve(space, space, node.store);
   }
 
   size_t index(const identity::NodeId& id) const {

@@ -66,6 +66,10 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::agree_settle, {"agree_settle", control, control_only, false});
   // A change waits on it, and its pieces are bounded (agree::max_piece).
   table.add_core(message::agree_fetch, {"agree_fetch", control, control_only, false});
+  // The register layer: a commit notice, answered at once and never waited on; and a page of a
+  // slot's names for recovery and repair, bounded by its limit.
+  table.add_core(message::agree_notice, {"agree_notice", control, control_only, false});
+  table.add_core(message::agree_names, {"agree_names", control, control_only, false});
   // A clock probe is timed: answered by the fast pool, never behind other control work.
   table.add_core(message::clock_probe, {"clock_probe", control, control_only, false, true});
   // Replies inherit their request's class.
@@ -85,6 +89,7 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::agree_settle_reply, {"agree_settle_reply", control, control_only, false});
   table.add_core(message::agree_fetch_reply, {"agree_fetch_reply", control, control_only, false});
   table.add_core(message::clock_probe_reply, {"clock_probe_reply", control, control_only, false});
+  table.add_core(message::agree_names_reply, {"agree_names_reply", control, control_only, false});
   table.add_core(message::error, {"error", both, any, false});
   return table;
 }

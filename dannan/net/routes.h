@@ -80,6 +80,9 @@ inline constexpr MessageType agree_settle{25};
 inline constexpr MessageType agree_fetch{26};
 // A clock probe (0.10.0): the sender's wall, answered with the answerer's (membership/clock_offsets.h).
 inline constexpr MessageType clock_probe{27};
+// The register layer (0.13.0): a commit notice to a slot's replicas, and a page of a slot's names.
+inline constexpr MessageType agree_notice{28};
+inline constexpr MessageType agree_names{29};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};
@@ -96,6 +99,7 @@ inline constexpr MessageType agree_purge_reply{112};
 inline constexpr MessageType agree_settle_reply{113};
 inline constexpr MessageType agree_fetch_reply{114};
 inline constexpr MessageType clock_probe_reply{115};
+inline constexpr MessageType agree_names_reply{116};
 inline constexpr MessageType error{127};
 /// @endcond
 }  // namespace message
