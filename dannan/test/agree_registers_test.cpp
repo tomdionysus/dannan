@@ -515,6 +515,26 @@ TEST(Notices, AValuePastTheInlineBoundGoesAsItsVersionOnly) {
   EXPECT_NO_THROW(cluster.agreement(0).set_notice_inline(max_notice_inline));
 }
 
+// The ceiling is the node's to set, and both ends read it (0.13.0, the audit): raised on a sender
+// and a receiver, a long value travels inline; a receiver at the default refuses it.
+TEST(Notices, TheCeilingIsTheNodesToSetAndBothEndsReadIt) {
+  World world(135);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto told = asking(world, cluster, {1, 2});
+  for (size_t i : {0, 1}) cluster.agreement(i).set_notice_ceiling(64 * 1024);
+  cluster.agreement(0).set_notice_inline(64 * 1024);
+  const std::string big(20000, 'x');
+  ASSERT_TRUE(changed(world, cluster, 0, Name{'c'}, set_to(reply(big))).committed);
+  settle(world);
+  ASSERT_EQ(told->by_node[1].size(), 1u);
+  EXPECT_EQ(told->by_node[1][0].value, reply(big));
+  EXPECT_TRUE(told->by_node[2].empty());
+  // A lowered ceiling lowers the bound with it, and holds a later one under it.
+  cluster.agreement(0).set_notice_ceiling(8);
+  EXPECT_THROW(cluster.agreement(0).set_notice_inline(9), std::invalid_argument);
+  EXPECT_NO_THROW(cluster.agreement(0).set_notice_inline(8));
+}
+
 TEST(Notices, AForgetIsToldAsDeleted) {
   World world(36);
   Cluster cluster(world, 3, NetworkFaults{});

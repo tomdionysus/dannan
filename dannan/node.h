@@ -110,8 +110,11 @@ struct NodeConfig {
   /// no slot can be founded, nor changed until a set recorded elsewhere serves it.
   std::vector<identity::NodeId> agreement_genesis;
   /// The longest value a commit notice this node sends carries inline (cluster.agree.notice_inline,
-  /// 0.13.0): at most agree::max_notice_inline; a longer one goes as its version only.
+  /// 0.13.0): at most agreement_notice_ceiling; a longer one goes as its version only.
   size_t agreement_notice_inline = agree::default_notice_inline;
+  /// The most a notice carries inline, sent or taken (cluster.agree.notice_ceiling, 0.13.0): the
+  /// same on every node of a cluster.
+  size_t agreement_notice_ceiling = agree::max_notice_inline;
 
   /// How often the node exchanges rosters with its peers.
   std::chrono::milliseconds heartbeat{5000};
