@@ -19,6 +19,7 @@
 #include "dannan/agree/memory_store.h"
 #include "dannan/agree/operations.h"
 #include "dannan/agree/registers.h"
+#include "dannan/agree/wire.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 
 namespace dannan::agree {
@@ -614,8 +615,15 @@ TEST(AntiEntropy, ItNeedsNoticesAndIsOffByDefault) {
 
 // Recovery (Mimir 2a): a node that lost its state learns its slots, pages their names, catches
 // them up, hands each register over, and only then may vote.
+// Ordered by slot, then name byte by byte (name_before): GCC 14's arm64 release build misreads
+// vector's own operator< as reading past an object.
+struct ByKey {
+  bool operator()(const std::pair<Slot, Name>& a, const std::pair<Slot, Name>& b) const noexcept {
+    return a.first != b.first ? a.first < b.first : name_before(a.second, b.second);
+  }
+};
 struct Recovered {
-  std::map<std::pair<Slot, Name>, std::pair<std::optional<Bytes>, Bytes>> registers;
+  std::map<std::pair<Slot, Name>, std::pair<std::optional<Bytes>, Bytes>, ByKey> registers;
 };
 
 Outcome recovered(World& world, Cluster& cluster, size_t at, Recovered& into, std::chrono::milliseconds deadline = 60000ms) {
@@ -641,7 +649,7 @@ TEST(Recovery, AWipedNodeRecoversEveryRegisterBeforeItVotes) {
   World world(41);
   Cluster cluster(world, 3, NetworkFaults{});
   // More than one page in slot 0, and some in every other slot.
-  std::map<std::pair<Slot, Name>, Bytes> written;
+  std::map<std::pair<Slot, Name>, Bytes, ByKey> written;
   for (size_t i = 0; i < 1100; ++i) {
     const auto name = numbered(i);
     const Slot slot = i < 1050 ? 0 : static_cast<Slot>(1 + i % 3);
