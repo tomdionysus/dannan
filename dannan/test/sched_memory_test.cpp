@@ -59,6 +59,16 @@ TEST(RetainedMemory, RefusesReservesThatDoNotFitTheTotal) {
   EXPECT_NO_THROW(RetainedMemoryLedger(100, 50, 30, 10, 1));
 }
 
+// Foreground's and loader's reserves may be 0 (0.13.0, the audit): nothing kept back from the
+// classes below, so speculative work may hold all that control and reassembly leave.
+TEST(RetainedMemory, ForegroundAndLoaderReservesMayBeZero) {
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 1);
+  auto speculative = ledger.try_acquire(WorkClass::speculative, hosted, 90);
+  ASSERT_TRUE(speculative);
+  EXPECT_FALSE(ledger.try_acquire(WorkClass::foreground, hosted, 1));
+  EXPECT_TRUE(ledger.try_acquire(WorkClass::control, hosted, 10));
+}
+
 // Law 1: control may use the whole total; nothing else may touch its reserve.
 TEST(RetainedMemory, ControlAloneMayUseItsReserve) {
   auto memory = ledger();
