@@ -57,6 +57,8 @@ add_library(dannan SHARED
   agree/agreement.cpp
   agree/caspaxos.cpp
   agree/memory_store.cpp
+  agree/operations.cpp
+  agree/registers.cpp
   agree/wire.cpp
   listen/carrier.cpp
   listen/certificates.cpp

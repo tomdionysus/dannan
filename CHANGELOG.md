@@ -1,3 +1,32 @@
+# Unreleased (0.13.0)
+
+The register layer (item 2), first in 0.13.0 (the maintainer's reprioritisation, 2026-11-24);
+the design is `TODO/2026-11-29-register-layer.md`. An ABI change: Agreement, AcceptorStore,
+Changed and Outcome gain members.
+
+- `agree::Registers`: a space's registers by name. change(), read() and forget() without naming a
+  slot or set (the genesis set until a refusal names another, then that one), and found_on(), which
+  founds a space onto some nodes only, so no other node votes on its names (Lugh's).
+- A decline: `Changed::decline` and `Outcome::declined`. The function said no, nothing was
+  written, and the value it was given is a majority's; told apart from not decided (a minority
+  side, the deadline, unknown).
+- `agree/operations.h`: `version_of()` and `ballot_of()` (a register's version as ordered bytes),
+  `OperationId` from `Agreement::operation_id()` (node, epoch, counter), and `AppliedWindow`, kept
+  inside a value so a retried change answers its first reply; bounded by count and a horizon on
+  issue times, refusing rather than evicting a live id (Mimir 2c and 2d).
+- Commit notices: `serve()` with `ServeOptions::on_committed`. After a change that altered a
+  register commits, its proposer tells each replica that asked: the name, its version, the version
+  it replaced (so a receiver sees a gap), and the value inline up to `cluster.agree.notice_inline`
+  (4 KiB by default, 16 KiB at most). Best effort, at most once.
+- Anti-entropy, opt-in (`ServeOptions::anti_entropy`): a per-slot digest of what notices told this
+  node, compared each interval with a replica's, and a slot that differs two rounds running is
+  read and each register delivered as a repair notice. `Agreement::anti_entropy()` for Status.
+- `Agreement::recover()`: a store that lost its state is caught up slot by slot, its names paged
+  from a ready replica (never a whole slot in one message), each register handed over, then
+  `AcceptorStore::caught_up()`. `MemoryStore` becomes ready by it.
+- `KeyCustody::adopt()`: custody under a root the source already holds (Lugh's P8.1).
+- Core message types `agree_notice` (28), `agree_names` (29) and `agree_names_reply` (116).
+
 # Current release
 
 ## 0.12.1: a call's watchdog counts from the call, not from its arming

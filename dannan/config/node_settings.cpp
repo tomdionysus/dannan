@@ -83,6 +83,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.identity.certificate", Kind::value, "the node certificate, PEM");
   add("cluster.identity.revocations", Kind::value, "a revocations file");
   add("cluster.identity.no_cluster_key", Kind::toggle, "certificate alone");
+  add("cluster.agree.notice_inline", Kind::value, "bytes, 0 to 16384");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -117,6 +118,8 @@ NodeConfig node_config(const Settings& settings) {
     out.path_class = *name == "public"      ? membership::PathClass::public_path
                      : *name == "punchable" ? membership::PathClass::punchable
                                             : membership::PathClass::relay_only;
+  if (const auto bound = settings.number("cluster.agree.notice_inline", 0, static_cast<int64_t>(agree::max_notice_inline)))
+    out.agreement_notice_inline = static_cast<size_t>(*bound);
   if (const auto punch = ms("cluster.punch_ms")) out.punch_window = *punch;
   if (const auto reprobe = ms("cluster.reprobe_ms")) out.reprobe_while_incapable = *reprobe;
   if (const auto variable = settings.text("cluster.custody.passphrase_env")) {

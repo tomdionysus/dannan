@@ -54,9 +54,10 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.identity.ca",
                           "cluster.identity.certificate",
                           "cluster.identity.revocations",
-                          "cluster.identity.no_cluster_key"})
+                          "cluster.identity.no_cluster_key",
+                          "cluster.agree.notice_inline"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 21u);
+  EXPECT_EQ(reader.settings.size(), 22u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -67,6 +68,18 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
   EXPECT_EQ(env->variable, "LIR_CLUSTER_CUSTODY_PASSPHRASE_ENV");
   EXPECT_EQ(setting(reader, "cluster.relay")->kind, Setting::Kind::toggle);
   EXPECT_EQ(setting(reader, "cluster.bootstrap")->kind, Setting::Kind::list);
+}
+
+// The commit notice's inline bound (0.13.0): defaulted, set, and held to its ceiling.
+TEST(NodeSettings, TheNoticeInlineBoundIsSetAndHeldToItsCeiling) {
+  Reader reader;
+  add_node_settings(reader, "MIMIR");
+  NoEnvironment none;
+  reader.environment = &none;
+  EXPECT_EQ(node_config(reader.read({})).agreement_notice_inline, agree::default_notice_inline);
+  EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "16384"})).agreement_notice_inline, 16384u);
+  EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "0"})).agreement_notice_inline, 0u);
+  EXPECT_THROW(node_config(reader.read({"--cluster-agree-notice-inline", "16385"})), ConfigError);
 }
 
 // A host's own settings sit beside them, untouched.
