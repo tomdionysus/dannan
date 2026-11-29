@@ -3,6 +3,23 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.12.2, 2026-11-29: the transfer-buffer pool keeps a large block over small idle ones
+
+A patch on 0.12.1's ABI, for Dagda 0.5.0's memory gate (the maintainer's word, 2026-11-29). At its
+bound, BufferPool freed the buffer given back; with the joiner's pool full of idle 256 KiB frame
+buffers, each 16 MiB extent was the one freed and glibc kept it. A buffer given back now displaces
+smaller idle ones when they make room for it. Dagda's gate: 16 of 16 (4 to 8 of 16 before, on
+0.11.1 as on 0.12.x: not a 0.12 regression, as Dagda first thought). Branch fix/pool-evict-0.12 off
+0.12.1, merged to main as 00ac02a, tagged 0.12.2; develop carries it as 874ef7e.
+
+The gate, fresh clones of dde489f on the build cluster:
+- release: 1230 passed, one skipped as root.
+- ASan and UBSan: 1230 passed, one skipped, no reports, the library instrumented.
+- TSan: 1230 passed, one skipped, no reports, the library instrumented.
+- abidiff against 0.12.1: no function or variable changed, removed or added (abigail-tools
+  installed on one build machine for it; no build machine had it).
+- Hosted CI on main, and the arm64 packages built from the tag on the build cluster.
+
 ## 0.12.1, 2026-11-24: a call's watchdog counts from the call, not from its arming
 
 A patch; the ABI is 0.12.0's. 0.12.0's arm64 package build failed
