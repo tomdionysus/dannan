@@ -13,6 +13,7 @@ add_library(dannan SHARED
   config/node_settings.cpp
   encoding/base.cpp
   encoding/percent.cpp
+  encoding/zlib.cpp
   contract/completion.cpp
   contract/hlc.cpp
   contract/thread_safety.cpp
@@ -103,7 +104,7 @@ target_include_directories(dannan
 )
 target_link_libraries(dannan
   PUBLIC Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads
-  PRIVATE dannan_warnings yaml-cpp::yaml-cpp
+  PRIVATE dannan_warnings yaml-cpp::yaml-cpp ZLIB::ZLIB
 )
 # The SONAME is major.minor: a patch release keeps the ABI (tools/ci.sh abi checks
 # it against the minor's last release), so a host built against 0.5.x loads any

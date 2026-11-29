@@ -60,6 +60,9 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 # The configuration file reader's YAML (dannan/config; the maintainer, 2026-11-04).
 find_package(yaml-cpp 0.7 CONFIG REQUIRED)
+# encoding/zlib.h's (the maintainer, 2026-11-29: one zlib for every project on Dannan). Private:
+# zlib's types stay out of Dannan's headers.
+find_package(ZLIB 1.2.11 REQUIRED)
 # Where an install puts things; before any target names its install paths.
 include(GNUInstallDirs)
 
