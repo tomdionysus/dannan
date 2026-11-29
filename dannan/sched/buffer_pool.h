@@ -39,7 +39,8 @@ struct BufferPoolStats {
   uint64_t freed = 0;
   /// Freed being under the floor.
   uint64_t freed_small = 0;
-  /// Freed because keeping them would pass the bound.
+  /// Freed because keeping them would pass the bound: given back with no room, or idle ones
+  /// displaced by a larger one given back.
   uint64_t freed_bound = 0;
   /// Freed because the retained-memory ledger refused them.
   uint64_t freed_ledger = 0;
@@ -55,7 +56,11 @@ struct BufferPoolStats {
 /// pool keeps the blocks in use instead (Dagda's repair case: held memory fell from 400-620 MiB to
 /// flat).
 ///
-/// Bounded in bytes held; what it holds is charged to the retained-memory ledger as
+/// Bounded in bytes held. At the bound, a buffer given back displaces idle smaller ones, smallest
+/// first, when together they make room for it (counted as freed_bound): the large block is the one
+/// glibc would keep for good, the small ones it reuses (Dagda's repair gate: idle frame buffers
+/// filled the pool and each 16 MiB extent given back was freed). Otherwise the one given back is
+/// freed. What it holds is charged to the retained-memory ledger as
 /// MemoryOwner::transfer_buffers, and a buffer the ledger refuses is freed. Buffers under the floor
 /// are never kept. A hosted system that keeps windows of large buffers of its own sizes them under
 /// bound() (Dagda's repair window: the bound less four extents), so what it gives back is kept.
@@ -104,6 +109,9 @@ class BufferPool {
     Bytes buffer;
     RetainedMemoryLedger::Lease lease;
   };
+  // Past the bound: frees idle buffers smaller than `capacity`, smallest first, into `displaced`,
+  // if together they make room for it; otherwise frees nothing and says no.
+  bool make_room_locked(size_t capacity, std::vector<Held>& displaced) DANNAN_REQUIRES(_mutex);
 
   const size_t _bound;
   const size_t _floor;
