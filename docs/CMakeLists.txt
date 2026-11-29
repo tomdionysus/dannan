@@ -19,6 +19,7 @@ set(DANNAN_DOC_HEADERS
   config/config.h
   config/node_settings.h
   context.h
+  encoding/zlib.h
   contract/completion.h
   contract/hlc.h
   contract/time_source.h
