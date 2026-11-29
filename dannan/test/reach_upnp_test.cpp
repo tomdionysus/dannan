@@ -241,10 +241,15 @@ TEST(Upnp, AMalformedLengthIsAnErrorNotAThrow) {
   EXPECT_FALSE(error.empty());
 }
 
-TEST(ExternalIp, AcceptsOnlyAnIpv4Literal) {
+// Either family by default (0.13.0, the audit: IPv4 only before), or the one asked for.
+TEST(ExternalIp, AcceptsAnAddressLiteralOfTheFamilyAskedFor) {
   EXPECT_EQ(external_ip_from_body("  198.51.100.7\n"), "198.51.100.7");
+  EXPECT_EQ(external_ip_from_body("2001:db8::1\n"), "2001:db8::1");
   EXPECT_THROW(external_ip_from_body("<html>"), std::runtime_error);
-  EXPECT_THROW(external_ip_from_body("2001:db8::1"), std::runtime_error);
+  EXPECT_EQ(external_ip_from_body("198.51.100.7", AddressFamily::v4), "198.51.100.7");
+  EXPECT_THROW(external_ip_from_body("2001:db8::1", AddressFamily::v4), std::runtime_error);
+  EXPECT_EQ(external_ip_from_body("2001:db8::1", AddressFamily::v6), "2001:db8::1");
+  EXPECT_THROW(external_ip_from_body("198.51.100.7", AddressFamily::v6), std::runtime_error);
 }
 
 }  // namespace

@@ -874,10 +874,12 @@ void Node::start() {
   _bound_port = _net->bound_port();
   const auto self = _members.self();
   if (!self.host.empty() && self.port != _bound_port) _members.set_endpoint(self.host, _bound_port);
-  _connectivity =
-      std::make_unique<reach::PublicConnectivity>(_config.connectivity, _identity.id, net::Endpoint{_members.self().host, _bound_port}, _config.gateway,
-                                                  _config.external_ip ? _config.external_ip : reach::ExternalIpLookup(reach::checkip_external_ip),
-                                                  _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _config.wall, _config.log);
+  _connectivity = std::make_unique<reach::PublicConnectivity>(
+      _config.connectivity, _identity.id, net::Endpoint{_members.self().host, _bound_port}, _config.gateway,
+      _config.external_ip ? _config.external_ip : reach::ExternalIpLookup([family = _config.connectivity.external_ip.family](auto timeout) {
+        return reach::checkip_external_ip(timeout, family);
+      }),
+      _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _config.wall, _config.log);
   {
     contract::Lock lock(_refresh_mutex);
     _refreshes_open = true;
