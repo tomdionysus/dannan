@@ -33,8 +33,33 @@ class Registers {
 }
 ```
 
-- Outcome is Agreement's, unchanged: `unknown` is reported, never resolved for the caller. Lugh
-  treats it as refused (failing closed); Mimir settles it with its applied window (section 2).
+- Outcome is Agreement's: `unknown` is reported, never resolved for the caller. Lugh treats it as
+  refused (failing closed); Mimir settles it with its applied window (section 2).
+- **A decline is told apart** (Lugh, 2026-11-29): `Changed` gains `declined`, and Outcome gains
+  `declined`, set with `committed` and `unknown` false and `values` holding the current value
+  the function was given. Nothing is written. So "the function said no" (a replayed TOTP step:
+  "wrong code") is never confused with "not decided" (a minority side, the deadline, unknown:
+  503). A decline is answered from the attempt's own read, so it is as strict as a read.
+- **The function** may run more than once (a retry on a newer set, contention): it must be a pure
+  function of `current`. It runs on the Agreement's executor (the node's io context), never the
+  caller's, and must not wait.
+- Names are any bytes up to 64 KiB (agree/wire.h max_name).
+- A cluster of one commits at once on itself, with no peers (Kvasir's rule: nothing special-cases
+  one node); a test proves it for change, read, forget and decline.
+- **A space served by only some nodes** (Lugh's registers only by Lugh nodes): the slot table and
+  its genesis set are the cluster's, one per cluster (a node whose table differs is refused), so
+  a hosted system never makes its own Agreement. Unfounded slots are served by the genesis set as
+  version 0. A space that must not be is founded onto its own set:
+
+```cpp
+  // Founds the space (Agreement::found) and transfers every slot onto `set`, one deadline for all.
+  // Repeatable: a slot already on `set` is left. Committed when every slot is on it.
+  void found_on(std::vector<identity::NodeId> set, std::chrono::milliseconds deadline,
+                boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+```
+
+  Serving with the owner's capability (`serve(space, "lugh", store)`) already keeps other nodes
+  from writing; found_on keeps them from voting, so none can refuse or stall a change.
 - Thread-safe; completions posted to `executor`, never inline. Every call has its deadline.
 - Until item 3 (replica sets follow membership), the set only moves when a hosted system calls
   transfer(); the facade follows such a move by the refusal that names the new set.
