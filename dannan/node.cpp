@@ -1305,7 +1305,7 @@ void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, 
   auto gathered = std::make_shared<Gathered>();
   gathered->left = peers.size();
   gathered->done = std::move(done);
-  const auto answered = [gathered, self](const identity::NodeId& peer, net::CallOutcome outcome) {
+  const auto answered = [gathered, self, limits = _config.roster_limits.records](const identity::NodeId& peer, net::CallOutcome outcome) {
     // Held: the roster the peer sent back, after merging, carries this node's record as
     // pushed or newer. Anything else, an older peer that ignored the push included, missed.
     std::optional<std::string> why;
@@ -1319,7 +1319,7 @@ void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, 
         const auto count = reader.u32();
         std::optional<NodeRecord> mine;
         for (uint32_t i = 0; i < count && i < 100000; ++i) {
-          auto record = membership::decode(reader, _config.roster_limits.records);
+          auto record = membership::decode(reader, limits);
           if (record.id == self.id) mine = std::move(record);
         }
         if (!mine)
