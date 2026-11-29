@@ -147,11 +147,15 @@ TEST(Zlib, AnInflationBombIsRefusedAtItsBound) {
   Inflater inflater;
   std::vector<uint8_t> buffer(1u << 20);
   uint64_t produced = 0;
-  for (size_t at = 0; !inflater.finished();) {
+  // Bounded, so a call that makes no progress fails here rather than hangs: with no bound, room
+  // for output was once computed as zero (the bound plus one, wrapped).
+  size_t calls = 0;
+  for (size_t at = 0; !inflater.finished() && calls < 10000; ++calls) {
     const auto step = inflater.inflate(std::span(large).subspan(at), buffer);
     at += step.consumed;
     produced += step.produced;
   }
+  EXPECT_TRUE(inflater.finished());
   EXPECT_EQ(produced, 80ull << 20);
 }
 
