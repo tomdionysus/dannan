@@ -54,10 +54,11 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    core follows within 0.13.0: it unblocks four dashboards and Manannan's API, none of which chain
    further. Then the DNS client, slow peers, Manannan's asks and the watchdog seam.
    - The register layer (2), first: Lugh P8.6, Mimir, Louhi, Kvasir. Its open points settled
-     (the maintainer, 2026-11-29): a missed "something moved" notice is both reported and,
-     later, repaired. 0.13.0 reports gaps (a per-slot sequence on each notice; a jump tells the
-     receiver the slot has a gap, and it catches up with catch_up); per-slot anti-entropy follows
-     as an opt-in. The notice's inline payload is a node setting, default 4 KiB, ceiling 16 KiB;
+     (the maintainer, 2026-11-29): a missed "something moved" notice is both reported and
+     repaired, both in 0.13.0. Gaps by chaining per name (each notice carries the version it
+     replaced; a per-slot sequence would serialise a slot's writes); per-slot anti-entropy, opt-in,
+     for a lost notice on a name never changed again. The interface, for the consumers to read
+     first: [`2026-11-29-register-layer.md`](2026-11-29-register-layer.md). The notice's inline payload is a node setting, default 4 KiB, ceiling 16 KiB;
      a larger value goes as its version only.
    - For Ilmarinen's git objects and packs (the maintainer, 2026-11-29), landed on develop early
      so its smart HTTP can serve packs on 0.13.0:
