@@ -7,7 +7,21 @@ they land, with what shipped and the gate counts. The Cluster Stack's items are 
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-11-24)
+## Resume here (2026-11-29, evening)
+
+**The no-nanny audit** (`2026-11-29-nanny-audit.md`): section A, section C's zlib bound and
+section D are on develop (b7bf556 and before). Next, the maintainer's answer: **all of section B
+in 0.13.0**, in batches by directory, each value a setting with its current default, before the
+HTTP core and the DNS client. Decoding stays lenient, percent-decoding included (the maintainer,
+2026-11-29).
+
+**Owed to consumers before they repin to 0.13.0** (the maintainer: tell them now): decoding is
+lenient by default, so a token must pass `encoding::Strictness::canonical`, and a caller relying
+on a malformed percent escape throwing passes `MalformedEscape::refuse`. Lugh told 2026-11-29.
+**Louhi** (its tokens, padded base64url) and **Kvasir** (its credentials) have no live session:
+the coordinating session relays when they are next up.
+
+## Earlier (2026-11-24)
 
 **0.12.1 is the last release** (2026-11-24, tag on main's merge 69f5b25): a patch on 0.12.0's ABI,
 the call watchdog's fix. **0.12.0** (2026-11-24, tag on 5cce868) shipped item 1 below, four days
