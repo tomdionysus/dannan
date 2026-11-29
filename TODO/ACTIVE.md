@@ -71,7 +71,24 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    - The external address per family: IPv4 and IPv6 each with when it was observed, beside the
      one external address PublicConnectivityStatus has now.
    - The HTTP core (24): Lir, Louhi, Kvasir and Mimir's dashboards, and Lugh; the health route
-     behind 7.
+     behind 7. Ilmarinen's needs behind HAProxy (2026-11-29), to be designed in:
+     - PROXY protocol v2 at the listener, so it serves every protocol on it (HTTP now, Lir's
+       MQTT, 0.15.0's SSH): a listener setting naming the proxies' Prefixes; the header is read
+       before the TLS handshake, accepted only from those peers and required from them, and
+       anything else refused and counted. The connection's peer is then the real client, so the
+       per-address bucket and forwarded_for() see it.
+     - Trusted forwarded headers: forwarded_for() gains RFC 7239 Forwarded beside
+       X-Forwarded-For, and X-Forwarded-Proto for the scheme, believed only when the TCP peer
+       is a trusted proxy (a setting such as https.trusted_proxies, a list of Prefixes).
+     - The health route reflects status::Readiness: 200 when ready, 503 otherwise, so a hosted
+       system that marks itself not ready (a check set unhealthy, a plane not ready, a drain)
+       leaves a load balancer's rotation.
+     - Bodies streamed both ways, never buffered whole: a chunked request body read in pieces
+       with backpressure, a response written as it is produced; per-route body limits, and
+       per-route deadlines: a no-progress (idle) deadline, and a total deadline that may be off,
+       so a slow but progressing clone or push is never cut off.
+     - The HTTP and HTTPS client (in item 24 already) serves Ilmarinen's webhooks too, through
+       the DNS client and Lugh's address filter (private ranges refused unless allowed).
    - A ClientOptions seam called after a call is handed to its session and before its watchdog
      arms, and the test 0.12.1's fix waited for: the clock moved exactly in that gap, the first
      notice still on time (a test that fails every run on 0.12.0's watchdog).
