@@ -47,8 +47,8 @@ default; `TODO/2026-11-29-nanny-audit.md`). Changed defaults first, as they chan
 - `ServerOptions::max_pre_auth` is 256 (was 8).
 - Background work is not paced by CPU unless asked (`GateConfig::cpu_target` 0; any positive
   figure in cores), and only while contended (`pace_only_when_contended`).
-- Decoding is lenient (the maintainer's ruling): base64, base64url and base32 take padding or none
-  and ignore trailing bits; `encoding::Strictness::canonical` for tokens. A malformed percent escape
+- Decoding is lenient (the maintainer's ruling): base64, base64url and base32 take padding or none,
+  skip whitespace and ignore trailing bits; `encoding::Strictness::canonical` for tokens. A malformed percent escape
   is kept as written; `MalformedEscape::refuse` throws as before. A PHC string stays canonical.
 - `forget_after` is taken as given (it was raised to twice `dead_after`).
 - The external address may be IPv6 (`ConnectivityConfig::ExternalIp::family`, any by default).
