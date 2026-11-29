@@ -424,8 +424,9 @@ void Client::call(Target target, Call call) {
     if (target.id) route = route_locked(*target.id, lane);
     if (route) {
       ++_stats.reused;
-    } else if (const auto backoff = _backoff.find(backoff_key); backoff != _backoff.end() && _options.time->now() < backoff->second.retry_after) {
-      // Backoff governs new dials, never a route the peer opened.
+    } else if (const auto backoff = _backoff.find(backoff_key);
+               _options.fail_in_backoff && backoff != _backoff.end() && _options.time->now() < backoff->second.retry_after) {
+      // Asked for: backoff governs a call's new dial too, never a route the peer opened.
       return fail(call, "peer " + address_of(target.endpoint) + " in retry backoff");
     } else if (target.id && !capable_locked(*target.id)) {
       // Never dialled: asked, over its own CONTROL session, to dial back.
@@ -1256,6 +1257,9 @@ SessionOptions Client::session_options() const {
   options.traffic = _options.traffic;
   options.time = liveness_time();
   options.log = _options.log;
+  options.max_incomplete_messages = _options.session_limits.max_incomplete_messages;
+  options.max_incomplete_bytes = _options.session_limits.max_incomplete_bytes;
+  options.max_message_bytes = _options.session_limits.max_message_bytes;
   return options;
 }
 
@@ -1490,9 +1494,14 @@ void Client::observe_dial_locked(const std::string& key, bool success) {
     _backoff.erase(key);
     return;
   }
+  if (_options.dial_backoff.count() <= 0) {
+    _backoff.erase(key);
+    return;
+  }
   auto& backoff = _backoff[key];
-  backoff.failures = std::min(backoff.failures + 1, 8u);
-  backoff.retry_after = _options.time->now() + std::chrono::milliseconds(250) * (1u << std::min(backoff.failures - 1, 4u));
+  backoff.failures = std::min(backoff.failures + 1, 32u);
+  const auto doubled = _options.dial_backoff * (int64_t{1} << std::min(backoff.failures - 1, 20u));
+  backoff.retry_after = _options.time->now() + std::min(doubled, std::max(_options.dial_backoff_max, _options.dial_backoff));
 }
 
 std::vector<std::shared_ptr<Session>> Client::control_routes_locked() const {

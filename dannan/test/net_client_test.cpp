@@ -129,6 +129,8 @@ struct Node {
     server_options.routes = table();
     server_options.traffic = traffic;
     server_options.log = tuning.log;
+    // A node's limits are its own, both ends: the tests set them through the client's options.
+    server_options.session_limits = tuning.session_limits;
     server = std::make_unique<Server>(
         io.context, "127.0.0.1", 0, server_options,
         [this](const membership::NodeRecord& peer, FrameType, const Message& request) {
@@ -1323,10 +1325,13 @@ membership::NodeRecord unreachable(Io& io) {
   return nobody;
 }
 
-// A failed dial is not retried until its backoff passes.
+// Asked to (fail_in_backoff, 0.13.0: off by default), a failed dial is not retried by a call
+// until its backoff passes.
 TEST(Backoff, AFailedDialWaitsOutItsBackoff) {
   Io io;
-  Node a(io);
+  ClientOptions waiting;
+  waiting.fail_in_backoff = true;
+  Node a(io, waiting);
   const auto nobody = unreachable(io);
   EXPECT_NE(call(a, nobody).failure.find("dial"), std::string::npos);
   const auto refused = call(a, nobody);
@@ -1587,10 +1592,11 @@ TEST(Client, ACallHandleCancelsPromotesAndAborts) {
 }
 
 // A test's seam: a dial refused before it is made, as if the network were
-// down, earns the backoff a failed dial does.
+// down, earns the backoff a failed dial does (seen by a call asked to fail in it).
 TEST(Client, ADialHookRefusesADial) {
   Io io;
   ClientOptions tuning;
+  tuning.fail_in_backoff = true;
   tuning.dial_hook = [](const Endpoint& endpoint, Lane) { return endpoint.port % 2 ? std::string("link down") : std::string(); };
   Node a(io, tuning), b(io);
   const auto outcome = call(a, b.self);
@@ -1745,6 +1751,56 @@ TEST(Liveness, ASlowControlCallDoesNotAbortADataTransfer) {
   const auto data_answer = data.get();
   EXPECT_TRUE(control_answer.reply) << control_answer.failure;
   EXPECT_TRUE(data_answer.reply) << data_answer.failure;
+}
+
+// After a failed dial a call dials again at once (0.13.0, the audit: the backoff paces the
+// client's own lane upkeep, never a caller); failing in backoff is the caller's to ask for, and a
+// backoff of zero waits not at all.
+TEST(Client, ACallAfterAFailedDialDialsAgainUnlessToldToWait) {
+  Io io;
+  std::atomic<int> refusals{1};
+  ClientOptions tuning;
+  tuning.dial_hook = [&](const Endpoint&, Lane) { return refusals.fetch_sub(1) > 0 ? std::string("refused by the test") : std::string(); };
+  Node a(io, tuning), b(io);
+  EXPECT_FALSE(call(a, b.self).reply);
+  const auto again = call(a, b.self);
+  EXPECT_TRUE(again.reply) << again.failure;
+
+  Io io2;
+  std::atomic<int> refusals2{1};
+  ClientOptions waiting;
+  waiting.fail_in_backoff = true;
+  waiting.dial_backoff = std::chrono::hours(1);
+  waiting.dial_hook = [&](const Endpoint&, Lane) { return refusals2.fetch_sub(1) > 0 ? std::string("refused by the test") : std::string(); };
+  Node c(io2, waiting), d(io2);
+  EXPECT_FALSE(call(c, d.self).reply);
+  const auto refused = call(c, d.self);
+  EXPECT_FALSE(refused.reply);
+  EXPECT_NE(refused.failure.find("in retry backoff"), std::string::npos) << refused.failure;
+
+  Io io3;
+  std::atomic<int> refusals3{1};
+  ClientOptions none;
+  none.fail_in_backoff = true;
+  none.dial_backoff = std::chrono::milliseconds(0);
+  none.dial_hook = [&](const Endpoint&, Lane) { return refusals3.fetch_sub(1) > 0 ? std::string("refused by the test") : std::string(); };
+  Node e(io3, none), f(io3);
+  EXPECT_FALSE(call(e, f.self).reply);
+  const auto at_once = call(e, f.self);
+  EXPECT_TRUE(at_once.reply) << at_once.failure;
+}
+
+// A session's limits on a peer's messages reach it from the server's options (0.13.0, the audit:
+// they were never passed before): a message past the receiver's bound is refused, and one within
+// it carried.
+TEST(Client, ASessionsMessageBoundIsTheNodesToSet) {
+  Io io;
+  ClientOptions tight;
+  tight.session_limits.max_message_bytes = 16 * 1024;
+  tight.session_limits.max_incomplete_bytes = 16 * 1024;
+  Node a(io), b(io, tight);
+  EXPECT_TRUE(call(a, b.self, put_object, FrameType::foreground, Bytes(8 * 1024, 1)).reply);
+  EXPECT_FALSE(call(a, b.self, put_object, FrameType::foreground, Bytes(256 * 1024, 1)).reply);
 }
 
 // The other lane's settings, and a type's own notice in place of its lane's.
