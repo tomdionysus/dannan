@@ -54,6 +54,9 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    core follows within 0.13.0: it unblocks four dashboards and Manannan's API, none of which chain
    further. Then the DNS client, slow peers, Manannan's asks and the watchdog seam.
    - The register layer (2), first: Lugh P8.6, Mimir, Louhi, Kvasir.
+   - Done on develop (2026-11-29): `KeyCustody::adopt`, custody under a root the source already
+     holds (a loaded systemd credential's own bytes), so an install keeps its one credential and
+     has nothing new to seal (Lugh's P8.1, whose keyring re-seals once under derive("lugh/keyring/1")).
    - Named-slot placement: a pure function filling N named slots (ns1 to ns4) from a candidate
      set, distinct nodes, each slot moving only when its own node leaves the set; recomputed on
      Nodes::watch.
@@ -126,7 +129,20 @@ then what the next one builds on). Each minor changes the ABI; within one, only 
    (Mimir's proposal with Kvasir's corrections) goes to both as soon as the register layer's shape
    is fixed, and its code starts the day 2 is on develop, before 0.13.0 is tagged (the maintainer,
    2026-11-24); earlier than the plan's "after 3".
-5. **Then:** selective channel interest (31: Lir), and the
+   Also in 0.14.0, as additions: the crypto an SSH server needs, as wrappers over OpenSSL
+   (Ilmarinen, the maintainer's yes, 2026-11-29): ML-KEM-768 for the mlkem768x25519-sha256 hybrid
+   key exchange, SHA-512 and HMAC-SHA-512, OpenSSH's chacha20-poly1305 (its two-key construction,
+   not RFC 8439), and SSH key-format helpers (Ed25519, P-256 and RSA public keys and signatures
+   to and from SSH's wire forms).
+5. **0.15.0, about January: the SSH server listener** (Ilmarinen, the maintainer's yes,
+   2026-11-29), generic, beside listen/ and the HTTP core: the transport (RFC 4253) and key
+   exchange with rekeying, user authentication by public key decided by a callback into the
+   hosted system (Dannan keeps no key list), and the connection protocol (channels, windows, exec
+   requests, exit status); the carrier's limits and RateLimiter and Backoff for failed sign-ins.
+   Ilmarinen keeps what is git's: keys to users, per-repository access, and upload-pack and
+   receive-pack behind exec. No libssh (its own event loop breaks the executor rule). The
+   interface goes to Ilmarinen to read against its design before any of it is written.
+6. **Then:** selective channel interest (31: Lir), and the
    stack plan's third minor (3, 4, 5, 22). After those, the earlier list, unless a waiting
    project says one blocks it: DTLS and UDP for `dannan::listen`; the peer-witnessed high-water
    mark (it also covers the hybrid clock's restore without custody); loader promotion at the peer
