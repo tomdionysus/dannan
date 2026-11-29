@@ -82,6 +82,17 @@ TEST(NodeSettings, TheNoticeInlineBoundIsSetAndHeldToItsCeiling) {
   EXPECT_THROW(node_config(reader.read({"--cluster-agree-notice-inline", "16385"})), ConfigError);
 }
 
+// A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.
+TEST(NodeSettings, ASpanMayBeLongerThanADay) {
+  Reader reader;
+  add_node_settings(reader, "MIMIR");
+  NoEnvironment none;
+  reader.environment = &none;
+  EXPECT_EQ(node_config(reader.read({"--cluster-punch-ms", "864000000"})).punch_window, std::chrono::milliseconds(864000000));
+  EXPECT_THROW(node_config(reader.read({"--cluster-punch-ms", "0"})), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-punch-ms", "18446744073709551615"})), ConfigError);
+}
+
 // A host's own settings sit beside them, untouched.
 TEST(NodeSettings, AHostsOwnSettingsStayBesideThem) {
   Reader reader;
