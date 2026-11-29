@@ -10,10 +10,12 @@
 #include <arpa/inet.h>
 
 #include <algorithm>
+#include <array>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ip/udp.hpp>
 #include <cctype>
+#include <charconv>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -77,23 +79,39 @@ struct Response {
   std::string local_address;
 };
 
-std::string decode_chunked(const std::string& body) {
+// A number in `text` in `base`, whole, or nothing: a LAN device's word is never thrown on.
+std::optional<uint64_t> number(std::string_view text, int base) {
+  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
+  while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) text.remove_suffix(1);
+  if (const auto semicolon = text.find(';'); base == 16 && semicolon != std::string_view::npos) text = text.substr(0, semicolon);
+  uint64_t out = 0;
+  const auto [end, failed] = std::from_chars(text.data(), text.data() + text.size(), out, base);
+  if (failed != std::errc() || end != text.data() + text.size() || text.empty()) return std::nullopt;
+  return out;
+}
+
+// The chunks of a body already read whole (and so already within its bound); nothing for a
+// malformed one.
+std::optional<std::string> decode_chunked(const std::string& body) {
   std::string out;
   size_t at = 0;
   while (at < body.size()) {
     const auto line_end = body.find("\r\n", at);
-    if (line_end == std::string::npos) break;
-    const auto size = std::stoul(body.substr(at, line_end - at), nullptr, 16);
-    if (!size) break;
-    out += body.substr(line_end + 2, size);
-    at = line_end + 2 + size + 2;
+    if (line_end == std::string::npos) return std::nullopt;
+    const auto size = number(std::string_view(body).substr(at, line_end - at), 16);
+    if (!size) return std::nullopt;
+    if (*size == 0) return out;
+    if (*size > body.size() - (line_end + 2)) return std::nullopt;
+    out.append(body, line_end + 2, *size);
+    at = line_end + 2 + *size + 2;
   }
   return out;
 }
 
-// One HTTP/1.1 exchange, Connection: close, bounded by `timeout`.
+// One HTTP/1.1 exchange, Connection: close, bounded by `timeout`, and the answer's body by
+// `max_response` whatever the device claims: a device on the LAN is not trusted.
 std::optional<Response> http(const Url& url, std::string_view method, const std::vector<std::string>& headers, std::string_view body,
-                             std::chrono::milliseconds timeout, std::string& error) {
+                             std::chrono::milliseconds timeout, size_t max_response, std::string& error) {
   asio::ip::tcp::iostream stream;
   stream.expires_after(timeout);
   stream.connect(url.host, std::to_string(url.port));
@@ -118,19 +136,43 @@ std::optional<Response> http(const Url& url, std::string_view method, const std:
   std::string version;
   status >> version >> out.status;
   bool chunked = false;
-  std::optional<size_t> length;
+  std::optional<uint64_t> length;
+  const auto past_bound = [&] {
+    error = url.host + "'s answer is larger than the bound of " + std::to_string(max_response) + " bytes";
+    return std::nullopt;
+  };
   for (std::string line; std::getline(stream, line) && line != "\r" && !line.empty();) {
     const auto header = lower(line);
-    if (header.starts_with("content-length:")) length = std::stoul(header.substr(15));
+    if (header.starts_with("content-length:")) {
+      length = number(std::string_view(header).substr(15), 10);
+      if (!length) {
+        error = url.host + " answered a Content-Length that is not a number";
+        return std::nullopt;
+      }
+    }
     if (header.starts_with("transfer-encoding:") && header.find("chunked") != std::string::npos) chunked = true;
   }
   if (length && !chunked) {
-    out.body.resize(*length);
+    if (*length > max_response) return past_bound();
+    out.body.resize(static_cast<size_t>(*length));
     stream.read(out.body.data(), static_cast<std::streamsize>(*length));
     out.body.resize(static_cast<size_t>(stream.gcount()));
-  } else {
-    out.body.assign(std::istreambuf_iterator<char>(stream), {});
-    if (chunked) out.body = decode_chunked(out.body);
+    return out;
+  }
+  // No length, or chunked: read to the close, never past the bound.
+  std::array<char, 16 * 1024> piece{};
+  while (stream.read(piece.data(), piece.size()) || stream.gcount() > 0) {
+    const auto got = static_cast<size_t>(stream.gcount());
+    if (out.body.size() + got > max_response) return past_bound();
+    out.body.append(piece.data(), got);
+  }
+  if (chunked) {
+    auto decoded = decode_chunked(out.body);
+    if (!decoded) {
+      error = url.host + " answered a malformed chunked body";
+      return std::nullopt;
+    }
+    out.body = std::move(*decoded);
   }
   return out;
 }
@@ -256,7 +298,7 @@ std::optional<Gateway::Session> UpnpGateway::discover(std::chrono::milliseconds 
   for (const auto& location : locations) {
     const auto url = parse_url(location);
     if (!url) continue;
-    const auto description = http(*url, "GET", {}, {}, timeout, error);
+    const auto description = http(*url, "GET", {}, {}, timeout, _max_response, error);
     if (!description || description->status != 200) {
       if (description) error = "gateway description answered HTTP " + std::to_string(description->status);
       continue;
@@ -291,7 +333,7 @@ std::optional<std::string> UpnpGateway::call(std::string_view action, const std:
   }
   const auto response =
       http(*url, "POST", {"Content-Type: text/xml; charset=\"utf-8\"", "SOAPAction: \"" + _service->service_type + "#" + std::string(action) + "\""},
-           soap_request(action, _service->service_type, arguments), _timeout, error);
+           soap_request(action, _service->service_type, arguments), _timeout, _max_response, error);
   if (!response) return std::nullopt;
   return response->body;
 }
