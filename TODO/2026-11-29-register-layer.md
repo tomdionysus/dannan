@@ -63,6 +63,11 @@ class Registers {
 - Thread-safe; completions posted to `executor`, never inline. Every call has its deadline.
 - Until item 3 (replica sets follow membership), the set only moves when a hosted system calls
   transfer(); the facade follows such a move by the refusal that names the new set.
+- **Only the slot's set proposes** (found while writing it, 2026-11-29): acceptors refuse a
+  proposer that is not a member of the set it names, which is what keeps a space founded onto
+  some nodes theirs. A node outside the set, told so by a refusal, is answered at once with
+  `serving` set and a reason, never left to its deadline. Forwarding a change to a member is
+  item 3's (Mimir's ruling 38).
 - A space with its own slot scheme (Mimir's hash tags) keeps calling Agreement with its slot.
 
 ## 2. Operation ids and the applied window
@@ -196,9 +201,12 @@ virtual void caught_up() {}
 
 ## Wire and settings
 
-- Two core message types: `agree_names` (28) with `agree_names_reply` (116), and `agree_notice`
-  (29), a notification. Dannan's wire v1 gains them; an older peer answers them unrecognised.
-- One node setting, `agree.notice_inline`.
+- Two core message types: `agree_notice` (28), answered at once with `ok` and never waited on (a
+  request, so it runs through the agreement's one call seam, and the simulation's world carries
+  it), and `agree_names` (29) with `agree_names_reply` (116). Dannan's wire v1 gains them; an
+  older peer answers them unrecognised. A notice goes only to the replicas whose advert
+  `agree.notices/<space>` says they asked, so a space that wants none costs nothing.
+- One node setting, `cluster.agree.notice_inline` (under cluster.* with the others).
 
 ## What is not in 0.13.0
 

@@ -414,6 +414,9 @@ class Attempt {
   // A plain change whose owner declined (Changed::decline): the attempt goes on as an identity
   // change, and its commit is a decline, not a change.
   bool declined_change() const noexcept { return _declined_change; }
+  // Each name's changed_at before this attempt: what a commit notice says it replaced (the
+  // register layer's chaining). Empty until the attempt has its bases.
+  const std::vector<Ballot>& previous_changed_at() const noexcept { return _previous; }
   const std::vector<identity::NodeId>& need_whole() const noexcept { return _need_whole_nodes; }
   const std::vector<std::optional<Bytes>>& summaries() const noexcept { return _new_summaries; }
   bool read_only() const noexcept { return _read_only; }
@@ -543,6 +546,7 @@ class Attempt {
   identity::NodeId _self;
   bool _declined = false;
   bool _declined_change = false;
+  std::vector<Ballot> _previous;
   bool _read_only = false;
   bool _unknown = false;
   // Refusals naming another set held only pending, while they all name one: that set, and how
