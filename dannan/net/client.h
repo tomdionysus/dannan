@@ -152,6 +152,10 @@ struct ClientOptions {
   // the client knows whether it is stopping: it may be told of a session that
   // closes at once as "client stopped". Must not wait.
   std::function<void(const Established&)> established;
+  // Tests only (0.13.0): called after a call is handed to its session and before
+  // its watchdog arms, so a test moves a stepped clock exactly in that gap (the
+  // proof 0.12.1's watchdog fix waited for). Must not wait.
+  std::function<void()> before_watch;
   // Tests only: consulted before every dial; a non-empty answer is the
   // reason the dial fails, as if the network refused it.
   std::function<std::string(const Endpoint&, Lane)> dial_hook;
