@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,33 @@ std::array<uint8_t, 32> hmac_sha256(std::span<const uint8_t> key, std::span<cons
 // Valkey script's id (Mimir), TOTP (RFC 6238, Lugh). Never for a new design: SHA-1 is broken for
 // collisions.
 std::array<uint8_t, 20> sha1(std::span<const uint8_t> data);
+// Incremental SHA-1 (0.13.0, Ilmarinen's): for formats that fix SHA-1 over streams that cannot be one
+// span, git's object ids and pack checksums. With collision detection (SHA-1DC, the code git
+// ships), finish() refuses a digest whose input carries a known collision attack;
+// collision_detection() says whether this build has it. Never for a new design.
+struct Sha1Collision : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+class Sha1Hasher {
+ public:
+  Sha1Hasher();
+  ~Sha1Hasher();
+  Sha1Hasher(Sha1Hasher&&) noexcept;
+  Sha1Hasher& operator=(Sha1Hasher&&) noexcept;
+  Sha1Hasher(const Sha1Hasher&) = delete;
+  Sha1Hasher& operator=(const Sha1Hasher&) = delete;
+  // Throws std::runtime_error once finished.
+  void update(std::span<const uint8_t>);
+  // Throws Sha1Collision when the input shows a collision attack (with detection), and
+  // std::runtime_error once finished.
+  std::array<uint8_t, 20> finish();
+  // Whether finish() screens for collision attacks in this build.
+  static bool collision_detection() noexcept;
+
+ private:
+  struct State;
+  std::unique_ptr<State> _state;
+};
 std::array<uint8_t, 20> hmac_sha1(std::span<const uint8_t> key, std::span<const uint8_t> data);
 // HKDF-SHA256 (RFC 5869), 32 bytes of output. An empty salt is no salt.
 std::array<uint8_t, 32> hkdf_sha256(std::span<const uint8_t> key, std::span<const uint8_t> salt, std::span<const uint8_t> info);

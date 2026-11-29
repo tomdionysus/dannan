@@ -15,6 +15,8 @@
 
 #include <stdexcept>
 
+#include "third_party/sha1dc/sha1.h"
+
 namespace dannan::identity {
 namespace {
 
@@ -76,6 +78,38 @@ std::array<uint8_t, 20> sha1(std::span<const uint8_t> data) {
   if (EVP_Digest(data.data(), data.size(), out.data(), &size, EVP_sha1(), nullptr) != 1 || size != 20) throw std::runtime_error("SHA-1 failed");
   return out;
 }
+
+// SHA-1 with collision detection: Stevens and Shumow's sha1collisiondetection, the code git ships,
+// vendored unmodified in third_party/sha1dc (the maintainer, 2026-11-29). The "safe hash" is off,
+// so a digest is always the true SHA-1; a detected attack is refused instead.
+struct Sha1Hasher::State {
+  SHA1_CTX context;
+  bool finished = false;
+  State() {
+    SHA1DCInit(&context);
+    SHA1DCSetSafeHash(&context, 0);
+  }
+};
+
+Sha1Hasher::Sha1Hasher() : _state(std::make_unique<State>()) {}
+Sha1Hasher::~Sha1Hasher() = default;
+Sha1Hasher::Sha1Hasher(Sha1Hasher&&) noexcept = default;
+Sha1Hasher& Sha1Hasher::operator=(Sha1Hasher&&) noexcept = default;
+
+void Sha1Hasher::update(std::span<const uint8_t> data) {
+  if (!_state || _state->finished) throw std::runtime_error("SHA-1 context already finished");
+  if (!data.empty()) SHA1DCUpdate(&_state->context, reinterpret_cast<const char*>(data.data()), data.size());
+}
+
+std::array<uint8_t, 20> Sha1Hasher::finish() {
+  if (!_state || _state->finished) throw std::runtime_error("SHA-1 context already finished");
+  std::array<uint8_t, 20> out{};
+  _state->finished = true;
+  if (SHA1DCFinal(out.data(), &_state->context) != 0) throw Sha1Collision("the SHA-1 input carries a collision attack (SHA-1DC refused it)");
+  return out;
+}
+
+bool Sha1Hasher::collision_detection() noexcept { return true; }
 
 std::array<uint8_t, 20> hmac_sha1(std::span<const uint8_t> key, std::span<const uint8_t> data) {
   std::array<uint8_t, 20> out{};
