@@ -171,7 +171,8 @@ bool verify(SigningAlgorithm algorithm, std::span<const uint8_t> public_key, std
   return EVP_DigestVerify(context.get(), checked.data(), checked.size(), message.data(), message.size()) == 1;
 }
 
-bool verify_rs256(std::span<const uint8_t> n, std::span<const uint8_t> e, std::span<const uint8_t> message, std::span<const uint8_t> signature) noexcept {
+bool verify_rs256(std::span<const uint8_t> n, std::span<const uint8_t> e, std::span<const uint8_t> message, std::span<const uint8_t> signature,
+                  unsigned min_modulus_bits) noexcept {
   using Bignum = std::unique_ptr<BIGNUM, decltype(&BN_free)>;
   Bignum modulus(BN_bin2bn(n.data(), static_cast<int>(n.size()), nullptr), BN_free);
   Bignum exponent(BN_bin2bn(e.data(), static_cast<int>(e.size()), nullptr), BN_free);
@@ -180,7 +181,7 @@ bool verify_rs256(std::span<const uint8_t> n, std::span<const uint8_t> e, std::s
     return false;
   }
   const int bits = BN_num_bits(modulus.get());
-  if (bits < 2048 || bits > 8192 || !BN_is_odd(modulus.get())) return false;
+  if (bits < static_cast<int>(min_modulus_bits) || bits > 8192 || !BN_is_odd(modulus.get())) return false;
   if (!BN_is_odd(exponent.get()) || BN_cmp(exponent.get(), BN_value_one()) <= 0 || BN_num_bits(exponent.get()) < 2) return false;
   if (signature.size() != static_cast<size_t>(BN_num_bytes(modulus.get()))) return false;
   std::unique_ptr<OSSL_PARAM_BLD, decltype(&OSSL_PARAM_BLD_free)> build(OSSL_PARAM_BLD_new(), OSSL_PARAM_BLD_free);

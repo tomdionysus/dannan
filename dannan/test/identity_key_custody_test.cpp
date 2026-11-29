@@ -71,8 +71,9 @@ TEST(Argon2id, MatchesRfc9106) {
   EXPECT_EQ(hex(tag.reveal()), "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659");
 }
 
-// Costs from a file or a record are checked against a ceiling before
-// anything is spent.
+// Costs from a file or a record are checked against a ceiling before anything is spent; the
+// ceiling is the caller's (Argon2Limits), and costs the caller chooses are held only to being
+// well formed (0.13.0, the audit).
 TEST(Argon2id, RefusesCostsBeyondTheCeiling) {
   const std::array<uint8_t, 16> salt{};
   EXPECT_TRUE(Argon2Costs{}.valid());
@@ -80,7 +81,42 @@ TEST(Argon2id, RefusesCostsBeyondTheCeiling) {
   EXPECT_FALSE((Argon2Costs{1024, Argon2Costs::max_iterations + 1, 1}.valid()));
   EXPECT_FALSE((Argon2Costs{1u << 20, 1, Argon2Costs::max_lanes + 1}.valid()));
   EXPECT_FALSE((Argon2Costs{1024, 0, 1}.valid()));
-  EXPECT_THROW(argon2id(phrase("p").reveal(), salt, Argon2Costs{Argon2Costs::max_memory_kib + 1, 1, 1}), std::invalid_argument);
+  // Past the default ceiling, well formed all the same; a caller's own limits admit it.
+  const Argon2Costs heavy{1024, Argon2Costs::max_iterations + 1, 1};
+  EXPECT_TRUE(heavy.well_formed());
+  EXPECT_FALSE(Argon2Limits{}.admit(heavy));
+  Argon2Limits raised;
+  raised.max_iterations = 128;
+  EXPECT_TRUE(raised.admit(heavy));
+  // A caller's own costs past the ceiling are computed (cheap ones here: many passes over 1 MiB).
+  EXPECT_EQ(argon2id(phrase("p").reveal(), salt, heavy).size(), 32u);
+  // What Argon2id cannot do is still refused.
+  EXPECT_THROW(argon2id(phrase("p").reveal(), salt, Argon2Costs{1024, 0, 1}), std::invalid_argument);
+  EXPECT_THROW(argon2id(phrase("p").reveal(), salt, Argon2Costs{4, 1, 1}), std::invalid_argument);
+}
+
+// An empty passphrase is a passphrase (0.13.0, the audit; RFC 9106 allows it), and custody's
+// node key is the algorithm asked for.
+TEST(KeyCustody, AnEmptyPassphraseAndAnEd25519NodeKey) {
+  test::TempDir dir;
+  auto source = KeySource::typed_passphrase([] { return phrase(""); }, light);
+  source.node_key_algorithm = SigningAlgorithm::ed25519;
+  ASSERT_NO_THROW(KeyCustody::create(dir.path(), source));
+  const auto custody = KeyCustody::open(dir.path(), source);
+  EXPECT_EQ(custody.node_key().algorithm(), SigningAlgorithm::ed25519);
+  EXPECT_THROW(KeyCustody::open(dir.path(), KeySource::typed_passphrase([] { return phrase("x"); }, light)), std::runtime_error);
+}
+
+// Custody's costs are held to the limits it is opened with: create refuses costs those limits
+// would not admit, since nothing could open what it made.
+TEST(KeyCustody, CostsPastItsOwnLimitsAreRefusedAtCreate) {
+  test::TempDir dir;
+  auto source = KeySource::typed_passphrase([] { return phrase("p"); }, Argon2Costs{1024, Argon2Costs::max_iterations + 1, 1});
+  EXPECT_THROW(KeyCustody::create(dir.path(), source), std::invalid_argument);
+  EXPECT_FALSE(KeyCustody::exists(dir.path()));
+  source.limits.max_iterations = 128;
+  ASSERT_NO_THROW(KeyCustody::create(dir.path(), source));
+  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source));
 }
 
 TEST(KeyCustody, MadeUnderACredentialOpensUnderIt) {
