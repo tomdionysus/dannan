@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 
 #include "dannan/identity/certificate.h"
@@ -83,13 +84,17 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.identity.certificate", Kind::value, "the node certificate, PEM");
   add("cluster.identity.revocations", Kind::value, "a revocations file");
   add("cluster.identity.no_cluster_key", Kind::toggle, "certificate alone");
-  add("cluster.agree.notice_inline", Kind::value, "bytes, 0 to 16384");
+  add("cluster.agree.notice_inline", Kind::value, "bytes, 0 to the ceiling (4096)");
+  add("cluster.agree.notice_ceiling", Kind::value, "bytes, the same on every node (16384)");
 }
 
 NodeConfig node_config(const Settings& settings) {
   NodeConfig out;
+  // Any positive span a timer can hold (0.13.0, the audit: a day was the ceiling): the steady
+  // clock's range, halved so a deadline from now cannot overflow.
+  const auto longest_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::duration::max()).count() / 2);
   const auto ms = [&](const std::string& key) -> std::optional<std::chrono::milliseconds> {
-    if (const auto value = settings.number(key, 1, 86400000)) return std::chrono::milliseconds(*value);
+    if (const auto value = settings.number(key, 1, longest_ms)) return std::chrono::milliseconds(*value);
     return std::nullopt;
   };
   if (const auto state = settings.path_of("cluster.state")) out.state_path = *state;
@@ -118,7 +123,9 @@ NodeConfig node_config(const Settings& settings) {
     out.path_class = *name == "public"      ? membership::PathClass::public_path
                      : *name == "punchable" ? membership::PathClass::punchable
                                             : membership::PathClass::relay_only;
-  if (const auto bound = settings.number("cluster.agree.notice_inline", 0, static_cast<int64_t>(agree::max_notice_inline)))
+  if (const auto ceiling = settings.number("cluster.agree.notice_ceiling", 0, std::numeric_limits<uint32_t>::max()))
+    out.agreement_notice_ceiling = static_cast<size_t>(*ceiling);
+  if (const auto bound = settings.number("cluster.agree.notice_inline", 0, out.agreement_notice_ceiling))
     out.agreement_notice_inline = static_cast<size_t>(*bound);
   if (const auto punch = ms("cluster.punch_ms")) out.punch_window = *punch;
   if (const auto reprobe = ms("cluster.reprobe_ms")) out.reprobe_while_incapable = *reprobe;

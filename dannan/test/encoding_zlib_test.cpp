@@ -141,6 +141,22 @@ TEST(Zlib, AnInflationBombIsRefusedAtItsBound) {
   }
   // Exactly at its bound, it is not.
   EXPECT_EQ(inflate(bomb, 10u << 20).bytes.size(), 10u << 20);
+  // An inflater's bound is the caller's: none by default (the audit), so past 64 MiB it goes on.
+  EXPECT_EQ(Inflater::Limits{}.max_output, std::numeric_limits<uint64_t>::max());
+  const auto large = deflate(std::vector<uint8_t>(80u << 20, 0), 9);
+  Inflater inflater;
+  std::vector<uint8_t> buffer(1u << 20);
+  uint64_t produced = 0;
+  // Bounded, so a call that makes no progress fails here rather than hangs: with no bound, room
+  // for output was once computed as zero (the bound plus one, wrapped).
+  size_t calls = 0;
+  for (size_t at = 0; !inflater.finished() && calls < 10000; ++calls) {
+    const auto step = inflater.inflate(std::span(large).subspan(at), buffer);
+    at += step.consumed;
+    produced += step.produced;
+  }
+  EXPECT_TRUE(inflater.finished());
+  EXPECT_EQ(produced, 80ull << 20);
 }
 
 // Faults name themselves, never the data.

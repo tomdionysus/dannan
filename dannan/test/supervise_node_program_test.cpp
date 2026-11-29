@@ -156,6 +156,37 @@ TEST(NodeProgram, ASecondSignalStopsAtOnce) {
   EXPECT_EQ(exit_of(*child), 1);
 }
 
+// The signal policy is the program's (0.13.0, the audit): here SIGHUP stops, SIGUSR1 reloads, and
+// a second stop during the drain is ignored, so the drain runs to its deadline and exits 0.
+TEST(NodeProgram, TheSignalsAreTheProgramsToChoose) {
+  Probe probe;
+  auto child = probe.node().with({"--probe-signals", "swapped", "--probe-drain-ms", "never", "--node-drain-ms", "1500"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*child, "probe.started", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  child->signal(SIGUSR1);
+  ASSERT_TRUE(line_with(*child, "probe.reload", seen));
+  child->signal(SIGHUP);
+  ASSERT_TRUE(line_with(*child, "probe.drain", seen));
+  child->signal(SIGHUP);
+  ASSERT_TRUE(line_with(*child, "probe.exit", seen));
+  EXPECT_EQ(exit_of(*child), 0);
+}
+
+// The run settings are bounded by what a timer holds, not a day or a year (0.13.0, the audit).
+TEST(NodeProgram, ItsRunSettingsTakeLongValues) {
+  Probe probe;
+  auto child = probe.node().with({"--node-drain-ms", "864000000", "--node-status-ms", "864000000", "--node-seconds", "1"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*child, "probe.started", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  ASSERT_TRUE(line_with(*child, "probe.exit", seen));
+  EXPECT_EQ(exit_of(*child), 0);
+  Probe year;
+  auto longer = year.node().with({"--node-seconds", "315360000"}).start();
+  ASSERT_TRUE(line_with(*longer, "probe.started", seen)) << "stderr in " << (year.dir.path() / "probe.log");
+  longer->signal(SIGTERM);
+  EXPECT_EQ(exit_of(*longer), 0);
+}
+
 TEST(NodeProgram, NodeSecondsEndsTheRunAsASignalWould) {
   Probe probe;
   auto child = probe.node().with({"--node-seconds", "1"}).start();

@@ -17,7 +17,8 @@ Changed and Outcome gain members.
 - Commit notices: `serve()` with `ServeOptions::on_committed`. After a change that altered a
   register commits, its proposer tells each replica that asked: the name, its version, the version
   it replaced (so a receiver sees a gap), and the value inline up to `cluster.agree.notice_inline`
-  (4 KiB by default, 16 KiB at most). Best effort, at most once.
+  (4 KiB by default, at most `cluster.agree.notice_ceiling`, 16 KiB by default). Best effort, at
+  most once.
 - Anti-entropy, opt-in (`ServeOptions::anti_entropy`): a per-slot digest of what notices told this
   node, compared each interval with a replica's, and a slot that differs two rounds running is
   read and each register delivered as a repair notice. `Agreement::anti_entropy()` for Status.
@@ -33,6 +34,49 @@ Changed and Outcome gain members.
   `zlib1g-dev`, private to libdannan (the maintainer, 2026-11-29).
 - The library package is `libdannan0.13`.
 - Core message types `agree_notice` (28), `agree_names` (29) and `agree_names_reply` (116).
+
+The no-nanny audit (the maintainer's ruling, 2026-11-29: a library refuses only for a real
+protocol or safety invariant; every other restriction is the caller's option, with a permissive
+default; `TODO/2026-11-29-nanny-audit.md`). Changed defaults first, as they change behaviour:
+
+- A node relays by default (`NodeConfig::relay`, `PathsConfig::relay`, `cluster.relay`).
+- A node nobody could reach (inbound off, no reachable seed) is warned of and starts;
+  `NodeConfig::refuse_unreachable_cluster` refuses it as before.
+- A call after a failed dial dials again at once; `ClientOptions::fail_in_backoff` restores the
+  refusal, and `dial_backoff`, `dial_backoff_max` set the lane upkeep's pacing.
+- `ServerOptions::max_pre_auth` is 256 (was 8).
+- Background work is not paced by CPU unless asked (`GateConfig::cpu_target` 0; any positive
+  figure in cores), and only while contended (`pace_only_when_contended`).
+- Decoding is lenient (the maintainer's ruling): base64, base64url and base32 take padding or none,
+  skip whitespace and ignore trailing bits; `encoding::Strictness::canonical` for tokens. A malformed percent escape
+  is kept as written; `MalformedEscape::refuse` throws as before. A PHC string stays canonical.
+- `forget_after` is taken as given (it was raised to twice `dead_after`).
+- The external address may be IPv6 (`ConnectivityConfig::ExternalIp::family`, any by default).
+- An `Inflater`'s output bound is none unless set.
+- TLS: `ClientTls` takes `verify` (`ServerVerify`: chain and name by default, chain only, record
+  only, none), `pinned` thumbprints, `sni`, `partial_wildcards`, `trust` (a bundle or hashed
+  directory; the system's, loaded lazily, by default) and `tuning`; `TlsPolicy::minimum` takes
+  TLS 1.0 and 1.1; `Certificates` takes an encrypted key with a passphrase source.
+- Identity: `Argon2Limits` bound stored costs only (`verify_password`, `from_phc`); `make_password`
+  and `argon2id` take any well-formed cost; an empty custody passphrase is allowed;
+  `KeySource::node_key_algorithm`; `verify_rs256`'s `min_modulus_bits` (1024).
+
+Now the caller's (current values as defaults): `SessionLimits` through `ClientOptions` and
+`ServerOptions` (never passed before); `Invocation::environment`, `search_path`, `output_mode`,
+`kill_group_on_exit` and a nice of -20 to 19; `ProgramSpec::stop_signals`, `reload_signals`,
+`second_signal_hard_stop`, `ignore_sigpipe`, and the node program's settings bounded by what a timer
+holds; `cluster.*_ms` past a day; `config::Reader::secrets_name`; `NodeConfig::roster_limits`
+(`RosterLimits`, with `RecordLimits` for every record decoded, and `net::Credentials::record_limits`
+in the handshake); `Credentials::speak` and `NodeConfig::wire_versions`;
+`cluster.agree.notice_ceiling` (`Agreement::set_notice_ceiling`, both ends);
+`NodeConfig::telemetry_persistence` (a file past it keeps its newest); `NodeConfig::event_kinds`;
+`AsyncSink::OnFull::block`; the UPnP response bound; the retained-memory ledger's foreground and
+loader reserves may be 0.
+
+Adopting 0.13.0: pass `Strictness::canonical` where a token must have one spelling, and
+`MalformedEscape::refuse` where a malformed escape must fail; set `fail_in_backoff`,
+`refuse_unreachable_cluster` or a CPU target if you relied on the old behaviour. Set the same
+`roster_limits.records` and notice ceiling on every node of a cluster.
 
 # Current release
 

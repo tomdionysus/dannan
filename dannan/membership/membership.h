@@ -47,17 +47,28 @@ class SequencedFile {
   uint64_t _written DANNAN_GUARDED_BY(_mutex) = 0;
 };
 
+// How large a roster file this node writes and reads (0.13.0, the audit: a cluster larger than
+// these persists its roster by raising them). The counts are u32 on the wire.
+struct RosterLimits {
+  uint32_t max_nodes = 65536;
+  uint32_t max_resets = 65536;
+  uint64_t max_bytes = 16ull * 1024 * 1024;
+  // What a record is held to: this node's own by the setters, and every record the roster file
+  // holds (the same on every node of a cluster; net::Credentials carries it to the handshake).
+  RecordLimits records;
+};
+
 // Thread-safe. Waits only to write the roster file, never while holding
 // the roster: it is encoded under _mutex and written by a SequencedFile, in
 // sequence order (_mutex is not held across the write).
 class Membership {
  public:
-  // `known_path` empty: nothing persisted. `forget_after` is raised to
-  // twice dead_after, never sooner than a node is given up for dead. Throws
-  // if a roster file exists and cannot be read (DecodeError if corrupt).
+  // `known_path` empty: nothing persisted. `forget_after` is taken as given
+  // (0.13.0, the audit: it was raised to twice dead_after). Throws if a roster
+  // file exists and cannot be read (DecodeError if corrupt), or is past `limits`.
   Membership(NodeRecord self, std::chrono::milliseconds dead_after, std::filesystem::path known_path = {},
              std::chrono::milliseconds forget_after = std::chrono::milliseconds::max(), const contract::TimeSource* time = &contract::steady_time_source(),
-             const contract::WallClock* wall = &contract::system_wall_clock());
+             const contract::WallClock* wall = &contract::system_wall_clock(), RosterLimits limits = {});
   Membership(const Membership&) = delete;
   Membership& operator=(const Membership&) = delete;
 
@@ -143,6 +154,7 @@ class Membership {
   const std::filesystem::path _path;
   const contract::TimeSource* const _time;
   const contract::WallClock* const _wall;
+  const RosterLimits _limits;
 
   mutable contract::Mutex _mutex;
   NodeRecord _self DANNAN_GUARDED_BY(_mutex);

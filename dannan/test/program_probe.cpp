@@ -11,8 +11,12 @@
 //   probe.drain_ms   how long its drain step takes before it calls done; "never": it does not
 //   probe.before     "exit3": before_start ends the program with 3
 //   command "hello"  prints hello and exits 7
+//   probe.signals    "swapped": SIGHUP stops, SIGUSR1 reloads, a second stop is ignored, SIGPIPE
+//                    is left at its default (read from argv before the helper runs: the spec's)
 
+#include <csignal>
 #include <cstdio>
+#include <string>
 #include <thread>
 
 #include "dannan/supervise/node_program.h"
@@ -23,9 +27,18 @@ int main(int argc, char** argv) {
   spec.name = "probe-node";
   spec.prefix = "PROBE";
   spec.version = "9.9.9";
+  for (int i = 1; i + 1 < argc; ++i) {
+    if (std::string(argv[i]) == "--probe-signals" && std::string(argv[i + 1]) == "swapped") {
+      spec.stop_signals = {SIGHUP};
+      spec.reload_signals = {SIGUSR1};
+      spec.second_signal_hard_stop = false;
+      spec.ignore_sigpipe = false;
+    }
+  }
   spec.settings = [](config::Reader& reader) {
     reader.settings.push_back({"probe.drain_ms", config::Setting::Kind::value, "--probe-drain-ms", "PROBE_PROBE_DRAIN_MS", "ms, or never"});
     reader.settings.push_back({"probe.before", config::Setting::Kind::value, "--probe-before", "", "exit3"});
+    reader.settings.push_back({"probe.signals", config::Setting::Kind::value, "--probe-signals", "", "swapped"});
   };
   spec.before_start = [](const config::Settings& settings, NodeConfig&) -> std::optional<int> {
     if (settings.text("probe.before").value_or("") == "exit3") return 3;

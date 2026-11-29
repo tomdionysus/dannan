@@ -7,7 +7,8 @@ overriding the one before:
 
 1. the binary's defaults;
 2. a YAML file, named by `--config` (or `-c`), by a variable (`LUGH_CONFIG`), or a default path;
-3. `secrets.yaml` beside it, so secrets live in a file of their own;
+3. `secrets.yaml` beside it (`Reader::secrets_name`: another name, or empty for none), so secrets
+   live in a file of their own;
 4. the environment;
 5. the command line.
 
