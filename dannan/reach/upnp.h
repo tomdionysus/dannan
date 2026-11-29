@@ -54,7 +54,10 @@ bool private_ipv4(const std::string& address);
 // thread-safe: PublicConnectivity holds its work lock across every call.
 class UpnpGateway final : public Gateway {
  public:
-  explicit UpnpGateway(std::vector<std::string> locations = {}) : _locations(std::move(locations)) {}
+  // `max_response`: the most of any one answer a device on the LAN is held to (its body, whatever
+  // length it claims); past it the call fails, saying so. A LAN device is not trusted.
+  explicit UpnpGateway(std::vector<std::string> locations = {}, size_t max_response = 1 << 20)
+      : _locations(std::move(locations)), _max_response(max_response) {}
 
   std::optional<Session> discover(std::chrono::milliseconds timeout, std::string& error) override;
   std::optional<Mapping> mapping(uint16_t external_port) override;
@@ -67,6 +70,7 @@ class UpnpGateway final : public Gateway {
   std::optional<std::string> call(std::string_view action, const std::vector<std::pair<std::string, std::string>>& arguments, std::string& error);
 
   const std::vector<std::string> _locations;
+  const size_t _max_response;
   std::optional<ConnectionService> _service;
   std::chrono::milliseconds _timeout{2000};
 };

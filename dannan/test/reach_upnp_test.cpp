@@ -182,6 +182,65 @@ TEST(Upnp, ADiscoveryThatFindsNothingSaysSo) {
   EXPECT_FALSE(error.empty());
 }
 
+// A device on the LAN is not trusted (the audit, 2026-11-29): whatever it claims or sends, the
+// node holds at most its bound of it, and a malformed answer is an error, never a throw.
+struct HostileDevice {
+  asio::io_context io;
+  asio::ip::tcp::acceptor acceptor{io, {asio::ip::address_v4::loopback(), 0}};
+  std::string head;
+  size_t body_bytes = 0;
+  std::thread thread;
+  std::atomic<bool> stopping{false};
+
+  HostileDevice(std::string response_head, size_t body) : head(std::move(response_head)), body_bytes(body) {
+    thread = std::thread([this] {
+      while (!stopping) {
+        asio::ip::tcp::socket socket(io);
+        boost::system::error_code error;
+        acceptor.accept(socket, error);
+        if (error || stopping) return;
+        asio::streambuf request;
+        asio::read_until(socket, request, "\r\n\r\n", error);
+        asio::write(socket, asio::buffer(head), error);
+        const std::string chunk(64 * 1024, 'x');
+        for (size_t sent = 0; sent < body_bytes && !error; sent += chunk.size()) asio::write(socket, asio::buffer(chunk), error);
+      }
+    });
+  }
+  ~HostileDevice() {
+    stopping = true;
+    boost::system::error_code ignored;
+    asio::ip::tcp::socket wake(io);
+    wake.connect(acceptor.local_endpoint(), ignored);
+    thread.join();
+  }
+  std::string location() const { return "http://127.0.0.1:" + std::to_string(acceptor.local_endpoint().port()) + "/rootDesc.xml"; }
+};
+
+TEST(Upnp, AClaimedLengthPastTheBoundIsRefusedNotAllocated) {
+  HostileDevice device("HTTP/1.1 200 OK\r\nContent-Length: 1000000000000000\r\n\r\n", 0);
+  UpnpGateway gateway({device.location()}, 1 << 20);
+  std::string error;
+  EXPECT_FALSE(gateway.discover(std::chrono::seconds(2), error));
+  EXPECT_NE(error.find("bound"), std::string::npos) << error;
+}
+
+TEST(Upnp, ABodyWithoutALengthIsReadOnlyToTheBound) {
+  HostileDevice device("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", 4u << 20);
+  UpnpGateway gateway({device.location()}, 1 << 20);
+  std::string error;
+  EXPECT_FALSE(gateway.discover(std::chrono::seconds(5), error));
+  EXPECT_NE(error.find("bound"), std::string::npos) << error;
+}
+
+TEST(Upnp, AMalformedLengthIsAnErrorNotAThrow) {
+  HostileDevice device("HTTP/1.1 200 OK\r\nContent-Length: lots\r\n\r\n", 0);
+  UpnpGateway gateway({device.location()});
+  std::string error;
+  EXPECT_NO_THROW(EXPECT_FALSE(gateway.discover(std::chrono::seconds(2), error)));
+  EXPECT_FALSE(error.empty());
+}
+
 TEST(ExternalIp, AcceptsOnlyAnIpv4Literal) {
   EXPECT_EQ(external_ip_from_body("  198.51.100.7\n"), "198.51.100.7");
   EXPECT_THROW(external_ip_from_body("<html>"), std::runtime_error);
