@@ -8,7 +8,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 # One number for the repository: both libraries, the tag and --version.
-project(dannan VERSION 0.13.0 LANGUAGES CXX)
+project(dannan VERSION 0.13.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -74,6 +74,13 @@ if(DANNAN_WARNINGS_AS_ERRORS)
 endif()
 
 configure_file(dannan/include/dannan/version.h.in ${PROJECT_BINARY_DIR}/generated/dannan/version.h @ONLY)
+
+# SHA-1 with collision detection (identity/crypto.h's Sha1Hasher): Stevens and Shumow's
+# sha1collisiondetection at a06f1ad, the code git ships, vendored unmodified under its MIT licence
+# (the maintainer, 2026-11-29). Its own C, built without Dannan's warning flags, folded into
+# libdannan; nothing of it is installed.
+add_library(dannan_sha1dc OBJECT third_party/sha1dc/sha1.c third_party/sha1dc/ubc_check.c)
+set_target_properties(dannan_sha1dc PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 
 add_subdirectory(dannan)
 if(DANNAN_SANITIZER_FLAGS)
