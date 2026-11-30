@@ -17,6 +17,7 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/write.hpp>
 
+#include "dannan/identity/certificate.h"
 #include "dannan/listen/detail.h"
 
 namespace dannan::listen {
@@ -27,6 +28,13 @@ namespace ssl = boost::asio::ssl;
 namespace {
 
 // The certificate a TLS peer presented, with the chain's verdict.
+// Whether any certificate of `chain` uses RSA (identity::free_of_rsa); none for no chain.
+bool uses_rsa(STACK_OF(X509) * chain) {
+  for (int i = 0; chain && i < sk_X509_num(chain); ++i)
+    if (!identity::free_of_rsa(sk_X509_value(chain, i))) return true;
+  return false;
+}
+
 std::optional<ClientCertificate> presented(SSL* session, bool bundle) {
   X509* certificate = SSL_get1_peer_certificate(session);
   if (!certificate) return std::nullopt;
@@ -162,6 +170,18 @@ void Stream::client_handshake(std::shared_ptr<detail::ServerTls> context, const 
       return;
     }
     SSL* established = self->_tls->native_handle();
+    // No RSA from a server under any mode (0.12.3): not in the chain it presented, nor in the
+    // chain as built when there was a store. Under chain_and_name and chain_only the verify
+    // callback has already refused one; under record_only and none it is refused here.
+    if (!self->_context->allow_rsa && (uses_rsa(SSL_get_peer_cert_chain(established)) || uses_rsa(SSL_get0_verified_chain(established)))) {
+      {
+        contract::Lock lock(self->_shared->mutex);
+        ++self->_shared->counters.handshakes_failed;
+      }
+      self->finish(false);
+      done("the server's certificate chain uses RSA, which the stack takes from no one");
+      return;
+    }
     // Under chain_and_name and chain_only a failure ended the handshake; under record_only
     // and none the verdict is here for the caller to judge.
     self->_client_certificate = presented(established, true);

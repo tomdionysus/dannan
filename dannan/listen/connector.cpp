@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <tuple>
 
+#include "dannan/identity/certificate.h"
 #include "dannan/listen/detail.h"
 
 namespace dannan::listen {
@@ -114,17 +115,21 @@ std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, 
                                       const std::string& connector) {
   auto out = std::make_shared<ServerTls>(ssl::context::tls_client);
   SSL_CTX* native = out->context.native_handle();
-  apply_tuning(native, tls.minimum, tls.tuning, connector);
+  apply_tuning(native, tls.minimum, tls.tuning, connector, tls.allow_rsa);
   out->verify = tls.verify;
   out->pinned = tls.pinned;
   out->sni = tls.sni;
   out->partial_wildcards = tls.partial_wildcards;
+  out->allow_rsa = tls.allow_rsa;
   // The store is shared, read once (Lugh's review): the context takes a reference. Under
   // record_only and none the chain is still checked when there is a store, for the verdict.
   const bool refusing = tls.verify == ServerVerify::chain_and_name || tls.verify == ServerVerify::chain_only;
   if (refusing && !store) throw std::runtime_error(connector + ": cannot use its trust");
   if (store) SSL_CTX_set1_cert_store(native, store.get());
-  SSL_CTX_set_verify(native, refusing ? SSL_VERIFY_PEER : SSL_VERIFY_NONE, nullptr);
+  // The stack takes no RSA (0.12.3): nowhere in the chain as built, its trust anchor included,
+  // so a factored RSA root vouches for nothing. Under record_only and none the chain the
+  // server presented is checked once the handshake ends (Stream::client_handshake).
+  SSL_CTX_set_verify(native, refusing ? SSL_VERIFY_PEER : SSL_VERIFY_NONE, tls.allow_rsa ? nullptr : identity::verify_without_rsa);
   const auto& alpn = tls.alpn;
   if (material) {
     boost::system::error_code error;
