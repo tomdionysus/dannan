@@ -151,7 +151,10 @@ void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, 
   if (SSL_CTX_set_min_proto_version(native, openssl_version(minimum)) != 1) throw std::runtime_error(who + ": cannot set the minimum TLS version");
   if (tuning.maximum && SSL_CTX_set_max_proto_version(native, openssl_version(*tuning.maximum)) != 1)
     throw std::runtime_error(who + ": cannot set the maximum TLS version");
-  if (tuning.ciphers && SSL_CTX_set_cipher_list(native, tuning.ciphers->c_str()) != 1) throw std::runtime_error(who + ": cannot use its cipher list");
+  // Unset: OpenSSL's own list less static RSA key exchange, so every TLS 1.2 session is forward
+  // secret (0.13.0, the RSA-2048 audit).
+  if (SSL_CTX_set_cipher_list(native, tuning.ciphers ? tuning.ciphers->c_str() : forward_secret_ciphers) != 1)
+    throw std::runtime_error(who + ": cannot use its cipher list");
   if (tuning.ciphersuites && SSL_CTX_set_ciphersuites(native, tuning.ciphersuites->c_str()) != 1)
     throw std::runtime_error(who + ": cannot use its TLS 1.3 suites");
   if (tuning.groups && SSL_CTX_set1_groups_list(native, tuning.groups->c_str()) != 1) throw std::runtime_error(who + ": cannot use its groups");
