@@ -68,7 +68,8 @@ setting with its current default; section C's HTTP, DNS and SSH items land with 
 17. identity/argon2.h:32-37: the cost ceiling applied to costs the caller chose, not only to stored
     ones. -> the ceiling on decoding only.
 18. identity/signing.cpp:183: RSA moduli under 2048 bits always false. -> `min_modulus_bits`
-    [1024]; the 8192 cap and exponent checks stay.
+    [1024]; the 8192 cap and exponent checks stay. Superseded 2026-11-30: the maintainer's
+    no-RSA rule refuses RS256 outright in 0.12.3 and removes `verify_rs256` from 0.13.0.
 19. supervise/command.cpp:39, 133-135, 100: commands get only PATH and LC_ALL, a fixed PATH, mode
     0600 output. -> `environment`, `search_path`, `output_mode` [as now].
 20. supervise/command.cpp:210: a command's whole process group always killed. ->
