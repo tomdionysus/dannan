@@ -34,12 +34,19 @@ struct CertificatePaths {
 // private network; under OpenSSL 3 they also need TlsTuning::security_level 0.
 enum class TlsVersion : uint8_t { tls10, tls11, tls12, tls13 };
 
+// The TLS 1.2 and below cipher list a context takes unless told otherwise: OpenSSL's own, less
+// the suites whose key exchange is the server's RSA key, so no session recorded today can be
+// read later by whoever factors that key.
+inline constexpr const char* forward_secret_ciphers = "DEFAULT:!kRSA";
+
 // What a TLS context offers and accepts beyond its versions, either end (0.13.0, the audit):
-// each unset leaves OpenSSL's own default. The strings are OpenSSL's own syntax.
+// each unset leaves OpenSSL's own default, but for the cipher list. The strings are OpenSSL's
+// own syntax.
 struct TlsTuning {
   // The highest version; none: the highest OpenSSL has.
   std::optional<TlsVersion> maximum;
-  // TLS 1.2 and below cipher list (SSL_CTX_set_cipher_list).
+  // TLS 1.2 and below cipher list (SSL_CTX_set_cipher_list). None: forward_secret_ciphers,
+  // OpenSSL's DEFAULT without static RSA key exchange (0.13.0); "DEFAULT" brings it back.
   std::optional<std::string> ciphers;
   // TLS 1.3 suites (SSL_CTX_set_ciphersuites).
   std::optional<std::string> ciphersuites;

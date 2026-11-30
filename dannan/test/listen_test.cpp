@@ -13,6 +13,7 @@
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#include <openssl/rsa.h>
 #include <openssl/sha.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
@@ -905,6 +906,63 @@ TEST(StreamListener, TheVersionsAndTuningAreTheCallers) {
   EXPECT_EQ(SSL_version(device.tls->native_handle()), TLS1_VERSION);
   EXPECT_EQ(device.round_trip(*device.tls, "ancient"), "ancient");
   legacy.stop();
+  listener.stop();
+}
+
+// An operator's RSA certificate, self-signed, and its key, in PEM.
+CertificatePaths rsa_server(const test::TempDir& dir) {
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(EVP_RSA_gen(2048), EVP_PKEY_free);
+  std::unique_ptr<X509, decltype(&X509_free)> x509(X509_new(), X509_free);
+  X509_set_version(x509.get(), 2);
+  ASN1_INTEGER_set(X509_get_serialNumber(x509.get()), 1);
+  X509_time_adj_ex(X509_getm_notBefore(x509.get()), -1, 0, nullptr);
+  X509_time_adj_ex(X509_getm_notAfter(x509.get()), 1, 0, nullptr);
+  X509_NAME_add_entry_by_txt(X509_get_subject_name(x509.get()), "CN", MBSTRING_UTF8, reinterpret_cast<const unsigned char*>("localhost"), -1, -1, 0);
+  X509_set_issuer_name(x509.get(), X509_get_subject_name(x509.get()));
+  X509_set_pubkey(x509.get(), key.get());
+  X509_sign(x509.get(), key.get(), EVP_sha256());
+  const auto pem = [](auto write) {
+    std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new(BIO_s_mem()), BIO_free);
+    write(bio.get());
+    char* data = nullptr;
+    const auto size = BIO_get_mem_data(bio.get(), &data);
+    return std::string(data, static_cast<size_t>(size));
+  };
+  write(dir.path() / "rsa.crt", pem([&](BIO* bio) { PEM_write_bio_X509(bio, x509.get()); }));
+  write(dir.path() / "rsa.key", pem([&](BIO* bio) { PEM_write_bio_PrivateKey(bio, key.get(), nullptr, nullptr, 0, nullptr, nullptr); }));
+  return {dir.path() / "rsa.crt", dir.path() / "rsa.key", {}};
+}
+
+// TLS 1.2 is forward secret by default (0.13.0, the RSA-2048 audit): under an RSA certificate a
+// client offering only static RSA key exchange, whose sessions anyone who later factors the key
+// could read, is refused; one offering ECDHE is served; and the caller's own list brings the
+// static suites back.
+TEST(StreamListener, StaticRsaKeyExchangeIsTheCallersChoiceAndOffByDefault) {
+  Io io;
+  test::TempDir dir;
+  auto certificates = std::make_shared<Certificates>(rsa_server(dir));
+  StreamListener listener(io.context, tls_config(certificates, "default"));
+  listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
+  const auto offering = [](const char* ciphers) {
+    auto client = std::make_unique<Client>();
+    SSL_CTX_set_cipher_list(client->context.native_handle(), ciphers);
+    return client;
+  };
+  auto static_rsa = offering("AES128-GCM-SHA256");
+  EXPECT_TRUE(static_rsa->connect_tls(listener.port(), TLS1_2_VERSION));
+  auto ecdhe = offering("ECDHE-RSA-AES128-GCM-SHA256");
+  ASSERT_FALSE(ecdhe->connect_tls(listener.port(), TLS1_2_VERSION));
+  EXPECT_STREQ(SSL_get_cipher_name(ecdhe->tls->native_handle()), "ECDHE-RSA-AES128-GCM-SHA256");
+  EXPECT_EQ(ecdhe->round_trip(*ecdhe->tls, "forward"), "forward");
+
+  auto chosen = tls_config(certificates, "chosen");
+  chosen.tls.tuning.ciphers = "DEFAULT";
+  StreamListener old(io.context, chosen);
+  old.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
+  auto again = offering("AES128-GCM-SHA256");
+  ASSERT_FALSE(again->connect_tls(old.port(), TLS1_2_VERSION));
+  EXPECT_STREQ(SSL_get_cipher_name(again->tls->native_handle()), "AES128-GCM-SHA256");
+  old.stop();
   listener.stop();
 }
 
