@@ -358,16 +358,14 @@ Handled Fanout::on_publish(const NodeRecord& from, const Message& message) {
     deliver_locally(std::move(received));
     return Handled::processed();
   }
-  std::vector<ChannelMessage> ready;
-  {
-    contract::Lock lock(_mutex);
-    const InboundKey key{from.id, received.channel};
-    auto& inbound = _inbound[key];
-    if (inbound.incarnation != received.incarnation) inbound = Inbound{received.incarnation, 1, {}, false};
-    if (received.sequence >= inbound.expected) inbound.held.emplace(received.sequence, std::move(received));
-    ready = settle_locked(key, inbound, from);
-  }
-  for (auto& each : ready) deliver_locally(std::move(each));
+  // What settles is posted under the lock, as an ordered channel's is: posted after it, a
+  // replay's batch and a new frame settled at the same moment interleave (0.12.4).
+  contract::Lock lock(_mutex);
+  const InboundKey key{from.id, received.channel};
+  auto& inbound = _inbound[key];
+  if (inbound.incarnation != received.incarnation) inbound = Inbound{received.incarnation, 1, {}, false};
+  if (received.sequence >= inbound.expected) inbound.held.emplace(received.sequence, std::move(received));
+  for (const auto& each : settle_locked(key, inbound, from)) deliver_locally_locked(each);
   return Handled::processed();
 }
 
@@ -385,7 +383,6 @@ void Fanout::ask_replay(const NodeRecord& origin, const std::string& channel, id
 }
 
 void Fanout::replayed(const NodeRecord& origin, const std::string& channel, identity::NodeId incarnation, CallOutcome outcome) {
-  std::vector<ChannelMessage> ready;
   {
     contract::Lock lock(_mutex);
     const InboundKey key{origin.id, channel};
@@ -418,10 +415,10 @@ void Fanout::replayed(const NodeRecord& origin, const std::string& channel, iden
       } catch (const DecodeError&) {
       }
     }
-    // A failed ask is retried by the next frame's gap.
-    if (outcome.reply) ready = settle_locked(key, inbound, origin);
+    // A failed ask is retried by the next frame's gap. Posted under the lock (0.12.4).
+    if (outcome.reply)
+      for (const auto& each : settle_locked(key, inbound, origin)) deliver_locally_locked(each);
   }
-  for (auto& each : ready) deliver_locally(std::move(each));
 }
 
 Handled Fanout::on_replay(const NodeRecord& from, const Message& request) {
