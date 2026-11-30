@@ -1117,14 +1117,16 @@ TEST(StreamListener, TakesNoClientCertificateThatUsesRsa) {
   const auto rsa = rsa_key();
   const auto rsa_self = made(rsa.get(), rsa.get(), nullptr, false);
   const Issued rsa_client{rsa_self.pem, pem_of(rsa.get()), rsa_self.der};
+  // Each may finish its own handshake (TLS 1.3 judges a client's certificate after the client
+  // is done), so neither is read from: the listener's side is what is checked.
   Client offering_rsa;
-  if (!offering_rsa.connect_tls(listener.port(), TLS1_3_VERSION, &rsa_client)) (void)offering_rsa.ended(*offering_rsa.tls);
+  (void)offering_rsa.connect_tls(listener.port(), TLS1_3_VERSION, &rsa_client);
   const auto leaf_key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
   const auto rsa_ca = made(rsa.get(), rsa.get(), nullptr, true);
   const auto under_rsa = made(leaf_key.native_handle(), rsa.get(), &rsa_ca, false);
   const Issued rsa_signed{under_rsa.pem + rsa_ca.pem, key_pem(leaf_key), under_rsa.der};
   Client offering_rsa_signed;
-  if (!offering_rsa_signed.connect_tls(listener.port(), TLS1_3_VERSION, &rsa_signed)) (void)offering_rsa_signed.ended(*offering_rsa_signed.tls);
+  (void)offering_rsa_signed.connect_tls(listener.port(), TLS1_3_VERSION, &rsa_signed);
   Client none;
   ASSERT_FALSE(none.connect_tls(listener.port()));
   EXPECT_EQ(none.round_trip(*none.tls, "z"), "z");
