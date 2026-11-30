@@ -9,9 +9,13 @@
 
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
+#include <openssl/err.h>
 #include <openssl/evp.h>
+#include <openssl/objects.h>
 #include <openssl/pem.h>
+#include <openssl/ssl.h>
 #include <openssl/x509.h>
+#include <openssl/x509_vfy.h>
 #include <openssl/x509v3.h>
 
 #include <ctime>
@@ -180,6 +184,31 @@ std::string check_node_certificate(const Certificate& node, const Certificate& c
     return error.what();
   }
   return {};
+}
+
+bool free_of_rsa(const X509* certificate) noexcept {
+  if (!certificate) return false;
+  const EVP_PKEY* key = X509_get0_pubkey(certificate);
+  if (!key || !(EVP_PKEY_is_a(key, "EC") || EVP_PKEY_is_a(key, "ED25519") || EVP_PKEY_is_a(key, "ED448"))) return false;
+  int digest = NID_undef;
+  int signer = NID_undef;
+  if (OBJ_find_sigid_algs(X509_get_signature_nid(certificate), &digest, &signer) != 1) return false;
+  return signer == NID_X9_62_id_ecPublicKey || signer == NID_ED25519 || signer == NID_ED448;
+}
+
+void refuse_rsa(SSL_CTX* context, const std::string& who) {
+  if (SSL_CTX_set_cipher_list(context, "DEFAULT:!kRSA:!aRSA") != 1 ||
+      SSL_CTX_set1_sigalgs_list(context, "ECDSA+SHA256:ECDSA+SHA384:ECDSA+SHA512:ed25519:ed448") != 1) {
+    ERR_clear_error();
+    throw std::runtime_error(who + ": cannot refuse RSA");
+  }
+}
+
+int verify_without_rsa(int preverified, X509_STORE_CTX* context) noexcept {
+  if (!preverified) return 0;
+  if (free_of_rsa(X509_STORE_CTX_get_current_cert(context))) return 1;
+  X509_STORE_CTX_set_error(context, X509_V_ERR_APPLICATION_VERIFICATION);
+  return 0;
 }
 
 bool Revocation::covers(const Certificate& certificate) const {
