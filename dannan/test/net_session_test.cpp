@@ -440,6 +440,45 @@ TEST(Session, RetiringAdmitsNothingNewAndClosesOnceDrained) {
   EXPECT_EQ(pair.acceptor_closed.get(), "retired");
 }
 
+// Retirement answers what is in flight both ways: a request this end's handler still holds
+// when it retires is answered before either end closes, and the caller has its reply.
+TEST(Session, ARetiringEndAnswersTheRequestItHoldsBeforeClosing) {
+  Io io;
+  std::mutex mutex;
+  std::vector<Reply> held;
+  std::promise<void> arrived;
+  SessionHandlers holding;
+  holding.request = [&](Frame, Reply reply) {
+    std::lock_guard lock(mutex);
+    held.push_back(std::move(reply));
+    arrived.set_value();
+  };
+  // The dialler's handler holds the acceptor's request.
+  Pair pair(io, holding, echo());
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  const auto admitted = pair.acceptor->call(message::members, {}, FrameType::control, io.context.get_executor(),
+                                            [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  ASSERT_TRUE(admitted.refused.empty());
+  arrived.get_future().wait();
+  pair.dialler->retire();
+  // Neither end closes while the request is held.
+  EXPECT_EQ(pair.dialler_closed.wait_for(200ms), std::future_status::timeout);
+  EXPECT_EQ(pair.acceptor_closed.wait_for(0ms), std::future_status::timeout);
+  {
+    std::lock_guard lock(mutex);
+    held.front()({message::members_reply, {}, {}});
+  }
+  auto future = done->get_future();
+  ASSERT_EQ(future.wait_for(5s), std::future_status::ready);
+  const auto outcome = future.get();
+  ASSERT_TRUE(outcome.reply) << outcome.failure;
+  EXPECT_EQ(outcome.reply->type, message::members_reply);
+  ASSERT_EQ(pair.dialler_closed.wait_for(5s), std::future_status::ready);
+  ASSERT_EQ(pair.acceptor_closed.wait_for(5s), std::future_status::ready);
+  EXPECT_EQ(pair.dialler_closed.get(), "retired");
+  EXPECT_EQ(pair.acceptor_closed.get(), "retired");
+}
+
 // The peer's retirement is honoured: this end stops admitting, drains its own
 // calls, and answers with its own notice.
 TEST(Session, APeersRetirementRetiresThisEndToo) {
