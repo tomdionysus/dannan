@@ -18,6 +18,8 @@
 #include <cctype>
 #include <stdexcept>
 
+#include "dannan/identity/certificate.h"
+
 namespace dannan::reach {
 
 namespace asio = boost::asio;
@@ -40,14 +42,19 @@ std::string external_ip_from_body(std::string_view body, AddressFamily family) {
 }
 
 std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family) {
-  static constexpr const char* host = "checkip.amazonaws.com";
+  // Served under ECDSA to an ECDSA root (Google Trust Services' R4): the stack takes no RSA.
+  // The family's own name answers only over that family.
+  const char* host = family == AddressFamily::v4 ? "ipv4.icanhazip.com" : family == AddressFamily::v6 ? "ipv6.icanhazip.com" : "icanhazip.com";
   asio::io_context io;
   asio::ssl::context tls(asio::ssl::context::tls_client);
   tls.set_default_verify_paths();
   tls.set_verify_mode(asio::ssl::verify_peer);
+  identity::refuse_rsa(tls.native_handle(), "external IP lookup");
   asio::ssl::stream<asio::ip::tcp::socket> stream(io, tls);
   if (!SSL_set_tlsext_host_name(stream.native_handle(), host)) throw std::runtime_error("cannot set the TLS server name");
-  stream.set_verify_callback(asio::ssl::host_name_verification(host));
+  stream.set_verify_callback([name = asio::ssl::host_name_verification(host)](bool preverified, asio::ssl::verify_context& context) mutable {
+    return identity::verify_without_rsa(preverified ? 1 : 0, context.native_handle()) == 1 && name(preverified, context);
+  });
   asio::ip::tcp::resolver resolver(io);
   std::string response;
   std::string failure;
