@@ -57,13 +57,17 @@ default; `TODO/2026-11-29-nanny-audit.md`). Changed defaults first, as they chan
   only, none), `pinned` thumbprints, `sni`, `partial_wildcards`, `trust` (a bundle or hashed
   directory; the system's, loaded lazily, by default) and `tuning`; `TlsPolicy::minimum` takes
   TLS 1.0 and 1.1; `Certificates` takes an encrypted key with a passphrase source.
-- TLS 1.2 is forward secret by default (the RSA-2048 audit): with `TlsTuning::ciphers` unset, a
-  listener or connector takes `listen::forward_secret_ciphers`, OpenSSL's DEFAULT without static
-  RSA key exchange, whose sessions anyone who later factors the server's RSA key could read.
-  `ciphers = "DEFAULT"` brings those suites back for a client that has nothing else.
 - Identity: `Argon2Limits` bound stored costs only (`verify_password`, `from_phc`); `make_password`
   and `argon2id` take any well-formed cost; an empty custody passphrase is allowed;
-  `KeySource::node_key_algorithm`; `verify_rs256`'s `min_modulus_bits` (1024).
+  `KeySource::node_key_algorithm`.
+
+No RSA (0.12.3, carried on; the maintainer's rule, 2026-11-30: no RSA except where an external
+system forces it). `identity::verify_rs256` is removed. A `TlsTuning` list cannot bring RSA back:
+`rsa_free_cipher_rule` is appended to the caller's cipher list, and signature algorithms naming RSA
+are refused. The connector refuses RSA under every `ServerVerify` mode, `record_only` and `none`
+included, by the chain the server presented and the chain as built. `ClientTls::allow_rsa`, off by
+default, takes an RSA server on that one connection, for an external system that forces it and
+cannot change; a listener has no such option.
 
 Now the caller's (current values as defaults): `SessionLimits` through `ClientOptions` and
 `ServerOptions` (never passed before); `Invocation::environment`, `search_path`, `output_mode`,
@@ -79,8 +83,9 @@ loader reserves may be 0.
 
 Adopting 0.13.0: pass `Strictness::canonical` where a token must have one spelling, and
 `MalformedEscape::refuse` where a malformed escape must fail; set `fail_in_backoff`,
-`refuse_unreachable_cluster` or a CPU target if you relied on the old behaviour; set
-`TlsTuning::ciphers = "DEFAULT"` for clients that only speak static RSA key exchange. Set the same
+`refuse_unreachable_cluster` or a CPU target if you relied on the old behaviour; drop
+`verify_rs256`, and set `ClientTls::allow_rsa` only on a connection to an external system that
+forces RSA. Set the same
 `roster_limits.records` and notice ceiling on every node of a cluster.
 
 # Current release

@@ -110,6 +110,12 @@ struct ClientTls {
   // a listener's are; none: no client certificate is offered.
   std::shared_ptr<Certificates> certificate;
   TlsVersion minimum = TlsVersion::tls12;
+  // The stack takes no RSA (0.12.3): a server with an RSA key or signature anywhere in its
+  // chain, the trust anchor included, is refused, as are RSA handshake signatures and suites.
+  // True only for a connection to an external system that forces RSA and cannot change (the
+  // maintainer's rule): then the chain and the tuning are taken as they are, for this
+  // connection alone. Never for anything the stack runs or serves.
+  bool allow_rsa = false;
   // Offered in order; the server's choice is Stream::alpn().
   std::vector<std::string> alpn;
 };

@@ -142,6 +142,14 @@ TEST(Certificate, OnlyEs256AndEd25519KeysAreTheClustersTrust) {
   EXPECT_EQ(check_node_certificate(made(node_key.native_handle(), ca.key().native_handle(), false, node(3), &ca.certificate()), ca.certificate(), now), "");
   const auto ed_ca = CertificateAuthority::create("c", now, SigningKey::generate(SigningAlgorithm::ed25519));
   EXPECT_EQ(check_node_certificate(ed_ca.issue(node(4), node_key.public_key(), 1, now), ed_ca.certificate(), now), "");
+  // free_of_rsa, as TLS uses it: an RSA key or an RSA signature, either, is RSA.
+  EXPECT_FALSE(free_of_rsa(rsa_ca.native_handle()));
+  EXPECT_FALSE(free_of_rsa(under_rsa.native_handle()));
+  EXPECT_FALSE(free_of_rsa(rsa_leaf.native_handle()));
+  EXPECT_FALSE(free_of_rsa(nullptr));
+  EXPECT_TRUE(free_of_rsa(ca.certificate().native_handle()));
+  EXPECT_TRUE(free_of_rsa(ed_ca.certificate().native_handle()));
+  EXPECT_TRUE(free_of_rsa(ed_ca.issue(node(5), node_key.public_key(), 2, now).native_handle()));
 }
 
 // The CA's key and certificate come back together; a key that is not the
