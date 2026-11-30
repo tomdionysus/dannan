@@ -7,7 +7,24 @@ they land, with what shipped and the gate counts. The Cluster Stack's items are 
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-11-29, evening)
+## Resume here (2026-11-30, night)
+
+**0.12.3 (no RSA) is released**; its debs are staged in incoming, and the apt upload is the
+maintainer's (Dagda's deb build waits on it). **0.12.4** (a stream channel's order, found by
+0.12.3's hosted CI) is on fix/stream-order-0.12: proven red and green, gate running. Then this
+branch (feature/tls-forward-secrecy: the no-RSA port with `ClientTls::allow_rsa`) lands on
+develop after ASan and TSan, with 0.12.4 carried over.
+
+**Open, found 2026-11-30, mechanism not yet proven:** `Session.RetiringAdmitsNothingNewAndClosesOnceDrained`
+failed once on this branch (the acceptor closed "peer closed", not "retired"). Read of
+net/session.cpp: the acceptor sends its retire notice while a request it holds is still
+unanswered (settle() counts only its own calls, `_pending`, and its queue); the dialler, answered,
+closes; the acceptor's read can see the EOF before the write completion that would close it as
+retired, and `read_header` fails "peer closed". Likely too: neither end's settle waits for inbound
+requests its handler still holds. Prove with a deterministic test, then take it to the maintainer
+(present in 0.12.x as well).
+
+## Earlier (2026-11-29, evening)
 
 **The no-nanny audit** (`2026-11-29-nanny-audit.md`): section A, section C's zlib bound and
 section D are on develop (8a82b5e and before). Next, the maintainer's answer: **all of section B
