@@ -60,24 +60,20 @@ struct RsaKey {
   }
 };
 
-// RS256 verifies a PKCS#1 v1.5 SHA-256 signature under (n, e) as COSE carries them,
-// and nothing else: another message, a bent signature, PSS, a modulus with a leading
-// zero byte still the same key.
-TEST(Rs256, VerifiesWhatItsKeySignedAndNothingElse) {
-  const RsaKey key(2048);
-  const auto message = text("webauthn assertion");
-  const auto signature = key.sign(message);
-  EXPECT_TRUE(verify_rs256(key.n, key.e, message, signature));
-  EXPECT_FALSE(verify_rs256(key.n, key.e, text("another assertion"), signature));
-  auto bent = signature;
-  bent[100] ^= 1;
-  EXPECT_FALSE(verify_rs256(key.n, key.e, message, bent));
-  EXPECT_FALSE(verify_rs256(key.n, key.e, message, key.sign(message, RSA_PKCS1_PSS_PADDING)));
-  Bytes padded(1, 0);
-  padded.insert(padded.end(), key.n.begin(), key.n.end());
-  EXPECT_TRUE(verify_rs256(padded, key.e, message, signature));
-  const RsaKey other(2048);
-  EXPECT_FALSE(verify_rs256(other.n, other.e, message, signature));
+// The stack takes no RSA (0.12.3): RS256 refuses even a good PKCS#1 v1.5 SHA-256 signature
+// under (n, e), at every size, and everything else as before.
+TEST(Rs256, RefusesEvenWhatItsKeySigned) {
+  for (const unsigned bits : {2048u, 3072u, 4096u}) {
+    const RsaKey key(bits);
+    const auto message = text("webauthn assertion");
+    const auto signature = key.sign(message);
+    EXPECT_FALSE(verify_rs256(key.n, key.e, message, signature)) << bits;
+    Bytes padded(1, 0);
+    padded.insert(padded.end(), key.n.begin(), key.n.end());
+    EXPECT_FALSE(verify_rs256(padded, key.e, message, signature)) << bits;
+    EXPECT_FALSE(verify_rs256(key.n, key.e, text("another assertion"), signature));
+    EXPECT_FALSE(verify_rs256(key.n, key.e, message, key.sign(message, RSA_PKCS1_PSS_PADDING)));
+  }
 }
 
 // The bounds Lugh asked for, and malformed input: false, never a throw.
