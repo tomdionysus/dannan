@@ -161,6 +161,14 @@ std::array<uint8_t, 16> cluster_id_of(const Certificate& ca) {
 }
 
 std::string check_node_certificate(const Certificate& node, const Certificate& ca, uint64_t now_unix_ms) {
+  // The CA's key is one of ours or the cluster has none: its revocations are verified as
+  // ES256 or Ed25519, so under any other key none would ever take effect.
+  try {
+    if (!algorithm_of_public_key(ca.public_key())) return "the CA's key is neither ES256 nor Ed25519";
+    if (!algorithm_of_public_key(node.public_key())) return "the certificate's key is neither ES256 nor Ed25519";
+  } catch (const std::runtime_error& error) {
+    return error.what();
+  }
   if (node.is_ca()) return "a CA's certificate is no node's";
   if (!node.node_id()) return "the certificate names no node";
   if (X509_check_issued(ca.native_handle(), node.native_handle()) != X509_V_OK || X509_verify(node.native_handle(), X509_get0_pubkey(ca.native_handle())) != 1)
