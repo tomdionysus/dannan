@@ -57,6 +57,10 @@ default; `TODO/2026-11-29-nanny-audit.md`). Changed defaults first, as they chan
   only, none), `pinned` thumbprints, `sni`, `partial_wildcards`, `trust` (a bundle or hashed
   directory; the system's, loaded lazily, by default) and `tuning`; `TlsPolicy::minimum` takes
   TLS 1.0 and 1.1; `Certificates` takes an encrypted key with a passphrase source.
+- TLS 1.2 is forward secret by default (the RSA-2048 audit): with `TlsTuning::ciphers` unset, a
+  listener or connector takes `listen::forward_secret_ciphers`, OpenSSL's DEFAULT without static
+  RSA key exchange, whose sessions anyone who later factors the server's RSA key could read.
+  `ciphers = "DEFAULT"` brings those suites back for a client that has nothing else.
 - Identity: `Argon2Limits` bound stored costs only (`verify_password`, `from_phc`); `make_password`
   and `argon2id` take any well-formed cost; an empty custody passphrase is allowed;
   `KeySource::node_key_algorithm`; `verify_rs256`'s `min_modulus_bits` (1024).
@@ -75,7 +79,8 @@ loader reserves may be 0.
 
 Adopting 0.13.0: pass `Strictness::canonical` where a token must have one spelling, and
 `MalformedEscape::refuse` where a malformed escape must fail; set `fail_in_backoff`,
-`refuse_unreachable_cluster` or a CPU target if you relied on the old behaviour. Set the same
+`refuse_unreachable_cluster` or a CPU target if you relied on the old behaviour; set
+`TlsTuning::ciphers = "DEFAULT"` for clients that only speak static RSA key exchange. Set the same
 `roster_limits.records` and notice ceiling on every node of a cluster.
 
 # Current release
