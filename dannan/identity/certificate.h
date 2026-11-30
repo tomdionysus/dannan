@@ -72,7 +72,9 @@ std::array<uint8_t, 16> cluster_id_of(const Certificate& ca);
 
 // Why `node` is not a certificate this cluster accepts at `now_unix_ms`
 // (the receiver's clock): not issued by `ca`, out of its validity, a CA, or
-// naming no node. Empty when it is accepted. Revocation is checked apart.
+// naming no node, or either key not ES256 or Ed25519 (0.12.3: a CA of any other
+// key could sign no revocation this library verifies). Empty when it is
+// accepted. Revocation is checked apart.
 std::string check_node_certificate(const Certificate& node, const Certificate& ca, uint64_t now_unix_ms);
 
 // A revocation the CA signed: the node, the certificate serial (zero: every
