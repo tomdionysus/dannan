@@ -3,6 +3,31 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.12.3, 2026-11-30: no RSA anywhere
+
+The maintainer's RSA-2048 audit and ruling: RSA may have been broken, so the stack takes none,
+cut tonight as a patch. The audit found the cluster wire, signatures, custody and key exchange
+free of RSA, and one real hole: a node took a cluster CA of any key, though revocations verify
+only as ES256 or Ed25519. Fixed with the rest: RS256 refuses everything; TLS at both ends takes
+no RSA suite, handshake signature or certificate anywhere in the chain as built, its anchor
+included; listener material is checked at load; the external IP comes from ipv4.icanhazip.com
+(ECDSA to an ECDSA root; checkip.amazonaws.com is RSA end to end). Each fix's test fails on the
+0.12.2 code and passes on the fix (the CA test separately; the four TLS and RS256 tests together).
+Branch fix/ca-algorithm-0.12 off 0.12.2, merged to main as c9e9cb3, tagged 0.12.3. Later the same
+night the maintainer's rule allowed RSA only on a connection to an external system that forces it:
+`ClientTls::allow_rsa` in 0.13.0, off by default (asked of the maintainer directly over a relayed
+reading that would have made the refusal opt-in).
+
+The gate, fresh clones on the build cluster:
+- release (479cf75): 1234 passed, one skipped as root.
+- ASan and UBSan, TSan (5a0d359; 479cf75 changes only the external IP lookup, which no test
+  reaches, run live instead and answered over an all-ECDSA chain): 1234 passed, one skipped, no
+  reports each.
+- abidiff against 0.12.2 (479cf75): nothing changed or removed, three functions added. A first
+  version wrapping Boost's host-name callback dropped its template instance from the library;
+  the lookup keeps that callback and checks the verified chain after the handshake instead.
+- Hosted CI on main, and the packages from its artifacts.
+
 ## 0.12.2, 2026-11-29: the transfer-buffer pool keeps a large block over small idle ones
 
 A patch on 0.12.1's ABI, for Dagda 0.5.0's memory gate (the maintainer's word, 2026-11-29). At its
