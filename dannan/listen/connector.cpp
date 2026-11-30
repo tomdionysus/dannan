@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <tuple>
 
+#include "dannan/identity/certificate.h"
 #include "dannan/listen/detail.h"
 
 namespace dannan::listen {
@@ -102,7 +103,10 @@ std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, 
   // The store is shared, read once (Lugh's review): the context takes a reference.
   if (!store) throw std::runtime_error(connector + ": cannot use its trust");
   SSL_CTX_set1_cert_store(native, store.get());
-  SSL_CTX_set_verify(native, SSL_VERIFY_PEER, nullptr);
+  // The stack takes no RSA (0.12.3): not in the handshake, and nowhere in the chain as built,
+  // its trust anchor included, so a factored RSA root vouches for nothing.
+  identity::refuse_rsa(native, connector);
+  SSL_CTX_set_verify(native, SSL_VERIFY_PEER, identity::verify_without_rsa);
   if (material) {
     boost::system::error_code error;
     out->context.use_certificate_chain(asio::buffer(material->chain), error);

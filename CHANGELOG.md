@@ -1,5 +1,36 @@
 # Current release
 
+## 0.12.3: no RSA anywhere
+
+A patch: the ABI is 0.12.2's (three functions added, none changed).
+
+RSA-2048 may have been broken, so the stack takes no RSA, from anyone, with no option to take it
+back (the maintainer, 2026-11-30). The cluster wire, its signatures, custody and key exchange
+never used RSA (X25519, AES-GCM, ES256, Ed25519); what did:
+
+- The cluster's CA. A node took any CA certificate as `NodeConfig::ca_certificate`, so a CA
+  made outside Dannan over RSA, of any size and hash, was trusted for every handshake, while
+  its revocations, verified only as ES256 or Ed25519, could never take effect. Now
+  `identity::check_node_certificate` refuses a CA or node certificate whose key is neither
+  ES256 nor Ed25519: a node refuses at construction, a handshake refuses the peer. A cluster
+  `dannan-ca` made is unaffected.
+- `identity::verify_rs256` (WebAuthn's RS256) is false for every input; it goes in 0.13.0.
+- TLS, both ends (`listen::StreamListener`, `listen::StreamConnector`): no static RSA key
+  exchange and no RSA-authenticated suite, only ECDSA, Ed25519 and Ed448 handshake signatures,
+  and a chain as built refused if any certificate in it, the trust anchor included, has an RSA
+  key or signature, so a factored RSA root vouches for nothing. `listen::Certificates` refuses
+  at load a chain or a client bundle holding such a certificate, naming the path; under
+  `ClientCertificates::optional` such a client chain ends the handshake. Added
+  `identity::free_of_rsa`, `identity::refuse_rsa` and `identity::verify_without_rsa`, which do it.
+- `reach::checkip_external_ip` asks https://ipv4.icanhazip.com/ (ECDSA to Google Trust Services'
+  ECDSA root): checkip.amazonaws.com is RSA from end to end.
+
+Adopting 0.12.3: move a pin from 0.12.0, 0.12.1 or 0.12.2. Reissue a cluster CA made outside
+Dannan over RSA with `dannan-ca`; replace an RSA server or client certificate, or one under an
+RSA CA, with an ECDSA or Ed25519 one; drop RS256 passkeys. A server Dannan connects to must
+present an ECDSA or EdDSA chain to an ECDSA or EdDSA root: most public servers still present
+RSA and will be refused.
+
 ## 0.12.2: the transfer-buffer pool keeps a large block over small idle ones
 
 A patch: the ABI is 0.12.1's.
