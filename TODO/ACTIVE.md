@@ -20,9 +20,12 @@ failed once on this branch (the acceptor closed "peer closed", not "retired"). R
 net/session.cpp: the acceptor sends its retire notice while a request it holds is still
 unanswered (settle() counts only its own calls, `_pending`, and its queue); the dialler, answered,
 closes; the acceptor's read can see the EOF before the write completion that would close it as
-retired, and `read_header` fails "peer closed". Likely too: neither end's settle waits for inbound
-requests its handler still holds. Prove with a deterministic test, then take it to the maintainer
-(present in 0.12.x as well).
+retired, and `read_header` fails "peer closed". A second suspicion, that a retiring end closes
+before answering a request its handler holds, is disproved (probe/session-retire, 9841b6a: 3 of 3
+pass). What remains: once both ends have retired, the peer closes as our notice lands, and our read
+can take the EOF before our write's completion settles us as retired. Likely fix: an EOF after both
+retired closes "retired". Wants a deterministic test (the order of two handlers on one strand) and
+the maintainer's word; present in 0.12.x as well.
 
 ## Earlier (2026-11-29, evening)
 
