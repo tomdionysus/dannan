@@ -229,7 +229,9 @@ TEST(Scheduler, WhatADeferredAnswerHoldsIsChargedUntilItIsGiven) {
   const auto refusal = too_much.get();
   ASSERT_TRUE(refusal_of(refusal));
   EXPECT_EQ(refusal_of(refusal)->status, 503);
-  EXPECT_EQ(refusals.load(), 1);
+  // The 503 goes from inside hold(), so the caller can have it before the handler counts it
+  // (hosted CI, 0.12.3 and develop on 2026-11-29): waited for, not read at once.
+  EXPECT_TRUE(waits_for([&] { return refusals.load() == 1; }, 2s));
   EXPECT_EQ(held(), 0u);
 }
 
