@@ -13,6 +13,7 @@
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#include <openssl/rsa.h>
 #include <openssl/sha.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
@@ -787,6 +788,196 @@ TEST(StreamConnector, ChecksTheServersChainAndNameOverTls) {
   }));
   connector.close_all();
   plain_names.stop();
+  listener.stop();
+}
+
+// --- No RSA (0.12.3) -----------------------------------------------------------------
+
+using PkeyPointer = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+
+PkeyPointer rsa_key() { return PkeyPointer(EVP_RSA_gen(2048), EVP_PKEY_free); }
+
+std::string pem_of(EVP_PKEY* key) {
+  std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new(BIO_s_mem()), BIO_free);
+  PEM_write_bio_PrivateKey(bio.get(), key, nullptr, nullptr, 0, nullptr, nullptr);
+  char* data = nullptr;
+  const auto size = BIO_get_mem_data(bio.get(), &data);
+  return std::string(data, static_cast<size_t>(size));
+}
+
+// A certificate made outside this library, as any CA might: over `subject`, signed by
+// `issuer` (self-signed when `issuer_certificate` is null), a CA or a leaf naming `san`.
+struct Made {
+  std::shared_ptr<X509> x509;
+  std::string pem;
+  std::string der;
+};
+
+Made made(EVP_PKEY* subject, EVP_PKEY* issuer, const Made* issuer_certificate, bool ca, const std::string& san = "IP:127.0.0.1") {
+  std::shared_ptr<X509> certificate(X509_new(), X509_free);
+  X509_set_version(certificate.get(), 2);
+  ASN1_INTEGER_set(X509_get_serialNumber(certificate.get()), ca ? 1 : 2);
+  X509_gmtime_adj(X509_getm_notBefore(certificate.get()), -60);
+  X509_gmtime_adj(X509_getm_notAfter(certificate.get()), 3600);
+  X509_NAME_add_entry_by_txt(X509_get_subject_name(certificate.get()), "CN", MBSTRING_ASC,
+                             reinterpret_cast<const unsigned char*>(ca ? "outside ca" : "outside leaf"), -1, -1, 0);
+  X509* signer = issuer_certificate ? issuer_certificate->x509.get() : certificate.get();
+  X509_set_issuer_name(certificate.get(), X509_get_subject_name(signer));
+  X509_set_pubkey(certificate.get(), subject);
+  X509V3_CTX context;
+  X509V3_set_ctx_nodb(&context);
+  X509V3_set_ctx(&context, signer, certificate.get(), nullptr, nullptr, 0);
+  X509_EXTENSION* extension = ca ? X509V3_EXT_conf_nid(nullptr, &context, NID_basic_constraints, "critical,CA:TRUE")
+                                 : X509V3_EXT_conf_nid(nullptr, &context, NID_subject_alt_name, san.c_str());
+  X509_add_ext(certificate.get(), extension, -1);
+  X509_EXTENSION_free(extension);
+  X509_sign(certificate.get(), issuer, EVP_PKEY_is_a(issuer, "ED25519") ? nullptr : EVP_sha256());
+  Made out{certificate, {}, {}};
+  std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new(BIO_s_mem()), BIO_free);
+  PEM_write_bio_X509(bio.get(), certificate.get());
+  char* data = nullptr;
+  const auto size = BIO_get_mem_data(bio.get(), &data);
+  out.pem.assign(data, static_cast<size_t>(size));
+  std::string der(static_cast<size_t>(i2d_X509(certificate.get(), nullptr)), '\0');
+  auto* cursor = reinterpret_cast<unsigned char*>(der.data());
+  i2d_X509(certificate.get(), &cursor);
+  out.der = std::move(der);
+  return out;
+}
+
+// A TLS server outside this library, as any on the internet: OpenSSL's own defaults,
+// serving `chain` under `key` to each connection until it is destroyed.
+struct OutsideServer {
+  asio::io_context io;
+  ssl::context context{ssl::context::tls_server};
+  tcp::acceptor acceptor{io, {asio::ip::make_address("127.0.0.1"), 0}};
+  std::thread thread;
+
+  OutsideServer(const std::string& chain, const std::string& key) {
+    context.use_certificate_chain(asio::buffer(chain));
+    context.use_private_key(asio::buffer(key), ssl::context::pem);
+    accept();
+    thread = std::thread([this] { io.run(); });
+  }
+  ~OutsideServer() {
+    io.stop();
+    thread.join();
+  }
+  uint16_t port() const { return acceptor.local_endpoint().port(); }
+  void accept() {
+    acceptor.async_accept([this](boost::system::error_code error, tcp::socket socket) {
+      if (error) return;
+      auto stream = std::make_shared<ssl::stream<tcp::socket>>(std::move(socket), context);
+      stream->async_handshake(ssl::stream_base::server, [stream](boost::system::error_code) {});
+      accept();
+    });
+  }
+};
+
+// The maintainer, 2026-11-30: RSA-2048 may have been broken, so the stack takes no RSA.
+// An operator's chain with an RSA key or signature anywhere in it is refused at load,
+// as is a client bundle holding one; an ECDSA chain loads.
+TEST(Certificates, RefuseAnyRsaInTheChainOrTheClientBundle) {
+  Pki pki;
+  const auto rsa = rsa_key();
+  const auto leaf_key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
+  const auto at = [&](const std::string& name, const std::string& text) {
+    write(pki.dir.path() / name, text);
+    return pki.dir.path() / name;
+  };
+  const auto rsa_self = made(rsa.get(), rsa.get(), nullptr, false);
+  const auto rsa_paths = CertificatePaths{at("rsa.crt", rsa_self.pem), at("rsa.key", pem_of(rsa.get())), {}};
+  try {
+    Certificates refused(rsa_paths);
+    ADD_FAILURE() << "an RSA certificate loaded";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find("RSA"), std::string::npos) << error.what();
+  }
+  const auto rsa_ca = made(rsa.get(), rsa.get(), nullptr, true);
+  const auto under_rsa = made(leaf_key.native_handle(), rsa.get(), &rsa_ca, false);
+  EXPECT_THROW(Certificates({at("under.crt", under_rsa.pem + rsa_ca.pem), at("under.key", key_pem(leaf_key)), {}}), std::runtime_error);
+  // The chain alone, without the RSA CA's own certificate: the leaf's signature is RSA.
+  EXPECT_THROW(Certificates({at("leaf.crt", under_rsa.pem), at("leaf.key", key_pem(leaf_key)), {}}), std::runtime_error);
+  auto good = pki.server();
+  EXPECT_NO_THROW(Certificates{good});
+  good.client_ca = at("mixed-ca.pem", pki.ca.certificate().pem() + rsa_ca.pem);
+  EXPECT_THROW(Certificates{good}, std::runtime_error);
+}
+
+// Out, the connector takes no RSA from a server: not an RSA certificate, and not an ECDSA
+// one whose chain reaches an RSA root, though the trust vouches for both; an ECDSA chain to an
+// ECDSA root connects.
+TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
+  Io io;
+  test::TempDir dir;
+  const auto rsa = rsa_key();
+  const auto leaf_key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
+  const auto ec_ca_key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
+  const auto rsa_ca = made(rsa.get(), rsa.get(), nullptr, true);
+  const auto rsa_leaf_key = rsa_key();
+  const auto rsa_leaf_certificate = made(rsa_leaf_key.get(), rsa.get(), &rsa_ca, false);
+  const auto under_rsa = made(leaf_key.native_handle(), rsa.get(), &rsa_ca, false);
+  const auto ec_ca = made(ec_ca_key.native_handle(), ec_ca_key.native_handle(), nullptr, true);
+  const auto under_ec = made(leaf_key.native_handle(), ec_ca_key.native_handle(), &ec_ca, false);
+  write(dir.path() / "trust.pem", rsa_ca.pem + ec_ca.pem);
+  const auto trust = std::make_shared<ClientTrust>(dir.path() / "trust.pem");
+  ConnectorConfig settings;
+  settings.name = "out";
+  StreamConnector connector(io.context.get_executor(), settings);
+  ClientTls tls;
+  tls.trust = trust;
+
+  OutsideServer rsa_server(rsa_leaf_certificate.pem + rsa_ca.pem, pem_of(rsa_leaf_key.get()));
+  const auto rsa_leaf = connect_now(connector, io, "127.0.0.1", rsa_server.port(), tls);
+  EXPECT_FALSE(rsa_leaf.stream);
+  OutsideServer rsa_rooted(under_rsa.pem + rsa_ca.pem, key_pem(leaf_key));
+  const auto rsa_root = connect_now(connector, io, "127.0.0.1", rsa_rooted.port(), tls);
+  EXPECT_FALSE(rsa_root.stream);
+  OutsideServer ec_rooted(under_ec.pem + ec_ca.pem, key_pem(leaf_key));
+  const auto ec = connect_now(connector, io, "127.0.0.1", ec_rooted.port(), tls);
+  EXPECT_TRUE(ec.stream) << ec.why;
+  EXPECT_EQ(connector.counters().handshakes_failed, 2u);
+  connector.close_all();
+}
+
+// In, a listener asking for client certificates takes none that uses RSA: an RSA one is never
+// kept, and an ECDSA one signed by an RSA CA ends the handshake, under `optional` too.
+TEST(StreamListener, TakesNoClientCertificateThatUsesRsa) {
+  Io io;
+  Pki pki;
+  auto config = tls_config(std::make_shared<Certificates>(pki.server()), "mtls");
+  config.tls.client_certificates = ClientCertificates::optional;
+  Served served;
+  StreamListener listener(io.context, config);
+  listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
+    echo(stream);
+    served.handler()(std::move(stream));
+  });
+  const auto rsa = rsa_key();
+  const auto rsa_self = made(rsa.get(), rsa.get(), nullptr, false);
+  const Issued rsa_client{rsa_self.pem, pem_of(rsa.get()), rsa_self.der};
+  // Each may finish its own handshake (TLS 1.3 judges a client's certificate after the client
+  // is done), so neither is read from: the listener's side is what is checked.
+  Client offering_rsa;
+  (void)offering_rsa.connect_tls(listener.port(), TLS1_3_VERSION, &rsa_client);
+  const auto leaf_key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
+  const auto rsa_ca = made(rsa.get(), rsa.get(), nullptr, true);
+  const auto under_rsa = made(leaf_key.native_handle(), rsa.get(), &rsa_ca, false);
+  const Issued rsa_signed{under_rsa.pem + rsa_ca.pem, key_pem(leaf_key), under_rsa.der};
+  Client offering_rsa_signed;
+  (void)offering_rsa_signed.connect_tls(listener.port(), TLS1_3_VERSION, &rsa_signed);
+  Client none;
+  ASSERT_FALSE(none.connect_tls(listener.port()));
+  EXPECT_EQ(none.round_trip(*none.tls, "z"), "z");
+  // All three settled, served or failed: whatever came of the first two, nothing of theirs
+  // was kept, and the RSA-signed one ended its handshake.
+  ASSERT_TRUE(eventually([&] { return served.count() + listener.counters().handshakes_failed == 3; }));
+  for (size_t i = 0; i < served.count(); ++i) {
+    const auto& presented = served.at(i)->client_certificate();
+    EXPECT_FALSE(presented && presented->thumbprint == sha256(rsa_client.der)) << "an RSA client certificate was kept";
+    EXPECT_FALSE(presented && presented->thumbprint == sha256(rsa_signed.der)) << "an RSA-signed client certificate was kept";
+  }
+  EXPECT_GE(listener.counters().handshakes_failed, 1u);
   listener.stop();
 }
 

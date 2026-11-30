@@ -22,6 +22,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "dannan/identity/certificate.h"
 #include "dannan/listen/detail.h"
 
 namespace dannan::listen {
@@ -56,8 +57,28 @@ int select_alpn(SSL*, const unsigned char** out, unsigned char* out_length, cons
   return SSL_TLSEXT_ERR_OK;
 }
 
-// Under `optional` the chain's verdict is recorded and the handshake goes on.
-int keep_going(int, X509_STORE_CTX*) { return 1; }
+// Under `optional` the chain's verdict is recorded and the handshake goes on, unless the chain
+// uses RSA, which the stack takes from no one (0.12.3).
+int keep_going(int, X509_STORE_CTX* context) {
+  if (identity::free_of_rsa(X509_STORE_CTX_get_current_cert(context))) return 1;
+  X509_STORE_CTX_set_error(context, X509_V_ERR_APPLICATION_VERIFICATION);
+  return 0;
+}
+
+// Every certificate of a PEM text free of RSA; throws naming `path` if not, or if it holds none.
+void refuse_rsa_in(const std::string& pem, const std::filesystem::path& path) {
+  std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), BIO_free);
+  size_t count = 0;
+  while (bio) {
+    std::unique_ptr<X509, decltype(&X509_free)> certificate(PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr), X509_free);
+    if (!certificate) break;
+    ++count;
+    if (!identity::free_of_rsa(certificate.get()))
+      throw std::runtime_error(path.string() + ": a certificate with an RSA key or signature (certificate " + std::to_string(count) +
+                               "); the stack takes no RSA, so use an ECDSA or Ed25519 chain");
+  }
+  ERR_clear_error();
+}
 
 // Builds and checks a load under a default policy: the chain, the key that is its
 // leaf's, the client bundle. Each failure names the path, never what was in it.
@@ -88,11 +109,13 @@ void check(const Certificates::Material& material, const CertificatePaths& paths
     ERR_clear_error();
     throw std::runtime_error(paths.key.string() + ": not the key of " + paths.chain.string());
   }
+  refuse_rsa_in(material.chain, paths.chain);
   context.use_private_key(asio::buffer(material.key), ssl::context::pem, error);
   if (error) throw std::runtime_error(paths.key.string() + ": not a PEM private key");
   if (!paths.client_ca.empty()) {
     context.add_certificate_authority(asio::buffer(material.client_ca), error);
     if (error) throw std::runtime_error(paths.client_ca.string() + ": not a PEM certificate bundle");
+    refuse_rsa_in(material.client_ca, paths.client_ca);
   }
 }
 
@@ -133,6 +156,7 @@ std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, co
                       ssl::context::single_dh_use);
   if (SSL_CTX_set_min_proto_version(native, policy.minimum == TlsVersion::tls13 ? TLS1_3_VERSION : TLS1_2_VERSION) != 1)
     throw std::runtime_error(listener + ": cannot set the minimum TLS version");
+  identity::refuse_rsa(native, listener);
   boost::system::error_code error;
   context.use_certificate_chain(asio::buffer(material.chain), error);
   if (!error) context.use_private_key(asio::buffer(material.key), ssl::context::pem, error);
@@ -153,7 +177,7 @@ std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, co
       SSL_CTX_set_verify(native, SSL_VERIFY_PEER, keep_going);
       break;
     case ClientCertificates::required:
-      SSL_CTX_set_verify(native, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+      SSL_CTX_set_verify(native, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, identity::verify_without_rsa);
       break;
   }
   if (!policy.alpn.empty()) {
