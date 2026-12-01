@@ -576,7 +576,7 @@ NodeConfig prepared(NodeConfig config) {
 
 void Node::IoCpu::tick() {
   std::lock_guard lock(mutex);
-  auto [found, fresh] = reporters.try_emplace(std::this_thread::get_id(), "net-io", std::chrono::seconds(5), status::ScopedLogger(log, "net"));
+  auto [found, fresh] = reporters.try_emplace(std::this_thread::get_id(), "net-io", every, status::ScopedLogger(log, "net"));
   (void)fresh;
   found->second.tick();
 }
@@ -601,7 +601,7 @@ Node::Node(asio::io_context& io, NodeConfig config)
       _events(_config.event_kinds),
       _readiness(_config.planes, _config.wall),
       _activity(_config.time),
-      _threads(std::chrono::seconds(1), std::chrono::seconds(60), _config.wall, _config.time, _config.log),
+      _threads(_config.thread_restart_backoff, _config.thread_restart_backoff_max, _config.wall, _config.time, _config.log),
       _gates(_config.loader_gate, _config.speculative_gate, _config.gate_time ? _config.gate_time : _config.time, _config.gate_process_cpu),
       _workers(workers_of(_config), _gates, &_threads, _config.time,
                // On the schedule, no CPU is charged: a reading of real CPU would make a seed's run
@@ -1530,13 +1530,13 @@ void Node::scheduled_membership() {
 void Node::scheduled_telemetry(contract::TimePoint last_gossip) {
   if (!_scheduled->load()) return;
   telemetry_step(last_gossip);
-  after(std::max(_config.telemetry_interval, std::chrono::milliseconds(250)), [this, last_gossip] { scheduled_telemetry(last_gossip); });
+  after(std::max(_config.telemetry_interval, _config.telemetry_floor), [this, last_gossip] { scheduled_telemetry(last_gossip); });
 }
 
 void Node::scheduled_roster() {
   if (!_scheduled->load()) return;
   roster_step();
-  after(std::chrono::seconds(1), [this] { scheduled_roster(); });
+  after(_config.roster_flush_every, [this] { scheduled_roster(); });
 }
 
 void Node::scheduled_connectivity(std::shared_ptr<ConnectivityState> state) {
@@ -1570,13 +1570,13 @@ void Node::flush_counters() {
 }
 
 void Node::roster_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-roster", std::chrono::seconds(5), status::ScopedLogger(_config.log, "node"));
+  status::ThreadCpuReporter cpu("cluster-roster", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"));
   while (!stop.stop_requested()) {
     cpu.tick();
     roster_step();
     std::unique_lock lock(_roster_mutex);
     // Observations made during a write combine into the next.
-    _roster_wake.wait_for(lock, stop, std::chrono::seconds(1), [this] { return _roster_wanted.exchange(false); });
+    _roster_wake.wait_for(lock, stop, _config.roster_flush_every, [this] { return _roster_wanted.exchange(false); });
   }
 }
 
@@ -1593,7 +1593,7 @@ void Node::roster_step() {
 }
 
 void Node::membership_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-maintenance", std::chrono::seconds(5), status::ScopedLogger(_config.log, "node"));
+  status::ThreadCpuReporter cpu("cluster-maintenance", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"));
   while (!stop.stop_requested()) {
     cpu.tick();
     run_step(_membership_io, [this, &stop](asio::any_io_executor on, std::function<void()> done) {
@@ -1693,7 +1693,7 @@ void Node::probe_clocks(asio::any_io_executor on, std::function<void()> done) {
   }
   // Each probe is answered by the peer's fast pool; one that does not answer within the bound only
   // misses this round.
-  const auto deadline = std::min(_config.heartbeat, std::chrono::milliseconds(2000));
+  const auto deadline = std::min(_config.heartbeat, _config.clock_probe_deadline);
   for (const auto& peer : peers) {
     const auto sent = _config.wall->unix_ms();
     (void)place_call(peer, {peer.host, peer.port}, net::message::clock_probe, membership::encode_probe(sent), sched::FrameType::control, deadline, on,
@@ -1733,11 +1733,12 @@ void Node::health_step() {
   if (_config.certificate) {
     const auto wall = _config.wall->unix_ms();
     const auto expires = _config.certificate->not_after_unix_ms();
-    constexpr uint64_t week_ms = 7ull * 24 * 3600 * 1000;
+    const auto warning = static_cast<uint64_t>(std::max<int64_t>(_config.certificate_warning.count(), 0));
     if (wall >= expires)
       _readiness.set("dannan.certificate", Health::not_ready, "this node's certificate has expired");
     else
-      _readiness.set("dannan.certificate", expires - wall <= week_ms ? Health::degraded : Health::ready, "this node's certificate expires within seven days");
+      _readiness.set("dannan.certificate", expires - wall <= warning ? Health::degraded : Health::ready,
+                     "this node's certificate expires within " + std::to_string(warning / 1000) + " s");
   }
   _readiness.evaluate();
   // A worse health waits out the hold before the record says it, so a flapping check moves no
@@ -1764,10 +1765,10 @@ void Node::health_step() {
 
 void Node::telemetry_step(contract::TimePoint& last_gossip) {
   health_step();
-  const auto interval = std::max(_config.telemetry_interval, std::chrono::milliseconds(250));
-  // Sampling follows demand; gossip at most once a second.
-  const auto gossip_every = std::min(interval, std::chrono::milliseconds(1000));
-  const auto ttl = std::max(_config.dead_after * 2, std::chrono::milliseconds(60000));
+  const auto interval = std::max(_config.telemetry_interval, _config.telemetry_floor);
+  // Sampling follows demand; gossip at most every telemetry_gossip_every.
+  const auto gossip_every = std::min(interval, _config.telemetry_gossip_every);
+  const auto ttl = std::max(_config.dead_after * 2, _config.telemetry_min_ttl);
   // A reading on whichever io thread takes this: the busier the pool, the more
   // of them get a turn. Macha's per-connection threads have no equivalent here.
   asio::post(_io, [readings = _io_cpu] { readings->tick(); });
@@ -1789,7 +1790,7 @@ void Node::telemetry_step(contract::TimePoint& last_gossip) {
     _telemetry.refresh_local(figures, _config.telemetry_fields);
     if (const auto now = _config.time->now(); now - last_gossip >= gossip_every) {
       last_gossip = now;
-      const auto records = _telemetry.recent(ttl, 64);
+      const auto records = _telemetry.recent(ttl, _config.telemetry_gossip_records);
       // A node stays visible while busy: speculative, never waiting.
       if (!records.empty())
         (void)_net->broadcast_best_effort({net::message::telemetry, status::encode_telemetry_set(records), {}}, sched::FrameType::speculative);
@@ -1801,8 +1802,8 @@ void Node::telemetry_step(contract::TimePoint& last_gossip) {
 }
 
 void Node::telemetry_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-telemetry", std::chrono::seconds(5), status::ScopedLogger(_config.log, "node"));
-  const auto interval = std::max(_config.telemetry_interval, std::chrono::milliseconds(250));
+  status::ThreadCpuReporter cpu("cluster-telemetry", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"));
+  const auto interval = std::max(_config.telemetry_interval, _config.telemetry_floor);
   contract::TimePoint last_gossip{};
   while (!stop.stop_requested()) {
     const auto demand = _telemetry_demand.load(std::memory_order_acquire);

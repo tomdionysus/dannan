@@ -106,6 +106,11 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.control_no_progress_ms`, `.data_no_progress_ms` | how long a call may make no progress, per lane (0: no bound) |
 | `cluster.max_frame` | bytes in one frame on the wire, 4096 to 4194304 (262144) |
 | `cluster.memory_bytes`, `.memory_limit_bytes` | the retained-memory budget (768 MiB); a ceiling on all the node's memory (0: none) |
+| `cluster.telemetry.floor_ms`, `.gossip_ms`, `.gossip_records`, `.min_ttl_ms` | the shortest sampling interval (250); the most often telemetry is gossiped (1000); records in one gossip (64); the least a gossiped record lives (60000, or twice dead_after) |
+| `cluster.roster_flush_ms`, `.cpu_report_ms` | between roster and counter flushes (1000); between a thread's CPU reports (5000) |
+| `cluster.thread_restart_ms`, `.thread_restart_max_ms` | a failed loop thread's first restart wait (1000), doubling to this (60000) |
+| `cluster.clock_probe_ms` | the longest a clock probe waits (2000, or the heartbeat when shorter) |
+| `cluster.certificate_warning_ms` | how long before its certificate expires the node says degraded (seven days) |
 | `cluster.channels.warm_on_miss` | whether a publish that finds no route to a subscriber pings it to warm one (yes) |
 | `cluster.reroutes` | how many times a call refused by a session retiring under it is routed again (3) |
 | `cluster.tcp.congestion_control` | a congestion control by name where the platform offers a choice (bbr); empty: the system's |
