@@ -91,7 +91,8 @@ struct Pair {
   Pair(Io& on, SessionHandlers dialler_handlers, SessionHandlers acceptor_handlers, Lane lane = Lane::control, size_t max_frame = 65536,
        sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<const RouteTable> dialler_routes = nullptr,
        std::shared_ptr<status::LogSink> log = nullptr, bool start_dialler = true, bool start_acceptor = true,
-       std::function<void(MessageType, std::function<void()>)> acceptor_written = nullptr, OutboundLimits dialler_outbound = {})
+       std::function<void(MessageType, std::function<void()>)> acceptor_written = nullptr, OutboundLimits dialler_outbound = {},
+       std::function<void(MessageType, std::function<void()>)> dialler_written = nullptr)
       : io(on) {
     asio::local::stream_protocol::socket a(io.context), b(io.context);
     asio::local::connect_pair(a, b);
@@ -129,6 +130,7 @@ struct Pair {
     options.log = log;
     auto dialler_options = options;
     dialler_options.outbound = dialler_outbound;
+    dialler_options.on_written = std::move(dialler_written);
     dialler =
         Session::create(std::move(sa), std::move(d), Role::dialler, dialler_routes ? dialler_routes : table(), std::move(dialler_handlers), dialler_options);
     auto acceptor_options = options;
@@ -720,19 +722,26 @@ TEST(Session, BehindAPeerThatStoppedReadingNothingWaitsAndAPingIsAdmitted) {
   EXPECT_NO_THROW(pair.dialler->notify({message::ping, {}, {}}, FrameType::control, io.context.get_executor()));
 }
 
-// What best effort waits behind is the limits' (0.13.0, the audit): with the dialler not started,
-// whatever is queued stays, so the thresholds alone decide.
+// What best effort waits behind is the limits' (0.13.0, the audit): the dialler's writes are held
+// (a write's completion is never let go), so whatever is queued stays and the thresholds alone
+// decide. A write kicked even before the session starts once let the queue drain under ASan.
 TEST(Session, BestEffortWaitsBehindNoMoreThanTheLimitsSay) {
   Io io;
   OutboundLimits limits;
   limits.try_notify_payload = 4;
   limits.try_notify_backlog = 8;
-  Pair pair(io, {}, {}, Lane::control, 65536, nullptr, nullptr, nullptr, false, false, nullptr, limits);
+  std::mutex held_mutex;
+  std::vector<std::function<void()>> held;
+  const auto hold = [&](MessageType, std::function<void()> go_on) {
+    std::lock_guard lock(held_mutex);
+    held.push_back(std::move(go_on));
+  };
+  Pair pair(io, {}, {}, Lane::control, 65536, nullptr, nullptr, nullptr, false, false, nullptr, limits, hold);
   // Behind nothing, any size goes in.
   EXPECT_TRUE(pair.dialler->try_notify({news_for_test, Bytes(100, 1), {}}, FrameType::loader));
   // Behind it, a larger one does not; a small one does while the backlog is within its bound.
   EXPECT_FALSE(pair.dialler->try_notify({news_for_test, Bytes(5, 1), {}}, FrameType::loader));
-  Pair small(io, {}, {}, Lane::control, 65536, nullptr, nullptr, nullptr, false, false, nullptr, limits);
+  Pair small(io, {}, {}, Lane::control, 65536, nullptr, nullptr, nullptr, false, false, nullptr, limits, hold);
   EXPECT_TRUE(small.dialler->try_notify({news_for_test, Bytes(4, 1), {}}, FrameType::loader));
   EXPECT_TRUE(small.dialler->try_notify({news_for_test, Bytes(4, 1), {}}, FrameType::loader));
   EXPECT_TRUE(small.dialler->try_notify({news_for_test, Bytes(4, 1), {}}, FrameType::loader));
@@ -741,6 +750,12 @@ TEST(Session, BestEffortWaitsBehindNoMoreThanTheLimitsSay) {
   pair.acceptor->start();
   small.dialler->start();
   small.acceptor->start();
+  std::vector<std::function<void()>> release;
+  {
+    std::lock_guard lock(held_mutex);
+    release.swap(held);
+  }
+  for (auto& go_on : release) go_on();
 }
 
 // Past the bound the session closes, which is what answers its callers:
