@@ -392,7 +392,12 @@ TEST(Session, CountsTrafficByClassInBothDirections) {
   Pair pair(io, echo(), echo(), Lane::data);
   ASSERT_TRUE(call_and_wait(*pair.dialler, MessageType{1029}, Bytes(10000, 1), FrameType::loader, io.context.get_executor()).reply);
   const auto loader = static_cast<size_t>(FrameType::loader);
-  // Both sessions share one count here: what went out came in.
+  // Both sessions share one count here: what went out came in. The reply is counted out when
+  // the acceptor's write completes, which the dialler can outrun by reading it first (hosted
+  // clang build): waited for, not read at once.
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (pair.traffic->out_bytes[loader].load() != pair.traffic->in_bytes[loader].load() && std::chrono::steady_clock::now() < until)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   EXPECT_EQ(pair.traffic->out_bytes[loader].load(), pair.traffic->in_bytes[loader].load());
   EXPECT_GE(pair.traffic->out_bytes[loader].load(), 10000u + frame_overhead);
 }
