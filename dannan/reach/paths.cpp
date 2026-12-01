@@ -381,7 +381,8 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net:
 }
 
 void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
-                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying) {
+                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying,
+                       net::PeerSocketOptions socket_options) {
   struct Opening : std::enable_shared_from_this<Opening> {
     asio::strand<asio::any_io_executor> strand;
     asio::ip::tcp::socket tcp;
@@ -395,6 +396,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
     std::chrono::steady_clock::time_point until;
     std::function<void(int, int, std::string)> done;
     std::function<void()> retrying;
+    net::PeerSocketOptions socket_options;
     std::string last_error = "no attempt";
     uint64_t attempts = 0;
     bool connecting = false;
@@ -471,7 +473,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
       timer.cancel();
       stop_listening();
       // The warning, if any, comes from the node's first ordinary socket.
-      net::peer_socket_options(socket.native_handle(), status::ScopedLogger(status::null_sink(), "net"));
+      net::peer_socket_options(socket.native_handle(), status::ScopedLogger(status::null_sink(), "net"), socket_options);
       const int family = socket.local_endpoint().protocol().family();
       done(socket.release(), family, "");
     }
@@ -553,6 +555,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
   }
   auto opening = std::make_shared<Opening>(io, remote, port, within, std::move(done));
   opening->retrying = std::move(retrying);
+  opening->socket_options = std::move(socket_options);
   asio::dispatch(opening->strand, [opening] { opening->attempt(); });
 }
 
@@ -939,8 +942,9 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         auto opened = std::make_shared<std::promise<std::tuple<int, int, std::string>>>();
         auto future = opened->get_future();
         const auto target = _config.punch_target_hook ? _config.punch_target_hook(port, answer.at) : answer.at;
-        simultaneous_open(_io, port, target, _config.punch_window,
-                          [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); });
+        simultaneous_open(
+            _io, port, target, _config.punch_window,
+            [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); }, {}, _config.socket);
         auto [descriptor, family, failure] = future.get();
         if (descriptor < 0) {
           why = failure;
@@ -1168,21 +1172,24 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
   const auto lane = go.lane;
   const auto token = go.token;
   const auto role = self.id < peer ? net::Role::dialler : net::Role::acceptor;
-  simultaneous_open(_io, observed.first, go.at, _config.punch_window, [owner = _owner, peer, lane, token, role](int descriptor, int family, std::string) {
-    if (descriptor < 0) return;
-    bool adopted = false;
-    with(owner, [&](Paths& paths) {
-      adopted = true;
-      paths._client.adopt(descriptor, family, peer, lane, role, net::Purpose::punched, token, [owner](std::string why) {
-        if (!why.empty()) return;
-        with(owner, [](Paths& counted) {
-          contract::Lock lock(counted._mutex);
-          ++counted._stats.punches_made;
+  simultaneous_open(
+      _io, observed.first, go.at, _config.punch_window,
+      [owner = _owner, peer, lane, token, role](int descriptor, int family, std::string) {
+        if (descriptor < 0) return;
+        bool adopted = false;
+        with(owner, [&](Paths& paths) {
+          adopted = true;
+          paths._client.adopt(descriptor, family, peer, lane, role, net::Purpose::punched, token, [owner](std::string why) {
+            if (!why.empty()) return;
+            with(owner, [](Paths& counted) {
+              contract::Lock lock(counted._mutex);
+              ++counted._stats.punches_made;
+            });
+          });
         });
-      });
-    });
-    if (!adopted) ::close(descriptor);
-  });
+        if (!adopted) ::close(descriptor);
+      },
+      {}, _config.socket);
   return reply(m::punch_reply, encode(PunchReply{true, {}, observed.second, {}}));
 }
 

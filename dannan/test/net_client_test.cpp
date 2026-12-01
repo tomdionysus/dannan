@@ -1301,6 +1301,7 @@ TEST(Journal, AFaultingHandlerIsADebugLine) {
 // has a congestion control to choose (and the Debian run exercises the path).
 TEST(Journal, TheCongestionControlWarningNamesTheReason) {
   EXPECT_EQ(congestion_control_unavailable(ENOENT), "peer sockets keep the system congestion control: bbr unavailable (No such file or directory)");
+  EXPECT_EQ(congestion_control_unavailable(ENOENT, "cubic"), "peer sockets keep the system congestion control: cubic unavailable (No such file or directory)");
 }
 
 // A type may have its own no-progress deadline and stall notice.

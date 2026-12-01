@@ -65,9 +65,15 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.agree.found_window",
                           "cluster.agree.catch_up_batch",
                           "cluster.agree.fast_path_entries",
-                          "cluster.agree.registers_moves"})
+                          "cluster.agree.registers_moves",
+                          "cluster.tcp.no_delay",
+                          "cluster.tcp.keepalive",
+                          "cluster.tcp.keepalive_idle_s",
+                          "cluster.tcp.keepalive_interval_s",
+                          "cluster.tcp.keepalive_count",
+                          "cluster.tcp.congestion_control"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 32u);
+  EXPECT_EQ(reader.settings.size(), 38u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -133,6 +139,33 @@ TEST(NodeSettings, AgreementsTuningIsSetAndBounded) {
                                                                {"--cluster-agree-found-window", "0"},
                                                                {"--cluster-agree-catch-up-batch", "0"}})
     EXPECT_THROW(node_config(reader.read(bad)), ConfigError) << bad[0];
+}
+
+// Peer sockets' options are the node's (0.13.0, the audit): defaulted as before, each set.
+TEST(NodeSettings, PeerSocketOptionsAreSet) {
+  Reader reader;
+  add_node_settings(reader, "MIMIR");
+  NoEnvironment none;
+  reader.environment = &none;
+  const auto defaults = node_config(reader.read({})).peer_socket;
+  EXPECT_TRUE(defaults.no_delay);
+  EXPECT_TRUE(defaults.keepalive);
+  EXPECT_EQ(defaults.keepalive_idle, std::chrono::seconds(60));
+  EXPECT_EQ(defaults.keepalive_interval, std::chrono::seconds(15));
+  EXPECT_EQ(defaults.keepalive_count, 4);
+  EXPECT_EQ(defaults.congestion_control, "bbr");
+  const auto set =
+      node_config(reader.read({"--cluster-tcp-no-delay", "no", "--cluster-tcp-keepalive", "no", "--cluster-tcp-keepalive-idle-s", "7",
+                               "--cluster-tcp-keepalive-interval-s", "3", "--cluster-tcp-keepalive-count", "9", "--cluster-tcp-congestion-control=cubic"}))
+          .peer_socket;
+  EXPECT_FALSE(set.no_delay);
+  EXPECT_FALSE(set.keepalive);
+  EXPECT_EQ(set.keepalive_idle, std::chrono::seconds(7));
+  EXPECT_EQ(set.keepalive_interval, std::chrono::seconds(3));
+  EXPECT_EQ(set.keepalive_count, 9);
+  EXPECT_EQ(set.congestion_control, "cubic");
+  EXPECT_EQ(node_config(reader.read({"--cluster-tcp-congestion-control="})).peer_socket.congestion_control, "");
+  EXPECT_THROW(node_config(reader.read({"--cluster-tcp-keepalive-idle-s", "0"})), ConfigError);
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.

@@ -94,6 +94,9 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.agree.found_window`, `.catch_up_batch` | slots founded at once (16); names read in one recovery or repair read (256) |
 | `cluster.agree.fast_path_entries` | name lists the fast path remembers, the oldest forgotten first (65536); 0: no fast path |
 | `cluster.agree.registers_moves` | how many moved sets one `Registers` call follows (8) |
+| `cluster.tcp.no_delay`, `.keepalive` | no Nagle (yes); keepalive (yes), on every peer socket |
+| `cluster.tcp.keepalive_idle_s`, `.keepalive_interval_s`, `.keepalive_count` | the first probe after this many idle seconds (60), then every this many (15), dropped after this many unanswered (4) |
+| `cluster.tcp.congestion_control` | a congestion control by name where the platform offers a choice (bbr); empty: the system's |
 
 A span (`*_ms`) is any positive number of milliseconds a timer can hold (from 0.13.0; a day was the
 ceiling before).
