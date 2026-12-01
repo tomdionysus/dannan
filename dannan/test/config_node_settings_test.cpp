@@ -56,9 +56,18 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.identity.revocations",
                           "cluster.identity.no_cluster_key",
                           "cluster.agree.notice_inline",
-                          "cluster.agree.notice_ceiling"})
+                          "cluster.agree.notice_ceiling",
+                          "cluster.agree.first_round_ms",
+                          "cluster.agree.round_doublings",
+                          "cluster.agree.retry_jitter_ms",
+                          "cluster.agree.notice_wait_ms",
+                          "cluster.agree.page_wait_ms",
+                          "cluster.agree.found_window",
+                          "cluster.agree.catch_up_batch",
+                          "cluster.agree.fast_path_entries",
+                          "cluster.agree.registers_moves"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 23u);
+  EXPECT_EQ(reader.settings.size(), 32u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -85,6 +94,45 @@ TEST(NodeSettings, TheNoticeInlineBoundIsSetAndHeldToItsCeiling) {
   const auto raised = node_config(reader.read({"--cluster-agree-notice-ceiling", "65536", "--cluster-agree-notice-inline", "65536"}));
   EXPECT_EQ(raised.agreement_notice_ceiling, 65536u);
   EXPECT_EQ(raised.agreement_notice_inline, 65536u);
+}
+
+// Agreement's pacing and bounds are the node's (0.13.0, the audit): defaulted as before, each set,
+// and each held to what the runtime can use.
+TEST(NodeSettings, AgreementsTuningIsSetAndBounded) {
+  Reader reader;
+  add_node_settings(reader, "MIMIR");
+  NoEnvironment none;
+  reader.environment = &none;
+  const auto defaults = node_config(reader.read({})).agreement_tuning;
+  EXPECT_EQ(defaults.first_round, agree::first_round);
+  EXPECT_EQ(defaults.round_doublings, 16u);
+  EXPECT_EQ(defaults.retry_jitter, std::chrono::milliseconds(50));
+  EXPECT_EQ(defaults.notice_wait, std::chrono::milliseconds(2000));
+  EXPECT_EQ(defaults.page_wait, std::chrono::milliseconds(1000));
+  EXPECT_EQ(defaults.found_window, 16u);
+  EXPECT_EQ(defaults.catch_up_batch, 256u);
+  EXPECT_EQ(defaults.fast_path_entries, 65536u);
+  EXPECT_EQ(defaults.registers_moves, 8u);
+  const auto set =
+      node_config(reader.read({"--cluster-agree-first-round-ms", "40", "--cluster-agree-round-doublings", "30", "--cluster-agree-retry-jitter-ms", "0",
+                               "--cluster-agree-notice-wait-ms", "9000", "--cluster-agree-page-wait-ms", "300", "--cluster-agree-found-window", "1",
+                               "--cluster-agree-catch-up-batch", "4096", "--cluster-agree-fast-path-entries", "0", "--cluster-agree-registers-moves", "0"}))
+          .agreement_tuning;
+  EXPECT_EQ(set.first_round, std::chrono::milliseconds(40));
+  EXPECT_EQ(set.round_doublings, 30u);
+  EXPECT_EQ(set.retry_jitter, std::chrono::milliseconds(0));
+  EXPECT_EQ(set.notice_wait, std::chrono::milliseconds(9000));
+  EXPECT_EQ(set.page_wait, std::chrono::milliseconds(300));
+  EXPECT_EQ(set.found_window, 1u);
+  EXPECT_EQ(set.catch_up_batch, 4096u);
+  EXPECT_EQ(set.fast_path_entries, 0u);
+  EXPECT_EQ(set.registers_moves, 0u);
+  for (const auto& bad : std::vector<std::vector<std::string>>{{"--cluster-agree-first-round-ms", "0"},
+                                                               {"--cluster-agree-round-doublings", "31"},
+                                                               {"--cluster-agree-page-wait-ms", "0"},
+                                                               {"--cluster-agree-found-window", "0"},
+                                                               {"--cluster-agree-catch-up-batch", "0"}})
+    EXPECT_THROW(node_config(reader.read(bad)), ConfigError) << bad[0];
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.

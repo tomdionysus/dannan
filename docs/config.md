@@ -88,6 +88,12 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.punch_ms`, `cluster.reprobe_ms` | a punch's window; the reprobe while incapable |
 | `cluster.agree.notice_inline` | bytes a commit notice carries inline (4096), up to the ceiling |
 | `cluster.agree.notice_ceiling` | the most a notice carries inline, sent or taken (16384); alike on every node |
+| `cluster.agree.first_round_ms`, `.round_doublings` | an attempt's first wait for answers (250), doubled attempt by attempt up to this many times (16, at most 30) |
+| `cluster.agree.retry_jitter_ms` | the ceiling on a retry's random pause (50); 0: 1 ms, unjittered |
+| `cluster.agree.notice_wait_ms`, `.page_wait_ms` | how long a commit notice waits for its answer (2000); a recovery's or repair's page from one replica (1000) |
+| `cluster.agree.found_window`, `.catch_up_batch` | slots founded at once (16); names read in one recovery or repair read (256) |
+| `cluster.agree.fast_path_entries` | name lists the fast path remembers, the oldest forgotten first (65536); 0: no fast path |
+| `cluster.agree.registers_moves` | how many moved sets one `Registers` call follows (8) |
 
 A span (`*_ms`) is any positive number of milliseconds a timer can hold (from 0.13.0; a day was the
 ceiling before).
