@@ -96,6 +96,8 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.agree.registers_moves` | how many moved sets one `Registers` call follows (8) |
 | `cluster.tcp.no_delay`, `.keepalive` | no Nagle (yes); keepalive (yes), on every peer socket |
 | `cluster.tcp.keepalive_idle_s`, `.keepalive_interval_s`, `.keepalive_count` | the first probe after this many idle seconds (60), then every this many (15), dropped after this many unanswered (4) |
+| `cluster.ping.attempts`, `.floor_ms`, `.pause_ms` | a health ping waits the liveness window over this many attempts (3), at least the floor (100), and the pause between them (50) |
+| `cluster.reroutes` | how many times a call refused by a session retiring under it is routed again (3) |
 | `cluster.tcp.congestion_control` | a congestion control by name where the platform offers a choice (bbr); empty: the system's |
 
 A span (`*_ms`) is any positive number of milliseconds a timer can hold (from 0.13.0; a day was the
