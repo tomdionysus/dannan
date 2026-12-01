@@ -409,7 +409,8 @@ void TelemetryStore::observe(Telemetry record, bool direct) {
   if (const auto held = _records.find(node); held != _records.end()) {
     const auto& current = held->second.telemetry;
     if (current.boot_id() == record.boot_id() && current.sequence() >= record.sequence()) return;
-    if (current.boot_id() != record.boot_id() && current.observed_unix_ms() > record.observed_unix_ms() + 60000) return;
+    if (current.boot_id() != record.boot_id() && current.observed_unix_ms() > record.observed_unix_ms() + static_cast<uint64_t>(_limits.boot_skew.count()))
+      return;
   }
   _records[node] = Received{std::move(record), _time->now()};
 }

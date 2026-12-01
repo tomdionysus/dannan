@@ -551,7 +551,7 @@ void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPart>& hosted
                    {"foreground", config.foreground_reserve_bytes},
                    {"loader", config.loader_reserve_bytes},
                    {"reassembly", config.reassembly_reserve_bytes}};
-  config.memory_warning = sched::fit_to_limit(config.memory_limit_bytes, plan);
+  config.memory_warning = sched::fit_to_limit(config.memory_limit_bytes, plan, config.memory_limit_floor_bytes);
   for (size_t i = 0; i < hosted.size(); ++i) hosted[i].bytes = plan.parts[i].bytes;
   config.memory_bytes = plan.parts.back().bytes;
   config.control_reserve_bytes = plan.reserves[0].bytes;
@@ -1109,8 +1109,8 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
         _telemetry.observe(status::decode_telemetry(request.payload), true);
       }
     }
-    const auto ttl = std::max(_config.dead_after * 2, std::chrono::milliseconds(60000));
-    return net::Handled::processed({m::telemetry_reply, status::encode_telemetry_set(_telemetry.recent(ttl, 64)), {}});
+    const auto ttl = std::max(_config.dead_after * 2, _config.telemetry_min_ttl);
+    return net::Handled::processed({m::telemetry_reply, status::encode_telemetry_set(_telemetry.recent(ttl, _config.telemetry_gossip_records)), {}});
   }
   if (type == m::revocations) {
     if (!_revocations) return net::Handled::failed(501, "no_certificates", "this node holds no certificates");
