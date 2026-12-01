@@ -745,6 +745,42 @@ TEST(Node, AStalledCallIsHeldUnansweredUntilItsDeadline) {
   EXPECT_EQ(handled.load(), 0);
 }
 
+// Slow peers (0.13.0, item 8, Lir's L2): a push with a per-peer bound is not held to the deadline by
+// a peer that does not answer; that peer is named slow, apart from the missed. Without the bound
+// the same push waits for it until the deadline and calls it missed.
+TEST(Node, APushIsNotHeldByASlowPeerPastItsBound) {
+  std::atomic<int> handled{0};
+  auto plan = std::make_shared<FaultPlan>();
+  Pair pair([&](NodeConfig& b) { b.call_fault = FaultPlan::hook(plan); }, counted_types(handled));
+  const auto a = pair.a->context().identity().id();
+  pair.b->start();
+  ASSERT_TRUE(eventually([&] { return record_of(*pair.b, a).has_value(); }));
+  plan->set(a, {net::message::members}, net::CallFault::stall());
+  const auto push = [&](std::optional<net::PeerBound> bound) {
+    auto told = std::make_shared<std::promise<membership::Pushed>>();
+    auto future = told->get_future();
+    const auto done = [told](membership::Pushed pushed) { told->set_value(std::move(pushed)); };
+    if (bound)
+      pair.b->context().nodes().advertise("test.slow", net::Bytes{1}, 5s, *bound, pair.io.context.get_executor(), done);
+    else
+      pair.b->context().nodes().advertise("test.slow", net::Bytes{2}, 600ms, pair.io.context.get_executor(), done);
+    EXPECT_EQ(future.wait_for(10s), std::future_status::ready);
+    return future.get();
+  };
+  net::PeerBound bound;
+  bound.per_peer = 200ms;
+  const auto started = std::chrono::steady_clock::now();
+  const auto bounded = push(bound);
+  EXPECT_LT(std::chrono::steady_clock::now() - started, 3s);
+  EXPECT_EQ(bounded.slow, std::vector<identity::NodeId>{a});
+  EXPECT_TRUE(bounded.missed.empty());
+  EXPECT_TRUE(bounded.held.empty());
+  const auto unbounded = push(std::nullopt);
+  EXPECT_TRUE(unbounded.slow.empty());
+  ASSERT_EQ(unbounded.missed.size(), 1u);
+  EXPECT_EQ(unbounded.missed[0].first, a);
+}
+
 // A stalled call is watched as a placed one is: its no-progress watch cancels
 // it for retry, long before its deadline.
 TEST(Node, AStalledCallIsCancelledByItsWatch) {

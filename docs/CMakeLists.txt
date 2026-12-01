@@ -34,6 +34,7 @@ set(DANNAN_DOC_HEADERS
   listen/rate_limiter.h
   node.h
   net/fanout.h
+  net/peer_bound.h
   net/routes.h
   net/scheduler.h
   placement/placement.h

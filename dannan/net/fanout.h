@@ -20,8 +20,10 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_source.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/client.h"
+#include "dannan/net/peer_bound.h"
 #include "dannan/net/scheduler.h"
 
 /// @file
@@ -77,6 +79,9 @@ struct Published {
   std::vector<identity::NodeId> to;
   /// Not reached, each with why.
   std::vector<std::pair<identity::NodeId, std::string>> missed;
+  /// Past their own bound (PeerBound; 0.13.0, item 8): not waited for and not failed; what was
+  /// sent still goes to them.
+  std::vector<identity::NodeId> slow;
 };
 
 /// The advert key a channel's subscriptions are gossiped under.
@@ -119,9 +124,13 @@ class Fanout : public std::enable_shared_from_this<Fanout> {
     std::function<void(const std::string& key, std::optional<Bytes> value)> advertise;
     /// The same, and the record pushed to every active peer: `done` on `executor` with who holds it
     /// (Nodes::advertise with a deadline). Empty: a subscribe with a deadline is told nobody does.
-    std::function<void(const std::string& key, std::optional<Bytes> value, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                       std::function<void(membership::Pushed)> done)>
+    std::function<void(const std::string& key, std::optional<Bytes> value, std::chrono::milliseconds deadline, std::optional<PeerBound> bound,
+                       boost::asio::any_io_executor executor, std::function<void(membership::Pushed)> done)>
         push;
+    /// A peer's measured round trip, for a PeerBound; empty: none is known.
+    std::function<std::optional<std::chrono::milliseconds>(const identity::NodeId& peer)> latency;
+    /// The time a PeerBound is kept on.
+    const contract::TimeSource* time = &contract::steady_time_source();
     /// A call to a peer whose outcome is posted to `executor`.
     std::function<void(const membership::NodeRecord& peer, MessageType type, Bytes payload, sched::FrameType frame, std::chrono::milliseconds deadline,
                        boost::asio::any_io_executor executor, Client::Done done)>
@@ -161,6 +170,11 @@ class Fanout : public std::enable_shared_from_this<Fanout> {
   /// @param done_executor where `done` is posted, with who holds the interest and who did not.
   uint64_t subscribe(const std::string& channel, std::string prefix, boost::asio::any_io_executor executor, ChannelHandler handler,
                      std::chrono::milliseconds deadline, boost::asio::any_io_executor done_executor, std::function<void(membership::Pushed)> done);
+  /// The same, a peer past its own bound not waited for and named slow (0.13.0, item 8): `done` is
+  /// told once every peer has answered or passed its bound.
+  uint64_t subscribe(const std::string& channel, std::string prefix, boost::asio::any_io_executor executor, ChannelHandler handler,
+                     std::chrono::milliseconds deadline, PeerBound bound, boost::asio::any_io_executor done_executor,
+                     std::function<void(membership::Pushed)> done);
   /// Ends a subscription; a delivery already posted may still arrive.
   void unsubscribe(uint64_t id);
   /// Publishes on a notify, stream or ordered channel. Waits on nothing.
@@ -172,6 +186,9 @@ class Fanout : public std::enable_shared_from_this<Fanout> {
   /// @throws std::invalid_argument for a channel not open, or not bulk.
   void publish_bulk(const std::string& channel, std::string topic, Bytes payload, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                     std::function<void(Published)> done);
+  /// The same, a destination past its own bound not waited for and named slow (0.13.0, item 8).
+  void publish_bulk(const std::string& channel, std::string topic, Bytes payload, std::chrono::milliseconds deadline, PeerBound bound,
+                    boost::asio::any_io_executor executor, std::function<void(Published)> done);
 
   /// A peer's publish: the node routes the channel message types here.
   Handled on_publish(const membership::NodeRecord& from, const Message& message);
@@ -220,12 +237,16 @@ class Fanout : public std::enable_shared_from_this<Fanout> {
   // Who to tell, and by when, that a readvertise was pushed.
   struct Push {
     std::chrono::milliseconds deadline;
+    std::optional<PeerBound> bound;
     boost::asio::any_io_executor executor;
     std::function<void(membership::Pushed)> done;
   };
   // The channel's interest, from the subscriptions now; with `push`, sent to every active
   // peer and told who holds it.
   void readvertise(const std::string& channel, std::optional<Push> push = std::nullopt) DANNAN_EXCLUDES(_mutex, _advertising);
+  // A bulk publish, a destination past its bound (when one is given) named slow.
+  void bulk(const std::string& channel, std::string topic, Bytes payload, std::chrono::milliseconds deadline, std::optional<PeerBound> bound,
+            boost::asio::any_io_executor executor, std::function<void(Published)> done);
   // Delivers what is in order for `key`, and asks for a gap. Returns what
   // to deliver, in order.
   std::vector<ChannelMessage> settle_locked(const InboundKey& key, Inbound& inbound, const membership::NodeRecord& origin) DANNAN_REQUIRES(_mutex);
