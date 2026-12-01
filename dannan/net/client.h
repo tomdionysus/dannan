@@ -137,6 +137,8 @@ struct ClientOptions {
   std::chrono::milliseconds dial_backoff{250};
   std::chrono::milliseconds dial_backoff_max{4000};
   bool fail_in_backoff = false;
+  // What each dialled peer socket is given (0.13.0, the audit).
+  PeerSocketOptions socket;
   // A call that has received no byte of its reply for this long is
   // cancelled and fails transiently, for the caller to retry; zero waits for
   // ever. Per lane, since a DATA reply may legitimately take long to start.

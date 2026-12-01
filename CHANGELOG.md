@@ -105,6 +105,9 @@ waits, found()'s window, the catch-up batch, the fast path's entries (now forget
 first, where it was cleared whole) and how many moves a `Registers` call follows. The hybrid
 clock's ceiling reserve follows `max_ahead` (two fifths of it, `HybridClock::reserve()`), where
 it was 2 s whatever `max_ahead` was; a `max_ahead` of zero or less is refused.
+`net::PeerSocketOptions` (`ServerOptions::socket`, `ClientOptions::socket`, `PathsConfig::socket`,
+`NodeConfig::peer_socket`, `cluster.tcp.*`): Nagle, keepalive and its timings, and the congestion
+control by name, or none; `ServerOptions::reuse_address` and `backlog` for the listening socket.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
 now, so every decoder call that parses what a client sends needs its old strictness asked for.

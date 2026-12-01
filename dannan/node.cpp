@@ -776,6 +776,7 @@ void Node::start() {
     server_options.time = _config.time;
     server_options.log = _config.log;
     server_options.threads = &_threads;
+    server_options.socket = _config.peer_socket;
     _server = std::make_unique<net::Server>(
         _io, _config.listen_host, _config.port, server_options,
         [this](const NodeRecord& peer, sched::FrameType frame, net::Message request, net::Answer& answer) {
@@ -802,6 +803,7 @@ void Node::start() {
     client_options.data_no_progress = _config.data_no_progress;
     client_options.control_stall_notice = _config.control_stall_notice;
     client_options.data_stall_notice = _config.data_stall_notice;
+    client_options.socket = _config.peer_socket;
     client_options.log = _config.log;
     client_options.dial_hook = _config.dial_hook;
     client_options.call_fault = _config.call_fault;
@@ -840,6 +842,7 @@ void Node::start() {
     paths.finish_wait = _config.relay_finish_wait.value_or(_config.dead_after);
     paths.drop_hook = _config.relay_drop_hook;
     paths.punch_target_hook = _config.punch_target_hook;
+    paths.socket = _config.peer_socket;
     _paths = std::make_unique<reach::Paths>(
         _io, paths, *_client, [this] { return _members.self(); }, [this] { return _members.active(); },
         [this](const NodeRecord& peer, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline) {

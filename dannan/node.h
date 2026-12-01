@@ -118,6 +118,9 @@ struct NodeConfig {
   /// Agreement's pacing and bounds (0.13.0, the audit; cluster.agree.*): a node's own, not
   /// carried on the wire.
   agree::Agreement::Tuning agreement_tuning;
+  /// What every peer socket is given, dialled, accepted or punched (0.13.0, the audit; cluster.tcp.*):
+  /// no Nagle, keepalive at 60 s then 15 s, four probes, and BBR where offered.
+  net::PeerSocketOptions peer_socket;
 
   /// How often the node exchanges rosters with its peers.
   std::chrono::milliseconds heartbeat{5000};

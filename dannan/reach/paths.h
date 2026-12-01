@@ -161,7 +161,8 @@ std::pair<uint16_t, net::Endpoint> observe_from(boost::asio::io_context& io, con
 // family, or -1 and why not. Waits on nothing. Tests only: `retrying` runs on
 // the open's strand as a retry begins while the port is listening.
 void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
-                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {});
+                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {},
+                       net::PeerSocketOptions socket = {});
 
 struct PathsConfig {
   // Where the workers' faults are recorded; none, nowhere readable.
@@ -193,6 +194,8 @@ struct PathsConfig {
   // How often a relayed pair whose ends are both punchable tries a punch
   // to move up a class (wire v1, section 5).
   std::chrono::milliseconds upgrade_every{60000};
+  // What a punched socket is given, as every other peer socket (0.13.0, the audit).
+  net::PeerSocketOptions socket;
 };
 
 // Relayed bytes for one circuit, for Status.

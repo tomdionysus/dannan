@@ -1001,7 +1001,7 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
               attempt->tcp, results,
               [this, attempt, target, lane, complete, failed](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
                 if (connect_error) return failed("", connect_error.message());
-                peer_socket_options(attempt->tcp.native_handle(), _log);
+                peer_socket_options(attempt->tcp.native_handle(), _log, _options.socket);
                 attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
                 async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
                                      [this, attempt, target, lane, complete, failed](std::exception_ptr refusal, Established established) {
