@@ -135,6 +135,13 @@ struct NodeConfig {
   /// Whether a channel publish that finds no route to a subscriber pings it to warm one
   /// (cluster.channels.warm_on_miss; 0.13.0, the audit).
   bool channel_warm_on_miss = true;
+  /// Level 0's paths (reach::PathsConfig; 0.13.0, the audit; cluster.punch.*, cluster.paths.*): one
+  /// punch connect's wait, the pause between, punches per broker, the path workers and observers.
+  std::chrono::milliseconds punch_attempt_timeout{700};
+  std::chrono::milliseconds punch_retry_pause{100};
+  int punch_attempts = reach::punch_attempts;
+  size_t path_workers = 2;
+  size_t path_observers = 2;
 
   /// How often the node exchanges rosters with its peers.
   std::chrono::milliseconds heartbeat{5000};

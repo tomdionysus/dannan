@@ -132,7 +132,9 @@ a new boot's record may be (a minute); the external address lookup's service
 (`ConnectivityConfig::ExternalIp::host`, `checkip_external_ip(..., host)`, `cluster.external_ip.*`);
 UPnP's mapping description (`Upnp::description`), replacing a stale mapping this node made
 (`Upnp::replace_own`, off; `Gateway::Mapping::description`), and a `UpnpGateway`'s protocol, TCP
-or UDP; `NodeConfig::session_limits` passes `SessionLimits` to
+or UDP; `reach::PunchOptions` for `simultaneous_open` (a connect's wait, the pause between), and
+`PathsConfig::punch_attempts`, `workers` and `observers` (`NodeConfig`, `cluster.punch.*`,
+`cluster.paths.*`); `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default

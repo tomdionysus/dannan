@@ -133,6 +133,11 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.thread_restart_max_ms", Kind::value, "milliseconds, its longest (60000)");
   add("cluster.clock_probe_ms", Kind::value, "milliseconds a clock probe waits at most (2000)");
   add("cluster.certificate_warning_ms", Kind::value, "milliseconds before expiry the node says degraded (604800000)");
+  add("cluster.punch.attempt_ms", Kind::value, "milliseconds one punch connect waits (700)");
+  add("cluster.punch.pause_ms", Kind::value, "milliseconds between punch connects (100)");
+  add("cluster.punch.attempts", Kind::value, "punches tried through one broker while they cross (3)");
+  add("cluster.paths.workers", Kind::value, "threads that make paths (2)");
+  add("cluster.paths.observers", Kind::value, "peers asked how they see this node (2)");
   add("cluster.external_ip.enabled", Kind::toggle, "look up the address the internet sees (no)");
   add("cluster.external_ip.host", Kind::value, "the lookup service's host (icanhazip.com)");
   add("cluster.external_ip.family", Kind::value, "any, v4 or v6 (any)");
@@ -197,6 +202,11 @@ NodeConfig node_config(const Settings& settings) {
   if (const auto value = ms("cluster.thread_restart_max_ms")) out.thread_restart_backoff_max = *value;
   if (const auto value = ms("cluster.clock_probe_ms")) out.clock_probe_deadline = *value;
   if (const auto value = ms_or_zero("cluster.certificate_warning_ms")) out.certificate_warning = *value;
+  if (const auto value = ms("cluster.punch.attempt_ms")) out.punch_attempt_timeout = *value;
+  if (const auto value = ms("cluster.punch.pause_ms")) out.punch_retry_pause = *value;
+  if (const auto value = settings.number("cluster.punch.attempts", 1, 1000)) out.punch_attempts = static_cast<int>(*value);
+  if (const auto value = settings.number("cluster.paths.workers", 1, 256)) out.path_workers = static_cast<size_t>(*value);
+  if (const auto value = settings.number("cluster.paths.observers", 1, 256)) out.path_observers = static_cast<size_t>(*value);
   if (const auto on = settings.toggle("cluster.external_ip.enabled")) out.connectivity.external_ip.enabled = *on;
   if (const auto host = settings.text("cluster.external_ip.host")) out.connectivity.external_ip.host = *host;
   if (const auto family = settings.choice("cluster.external_ip.family", {"any", "v4", "v6"}))

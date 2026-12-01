@@ -139,6 +139,20 @@ TEST(Node, AnUnreachableNodeIsWarnedOfAndStartsUnlessToldToRefuse) {
   EXPECT_THROW(strict.start(), std::runtime_error);
 }
 
+// Level 0's paths need a worker and an observer (0.13.0, the audit: their counts are the node's):
+// none is refused before anything is built.
+TEST(Node, PathsWithNoWorkerOrObserverAreRefused) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  auto idle = config(dir.path() / "idle", key);
+  idle.path_workers = 0;
+  EXPECT_THROW(Node(io.context, idle), std::invalid_argument);
+  auto blind = config(dir.path() / "blind", key);
+  blind.path_observers = 0;
+  EXPECT_THROW(Node(io.context, blind), std::invalid_argument);
+}
+
 // A founding node and one that bootstraps from it: each lists the other,
 // directly, and each has the other's telemetry.
 TEST(Node, TwoNodesFormOneCluster) {
