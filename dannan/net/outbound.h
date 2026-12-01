@@ -51,6 +51,10 @@ struct OutboundLimits {
   size_t small_message = net::small_message;
   size_t small_reserve_messages = net::small_reserve_messages;
   size_t small_reserve_bytes = net::small_reserve_bytes;
+  // A best-effort notification this small may wait behind at most try_notify_backlog bytes; a
+  // larger one only behind nothing (Session::try_notify).
+  size_t try_notify_payload = 64 * 1024;
+  size_t try_notify_backlog = 1024 * 1024;
   // The most queued with refused replies' substitutes: one per reply a caller can await.
   size_t with_refusals() const noexcept { return max_messages + max_pending_replies; }
 };
