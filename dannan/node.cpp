@@ -209,7 +209,11 @@ class Node::NodesNoun final : public Nodes {
   void advertise(const std::string& key, net::Bytes value) override { _node._members.set_advert(key, std::move(value)); }
   void advertise(const std::string& key, std::optional<net::Bytes> value, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                  std::function<void(membership::Pushed)> done) override {
-    _node.push_advert(key, std::move(value), deadline, std::move(executor), std::move(done));
+    _node.push_advert(key, std::move(value), deadline, std::nullopt, std::move(executor), std::move(done));
+  }
+  void advertise(const std::string& key, std::optional<net::Bytes> value, std::chrono::milliseconds deadline, net::PeerBound bound,
+                 asio::any_io_executor executor, std::function<void(membership::Pushed)> done) override {
+    _node.push_advert(key, std::move(value), deadline, bound, std::move(executor), std::move(done));
   }
   uint64_t watch(asio::any_io_executor executor, std::function<void(RosterChange)> handler) override {
     contract::Lock lock(_node._watch_mutex);
@@ -341,6 +345,12 @@ class Node::ChannelsNoun final : public Channels {
                      std::chrono::milliseconds deadline, asio::any_io_executor done_executor, std::function<void(membership::Pushed)> done) override {
     return _node._fanout->subscribe(channel, std::move(prefix), std::move(executor), std::move(handler), deadline, std::move(done_executor), std::move(done));
   }
+  uint64_t subscribe(const std::string& channel, std::string prefix, asio::any_io_executor executor, net::ChannelHandler handler,
+                     std::chrono::milliseconds deadline, net::PeerBound bound, asio::any_io_executor done_executor,
+                     std::function<void(membership::Pushed)> done) override {
+    return _node._fanout->subscribe(channel, std::move(prefix), std::move(executor), std::move(handler), deadline, bound, std::move(done_executor),
+                                    std::move(done));
+  }
   void unsubscribe(uint64_t id) override { _node._fanout->unsubscribe(id); }
   net::Published publish(const std::string& channel, std::string topic, net::Bytes payload) override {
     return _node._fanout->publish(channel, std::move(topic), std::move(payload));
@@ -348,6 +358,10 @@ class Node::ChannelsNoun final : public Channels {
   void publish_bulk(const std::string& channel, std::string topic, net::Bytes payload, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                     std::function<void(net::Published)> done) override {
     _node._fanout->publish_bulk(channel, std::move(topic), std::move(payload), deadline, std::move(executor), std::move(done));
+  }
+  void publish_bulk(const std::string& channel, std::string topic, net::Bytes payload, std::chrono::milliseconds deadline, net::PeerBound bound,
+                    asio::any_io_executor executor, std::function<void(net::Published)> done) override {
+    _node._fanout->publish_bulk(channel, std::move(topic), std::move(payload), deadline, bound, std::move(executor), std::move(done));
   }
 
  private:
@@ -690,8 +704,12 @@ Node::Node(asio::io_context& io, NodeConfig config)
     else
       _members.clear_advert(key);
   };
-  hooks.push = [this](const std::string& key, std::optional<net::Bytes> value, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                      std::function<void(membership::Pushed)> done) { push_advert(key, std::move(value), deadline, std::move(executor), std::move(done)); };
+  hooks.push = [this](const std::string& key, std::optional<net::Bytes> value, std::chrono::milliseconds deadline, std::optional<net::PeerBound> bound,
+                      asio::any_io_executor executor, std::function<void(membership::Pushed)> done) {
+    push_advert(key, std::move(value), deadline, bound, std::move(executor), std::move(done));
+  };
+  hooks.latency = [this](const identity::NodeId& peer) { return _net ? _net->peer_latency(peer) : std::nullopt; };
+  hooks.time = _config.time;
   hooks.call = [this](const NodeRecord& peer, net::MessageType type, net::Bytes payload, sched::FrameType frame, std::chrono::milliseconds deadline,
                       asio::any_io_executor executor, net::Client::Done done) {
     if (!_net || _stopping || _calls_cancelled) return asio::post(executor, [done] { done({std::nullopt, "the node is not running", {}}); });
@@ -1317,8 +1335,8 @@ void Node::push_record_to(const NodeRecord& peer) {
                    [](net::CallOutcome) {});
 }
 
-void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                       std::function<void(membership::Pushed)> done) {
+void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, std::chrono::milliseconds deadline, std::optional<net::PeerBound> bound,
+                       asio::any_io_executor executor, std::function<void(membership::Pushed)> done) {
   if (value)
     _members.set_advert(key, std::move(*value));
   else
@@ -1337,11 +1355,30 @@ void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, 
     std::mutex mutex;
     membership::Pushed out;
     size_t left = 0;
+    // Peers settled: answered, or past their bound and so slow; a late answer is not counted.
+    std::set<identity::NodeId> settled;
     std::function<void(membership::Pushed)> done;
   };
   auto gathered = std::make_shared<Gathered>();
   gathered->left = peers.size();
   gathered->done = std::move(done);
+  // A peer past its own bound is slow: the call is not waited for, and still goes (item 8).
+  if (bound) {
+    for (const auto& peer : peers) {
+      const auto latency = _net ? _net->peer_latency(peer.id) : std::nullopt;
+      const auto wait = bound->for_peer(latency, deadline);
+      (void)contract::TimeWait::start(executor, *_config.time, _config.time->now() + wait, [gathered, id = peer.id] {
+        bool last = false;
+        {
+          std::lock_guard lock(gathered->mutex);
+          if (!gathered->settled.insert(id).second) return;
+          gathered->out.slow.push_back(id);
+          last = --gathered->left == 0;
+        }
+        if (last) gathered->done(std::move(gathered->out));
+      });
+    }
+  }
   const auto answered = [gathered, self, limits = _config.roster_limits.records](const identity::NodeId& peer, net::CallOutcome outcome) {
     // Held: the roster the peer sent back, after merging, carries this node's record as
     // pushed or newer. Anything else, an older peer that ignored the push included, missed.
@@ -1370,6 +1407,7 @@ void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, 
     bool last = false;
     {
       std::lock_guard lock(gathered->mutex);
+      if (!gathered->settled.insert(peer).second) return;
       if (why)
         gathered->out.missed.emplace_back(peer, std::move(*why));
       else
