@@ -261,6 +261,31 @@ TEST(StreamListener, HandsUpAPlaintextConnectionThatWorksAsASocket) {
   listener.stop();
 }
 
+// The listening socket's options are the caller's (0.13.0, the audit): with SO_REUSEPORT two
+// listeners share a port; without it the second cannot bind.
+TEST(StreamListener, ReusePortLetsTwoListenersShareAPort) {
+#ifdef SO_REUSEPORT
+  Io io;
+  auto shared = plain_config();
+  shared.reuse_port = true;
+  shared.backlog = 16;
+  StreamListener first(io.context, shared);
+  first.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {});
+  ASSERT_NE(first.port(), 0);
+  shared.port = first.port();
+  StreamListener second(io.context, shared);
+  EXPECT_NO_THROW(second.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {}));
+  auto alone = plain_config();
+  alone.port = first.port();
+  StreamListener third(io.context, alone);
+  EXPECT_ANY_THROW(third.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {}));
+  second.stop();
+  first.stop();
+#else
+  GTEST_SKIP() << "no SO_REUSEPORT here";
+#endif
+}
+
 // Every accepted socket sends at once (TCP_NODELAY): a public protocol's small
 // packets, MQTT's PUBACK among them, never wait on Nagle behind the peer's
 // delayed ACK (Lir: about 40 ms). A protocol that wants Nagle back says so.
