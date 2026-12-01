@@ -16,12 +16,14 @@
 #include <openssl/x509.h>
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
 
+#include "dannan/identity/certificate.h"
 #include "dannan/listen/detail.h"
 
 namespace dannan::listen {
@@ -56,8 +58,28 @@ int select_alpn(SSL*, const unsigned char** out, unsigned char* out_length, cons
   return SSL_TLSEXT_ERR_OK;
 }
 
-// Under `optional` the chain's verdict is recorded and the handshake goes on.
-int keep_going(int, X509_STORE_CTX*) { return 1; }
+// Under `optional` the chain's verdict is recorded and the handshake goes on, unless the chain
+// uses RSA, which the stack takes from no one (0.12.3).
+int keep_going(int, X509_STORE_CTX* context) {
+  if (identity::free_of_rsa(X509_STORE_CTX_get_current_cert(context))) return 1;
+  X509_STORE_CTX_set_error(context, X509_V_ERR_APPLICATION_VERIFICATION);
+  return 0;
+}
+
+// Every certificate of a PEM text free of RSA; throws naming `path` if not, or if it holds none.
+void refuse_rsa_in(const std::string& pem, const std::filesystem::path& path) {
+  std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), BIO_free);
+  size_t count = 0;
+  while (bio) {
+    std::unique_ptr<X509, decltype(&X509_free)> certificate(PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr), X509_free);
+    if (!certificate) break;
+    ++count;
+    if (!identity::free_of_rsa(certificate.get()))
+      throw std::runtime_error(path.string() + ": a certificate with an RSA key or signature (certificate " + std::to_string(count) +
+                               "); the stack takes no RSA, so use an ECDSA or Ed25519 chain");
+  }
+  ERR_clear_error();
+}
 
 // Builds and checks a load under a default policy: the chain, the key that is its
 // leaf's, the client bundle. Each failure names the path, never what was in it.
@@ -89,11 +111,13 @@ void check(const Certificates::Material& material, const CertificatePaths& paths
     ERR_clear_error();
     throw std::runtime_error(paths.key.string() + ": not the key of " + paths.chain.string());
   }
+  refuse_rsa_in(material.chain, paths.chain);
   context.use_private_key(asio::buffer(material.key), ssl::context::pem, error);
   if (error) throw std::runtime_error(paths.key.string() + ": not a PEM private key");
   if (!paths.client_ca.empty()) {
     context.add_certificate_authority(asio::buffer(material.client_ca), error);
     if (error) throw std::runtime_error(paths.client_ca.string() + ": not a PEM certificate bundle");
+    refuse_rsa_in(material.client_ca, paths.client_ca);
   }
 }
 
@@ -145,18 +169,31 @@ int openssl_version(TlsVersion version) {
 
 namespace detail {
 
-void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, const std::string& who) {
+void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, const std::string& who, bool allow_rsa) {
   // The security level first: it decides what the versions and lists below may name.
   if (tuning.security_level) SSL_CTX_set_security_level(native, *tuning.security_level);
   if (SSL_CTX_set_min_proto_version(native, openssl_version(minimum)) != 1) throw std::runtime_error(who + ": cannot set the minimum TLS version");
   if (tuning.maximum && SSL_CTX_set_max_proto_version(native, openssl_version(*tuning.maximum)) != 1)
     throw std::runtime_error(who + ": cannot set the maximum TLS version");
-  if (tuning.ciphers && SSL_CTX_set_cipher_list(native, tuning.ciphers->c_str()) != 1) throw std::runtime_error(who + ": cannot use its cipher list");
+  // The stack takes no RSA (0.12.3), whatever the caller lists: no static RSA key exchange and
+  // no RSA-authenticated suite, so every TLS 1.2 session is forward secret, and no RSA
+  // handshake signature, a list naming one refused. A connection allowed RSA (an external
+  // system that forces it, the maintainer's rule) takes the caller's lists as they are.
+  if (!allow_rsa) identity::refuse_rsa(native, who);
+  if (tuning.ciphers) {
+    const auto list = allow_rsa ? *tuning.ciphers : *tuning.ciphers + ":" + rsa_free_cipher_rule;
+    if (SSL_CTX_set_cipher_list(native, list.c_str()) != 1) throw std::runtime_error(who + ": cannot use its cipher list");
+  }
   if (tuning.ciphersuites && SSL_CTX_set_ciphersuites(native, tuning.ciphersuites->c_str()) != 1)
     throw std::runtime_error(who + ": cannot use its TLS 1.3 suites");
   if (tuning.groups && SSL_CTX_set1_groups_list(native, tuning.groups->c_str()) != 1) throw std::runtime_error(who + ": cannot use its groups");
-  if (tuning.signature_algorithms && SSL_CTX_set1_sigalgs_list(native, tuning.signature_algorithms->c_str()) != 1)
-    throw std::runtime_error(who + ": cannot use its signature algorithms");
+  if (tuning.signature_algorithms) {
+    std::string lower = *tuning.signature_algorithms;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (!allow_rsa && lower.find("rsa") != std::string::npos)
+      throw std::runtime_error(who + ": its signature algorithms name RSA, which the stack takes from no one");
+    if (SSL_CTX_set1_sigalgs_list(native, tuning.signature_algorithms->c_str()) != 1) throw std::runtime_error(who + ": cannot use its signature algorithms");
+  }
   ERR_clear_error();
 }
 
@@ -197,7 +234,7 @@ std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, co
   auto& context = out->context;
   SSL_CTX* native = context.native_handle();
   // The versions are the policy's (TlsVersion has nothing below TLS 1.0), as is the rest of
-  // what the context offers (0.13.0, the audit: none of it forced).
+  // what the context offers (0.13.0, the audit), but for RSA, which it never offers (0.12.3).
   context.set_options(ssl::context::default_workarounds | ssl::context::no_sslv2 | ssl::context::no_sslv3);
   apply_tuning(native, policy.minimum, policy.tuning, listener);
   boost::system::error_code error;
@@ -220,7 +257,7 @@ std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, co
       SSL_CTX_set_verify(native, SSL_VERIFY_PEER, keep_going);
       break;
     case ClientCertificates::required:
-      SSL_CTX_set_verify(native, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+      SSL_CTX_set_verify(native, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, identity::verify_without_rsa);
       break;
   }
   if (!policy.alpn.empty()) {

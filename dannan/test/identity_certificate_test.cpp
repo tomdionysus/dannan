@@ -12,6 +12,10 @@
 // id from the CA's key, and revocations the CA signs.
 
 #include <gtest/gtest.h>
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
 
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/revocations.h"
@@ -85,6 +89,67 @@ TEST(Certificate, ANodeCertificateIsCheckedAgainstTheCaAndTheClock) {
   EXPECT_EQ(check_node_certificate(short_lived, ca.certificate(), now + day / 2), "");
   EXPECT_NE(check_node_certificate(short_lived, ca.certificate(), now + 2 * day), "");
   EXPECT_THROW(ca.issue(node(3), Bytes{1, 2, 3}, 3, now), std::runtime_error);
+}
+
+// A certificate made outside this library: `subject` signed by `issuer` with SHA-256,
+// a CA or a leaf naming `named` in the subjectAltName URI a node certificate carries.
+Certificate made(EVP_PKEY* subject, EVP_PKEY* issuer, bool ca, const NodeId& named, const Certificate* issuer_certificate = nullptr) {
+  X509* x509 = X509_new();
+  X509_set_version(x509, 2);
+  ASN1_INTEGER_set(X509_get_serialNumber(x509), 1);
+  ASN1_TIME_set(X509_getm_notBefore(x509), static_cast<time_t>((now - day) / 1000));
+  ASN1_TIME_set(X509_getm_notAfter(x509), static_cast<time_t>((now + 365 * day) / 1000));
+  X509_NAME_add_entry_by_txt(X509_get_subject_name(x509), "CN", MBSTRING_UTF8, reinterpret_cast<const unsigned char*>("outside"), -1, -1, 0);
+  X509_set_issuer_name(x509, X509_get_subject_name(issuer_certificate ? issuer_certificate->native_handle() : x509));
+  X509_set_pubkey(x509, subject);
+  X509V3_CTX context;
+  X509V3_set_ctx(&context, x509, x509, nullptr, nullptr, 0);
+  const std::string san = "URI:dannan:node:" + to_string(named);
+  X509_EXTENSION* extension = ca ? X509V3_EXT_conf_nid(nullptr, &context, NID_basic_constraints, "critical,CA:TRUE,pathlen:0")
+                                 : X509V3_EXT_conf_nid(nullptr, &context, NID_subject_alt_name, san.c_str());
+  X509_add_ext(x509, extension, -1);
+  X509_EXTENSION_free(extension);
+  const bool signed_ok = X509_sign(x509, issuer, EVP_PKEY_is_a(issuer, "ED25519") ? nullptr : EVP_sha256()) > 0;
+  const auto der = [&] {
+    Bytes out(static_cast<size_t>(i2d_X509(x509, nullptr)));
+    unsigned char* cursor = out.data();
+    i2d_X509(x509, &cursor);
+    return out;
+  }();
+  X509_free(x509);
+  if (!signed_ok) throw std::runtime_error("the test could not sign its certificate");
+  return Certificate::from_der(der);
+}
+
+// The cluster's trust is ES256 or Ed25519 at both ends: a CA of another key (RSA, made
+// outside this library) could sign no revocation verify_revocation accepts, so it is no
+// cluster's CA, and a node key of another kind is no node's.
+TEST(Certificate, OnlyEs256AndEd25519KeysAreTheClustersTrust) {
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> rsa(EVP_RSA_gen(2048), EVP_PKEY_free);
+  ASSERT_TRUE(rsa);
+  const auto node_key = SigningKey::generate(SigningAlgorithm::es256);
+  const auto rsa_ca = made(rsa.get(), rsa.get(), true, node(1));
+  ASSERT_TRUE(rsa_ca.is_ca());
+  const auto under_rsa = made(node_key.native_handle(), rsa.get(), false, node(2), &rsa_ca);
+  ASSERT_EQ(under_rsa.node_id(), node(2));
+  EXPECT_EQ(check_node_certificate(under_rsa, rsa_ca, now), "the CA's key is neither ES256 nor Ed25519");
+  EXPECT_FALSE(verify_revocation(Revocation{node(2), 0, now, "x", {}}, rsa_ca));
+  // An ES256 CA's leaf over an RSA key.
+  const auto ca = CertificateAuthority::create("c", now);
+  const auto rsa_leaf = made(rsa.get(), ca.key().native_handle(), false, node(3), &ca.certificate());
+  EXPECT_EQ(check_node_certificate(rsa_leaf, ca.certificate(), now), "the certificate's key is neither ES256 nor Ed25519");
+  // The same made by hand over an ES256 key passes, so the refusals are the keys'.
+  EXPECT_EQ(check_node_certificate(made(node_key.native_handle(), ca.key().native_handle(), false, node(3), &ca.certificate()), ca.certificate(), now), "");
+  const auto ed_ca = CertificateAuthority::create("c", now, SigningKey::generate(SigningAlgorithm::ed25519));
+  EXPECT_EQ(check_node_certificate(ed_ca.issue(node(4), node_key.public_key(), 1, now), ed_ca.certificate(), now), "");
+  // free_of_rsa, as TLS uses it: an RSA key or an RSA signature, either, is RSA.
+  EXPECT_FALSE(free_of_rsa(rsa_ca.native_handle()));
+  EXPECT_FALSE(free_of_rsa(under_rsa.native_handle()));
+  EXPECT_FALSE(free_of_rsa(rsa_leaf.native_handle()));
+  EXPECT_FALSE(free_of_rsa(nullptr));
+  EXPECT_TRUE(free_of_rsa(ca.certificate().native_handle()));
+  EXPECT_TRUE(free_of_rsa(ed_ca.certificate().native_handle()));
+  EXPECT_TRUE(free_of_rsa(ed_ca.issue(node(5), node_key.public_key(), 2, now).native_handle()));
 }
 
 // The CA's key and certificate come back together; a key that is not the

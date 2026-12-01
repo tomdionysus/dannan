@@ -18,6 +18,8 @@
 #include <cctype>
 #include <stdexcept>
 
+#include "dannan/identity/certificate.h"
+
 namespace dannan::reach {
 
 namespace asio = boost::asio;
@@ -40,11 +42,14 @@ std::string external_ip_from_body(std::string_view body, AddressFamily family) {
 }
 
 std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family) {
-  static constexpr const char* host = "checkip.amazonaws.com";
+  // Served under ECDSA to an ECDSA root (Google Trust Services' R4): the stack takes no RSA.
+  // The family's own name answers only over that family.
+  const char* host = family == AddressFamily::v4 ? "ipv4.icanhazip.com" : family == AddressFamily::v6 ? "ipv6.icanhazip.com" : "icanhazip.com";
   asio::io_context io;
   asio::ssl::context tls(asio::ssl::context::tls_client);
   tls.set_default_verify_paths();
   tls.set_verify_mode(asio::ssl::verify_peer);
+  identity::refuse_rsa(tls.native_handle(), "external IP lookup");
   asio::ssl::stream<asio::ip::tcp::socket> stream(io, tls);
   if (!SSL_set_tlsext_host_name(stream.native_handle(), host)) throw std::runtime_error("cannot set the TLS server name");
   stream.set_verify_callback(asio::ssl::host_name_verification(host));
@@ -63,6 +68,18 @@ std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily
       if (connect_error) return fail("connect", connect_error);
       stream.async_handshake(asio::ssl::stream_base::client, [&](const boost::system::error_code& handshake_error) {
         if (handshake_error) return fail("handshake", handshake_error);
+        // No RSA anywhere in the chain as verified, its root included (0.12.3), checked before
+        // a byte is sent.
+        if (const auto* chain = SSL_get0_verified_chain(stream.native_handle()); !chain || sk_X509_num(chain) == 0) {
+          return fail("handshake", asio::error::no_permission);
+        } else {
+          for (int i = 0; i < sk_X509_num(chain); ++i)
+            if (!identity::free_of_rsa(sk_X509_value(chain, i))) {
+              failure = "external IP lookup failed (handshake): the server's chain uses RSA, which the stack takes from no one";
+              done = true;
+              return;
+            }
+        }
         asio::async_write(stream, asio::buffer(request), [&](const boost::system::error_code& write_error, size_t) {
           if (write_error) return fail("request", write_error);
           auto buffer = std::make_shared<std::array<char, 1024>>();

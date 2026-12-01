@@ -117,6 +117,11 @@ struct SessionOptions {
   size_t max_incomplete_messages = 64;
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
+  // For tests, to order the end of a write against what the reader sees (0.13.0): called on
+  // the session's strand when a write completes, with the written frame's message type and
+  // what goes on from there; the session goes on, back on its strand, when that is called,
+  // from any thread. None: at once.
+  std::function<void(MessageType, std::function<void()>)> on_written;
 };
 
 inline constexpr size_t max_try_notify_payload = 64 * 1024;
@@ -200,6 +205,9 @@ class Session : public std::enable_shared_from_this<Session> {
   bool ours(uint64_t request_id) const noexcept { return (request_id % 2 == 1) == (_role == Role::dialler); }
   void read_header();
   void read_body(size_t size);
+  // On the strand, when a read ends in error: a retirement ending after both ends said so, or
+  // a failure.
+  void read_ended(const boost::system::error_code& error);
   void deliver(Frame frame);
   void queue_reply(uint64_t request_id, sched::FrameType frame, Message message);
   void queue_control(MessageType type, uint64_t target);
