@@ -246,7 +246,7 @@ TEST(Config, TheFileIsTheCallersAsANodeAndANodeSettingOwnsItsSubtree) {
 
   // Nothing under the node setting is warned about; the misspelt sibling is.
   ASSERT_EQ(settings.warnings.size(), 1u) << (settings.warnings.empty() ? std::string() : settings.warnings.front());
-  EXPECT_NE(settings.warnings.front().find("sources.typo"), std::string::npos) << settings.warnings.front();
+  EXPECT_NE(settings.warnings.front().find("unknown key sources,"), std::string::npos) << settings.warnings.front();
   // The flat settings are as they were.
   EXPECT_EQ(settings.number("server.port", 0, 65535), 2000u);
 

@@ -66,7 +66,9 @@ blocks): `Settings::document()` is the file with `secrets.yaml` merged over it, 
 any block at a dotted key, and `Setting::Kind::node` a subtree the binary reads itself, warned
 about nowhere and with no flag or variable. yaml-cpp is now part of Dannan's interface:
 `dannan::dannan` links it publicly, the package config finds it, and `libdannan-dev` depends on
-`libyaml-cpp-dev`.
+`libyaml-cpp-dev`. `supervise::add_program_settings(reader, prefix)` declares what
+`run_node_program` reads besides the program's own (Lugh's ask), so a binary's config tests read
+exactly what the helper would.
 
 Fixed: `contract::TimeWait` armed its timer in poll() and cancelled it from cancel()'s handler,
 both posted to the executor it was given, so on a multi-threaded io_context a cancel raced a

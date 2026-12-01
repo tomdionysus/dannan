@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+#include "dannan/config/config.h"
+#include "dannan/supervise/node_program.h"
 #include "dannan/test/fixtures/child_process.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "dannan/version.h"
@@ -195,6 +197,30 @@ TEST(NodeProgram, NodeSecondsEndsTheRunAsASignalWould) {
   ASSERT_TRUE(line_with(*child, "probe.drain", seen));
   ASSERT_TRUE(line_with(*child, "probe.exit", seen));
   EXPECT_EQ(exit_of(*child), 0);
+}
+
+// What the helper reads besides the program's own is declarable on its own (0.13.0, Lugh's ask), so
+// a binary's config tests read exactly what the helper would: the node settings, log.*, node.*, and
+// the command toggles, named by the stack's rule, the toggles never from the environment.
+TEST(NodeProgram, ItsOwnSettingsAreDeclarableAlone) {
+  config::Reader reader;
+  add_program_settings(reader, "LUGH");
+  const auto find = [&](const std::string& key) -> const config::Setting* {
+    for (const auto& setting : reader.settings)
+      if (setting.key == key) return &setting;
+    return nullptr;
+  };
+  for (const auto* key : {"cluster.state", "cluster.key", "log.level", "log.format", "node.io_threads", "node.drain_ms", "node.status_ms", "node.seconds"})
+    EXPECT_TRUE(find(key)) << key;
+  ASSERT_TRUE(find("node.drain_ms"));
+  EXPECT_EQ(find("node.drain_ms")->flag, "--node-drain-ms");
+  EXPECT_EQ(find("node.drain_ms")->variable, "LUGH_NODE_DRAIN_MS");
+  for (const auto* key : {"init_custody", "show_identity", "version", "help"}) {
+    ASSERT_TRUE(find(key)) << key;
+    EXPECT_EQ(find(key)->kind, config::Setting::Kind::toggle) << key;
+    EXPECT_TRUE(find(key)->variable.empty()) << key;
+  }
+  EXPECT_EQ(find("init_custody")->flag, "--init-custody");
 }
 
 }  // namespace

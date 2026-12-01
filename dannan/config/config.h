@@ -123,8 +123,8 @@ class Settings {
   /// map when no file was read. The file's view: a value a variable or flag overrides is read
   /// through the typed reads above.
   const YAML::Node& document() const noexcept { return _document; }
-  /// The node at a dotted key in document(), a copy the caller may change; a null node when
-  /// absent: `node("source.route53")` is that block, whole.
+  /// The node at a dotted key in document(), a copy the caller may change; when absent, an
+  /// undefined node, which tests false: `node("source.route53")` is that block, whole.
   YAML::Node node(const std::string& key) const;
 
  private:
