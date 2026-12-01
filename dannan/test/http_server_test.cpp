@@ -450,6 +450,9 @@ TEST(HttpServer, AnExchangeWithNoProgressForItsIdleDeadlineIsClosed) {
   client.send(get("/stall"));
   arrived->get_future().wait();
   EXPECT_TRUE(client.ended());
+  // The route's handler holds the exchange, which holds its connection, which holds the server's
+  // routes: let it go, or the cycle outlives the test (hosted CI's ASan, 2026-12-01).
+  held->reset();
 }
 
 TEST(HttpServer, AnExchangeIsClosedAtItsTotalDeadlineThoughItProgresses) {
