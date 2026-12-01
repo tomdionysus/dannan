@@ -15,10 +15,6 @@ namespace {
 
 namespace asio = boost::asio;
 
-// A refusal naming a newer set is retried on it at most this many times in one call: sets move
-// rarely, and a call chasing them past this is better told why.
-constexpr int max_moves = 8;
-
 // One try of a call on a set, told once.
 using Try = std::function<void(const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> done)>;
 
@@ -52,7 +48,7 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   }
 
   // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.
-  void run(Slot slot, Try attempt, contract::TimePoint until, int moves, std::function<void(Outcome)> done) {
+  void run(Slot slot, Try attempt, contract::TimePoint until, uint32_t moves, std::function<void(Outcome)> done) {
     const auto set = serving(slot);
     // The acceptors refuse a proposer outside the set, so it is told at once rather than at its
     // deadline. Forwarding to a member is item 3's.
@@ -65,7 +61,9 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
     auto next = [self = shared_from_this(), slot, attempt, until, moves, done = std::move(done), set](Outcome out) mutable {
       const bool moved = !out.committed && !out.declined && !out.unknown && out.serving && out.serving->version > set.version;
       if (moved) self->learn(slot, *out.serving);
-      if (moved && moves < max_moves && self->left(until).count() > 0) return self->run(slot, std::move(attempt), until, moves + 1, std::move(done));
+      // Sets move rarely, and a call chasing them past the tuning's bound is better told why.
+      if (moved && moves < self->agreement.tuning().registers_moves && self->left(until).count() > 0)
+        return self->run(slot, std::move(attempt), until, moves + 1, std::move(done));
       done(std::move(out));
     };
     attempt(set, left(until), std::move(next));

@@ -86,6 +86,15 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.identity.no_cluster_key", Kind::toggle, "certificate alone");
   add("cluster.agree.notice_inline", Kind::value, "bytes, 0 to the ceiling (4096)");
   add("cluster.agree.notice_ceiling", Kind::value, "bytes, the same on every node (16384)");
+  add("cluster.agree.first_round_ms", Kind::value, "milliseconds (250)");
+  add("cluster.agree.round_doublings", Kind::value, "0 to 30 (16)");
+  add("cluster.agree.retry_jitter_ms", Kind::value, "milliseconds, 0: none (50)");
+  add("cluster.agree.notice_wait_ms", Kind::value, "milliseconds (2000)");
+  add("cluster.agree.page_wait_ms", Kind::value, "milliseconds (1000)");
+  add("cluster.agree.found_window", Kind::value, "slots at once (16)");
+  add("cluster.agree.catch_up_batch", Kind::value, "names per read (256)");
+  add("cluster.agree.fast_path_entries", Kind::value, "name lists remembered, 0: none (65536)");
+  add("cluster.agree.registers_moves", Kind::value, "moves followed per call (8)");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -127,6 +136,20 @@ NodeConfig node_config(const Settings& settings) {
     out.agreement_notice_ceiling = static_cast<size_t>(*ceiling);
   if (const auto bound = settings.number("cluster.agree.notice_inline", 0, out.agreement_notice_ceiling))
     out.agreement_notice_inline = static_cast<size_t>(*bound);
+  auto& tuning = out.agreement_tuning;
+  if (const auto first = ms("cluster.agree.first_round_ms")) tuning.first_round = *first;
+  if (const auto doublings = settings.number("cluster.agree.round_doublings", 0, 30)) tuning.round_doublings = static_cast<uint32_t>(*doublings);
+  if (const auto jitter = settings.number("cluster.agree.retry_jitter_ms", 0, longest_ms)) tuning.retry_jitter = std::chrono::milliseconds(*jitter);
+  if (const auto wait = ms("cluster.agree.notice_wait_ms")) tuning.notice_wait = *wait;
+  if (const auto wait = ms("cluster.agree.page_wait_ms")) tuning.page_wait = *wait;
+  if (const auto window = settings.number("cluster.agree.found_window", 1, std::numeric_limits<uint32_t>::max()))
+    tuning.found_window = static_cast<uint32_t>(*window);
+  if (const auto batch = settings.number("cluster.agree.catch_up_batch", 1, std::numeric_limits<uint32_t>::max()))
+    tuning.catch_up_batch = static_cast<size_t>(*batch);
+  if (const auto entries = settings.number("cluster.agree.fast_path_entries", 0, std::numeric_limits<uint32_t>::max()))
+    tuning.fast_path_entries = static_cast<size_t>(*entries);
+  if (const auto moves = settings.number("cluster.agree.registers_moves", 0, std::numeric_limits<uint32_t>::max()))
+    tuning.registers_moves = static_cast<uint32_t>(*moves);
   if (const auto punch = ms("cluster.punch_ms")) out.punch_window = *punch;
   if (const auto reprobe = ms("cluster.reprobe_ms")) out.reprobe_while_incapable = *reprobe;
   if (const auto variable = settings.text("cluster.custody.passphrase_env")) {
