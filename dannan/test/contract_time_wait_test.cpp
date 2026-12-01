@@ -150,13 +150,20 @@ struct TakingTurns {
   friend bool operator==(const TakingTurns& a, const TakingTurns& b) noexcept { return a.one == b.one && a.two == b.two && a.turn == b.turn; }
 };
 
-// The wait's timer is armed by its poll and cancelled by its cancel's handler; on a multi-threaded
-// io_context those ran unsynchronised, a data race (Dagda's TSan, 2026-11-29 and 2026-12-01). Here
-// the two run on different threads every time; under TSan, unsynchronised, the race is reported on
-// every run. On the wait's own strand they are ordered.
+// The wait's timer is rearmed by each poll and cancelled by its cancel's handler; on a
+// multi-threaded io_context those ran unsynchronised, a data race (Dagda's TSan, 2026-11-29 and
+// 2026-12-01). Here the wait has rearmed at least twice before it is cancelled, and its polls and
+// the cancel's handler run on different threads: under TSan, unsynchronised, the rearm after the
+// count and the cancel are reported as a race on every run. On the wait's own strand they are
+// ordered.
 TEST(TimeWait, ACancelOnAnotherThreadIsOrderedAfterThePollThatArmedTheTimer) {
   struct Polled final : TimeSource {
+    mutable std::atomic<int> polls{0};
     TimePoint now() const noexcept override { return TimePoint(Clock::duration(1)); }
+    std::chrono::milliseconds wake_within(std::chrono::milliseconds) const noexcept override {
+      ++polls;
+      return std::chrono::milliseconds(1);
+    }
   } time;
   boost::asio::io_context one;
   boost::asio::io_context two;
@@ -166,8 +173,12 @@ TEST(TimeWait, ACancelOnAnotherThreadIsOrderedAfterThePollThatArmedTheTimer) {
   std::thread second([&] { two.run(); });
   std::atomic<unsigned> turn{0};
   std::atomic<int> fired{0};
-  for (int i = 0; i < 50; ++i) {
+  for (int i = 0; i < 20; ++i) {
+    const auto before = time.polls.load();
     const auto wait = TimeWait::start(TakingTurns{&one, &two, &turn}, time, time.now() + 1h, [&] { ++fired; });
+    const auto until = std::chrono::steady_clock::now() + 10s;
+    while (time.polls.load() < before + 2 && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+    ASSERT_GE(time.polls.load(), before + 2);
     wait->cancel();
   }
   // Every post made so far has run once a marker posted after it to each context has.
