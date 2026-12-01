@@ -194,7 +194,7 @@ TEST(NodeSettings, PeerSocketOptionsAreSet) {
   EXPECT_EQ(defaults.keepalive_count, 4);
   EXPECT_EQ(defaults.congestion_control, "bbr");
   const auto set =
-      node_config(reader.read({"--cluster-tcp-no-delay", "no", "--cluster-tcp-keepalive", "no", "--cluster-tcp-keepalive-idle-s", "7",
+      node_config(reader.read({"--cluster-tcp-no-delay=no", "--cluster-tcp-keepalive=no", "--cluster-tcp-keepalive-idle-s", "7",
                                "--cluster-tcp-keepalive-interval-s", "3", "--cluster-tcp-keepalive-count", "9", "--cluster-tcp-congestion-control=cubic"}))
           .peer_socket;
   EXPECT_FALSE(set.no_delay);
@@ -226,7 +226,7 @@ TEST(NodeSettings, PingPacingAndReroutesAreSet) {
   EXPECT_EQ(set.max_reroutes, 0u);
   EXPECT_THROW(node_config(reader.read({"--cluster-ping-attempts", "0"})), ConfigError);
   EXPECT_TRUE(defaults.channel_warm_on_miss);
-  EXPECT_FALSE(node_config(reader.read({"--cluster-channels-warm-on-miss", "no"})).channel_warm_on_miss);
+  EXPECT_FALSE(node_config(reader.read({"--cluster-channels-warm-on-miss=no"})).channel_warm_on_miss);
 }
 
 // NodeConfig's timings and sizes are settings (0.13.0, the audit), and dead_after may be given
