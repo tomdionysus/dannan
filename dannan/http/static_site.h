@@ -29,6 +29,7 @@ struct StaticSiteOptions {
   std::filesystem::path root;
   /// The most files and bytes loaded: past either, construction fails.
   size_t max_files = 4096;
+  /// The most bytes, all files together.
   uint64_t max_bytes = 64ull * 1024 * 1024;
   /// The file a directory's path answers with.
   std::string index = "index.html";
@@ -62,8 +63,9 @@ class StaticSite {
   /// HEAD.
   void answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const;
 
-  /// How many files are loaded, and their bytes.
+  /// How many files are loaded.
   size_t files() const noexcept;
+  /// Their bytes, all together.
   uint64_t bytes() const noexcept;
 
   /// @cond internal
