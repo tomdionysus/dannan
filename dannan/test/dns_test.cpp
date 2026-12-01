@@ -152,13 +152,13 @@ struct FakeServer {
     std::lock_guard lock(mutex);
     table[{name, type}] = std::move(reply);
   }
-  std::optional<std::vector<uint8_t>> answer(std::span<const uint8_t> query, bool tcp) {
+  std::optional<std::vector<uint8_t>> answer(std::span<const uint8_t> query, bool over_tcp) {
     const auto message = decode_message(query);
     ++asked;
     std::lock_guard lock(mutex);
     const auto found = table.find({message.question, message.question_type});
     if (found == table.end()) return std::nullopt;
-    return encode_reply(message.id, message.question, message.question_type, found->second, found->second.truncate && !tcp);
+    return encode_reply(message.id, message.question, message.question_type, found->second, found->second.truncate && !over_tcp);
   }
   void receive() {
     datagram.async_receive_from(asio::buffer(buffer), from, [this](const boost::system::error_code& error, size_t size) {
@@ -259,7 +259,7 @@ TEST(DnsWire, CompressionPointersMayOnlyPointBack) {
 TEST(DnsWire, EveryRecordTypeIsRead) {
   Reply reply;
   std::vector<uint8_t> srv;
-  for (const uint16_t value : {10, 60, 5060}) put16(srv, value);
+  for (const uint16_t value : {uint16_t{10}, uint16_t{60}, uint16_t{5060}}) put16(srv, value);
   put_name(srv, "sip.example.org");
   std::vector<uint8_t> naptr;
   put16(naptr, 100);
