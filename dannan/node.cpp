@@ -684,6 +684,7 @@ Node::Node(asio::io_context& io, NodeConfig config)
   };
   hooks.executor = _io.get_executor();
   hooks.replay_deadline = _config.connect_timeout * 2;
+  hooks.warm_on_miss = _config.channel_warm_on_miss;
   _fanout = std::make_shared<net::Fanout>(std::move(hooks));
   // Agreement calls peers as the channels do, by their roster records; a peer not in
   // the active roster is silent for the round.
