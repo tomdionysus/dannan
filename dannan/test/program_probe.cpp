@@ -8,7 +8,8 @@
 // A node binary made of the node-program helper alone (item 14), for its tests: each hook says
 // what it did as a line on stdout, so a test reads the order things happened in.
 //
-//   probe.drain_ms   how long its drain step takes before it calls done; "never": it does not
+//   probe.drain_ms   how long its drain step takes before it calls done; "never": it does not;
+//                    "late": it calls done after the helper has returned, then says probe.late
 //   probe.before     "exit3": before_start ends the program with 3
 //   command "hello"  prints hello and exits 7
 //   probe.signals    "swapped": SIGHUP stops, SIGUSR1 reloads, a second stop is ignored, SIGPIPE
@@ -20,6 +21,11 @@
 #include <thread>
 
 #include "dannan/supervise/node_program.h"
+
+namespace {
+// The drain step's done, kept past the helper's return by --probe-drain-ms late.
+std::function<void()> late_done;
+}  // namespace
 
 int main(int argc, char** argv) {
   using namespace dannan;
@@ -52,7 +58,7 @@ int main(int argc, char** argv) {
     std::printf("{\"event\":\"probe.prepared\"}\n");
     std::fflush(stdout);
   };
-  return supervise::run_node_program(argc, argv, spec, [](supervise::Program& program) {
+  const int code = supervise::run_node_program(argc, argv, spec, [](supervise::Program& program) {
     const auto drain = program.settings().text("probe.drain_ms").value_or("0");
     const auto said = [&program](const char* event) {
       json::object line;
@@ -62,6 +68,10 @@ int main(int argc, char** argv) {
     program.on_drain([said, drain](contract::Deadline, std::function<void()> done) {
       said("probe.drain");
       if (drain == "never") return;
+      if (drain == "late") {
+        late_done = done;
+        return;
+      }
       std::thread([done, ms = std::stoi(drain)] {
         std::this_thread::sleep_for(std::chrono::milliseconds(ms));
         done();
@@ -76,4 +86,10 @@ int main(int argc, char** argv) {
     started["port"] = program.node().port();
     program.say(started);
   });
+  if (late_done) {
+    late_done();
+    std::printf("{\"event\":\"probe.late\"}\n");
+    std::fflush(stdout);
+  }
+  return code;
 }
