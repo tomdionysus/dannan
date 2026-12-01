@@ -13,7 +13,11 @@
 
 #include <gtest/gtest.h>
 
+#include <boost/asio/execution.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/require.hpp>
+#include <condition_variable>
 #include <future>
 #include <thread>
 
@@ -204,6 +208,73 @@ TEST(Channels, AStreamRefillsAGapFromTheSender) {
     EXPECT_EQ(inbox.messages[i - 1].payload, Bytes{i});
     EXPECT_EQ(inbox.messages[i - 1].lost, 0u);
   }
+}
+
+// A subscriber's executor that runs what it is given on the io context, as any would, but holds
+// whoever makes its `hold_at`th post until released: the instant a delivery is posted, frozen.
+struct Gate {
+  std::mutex mutex;
+  std::condition_variable changed;
+  int posts = 0;
+  int hold_at = 0;
+  bool holding = false;
+  bool released = false;
+};
+
+struct GatedExecutor {
+  asio::io_context::executor_type inner;
+  Gate* gate;
+
+  asio::execution_context& query(asio::execution::context_t) const noexcept { return inner.context(); }
+  GatedExecutor require(asio::execution::blocking_t::never_t) const { return *this; }
+  template <typename Function>
+  void execute(Function function) const {
+    {
+      std::unique_lock lock(gate->mutex);
+      if (++gate->posts == gate->hold_at) {
+        gate->holding = true;
+        gate->changed.notify_all();
+        gate->changed.wait(lock, [this] { return gate->released; });
+      }
+    }
+    asio::require(inner, asio::execution::blocking.never).execute(std::move(function));
+  }
+  friend bool operator==(const GatedExecutor& a, const GatedExecutor& b) noexcept { return a.inner == b.inner && a.gate == b.gate; }
+  friend bool operator!=(const GatedExecutor& a, const GatedExecutor& b) noexcept { return !(a == b); }
+};
+
+// 0.12.4: a stream's frames reach a subscriber in order even when a gap's replay and a new frame
+// settle at the same moment (hosted CI, 0.12.3: 1, 2, 5, 3, 4). The replay's first post (frame
+// 2) is held; frame 5 is published meanwhile from another thread; then the replay goes on.
+// Posted after the lock, frame 5 overtook the replay every time; posted under it, frame 5
+// waits for the lock the replay holds and comes last.
+TEST(Channels, AStreamKeepsItsOrderWhenAReplayAndANewFrameSettleTogether) {
+  Gate gate;
+  gate.hold_at = 2;  // the first post is frame 1, the second the replay's frame 2
+  Inbox inbox;
+  Pair pair;
+  for (auto* f : {pair.fa.get(), pair.fb.get()}) f->open("seq", Delivery::stream, 1 << 20);
+  pair.fb->subscribe("seq", "", GatedExecutor{pair.io.context.get_executor(), &gate}, inbox.handler());
+  pair.drop_to_b = [](const ChannelMessage& m) { return m.sequence == 2 || m.sequence == 3; };
+  for (uint8_t i = 1; i <= 4; ++i) pair.fa->publish("seq", "t", Bytes{i});
+  {
+    std::unique_lock lock(gate.mutex);
+    ASSERT_TRUE(gate.changed.wait_for(lock, 10s, [&] { return gate.holding; }));
+  }
+  auto fifth = std::async(std::launch::async, [&] { pair.fa->publish("seq", "t", Bytes{5}); });
+  // Without the fix the fifth is posted at once; with it, it waits on the lock until the replay
+  // is released. Either way it is released after this, so the bound decides nothing.
+  (void)fifth.wait_for(500ms);
+  {
+    std::lock_guard lock(gate.mutex);
+    gate.released = true;
+  }
+  gate.changed.notify_all();
+  fifth.get();
+  ASSERT_TRUE(inbox.wait_for(5));
+  std::vector<uint64_t> sequences;
+  for (const auto& m : inbox.messages) sequences.push_back(m.sequence);
+  EXPECT_EQ(sequences, (std::vector<uint64_t>{1, 2, 3, 4, 5}));
 }
 
 // What the sender's buffer no longer holds is lost, and the first message
