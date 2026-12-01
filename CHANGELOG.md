@@ -114,7 +114,9 @@ and bytes, the small-message reserve, and what a best-effort notification waits 
 `ClientOptions::ping_attempts`, `ping_attempt_floor`, `ping_retry_pause` and `max_reroutes`
 (`NodeConfig`, `cluster.ping.*`, `cluster.reroutes`); `Fanout::Hooks::warm_on_miss`
 (`NodeConfig::channel_warm_on_miss`, `cluster.channels.warm_on_miss`), the warm-up ping a publish
-sends on a miss; `NodeConfig::session_limits` passes `SessionLimits` to
+sends on a miss; `ListenerConfig::reuse_address`, `reuse_port`, `v6_only`, `backlog` and
+`stop_wait` (stop_accepting()'s 5 s); `identity::HardeningOptions` for `harden_process()`, core
+dumps and attaching chosen apart; `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default

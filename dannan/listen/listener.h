@@ -57,6 +57,16 @@ struct ListenerConfig {
   // executor as it is given, for a hosted system that confines its connections to one
   // strand of its own (Lir's review); the executor must then serialise them itself.
   bool strand_per_stream = true;
+  // The listening socket (0.13.0, the audit: the caller's, these defaults as before):
+  // SO_REUSEADDR, so a restart binds while old connections linger; SO_REUSEPORT, so several
+  // processes may share the port; IPV6_V6ONLY on an IPv6 address (none: the system's); and the
+  // backlog (0: the system's most). Not applied to an inherited socket.
+  bool reuse_address = true;
+  bool reuse_port = false;
+  std::optional<bool> v6_only;
+  int backlog = 0;
+  // How long stop_accepting() from a thread outside the io context waits for the acceptor's close.
+  std::chrono::milliseconds stop_wait{5000};
 };
 
 struct ListenerCounters {
