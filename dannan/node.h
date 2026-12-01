@@ -568,6 +568,14 @@ class Node final : public Context {
   // Keeps the CA's revocations not yet held and closes the revoked nodes'
   // sessions; what was new.
   std::vector<identity::Revocation> apply_revocations(const std::vector<identity::Revocation>& revocations);
+  // Who is told of each revocation newly held (Identity::watch_revocations).
+  struct RevocationWatcher {
+    boost::asio::any_io_executor executor;
+    std::function<void(identity::Revocation)> handler;
+  };
+  contract::Mutex _revocation_watch_mutex;
+  std::map<uint64_t, RevocationWatcher> _revocation_watchers DANNAN_GUARDED_BY(_revocation_watch_mutex);
+  uint64_t _next_revocation_watch DANNAN_GUARDED_BY(_revocation_watch_mutex) = 0;
   // Sends this node's revocations to a peer and keeps what it answers with.
   void exchange_revocations(std::optional<membership::NodeRecord> peer, const net::Endpoint& endpoint, std::chrono::milliseconds deadline);
   // The roster changed, or may have: tells the watchers what changed since

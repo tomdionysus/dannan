@@ -412,6 +412,13 @@ class Identity {
   virtual void revoke(const identity::Revocation& revocation) = 0;
   /// Every revocation held.
   virtual std::vector<identity::Revocation> revocations() const = 0;
+  /// Tells `handler` of each revocation newly held here, whichever way it came (revoke(), a peer,
+  /// the revocations file at start), once each, posted to `executor`, in order when it is a strand
+  /// (0.13.0; Dagda's lease-bound secrets rotate their shares on it). Waits on nothing.
+  /// @return an id for unwatch_revocations().
+  virtual uint64_t watch_revocations(boost::asio::any_io_executor executor, std::function<void(identity::Revocation)> handler) = 0;
+  /// Stops telling a handler; one already posted may still arrive.
+  virtual void unwatch_revocations(uint64_t id) = 0;
 
   /// Installs the scope source (contract/scope.h) the directory provides (Lugh). Without one, this
   /// node and any node of the cluster may write, and nobody else. Never waits.
@@ -464,6 +471,14 @@ class Faults {
   virtual void raise(std::string reason) = 0;
 };
 
+/// An interval the true time is within, Unix milliseconds (0.13.0, Manannan's RRSIG windows).
+struct TrueTime {
+  /// The earliest it can be.
+  uint64_t earliest_unix_ms = 0;
+  /// The latest.
+  uint64_t latest_unix_ms = 0;
+};
+
 /// The node's injected clocks, its executor, and a timer. Thread-safe.
 class Time {
  public:
@@ -480,6 +495,11 @@ class Time {
   virtual boost::asio::any_io_executor executor() const = 0;
   /// Posts `fn` to the node's executor after `delay` of the node's time. Waits on nothing.
   virtual void after(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
+  /// The node's wall time widened by the bound its clock is held to against its peers
+  /// (NodeConfig::clock_offset_bound): the true time lies within it while the cluster's clocks do.
+  /// Nothing while this node's clock is out of bounds, when it issues no hybrid-clock stamp either,
+  /// so a signature's validity window (an RRSIG's) is never drawn from a clock nobody vouches for.
+  virtual std::optional<TrueTime> true_time() const = 0;
 };
 
 /// What a hosted system receives at start, and the only way it touches the network: the design's
