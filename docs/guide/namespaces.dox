@@ -38,3 +38,6 @@
 
 /// @namespace dannan::config
 /// The configuration reader every node binary shares, and the node settings under cluster.*.
+
+/// @namespace dannan::dns
+/// The DNS client every project shares: the wire, and a Resolver over any servers, cached by TTL.
