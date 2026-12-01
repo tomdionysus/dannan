@@ -70,6 +70,7 @@ add_library(dannan SHARED
   listen/listener.cpp
   listen/rate_limiter.cpp
   listen/stream.cpp
+  http/client.cpp
   http/forms.cpp
   http/server.cpp
   http/static_site.cpp
