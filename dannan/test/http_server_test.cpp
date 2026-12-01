@@ -1,0 +1,548 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// The HTTP server (0.13.0, item 24; TODO/2026-11-29-http-core.md and its readers' answers): routes
+// and captures, the core's own answers and their bounds, bodies read and written in pieces, 100
+// continue, keep-alive, an unanswered exchange, the in-flight bound, deadlines, the health route,
+// forwarded fields from trusted proxies, and stopping. Every far end is a plain socket writing
+// HTTP/1.1 by hand, as any client would.
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <boost/asio/connect.hpp>
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/read.hpp>
+#include <boost/asio/read_until.hpp>
+#include <boost/asio/write.hpp>
+#include <boost/beast/core.hpp>
+#include <boost/beast/http.hpp>
+#include <chrono>
+#include <future>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "dannan/http/server.h"
+#include "dannan/listen/listener.h"
+#include "dannan/status/readiness.h"
+
+namespace dannan::http {
+namespace {
+
+namespace asio = boost::asio;
+namespace bhttp = boost::beast::http;
+using tcp = asio::ip::tcp;
+using namespace std::chrono_literals;
+
+struct Io {
+  asio::io_context context;
+  asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
+  std::vector<std::thread> threads;
+  Io() {
+    for (int i = 0; i < 2; ++i) threads.emplace_back([this] { context.run(); });
+  }
+  ~Io() {
+    work.reset();
+    context.stop();
+    for (auto& thread : threads) thread.join();
+  }
+};
+
+listen::ListenerConfig plain() {
+  listen::ListenerConfig config;
+  config.name = "web";
+  config.host = "127.0.0.1";
+  return config;
+}
+
+// A server on a plain listener of its own.
+struct Served {
+  Io io;
+  listen::StreamListener listener{io.context, plain()};
+  std::unique_ptr<Server> server;
+  Served(Router router, ServerOptions options = {}, status::Readiness* readiness = nullptr) {
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), readiness);
+    server->serve(listener);
+  }
+  ~Served() {
+    std::promise<void> stopped;
+    server->stop([&] { stopped.set_value(); });
+    stopped.get_future().wait_for(10s);
+    listener.stop();
+  }
+  uint16_t port() const { return listener.port(); }
+};
+
+// A client connection, written to by hand.
+struct Client {
+  asio::io_context io;
+  tcp::socket socket{io};
+  boost::beast::flat_buffer buffer;
+  explicit Client(uint16_t port) { socket.connect({asio::ip::make_address("127.0.0.1"), port}); }
+  void send(const std::string& text) { asio::write(socket, asio::buffer(text)); }
+  bhttp::response<bhttp::string_body> answer() {
+    bhttp::response<bhttp::string_body> out;
+    bhttp::read(socket, buffer, out);
+    return out;
+  }
+  // The answer to a HEAD: its head only.
+  bhttp::response<bhttp::empty_body> head_answer() {
+    bhttp::response_parser<bhttp::empty_body> parser;
+    parser.skip(true);
+    bhttp::read(socket, buffer, parser);
+    return parser.release();
+  }
+  bool ended() {
+    char byte;
+    boost::system::error_code error;
+    if (buffer.size() > 0) return false;
+    socket.read_some(asio::buffer(&byte, 1), error);
+    return static_cast<bool>(error);
+  }
+};
+
+std::string get(const std::string& target, const std::string& more = {}) { return "GET " + target + " HTTP/1.1\r\nHost: x\r\n" + more + "\r\n"; }
+
+// --- Routes ------------------------------------------------------------------
+
+TEST(HttpServer, RoutesCaptureSegmentsATailAndTheQuery) {
+  Router router;
+  router.add(Verb::get, "/repos/{name}/files/{rest...}", [](std::shared_ptr<Exchange> exchange) {
+    json::object body{{"name", exchange->parameters().at("name")}, {"rest", exchange->parameters().at("rest")}, {"path", exchange->path()}};
+    json::array query;
+    for (const auto& [name, value] : exchange->query()) query.emplace_back(json::array{json::string(name), json::string(value)});
+    body["query"] = std::move(query);
+    exchange->respond_json(Status::ok, body);
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/repos/a%20b/files/src/main.c?x=1&y=two+words&z"));
+  const auto answer = client.answer();
+  EXPECT_EQ(answer.result(), Status::ok);
+  EXPECT_EQ(answer[bhttp::field::content_type], "application/json");
+  EXPECT_EQ(answer.body(), R"({"name":"a b","rest":"src/main.c","path":"/repos/a b/files/src/main.c","query":[["x","1"],["y","two words"],["z",""]]})");
+}
+
+TEST(HttpServer, NoRouteIs404AndAnotherMethodIs405WithAllow) {
+  Router router;
+  router.add(Verb::get, "/thing", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  router.add(Verb::put, "/thing", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  Served served(std::move(router));
+  Client missing(served.port());
+  missing.send(get("/other"));
+  EXPECT_EQ(missing.answer().result(), Status::not_found);
+  Client wrong(served.port());
+  wrong.send("DELETE /thing HTTP/1.1\r\nHost: x\r\n\r\n");
+  const auto answer = wrong.answer();
+  EXPECT_EQ(answer.result(), Status::method_not_allowed);
+  EXPECT_EQ(answer[bhttp::field::allow], "GET, PUT");
+}
+
+// A fallback is told whether only the method differed, and which would have matched (Lugh).
+TEST(HttpServer, AFallbackIsToldWhatWouldHaveMatched) {
+  Router router;
+  router.add(Verb::post, "/login", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  router.fallback([](std::shared_ptr<Exchange> exchange, bool differs, std::vector<Verb> allowed) {
+    Response response;
+    response.status = Status::im_a_teapot;
+    response.body = std::string(differs ? "differs" : "none") + ":" + std::to_string(allowed.size());
+    exchange->respond(std::move(response));
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/login"));
+  EXPECT_EQ(client.answer().body(), "differs:1");
+  client.send(get("/nowhere"));
+  EXPECT_EQ(client.answer().body(), "none:0");
+}
+
+TEST(HttpServer, APatternThatCannotMatchIsRefused) {
+  Router router;
+  const Handler nothing = [](std::shared_ptr<Exchange>) {};
+  EXPECT_THROW(router.add(Verb::get, "relative", nothing), std::invalid_argument);
+  EXPECT_THROW(router.add(Verb::get, "/{rest...}/more", nothing), std::invalid_argument);
+  EXPECT_THROW(router.add(Verb::get, "/{a}/{a}", nothing), std::invalid_argument);
+  EXPECT_THROW(router.add(Verb::get, "/{}", nothing), std::invalid_argument);
+  EXPECT_NO_THROW(router.add(Verb::get, "/{a}/{b...}", nothing));
+}
+
+// --- The core's own answers --------------------------------------------------
+
+TEST(HttpServer, AMalformedTargetOrHeadIs400) {
+  Router router;
+  router.add(Verb::get, "/{x}", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  Served served(std::move(router));
+  Client escape(served.port());
+  escape.send(get("/a%zz"));
+  EXPECT_EQ(escape.answer().result(), Status::bad_request);
+  EXPECT_TRUE(escape.ended());
+  Client garbage(served.port());
+  garbage.send("NOT HTTP AT ALL\r\n\r\n");
+  EXPECT_EQ(garbage.answer().result(), Status::bad_request);
+}
+
+TEST(HttpServer, AHeadPastItsBoundsIs431) {
+  Router router;
+  router.add(Verb::get, "/", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  ServerOptions options;
+  options.header_bytes = 1024;
+  options.header_count = 3;
+  Served served(std::move(router), options);
+  Client large(served.port());
+  large.send(get("/", "X-Big: " + std::string(2000, 'a') + "\r\n"));
+  EXPECT_EQ(large.answer().result(), Status::request_header_fields_too_large);
+  Client many(served.port());
+  many.send(get("/", "A: 1\r\nB: 2\r\nC: 3\r\n"));
+  EXPECT_EQ(many.answer().result(), Status::request_header_fields_too_large);
+  Client fine(served.port());
+  fine.send(get("/", "A: 1\r\n"));
+  EXPECT_EQ(fine.answer().result(), Status::ok);
+}
+
+TEST(HttpServer, AHeadNotInByItsDeadlineIs408) {
+  ServerOptions options;
+  options.head_deadline = 200ms;
+  Served served(Router{}, options);
+  Client client(served.port());
+  client.send("GET / HTTP/1.1\r\n");
+  EXPECT_EQ(client.answer().result(), Status::request_timeout);
+  EXPECT_TRUE(client.ended());
+}
+
+// The core's answers carry default_headers, and error_body's body when it is set (Lugh's JSON).
+TEST(HttpServer, CoreAnswersCarryDefaultHeadersAndTheCallersBody) {
+  ServerOptions options;
+  options.default_headers.set("Strict-Transport-Security", "max-age=63072000");
+  options.error_body = [](Status status, const std::string& reason) {
+    Response response;
+    response.status = status;
+    response.headers.set(bhttp::field::content_type, "application/json");
+    response.body = "{\"error\":\"" + reason + "\"}";
+    return response;
+  };
+  Router router;
+  router.add(Verb::get, "/own", [](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    response.headers.set("Strict-Transport-Security", "max-age=1");
+    exchange->respond(std::move(response));
+  });
+  Served served(std::move(router), options);
+  Client client(served.port());
+  client.send(get("/missing"));
+  const auto missing = client.answer();
+  EXPECT_EQ(missing.result(), Status::not_found);
+  EXPECT_EQ(missing["Strict-Transport-Security"], "max-age=63072000");
+  EXPECT_EQ(missing.body(), "{\"error\":\"nothing is here\"}");
+  Client own(served.port());
+  own.send(get("/own"));
+  EXPECT_EQ(own.answer()["Strict-Transport-Security"], "max-age=1");
+}
+
+// --- Bodies ------------------------------------------------------------------
+
+TEST(HttpServer, AChunkedBodyIsReadWholeAndAnswered) {
+  Router router;
+  RouteOptions big;
+  big.body_limit = 1 << 20;
+  router.add(
+      Verb::post, "/echo",
+      [](std::shared_ptr<Exchange> exchange) {
+        exchange->read_whole(1 << 20, [exchange](std::optional<std::string> body, std::string why) {
+          Response response;
+          response.body = body ? *body : "failed: " + why;
+          exchange->respond(std::move(response));
+        });
+      },
+      big);
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send("POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n");
+  EXPECT_EQ(client.answer().body(), "hello world");
+  // The connection goes on: the body was read to its end.
+  client.send("POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\nabc");
+  EXPECT_EQ(client.answer().body(), "abc");
+}
+
+TEST(HttpServer, ABodyIsReadInPiecesOfAtMostTheRoomAsked) {
+  Router router;
+  router.add(Verb::put, "/pieces", [](std::shared_ptr<Exchange> exchange) {
+    auto sizes = std::make_shared<std::string>();
+    auto next = std::make_shared<std::function<void()>>();
+    *next = [exchange, sizes, next] {
+      exchange->read_body(4, [exchange, sizes, next](std::optional<std::string> piece, std::string) {
+        if (!piece || piece->empty()) {
+          Response response;
+          response.body = *sizes;
+          exchange->respond(std::move(response));
+          *next = nullptr;
+          return;
+        }
+        *sizes += std::to_string(piece->size());
+        (*next)();
+      });
+    };
+    (*next)();
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send("PUT /pieces HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n0123456789");
+  EXPECT_EQ(client.answer().body(), "442");
+}
+
+TEST(HttpServer, ABodyPastTheRoutesLimitIs413) {
+  Router router;
+  RouteOptions small;
+  small.body_limit = 8;
+  router.add(
+      Verb::post, "/small",
+      [](std::shared_ptr<Exchange> exchange) {
+        exchange->read_whole(1 << 20, [exchange](std::optional<std::string> body, std::string) {
+          if (body) exchange->respond({});
+        });
+      },
+      small);
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send("POST /small HTTP/1.1\r\nHost: x\r\nContent-Length: 20\r\n\r\n01234567890123456789");
+  EXPECT_EQ(client.answer().result(), Status::payload_too_large);
+  EXPECT_TRUE(client.ended());
+}
+
+// Expect: 100-continue is answered by the first read, and never when the handler answers without
+// reading (Ilmarinen's 401 before a push).
+TEST(HttpServer, OneHundredContinueComesWithTheFirstReadOnly) {
+  Router router;
+  router.add(Verb::post, "/read", [](std::shared_ptr<Exchange> exchange) {
+    exchange->read_whole(1024, [exchange](std::optional<std::string> body, std::string) {
+      Response response;
+      response.body = body.value_or("none");
+      exchange->respond(std::move(response));
+    });
+  });
+  router.add(Verb::post, "/refuse", [](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    response.status = Status::unauthorized;
+    exchange->respond(std::move(response));
+  });
+  Served served(std::move(router));
+  Client reading(served.port());
+  reading.send("POST /read HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n");
+  asio::read_until(reading.socket, reading.buffer, "\r\n\r\n");
+  const std::string interim(static_cast<const char*>(reading.buffer.data().data()), reading.buffer.size());
+  EXPECT_EQ(interim, "HTTP/1.1 100 Continue\r\n\r\n");
+  reading.buffer.consume(reading.buffer.size());
+  reading.send("data");
+  EXPECT_EQ(reading.answer().body(), "data");
+  Client refused(served.port());
+  refused.send("POST /refuse HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n");
+  const auto answer = refused.answer();
+  EXPECT_EQ(answer.result(), Status::unauthorized);
+  // The body was never read: the connection closes after the answer.
+  EXPECT_TRUE(refused.ended());
+}
+
+TEST(HttpServer, AnAnswerIsStreamedInPieces) {
+  Router router;
+  router.add(Verb::get, "/stream", [](std::shared_ptr<Exchange> exchange) {
+    Headers headers;
+    headers.set(bhttp::field::content_type, "text/plain");
+    exchange->begin(Status::ok, std::move(headers), std::nullopt, [exchange](bool ok) {
+      if (!ok) return;
+      exchange->write("one ", [exchange](bool) { exchange->write("two", [exchange](bool) { exchange->end(); }); });
+    });
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/stream"));
+  const auto answer = client.answer();
+  EXPECT_TRUE(answer.chunked());
+  EXPECT_EQ(answer.body(), "one two");
+  // Keep-alive after a streamed answer.
+  client.send(get("/stream"));
+  EXPECT_EQ(client.answer().body(), "one two");
+}
+
+TEST(HttpServer, HeadAnswersTheLengthAndNoBody) {
+  Router router;
+  router.add(Verb::head, "/doc", [](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    response.body = "twelve bytes";
+    exchange->respond(std::move(response));
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send("HEAD /doc HTTP/1.1\r\nHost: x\r\n\r\n");
+  const auto answer = client.head_answer();
+  EXPECT_EQ(answer.result(), Status::ok);
+  EXPECT_EQ(answer[bhttp::field::content_length], "12");
+}
+
+// --- Exchanges ---------------------------------------------------------------
+
+TEST(HttpServer, AnExchangeDroppedUnansweredIs500AndASecondAnswerDoesNothing) {
+  Router router;
+  router.add(Verb::get, "/drop", [](std::shared_ptr<Exchange>) {});
+  router.add(Verb::get, "/twice", [](std::shared_ptr<Exchange> exchange) {
+    Response first;
+    first.body = "first";
+    exchange->respond(std::move(first));
+    Response second;
+    second.body = "second";
+    exchange->respond(std::move(second));
+  });
+  Served served(std::move(router));
+  Client dropped(served.port());
+  dropped.send(get("/drop"));
+  EXPECT_EQ(dropped.answer().result(), Status::internal_server_error);
+  Client twice(served.port());
+  twice.send(get("/twice"));
+  EXPECT_EQ(twice.answer().body(), "first");
+  twice.send(get("/twice"));
+  EXPECT_EQ(twice.answer().body(), "first");
+}
+
+TEST(HttpServer, PastTheInFlightBoundIs503WithRetryAfter) {
+  auto held = std::make_shared<std::promise<std::shared_ptr<Exchange>>>();
+  Router router;
+  router.add(Verb::get, "/hold", [held](std::shared_ptr<Exchange> exchange) { held->set_value(exchange); });
+  router.add(Verb::get, "/quick", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  ServerOptions options;
+  options.in_flight = 1;
+  Served served(std::move(router), options);
+  Client holder(served.port());
+  holder.send(get("/hold"));
+  auto exchange = held->get_future().get();
+  EXPECT_EQ(served.server->in_flight(), 1u);
+  Client turned(served.port());
+  turned.send(get("/quick"));
+  const auto answer = turned.answer();
+  EXPECT_EQ(answer.result(), Status::service_unavailable);
+  EXPECT_EQ(answer[bhttp::field::retry_after], "1");
+  exchange->respond({});
+  EXPECT_EQ(holder.answer().result(), Status::ok);
+}
+
+TEST(HttpServer, AnExchangeWithNoProgressForItsIdleDeadlineIsClosed) {
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  auto arrived = std::make_shared<std::promise<void>>();
+  Router router;
+  RouteOptions quick;
+  quick.idle = 200ms;
+  router.add(
+      Verb::get, "/stall",
+      [held, arrived](std::shared_ptr<Exchange> exchange) {
+        *held = exchange;
+        arrived->set_value();
+      },
+      quick);
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/stall"));
+  arrived->get_future().wait();
+  EXPECT_TRUE(client.ended());
+}
+
+TEST(HttpServer, AnExchangeIsClosedAtItsTotalDeadlineThoughItProgresses) {
+  Router router;
+  RouteOptions bounded;
+  bounded.total = 300ms;
+  router.add(
+      Verb::get, "/drip",
+      [](std::shared_ptr<Exchange> exchange) {
+        exchange->begin(Status::ok, {}, std::nullopt, [exchange](bool) {
+          auto drip = std::make_shared<std::function<void(bool)>>();
+          *drip = [exchange, drip](bool ok) {
+            if (!ok) {
+              *drip = nullptr;
+              return;
+            }
+            std::this_thread::sleep_for(20ms);
+            exchange->write("x", *drip);
+          };
+          (*drip)(true);
+        });
+      },
+      bounded);
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/drip"));
+  bhttp::response<bhttp::string_body> answer;
+  boost::system::error_code error;
+  bhttp::read(client.socket, client.buffer, answer, error);
+  EXPECT_TRUE(error);
+}
+
+// --- Health ------------------------------------------------------------------
+
+TEST(HttpServer, TheHealthRouteFollowsReadiness) {
+  status::Readiness readiness;
+  readiness.close_declarations();
+  readiness.control_plane(true);
+  Served served(Router{}, {}, &readiness);
+  Client client(served.port());
+  client.send(get("/health"));
+  const auto ready = client.answer();
+  EXPECT_EQ(ready.result(), Status::ok);
+  EXPECT_EQ(ready.body(), R"({"health":"ready","checks":[]})");
+  readiness.set("louhi.runtime", status::Health::not_ready, "docker did not answer");
+  client.send(get("/health"));
+  const auto unready = client.answer();
+  EXPECT_EQ(unready.result(), Status::service_unavailable);
+  EXPECT_EQ(unready.body(), R"({"health":"not_ready","checks":[{"name":"louhi.runtime","health":"not_ready"}]})");
+  EXPECT_EQ(unready.body().find("docker"), std::string::npos);
+}
+
+// --- Forwarded ---------------------------------------------------------------
+
+TEST(HttpServer, ForwardedFieldsAreBelievedOnlyFromATrustedProxy) {
+  Request head;
+  head.set(bhttp::field::x_forwarded_for, "203.0.113.9, 10.0.0.5");
+  head.set(bhttp::field::x_forwarded_proto, "https");
+  const auto proxy = asio::ip::make_address("10.0.0.2");
+  const std::vector<listen::Prefix> trusted{listen::Prefix::parse("10.0.0.0/8")};
+  EXPECT_EQ(detail::forwarded_client(head, proxy, trusted), asio::ip::make_address("203.0.113.9"));
+  EXPECT_EQ(detail::forwarded_scheme(head, proxy, trusted, "http"), "https");
+  const auto stranger = asio::ip::make_address("198.51.100.7");
+  EXPECT_EQ(detail::forwarded_client(head, stranger, trusted), stranger);
+  EXPECT_EQ(detail::forwarded_scheme(head, stranger, trusted, "http"), "http");
+  Request standard;
+  standard.set(bhttp::field::forwarded, "for=\"[2001:db8::1]:4711\";proto=https, for=10.0.0.5");
+  EXPECT_EQ(detail::forwarded_client(standard, proxy, trusted), asio::ip::make_address("2001:db8::1"));
+  EXPECT_EQ(detail::forwarded_scheme(standard, proxy, trusted, "http"), "https");
+}
+
+TEST(HttpServer, TheTargetIsSplitAndDecodedStrictly) {
+  const auto target = detail::parse_target("/a%2Fb/c?k=v%20w&k=2");
+  EXPECT_EQ(target.segments, (std::vector<std::string>{"a/b", "c"}));
+  EXPECT_EQ(target.query.count("k"), 2u);
+  EXPECT_THROW(detail::parse_target("http://absolute/"), std::invalid_argument);
+  EXPECT_THROW(detail::parse_target("/x?y=%g1"), std::invalid_argument);
+}
+
+// --- Stopping ----------------------------------------------------------------
+
+TEST(HttpServer, StopClosesIdleConnectionsAndTellsWhenAllHaveGone) {
+  Router router;
+  router.add(Verb::get, "/", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  Io io;
+  listen::StreamListener listener(io.context, plain());
+  Server server(io.context.get_executor(), {}, std::move(router));
+  server.serve(listener);
+  Client client(listener.port());
+  client.send(get("/"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  std::promise<void> stopped;
+  server.stop([&] { stopped.set_value(); });
+  EXPECT_EQ(stopped.get_future().wait_for(10s), std::future_status::ready);
+  EXPECT_TRUE(client.ended());
+}
+
+}  // namespace
+}  // namespace dannan::http
