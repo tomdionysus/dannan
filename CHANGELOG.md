@@ -61,6 +61,11 @@ default; `TODO/2026-11-29-nanny-audit.md`). Changed defaults first, as they chan
   and `argon2id` take any well-formed cost; an empty custody passphrase is allowed;
   `KeySource::node_key_algorithm`.
 
+Fixed: `contract::TimeWait` armed its timer in poll() and cancelled it from cancel()'s handler,
+both posted to the executor it was given, so on a multi-threaded io_context a cancel raced a
+rearm (Dagda's TSan, 2026-11-29 and 2026-12-01, through every call watchdog). The wait now makes
+its own strand over that executor for its timer; its task is still posted to the executor itself.
+
 No RSA (0.12.3, carried on; the maintainer's rule, 2026-11-30: no RSA except where an external
 system forces it). `identity::verify_rs256` is removed. A `TlsTuning` list cannot bring RSA back:
 `rsa_free_cipher_rule` is appended to the caller's cipher list, and signature algorithms naming RSA
