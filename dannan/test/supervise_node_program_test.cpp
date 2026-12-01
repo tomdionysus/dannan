@@ -9,7 +9,8 @@
 // Kvasir and Louhi), through a probe binary made of it alone: --version and --help, command words,
 // the exit codes, before_start, prepare before start, the status line, SIGHUP reloading and never
 // stopping, a signal draining in order (drain, on_stop, the node's stop, on_exit), a drain step
-// left at its deadline, a second signal stopping at once, and node.seconds.
+// left at its deadline, its done called after the helper returned, a second signal stopping at
+// once, and node.seconds.
 
 #include <gtest/gtest.h>
 #include <signal.h>
@@ -145,6 +146,19 @@ TEST(NodeProgram, ADrainStepNotDoneByTheDeadlineIsLeft) {
   ASSERT_TRUE(line_with(*child, "probe.exit", seen));
   EXPECT_EQ(exit_of(*child), 0);
   EXPECT_LT(Clock::now() - signalled, 15s);
+}
+
+// A drain step's done may come from any thread at any time: after the deadline and after the helper
+// has returned, it does nothing (it once posted to the io context the helper had destroyed).
+TEST(NodeProgram, ADoneCalledAfterTheHelperReturnedDoesNothing) {
+  Probe probe;
+  auto child = probe.node().with({"--probe-drain-ms", "late", "--node-drain-ms", "200"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*child, "probe.started", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  child->signal(SIGTERM);
+  ASSERT_TRUE(line_with(*child, "probe.exit", seen));
+  ASSERT_TRUE(line_with(*child, "probe.late", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  EXPECT_EQ(exit_of(*child), 0);
 }
 
 TEST(NodeProgram, ASecondSignalStopsAtOnce) {
