@@ -21,7 +21,10 @@ The gate, fresh clones of 0e6630d on the build cluster:
 - ASan and UBSan: 1235 passed, no reports.
 - TSan: 1235 passed, no reports.
 - abidiff against 0.12.3: no change.
-- Hosted CI on main, and the packages from its artifacts.
+- Hosted CI on main: all green but the clang job, which could not compile the new test (an unused
+  `operator!=` in its executor, -Wunneeded-internal-declaration under -Werror; C++20 writes it).
+  The library and the packages are unaffected (GCC, both deb jobs green); the tag stands and develop
+  carries the fix (cbea589 on the port). The packages are from its artifacts.
 
 ## 0.12.3, 2026-11-30: no RSA anywhere
 
