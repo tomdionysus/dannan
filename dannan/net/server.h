@@ -27,12 +27,6 @@
 
 namespace dannan::net {
 
-std::chrono::seconds keepalive_interval{15};
-int keepalive_count = 4;
-// The congestion control asked for where the platform offers a choice; empty: the system's.
-std::string congestion_control = "bbr";
-};
-
 // Applies `options` to a peer socket. Returns whether it got the congestion control asked for.
 // Its absence is warned of once per process, through `log`, naming the reason. Where the platform
 // has no choice of congestion control, or none is asked for, nothing is.

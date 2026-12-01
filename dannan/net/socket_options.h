@@ -22,5 +22,10 @@ struct PeerSocketOptions {
   // SO_KEEPALIVE, and its timings when on.
   bool keepalive = true;
   std::chrono::seconds keepalive_idle{60};
+  std::chrono::seconds keepalive_interval{15};
+  int keepalive_count = 4;
+  // The congestion control asked for where the platform offers a choice; empty: the system's.
+  std::string congestion_control = "bbr";
+};
 
 }  // namespace dannan::net
