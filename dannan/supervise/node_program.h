@@ -84,7 +84,8 @@ class Program {
   virtual void say(const json::object& event) = 0;
   /// A step the drain waits for, given the drain's deadline: it calls `done` once its work has
   /// ended (Kvasir's open transactions, Lugh's sessions). Posted to the io context, in the order
-  /// added. A step that has not called done by node.drain_ms is left, and the stop goes on.
+  /// added. A step that has not called done by node.drain_ms is left, and the stop goes on. done
+  /// may be called from any thread at any time; once the drain is over, it does nothing.
   virtual void on_drain(std::function<void(contract::Deadline, std::function<void()> done)> step) = 0;
   /// After the drain, before the node stops (Kvasir's rollback, Lugh's pools), in the order added.
   virtual void on_stop(std::function<void()> step) = 0;
@@ -98,6 +99,13 @@ class Program {
   /// Begins the drain a first signal begins (Mimir's SHUTDOWN). Posted; waits on nothing.
   virtual void stop() = 0;
 };
+
+/// Declares every setting run_node_program reads besides the program's own, under `prefix`: the
+/// node settings (config::add_node_settings), log.level and log.format, node.io_threads,
+/// node.drain_ms, node.status_ms and node.seconds, and the toggles init_custody, show_identity,
+/// version and help. The helper calls it itself; a binary's tests call it to declare exactly what
+/// the helper reads (Lugh's ask, 0.13.0).
+void add_program_settings(config::Reader& reader, const std::string& prefix);
 
 /// Runs a node binary.
 ///

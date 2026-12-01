@@ -40,6 +40,7 @@ Depends:
  libdannan0.13 (= ${binary:Version}),
  libboost-dev (>= 1.83),
  libssl-dev,
+ libyaml-cpp-dev (>= 0.7),
  ${misc:Depends},
 Description: network layer for a cluster of trusted machines (development files)
  Dannan makes a set of nodes, on any mix of home hardware and rented cloud

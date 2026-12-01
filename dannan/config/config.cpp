@@ -35,8 +35,23 @@ const char* kind_name(Setting::Kind kind) {
       return "a list";
     case Setting::Kind::toggle:
       return "true or false";
+    case Setting::Kind::node:
+      return "a block";
   }
   return "a value";
+}
+
+// `over` merged into `base`: maps key by key, `over` winning; anything else in `over` replaces.
+void merge(YAML::Node base, const YAML::Node& over) {
+  for (const auto& entry : over) {
+    const auto name = entry.first.as<std::string>();
+    YAML::Node into = base[name];
+    if (into.IsMap() && entry.second.IsMap()) {
+      merge(into, entry.second);
+    } else {
+      base[name] = YAML::Clone(entry.second);
+    }
+  }
 }
 
 std::optional<bool> parse_toggle(const std::string& text) {
@@ -66,17 +81,19 @@ class Layering {
     for (const auto& setting : reader.settings) _by_key.emplace(setting.key, &setting);
   }
 
-  void file(const std::string& path) {
+  // Reads `path` into the settings and returns its tree; an empty file is a file of defaults, an
+  // empty map.
+  YAML::Node file(const std::string& path) {
     YAML::Node root;
     try {
       root = YAML::LoadFile(path);
     } catch (const YAML::Exception& error) {
       throw ConfigError(path + ": " + error.what());
     }
-    // An empty file is a file of defaults.
-    if (!root || root.IsNull()) return;
+    if (!root || root.IsNull()) return YAML::Node(YAML::NodeType::Map);
     if (!root.IsMap()) throw ConfigError(path + ": the top level must be a map");
     walk(root, "", path);
+    return root;
   }
 
   void set(const Setting& setting, std::vector<std::string> items, const std::string& source) {
@@ -106,7 +123,8 @@ class Layering {
       const auto key = prefix.empty() ? name : prefix + "." + name;
       const auto& node = entry.second;
       if (const auto* known = setting(key)) {
-        take(*known, node, path);
+        // A node setting's subtree is the binary's to read, through Settings::node.
+        if (known->kind != Setting::Kind::node) take(*known, node, path);
         continue;
       }
       if (is_section(key)) {
@@ -213,7 +231,30 @@ std::optional<std::string> Settings::choice(const std::string& key, const std::v
   throw refuse(key, wanted);
 }
 
+YAML::Node Settings::node(const std::string& key) const {
+  // Absent: an undefined node, which tests false (yaml-cpp's default node is a defined null).
+  const auto absent = [] { return YAML::Node(YAML::NodeType::Undefined); };
+  YAML::Node at;
+  at.reset(_document);
+  size_t from = 0;
+  while (from <= key.size()) {
+    const auto dot = key.find('.', from);
+    const auto part = key.substr(from, dot == std::string::npos ? std::string::npos : dot - from);
+    if (!at.IsMap()) return absent();
+    const YAML::Node& here = at;
+    const YAML::Node next = here[part];
+    if (!next) return absent();
+    at.reset(next);
+    if (dot == std::string::npos) break;
+    from = dot + 1;
+  }
+  return YAML::Clone(at);
+}
+
 Settings Reader::read(const std::vector<std::string>& arguments) const {
+  for (const auto& setting : settings)
+    if (setting.kind == Setting::Kind::node && (!setting.flag.empty() || !setting.variable.empty()))
+      throw std::invalid_argument(setting.key + ": a node setting has no flag or variable (a block has no form for either)");
   Settings out;
   Layering layers(*this, out);
 
@@ -278,13 +319,13 @@ Settings Reader::read(const std::vector<std::string>& arguments) const {
     path = default_path;
   }
   if (!path.empty()) {
-    layers.file(path);
+    merge(out._document, layers.file(path));
     out.path = path;
     // Secrets sit beside the configuration, in the same shape, and win
     // over it.
     const auto secrets = secrets_name.empty() ? std::string() : (std::filesystem::path(path).parent_path() / secrets_name).string();
     if (!secrets.empty() && std::filesystem::is_regular_file(secrets)) {
-      layers.file(secrets);
+      merge(out._document, layers.file(secrets));
       out.secrets_path = secrets;
     }
   }

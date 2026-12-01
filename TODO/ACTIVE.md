@@ -7,22 +7,20 @@ they land, with what shipped and the gate counts. The Cluster Stack's items are 
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-11-30, night)
+## Resume here (2026-12-01)
 
-**0.12.3 (no RSA) is released**; its debs are staged in incoming, and the apt upload is the
-maintainer's (Dagda's deb build waits on it). **0.12.4** (a stream channel's order, found by
-0.12.3's hosted CI) is on fix/stream-order-0.12: proven red and green, gate running. Then this
-branch (feature/tls-forward-secrecy: the no-RSA port with `ClientTls::allow_rsa`) lands on
-develop after ASan and TSan, with 0.12.4 carried over.
+**0.12.3 and 0.12.4 are released**; their debs are staged in incoming, and the apt upload is the
+maintainer's. The no-RSA port, TimeWait's own strand and the config rework are on develop.
 
-**Next for 0.13.0, ahead of section B** (Dagda 0.5.1 waits on 0.13.0, the maintainer, 2026-12-01:
-no suppression, no test excluded): TimeWait's own strand (the race below, under "Earlier").
+**The config rework landed** (the maintainer, 2026-12-01, on Manannan's plugin blocks):
+`Settings::document()`, `Settings::node(key)`, `Setting::Kind::node`, yaml-cpp public, and
+`supervise::add_program_settings` (Lugh's ask). Its gate found a real fault in the node-program
+helper: a drain step's `done` posted to the io context, so a late or foreign-thread `done` touched
+it as or after it was destroyed. `done` now counts under the drain's own lock (red under ASan 3 of 3
+without the fix, green 3 of 3). Gate: release, ASan and TSan 1330.
 
-**config::Reader reworked to give the caller yaml-cpp's native `YAML::Node`** (the maintainer,
-2026-12-01, answering Manannan's ask for plugin blocks: maps and lists of maps a program reads
-itself, which the reader now warns about as misspellings). In 0.13.0: work out the shape (the
-layered file and secrets as a node, how flags and variables still override, what is warned
-about), send it to Manannan before it lands.
+**0.13.0 keeps its full plan** (the maintainer, 2026-12-01: section B, the HTTP core and the DNS
+client all ship in it). Next: section B of the audit (about 50 hard-coded values become settings).
 
 **Fixed on this branch, 2026-12-01:** a session closed as "peer closed" instead of "retired" when
 the peer's close was read before this end's own retire write had completed
