@@ -3,6 +3,26 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.12.4, 2026-12-01: a stream channel keeps its order when a replay and a new frame settle together
+
+Hosted CI on 0.12.3 failed two tests the RSA work never touched. One was a real bug, older than
+0.12.3: a stream channel settled its ready frames under the lock and posted them after it, so a
+gap's replay (on the io thread) and a new frame (on the publisher's) settled together interleaved
+their posts, and the subscriber saw 1, 2, 5, 3, 4. Fixed as the ordered channel already was: posted
+under the lock. Proven by a test whose subscriber executor holds the replay's first post while
+frame 5 is published from another thread: 1, 5, 2, 3, 4 on the 0.12.3 code three runs of three,
+in order on the fix three of three. The other was the scheduler test's race (the 503 goes from
+inside `Answer::hold`, before the handler counts it; seen on develop 2026-11-29 too): it waits
+now. The maintainer chose a patch, 2026-11-30. Branch fix/stream-order-0.12 off 0.12.3, merged to
+main as 8145351, tagged 0.12.4.
+
+The gate, fresh clones of 3e80d0e on the build cluster:
+- release: 1235 passed.
+- ASan and UBSan: 1235 passed, no reports.
+- TSan: 1235 passed, no reports.
+- abidiff against 0.12.3: no change.
+- Hosted CI on main, and the packages from its artifacts.
+
 ## 0.12.3, 2026-11-30: no RSA anywhere
 
 The maintainer's RSA-2048 audit and ruling: RSA may have been broken, so the stack takes none,
