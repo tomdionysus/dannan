@@ -111,6 +111,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.thread_restart_ms`, `.thread_restart_max_ms` | a failed loop thread's first restart wait (1000), doubling to this (60000) |
 | `cluster.clock_probe_ms` | the longest a clock probe waits (2000, or the heartbeat when shorter) |
 | `cluster.certificate_warning_ms` | how long before its certificate expires the node says degraded (seven days) |
+| `cluster.external_ip.enabled`, `.host`, `.family` | look up the address the internet sees (no), from this service (icanhazip.com, held to the same no-RSA rule), over `any`, `v4` or `v6` |
 | `cluster.channels.warm_on_miss` | whether a publish that finds no route to a subscriber pings it to warm one (yes) |
 | `cluster.reroutes` | how many times a call refused by a session retiring under it is routed again (3) |
 | `cluster.tcp.congestion_control` | a congestion control by name where the platform offers a choice (bbr); empty: the system's |

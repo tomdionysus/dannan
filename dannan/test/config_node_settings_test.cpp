@@ -102,9 +102,12 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.thread_restart_ms",
                           "cluster.thread_restart_max_ms",
                           "cluster.clock_probe_ms",
-                          "cluster.certificate_warning_ms"})
+                          "cluster.certificate_warning_ms",
+                          "cluster.external_ip.enabled",
+                          "cluster.external_ip.host",
+                          "cluster.external_ip.family"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 69u);
+  EXPECT_EQ(reader.settings.size(), 72u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -272,6 +275,12 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(defaults.telemetry_floor, milliseconds(250));
   EXPECT_EQ(defaults.telemetry_gossip_records, 64u);
   EXPECT_EQ(defaults.certificate_warning, std::chrono::hours(24 * 7));
+  const auto lookup =
+      node_config(reader.read({"--cluster-external-ip-enabled", "--cluster-external-ip-host", "ip.example.net", "--cluster-external-ip-family", "v6"}));
+  EXPECT_TRUE(lookup.connectivity.external_ip.enabled);
+  EXPECT_EQ(lookup.connectivity.external_ip.host, "ip.example.net");
+  EXPECT_EQ(lookup.connectivity.external_ip.family, reach::AddressFamily::v6);
+  EXPECT_THROW(node_config(reader.read({"--cluster-external-ip-family", "v5"})), ConfigError);
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.

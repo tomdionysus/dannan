@@ -79,7 +79,13 @@ TEST(Upnp, KnowsAPrivateWan) {
 struct FakeIgd {
   asio::io_context io;
   asio::ip::tcp::acceptor acceptor{io, {asio::ip::address_v4::loopback(), 0}};
-  std::map<std::string, std::pair<std::string, std::string>> mappings;
+  // By "port/protocol": the client, the port and the description.
+  struct Entry {
+    std::string client;
+    std::string port;
+    std::string description;
+  };
+  std::map<std::string, Entry> mappings;
   std::string status = "Connected";
   std::thread thread;
   std::atomic<bool> stopping{false};
@@ -134,16 +140,18 @@ struct FakeIgd {
       } else if (head.find("#GetExternalIPAddress") != std::string::npos) {
         reply = "<s:Envelope><s:Body><u:R><NewExternalIPAddress>203.0.113.5</NewExternalIPAddress></u:R></s:Body></s:Envelope>";
       } else if (head.find("#GetSpecificPortMappingEntry") != std::string::npos) {
-        const auto found = mappings.find(value("NewExternalPort"));
+        const auto found = mappings.find(value("NewExternalPort") + "/" + value("NewProtocol"));
         reply = found == mappings.end()
                     ? "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>714</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
-                    : "<s:Envelope><s:Body><u:R><NewInternalPort>" + found->second.second + "</NewInternalPort><NewInternalClient>" + found->second.first +
-                          "</NewInternalClient></u:R></s:Body></s:Envelope>";
+                    : "<s:Envelope><s:Body><u:R><NewInternalPort>" + found->second.port + "</NewInternalPort><NewInternalClient>" + found->second.client +
+                          "</NewInternalClient><NewPortMappingDescription>" + found->second.description +
+                          "</NewPortMappingDescription></u:R></s:Body></s:Envelope>";
       } else if (head.find("#AddPortMapping") != std::string::npos) {
-        mappings[value("NewExternalPort")] = {value("NewInternalClient"), value("NewInternalPort")};
+        mappings[value("NewExternalPort") + "/" + value("NewProtocol")] = {value("NewInternalClient"), value("NewInternalPort"),
+                                                                           value("NewPortMappingDescription")};
         reply = "<s:Envelope><s:Body><u:R/></s:Body></s:Envelope>";
       } else if (head.find("#DeletePortMapping") != std::string::npos) {
-        mappings.erase(value("NewExternalPort"));
+        mappings.erase(value("NewExternalPort") + "/" + value("NewProtocol"));
         reply = "<s:Envelope><s:Body><u:R/></s:Body></s:Envelope>";
       }
     }
@@ -173,6 +181,25 @@ TEST(Upnp, MapsAPortThroughAGateway) {
   EXPECT_FALSE(gateway.mapping(7437));
   igd.status = "Disconnected";
   EXPECT_FALSE(gateway.discover(std::chrono::seconds(2), error)->usable);
+}
+
+// A gateway's protocol is the caller's (0.13.0, the audit): a UDP mapping is its own, apart from
+// TCP's on the same port, and a mapping reads back its description.
+TEST(Upnp, AGatewayMapsTheProtocolItWasMadeFor) {
+  FakeIgd igd;
+  UpnpGateway udp({igd.location()}, 1 << 20, "UDP");
+  UpnpGateway tcp({igd.location()});
+  std::string error;
+  ASSERT_TRUE(udp.discover(std::chrono::seconds(2), error)) << error;
+  ASSERT_TRUE(tcp.discover(std::chrono::seconds(2), error)) << error;
+  EXPECT_EQ(udp.add(5353, 5353, "127.0.0.1", "dns 5353", 0), "");
+  const auto made = udp.mapping(5353);
+  ASSERT_TRUE(made);
+  EXPECT_EQ(made->description, "dns 5353");
+  EXPECT_FALSE(tcp.mapping(5353));
+  EXPECT_EQ(udp.remove(5353), 0);
+  EXPECT_FALSE(udp.mapping(5353));
+  EXPECT_THROW(UpnpGateway({}, 1 << 20, "SCTP"), std::invalid_argument);
 }
 
 TEST(Upnp, ADiscoveryThatFindsNothingSaysSo) {

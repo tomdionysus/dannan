@@ -133,6 +133,9 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.thread_restart_max_ms", Kind::value, "milliseconds, its longest (60000)");
   add("cluster.clock_probe_ms", Kind::value, "milliseconds a clock probe waits at most (2000)");
   add("cluster.certificate_warning_ms", Kind::value, "milliseconds before expiry the node says degraded (604800000)");
+  add("cluster.external_ip.enabled", Kind::toggle, "look up the address the internet sees (no)");
+  add("cluster.external_ip.host", Kind::value, "the lookup service's host (icanhazip.com)");
+  add("cluster.external_ip.family", Kind::value, "any, v4 or v6 (any)");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -194,6 +197,10 @@ NodeConfig node_config(const Settings& settings) {
   if (const auto value = ms("cluster.thread_restart_max_ms")) out.thread_restart_backoff_max = *value;
   if (const auto value = ms("cluster.clock_probe_ms")) out.clock_probe_deadline = *value;
   if (const auto value = ms_or_zero("cluster.certificate_warning_ms")) out.certificate_warning = *value;
+  if (const auto on = settings.toggle("cluster.external_ip.enabled")) out.connectivity.external_ip.enabled = *on;
+  if (const auto host = settings.text("cluster.external_ip.host")) out.connectivity.external_ip.host = *host;
+  if (const auto family = settings.choice("cluster.external_ip.family", {"any", "v4", "v6"}))
+    out.connectivity.external_ip.family = *family == "v4" ? reach::AddressFamily::v4 : *family == "v6" ? reach::AddressFamily::v6 : reach::AddressFamily::any;
   if (const auto value = settings.number("cluster.max_frame", net::min_frame_size, net::max_frame_size)) out.max_frame = static_cast<size_t>(*value);
   if (const auto value = settings.number("cluster.memory_bytes", 1, std::numeric_limits<uint64_t>::max())) out.memory_bytes = *value;
   if (const auto value = settings.number("cluster.memory_limit_bytes", 0, std::numeric_limits<uint64_t>::max())) out.memory_limit_bytes = *value;
