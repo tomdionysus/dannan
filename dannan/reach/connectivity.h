@@ -82,8 +82,9 @@ class Gateway {
   virtual int remove(uint16_t external_port) = 0;
 };
 
-// This node's address as the internet sees it; throws with the reason.
-using ExternalIpLookup = std::function<std::string(std::chrono::milliseconds timeout)>;
+// This node's address as the internet sees it over `family` (0.13.0: a family asked, so a node
+// learns its IPv4 and IPv6 addresses apart); throws with the reason.
+using ExternalIpLookup = std::function<std::string(std::chrono::milliseconds timeout, AddressFamily family)>;
 // Whether a connection to `endpoint` completes within `timeout`; `error`
 // says why not.
 using SelfProbe = std::function<bool(const net::Endpoint& endpoint, std::chrono::milliseconds timeout, std::string& error)>;
@@ -113,10 +114,21 @@ struct UpnpStatus {
   std::string error;
 };
 
+// An address and when it was last seen.
+struct ObservedAddress {
+  std::string address;
+  uint64_t observed_unix_ms = 0;
+};
+
 struct ExternalIpStatus {
   bool enabled = false;
   bool attempted = false;
+  // The address advertised: IPv4 when one was found, else IPv6.
   std::string address;
+  // Each family's address as last found, kept when a later lookup of that family fails (0.13.0,
+  // Manannan's A and AAAA records): with ExternalIp::family any, both are asked for.
+  std::optional<ObservedAddress> v4;
+  std::optional<ObservedAddress> v6;
   std::string error_code;  // lookup_failed
   std::string error;
 };
