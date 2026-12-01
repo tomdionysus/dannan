@@ -52,6 +52,24 @@ TEST(BufferPool, ABufferGivenBackIsTakenAgain) {
   EXPECT_EQ(pool.stats().reused, 1u);
 }
 
+// How much larger than asked for a held buffer may be is the caller's (0.13.0, the audit): with a
+// factor of 16 a 1 MiB take is answered by a 16 MiB block; with 1, only a whole-size take is.
+TEST(BufferPool, TheReuseFactorIsTheCallers) {
+  BufferPool wide(64 * mib, mib, nullptr, 16);
+  wide.give(filled(16 * mib));
+  EXPECT_GE(wide.take(mib).capacity(), 16 * mib);
+  EXPECT_EQ(wide.stats().reused, 1u);
+  BufferPool exact(64 * mib, mib, nullptr, 1);
+  exact.give(filled(16 * mib));
+  EXPECT_EQ(exact.take(16 * mib - 1).capacity(), 16 * mib - 1);
+  EXPECT_EQ(exact.stats().reused, 0u);
+  EXPECT_GE(exact.take(16 * mib).capacity(), 16 * mib);
+  EXPECT_EQ(exact.stats().reused, 1u);
+  BufferPool zero(64 * mib, mib, nullptr, 0);
+  zero.give(filled(2 * mib));
+  EXPECT_EQ(zero.take(mib).capacity(), mib);
+}
+
 // Never much larger than asked for: a 1 MiB request does not take a 16 MiB block the next
 // extent would want (Dagda).
 TEST(BufferPool, ABufferMoreThanTwiceTheRequestIsLeftForALargerOne) {

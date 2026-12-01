@@ -239,6 +239,8 @@ struct NodeConfig {
   /// A ceiling on all of the node's memory, hosted parts included; zero for none. Over it every part
   /// shrinks by the same fraction and the node starts, warning once (fit_memory_limit()).
   uint64_t memory_limit_bytes = 0;
+  /// No part shrinks below this under memory_limit_bytes (0.13.0, the audit: 1 MiB was fixed).
+  uint64_t memory_limit_floor_bytes = 1ull << 20;
   /// Set by fit_memory_limit(): what the node logs when it is built.
   std::optional<std::string> memory_warning;
   /// Set by fit_memory_limit(): it has run.
@@ -267,6 +269,8 @@ struct NodeConfig {
 
   /// The transfer-buffer pool's bound (Context::buffers()): what it holds at most.
   size_t transfer_buffers_bound = 256ull * 1024 * 1024;
+  /// A held buffer answers a take of at least 1 / this of its size (0.13.0, the audit).
+  size_t transfer_buffers_reuse_factor = 2;
   /// The smallest buffer it keeps: a 256 KiB frame is kept, so fragments go round too.
   size_t transfer_buffers_floor = 128 * 1024;
 
@@ -603,7 +607,7 @@ class Node final : public Context {
   sched::RetainedMemoryLedger _memory;
   // After the ledger it charges; detached as the node goes, so a holder's late give frees.
   const std::shared_ptr<sched::BufferPool> _buffers =
-      std::make_shared<sched::BufferPool>(_config.transfer_buffers_bound, _config.transfer_buffers_floor, &_memory);
+      std::make_shared<sched::BufferPool>(_config.transfer_buffers_bound, _config.transfer_buffers_floor, &_memory, _config.transfer_buffers_reuse_factor);
   const std::shared_ptr<net::TransportTraffic> _traffic = std::make_shared<net::TransportTraffic>();
 
   // Hosted types' wire rules, written before start and read only after;
