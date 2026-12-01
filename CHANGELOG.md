@@ -71,6 +71,12 @@ Mimir, Manannan and Ilmarinen), `dannan/http/`, over Beast on Dannan's listeners
 - `http::parse_form`, `http::cookie` and `http::SetCookie` (RFC 6265bis's `__Host-` and
   `__Secure-` prefixes held); `http::StaticSite`, files loaded once and bounded, a strong ETag and
   304, immutable assets under a prefix, and a single-page app's fallback.
+- `http::Client`: one exchange within one deadline, http or https, the host looked up through
+  `dns::Resolver` and each address dialled in turn (TLS through `listen::ClientTls`, checked as
+  the connector checks it, no RSA). Off or unbounded unless asked: redirects followed (303, and
+  301 or 302 of anything but GET or HEAD, as GET), an answer limit, refused address prefixes
+  (none by default: the stack runs on private networks). Its fault says which step failed.
+  `parse_url` and `resolve_url`.
 - The PROXY protocol, version 2, at the listener (`ListenerConfig::proxies`; Ilmarinen behind
   HAProxy): from those peers the header is required and read first, within the handshake
   deadline, and its client becomes the stream's peer; without it the connection is refused and
