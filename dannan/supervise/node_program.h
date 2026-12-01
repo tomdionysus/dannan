@@ -58,6 +58,7 @@ struct ProgramSpec {
   /// The signals that drain the node and stop it, and those that reload (0.13.0: the program's to
   /// choose; a signal in neither is left as it was). Empty: none caught.
   std::vector<int> stop_signals{SIGINT, SIGTERM};
+  /// The signals that reload.
   std::vector<int> reload_signals{SIGHUP};
   /// Whether a stop signal during the drain ends it at once, exit 1; false: it is ignored.
   bool second_signal_hard_stop = true;
@@ -66,7 +67,9 @@ struct ProgramSpec {
   /// The exit codes (0.13.0, the audit: fixed before): a drain every step finished, a drain left at
   /// node.drain_ms, and a second signal's stop.
   int drained_exit = 0;
+  /// A drain left at its deadline.
   int drain_timeout_exit = 0;
+  /// A second signal's stop.
   int hard_stop_exit = 1;
 };
 
