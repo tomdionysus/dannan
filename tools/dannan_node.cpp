@@ -25,7 +25,7 @@
 //               [--cluster-relay] [--cluster-name NAME] [--cluster-domain NAME]
 //               [--cluster-heartbeat-ms N] [--cluster-reprobe-ms N] [--cluster-punch-ms N]
 //               [--cluster-path-class public|punchable|relay_only] [--status-ms N]
-//               [--echo-ms N] [--seconds N] [CUSTODY]
+//               [--echo-ms N] [--echo-deadline-ms N] [--io-threads N] [--seconds N] [CUSTODY]
 //               [--cluster-identity-ca FILE --cluster-identity-certificate FILE
 //                [--cluster-identity-no-cluster-key]] [--cluster-identity-revocations FILE]
 //   dannan-node --cluster-state DIR --init-custody CUSTODY
@@ -107,6 +107,10 @@ struct Options {
   NodeConfig node;
   std::chrono::milliseconds status{1000};
   std::chrono::milliseconds echo{0};
+  // How long one echo waits for its answer.
+  std::chrono::milliseconds echo_deadline{5000};
+  // The io threads.
+  int io_threads = 4;
   int seconds = 0;
   bool init_custody = false;
   bool show_identity = false;
@@ -130,6 +134,8 @@ config::Reader reader() {
   };
   add("status_ms", Kind::value, "milliseconds between status lines");
   add("echo_ms", Kind::value, "milliseconds between echoes to every peer");
+  add("echo_deadline_ms", Kind::value, "milliseconds one echo waits for its answer (5000)");
+  add("io_threads", Kind::value, "io threads (4)");
   add("seconds", Kind::value, "seconds to run");
   add("init_custody", Kind::toggle, "make the custody and exit");
   add("show_identity", Kind::toggle, "print the identity and exit");
@@ -146,6 +152,10 @@ Options parse(int argc, char** argv) {
   out.node = config::node_config(settings);
   if (const auto status = settings.number("status_ms", 1, 86400000)) out.status = std::chrono::milliseconds(*status);
   if (const auto echo = settings.number("echo_ms", 0, 86400000)) out.echo = std::chrono::milliseconds(*echo);
+  if (const auto deadline = settings.number("echo_deadline_ms", 1, 86400000)) out.echo_deadline = std::chrono::milliseconds(*deadline);
+  if (const auto threads = settings.number("io_threads", 1, 1024)) out.io_threads = static_cast<int>(*threads);
+  // A test bed's node: telemetry as often as it beats, unless it is given.
+  if (!settings.find("cluster.telemetry_ms")) out.node.telemetry_interval = out.node.heartbeat;
   out.seconds = static_cast<int>(settings.number("seconds", 0, 31536000).value_or(0));
   out.init_custody = settings.toggle("init_custody").value_or(false);
   out.show_identity = settings.toggle("show_identity").value_or(false);
@@ -166,14 +176,14 @@ struct EchoResults {
   std::map<identity::NodeId, std::map<std::string, std::string>> by_peer;
 };
 
-void echo_everyone(Node& node, EchoResults& results) {
+void echo_everyone(Node& node, EchoResults& results, std::chrono::milliseconds deadline) {
   for (const auto& peer : node.context().nodes().active()) {
     if (peer.id == node.context().identity().id()) continue;
     for (const auto data : {false, true}) {
       const std::string lane = data ? "data" : "control";
       auto payload = net::Bytes{'e', 'c', 'h', 'o'};
       const auto outcome = node.context().routes().call_and_wait(peer, data ? echo_data : echo_control, std::move(payload),
-                                                                 data ? sched::FrameType::foreground : sched::FrameType::control, 5s);
+                                                                 data ? sched::FrameType::foreground : sched::FrameType::control, deadline);
       std::string verdict;
       if (!outcome.reply)
         verdict = "failed: " + outcome.failure;
@@ -274,13 +284,11 @@ int main(int argc, char** argv) {
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   std::vector<std::thread> threads;
-  for (int i = 0; i < 4; ++i) threads.emplace_back([&] { io.run(); });
+  for (int i = 0; i < options.io_threads; ++i) threads.emplace_back([&] { io.run(); });
 
   int status = 0;
   try {
     auto config = options.node;
-    // A test bed's node: telemetry as often as it beats.
-    config.telemetry_interval = config.heartbeat;
     config.version = "dannan-node";
     Node node(io, config);
     const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
@@ -297,7 +305,7 @@ int main(int argc, char** argv) {
     if (options.echo.count() > 0) {
       echoes = std::jthread([&](std::stop_token stop) {
         while (!stop.stop_requested() && !stopping) {
-          echo_everyone(node, results);
+          echo_everyone(node, results, options.echo_deadline);
           for (auto waited = 0ms; waited < options.echo && !stop.stop_requested() && !stopping; waited += 50ms) std::this_thread::sleep_for(50ms);
         }
       });

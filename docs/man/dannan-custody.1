@@ -3,7 +3,7 @@
 .\" Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 .TH DANNAN-CUSTODY 1 2026-11-15 Dannan "Dannan tools"
 .SH NAME
-dannan-custody \- make and check a node's key custody under a systemd credential
+dannan-custody \- make and check a node's key custody under a systemd credential or a passphrase
 .SH SYNOPSIS
 .B dannan-custody init
 .B \-\-state
@@ -18,6 +18,14 @@ dannan-custody \- make and check a node's key custody under a systemd credential
 .I NAME
 .RB [ \-\-credentials-dir
 .IR DIR ]
+.br
+.B dannan-custody init
+|
+.B show
+.B \-\-state
+.I DIR
+.B \-\-passphrase-env
+.I VAR
 .SH DESCRIPTION
 A node's private key and seal root are held in key custody,
 .IR DIR /identity/custody,
@@ -79,6 +87,13 @@ names it.
 .BI \-\-credentials-dir " DIR"
 For show: where the decrypted credential is, instead of
 .BR $CREDENTIALS_DIRECTORY .
+.TP
+.BI \-\-passphrase-env " VAR"
+In place of a credential: custody sealed under the passphrase the variable
+.I VAR
+holds, read when custody is made or opened (as the node's
+.B cluster.custody.passphrase_env
+setting). init then prints nothing. An empty or unset variable is refused.
 .SH SEALING WITHOUT A TPM
 Where the host has no TPM,
 .B systemd-creds encrypt
@@ -100,7 +115,8 @@ systemctl start node
 .fi
 .SH EXIT STATUS
 0 on success, 1 when custody cannot be made or opened (custody that exists,
-the state in use, a wrong root, a missing credential), 2 for a usage error.
+the state in use, a wrong root or passphrase, a missing credential or an empty
+variable), 2 for a usage error.
 .SH SEE ALSO
 .BR dannan-ca (1),
 .BR dannan-import-macha (1),

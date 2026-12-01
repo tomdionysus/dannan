@@ -134,7 +134,9 @@ UPnP's mapping description (`Upnp::description`), replacing a stale mapping this
 (`Upnp::replace_own`, off; `Gateway::Mapping::description`), and a `UpnpGateway`'s protocol, TCP
 or UDP; `reach::PunchOptions` for `simultaneous_open` (a connect's wait, the pause between), and
 `PathsConfig::punch_attempts`, `workers` and `observers` (`NodeConfig`, `cluster.punch.*`,
-`cluster.paths.*`); `NodeConfig::session_limits` passes `SessionLimits` to
+`cluster.paths.*`); dannan-node's `io_threads` and `echo_deadline_ms`, its telemetry at the heartbeat only
+when `cluster.telemetry_ms` is not given; `DANNAN_CI_JOBS` for `tools/ci.sh`; `dannan-custody
+--passphrase-env VAR`, custody under a passphrase as well as a credential; `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
