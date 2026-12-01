@@ -565,6 +565,8 @@ namespace {
 // Before any member is built from it.
 NodeConfig prepared(NodeConfig config) {
   if (!config.log) config.log = std::make_shared<status::ConsoleSink>();
+  // Refused before anything is built, rather than when start() builds level 0's paths.
+  if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
   if (!config.memory_fitted) {
     std::vector<sched::MemoryPart> none;
     fit_memory_limit(config, none);
@@ -852,6 +854,11 @@ void Node::start() {
     paths.drop_hook = _config.relay_drop_hook;
     paths.punch_target_hook = _config.punch_target_hook;
     paths.socket = _config.peer_socket;
+    paths.punch_attempt_timeout = _config.punch_attempt_timeout;
+    paths.punch_retry_pause = _config.punch_retry_pause;
+    paths.punch_attempts = _config.punch_attempts;
+    paths.workers = _config.path_workers;
+    paths.observers = _config.path_observers;
     _paths = std::make_unique<reach::Paths>(
         _io, paths, *_client, [this] { return _members.self(); }, [this] { return _members.active(); },
         [this](const NodeRecord& peer, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline) {
