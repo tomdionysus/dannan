@@ -1139,7 +1139,8 @@ TEST(Client, ACallIsRoutedAgainNoMoreThanItsOptionsSay) {
   retire = true;
   const auto outcome = call(a, b.self);
   EXPECT_FALSE(outcome.reply);
-  EXPECT_EQ(outcome.failure, "peer channel is retiring");
+  // Both ends retired, the session may already have closed (0.13.0): either refusal is the one met.
+  EXPECT_TRUE(outcome.failure == "peer channel is retiring" || outcome.failure == "peer channel is closed") << outcome.failure;
   EXPECT_EQ(a.client->stats().dials, 1u);
 }
 
