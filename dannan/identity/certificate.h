@@ -22,6 +22,8 @@
 #include "dannan/net/codec.h"
 
 struct x509_st;
+struct ssl_ctx_st;
+struct x509_store_ctx_st;
 
 // Certificates (TODO/2026-11-04-identity.md): X.509 through OpenSSL (the maintainer,
 // 2026-11-04). A cluster is a CA: an EC P-256 key and a self-signed
@@ -72,8 +74,25 @@ std::array<uint8_t, 16> cluster_id_of(const Certificate& ca);
 
 // Why `node` is not a certificate this cluster accepts at `now_unix_ms`
 // (the receiver's clock): not issued by `ca`, out of its validity, a CA, or
-// naming no node. Empty when it is accepted. Revocation is checked apart.
+// naming no node, or either key not ES256 or Ed25519 (0.12.3: a CA of any other
+// key could sign no revocation this library verifies). Empty when it is
+// accepted. Revocation is checked apart.
 std::string check_node_certificate(const Certificate& node, const Certificate& ca, uint64_t now_unix_ms);
+
+// The stack takes no RSA (0.12.3, the maintainer: RSA-2048 may have been broken). Whether an
+// X.509 certificate is free of it: its key EC, Ed25519 or Ed448, and its own signature ECDSA,
+// Ed25519 or Ed448. False for a null certificate.
+bool free_of_rsa(const x509_st* certificate) noexcept;
+
+// What every TLS context of this library is given, either end: no static RSA key exchange
+// and no RSA-authenticated suite, and only ECDSA, Ed25519 and Ed448 handshake signatures, so
+// neither side can sign with an RSA key. Throws std::runtime_error naming `who`.
+void refuse_rsa(ssl_ctx_st* context, const std::string& who);
+
+// An OpenSSL verify callback: the chain as built is accepted only if OpenSSL accepted it and
+// no certificate in it, the trust anchor included, uses RSA (free_of_rsa). Refused with
+// X509_V_ERR_APPLICATION_VERIFICATION.
+int verify_without_rsa(int preverified, x509_store_ctx_st* context) noexcept;
 
 // A revocation the CA signed: the node, the certificate serial (zero: every
 // certificate of that node), when and why. Grow-only, gossiped, checked at

@@ -7,7 +7,40 @@ they land, with what shipped and the gate counts. The Cluster Stack's items are 
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-11-29, evening)
+## Resume here (2026-11-30, night)
+
+**0.12.3 (no RSA) is released**; its debs are staged in incoming, and the apt upload is the
+maintainer's (Dagda's deb build waits on it). **0.12.4** (a stream channel's order, found by
+0.12.3's hosted CI) is on fix/stream-order-0.12: proven red and green, gate running. Then this
+branch (feature/tls-forward-secrecy: the no-RSA port with `ClientTls::allow_rsa`) lands on
+develop after ASan and TSan, with 0.12.4 carried over.
+
+**Next for 0.13.0, ahead of section B** (Dagda 0.5.1 waits on 0.13.0, the maintainer, 2026-12-01:
+no suppression, no test excluded): TimeWait's own strand (the race below, under "Earlier").
+
+**config::Reader reworked to give the caller yaml-cpp's native `YAML::Node`** (the maintainer,
+2026-12-01, answering Manannan's ask for plugin blocks: maps and lists of maps a program reads
+itself, which the reader now warns about as misspellings). In 0.13.0: work out the shape (the
+layered file and secrets as a node, how flags and variables still override, what is warned
+about), send it to Manannan before it lands.
+
+**Fixed on this branch, 2026-12-01:** a session closed as "peer closed" instead of "retired" when
+the peer's close was read before this end's own retire write had completed
+(`SessionOptions::on_written` holds the write in the test; red without the fix 3 of 3).
+
+**Was open, found 2026-11-30:** `Session.RetiringAdmitsNothingNewAndClosesOnceDrained`
+failed once on this branch (the acceptor closed "peer closed", not "retired"). Read of
+net/session.cpp: the acceptor sends its retire notice while a request it holds is still
+unanswered (settle() counts only its own calls, `_pending`, and its queue); the dialler, answered,
+closes; the acceptor's read can see the EOF before the write completion that would close it as
+retired, and `read_header` fails "peer closed". A second suspicion, that a retiring end closes
+before answering a request its handler holds, is disproved (probe/session-retire, e7b581b: 3 of 3
+pass). What remains: once both ends have retired, the peer closes as our notice lands, and our read
+can take the EOF before our write's completion settles us as retired. Likely fix: an EOF after both
+retired closes "retired". Wants a deterministic test (the order of two handlers on one strand) and
+the maintainer's word; present in 0.12.x as well.
+
+## Earlier (2026-11-29, evening)
 
 **The no-nanny audit** (`2026-11-29-nanny-audit.md`): section A, section C's zlib bound and
 section D are on develop (8a82b5e and before). Next, the maintainer's answer: **all of section B

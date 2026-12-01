@@ -90,7 +90,8 @@ struct Pair {
 
   Pair(Io& on, SessionHandlers dialler_handlers, SessionHandlers acceptor_handlers, Lane lane = Lane::control, size_t max_frame = 65536,
        sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<const RouteTable> dialler_routes = nullptr,
-       std::shared_ptr<status::LogSink> log = nullptr, bool start_dialler = true, bool start_acceptor = true)
+       std::shared_ptr<status::LogSink> log = nullptr, bool start_dialler = true, bool start_acceptor = true,
+       std::function<void(MessageType, std::function<void()>)> acceptor_written = nullptr)
       : io(on) {
     asio::local::stream_protocol::socket a(io.context), b(io.context);
     asio::local::connect_pair(a, b);
@@ -127,7 +128,9 @@ struct Pair {
     options.traffic = traffic;
     options.log = log;
     dialler = Session::create(std::move(sa), std::move(d), Role::dialler, dialler_routes ? dialler_routes : table(), std::move(dialler_handlers), options);
-    acceptor = Session::create(std::move(sb), std::move(c), Role::acceptor, table(), std::move(acceptor_handlers), options);
+    auto acceptor_options = options;
+    acceptor_options.on_written = std::move(acceptor_written);
+    acceptor = Session::create(std::move(sb), std::move(c), Role::acceptor, table(), std::move(acceptor_handlers), acceptor_options);
     if (start_dialler) dialler->start();
     if (start_acceptor) acceptor->start();
   }
@@ -392,7 +395,12 @@ TEST(Session, CountsTrafficByClassInBothDirections) {
   Pair pair(io, echo(), echo(), Lane::data);
   ASSERT_TRUE(call_and_wait(*pair.dialler, MessageType{1029}, Bytes(10000, 1), FrameType::loader, io.context.get_executor()).reply);
   const auto loader = static_cast<size_t>(FrameType::loader);
-  // Both sessions share one count here: what went out came in.
+  // Both sessions share one count here: what went out came in. The reply is counted out when
+  // the acceptor's write completes, which the dialler can outrun by reading it first (hosted
+  // clang build): waited for, not read at once.
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (pair.traffic->out_bytes[loader].load() != pair.traffic->in_bytes[loader].load() && std::chrono::steady_clock::now() < until)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   EXPECT_EQ(pair.traffic->out_bytes[loader].load(), pair.traffic->in_bytes[loader].load());
   EXPECT_GE(pair.traffic->out_bytes[loader].load(), 10000u + frame_overhead);
 }
@@ -436,6 +444,35 @@ TEST(Session, RetiringAdmitsNothingNewAndClosesOnceDrained) {
   EXPECT_EQ(outcome.reply->type, message::members_reply);
   ASSERT_EQ(pair.dialler_closed.wait_for(5s), std::future_status::ready);
   ASSERT_EQ(pair.acceptor_closed.wait_for(5s), std::future_status::ready);
+  EXPECT_EQ(pair.dialler_closed.get(), "retired");
+  EXPECT_EQ(pair.acceptor_closed.get(), "retired");
+}
+
+// Once both ends have said they retire, the peer may close as this end's notice reaches it, and
+// this end can read that close before its own write's completion settles it (hosted clang build,
+// 2026-12-01: "peer closed"). The acceptor's notice write is held until the dialler's close has
+// been read: the acceptor still ends retired, every time.
+TEST(Session, AClosedReadAfterBothRetiredIsARetirement) {
+  Io io;
+  std::mutex mutex;
+  std::function<void()> held;
+  std::promise<void> holding;
+  auto written = [&](MessageType type, std::function<void()> go_on) {
+    if (type != message::session_retire) return go_on();
+    std::lock_guard lock(mutex);
+    held = std::move(go_on);
+    holding.set_value();
+  };
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, written);
+  pair.dialler->retire();
+  ASSERT_EQ(holding.get_future().wait_for(5s), std::future_status::ready);
+  // The dialler has both notices and closes; the acceptor reads that while its write is held.
+  ASSERT_EQ(pair.dialler_closed.wait_for(5s), std::future_status::ready);
+  ASSERT_EQ(pair.acceptor_closed.wait_for(5s), std::future_status::ready);
+  {
+    std::lock_guard lock(mutex);
+    held();
+  }
   EXPECT_EQ(pair.dialler_closed.get(), "retired");
   EXPECT_EQ(pair.acceptor_closed.get(), "retired");
 }
