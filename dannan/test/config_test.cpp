@@ -204,5 +204,70 @@ TEST(Config, TheCommandLine) {
   EXPECT_NE(usage.find("--bootstrap VALUE..."), std::string::npos) << usage;
 }
 
+// The file is the caller's as yaml-cpp's node (0.13.0, the maintainer's ruling on Manannan's plugin
+// blocks): secrets.yaml merged over it, maps key by key and anything else replaced; any block at a
+// dotted key; and a node setting's subtree read whole, warned about nowhere, while a sibling not
+// declared still is.
+TEST(Config, TheFileIsTheCallersAsANodeAndANodeSettingOwnsItsSubtree) {
+  Bed bed;
+  bed.reader.settings.push_back({"source", Setting::Kind::node, "", "", "a plugin's block"});
+  const auto file = bed.write("config.yaml",
+                              "server:\n  port: 1000\n"
+                              "source:\n  route53:\n    zone: Z1\n    records:\n      - {name: a, ttl: 60}\n      - {name: b, ttl: 30}\n"
+                              "  static:\n    addresses: [10.0.0.1]\n"
+                              "sources:\n  typo: 1\n");
+  bed.write("secrets.yaml",
+            "server:\n  port: 2000\n"
+            "source:\n  route53:\n    key: secret\n  static:\n    addresses: [10.0.0.2, 10.0.0.3]\n");
+  const auto settings = bed.reader.read({"--config", file});
+
+  // The node's own reading of the file, the secrets merged over it.
+  const auto route53 = settings.node("source.route53");
+  ASSERT_TRUE(route53.IsMap());
+  EXPECT_EQ(route53["zone"].as<std::string>(), "Z1");
+  EXPECT_EQ(route53["key"].as<std::string>(), "secret");
+  ASSERT_TRUE(route53["records"].IsSequence());
+  ASSERT_EQ(route53["records"].size(), 2u);
+  EXPECT_EQ(route53["records"][1]["name"].as<std::string>(), "b");
+  EXPECT_EQ(route53["records"][1]["ttl"].as<int>(), 30);
+  // A sequence in the secrets replaces the file's, item for item.
+  const auto addresses = settings.node("source.static.addresses");
+  ASSERT_EQ(addresses.size(), 2u);
+  EXPECT_EQ(addresses[0].as<std::string>(), "10.0.0.2");
+  EXPECT_EQ(settings.document()["server"]["port"].as<int>(), 2000);
+  // Absent, at any depth: a null node.
+  EXPECT_FALSE(settings.node("source.nowhere"));
+  EXPECT_FALSE(settings.node("server.port.deeper"));
+  EXPECT_FALSE(settings.node("nothing"));
+  // A copy: changing it leaves the settings as they were.
+  auto changed = settings.node("source.route53");
+  changed["zone"] = "Z2";
+  EXPECT_EQ(settings.node("source.route53")["zone"].as<std::string>(), "Z1");
+
+  // Nothing under the node setting is warned about; the misspelt sibling is.
+  ASSERT_EQ(settings.warnings.size(), 1u) << (settings.warnings.empty() ? std::string() : settings.warnings.front());
+  EXPECT_NE(settings.warnings.front().find("sources.typo"), std::string::npos) << settings.warnings.front();
+  // The flat settings are as they were.
+  EXPECT_EQ(settings.number("server.port", 0, 65535), 2000u);
+
+  // No file: an empty document.
+  const auto none = bed.reader.read({});
+  EXPECT_TRUE(none.document().IsMap());
+  EXPECT_EQ(none.document().size(), 0u);
+  EXPECT_FALSE(none.node("source"));
+}
+
+// A block has no flag or variable form: a node setting declared with either is the binary's
+// mistake, refused before anything is read.
+TEST(Config, ANodeSettingWithAFlagOrVariableIsRefused) {
+  Bed bed;
+  bed.reader.settings.push_back({"plugins", Setting::Kind::node, "--plugins", "", ""});
+  EXPECT_THROW(bed.reader.read({}), std::invalid_argument);
+  bed.reader.settings.back() = {"plugins", Setting::Kind::node, "", "NODE_PLUGINS", ""};
+  EXPECT_THROW(bed.reader.read({}), std::invalid_argument);
+  bed.reader.settings.back() = {"plugins", Setting::Kind::node, "", "", ""};
+  EXPECT_NO_THROW(bed.reader.read({}));
+}
+
 }  // namespace
 }  // namespace dannan::config
