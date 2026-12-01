@@ -35,6 +35,11 @@ Changed and Outcome gain members.
   another family is refused.
 - `Identity::watch_revocations()` and `unwatch_revocations()`: each revocation newly held here,
   however it came, told once on the caller's executor (Dagda's lease-bound secrets).
+- Slow peers (item 8, Lir's L2; `TODO/2026-12-01-slow-peers.md`, coded to the draft with the
+  maintainer's word, for Lir to review): `net::PeerBound` (a per-peer floor and a multiple of the
+  peer's measured round trip) on `Nodes::advertise`, `Channels::subscribe` and `publish_bulk` with a
+  deadline, and `Pushed::slow` and `Published::slow` naming the peers past their bound apart from the
+  missed. A slow peer is not waited for; what was sent still reaches it.
 - `KeyCustody::adopt()`: custody under a root the source already holds (Lugh's P8.1).
 - `identity::Sha1Hasher`: incremental SHA-1 with collision detection (Ilmarinen's git objects),
   Stevens and Shumow's sha1collisiondetection vendored unmodified (MIT) in third_party/sha1dc;
