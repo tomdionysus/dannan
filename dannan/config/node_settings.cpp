@@ -106,6 +106,23 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.ping.pause_ms", Kind::value, "milliseconds between attempts (50)");
   add("cluster.reroutes", Kind::value, "times a call is routed again off a retiring session (3)");
   add("cluster.channels.warm_on_miss", Kind::toggle, "a publish with no route pings to warm one (yes)");
+  // NodeConfig's timings and sizes (0.13.0, the audit: most were not settings).
+  add("cluster.dead_after_ms", Kind::value, "milliseconds unheard before a peer leaves the active roster (six heartbeats)");
+  add("cluster.forget_after_ms", Kind::value, "milliseconds unheard before a node is forgotten (30 days)");
+  add("cluster.telemetry_ms", Kind::value, "milliseconds between telemetry samples (10000)");
+  add("cluster.connect_timeout_ms", Kind::value, "milliseconds a dial may take (2500)");
+  add("cluster.exchange_budget_ms", Kind::value, "milliseconds a peer has to answer the node's own exchanges (30000)");
+  add("cluster.dial_back_ms", Kind::value, "milliseconds between two dial-back probes, at least (10000)");
+  add("cluster.reprobe_capable_ms", Kind::value, "milliseconds between inbound probes while capable (3600000)");
+  add("cluster.health_hold_ms", Kind::value, "milliseconds a worse health holds before it is advertised (10000)");
+  add("cluster.hlc_max_ahead_ms", Kind::value, "milliseconds a peer's clock stamp may be ahead (5000)");
+  add("cluster.clock_offset_ms", Kind::value, "milliseconds a peer's clock may differ before it counts against this node (2000)");
+  add("cluster.observation_ms", Kind::value, "milliseconds between observation windows, 0: none (60000)");
+  add("cluster.control_no_progress_ms", Kind::value, "milliseconds a CONTROL call may make no progress, 0: no bound (0)");
+  add("cluster.data_no_progress_ms", Kind::value, "milliseconds a DATA call may make no progress, 0: no bound (0)");
+  add("cluster.max_frame", Kind::value, "bytes in one frame on the wire, 4096 to 4194304 (262144)");
+  add("cluster.memory_bytes", Kind::value, "the retained-memory budget (805306368)");
+  add("cluster.memory_limit_bytes", Kind::value, "a ceiling on all the node's memory, 0: none (0)");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -135,10 +152,30 @@ NodeConfig node_config(const Settings& settings) {
   if (const auto mode = settings.choice("cluster.listen.inbound", {"yes", "no", "auto"}))
     out.inbound = *mode == "yes" ? reach::Inbound::yes : *mode == "no" ? reach::Inbound::no : reach::Inbound::automatic;
   if (const auto heartbeat = ms("cluster.heartbeat_ms")) {
-    // Liveness keeps NodeConfig's own ratio to the heartbeat: six beats.
+    // Liveness keeps NodeConfig's own ratio to the heartbeat, six beats, unless it is given.
     out.heartbeat = *heartbeat;
     out.dead_after = *heartbeat * 6;
   }
+  if (const auto dead = ms("cluster.dead_after_ms")) out.dead_after = *dead;
+  const auto ms_or_zero = [&](const std::string& key) -> std::optional<std::chrono::milliseconds> {
+    if (const auto value = settings.number(key, 0, longest_ms)) return std::chrono::milliseconds(*value);
+    return std::nullopt;
+  };
+  if (const auto value = ms("cluster.forget_after_ms")) out.forget_after = *value;
+  if (const auto value = ms("cluster.telemetry_ms")) out.telemetry_interval = *value;
+  if (const auto value = ms("cluster.connect_timeout_ms")) out.connect_timeout = *value;
+  if (const auto value = ms("cluster.exchange_budget_ms")) out.exchange_budget = *value;
+  if (const auto value = ms("cluster.dial_back_ms")) out.dial_back_min_interval = *value;
+  if (const auto value = ms("cluster.reprobe_capable_ms")) out.reprobe_while_capable = *value;
+  if (const auto value = ms("cluster.health_hold_ms")) out.health_hold = *value;
+  if (const auto value = ms("cluster.hlc_max_ahead_ms")) out.hlc_max_ahead = *value;
+  if (const auto value = ms("cluster.clock_offset_ms")) out.clock_offset_bound = *value;
+  if (const auto value = ms_or_zero("cluster.observation_ms")) out.observation_interval = *value;
+  if (const auto value = ms_or_zero("cluster.control_no_progress_ms")) out.control_no_progress = *value;
+  if (const auto value = ms_or_zero("cluster.data_no_progress_ms")) out.data_no_progress = *value;
+  if (const auto value = settings.number("cluster.max_frame", net::min_frame_size, net::max_frame_size)) out.max_frame = static_cast<size_t>(*value);
+  if (const auto value = settings.number("cluster.memory_bytes", 1, std::numeric_limits<uint64_t>::max())) out.memory_bytes = *value;
+  if (const auto value = settings.number("cluster.memory_limit_bytes", 0, std::numeric_limits<uint64_t>::max())) out.memory_limit_bytes = *value;
   if (const auto name = settings.choice("cluster.path_class", {"public", "punchable", "relay_only"}))
     out.path_class = *name == "public"      ? membership::PathClass::public_path
                      : *name == "punchable" ? membership::PathClass::punchable
