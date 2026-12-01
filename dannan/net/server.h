@@ -22,24 +22,15 @@
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/scheduler.h"
 #include "dannan/net/session.h"
+#include "dannan/net/socket_options.h"
 #include "dannan/status/log.h"
 
 namespace dannan::net {
 
-// What every peer socket, dialled or accepted, is given (0.13.0, the audit: the caller's, these
-// defaults as before). Keepalive at 60 s, then every 15 s, four probes, so a dead NAT mapping is
-// noticed within two minutes; no Nagle; and BBR where the kernel offers it, so a bulk transfer
-// keeps no standing queue for control frames to wait behind.
-struct PeerSocketOptions {
-  // TCP_NODELAY.
-  bool no_delay = true;
-  // SO_KEEPALIVE, and its timings when on.
-  bool keepalive = true;
-  std::chrono::seconds keepalive_idle{60};
-  std::chrono::seconds keepalive_interval{15};
-  int keepalive_count = 4;
-  // The congestion control asked for where the platform offers a choice; empty: the system's.
-  std::string congestion_control = "bbr";
+std::chrono::seconds keepalive_interval{15};
+int keepalive_count = 4;
+// The congestion control asked for where the platform offers a choice; empty: the system's.
+std::string congestion_control = "bbr";
 };
 
 // Applies `options` to a peer socket. Returns whether it got the congestion control asked for.
