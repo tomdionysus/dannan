@@ -99,6 +99,13 @@ class Program {
   virtual void stop() = 0;
 };
 
+/// Declares every setting run_node_program reads besides the program's own, under `prefix`: the
+/// node settings (config::add_node_settings), log.level and log.format, node.io_threads,
+/// node.drain_ms, node.status_ms and node.seconds, and the toggles init_custody, show_identity,
+/// version and help. The helper calls it itself; a binary's tests call it to declare exactly what
+/// the helper reads (Lugh's ask, 0.13.0).
+void add_program_settings(config::Reader& reader, const std::string& prefix);
+
 /// Runs a node binary.
 ///
 /// Parses `argv` through one reader: defaults, the file (--config, -c, PREFIX_CONFIG or the
