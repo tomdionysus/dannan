@@ -1260,6 +1260,7 @@ SessionOptions Client::session_options() const {
   options.max_incomplete_messages = _options.session_limits.max_incomplete_messages;
   options.max_incomplete_bytes = _options.session_limits.max_incomplete_bytes;
   options.max_message_bytes = _options.session_limits.max_message_bytes;
+  options.outbound = _options.session_limits.outbound;
   return options;
 }
 

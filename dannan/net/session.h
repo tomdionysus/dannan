@@ -103,6 +103,8 @@ struct SessionLimits {
   size_t max_incomplete_messages = 64;
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
+  // What it queues to send, and how many calls await replies (0.13.0, the audit).
+  OutboundLimits outbound;
 };
 
 struct SessionOptions {
@@ -117,6 +119,7 @@ struct SessionOptions {
   size_t max_incomplete_messages = 64;
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
+  OutboundLimits outbound;
   // For tests, to order the end of a write against what the reader sees (0.13.0): called on
   // the session's strand when a write completes, with the written frame's message type and
   // what goes on from there; the session goes on, back on its strand, when that is called,

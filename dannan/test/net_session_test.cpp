@@ -91,7 +91,7 @@ struct Pair {
   Pair(Io& on, SessionHandlers dialler_handlers, SessionHandlers acceptor_handlers, Lane lane = Lane::control, size_t max_frame = 65536,
        sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<const RouteTable> dialler_routes = nullptr,
        std::shared_ptr<status::LogSink> log = nullptr, bool start_dialler = true, bool start_acceptor = true,
-       std::function<void(MessageType, std::function<void()>)> acceptor_written = nullptr)
+       std::function<void(MessageType, std::function<void()>)> acceptor_written = nullptr, OutboundLimits dialler_outbound = {})
       : io(on) {
     asio::local::stream_protocol::socket a(io.context), b(io.context);
     asio::local::connect_pair(a, b);
@@ -127,7 +127,10 @@ struct Pair {
     options.memory = memory;
     options.traffic = traffic;
     options.log = log;
-    dialler = Session::create(std::move(sa), std::move(d), Role::dialler, dialler_routes ? dialler_routes : table(), std::move(dialler_handlers), options);
+    auto dialler_options = options;
+    dialler_options.outbound = dialler_outbound;
+    dialler =
+        Session::create(std::move(sa), std::move(d), Role::dialler, dialler_routes ? dialler_routes : table(), std::move(dialler_handlers), dialler_options);
     auto acceptor_options = options;
     acceptor_options.on_written = std::move(acceptor_written);
     acceptor = Session::create(std::move(sb), std::move(c), Role::acceptor, table(), std::move(acceptor_handlers), acceptor_options);
@@ -546,6 +549,22 @@ TEST(Session, ARefusedCallKeepsItsPayload) {
   const auto admitted = pair.dialler->call(message::members, std::move(payload), FrameType::control, io.context.get_executor(), [](CallOutcome) {});
   EXPECT_TRUE(admitted.refused == "peer channel is retiring" || admitted.refused == "peer channel is closed") << admitted.refused;
   EXPECT_EQ(payload, Bytes(1000, 7));
+}
+
+// How many calls await replies at once is the session's limits' (0.13.0, the audit): past it a
+// call is refused, its payload kept. The acceptor never starts, so nothing is answered.
+TEST(Session, PendingRepliesAreBoundedByTheLimits) {
+  Io io;
+  OutboundLimits limits;
+  limits.max_pending_replies = 1;
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, false, nullptr, limits);
+  const auto first = pair.dialler->call(message::members, Bytes{1}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  EXPECT_TRUE(first.refused.empty()) << first.refused;
+  Bytes payload(10, 7);
+  const auto second = pair.dialler->call(message::members, std::move(payload), FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  EXPECT_EQ(second.refused, "peer pending reply limit reached");
+  EXPECT_EQ(payload, Bytes(10, 7));
+  pair.acceptor->start();
 }
 
 // A reply says who answered: the peer's record as the handshake carried it.

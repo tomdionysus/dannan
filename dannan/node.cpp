@@ -777,6 +777,7 @@ void Node::start() {
     server_options.log = _config.log;
     server_options.threads = &_threads;
     server_options.socket = _config.peer_socket;
+    server_options.session_limits = _config.session_limits;
     _server = std::make_unique<net::Server>(
         _io, _config.listen_host, _config.port, server_options,
         [this](const NodeRecord& peer, sched::FrameType frame, net::Message request, net::Answer& answer) {
@@ -804,6 +805,7 @@ void Node::start() {
     client_options.control_stall_notice = _config.control_stall_notice;
     client_options.data_stall_notice = _config.data_stall_notice;
     client_options.socket = _config.peer_socket;
+    client_options.session_limits = _config.session_limits;
     client_options.log = _config.log;
     client_options.dial_hook = _config.dial_hook;
     client_options.call_fault = _config.call_fault;

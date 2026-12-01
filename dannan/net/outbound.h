@@ -39,9 +39,25 @@ inline constexpr size_t small_reserve_bytes = 8ull * 1024 * 1024;
 // answers every caller on it.
 inline constexpr size_t max_outbound_with_refusals = max_outbound_messages + max_pending_replies;
 
+// One session's outbound bounds (0.13.0, the audit: the caller's, through SessionLimits; the
+// constants above are the defaults).
+struct OutboundLimits {
+  // Calls awaiting their replies at once.
+  size_t max_pending_replies = net::max_pending_replies;
+  // Messages and bytes queued.
+  size_t max_messages = max_outbound_messages;
+  size_t max_bytes = max_outbound_bytes;
+  // A message this small may use the reserve below, which larger ones may not.
+  size_t small_message = net::small_message;
+  size_t small_reserve_messages = net::small_reserve_messages;
+  size_t small_reserve_bytes = net::small_reserve_bytes;
+  // The most queued with refused replies' substitutes: one per reply a caller can await.
+  size_t with_refusals() const noexcept { return max_messages + max_pending_replies; }
+};
+
 // Why a message of `payload` bytes may not join a queue holding `queued`
 // messages of `queued_bytes`; null when it may.
-const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload) noexcept;
+const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload, const OutboundLimits& limits = {}) noexcept;
 
 // A request or notification the queue would not take, and why.
 class OutboundRefused : public std::runtime_error {
@@ -74,13 +90,14 @@ class OutboundQueue {
 
   // `memory` may be null; queued messages are charged to it as rpc frames. `buffers`, if given,
   // takes each message's payload back once it is written, or dropped as the session closes.
-  explicit OutboundQueue(sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<sched::BufferPool> buffers = {})
-      : _memory(memory), _buffers(std::move(buffers)) {}
+  // `limits` bounds what it holds.
+  explicit OutboundQueue(sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<sched::BufferPool> buffers = {}, OutboundLimits limits = {})
+      : _memory(memory), _buffers(std::move(buffers)), _limits(limits) {}
 
   // Queues a request (an odd or even id), a notification (id 0) or a reply.
   // A request or notification the queue or the memory ledger refuses throws
   // OutboundRefused with the reason; a reply is substituted, and throws only
-  // past max_outbound_with_refusals. False when the reply's request was
+  // past the limits' with_refusals(). False when the reply's request was
   // cancelled and nothing was queued.
   bool push(uint64_t request_id, sched::FrameType frame, Message message, bool reply, Sent sent = {});
 
@@ -127,6 +144,7 @@ class OutboundQueue {
 
   sched::RetainedMemoryLedger* _memory;
   std::shared_ptr<sched::BufferPool> _buffers;
+  OutboundLimits _limits;
   std::deque<Item> _queue;
   std::optional<Item> _in_flight;
   uint64_t _bytes = 0;
