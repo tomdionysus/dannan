@@ -81,8 +81,9 @@ std::optional<asio::ip::address> address_of(std::string_view text) {
 // The values of one Forwarded parameter (for=, proto=), in the order the hops wrote them.
 std::vector<std::string> forwarded_values(const Request& head, std::string_view parameter) {
   std::vector<std::string> out;
-  for (const auto& field : head.equal_range(bhttp::field::forwarded)) {
-    for (const auto hop : split(field.value(), ','))
+  const auto range = head.equal_range(bhttp::field::forwarded);
+  for (auto field = range.first; field != range.second; ++field) {
+    for (const auto hop : split(field->value(), ','))
       for (const auto pair : split(hop, ';')) {
         const auto equals = pair.find('=');
         if (equals == std::string_view::npos) continue;
@@ -95,10 +96,11 @@ std::vector<std::string> forwarded_values(const Request& head, std::string_view 
   return out;
 }
 
-std::vector<std::string> field_values(const Request& head, bhttp::field name) {
+std::vector<std::string> field_values(const Request& head, std::string_view name) {
   std::vector<std::string> out;
-  for (const auto& field : head.equal_range(name))
-    for (const auto item : split(field.value(), ',')) out.emplace_back(trimmed(item));
+  const auto range = head.equal_range(name);
+  for (auto field = range.first; field != range.second; ++field)
+    for (const auto item : split(field->value(), ',')) out.emplace_back(trimmed(item));
   return out;
 }
 
@@ -134,7 +136,7 @@ asio::ip::address forwarded_client(const Request& head, const asio::ip::address&
   if (!listen::within(trusted, from)) return from;
   // The hops in order, the nearest last: the client is the nearest hop not itself a trusted proxy.
   auto hops = forwarded_values(head, "for");
-  if (hops.empty()) hops = field_values(head, bhttp::field::x_forwarded_for);
+  if (hops.empty()) hops = field_values(head, "X-Forwarded-For");
   for (auto it = hops.rbegin(); it != hops.rend(); ++it) {
     const auto address = address_of(*it);
     if (!address) return from;
@@ -146,7 +148,7 @@ asio::ip::address forwarded_client(const Request& head, const asio::ip::address&
 std::string forwarded_scheme(const Request& head, const asio::ip::address& peer, const std::vector<listen::Prefix>& trusted, std::string own) {
   if (!listen::within(trusted, listen::unmapped(peer))) return own;
   auto protos = forwarded_values(head, "proto");
-  if (protos.empty()) protos = field_values(head, bhttp::field::x_forwarded_proto);
+  if (protos.empty()) protos = field_values(head, "X-Forwarded-Proto");
   if (protos.empty()) return own;
   const auto scheme = lowered(protos.front());
   return scheme == "https" || scheme == "http" ? scheme : own;
@@ -416,7 +418,9 @@ struct Connection : std::enable_shared_from_this<Connection> {
     response.headers.set(bhttp::field::cache_control, "no-store");
     response.body.assign(bytes.begin(), bytes.end());
     // A health check sends no body, so the connection may go on.
-    write_whole(std::move(response), head().keep_alive() && !head().has_content_length() && !head().chunked(), head().version(), head().method() == Verb::head);
+    const auto& request = parser->get();
+    write_whole(std::move(response), request.keep_alive() && !request.has_content_length() && !request.chunked(), head().version(),
+                head().method() == Verb::head);
   }
 
   // --- Answers ------------------------------------------------------------
@@ -429,8 +433,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
   // Whether the connection can take another request after this answer: the client asked to keep
   // it, the body was read to its end, and the server is not stopping.
   bool reusable() {
-    if (!parser || !head().keep_alive() || stopping()) return false;
-    return parser->is_done() || (!head().has_content_length() && !head().chunked());
+    if (!parser || !parser->get().keep_alive() || stopping()) return false;
+    return parser->is_done() || (!parser->get().has_content_length() && !parser->get().chunked());
   }
 
   void write_whole(Response response, bool keep, unsigned version, bool head_only) {
@@ -446,9 +450,9 @@ struct Connection : std::enable_shared_from_this<Connection> {
       message->prepare_payload();
     }
     if (head_only) {
-      auto serializer = std::make_shared<bhttp::response_serializer<bhttp::string_body>>(*message);
-      bhttp::async_write_header(*stream, *serializer,
-                                [self = shared_from_this(), message, serializer, keep](boost::beast::error_code error, size_t) { self->written(error, keep); });
+      auto writer = std::make_shared<bhttp::response_serializer<bhttp::string_body>>(*message);
+      bhttp::async_write_header(*stream, *writer,
+                                [self = shared_from_this(), message, writer, keep](boost::beast::error_code error, size_t) { self->written(error, keep); });
       return;
     }
     bhttp::async_write(*stream, *message, [self = shared_from_this(), message, keep](boost::beast::error_code error, size_t) { self->written(error, keep); });
