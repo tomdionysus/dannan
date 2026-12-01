@@ -732,9 +732,13 @@ TEST(Session, BestEffortWaitsBehindNoMoreThanTheLimitsSay) {
   limits.try_notify_backlog = 8;
   std::mutex held_mutex;
   std::vector<std::function<void()>> held;
+  bool holding = true;
   const auto hold = [&](MessageType, std::function<void()> go_on) {
-    std::lock_guard lock(held_mutex);
-    held.push_back(std::move(go_on));
+    {
+      std::lock_guard lock(held_mutex);
+      if (holding) return held.push_back(std::move(go_on));
+    }
+    go_on();
   };
   Pair pair(io, {}, {}, Lane::control, 65536, nullptr, nullptr, nullptr, false, false, nullptr, limits, hold);
   // Behind nothing, any size goes in.
@@ -753,6 +757,7 @@ TEST(Session, BestEffortWaitsBehindNoMoreThanTheLimitsSay) {
   std::vector<std::function<void()>> release;
   {
     std::lock_guard lock(held_mutex);
+    holding = false;
     release.swap(held);
   }
   for (auto& go_on : release) go_on();
