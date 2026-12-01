@@ -231,11 +231,13 @@ void RequestScheduler::submit(std::shared_ptr<const membership::NodeRecord> peer
     size_t job_limit = _limits.max_queued_jobs;
     if (_routes->is_ordered(frame.message.type)) {
       which = Queue::ordered;
-      // A quarter of the queue is kept for control-class work: background
+      // A share of the queue is kept for control-class work: background
       // work cannot fill it and have a commit refused.
       const bool control = frame.frame == sched::FrameType::control;
-      job_limit = control ? _limits.ordered_pending_jobs : _limits.ordered_pending_jobs - _limits.ordered_pending_jobs / 4;
-      byte_limit = control ? _limits.ordered_pending_bytes : _limits.ordered_pending_bytes - _limits.ordered_pending_bytes / 4;
+      const auto share = std::min<size_t>(_limits.ordered_control_share, 100);
+      const auto kept = [share](size_t whole) { return whole / 100 * share + whole % 100 * share / 100; };
+      job_limit = control ? _limits.ordered_pending_jobs : _limits.ordered_pending_jobs - kept(_limits.ordered_pending_jobs);
+      byte_limit = control ? _limits.ordered_pending_bytes : _limits.ordered_pending_bytes - kept(_limits.ordered_pending_bytes);
     } else if (frame.frame == sched::FrameType::control && _routes->is_fast_control(frame.message.type)) {
       which = Queue::fast;
       byte_limit = _limits.fast_control_pending_bytes;
