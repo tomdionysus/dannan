@@ -167,6 +167,8 @@ struct NodeConfig {
   std::chrono::milliseconds roster_flush_every{1000};
   /// How often each of the node's threads reports its CPU.
   std::chrono::milliseconds cpu_report_every{5000};
+  /// When those reports say a thread is hot, and recovered.
+  status::ThreadCpuThresholds thread_cpu;
   /// A failed loop thread's restart backoff: the first wait, doubling to the most.
   std::chrono::milliseconds thread_restart_backoff{1000};
   std::chrono::milliseconds thread_restart_backoff_max{60000};
@@ -683,14 +685,16 @@ class Node final : public Context {
   // A reporter for each io thread that takes a reading, under the pool's name.
   // Shared with posted work, which may outlive this node.
   struct IoCpu {
-    IoCpu(std::shared_ptr<status::LogSink> sink, std::chrono::milliseconds report_every) : log(std::move(sink)), every(report_every) {}
+    IoCpu(std::shared_ptr<status::LogSink> sink, std::chrono::milliseconds report_every, status::ThreadCpuThresholds when)
+        : log(std::move(sink)), every(report_every), thresholds(when) {}
     void tick();
     std::shared_ptr<status::LogSink> log;
     std::chrono::milliseconds every;
+    status::ThreadCpuThresholds thresholds;
     std::mutex mutex;
     std::map<std::thread::id, status::ThreadCpuReporter> reporters;
   };
-  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_config.log, _config.cpu_report_every);
+  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_config.log, _config.cpu_report_every, _config.thread_cpu);
   std::unique_ptr<reach::DialBackResponder> _dial_back;
 
   // Guards nothing: the loops' wait.

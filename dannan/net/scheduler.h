@@ -26,6 +26,7 @@
 #include "dannan/net/message.h"
 #include "dannan/net/session.h"
 #include "dannan/status/log.h"
+#include "dannan/status/thread_cpu.h"
 #include "dannan/supervise/supervised.h"
 
 /// @file
@@ -69,6 +70,9 @@ struct ServerLimits {
   /// The most of those one peer may hold (0.12.0; Macha): 0 is a quarter of max_deferred, at least
   /// one, so no one peer takes a class's whole allowance.
   size_t max_deferred_per_peer = 0;
+  /// How often each worker reports its CPU, and when it is hot (0.13.0, the audit).
+  std::chrono::milliseconds cpu_report_every{5000};
+  status::ThreadCpuThresholds thread_cpu;
 };
 
 /// How long requests waited and ran, per frame type or message type.

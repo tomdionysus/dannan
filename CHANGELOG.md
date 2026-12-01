@@ -123,7 +123,9 @@ the node's own pacing, each fixed before (`NodeConfig::telemetry_floor`, `teleme
 `telemetry_gossip_records`, `telemetry_min_ttl`, `roster_flush_every`, `cpu_report_every`,
 `thread_restart_backoff`, `thread_restart_backoff_max`, `clock_probe_deadline` and
 `certificate_warning`, with `cluster.*` settings); `ProgramSpec::drained_exit`,
-`drain_timeout_exit` and `hard_stop_exit`, the node program's exit codes (0, 0 and 1); `NodeConfig::session_limits` passes `SessionLimits` to
+`drain_timeout_exit` and `hard_stop_exit`, the node program's exit codes (0, 0 and 1); `status::ThreadCpuThresholds` (hot 10%, recovered 5%, repeated each minute, idle 1%), for a
+`ThreadCpuReporter`, `NodeConfig::thread_cpu` and `ServerLimits::thread_cpu` with
+`cpu_report_every`; `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
