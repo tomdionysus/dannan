@@ -97,6 +97,15 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.tcp.no_delay`, `.keepalive` | no Nagle (yes); keepalive (yes), on every peer socket |
 | `cluster.tcp.keepalive_idle_s`, `.keepalive_interval_s`, `.keepalive_count` | the first probe after this many idle seconds (60), then every this many (15), dropped after this many unanswered (4) |
 | `cluster.ping.attempts`, `.floor_ms`, `.pause_ms` | a health ping waits the liveness window over this many attempts (3), at least the floor (100), and the pause between them (50) |
+| `cluster.dead_after_ms`, `.forget_after_ms` | unheard this long, a peer leaves the active roster (six heartbeats unless given); is forgotten (30 days) |
+| `cluster.telemetry_ms`, `.observation_ms` | between telemetry samples (10000); between observation windows (60000, 0: none) |
+| `cluster.connect_timeout_ms`, `.exchange_budget_ms` | a dial (2500); a peer's answer to the node's own exchanges (30000) |
+| `cluster.dial_back_ms`, `.reprobe_capable_ms` | between dial-back probes, at least (10000); between inbound probes while capable (one hour) |
+| `cluster.health_hold_ms` | how long a worse health holds before it is advertised (10000) |
+| `cluster.hlc_max_ahead_ms`, `.clock_offset_ms` | how far ahead a peer's stamp may be (5000); how far a peer's clock may differ before it counts against this node (2000) |
+| `cluster.control_no_progress_ms`, `.data_no_progress_ms` | how long a call may make no progress, per lane (0: no bound) |
+| `cluster.max_frame` | bytes in one frame on the wire, 4096 to 4194304 (262144) |
+| `cluster.memory_bytes`, `.memory_limit_bytes` | the retained-memory budget (768 MiB); a ceiling on all the node's memory (0: none) |
 | `cluster.channels.warm_on_miss` | whether a publish that finds no route to a subscriber pings it to warm one (yes) |
 | `cluster.reroutes` | how many times a call refused by a session retiring under it is routed again (3) |
 | `cluster.tcp.congestion_control` | a congestion control by name where the platform offers a choice (bbr); empty: the system's |

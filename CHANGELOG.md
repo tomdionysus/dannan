@@ -117,7 +117,8 @@ and bytes, the small-message reserve, and what a best-effort notification waits 
 sends on a miss; `ListenerConfig::reuse_address`, `reuse_port`, `v6_only`, `backlog` and
 `stop_wait` (stop_accepting()'s 5 s); `identity::HardeningOptions` for `harden_process()`, core
 dumps and attaching chosen apart; the mode a durable file is made with (`durable_replace_file`,
-`durable_create_file`; 0600 by default); `NodeConfig::session_limits` passes `SessionLimits` to
+`durable_create_file`; 0600 by default); node settings for `NodeConfig`'s timings and sizes
+(`cluster.dead_after_ms`, apart from the heartbeat's six beats, and fifteen more: docs/config.md); `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
