@@ -66,11 +66,15 @@ add_library(dannan SHARED
   listen/connector.cpp
   listen/limits.cpp
   listen/memory.cpp
+  listen/proxy.cpp
   listen/listener.cpp
   listen/rate_limiter.cpp
   listen/stream.cpp
   dns/resolver.cpp
   dns/wire.cpp
+  http/forms.cpp
+  http/server.cpp
+  http/static_site.cpp
   sched/buffer_pool.cpp
   sched/class_gate.cpp
   sched/cpu_pacing.cpp
