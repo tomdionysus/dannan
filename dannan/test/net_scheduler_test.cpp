@@ -411,6 +411,36 @@ TEST(Scheduler, ControlClassOrderedWorkGoesFirstAndKeepsAQuarterOfTheQueue) {
   EXPECT_EQ(scheduler.stats().ordered_rejected, 1u);
 }
 
+// The share kept for control-class work is the caller's (0.13.0, the audit): with half of four
+// kept, background work queues two; with none kept, all four.
+TEST(Scheduler, TheOrderedControlShareIsTheCallers) {
+  for (const auto& [share, background] : std::vector<std::pair<size_t, size_t>>{{50, 2}, {0, 4}}) {
+    test::Gate first;
+    test::GateOpener opener(first);
+    ServerLimits limits;
+    limits.ordered_workers = 1;
+    limits.ordered_pending_jobs = 4;
+    limits.ordered_pending_bytes = 64;
+    limits.ordered_control_share = share;
+    RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message& request) {
+      if (request.payload.front() == 1) first.enter_and_wait();
+      return Handled::processed({message::ok, Bytes{1}, {}});
+    });
+    auto running = ask(scheduler, peer(1), 1, put_commit, FrameType::speculative, Bytes{1});
+    ASSERT_TRUE(first.wait_for_entries(1));
+    std::vector<std::future<Message>> queued;
+    for (size_t i = 0; i < background; ++i)
+      queued.push_back(ask(scheduler, peer(static_cast<uint8_t>(2 + i)), 1, put_commit, FrameType::speculative, Bytes{2}));
+    auto refused = ask(scheduler, peer(9), 1, put_commit, FrameType::speculative, Bytes{3});
+    ASSERT_TRUE(answered_within(refused, 2s)) << share;
+    EXPECT_EQ(refused.get().type, message::error) << share;
+    first.open();
+    EXPECT_TRUE(answered_within(running, 2s));
+    for (auto& future : queued) EXPECT_TRUE(answered_within(future, 2s)) << share;
+    EXPECT_EQ(scheduler.stats().ordered_rejected, 1u) << share;
+  }
+}
+
 // Every class's queue is bounded in bytes; a request over it is answered at
 // once with a refusal to try later, never queued, and counted.
 TEST(Scheduler, AQueueOverItsByteBoundRefusesAndCounts) {

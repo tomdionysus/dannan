@@ -168,6 +168,19 @@ TEST(TelemetryStore, KeepsTheNewestRecordPerNode) {
   EXPECT_EQ(s.store.all().size(), 1u);
 }
 
+// How far behind a new boot's record may be is the store's (0.13.0, the audit: a minute was fixed).
+TEST(TelemetryStore, TheBootSkewIsTheCallers) {
+  Store s;
+  TelemetryPersistence tight;
+  tight.boot_skew = 1s;
+  TelemetryStore store(id(1), "", &s.time, &s.wall, {}, std::nullopt, tight);
+  store.observe(sample(2, 6, 5000));
+  store.observe(sample(2, 1, 5000 - 1001, id(8)));
+  EXPECT_EQ(store.all().front().sequence(), 6u);
+  store.observe(sample(2, 1, 5000 - 1000, id(8)));
+  EXPECT_EQ(store.all().front().sequence(), 1u);
+}
+
 TEST(TelemetryStore, RecentIsBoundedByAgeAndCountNewestFirst) {
   Store s;
   s.store.observe(sample(2, 1, 100));

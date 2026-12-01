@@ -302,6 +302,8 @@ class Cluster {
   // How node `i` serves the space from its next start (restart() it to apply): commit notices
   // asked for, say. Empty: plain serving.
   std::function<agree::ServeOptions(size_t)> options_for;
+  // Node `i`'s agreement tuning from its next start. Empty: the defaults.
+  std::function<agree::Agreement::Tuning(size_t)> tuning_for;
 
   // A request from node `from` to node `to` through the world, as the runtime's own calls go:
   // for a test's own proposer (a broken one).
@@ -369,7 +371,8 @@ class Cluster {
           for (const auto& [at, value] : _adverts)
             if (at.second == key) out.emplace_back(id(at.first), value);
           return out;
-        });
+        },
+        tuning_for ? tuning_for(i) : agree::Agreement::Tuning{});
     if (options_for)
       node.agreement->serve(space, space, node.store, options_for(i));
     else

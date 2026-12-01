@@ -378,6 +378,31 @@ TEST(Registers, AFacadeFollowsAMoveItWasNotTold) {
   EXPECT_EQ(stale.serving(slot_of(name, Cluster::slots)).version, 1u);
 }
 
+// How many moves a call follows is the tuning's (0.13.0, the audit): with none, the refusal naming
+// the new set is the answer, and the facade has learned the set for its next call.
+TEST(Registers, AFacadeFollowsNoMoreMovesThanItsTuningSays) {
+  World world(24);
+  Cluster cluster(world, 5, NetworkFaults{});
+  cluster.tuning_for = [](size_t) {
+    Agreement::Tuning tuning;
+    tuning.registers_moves = 0;
+    return tuning;
+  };
+  cluster.crash(3);
+  cluster.restart(3);
+  const auto exec = world.io.get_executor();
+  Registers mover(cluster.agreement(0), Cluster::space, cluster.time());
+  ASSERT_TRUE(ran(world, [&](auto done) { mover.found_on(cluster.ids({2, 3, 4}), 20000ms, exec, done); }).committed);
+  Registers stale(cluster.agreement(3), Cluster::space, cluster.time());
+  const Name name{'s'};
+  const auto out = ran(world, [&](auto done) { stale.change(name, write(reply("v")), 5000ms, exec, done); });
+  EXPECT_FALSE(out.committed);
+  ASSERT_TRUE(out.serving);
+  EXPECT_EQ(out.serving->version, 1u);
+  EXPECT_EQ(stale.serving(slot_of(name, Cluster::slots)).version, 1u);
+  ASSERT_TRUE(ran(world, [&](auto done) { stale.change(name, write(reply("v")), 5000ms, exec, done); }).committed);
+}
+
 // A node outside the slot's set cannot change its names (the acceptors refuse a proposer that is
 // not a member, which is what keeps a Lugh-only set Lugh's): it is told so, never left waiting.
 // Forwarding a change to a member is item 3's.

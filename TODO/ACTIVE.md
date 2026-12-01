@@ -20,7 +20,14 @@ it as or after it was destroyed. `done` now counts under the drain's own lock (r
 without the fix, green 3 of 3). Gate: release, ASan and TSan 1330.
 
 **0.13.0 keeps its full plan** (the maintainer, 2026-12-01: section B, the HTTP core and the DNS
-client all ship in it). Next: section B of the audit (about 50 hard-coded values become settings).
+client all ship in it). **Section B of the audit landed** (feature/settable-values): every value
+an option with its old default, most also a `cluster.*` setting (docs/config.md); the custody and
+counter file names kept, with the reason in the audit. Release build and suite on the cluster:
+1359. Next: the HTTP core, then the DNS client.
+
+**Gates from 2026-12-01** (the maintainer's rules, CLAUDE-STYLE-2026.md under Tests): a branch or a
+patch gets a release build and the suite on the cluster, its sanitizers on hosted CI; the full
+local matrix runs once, for 0.13.0; no patch release until a downstream project needs one.
 
 **Fixed on this branch, 2026-12-01:** a session closed as "peer closed" instead of "retired" when
 the peer's close was read before this end's own retire write had completed

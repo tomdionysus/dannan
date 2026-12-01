@@ -90,6 +90,28 @@ TEST(CustodyTool, MakesCustodyUnderACredentialAndShowsTheIdentity) {
   EXPECT_EQ(still.out, shown.out);
 }
 
+// Custody under a passphrase from a variable (0.13.0, the audit: a credential only before): init
+// prints nothing, show opens it with the same variable, and with another passphrase it fails.
+TEST(CustodyTool, MakesCustodyUnderAPassphraseFromAVariable) {
+  test::TempDir dir;
+  const auto state = (dir.path() / "state").string();
+  const std::vector<std::string> env{"CUSTODY_PASS=correct horse", "PATH=/usr/bin:/bin"};
+  const auto made = run(dir, {"init", "--state", state, "--passphrase-env", "CUSTODY_PASS"}, env);
+  ASSERT_EQ(made.status, 0) << made.err;
+  EXPECT_TRUE(made.out.empty()) << made.out;
+  EXPECT_TRUE(identity::KeyCustody::exists(state));
+  const auto shown = run(dir, {"show", "--state", state, "--passphrase-env", "CUSTODY_PASS"}, env);
+  ASSERT_EQ(shown.status, 0) << shown.err;
+  EXPECT_TRUE(std::regex_match(shown.out, std::regex(R"re(\{"id":"[0-9a-f]{32}","public_key":"[0-9a-f]+"\}\n)re"))) << shown.out;
+  const auto wrong = run(dir, {"show", "--state", state, "--passphrase-env", "CUSTODY_PASS"}, std::vector<std::string>{"CUSTODY_PASS=battery staple"});
+  EXPECT_EQ(wrong.status, 1);
+  const auto empty = run(dir, {"show", "--state", state, "--passphrase-env", "CUSTODY_PASS"}, std::vector<std::string>{});
+  EXPECT_EQ(empty.status, 1);
+  EXPECT_NE(empty.err.find("is empty"), std::string::npos) << empty.err;
+  const auto both = run(dir, {"show", "--state", state, "--passphrase-env", "CUSTODY_PASS", "--credential", "dannan-root"}, env);
+  EXPECT_EQ(both.status, 2);
+}
+
 // Runs the tool under /bin/sh with its stdout redirected as `redirect` says,
 // returning its status and what it wrote to stderr.
 Ran run_redirected(const test::TempDir& dir, const std::filesystem::path& state, const std::string& redirect) {

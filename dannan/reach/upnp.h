@@ -10,6 +10,7 @@
 #include <chrono>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,7 +20,7 @@
 
 // A UPnP Internet Gateway Device client, written by hand: SSDP discovery,
 // the device description, and the WAN connection service's SOAP actions.
-// Enough to make, check and remove one TCP port mapping; nothing more.
+// Enough to make, check and remove one port mapping (TCP, or UDP when asked); nothing more.
 namespace dannan::reach {
 
 struct Url {
@@ -56,8 +57,12 @@ class UpnpGateway final : public Gateway {
  public:
   // `max_response`: the most of any one answer a device on the LAN is held to (its body, whatever
   // length it claims); past it the call fails, saying so. A LAN device is not trusted.
-  explicit UpnpGateway(std::vector<std::string> locations = {}, size_t max_response = 1 << 20)
-      : _locations(std::move(locations)), _max_response(max_response) {}
+  // `protocol`: what its mappings carry, "TCP" or "UDP" (0.13.0, the audit: TCP only before; a
+  // hosted system's UDP listener maps through its own gateway).
+  explicit UpnpGateway(std::vector<std::string> locations = {}, size_t max_response = 1 << 20, std::string protocol = "TCP")
+      : _locations(std::move(locations)), _max_response(max_response), _protocol(std::move(protocol)) {
+    if (_protocol != "TCP" && _protocol != "UDP") throw std::invalid_argument("a UPnP mapping is TCP or UDP, not " + _protocol);
+  }
 
   std::optional<Session> discover(std::chrono::milliseconds timeout, std::string& error) override;
   std::optional<Mapping> mapping(uint16_t external_port) override;
@@ -71,6 +76,7 @@ class UpnpGateway final : public Gateway {
 
   const std::vector<std::string> _locations;
   const size_t _max_response;
+  const std::string _protocol;
   std::optional<ConnectionService> _service;
   std::chrono::milliseconds _timeout{2000};
 };

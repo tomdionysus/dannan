@@ -23,27 +23,33 @@ namespace dannan::net {
 
 namespace asio = boost::asio;
 
-std::string congestion_control_unavailable(int error) {
-  return std::string("peer sockets keep the system congestion control: bbr unavailable (") + std::strerror(error) + ")";
+std::string congestion_control_unavailable(int error, const std::string& name) {
+  return "peer sockets keep the system congestion control: " + name + " unavailable (" + std::strerror(error) + ")";
 }
 
-bool peer_socket_options(int fd, const status::ScopedLogger& log) {
-  const int on = 1;
+bool peer_socket_options(int fd, const status::ScopedLogger& log, const PeerSocketOptions& options) {
+  const int on = options.no_delay ? 1 : 0;
   ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
-  ::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on));
-  const int idle = 60, interval = 15, count = 4;
+  const int keepalive = options.keepalive ? 1 : 0;
+  ::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &keepalive, sizeof(keepalive));
+  if (options.keepalive) {
+    const int idle = static_cast<int>(options.keepalive_idle.count());
+    const int interval = static_cast<int>(options.keepalive_interval.count());
+    const int count = options.keepalive_count;
 #ifdef TCP_KEEPIDLE
-  ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+    ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
 #else
-  ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idle, sizeof(idle));
+    ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idle, sizeof(idle));
 #endif
-  ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
-  ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+    ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
+    ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+  }
+  if (options.congestion_control.empty()) return false;
 #ifdef TCP_CONGESTION
-  static constexpr char bbr[] = "bbr";
-  if (::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, bbr, sizeof(bbr) - 1) == 0) return true;
+  const auto& name = options.congestion_control;
+  if (::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, name.data(), static_cast<socklen_t>(name.size())) == 0) return true;
   static std::atomic<bool> warned{false};
-  if (!warned.exchange(true)) log.warn(congestion_control_unavailable(errno));
+  if (!warned.exchange(true)) log.warn(congestion_control_unavailable(errno, name));
   return false;
 #else
   (void)log;
@@ -120,9 +126,9 @@ Server::~Server() { stop(); }
 void Server::start() {
   const asio::ip::tcp::endpoint endpoint(asio::ip::make_address(_host), _port);
   _acceptor.open(endpoint.protocol());
-  _acceptor.set_option(asio::socket_base::reuse_address(true));
+  _acceptor.set_option(asio::socket_base::reuse_address(_options.reuse_address));
   _acceptor.bind(endpoint);
-  _acceptor.listen(asio::socket_base::max_listen_connections);
+  _acceptor.listen(_options.backlog > 0 ? _options.backlog : asio::socket_base::max_listen_connections);
   _bound_port = _acceptor.local_endpoint().port();
   accept();
 }
@@ -181,7 +187,7 @@ void Server::admit(asio::ip::tcp::socket tcp) {
     contract::Lock lock(_mutex);
     // Past the bound the socket closes as it goes out of scope.
     if (_stopped || _handshaking.size() >= _options.max_pre_auth) return;
-    peer_socket_options(tcp.native_handle(), _log);
+    peer_socket_options(tcp.native_handle(), _log, _options.socket);
     connection = std::make_shared<Handshaking>(_io, tcp, Endpoint{remote.address().to_string(), remote.port()});
     _handshaking.emplace(connection.get(), connection);
     _operations += 1;
@@ -246,6 +252,7 @@ void Server::established(const std::shared_ptr<Handshaking>& connection, std::ex
   options.max_incomplete_messages = _options.session_limits.max_incomplete_messages;
   options.max_incomplete_bytes = _options.session_limits.max_incomplete_bytes;
   options.max_message_bytes = _options.session_limits.max_message_bytes;
+  options.outbound = _options.session_limits.outbound;
   auto established = Session::create(std::move(connection->socket), std::move(session), Role::acceptor, _options.routes, std::move(handlers), options);
   *key = established.get();
   {

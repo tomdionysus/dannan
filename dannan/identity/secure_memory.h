@@ -135,9 +135,17 @@ struct Hardening {
   std::string detail;
 };
 
-// Process-wide, once at start, by a node that will hold keys: no core
-// file, and no attaching by another process of the same user where the
-// platform can refuse it. Never fails; reports what it could not do.
-Hardening harden_process() noexcept;
+// What harden_process() is asked to do (0.13.0, the audit: it did both, always).
+struct HardeningOptions {
+  // No core file.
+  bool disable_core_dumps = true;
+  // No attaching by another process of the same user, where the platform can refuse it (Linux's
+  // PR_SET_DUMPABLE; it also makes /proc/self owned by root, which some tools read).
+  bool refuse_attach = true;
+};
+
+// Process-wide, once at start, by a node that will hold keys: what `options` asks for. Never
+// fails; reports what it could not do, and leaves false what it was not asked to do.
+Hardening harden_process(const HardeningOptions& options = {}) noexcept;
 
 }  // namespace dannan::identity

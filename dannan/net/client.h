@@ -28,6 +28,7 @@
 #include "dannan/membership/identity_reset.h"
 #include "dannan/net/scheduler.h"
 #include "dannan/net/session.h"
+#include "dannan/net/socket_options.h"
 #include "dannan/status/log.h"
 
 namespace dannan::net {
@@ -137,6 +138,8 @@ struct ClientOptions {
   std::chrono::milliseconds dial_backoff{250};
   std::chrono::milliseconds dial_backoff_max{4000};
   bool fail_in_backoff = false;
+  // What each dialled peer socket is given (0.13.0, the audit).
+  PeerSocketOptions socket;
   // A call that has received no byte of its reply for this long is
   // cancelled and fails transiently, for the caller to retry; zero waits for
   // ever. Per lane, since a DATA reply may legitimately take long to start.
@@ -149,10 +152,18 @@ struct ClientOptions {
   // Where the client writes its journal lines; none, nowhere.
   std::shared_ptr<status::LogSink> log;
   // Health: every heartbeat each peer with a route is pinged on each lane
-  // it has; a ping that hangs is abandoned after a third of dead_after and
-  // retried, and a CONTROL route with no answer for dead_after is closed.
+  // it has; a ping that hangs is abandoned after dead_after / ping_attempts
+  // (at least ping_attempt_floor) and retried after ping_retry_pause, and a
+  // CONTROL route with no answer for dead_after is closed (0.13.0, the audit:
+  // the attempts, floor and pause were fixed at 3, 100 ms and 50 ms).
   std::chrono::milliseconds heartbeat{5000};
   std::chrono::milliseconds dead_after{30000};
+  uint32_t ping_attempts = 3;
+  std::chrono::milliseconds ping_attempt_floor{100};
+  std::chrono::milliseconds ping_retry_pause{50};
+  // How many times a call refused by a session retiring or closing under it is routed again
+  // before it fails (0.13.0, the audit: it was 3).
+  uint32_t max_reroutes = 3;
   // Told of each peer that answers a CONTROL ping, with its record.
   std::function<void(const membership::NodeRecord&)> alive;
   // Told of each session this client dials or adopts, as its handshake
@@ -350,7 +361,7 @@ class Client {
     Done done;
     // Times this call has been re-routed off a session that retired or
     // closed under it.
-    int reroutes = 0;
+    uint32_t reroutes = 0;
     std::shared_ptr<CallHandle> handle;
     CallWatch watch{};
     // The node the call named, if it did: a dial it joined by address may reach another.
@@ -426,6 +437,8 @@ class Client {
   void redial(const std::shared_ptr<Probe>& probe);
   void answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome);
   void retry(const std::shared_ptr<Probe>& probe);
+  // How long one health ping waits before it is abandoned and retried.
+  std::chrono::milliseconds ping_budget() const;
   void await_ping(const std::shared_ptr<Probe>& probe);
   void await_retry(const std::shared_ptr<Probe>& probe, contract::TimePoint resume_at);
   // Lanes a peer asked for, and those an incapable node maintains. On the

@@ -103,6 +103,8 @@ struct SessionLimits {
   size_t max_incomplete_messages = 64;
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
+  // What it queues to send, and how many calls await replies (0.13.0, the audit).
+  OutboundLimits outbound;
 };
 
 struct SessionOptions {
@@ -117,6 +119,7 @@ struct SessionOptions {
   size_t max_incomplete_messages = 64;
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
+  OutboundLimits outbound;
   // For tests, to order the end of a write against what the reader sees (0.13.0): called on
   // the session's strand when a write completes, with the written frame's message type and
   // what goes on from there; the session goes on, back on its strand, when that is called,
@@ -124,8 +127,8 @@ struct SessionOptions {
   std::function<void(MessageType, std::function<void()>)> on_written;
 };
 
-inline constexpr size_t max_try_notify_payload = 64 * 1024;
-inline constexpr size_t max_try_notify_backlog = 1024 * 1024;
+inline constexpr size_t max_try_notify_payload = OutboundLimits{}.try_notify_payload;
+inline constexpr size_t max_try_notify_backlog = OutboundLimits{}.try_notify_backlog;
 
 // One authenticated connection to a peer, on one lane, on Asio: a reader and
 // a writer on the session's strand, the outbound queue choosing frame by
@@ -154,8 +157,8 @@ class Session : public std::enable_shared_from_this<Session> {
   // take it.
   void notify(Message message, sched::FrameType frame, boost::asio::any_io_executor executor, std::function<void(bool)> sent = {});
   // Queues a notification only if it adds no delay ahead of other work: a
-  // small one (max_try_notify_payload) may wait behind a backlog of at most
-  // max_try_notify_backlog bytes, a larger one only behind nothing. Size
+  // small one (OutboundLimits::try_notify_payload) may wait behind a backlog of at most
+  // try_notify_backlog bytes, a larger one only behind nothing. Size
   // decides, not class: telemetry rides speculative and must survive a busy
   // writer, which still sends more urgent frames first. False if not queued.
   bool try_notify(Message message, sched::FrameType frame);
