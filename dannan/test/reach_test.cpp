@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <boost/asio/ip/tcp.hpp>
 #include <fstream>
 #include <future>
@@ -240,13 +241,13 @@ TEST(PublicConnectivity, AnExternalIpIsJournalled) {
   ConnectivityConfig config;
   config.external_ip.enabled = true;
   PublicConnectivity found(
-      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds) { return std::string("198.51.100.1"); }, nullptr,
+      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) { return std::string("198.51.100.1"); }, nullptr,
       &contract::system_wall_clock(), log);
   (void)found.refresh(false);
   EXPECT_EQ(log->count(status::LogLevel::info, "external IP discovered source=aws address=198.51.100.1"), 1u);
   PublicConnectivity failing(
-      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds) -> std::string { throw std::runtime_error("no answer"); }, nullptr,
-      &contract::system_wall_clock(), log);
+      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) -> std::string { throw std::runtime_error("no answer"); },
+      nullptr, &contract::system_wall_clock(), log);
   (void)failing.refresh(false);
   EXPECT_EQ(log->count(status::LogLevel::warn, "no answer"), 1u);
 }
@@ -314,16 +315,56 @@ TEST(PublicConnectivity, ItsOwnStaleMappingIsReplacedOnlyWhenAsked) {
 TEST(PublicConnectivity, FallsBackToTheExternalAddress) {
   ConnectivityConfig config;
   config.external_ip.enabled = true;
-  PublicConnectivity found(config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds) { return std::string("198.51.100.7"); }, nullptr);
+  PublicConnectivity found(
+      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) { return std::string("198.51.100.7"); }, nullptr);
   auto status = found.refresh(false);
   EXPECT_EQ(status.advertised.host, "198.51.100.7");
   EXPECT_EQ(status.advertised.port, 7437);
   EXPECT_EQ(status.advertised_source, "external_ip");
   PublicConnectivity failing(
-      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds) -> std::string { throw std::runtime_error("no route"); }, nullptr);
+      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) -> std::string { throw std::runtime_error("no route"); },
+      nullptr);
   status = failing.refresh(false);
   EXPECT_EQ(status.external_ip.error_code, "lookup_failed");
   EXPECT_EQ(status.advertised_source, "configured");
+}
+
+// Each family is looked up apart and kept with when it was seen (0.13.0, Manannan's A and AAAA):
+// IPv4 advertised when found, and a family that fails later keeps its last address.
+TEST(PublicConnectivity, EachFamilysAddressIsKeptWithWhenItWasSeen) {
+  ConnectivityConfig config;
+  config.external_ip.enabled = true;
+  std::atomic<bool> six_works{true};
+  test::SteppedWall wall(1793700000000ull);
+  PublicConnectivity both(
+      config, id(1), {"10.0.0.1", 7437}, nullptr,
+      [&](std::chrono::milliseconds, AddressFamily family) -> std::string {
+        if (family == AddressFamily::v4) return "198.51.100.7";
+        if (!six_works) throw std::runtime_error("no IPv6 route");
+        return "2001:db8::7";
+      },
+      nullptr, &wall);
+  auto status = both.refresh(false);
+  EXPECT_EQ(status.advertised.host, "198.51.100.7");
+  ASSERT_TRUE(status.external_ip.v4);
+  ASSERT_TRUE(status.external_ip.v6);
+  EXPECT_EQ(status.external_ip.v4->address, "198.51.100.7");
+  EXPECT_EQ(status.external_ip.v6->address, "2001:db8::7");
+  EXPECT_EQ(status.external_ip.v6->observed_unix_ms, 1793700000000ull);
+  six_works = false;
+  wall.advance(std::chrono::seconds(60));
+  status = both.refresh(false);
+  EXPECT_TRUE(status.external_ip.error_code.empty()) << status.external_ip.error;
+  EXPECT_EQ(status.external_ip.v4->observed_unix_ms, 1793700060000ull);
+  EXPECT_EQ(status.external_ip.v6->observed_unix_ms, 1793700000000ull);
+  // Asked for one family, only it is looked up; an answer of the other family is refused.
+  config.external_ip.family = AddressFamily::v6;
+  PublicConnectivity six(
+      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) { return std::string("198.51.100.7"); }, nullptr);
+  status = six.refresh(false);
+  EXPECT_EQ(status.external_ip.error_code, "lookup_failed");
+  EXPECT_FALSE(status.external_ip.v4);
+  EXPECT_FALSE(status.external_ip.v6);
 }
 
 // The self-probe connects to the advertised endpoint; a disabled check
@@ -394,8 +435,8 @@ TEST(PublicConnectivity, AFailedExternalIpIsWarnedOfInItsOwnWords) {
   ConnectivityConfig config;
   config.external_ip.enabled = true;
   PublicConnectivity connectivity(
-      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds) -> std::string { throw std::runtime_error("no answer"); }, nullptr,
-      &contract::system_wall_clock(), log);
+      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) -> std::string { throw std::runtime_error("no answer"); },
+      nullptr, &contract::system_wall_clock(), log);
   const auto status = connectivity.refresh(false);
   ASSERT_FALSE(status.external_ip.error.empty());
   EXPECT_EQ(log->count(status::LogLevel::warn, status.external_ip.error), 1u);

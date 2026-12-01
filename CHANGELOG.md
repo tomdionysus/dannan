@@ -29,6 +29,10 @@ Changed and Outcome gain members.
   distinct node moving only when its own node leaves, the rest by rendezvous.
 - `Time::true_time()`: the wall time widened by the clock's offset bound, nothing while this
   node's clock is out of bounds (Manannan's RRSIG windows).
+- The external address per family (Manannan's A and AAAA): `ExternalIpStatus::v4` and `v6`, each
+  with when it was seen, kept when a later lookup of that family fails; with family any both are
+  asked for, IPv4 advertised when found. `ExternalIpLookup` takes the family asked, and an answer of
+  another family is refused.
 - `KeyCustody::adopt()`: custody under a root the source already holds (Lugh's P8.1).
 - `identity::Sha1Hasher`: incremental SHA-1 with collision detection (Ilmarinen's git objects),
   Stevens and Shumow's sha1collisiondetection vendored unmodified (MIT) in third_party/sha1dc;

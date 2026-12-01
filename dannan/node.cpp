@@ -905,8 +905,9 @@ void Node::start() {
   _connectivity = std::make_unique<reach::PublicConnectivity>(
       _config.connectivity, _identity.id, net::Endpoint{_members.self().host, _bound_port}, _config.gateway,
       _config.external_ip ? _config.external_ip
-                          : reach::ExternalIpLookup([family = _config.connectivity.external_ip.family, host = _config.connectivity.external_ip.host](
-                                                        auto timeout) { return reach::checkip_external_ip(timeout, family, host); }),
+                          : reach::ExternalIpLookup([host = _config.connectivity.external_ip.host](auto timeout, reach::AddressFamily family) {
+                              return reach::checkip_external_ip(timeout, family, host);
+                            }),
       _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _config.wall, _config.log);
   {
     contract::Lock lock(_refresh_mutex);

@@ -2099,7 +2099,7 @@ TEST(Journal, AnEndpointThatChangesIsSaid) {
   Pair pair([&](NodeConfig& c) {
     c.log = log;
     c.connectivity.external_ip.enabled = true;
-    c.external_ip = [](std::chrono::milliseconds) { return std::string("203.0.113.7"); };
+    c.external_ip = [](std::chrono::milliseconds, reach::AddressFamily) { return std::string("203.0.113.7"); };
   });
   pair.b->start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::info, "node advertised endpoint changed from=127.0.0.1:") == 1; }));
