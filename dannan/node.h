@@ -127,7 +127,9 @@ struct NodeConfig {
   /// A health ping waits dead_after / ping_attempts (at least ping_attempt_floor) before it is
   /// retried, after ping_retry_pause (0.13.0, the audit; cluster.ping.*).
   uint32_t ping_attempts = 3;
+  /// The least one health ping waits.
   std::chrono::milliseconds ping_attempt_floor{100};
+  /// The pause between health pings.
   std::chrono::milliseconds ping_retry_pause{50};
   /// How many times a call refused by a session retiring or closing under it is routed again
   /// (cluster.reroutes).
@@ -138,9 +140,13 @@ struct NodeConfig {
   /// Level 0's paths (reach::PathsConfig; 0.13.0, the audit; cluster.punch.*, cluster.paths.*): one
   /// punch connect's wait, the pause between, punches per broker, the path workers and observers.
   std::chrono::milliseconds punch_attempt_timeout{700};
+  /// The pause between punch connects.
   std::chrono::milliseconds punch_retry_pause{100};
+  /// Punches tried through one broker while they cross.
   int punch_attempts = reach::punch_attempts;
+  /// Threads that make paths; at least 1.
   size_t path_workers = 2;
+  /// Peers asked how they see this node, to classify its path; at least 1.
   size_t path_observers = 2;
 
   /// How often the node exchanges rosters with its peers.
@@ -167,8 +173,11 @@ struct NodeConfig {
   /// interval; the most often it is gossiped; how many records one gossip carries; the least a
   /// gossiped record lives (twice dead_after when that is longer).
   std::chrono::milliseconds telemetry_floor{250};
+  /// The most often telemetry is gossiped.
   std::chrono::milliseconds telemetry_gossip_every{1000};
+  /// How many records one gossip, or one telemetry reply, carries.
   size_t telemetry_gossip_records = 64;
+  /// The least a gossiped record lives.
   std::chrono::milliseconds telemetry_min_ttl{60000};
   /// How often the roster, the agreed roster, the counters and the clock's ceiling are flushed.
   std::chrono::milliseconds roster_flush_every{1000};
@@ -178,6 +187,7 @@ struct NodeConfig {
   status::ThreadCpuThresholds thread_cpu;
   /// A failed loop thread's restart backoff: the first wait, doubling to the most.
   std::chrono::milliseconds thread_restart_backoff{1000};
+  /// The longest restart wait.
   std::chrono::milliseconds thread_restart_backoff_max{60000};
   /// The longest a clock probe waits for its answer (the heartbeat's when shorter).
   std::chrono::milliseconds clock_probe_deadline{2000};
