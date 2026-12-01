@@ -80,6 +80,22 @@ Adopting 0.13.0: pass `Strictness::canonical` where a token must have one spelli
 
 # Current release
 
+## 0.12.4: a stream channel keeps its order when a replay and a new frame settle together
+
+A patch: the ABI is 0.12.3's.
+
+Fixed: a stream channel settled which frames were ready under its lock, but posted them to the
+subscriber after releasing it. When a gap's replay and a newly arrived frame settled at the same
+moment, their posts interleaved and the subscriber saw them out of order (hosted CI on 0.12.3:
+1, 2, 5, 3, 4), breaking the stream's promise. Settled frames are now posted under the lock, as
+an ordered channel's always were (0.11.1), so they reach the subscriber's strand in the order
+they settled. Found by hosted CI on 0.12.3; not new in it.
+
+Test only: the scheduler's deferred-answer test waits for a refused hold's count, which the
+handler takes after `Answer::hold` has already sent the 503.
+
+Adopting 0.12.4: move a pin from any 0.12.x; nothing else changes.
+
 ## 0.12.3: no RSA anywhere
 
 A patch: the ABI is 0.12.2's (three functions added, none changed).
