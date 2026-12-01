@@ -464,6 +464,14 @@ class Faults {
   virtual void raise(std::string reason) = 0;
 };
 
+/// An interval the true time is within, Unix milliseconds (0.13.0, Manannan's RRSIG windows).
+struct TrueTime {
+  /// The earliest it can be.
+  uint64_t earliest_unix_ms = 0;
+  /// The latest.
+  uint64_t latest_unix_ms = 0;
+};
+
 /// The node's injected clocks, its executor, and a timer. Thread-safe.
 class Time {
  public:
@@ -480,6 +488,11 @@ class Time {
   virtual boost::asio::any_io_executor executor() const = 0;
   /// Posts `fn` to the node's executor after `delay` of the node's time. Waits on nothing.
   virtual void after(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
+  /// The node's wall time widened by the bound its clock is held to against its peers
+  /// (NodeConfig::clock_offset_bound): the true time lies within it while the cluster's clocks do.
+  /// Nothing while this node's clock is out of bounds, when it issues no hybrid-clock stamp either,
+  /// so a signature's validity window (an RRSIG's) is never drawn from a clock nobody vouches for.
+  virtual std::optional<TrueTime> true_time() const = 0;
 };
 
 /// What a hosted system receives at start, and the only way it touches the network: the design's

@@ -497,6 +497,12 @@ class Node::TimeNoun final : public Time {
   const contract::TimeSource& source() const override { return *_node._config.time; }
   asio::any_io_executor executor() const override { return _node._io.get_executor(); }
   void after(std::chrono::milliseconds delay, std::function<void()> fn) override { _node.after(delay, std::move(fn)); }
+  std::optional<TrueTime> true_time() const override {
+    if (!_node._hlc->issuing()) return std::nullopt;
+    const auto wall = _node._config.wall->unix_ms();
+    const auto bound = static_cast<uint64_t>(std::max<int64_t>(_node._config.clock_offset_bound.count(), 0));
+    return TrueTime{wall > bound ? wall - bound : 0, wall + bound};
+  }
 
  private:
   Node& _node;

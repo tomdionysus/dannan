@@ -139,6 +139,26 @@ TEST(Node, AnUnreachableNodeIsWarnedOfAndStartsUnlessToldToRefuse) {
   EXPECT_THROW(strict.start(), std::runtime_error);
 }
 
+// The true-time interval (0.13.0, Manannan's RRSIG windows): the wall time widened by the offset
+// bound, and nothing while this node's clock is out of bounds.
+TEST(Node, TrueTimeIsTheWallWidenedByTheBoundAndNothingOutOfBounds) {
+  Io io;
+  test::TempDir dir;
+  test::SteppedWall wall(1793700000000ull);
+  auto settings = config(dir.path() / "a", cluster_key(dir.path()));
+  settings.wall = &wall;
+  settings.clock_offset_bound = 2s;
+  Node node(io.context, settings);
+  const auto interval = node.context().time().true_time();
+  ASSERT_TRUE(interval);
+  EXPECT_EQ(interval->earliest_unix_ms, 1793700000000ull - 2000);
+  EXPECT_EQ(interval->latest_unix_ms, 1793700000000ull + 2000);
+  node.context().hlc().set_out_of_bounds(true);
+  EXPECT_FALSE(node.context().time().true_time());
+  node.context().hlc().set_out_of_bounds(false);
+  EXPECT_TRUE(node.context().time().true_time());
+}
+
 // Level 0's paths need a worker and an observer (0.13.0, the audit: their counts are the node's):
 // none is refused before anything is built.
 TEST(Node, PathsWithNoWorkerOrObserverAreRefused) {
