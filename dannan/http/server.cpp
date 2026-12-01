@@ -1,0 +1,749 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "dannan/http/server.h"
+
+#include <algorithm>
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/write.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/http/buffer_body.hpp>
+#include <boost/beast/http/error.hpp>
+#include <boost/beast/http/parser.hpp>
+#include <boost/beast/http/read.hpp>
+#include <boost/beast/http/serializer.hpp>
+#include <boost/beast/http/string_body.hpp>
+#include <boost/beast/http/write.hpp>
+#include <cctype>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+
+#include "dannan/contract/time_wait.h"
+#include "dannan/encoding/percent.h"
+#include "dannan/listen/beast.h"
+
+namespace dannan::http {
+
+namespace asio = boost::asio;
+namespace bhttp = boost::beast::http;
+
+namespace {
+
+std::string lowered(std::string_view text) {
+  std::string out(text);
+  for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return out;
+}
+
+std::string_view trimmed(std::string_view text) {
+  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
+  while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.remove_suffix(1);
+  return text;
+}
+
+// Beast's HTTP parse errors, as opposed to the stream's own.
+bool is_http(const boost::beast::error_code& error) { return error.category() == bhttp::make_error_code(bhttp::error::need_buffer).category(); }
+
+std::vector<std::string_view> split(std::string_view text, char on) {
+  std::vector<std::string_view> out;
+  size_t from = 0;
+  for (;;) {
+    const auto at = text.find(on, from);
+    out.push_back(text.substr(from, at == std::string_view::npos ? std::string_view::npos : at - from));
+    if (at == std::string_view::npos) return out;
+    from = at + 1;
+  }
+}
+
+// An address as a forwarded field writes it: bare, "[v6]", "[v6]:port", "v4:port", or quoted.
+std::optional<asio::ip::address> address_of(std::string_view text) {
+  text = trimmed(text);
+  if (text.size() >= 2 && text.front() == '"' && text.back() == '"') text = text.substr(1, text.size() - 2);
+  if (!text.empty() && text.front() == '[') {
+    const auto close = text.find(']');
+    if (close == std::string_view::npos) return std::nullopt;
+    text = text.substr(1, close - 1);
+  } else if (std::count(text.begin(), text.end(), ':') == 1) {
+    text = text.substr(0, text.find(':'));
+  }
+  boost::system::error_code error;
+  const auto address = asio::ip::make_address(std::string(text), error);
+  if (error) return std::nullopt;
+  return listen::unmapped(address);
+}
+
+// The values of one Forwarded parameter (for=, proto=), in the order the hops wrote them.
+std::vector<std::string> forwarded_values(const Request& head, std::string_view parameter) {
+  std::vector<std::string> out;
+  for (const auto& field : head.equal_range(bhttp::field::forwarded)) {
+    for (const auto hop : split(field.value(), ','))
+      for (const auto pair : split(hop, ';')) {
+        const auto equals = pair.find('=');
+        if (equals == std::string_view::npos) continue;
+        if (lowered(trimmed(pair.substr(0, equals))) != parameter) continue;
+        auto value = trimmed(pair.substr(equals + 1));
+        if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
+        out.emplace_back(value);
+      }
+  }
+  return out;
+}
+
+std::vector<std::string> field_values(const Request& head, bhttp::field name) {
+  std::vector<std::string> out;
+  for (const auto& field : head.equal_range(name))
+    for (const auto item : split(field.value(), ',')) out.emplace_back(trimmed(item));
+  return out;
+}
+
+}  // namespace
+
+namespace detail {
+
+Target parse_target(std::string_view target) {
+  if (target.empty() || target.front() != '/') throw std::invalid_argument("a request target in origin form begins with '/'");
+  Target out;
+  const auto question = target.find('?');
+  const auto raw_path = target.substr(0, question);
+  const auto segments = split(raw_path.substr(1), '/');
+  for (const auto segment : segments) {
+    out.segments.push_back(encoding::percent_decode(segment, encoding::Decoding::strict, encoding::MalformedEscape::refuse));
+    out.path += "/" + out.segments.back();
+  }
+  if (question != std::string_view::npos) {
+    for (const auto pair : split(target.substr(question + 1), '&')) {
+      if (pair.empty()) continue;
+      const auto equals = pair.find('=');
+      out.query.emplace(encoding::percent_decode(pair.substr(0, equals), encoding::Decoding::form, encoding::MalformedEscape::refuse),
+                        equals == std::string_view::npos
+                            ? std::string()
+                            : encoding::percent_decode(pair.substr(equals + 1), encoding::Decoding::form, encoding::MalformedEscape::refuse));
+    }
+  }
+  return out;
+}
+
+asio::ip::address forwarded_client(const Request& head, const asio::ip::address& peer, const std::vector<listen::Prefix>& trusted) {
+  const auto from = listen::unmapped(peer);
+  if (!listen::within(trusted, from)) return from;
+  // The hops in order, the nearest last: the client is the nearest hop not itself a trusted proxy.
+  auto hops = forwarded_values(head, "for");
+  if (hops.empty()) hops = field_values(head, bhttp::field::x_forwarded_for);
+  for (auto it = hops.rbegin(); it != hops.rend(); ++it) {
+    const auto address = address_of(*it);
+    if (!address) return from;
+    if (!listen::within(trusted, *address)) return *address;
+  }
+  return hops.empty() ? from : *address_of(hops.front());
+}
+
+std::string forwarded_scheme(const Request& head, const asio::ip::address& peer, const std::vector<listen::Prefix>& trusted, std::string own) {
+  if (!listen::within(trusted, listen::unmapped(peer))) return own;
+  auto protos = forwarded_values(head, "proto");
+  if (protos.empty()) protos = field_values(head, bhttp::field::x_forwarded_proto);
+  if (protos.empty()) return own;
+  const auto scheme = lowered(protos.front());
+  return scheme == "https" || scheme == "http" ? scheme : own;
+}
+
+}  // namespace detail
+
+// --- The router -------------------------------------------------------------
+
+void Router::add(Verb method, std::string pattern, Handler handler, RouteOptions options) {
+  if (pattern.empty() || pattern.front() != '/') throw std::invalid_argument("a route's pattern begins with '/': " + pattern);
+  Route route{method, {}, std::move(handler), options};
+  std::set<std::string> names;
+  const auto parts = split(std::string_view(pattern).substr(1), '/');
+  for (size_t i = 0; i < parts.size(); ++i) {
+    const std::string part(parts[i]);
+    if (part.size() >= 2 && part.front() == '{' && part.back() == '}') {
+      auto name = part.substr(1, part.size() - 2);
+      const bool tail = name.size() > 3 && name.ends_with("...");
+      if (tail) name.resize(name.size() - 3);
+      if (name.empty()) throw std::invalid_argument("an empty capture in " + pattern);
+      if (!names.insert(name).second) throw std::invalid_argument("capture " + name + " twice in " + pattern);
+      if (tail && i + 1 != parts.size()) throw std::invalid_argument("{" + name + "...} must be the last segment of " + pattern);
+    }
+    route.segments.push_back(part);
+  }
+  routes.push_back(std::move(route));
+}
+
+void Router::fallback(std::function<void(std::shared_ptr<Exchange>, bool, std::vector<Verb>)> handler) { unmatched = std::move(handler); }
+
+Router::Match Router::match(Verb method, const std::vector<std::string>& segments) const {
+  Match out;
+  for (const auto& route : routes) {
+    std::map<std::string, std::string> captured;
+    bool fits = true;
+    size_t i = 0;
+    for (; i < route.segments.size() && fits; ++i) {
+      const auto& part = route.segments[i];
+      const bool capture = part.size() >= 2 && part.front() == '{' && part.back() == '}';
+      if (capture && part.ends_with("...}")) {
+        std::string rest;
+        for (size_t j = i; j < segments.size(); ++j) rest += (j == i ? "" : "/") + segments[j];
+        captured[part.substr(1, part.size() - 5)] = rest;
+        i = route.segments.size();
+        break;
+      }
+      if (i >= segments.size()) {
+        fits = false;
+      } else if (capture) {
+        captured[part.substr(1, part.size() - 2)] = segments[i];
+      } else if (part != segments[i]) {
+        fits = false;
+      }
+    }
+    const bool tail = !route.segments.empty() && route.segments.back().ends_with("...}");
+    if (!fits || (!tail && segments.size() != route.segments.size())) continue;
+    if (route.method != method) {
+      if (std::find(out.allowed.begin(), out.allowed.end(), route.method) == out.allowed.end()) out.allowed.push_back(route.method);
+      continue;
+    }
+    if (!out.route) {
+      out.route = &route;
+      out.parameters = std::move(captured);
+    }
+  }
+  return out;
+}
+
+// --- The server's shared state ----------------------------------------------
+
+struct Server::Shared : std::enable_shared_from_this<Shared> {
+  asio::any_io_executor executor;
+  ServerOptions options;
+  Router router;
+  status::Readiness* readiness = nullptr;
+  std::atomic<size_t> in_flight{0};
+  std::mutex mutex;
+  std::vector<listen::StreamListener*> listeners;
+  std::set<detail::Connection*> connections;
+  bool stopping = false;
+  std::vector<std::function<void()>> stopped;
+
+  void gone(detail::Connection* connection);
+  void finish_stop_locked(std::unique_lock<std::mutex>& lock);
+};
+
+namespace detail {
+
+// One connection: its requests one after another, each an exchange. Everything here runs on the
+// stream's strand.
+struct Connection : std::enable_shared_from_this<Connection> {
+  using Parser = bhttp::request_parser<bhttp::buffer_body>;
+  using Streamed = bhttp::response<bhttp::buffer_body>;
+
+  std::shared_ptr<listen::Stream> stream;
+  std::shared_ptr<Server::Shared> shared;
+  const contract::TimeSource& time;
+  boost::beast::flat_buffer buffer;
+  std::optional<Parser> parser;
+  std::shared_ptr<contract::TimeWait> head_wait;
+  std::shared_ptr<contract::TimeWait> idle_wait;
+  std::shared_ptr<contract::TimeWait> total_wait;
+  contract::TimePoint last_progress{};
+  std::chrono::milliseconds idle{0};
+  // The exchange in flight, if any.
+  bool waiting_head = false;
+  bool exchanging = false;
+  bool answered = false;
+  bool begun = false;
+  bool ended = false;
+  bool continued = false;
+  bool closing = false;
+  uint64_t body_read = 0;
+  std::unique_ptr<Streamed> streamed;
+  std::unique_ptr<bhttp::serializer<false, bhttp::buffer_body>> serializer;
+
+  Connection(std::shared_ptr<listen::Stream> s, std::shared_ptr<Server::Shared> sh)
+      : stream(std::move(s)), shared(std::move(sh)), time(*shared->options.time) {}
+  ~Connection() {
+    for (auto* wait : {&head_wait, &idle_wait, &total_wait})
+      if (*wait) (*wait)->cancel();
+    shared->gone(this);
+  }
+
+  asio::any_io_executor executor() { return stream->get_executor(); }
+  const Request& head() const { return parser->get().base(); }
+
+  void close() {
+    if (closing) return;
+    closing = true;
+    for (auto* wait : {&head_wait, &idle_wait, &total_wait})
+      if (*wait) (*wait)->cancel();
+    stream->close();
+  }
+
+  bool stopping() {
+    std::lock_guard lock(shared->mutex);
+    return shared->stopping;
+  }
+
+  // --- Heads -------------------------------------------------------------
+
+  void read_head() {
+    if (closing) return;
+    if (stopping()) return close();
+    parser.emplace();
+    parser->header_limit(static_cast<std::uint32_t>(std::min<size_t>(shared->options.header_bytes, UINT32_MAX)));
+    parser->body_limit(boost::none);
+    answered = begun = ended = continued = false;
+    body_read = 0;
+    streamed.reset();
+    serializer.reset();
+    waiting_head = true;
+    head_wait = contract::TimeWait::start(executor(), time, time.now() + shared->options.head_deadline, [self = shared_from_this()] {
+      if (self->waiting_head) self->core_answer(Status::request_timeout, "the request head did not arrive in time");
+    });
+    bhttp::async_read_header(*stream, buffer, *parser, [self = shared_from_this()](boost::beast::error_code error, size_t) { self->headed(error); });
+  }
+
+  void headed(boost::beast::error_code error) {
+    if (!waiting_head) return;
+    waiting_head = false;
+    head_wait->cancel();
+    if (error == bhttp::error::header_limit) return core_answer(Status::request_header_fields_too_large, "the request head is too large");
+    if (error && is_http(error) && error != bhttp::error::end_of_stream)
+      return core_answer(Status::bad_request, "the request is malformed: " + error.message());
+    if (error) return close();
+    const auto& request = head();
+    if (static_cast<size_t>(std::distance(request.begin(), request.end())) > shared->options.header_count)
+      return core_answer(Status::request_header_fields_too_large, "the request has too many fields");
+    detail::Target target;
+    try {
+      target = detail::parse_target(request.target());
+    } catch (const std::invalid_argument& why) {
+      return core_answer(Status::bad_request, why.what());
+    }
+    if (shared->readiness && target.path == "/health" && (request.method() == Verb::get || request.method() == Verb::head)) return health();
+    auto matched = shared->router.match(request.method(), target.segments);
+    if (shared->in_flight.load() >= shared->options.in_flight) {
+      Headers retry;
+      retry.set(bhttp::field::retry_after, "1");
+      return core_answer(Status::service_unavailable, "the server is busy", std::move(retry));
+    }
+    const RouteOptions options = matched.route ? matched.route->options : RouteOptions{};
+    std::function<void(std::shared_ptr<Exchange>)> call;
+    if (matched.route) {
+      call = matched.route->handler;
+    } else if (shared->router.unmatched) {
+      call = [unmatched = shared->router.unmatched, differs = !matched.allowed.empty(), allowed = matched.allowed](std::shared_ptr<Exchange> exchange) {
+        unmatched(std::move(exchange), differs, allowed);
+      };
+    } else if (!matched.allowed.empty()) {
+      std::string allow;
+      for (const auto verb : matched.allowed) allow += (allow.empty() ? "" : ", ") + std::string(bhttp::to_string(verb));
+      Headers allowed;
+      allowed.set(bhttp::field::allow, allow);
+      return core_answer(Status::method_not_allowed, "the method is not allowed here", std::move(allowed));
+    } else {
+      return core_answer(Status::not_found, "nothing is here");
+    }
+    ++shared->in_flight;
+    exchanging = true;
+    idle = options.idle;
+    progress();
+    arm_idle();
+    if (options.total)
+      total_wait = contract::TimeWait::start(executor(), time, time.now() + *options.total, [self = shared_from_this()] {
+        if (self->exchanging) self->abort();
+      });
+    auto exchange =
+        std::make_shared<Exchange>(shared_from_this(), std::move(target.path), std::move(matched.parameters), std::move(target.query), options.body_limit);
+    asio::post(executor(), [call = std::move(call), exchange = std::move(exchange)]() mutable { call(std::move(exchange)); });
+  }
+
+  // --- Deadlines ---------------------------------------------------------
+
+  void progress() { last_progress = time.now(); }
+
+  void arm_idle() {
+    if (idle.count() <= 0) return;
+    idle_wait = contract::TimeWait::start(executor(), time, last_progress + idle, [self = shared_from_this()] {
+      if (!self->exchanging || self->closing) return;
+      if (self->time.now() - self->last_progress >= self->idle) return self->abort();
+      self->arm_idle();
+    });
+  }
+
+  void abort() {
+    closing = true;
+    for (auto* wait : {&head_wait, &idle_wait, &total_wait})
+      if (*wait) (*wait)->cancel();
+    stream->abort();
+  }
+
+  // --- The core's own answers ---------------------------------------------
+
+  Response made(Status status, const std::string& reason) const {
+    if (shared->options.error_body) return shared->options.error_body(status, reason);
+    Response out;
+    out.status = status;
+    out.headers.set(bhttp::field::content_type, "text/plain; charset=utf-8");
+    out.body = reason + "\n";
+    return out;
+  }
+
+  // Answers and closes the connection after.
+  void core_answer(Status status, const std::string& reason, Headers extra = {}) {
+    waiting_head = false;
+    auto response = made(status, reason);
+    for (const auto& field : extra) response.headers.set(field.name_string(), field.value());
+    write_whole(std::move(response), false, 11, false);
+  }
+
+  void health() {
+    const auto health = shared->readiness->health();
+    const bool serving = health == status::Health::ready || health == status::Health::degraded;
+    json::array failing;
+    for (const auto& check : shared->readiness->checks())
+      if (check.health != status::Health::ready) failing.emplace_back(json::object{{"name", check.name}, {"health", status::health_name(check.health)}});
+    json::object body{{"health", status::health_name(health)}, {"checks", std::move(failing)}};
+    if (!shared->readiness->complete()) body["starting"] = true;
+    const auto bytes = json::to_bytes(body);
+    Response response;
+    response.status = serving ? Status::ok : Status::service_unavailable;
+    response.headers.set(bhttp::field::content_type, "application/json");
+    response.headers.set(bhttp::field::cache_control, "no-store");
+    response.body.assign(bytes.begin(), bytes.end());
+    // A health check sends no body, so the connection may go on.
+    write_whole(std::move(response), head().keep_alive() && !head().has_content_length() && !head().chunked(), head().version(), head().method() == Verb::head);
+  }
+
+  // --- Answers ------------------------------------------------------------
+
+  void add_defaults(Headers& headers) const {
+    for (const auto& field : shared->options.default_headers)
+      if (headers.find(field.name_string()) == headers.end()) headers.insert(field.name_string(), field.value());
+  }
+
+  // Whether the connection can take another request after this answer: the client asked to keep
+  // it, the body was read to its end, and the server is not stopping.
+  bool reusable() {
+    if (!parser || !head().keep_alive() || stopping()) return false;
+    return parser->is_done() || (!head().has_content_length() && !head().chunked());
+  }
+
+  void write_whole(Response response, bool keep, unsigned version, bool head_only) {
+    if (closing) return;
+    auto message = std::make_shared<bhttp::response<bhttp::string_body>>(response.status, version);
+    for (const auto& field : response.headers) message->insert(field.name_string(), field.value());
+    add_defaults(message->base());
+    message->keep_alive(keep);
+    if (head_only) {
+      message->content_length(response.body.size());
+    } else {
+      message->body() = std::move(response.body);
+      message->prepare_payload();
+    }
+    if (head_only) {
+      auto serializer = std::make_shared<bhttp::response_serializer<bhttp::string_body>>(*message);
+      bhttp::async_write_header(*stream, *serializer,
+                                [self = shared_from_this(), message, serializer, keep](boost::beast::error_code error, size_t) { self->written(error, keep); });
+      return;
+    }
+    bhttp::async_write(*stream, *message, [self = shared_from_this(), message, keep](boost::beast::error_code error, size_t) { self->written(error, keep); });
+  }
+
+  void written(boost::beast::error_code error, bool keep) {
+    finish_exchange();
+    if (error || !keep) return close();
+    read_head();
+  }
+
+  void finish_exchange() {
+    if (!exchanging) return;
+    exchanging = false;
+    --shared->in_flight;
+    for (auto* wait : {&idle_wait, &total_wait})
+      if (*wait) (*wait)->cancel();
+  }
+
+  void respond(Response response) {
+    if (answered || closing) return;
+    answered = begun = ended = true;
+    progress();
+    write_whole(std::move(response), reusable(), head().version(), head().method() == Verb::head);
+  }
+
+  void begin(Status status, Headers headers, std::optional<uint64_t> length, std::function<void(bool)> ready) {
+    if (answered || closing) return;
+    answered = begun = true;
+    progress();
+    streamed = std::make_unique<Streamed>(status, head().version());
+    for (const auto& field : headers) streamed->insert(field.name_string(), field.value());
+    add_defaults(streamed->base());
+    if (length)
+      streamed->content_length(*length);
+    else
+      streamed->chunked(true);
+    streamed->keep_alive(reusable());
+    streamed->body().data = nullptr;
+    streamed->body().more = true;
+    serializer = std::make_unique<bhttp::serializer<false, bhttp::buffer_body>>(*streamed);
+    bhttp::async_write_header(*stream, *serializer, [self = shared_from_this(), ready = std::move(ready)](boost::beast::error_code error, size_t) {
+      self->progress();
+      if (error) self->abort();
+      if (ready) ready(!error);
+    });
+  }
+
+  void write(std::string piece, std::function<void(bool)> ready) {
+    if (!serializer || ended || closing) {
+      if (ready) asio::post(executor(), [ready = std::move(ready)] { ready(false); });
+      return;
+    }
+    auto held = std::make_shared<std::string>(std::move(piece));
+    streamed->body().data = held->data();
+    streamed->body().size = held->size();
+    streamed->body().more = true;
+    bhttp::async_write(*stream, *serializer, [self = shared_from_this(), held, ready = std::move(ready)](boost::beast::error_code error, size_t) {
+      if (error == bhttp::error::need_buffer) error = {};
+      self->progress();
+      if (error) self->abort();
+      if (ready) ready(!error);
+    });
+  }
+
+  void end() {
+    if (!serializer || ended || closing) return;
+    ended = true;
+    streamed->body().data = nullptr;
+    streamed->body().size = 0;
+    streamed->body().more = false;
+    const bool keep = streamed->keep_alive();
+    bhttp::async_write(*stream, *serializer, [self = shared_from_this(), keep](boost::beast::error_code error, size_t) {
+      if (error == bhttp::error::need_buffer) error = {};
+      self->written(error, keep);
+    });
+  }
+
+  // The exchange was dropped: 500 if nothing was begun, the connection closed if an answer was
+  // under way.
+  void unanswered() {
+    if (!exchanging || closing) return;
+    if (!answered) {
+      answered = begun = ended = true;
+      return write_whole(made(Status::internal_server_error, "the request was not answered"), false, head().version(), false);
+    }
+    if (!ended) abort();
+  }
+
+  // --- Bodies --------------------------------------------------------------
+
+  // `Expect: 100-continue` is answered by the first read.
+  void continue_then(std::function<void()> then) {
+    if (continued || !parser || lowered(std::string(head()[bhttp::field::expect])) != "100-continue") {
+      continued = true;
+      return then();
+    }
+    continued = true;
+    static const std::string interim = "HTTP/1.1 100 Continue\r\n\r\n";
+    asio::async_write(*stream, asio::buffer(interim), [self = shared_from_this(), then = std::move(then)](boost::system::error_code error, size_t) {
+      if (error) return self->abort();
+      then();
+    });
+  }
+
+  void read_body(size_t room, uint64_t limit, std::function<void(std::optional<std::string>, std::string)> done) {
+    if (closing || answered) return asio::post(executor(), [done = std::move(done)] { done(std::nullopt, "the exchange is over"); });
+    if (parser->is_done()) return asio::post(executor(), [done = std::move(done)] { done(std::string(), {}); });
+    continue_then([self = shared_from_this(), room = std::max<size_t>(room, 1), limit, done = std::move(done)]() mutable {
+      auto piece = std::make_shared<std::string>(room, '\0');
+      self->parser->get().body().data = piece->data();
+      self->parser->get().body().size = piece->size();
+      bhttp::async_read(*self->stream, self->buffer, *self->parser,
+                        [self, piece, room, limit, done = std::move(done)](boost::beast::error_code error, size_t) mutable {
+                          if (error == bhttp::error::need_buffer) error = {};
+                          if (error) {
+                            if (is_http(error) && !self->answered) {
+                              self->answered = self->begun = self->ended = true;
+                              self->core_answer(Status::bad_request, "the request body is malformed: " + error.message());
+                            } else {
+                              self->abort();
+                            }
+                            return done(std::nullopt, error.message());
+                          }
+                          const auto used = room - self->parser->get().body().size;
+                          piece->resize(used);
+                          self->body_read += used;
+                          self->progress();
+                          if (self->body_read > limit) {
+                            if (!self->answered) {
+                              self->answered = self->begun = self->ended = true;
+                              self->core_answer(Status::payload_too_large, "the request body is too large");
+                            }
+                            return done(std::nullopt, "the body is past its limit");
+                          }
+                          done(std::move(*piece), {});
+                        });
+    });
+  }
+};
+
+}  // namespace detail
+
+void Server::Shared::gone(detail::Connection* connection) {
+  std::unique_lock lock(mutex);
+  connections.erase(connection);
+  finish_stop_locked(lock);
+}
+
+void Server::Shared::finish_stop_locked(std::unique_lock<std::mutex>& lock) {
+  if (!stopping || !connections.empty() || stopped.empty()) return;
+  auto done = std::move(stopped);
+  stopped.clear();
+  lock.unlock();
+  for (auto& each : done) asio::post(executor, std::move(each));
+}
+
+// --- The exchange -----------------------------------------------------------
+
+Exchange::Exchange(std::shared_ptr<detail::Connection> connection, std::string path, std::map<std::string, std::string> parameters,
+                   std::multimap<std::string, std::string> query, uint64_t body_limit)
+    : _connection(std::move(connection)), _path(std::move(path)), _parameters(std::move(parameters)), _query(std::move(query)), _body_limit(body_limit) {}
+
+Exchange::~Exchange() {
+  asio::post(_connection->executor(), [connection = _connection] { connection->unanswered(); });
+}
+
+const Request& Exchange::head() const noexcept { return _connection->head(); }
+
+asio::ip::address Exchange::client() const {
+  return detail::forwarded_client(head(), _connection->stream->peer().address(), _connection->shared->options.trusted_proxies);
+}
+
+std::string Exchange::scheme() const {
+  return detail::forwarded_scheme(head(), _connection->stream->peer().address(), _connection->shared->options.trusted_proxies,
+                                  _connection->stream->is_tls() ? "https" : "http");
+}
+
+const std::optional<listen::ClientCertificate>& Exchange::peer_certificate() const noexcept { return _connection->stream->peer_certificate(); }
+
+const std::string& Exchange::listener() const noexcept { return _connection->stream->listener(); }
+
+void Exchange::read_body(size_t room, std::function<void(std::optional<std::string>, std::string)> done) {
+  asio::post(_connection->executor(),
+             [connection = _connection, room, limit = _body_limit, done = std::move(done)]() mutable { connection->read_body(room, limit, std::move(done)); });
+}
+
+void Exchange::read_whole(uint64_t limit, std::function<void(std::optional<std::string>, std::string)> done) {
+  struct Whole : std::enable_shared_from_this<Whole> {
+    std::shared_ptr<detail::Connection> connection;
+    uint64_t limit;
+    std::string body;
+    std::function<void(std::optional<std::string>, std::string)> done;
+    void next() {
+      connection->read_body(64 * 1024, limit, [self = shared_from_this()](std::optional<std::string> piece, std::string why) {
+        if (!piece) return self->done(std::nullopt, why);
+        if (piece->empty()) return self->done(std::move(self->body), {});
+        self->body += *piece;
+        self->next();
+      });
+    }
+  };
+  auto whole = std::make_shared<Whole>();
+  whole->connection = _connection;
+  whole->limit = std::min(limit, _body_limit);
+  whole->done = std::move(done);
+  asio::post(_connection->executor(), [whole] { whole->next(); });
+}
+
+void Exchange::respond(Response response) {
+  asio::post(_connection->executor(), [connection = _connection, response = std::move(response)]() mutable { connection->respond(std::move(response)); });
+}
+
+void Exchange::respond_json(Status status, const json::value& value) {
+  Response response;
+  response.status = status;
+  response.headers.set(boost::beast::http::field::content_type, "application/json");
+  const auto bytes = json::to_bytes(value);
+  response.body.assign(bytes.begin(), bytes.end());
+  respond(std::move(response));
+}
+
+void Exchange::begin(Status status, Headers headers, std::optional<uint64_t> length, std::function<void(bool)> ready) {
+  asio::post(_connection->executor(), [connection = _connection, status, headers = std::move(headers), length, ready = std::move(ready)]() mutable {
+    connection->begin(status, std::move(headers), length, std::move(ready));
+  });
+}
+
+void Exchange::write(std::string piece, std::function<void(bool)> ready) {
+  asio::post(_connection->executor(), [connection = _connection, piece = std::move(piece), ready = std::move(ready)]() mutable {
+    connection->write(std::move(piece), std::move(ready));
+  });
+}
+
+void Exchange::end() {
+  asio::post(_connection->executor(), [connection = _connection] { connection->end(); });
+}
+
+// --- The server --------------------------------------------------------------
+
+Server::Server(asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness) : _shared(std::make_shared<Shared>()) {
+  if (!options.time) throw std::invalid_argument("an HTTP server needs a time source");
+  _shared->executor = std::move(executor);
+  _shared->options = std::move(options);
+  _shared->router = std::move(router);
+  _shared->readiness = readiness;
+}
+
+Server::~Server() { stop(); }
+
+void Server::serve(listen::StreamListener& listener) {
+  {
+    std::lock_guard lock(_shared->mutex);
+    if (_shared->stopping) throw std::logic_error("the HTTP server has stopped");
+    _shared->listeners.push_back(&listener);
+  }
+  listener.start(_shared->executor, [shared = _shared](std::shared_ptr<listen::Stream> stream) {
+    auto connection = std::make_shared<detail::Connection>(std::move(stream), shared);
+    {
+      std::lock_guard lock(shared->mutex);
+      if (shared->stopping) {
+        connection->stream->close();
+        return;
+      }
+      shared->connections.insert(connection.get());
+    }
+    connection->read_head();
+  });
+}
+
+void Server::stop(std::function<void()> done) {
+  std::vector<listen::StreamListener*> listeners;
+  {
+    std::lock_guard lock(_shared->mutex);
+    if (done) _shared->stopped.push_back(std::move(done));
+    if (!_shared->stopping) {
+      _shared->stopping = true;
+      listeners.swap(_shared->listeners);
+    }
+  }
+  for (auto* listener : listeners) listener->stop_accepting();
+  // Each connection closes where it waits for a head; one in an exchange closes after its answer.
+  {
+    std::unique_lock lock(_shared->mutex);
+    for (auto* connection : _shared->connections)
+      asio::post(connection->executor(), [weak = connection->weak_from_this()] {
+        if (const auto live = weak.lock(); live && live->waiting_head) {
+          live->waiting_head = false;
+          live->close();
+        }
+      });
+    _shared->finish_stop_locked(lock);
+  }
+}
+
+size_t Server::in_flight() const noexcept { return _shared->in_flight.load(); }
+
+}  // namespace dannan::http

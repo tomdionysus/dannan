@@ -69,6 +69,7 @@ add_library(dannan SHARED
   listen/listener.cpp
   listen/rate_limiter.cpp
   listen/stream.cpp
+  http/server.cpp
   sched/buffer_pool.cpp
   sched/class_gate.cpp
   sched/cpu_pacing.cpp
