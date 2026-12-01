@@ -10,6 +10,8 @@
 /// @file
 /// The configuration reader every node binary shares: layered settings, typed reads, one refusal.
 
+#include <yaml-cpp/yaml.h>
+
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -18,6 +20,8 @@
 #include <vector>
 
 namespace dannan::config {
+
+struct Reader;
 
 /// A setting was given that cannot be used, or a layer could not be read. The message names the
 /// source (the file, the variable or the flag) and the key.
@@ -48,6 +52,10 @@ struct Setting {
     list,
     /// True or false; a flag with no value sets it true.
     toggle,
+    /// A subtree the binary reads itself, whole, as yaml-cpp's node (Settings::node; 0.13.0, for
+    /// plugin blocks and lists of maps). The reader warns about nothing under it. From the file
+    /// and secrets.yaml only: it has no flag or variable, and declaring one is refused.
+    node,
   };
   /// Dotted, as the file nests it: "server.port" is `server: {port: ...}`. The key is the source of
   /// truth; the flag and variable are made from it (docs/config.md).
@@ -109,6 +117,19 @@ class Settings {
   /// The refusal for `key`'s value, for a binary's own types (an address, a network), in the same
   /// words every refusal uses: the source, then "key is what, not" the text given in quotes.
   ConfigError refuse(const std::string& key, const std::string& what) const;
+
+  /// The file with secrets.yaml merged over it, as yaml-cpp's node (0.13.0): maps merge key by
+  /// key, the secrets winning; a scalar or sequence in the secrets replaces the file's. An empty
+  /// map when no file was read. The file's view: a value a variable or flag overrides is read
+  /// through the typed reads above.
+  const YAML::Node& document() const noexcept { return _document; }
+  /// The node at a dotted key in document(), a copy the caller may change; a null node when
+  /// absent: `node("source.route53")` is that block, whole.
+  YAML::Node node(const std::string& key) const;
+
+ private:
+  friend struct Reader;
+  YAML::Node _document{YAML::NodeType::Map};
 };
 
 /// A node binary's settings reader (one for every node binary in the stack, lifted from Lugh's).

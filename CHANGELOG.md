@@ -61,6 +61,13 @@ default; `TODO/2026-11-29-nanny-audit.md`). Changed defaults first, as they chan
   and `argon2id` take any well-formed cost; an empty custody passphrase is allowed;
   `KeySource::node_key_algorithm`.
 
+Config gives the caller yaml-cpp's native node (the maintainer, 2026-12-01, on Manannan's plugin
+blocks): `Settings::document()` is the file with `secrets.yaml` merged over it, `Settings::node(key)`
+any block at a dotted key, and `Setting::Kind::node` a subtree the binary reads itself, warned
+about nowhere and with no flag or variable. yaml-cpp is now part of Dannan's interface:
+`dannan::dannan` links it publicly, the package config finds it, and `libdannan-dev` depends on
+`libyaml-cpp-dev`.
+
 Fixed: `contract::TimeWait` armed its timer in poll() and cancelled it from cancel()'s handler,
 both posted to the executor it was given, so on a multi-threaded io_context a cancel raced a
 rearm (Dagda's TSan, 2026-11-29 and 2026-12-01, through every call watchdog). The wait now makes
