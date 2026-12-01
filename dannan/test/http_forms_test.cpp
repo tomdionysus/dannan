@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <boost/beast/http/field.hpp>
+#include <functional>
 
 #include "dannan/http/forms.h"
 
@@ -46,19 +47,53 @@ TEST(HttpForms, ACookieIsReadWhenItIsThereOnce) {
 }
 
 TEST(HttpForms, SetCookieSaysWhatItIsAskedAndHoldsThePrefixes) {
-  SetCookie plain{"a", "1"};
-  EXPECT_EQ(plain.to_string(), "a=1");
-  SetCookie host{"__Host-session", "xyz", "/", "", 3600s, true, true, SameSite::lax};
-  EXPECT_EQ(host.to_string(), "__Host-session=xyz; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax");
-  SetCookie scoped{"id", "1", "/app", "example.org", std::nullopt, true, false, SameSite::none};
-  EXPECT_EQ(scoped.to_string(), "id=1; Path=/app; Domain=example.org; Secure; SameSite=None");
-  EXPECT_THROW((SetCookie{"__Host-x", "1", "/", "", std::nullopt, false}.to_string()), FormError);
-  EXPECT_THROW((SetCookie{"__Host-x", "1", "/a", "", std::nullopt, true}.to_string()), FormError);
-  EXPECT_THROW((SetCookie{"__Host-x", "1", "/", "example.org", std::nullopt, true}.to_string()), FormError);
-  EXPECT_THROW((SetCookie{"__Secure-x", "1"}.to_string()), FormError);
-  EXPECT_THROW((SetCookie{"x", "1", "", "", std::nullopt, false, false, SameSite::none}.to_string()), FormError);
-  EXPECT_THROW((SetCookie{"bad name", "1"}.to_string()), FormError);
-  EXPECT_THROW((SetCookie{"x", "a;b"}.to_string()), FormError);
+  const auto made = [](std::string name, std::string value, std::function<void(SetCookie&)> tune = {}) {
+    SetCookie cookie;
+    cookie.name = std::move(name);
+    cookie.value = std::move(value);
+    if (tune) tune(cookie);
+    return cookie;
+  };
+  EXPECT_EQ(made("a", "1").to_string(), "a=1");
+  EXPECT_EQ(made("__Host-session", "xyz",
+                 [](SetCookie& c) {
+                   c.path = "/";
+                   c.max_age = 3600s;
+                   c.secure = true;
+                   c.http_only = true;
+                   c.same_site = SameSite::lax;
+                 })
+                .to_string(),
+            "__Host-session=xyz; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax");
+  EXPECT_EQ(made("id", "1",
+                 [](SetCookie& c) {
+                   c.path = "/app";
+                   c.domain = "example.org";
+                   c.secure = true;
+                   c.same_site = SameSite::none;
+                 })
+                .to_string(),
+            "id=1; Path=/app; Domain=example.org; Secure; SameSite=None");
+  EXPECT_THROW(made("__Host-x", "1", [](SetCookie& c) { c.path = "/"; }).to_string(), FormError);
+  EXPECT_THROW(made("__Host-x", "1",
+                    [](SetCookie& c) {
+                      c.path = "/a";
+                      c.secure = true;
+                    })
+                   .to_string(),
+               FormError);
+  EXPECT_THROW(made("__Host-x", "1",
+                    [](SetCookie& c) {
+                      c.path = "/";
+                      c.domain = "example.org";
+                      c.secure = true;
+                    })
+                   .to_string(),
+               FormError);
+  EXPECT_THROW(made("__Secure-x", "1").to_string(), FormError);
+  EXPECT_THROW(made("x", "1", [](SetCookie& c) { c.same_site = SameSite::none; }).to_string(), FormError);
+  EXPECT_THROW(made("bad name", "1").to_string(), FormError);
+  EXPECT_THROW(made("x", "a;b").to_string(), FormError);
 }
 
 }  // namespace
