@@ -179,16 +179,13 @@ class HlcCeiling {
 /// Dannan's HlcClock, over a WallClock and an HlcCeiling.
 class HybridClock final : public HlcClock {
  public:
-  /// How far ahead of the last stamp issued the roster loop keeps the ceiling: inside max_ahead's
-  /// five seconds, so a crash restart's stamps are never refused as ahead.
-  static constexpr std::chrono::milliseconds reserve{2000};
-
   /// Begins after every stamp a run before could have issued: at the wall, or past the ceiling if
   /// the wall is not. Writes nothing (0.12.0): the first stamp raises the ceiling past itself
   /// before it is issued, so a node that never stamps never touches the file.
   /// @param wall the wall clock; it must outlive the clock.
   /// @param ceiling where the ceiling persists; it must outlive the clock.
-  /// @param max_ahead how far ahead a received stamp may be.
+  /// @param max_ahead how far ahead a received stamp may be; positive. The reserve follows it.
+  /// @throws std::invalid_argument for a max_ahead of zero or less.
   HybridClock(const WallClock& wall, HlcCeiling& ceiling, std::chrono::milliseconds max_ahead = std::chrono::seconds(5));
 
   /// As HlcClock::now().
@@ -214,6 +211,10 @@ class HybridClock final : public HlcClock {
   void keep_ahead();
   /// The ceiling now, Unix milliseconds.
   uint64_t ceiling() const noexcept { return _ceiling.load(); }
+  /// How far ahead of the last stamp issued the ceiling is kept: two fifths of max_ahead (2 s of the
+  /// default 5 s; 0.13.0, the audit: it was 2 s whatever max_ahead was), at least 1 ms. Inside
+  /// max_ahead, so a crash restart's stamps are never refused as ahead.
+  std::chrono::milliseconds reserve() const noexcept { return _reserve; }
 
  private:
   // A stamp past `stamp`'s physical part may be issued: raised now if not.
@@ -223,6 +224,7 @@ class HybridClock final : public HlcClock {
   const WallClock& _wall;
   HlcCeiling& _store;
   const std::chrono::milliseconds _max_ahead;
+  const std::chrono::milliseconds _reserve;
   std::atomic<uint64_t> _last{0};
   std::atomic<uint64_t> _ceiling{0};
   std::atomic<uint64_t> _not_merged{0};

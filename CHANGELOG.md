@@ -102,7 +102,9 @@ in the handshake); `Credentials::speak` and `NodeConfig::wire_versions`;
 loader reserves may be 0; `agree::Agreement::Tuning` (`NodeConfig::agreement_tuning`,
 `cluster.agree.*`): the first round and its doublings, the retry jitter, the notice and page
 waits, found()'s window, the catch-up batch, the fast path's entries (now forgetting the oldest
-first, where it was cleared whole) and how many moves a `Registers` call follows.
+first, where it was cleared whole) and how many moves a `Registers` call follows. The hybrid
+clock's ceiling reserve follows `max_ahead` (two fifths of it, `HybridClock::reserve()`), where
+it was 2 s whatever `max_ahead` was; a `max_ahead` of zero or less is refused.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
 now, so every decoder call that parses what a client sends needs its old strictness asked for.
