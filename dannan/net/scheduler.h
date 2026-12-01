@@ -43,10 +43,14 @@ struct ServerLimits {
   /// Workers for ordered types: one job per peer at a time, so more workers serve more peers at
   /// once.
   size_t ordered_workers = 1;
-  /// Ordered jobs queued at most; a quarter is kept for control-class work.
+  /// Ordered jobs queued at most; ordered_control_share of them is kept for control-class work.
   size_t ordered_pending_jobs = 64;
-  /// Ordered bytes queued at most; a quarter is kept for control-class work.
+  /// Ordered bytes queued at most; ordered_control_share of them is kept for control-class work.
   size_t ordered_pending_bytes = 256ull * 1024 * 1024;
+  /// The share of the ordered queue kept for control-class work, in parts of 100 (0.13.0, the
+  /// audit: a quarter was fixed): background work cannot fill it and have a commit refused. 0:
+  /// none kept; 100: background work queues nothing ordered.
+  size_t ordered_control_share = 25;
   /// Workers for DATA.
   size_t data_workers = 8;
   /// DATA workers only foreground work may take, so lower classes never hold every one (law 2).
