@@ -412,6 +412,13 @@ class Identity {
   virtual void revoke(const identity::Revocation& revocation) = 0;
   /// Every revocation held.
   virtual std::vector<identity::Revocation> revocations() const = 0;
+  /// Tells `handler` of each revocation newly held here, whichever way it came (revoke(), a peer,
+  /// the revocations file at start), once each, posted to `executor`, in order when it is a strand
+  /// (0.13.0; Dagda's lease-bound secrets rotate their shares on it). Waits on nothing.
+  /// @return an id for unwatch_revocations().
+  virtual uint64_t watch_revocations(boost::asio::any_io_executor executor, std::function<void(identity::Revocation)> handler) = 0;
+  /// Stops telling a handler; one already posted may still arrive.
+  virtual void unwatch_revocations(uint64_t id) = 0;
 
   /// Installs the scope source (contract/scope.h) the directory provides (Lugh). Without one, this
   /// node and any node of the cluster may write, and nobody else. Never waits.

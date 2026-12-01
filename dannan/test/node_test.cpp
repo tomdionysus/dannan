@@ -1477,6 +1477,14 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   c.start();
   const auto b_id = b.context().identity().id();
   const auto c_id = c.context().identity().id();
+  // C's hosted system is told of each revocation newly held, whichever node it was given to (0.13.0,
+  // Dagda's lease-bound secrets).
+  std::mutex told_mutex;
+  std::vector<identity::NodeId> told;
+  const auto watch = c.context().identity().watch_revocations(io.context.get_executor(), [&](identity::Revocation revoked) {
+    std::lock_guard lock(told_mutex);
+    told.push_back(revoked.node);
+  });
   EXPECT_TRUE(eventually([&] { return knows(a, b_id) && knows(a, c_id) && knows(b, c_id) && knows(c, b_id); }));
   EXPECT_TRUE(b.context().identity().certificate());
   // Another CA's node never gets in.
@@ -1490,6 +1498,13 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   const auto revocation = ca.revoke(b_id, 0, a.context().time().unix_ms(), "decommissioned");
   a.context().identity().revoke(revocation);
   EXPECT_TRUE(eventually([&] { return c.context().identity().revocations().size() == 1; }));
+  EXPECT_TRUE(eventually([&] {
+    std::lock_guard lock(told_mutex);
+    return told == std::vector<identity::NodeId>{b_id};
+  }));
+  // Held already, a revocation given again tells nobody.
+  c.context().identity().revoke(revocation);
+  c.context().identity().unwatch_revocations(watch);
   const auto c_record = c.context().nodes().self();
   EXPECT_TRUE(eventually([&] { return !b.context().routes().call_and_wait(c_record, net::message::ping, {}, FrameType::control, 1s).reply; }));
   const auto a_record = a.context().nodes().self();
@@ -1497,6 +1512,10 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   // Another CA's revocation is refused, never kept or passed on.
   EXPECT_THROW(a.context().identity().revoke(stranger_ca.revoke(c_id, 0, 0, "not ours")), std::invalid_argument);
   EXPECT_EQ(a.context().identity().revocations().size(), 1u);
+  {
+    std::lock_guard lock(told_mutex);
+    EXPECT_EQ(told.size(), 1u);
+  }
   c.stop();
   b.stop();
   a.stop();
