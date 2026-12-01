@@ -33,6 +33,8 @@ Changed and Outcome gain members.
   with when it was seen, kept when a later lookup of that family fails; with family any both are
   asked for, IPv4 advertised when found. `ExternalIpLookup` takes the family asked, and an answer of
   another family is refused.
+- `Identity::watch_revocations()` and `unwatch_revocations()`: each revocation newly held here,
+  however it came, told once on the caller's executor (Dagda's lease-bound secrets).
 - `KeyCustody::adopt()`: custody under a root the source already holds (Lugh's P8.1).
 - `identity::Sha1Hasher`: incremental SHA-1 with collision detection (Ilmarinen's git objects),
   Stevens and Shumow's sha1collisiondetection vendored unmodified (MIT) in third_party/sha1dc;

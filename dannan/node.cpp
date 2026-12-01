@@ -400,6 +400,16 @@ class Node::IdentityNoun final : public Identity {
     return {false, 0, "not a node of this cluster"};
   }
   std::vector<identity::Revocation> revocations() const override { return _node._revocations ? _node._revocations->all() : decltype(revocations()){}; }
+  uint64_t watch_revocations(boost::asio::any_io_executor executor, std::function<void(identity::Revocation)> handler) override {
+    contract::Lock lock(_node._revocation_watch_mutex);
+    const auto id = ++_node._next_revocation_watch;
+    _node._revocation_watchers.emplace(id, RevocationWatcher{std::move(executor), std::move(handler)});
+    return id;
+  }
+  void unwatch_revocations(uint64_t id) override {
+    contract::Lock lock(_node._revocation_watch_mutex);
+    _node._revocation_watchers.erase(id);
+  }
   identity::Bytes node_public_key() const override { return _node._custody ? _node._custody->node_key().public_key() : identity::Bytes{}; }
   identity::Bytes sign(std::span<const uint8_t> message) const override { return custody().node_key().sign(message); }
   identity::Secret derive_local(std::string_view label) const override { return custody().derive(label); }
@@ -1976,6 +1986,11 @@ std::vector<identity::Revocation> Node::apply_revocations(const std::vector<iden
     }
   }
   if (!kept.empty()) topology_changed();
+  {
+    contract::Lock lock(_revocation_watch_mutex);
+    for (const auto& [id, watcher] : _revocation_watchers)
+      for (const auto& revocation : kept) asio::post(watcher.executor, [handler = watcher.handler, revocation] { handler(revocation); });
+  }
   return kept;
 }
 
