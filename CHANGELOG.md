@@ -118,7 +118,11 @@ sends on a miss; `ListenerConfig::reuse_address`, `reuse_port`, `v6_only`, `back
 `stop_wait` (stop_accepting()'s 5 s); `identity::HardeningOptions` for `harden_process()`, core
 dumps and attaching chosen apart; the mode a durable file is made with (`durable_replace_file`,
 `durable_create_file`; 0600 by default); node settings for `NodeConfig`'s timings and sizes
-(`cluster.dead_after_ms`, apart from the heartbeat's six beats, and fifteen more: docs/config.md); `NodeConfig::session_limits` passes `SessionLimits` to
+(`cluster.dead_after_ms`, apart from the heartbeat's six beats, and fifteen more: docs/config.md);
+the node's own pacing, each fixed before (`NodeConfig::telemetry_floor`, `telemetry_gossip_every`,
+`telemetry_gossip_records`, `telemetry_min_ttl`, `roster_flush_every`, `cpu_report_every`,
+`thread_restart_backoff`, `thread_restart_backoff_max`, `clock_probe_deadline` and
+`certificate_warning`, with `cluster.*` settings); `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default

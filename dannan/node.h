@@ -153,8 +153,27 @@ struct NodeConfig {
   status::TelemetryPersistence telemetry_persistence;
   /// How many event kinds Context::events() has room for, Dannan's two among them (0.13.0).
   size_t event_kinds = status::NodeEvents::default_max_kinds;
-  /// How often telemetry is sampled; gossiped at most once a second.
+  /// How often telemetry is sampled, at least telemetry_floor apart; gossiped at most every
+  /// telemetry_gossip_every.
   std::chrono::milliseconds telemetry_interval{10000};
+  /// The node's own pacing (0.13.0, the audit: each was fixed). Telemetry: the shortest sampling
+  /// interval; the most often it is gossiped; how many records one gossip carries; the least a
+  /// gossiped record lives (twice dead_after when that is longer).
+  std::chrono::milliseconds telemetry_floor{250};
+  std::chrono::milliseconds telemetry_gossip_every{1000};
+  size_t telemetry_gossip_records = 64;
+  std::chrono::milliseconds telemetry_min_ttl{60000};
+  /// How often the roster, the agreed roster, the counters and the clock's ceiling are flushed.
+  std::chrono::milliseconds roster_flush_every{1000};
+  /// How often each of the node's threads reports its CPU.
+  std::chrono::milliseconds cpu_report_every{5000};
+  /// A failed loop thread's restart backoff: the first wait, doubling to the most.
+  std::chrono::milliseconds thread_restart_backoff{1000};
+  std::chrono::milliseconds thread_restart_backoff_max{60000};
+  /// The longest a clock probe waits for its answer (the heartbeat's when shorter).
+  std::chrono::milliseconds clock_probe_deadline{2000};
+  /// How long before its certificate expires the node says it is degraded.
+  std::chrono::milliseconds certificate_warning = std::chrono::hours(24 * 7);
   /// How long a dial may take.
   std::chrono::milliseconds connect_timeout{2500};
   /// A no-progress deadline for every CONTROL call. A node watches no call unless asked: a hosted
@@ -664,13 +683,14 @@ class Node final : public Context {
   // A reporter for each io thread that takes a reading, under the pool's name.
   // Shared with posted work, which may outlive this node.
   struct IoCpu {
-    explicit IoCpu(std::shared_ptr<status::LogSink> sink) : log(std::move(sink)) {}
+    IoCpu(std::shared_ptr<status::LogSink> sink, std::chrono::milliseconds report_every) : log(std::move(sink)), every(report_every) {}
     void tick();
     std::shared_ptr<status::LogSink> log;
+    std::chrono::milliseconds every;
     std::mutex mutex;
     std::map<std::thread::id, status::ThreadCpuReporter> reporters;
   };
-  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_config.log);
+  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_config.log, _config.cpu_report_every);
   std::unique_ptr<reach::DialBackResponder> _dial_back;
 
   // Guards nothing: the loops' wait.
