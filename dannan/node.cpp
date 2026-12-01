@@ -507,6 +507,12 @@ class Node::TimeNoun final : public Time {
   const contract::TimeSource& source() const override { return *_node._config.time; }
   asio::any_io_executor executor() const override { return _node._io.get_executor(); }
   void after(std::chrono::milliseconds delay, std::function<void()> fn) override { _node.after(delay, std::move(fn)); }
+  std::optional<TrueTime> true_time() const override {
+    if (!_node._hlc->issuing()) return std::nullopt;
+    const auto wall = _node._config.wall->unix_ms();
+    const auto bound = static_cast<uint64_t>(std::max<int64_t>(_node._config.clock_offset_bound.count(), 0));
+    return TrueTime{wall > bound ? wall - bound : 0, wall + bound};
+  }
 
  private:
   Node& _node;
@@ -909,8 +915,9 @@ void Node::start() {
   _connectivity = std::make_unique<reach::PublicConnectivity>(
       _config.connectivity, _identity.id, net::Endpoint{_members.self().host, _bound_port}, _config.gateway,
       _config.external_ip ? _config.external_ip
-                          : reach::ExternalIpLookup([family = _config.connectivity.external_ip.family, host = _config.connectivity.external_ip.host](
-                                                        auto timeout) { return reach::checkip_external_ip(timeout, family, host); }),
+                          : reach::ExternalIpLookup([host = _config.connectivity.external_ip.host](auto timeout, reach::AddressFamily family) {
+                              return reach::checkip_external_ip(timeout, family, host);
+                            }),
       _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _config.wall, _config.log);
   {
     contract::Lock lock(_refresh_mutex);

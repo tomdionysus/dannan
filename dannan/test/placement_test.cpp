@@ -63,6 +63,47 @@ NodeRecord with_health(NodeRecord record, status::Health health) {
   return record;
 }
 
+// Named slots (0.13.0, Manannan's ns1 to ns4): distinct nodes, the same from the same inputs, and a
+// slot moves only when its own node leaves.
+TEST(Placement, NamedSlotsMoveOnlyWhenTheirOwnNodeLeaves) {
+  const std::vector<std::string> slots{"ns1", "ns2", "ns3", "ns4"};
+  std::vector<identity::NodeId> candidates;
+  for (uint8_t n = 1; n <= 6; ++n) candidates.push_back(node(n).id);
+  const auto first = named_slots(slots, candidates, {}, "manannan");
+  ASSERT_EQ(first.size(), 4u);
+  std::set<identity::NodeId> distinct;
+  for (const auto& [slot, holder] : first) distinct.insert(holder);
+  EXPECT_EQ(distinct.size(), 4u);
+  // The same inputs, in another order, the same slots.
+  auto shuffled = candidates;
+  std::reverse(shuffled.begin(), shuffled.end());
+  EXPECT_EQ(named_slots(slots, shuffled, {}, "manannan"), first);
+  // Another salt places apart (with six candidates and four slots, some slot differs).
+  EXPECT_NE(named_slots(slots, candidates, {}, "another"), first);
+  // ns2's node leaves: only ns2 moves, to a node no slot holds.
+  const auto leaving = first.at("ns2");
+  std::vector<identity::NodeId> fewer;
+  for (const auto& id : candidates)
+    if (id != leaving) fewer.push_back(id);
+  const auto after = named_slots(slots, fewer, first, "manannan");
+  ASSERT_EQ(after.size(), 4u);
+  for (const auto* slot : {"ns1", "ns3", "ns4"}) EXPECT_EQ(after.at(slot), first.at(slot)) << slot;
+  EXPECT_NE(after.at("ns2"), leaving);
+  // A newcomer moves nothing.
+  auto more = fewer;
+  more.push_back(node(9).id);
+  EXPECT_EQ(named_slots(slots, more, after, "manannan"), after);
+  // Fewer candidates than slots: the slots with no free node stay empty.
+  const auto two = named_slots(slots, {candidates[0], candidates[1]}, {}, "manannan");
+  EXPECT_EQ(two.size(), 2u);
+  EXPECT_TRUE(two.contains("ns1"));
+  EXPECT_TRUE(two.contains("ns2"));
+  // A previous that names one node twice keeps it for the first slot only.
+  const auto twice = named_slots(slots, candidates, {{"ns1", candidates[0]}, {"ns2", candidates[0]}}, "manannan");
+  EXPECT_EQ(twice.at("ns1"), candidates[0]);
+  EXPECT_NE(twice.at("ns2"), candidates[0]);
+}
+
 TEST(Placement, ByCapacityDemotesDrainingThenNotReadyNodes) {
   std::vector<NodeRecord> nodes;
   for (uint8_t n = 1; n <= 6; ++n) nodes.push_back(node(n, 100, std::string(1, static_cast<char>('a' + n))));
