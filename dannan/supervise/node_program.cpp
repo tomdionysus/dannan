@@ -50,6 +50,17 @@ class Running final : public Program {
  public:
   Running(asio::io_context& io, Node& node, const config::Settings& settings, std::shared_ptr<status::LogSink> log, std::string name)
       : _io(io), _node(node), _settings(settings), _log(std::move(log)), _name(std::move(name)) {}
+  // A step's done called after this is gone does nothing.
+  ~Running() override {
+    std::shared_ptr<Drain> drain;
+    {
+      std::lock_guard lock(_steps);
+      drain = _drain;
+    }
+    if (!drain) return;
+    std::lock_guard lock(drain->lock);
+    drain->running = nullptr;
+  }
 
   asio::io_context& io() override { return _io; }
   Node& node() override { return _node; }
@@ -149,29 +160,50 @@ class Running final : public Program {
       steps = _drains;
     }
     if (steps.empty()) return finish(0);
-    auto left = std::make_shared<size_t>(steps.size());
+    // done may be called from any thread, and after the deadline or the program's end, so it never
+    // touches the io context: it counts under the drain's lock, and once the drain is over (its last
+    // step, its deadline, or this object gone) it does nothing.
+    auto drain = std::make_shared<Drain>();
+    drain->left = steps.size();
+    drain->running = this;
+    {
+      std::lock_guard lock(_steps);
+      _drain = drain;
+    }
     auto timer = std::make_shared<asio::steady_timer>(_io);
     timer->expires_after(drain_for);
     // The handler holds the timer: a step that never calls done drops its copy, and the deadline
     // must still fire.
-    timer->async_wait([this, timer](const boost::system::error_code& error) {
+    timer->async_wait([this, timer, drain](const boost::system::error_code& error) {
       if (error) return;
+      {
+        std::lock_guard lock(drain->lock);
+        if (!drain->running) return;
+        drain->running = nullptr;
+      }
       status::ScopedLogger(_log, _name).warn("the drain did not finish within " + std::to_string(drain_for.count()) + " ms: stopping regardless");
       finish(0);
     });
     for (auto& step : steps) {
-      asio::post(_io, [this, step, left, timer] {
-        step(drain_for, [this, left, timer] {
-          asio::post(_io, [this, left, timer] {
-            if (--*left == 0) {
-              timer->cancel();
-              finish(0);
-            }
-          });
+      asio::post(_io, [this, step, drain] {
+        step(drain_for, [drain] {
+          std::lock_guard lock(drain->lock);
+          if (!drain->running || --drain->left > 0) return;
+          auto* running = drain->running;
+          drain->running = nullptr;
+          running->finish(0);
         });
       });
     }
   }
+
+  // One drain's count, shared with each step's done; both members under its lock.
+  struct Drain {
+    std::mutex lock;
+    size_t left = 0;
+    // Null once the drain is over.
+    Running* running = nullptr;
+  };
 
   void hard_stop() {
     status::ScopedLogger(_log, _name).warn("a second signal: stopping at once");
@@ -195,6 +227,7 @@ class Running final : public Program {
   std::vector<std::function<void()>> _exits;
   std::vector<std::function<void()>> _reloads;
   std::vector<std::function<void(json::object&)>> _statuses;
+  std::shared_ptr<Drain> _drain;
   // Set from any io thread: a signal, a stop, the drain's deadline and its last step may race.
   std::atomic<bool> _draining{false};
   std::atomic<bool> _finished_set{false};
