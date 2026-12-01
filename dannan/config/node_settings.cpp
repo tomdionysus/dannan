@@ -95,6 +95,12 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.agree.catch_up_batch", Kind::value, "names per read (256)");
   add("cluster.agree.fast_path_entries", Kind::value, "name lists remembered, 0: none (65536)");
   add("cluster.agree.registers_moves", Kind::value, "moves followed per call (8)");
+  add("cluster.tcp.no_delay", Kind::toggle, "no Nagle on peer sockets (yes)");
+  add("cluster.tcp.keepalive", Kind::toggle, "keepalive on peer sockets (yes)");
+  add("cluster.tcp.keepalive_idle_s", Kind::value, "seconds idle before the first probe (60)");
+  add("cluster.tcp.keepalive_interval_s", Kind::value, "seconds between probes (15)");
+  add("cluster.tcp.keepalive_count", Kind::value, "probes before the connection is dropped (4)");
+  add("cluster.tcp.congestion_control", Kind::value, "a congestion control by name, empty: the system's (bbr)");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -150,6 +156,14 @@ NodeConfig node_config(const Settings& settings) {
     tuning.fast_path_entries = static_cast<size_t>(*entries);
   if (const auto moves = settings.number("cluster.agree.registers_moves", 0, std::numeric_limits<uint32_t>::max()))
     tuning.registers_moves = static_cast<uint32_t>(*moves);
+  auto& socket = out.peer_socket;
+  if (const auto on = settings.toggle("cluster.tcp.no_delay")) socket.no_delay = *on;
+  if (const auto on = settings.toggle("cluster.tcp.keepalive")) socket.keepalive = *on;
+  const auto int_most = static_cast<uint64_t>(std::numeric_limits<int>::max());
+  if (const auto idle = settings.number("cluster.tcp.keepalive_idle_s", 1, int_most)) socket.keepalive_idle = std::chrono::seconds(*idle);
+  if (const auto interval = settings.number("cluster.tcp.keepalive_interval_s", 1, int_most)) socket.keepalive_interval = std::chrono::seconds(*interval);
+  if (const auto count = settings.number("cluster.tcp.keepalive_count", 1, int_most)) socket.keepalive_count = static_cast<int>(*count);
+  if (const auto name = settings.text("cluster.tcp.congestion_control")) socket.congestion_control = *name;
   if (const auto punch = ms("cluster.punch_ms")) out.punch_window = *punch;
   if (const auto reprobe = ms("cluster.reprobe_ms")) out.reprobe_while_incapable = *reprobe;
   if (const auto variable = settings.text("cluster.custody.passphrase_env")) {
