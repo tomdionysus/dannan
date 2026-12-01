@@ -64,7 +64,7 @@ Session::Session(Socket socket, Established established, Role role, std::shared_
       _opener(_established, _routes, options.buffers),
       _assembler(options.max_incomplete_messages, options.max_incomplete_bytes, options.max_message_bytes, options.memory, options.buffers),
       _sealer(_established, _routes),
-      _queue(options.memory, options.buffers),
+      _queue(options.memory, options.buffers, options.outbound),
       _next_request(role == Role::dialler ? 1 : 2) {
 #ifdef SO_NOSIGPIPE
   // A peer that goes away must never end the process: whatever socket the
@@ -251,7 +251,7 @@ Admission Session::call(MessageType type, Bytes&& payload, sched::FrameType fram
     contract::Lock lock(_mutex);
     if (_closed) return {0, "peer channel is closed"};
     if (_retiring) return {0, "peer channel is retiring"};
-    if (_pending.size() >= max_pending_replies) return {0, "peer pending reply limit reached"};
+    if (_pending.size() >= _options.outbound.max_pending_replies) return {0, "peer pending reply limit reached"};
     if (!_routes->allowed(type, _established.lane, frame))
       return {0,
               "message " + _routes->name(type) + " may not travel as " + sched::frame_type_name(frame) + " on the " + lane_name(_established.lane) + " lane"};
@@ -288,8 +288,8 @@ bool Session::try_notify(Message message, sched::FrameType frame) {
   {
     contract::Lock lock(_mutex);
     if (_closed || _retiring || !_routes->allowed(message.type, _established.lane, frame)) return false;
-    const bool small = message.payload.size() <= max_try_notify_payload;
-    if (_queue.size() && (!small || _queue.bytes() > max_try_notify_backlog)) return false;
+    const bool small = message.payload.size() <= _options.outbound.try_notify_payload;
+    if (_queue.size() && (!small || _queue.bytes() > _options.outbound.try_notify_backlog)) return false;
     try {
       (void)_queue.push(0, frame, std::move(message), false);
     } catch (const OutboundRefused&) {

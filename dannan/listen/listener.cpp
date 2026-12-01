@@ -12,8 +12,10 @@
 #include <atomic>
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/v6_only.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
+#include <cerrno>
 #include <chrono>
 #include <functional>
 #include <future>
@@ -95,9 +97,19 @@ void StreamListener::start(asio::any_io_executor executor, Accepted accepted) {
   } else {
     const tcp::endpoint endpoint(asio::ip::make_address(settings.host), settings.port);
     acceptor.open(endpoint.protocol());
-    acceptor.set_option(tcp::acceptor::reuse_address(true));
+    acceptor.set_option(tcp::acceptor::reuse_address(settings.reuse_address));
+    if (settings.reuse_port) {
+#ifdef SO_REUSEPORT
+      const int on = 1;
+      if (::setsockopt(acceptor.native_handle(), SOL_SOCKET, SO_REUSEPORT, &on, sizeof(on)) != 0)
+        throw std::system_error(errno, std::generic_category(), settings.name + ": SO_REUSEPORT");
+#else
+      throw std::invalid_argument(settings.name + ": SO_REUSEPORT is not offered here");
+#endif
+    }
+    if (settings.v6_only && endpoint.address().is_v6()) acceptor.set_option(asio::ip::v6_only(*settings.v6_only));
     acceptor.bind(endpoint);
-    acceptor.listen();
+    acceptor.listen(settings.backlog > 0 ? settings.backlog : asio::socket_base::max_listen_connections);
   }
   _port = acceptor.local_endpoint().port();
   _accepting = true;
@@ -241,7 +253,7 @@ void StreamListener::stop_accepting() {
     close();
     closed->set_value();
   });
-  (void)done.wait_for(std::chrono::seconds(5));
+  (void)done.wait_for(shared->config.stop_wait);
 }
 
 void StreamListener::close_all() { close_all({}, {}); }

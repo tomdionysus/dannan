@@ -156,12 +156,22 @@ membership::PathClass classify(const Observation& observation);
 std::pair<uint16_t, net::Endpoint> observe_from(boost::asio::io_context& io, const net::Credentials& key, const membership::NodeRecord& local, uint16_t port,
                                                 const net::Endpoint& to, const identity::NodeId& expected, std::chrono::milliseconds timeout);
 
+// How a simultaneous open goes (0.13.0, the audit: the caller's, these defaults as before).
+struct PunchOptions {
+  // What the connected socket is given, as every other peer socket.
+  net::PeerSocketOptions socket;
+  // How long one connect attempt waits before it is closed and tried again.
+  std::chrono::milliseconds attempt_timeout{700};
+  // The pause before another attempt after one failed other than by refusal.
+  std::chrono::milliseconds retry_pause{100};
+};
+
 // A TCP simultaneous open from local `port` to `to`, retried until
 // `within` has passed: `done` gets the connected descriptor and its address
 // family, or -1 and why not. Waits on nothing. Tests only: `retrying` runs on
 // the open's strand as a retry begins while the port is listening.
 void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
-                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {});
+                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {}, PunchOptions options = {});
 
 struct PathsConfig {
   // Where the workers' faults are recorded; none, nowhere readable.
@@ -193,6 +203,19 @@ struct PathsConfig {
   // How often a relayed pair whose ends are both punchable tries a punch
   // to move up a class (wire v1, section 5).
   std::chrono::milliseconds upgrade_every{60000};
+  // What a punched socket is given, as every other peer socket, and how an open goes (0.13.0, the
+  // audit).
+  net::PeerSocketOptions socket;
+  std::chrono::milliseconds punch_attempt_timeout{700};
+  std::chrono::milliseconds punch_retry_pause{100};
+  // How many punches through one broker a pair tries while each crosses (connects, then fails its
+  // handshake) before it goes to the next broker.
+  int punch_attempts = reach::punch_attempts;
+  // Threads that make paths (punches and relays); at least 1.
+  size_t workers = 2;
+  // How many peers a node not taking inbound asks how they see it, to classify its path: two
+  // seeing one port is punchable (classify()); at least 1.
+  size_t observers = 2;
 };
 
 // Relayed bytes for one circuit, for Status.

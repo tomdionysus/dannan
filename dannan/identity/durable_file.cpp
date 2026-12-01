@@ -33,10 +33,12 @@ void must(const storage::Result<void>& result, const std::string& what) {
 
 // A temporary beside `path`, written and synced; its name. Unique per process and call, so two
 // writers never share one.
-storage::Path written_temporary(storage::FileSystem& fs, const storage::Path& path, std::string_view contents) {
+storage::Path written_temporary(storage::FileSystem& fs, const storage::Path& path, std::string_view contents, unsigned mode) {
   static std::atomic<uint64_t> sequence{0};
   const storage::Path temp = path.string() + ".tmp." + std::to_string(::getpid()) + "." + std::to_string(sequence.fetch_add(1));
-  auto file = must(fs.open(temp, storage::OpenMode::creating(true)), "cannot create durable state " + temp.string());
+  auto open = storage::OpenMode::creating(true);
+  open.permissions = mode;
+  auto file = must(fs.open(temp, open), "cannot create durable state " + temp.string());
   try {
     const auto bytes = std::span(reinterpret_cast<const uint8_t*>(contents.data()), contents.size());
     must(file->write_at(0, bytes), "durable state write failed");
@@ -93,9 +95,9 @@ void sync_directories(storage::FileSystem& fs, const Directories& directories) {
 
 }  // namespace
 
-void durable_replace_file(const std::filesystem::path& path, std::string_view contents, storage::FileSystem& fs, unsigned directory_mode) {
+void durable_replace_file(const std::filesystem::path& path, std::string_view contents, storage::FileSystem& fs, unsigned directory_mode, unsigned file_mode) {
   const auto directories = directory_of(fs, path, directory_mode);
-  const auto temp = written_temporary(fs, path, contents);
+  const auto temp = written_temporary(fs, path, contents, file_mode);
   try {
     must(fs.rename(temp, path), "cannot replace durable state " + path.string());
     sync_directories(fs, directories);
@@ -105,9 +107,9 @@ void durable_replace_file(const std::filesystem::path& path, std::string_view co
   }
 }
 
-void durable_create_file(const std::filesystem::path& path, std::string_view contents, storage::FileSystem& fs, unsigned directory_mode) {
+void durable_create_file(const std::filesystem::path& path, std::string_view contents, storage::FileSystem& fs, unsigned directory_mode, unsigned file_mode) {
   const auto directories = directory_of(fs, path, directory_mode);
-  const auto temp = written_temporary(fs, path, contents);
+  const auto temp = written_temporary(fs, path, contents, file_mode);
   // link() refuses an existing name atomically, where a check followed by a rename could not:
   // of two creators, exactly one wins.
   if (const auto linked = fs.link(temp, path); !linked) {

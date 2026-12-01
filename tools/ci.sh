@@ -24,7 +24,8 @@
 #                          installs them; DANNAN_REPOSITORY names another clone source, and
 #                          DEB_BUILD_OPTIONS (parallel=N, say) is kept, with nocheck added
 #
-# Builds go under build-ci/ (DANNAN_CI_OUT to move it). Needs g++ cmake
+# Builds go under build-ci/ (DANNAN_CI_OUT to move it), with as many jobs as the host has cores
+# (DANNAN_CI_JOBS to set them, on a shared machine). Needs g++ cmake
 # ninja-build libboost-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev,
 # and for its step clang, clang-format, lcov, abigail-tools (abi; the tags fetched), or doxygen.
 
@@ -32,7 +33,7 @@ set -eu
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 out=${DANNAN_CI_OUT:-$top/build-ci}
-jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+jobs=${DANNAN_CI_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}
 step=${1:-}
 
 # Warnings are errors in every build but the sanitizers': instrumented, g++ warns

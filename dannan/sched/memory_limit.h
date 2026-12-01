@@ -29,8 +29,8 @@ struct MemoryPlan {
 
 // Fits the plan under `limit` bytes (none when zero). Over it, every part and
 // every reserve shrinks by the same fraction, limit / total, never below
-// 1 MiB, and the node starts. Returns the one warning to log when anything
-// shrank ("MEMORY OVER LIMIT: ..."), naming each part's old and new size.
-std::optional<std::string> fit_to_limit(uint64_t limit, MemoryPlan& plan);
+// `floor` (1 MiB by default; 0.13.0, the audit: the caller's), and the node starts. Returns the one
+// warning to log when anything shrank ("MEMORY OVER LIMIT: ..."), naming each part's old and new size.
+std::optional<std::string> fit_to_limit(uint64_t limit, MemoryPlan& plan, uint64_t floor = 1ull << 20);
 
 }  // namespace dannan::sched

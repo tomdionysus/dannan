@@ -41,10 +41,14 @@ std::string external_ip_from_body(std::string_view body, AddressFamily family) {
                            " literal");
 }
 
-std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family) {
+std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family, const std::string& service) {
   // Served under ECDSA to an ECDSA root (Google Trust Services' R4): the stack takes no RSA.
   // The family's own name answers only over that family.
-  const char* host = family == AddressFamily::v4 ? "ipv4.icanhazip.com" : family == AddressFamily::v6 ? "ipv6.icanhazip.com" : "icanhazip.com";
+  const std::string named = !service.empty()              ? service
+                            : family == AddressFamily::v4 ? "ipv4.icanhazip.com"
+                            : family == AddressFamily::v6 ? "ipv6.icanhazip.com"
+                                                          : "icanhazip.com";
+  const char* host = named.c_str();
   asio::io_context io;
   asio::ssl::context tls(asio::ssl::context::tls_client);
   tls.set_default_verify_paths();

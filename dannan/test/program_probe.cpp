@@ -14,6 +14,8 @@
 //   command "hello"  prints hello and exits 7
 //   probe.signals    "swapped": SIGHUP stops, SIGUSR1 reloads, a second stop is ignored, SIGPIPE
 //                    is left at its default (read from argv before the helper runs: the spec's)
+//   probe.exits      "own": a drain that finishes exits 5, one left at its deadline 6, a second
+//                    signal 7 (read from argv as probe.signals is)
 
 #include <csignal>
 #include <cstdio>
@@ -40,11 +42,17 @@ int main(int argc, char** argv) {
       spec.second_signal_hard_stop = false;
       spec.ignore_sigpipe = false;
     }
+    if (std::string(argv[i]) == "--probe-exits" && std::string(argv[i + 1]) == "own") {
+      spec.drained_exit = 5;
+      spec.drain_timeout_exit = 6;
+      spec.hard_stop_exit = 7;
+    }
   }
   spec.settings = [](config::Reader& reader) {
     reader.settings.push_back({"probe.drain_ms", config::Setting::Kind::value, "--probe-drain-ms", "PROBE_PROBE_DRAIN_MS", "ms, or never"});
     reader.settings.push_back({"probe.before", config::Setting::Kind::value, "--probe-before", "", "exit3"});
     reader.settings.push_back({"probe.signals", config::Setting::Kind::value, "--probe-signals", "", "swapped"});
+    reader.settings.push_back({"probe.exits", config::Setting::Kind::value, "--probe-exits", "", "own"});
   };
   spec.before_start = [](const config::Settings& settings, NodeConfig&) -> std::optional<int> {
     if (settings.text("probe.before").value_or("") == "exit3") return 3;

@@ -148,6 +148,10 @@ class Running final : public Program {
   }
 
   contract::Deadline drain_for{std::chrono::seconds(30)};
+  // The exit codes: a drain finished, one left at its deadline, a second signal's stop.
+  int drained_code = 0;
+  int drain_timeout_code = 0;
+  int hard_stop_code = 1;
 
  private:
   // On the io context.
@@ -159,7 +163,7 @@ class Running final : public Program {
       std::lock_guard lock(_steps);
       steps = _drains;
     }
-    if (steps.empty()) return finish(0);
+    if (steps.empty()) return finish(drained_code);
     // done may be called from any thread, and after the deadline or the program's end, so it never
     // touches the io context: it counts under the drain's lock, and once the drain is over (its last
     // step, its deadline, or this object gone) it does nothing.
@@ -182,7 +186,7 @@ class Running final : public Program {
         drain->running = nullptr;
       }
       status::ScopedLogger(_log, _name).warn("the drain did not finish within " + std::to_string(drain_for.count()) + " ms: stopping regardless");
-      finish(0);
+      finish(drain_timeout_code);
     });
     for (auto& step : steps) {
       asio::post(_io, [this, step, drain] {
@@ -191,7 +195,7 @@ class Running final : public Program {
           if (!drain->running || --drain->left > 0) return;
           auto* running = drain->running;
           drain->running = nullptr;
-          running->finish(0);
+          running->finish(running->drained_code);
         });
       });
     }
@@ -207,7 +211,7 @@ class Running final : public Program {
 
   void hard_stop() {
     status::ScopedLogger(_log, _name).warn("a second signal: stopping at once");
-    finish(1);
+    finish(hard_stop_code);
   }
 
   void finish(int code) {
@@ -396,6 +400,9 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
     for (const auto& revocation : config::node_revocations(settings)) node.context().identity().revoke(revocation);
     Running running(io, node, settings, log, spec.name);
     running.drain_for = drain_for;
+    running.drained_code = spec.drained_exit;
+    running.drain_timeout_code = spec.drain_timeout_exit;
+    running.hard_stop_code = spec.hard_stop_exit;
     std::function<void(const boost::system::error_code&, int)> on_signal = [&](const boost::system::error_code& error, int number) {
       if (error) return;
       if (std::find(spec.reload_signals.begin(), spec.reload_signals.end(), number) != spec.reload_signals.end())

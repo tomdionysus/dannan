@@ -282,6 +282,14 @@ TEST(MemoryLimit, NoPartShrinksBelowOneMebibyte) {
   EXPECT_EQ(plan.parts[0].bytes, 1ull << 20);
 }
 
+// The floor is the caller's (0.13.0, the audit): with none, a part shrinks by the fraction alone.
+TEST(MemoryLimit, TheFloorIsTheCallers) {
+  MemoryPlan plan{{{"a", 2ull << 20}, {"b", 2000ull << 20}}, {}};
+  ASSERT_TRUE(fit_to_limit(10ull << 20, plan, 0).has_value());
+  EXPECT_LT(plan.parts[0].bytes, 1ull << 20);
+  EXPECT_EQ(plan.parts[0].bytes, (2ull << 20) * (10ull << 20) / (2002ull << 20));
+}
+
 // Macha's rule for the reassembly reserve: a queued lower waiter does not shut
 // reassembly out of it, a queued foreground does, and it is bounded, not absolute.
 TEST(RetainedMemory, ReassemblyUsesItsReserveBesideALowerWaiter) {
