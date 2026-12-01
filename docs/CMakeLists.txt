@@ -22,6 +22,7 @@ set(DANNAN_DOC_HEADERS
   dns/resolver.h
   dns/wire.h
   encoding/zlib.h
+  http/client.h
   http/forms.h
   http/server.h
   http/static_site.h
