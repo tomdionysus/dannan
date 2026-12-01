@@ -105,6 +105,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.ping.floor_ms", Kind::value, "milliseconds, the least one attempt waits (100)");
   add("cluster.ping.pause_ms", Kind::value, "milliseconds between attempts (50)");
   add("cluster.reroutes", Kind::value, "times a call is routed again off a retiring session (3)");
+  add("cluster.channels.warm_on_miss", Kind::toggle, "a publish with no route pings to warm one (yes)");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -173,6 +174,7 @@ NodeConfig node_config(const Settings& settings) {
   if (const auto floor = ms("cluster.ping.floor_ms")) out.ping_attempt_floor = *floor;
   if (const auto pause = ms("cluster.ping.pause_ms")) out.ping_retry_pause = *pause;
   if (const auto reroutes = settings.number("cluster.reroutes", 0, std::numeric_limits<uint32_t>::max())) out.max_reroutes = static_cast<uint32_t>(*reroutes);
+  if (const auto warm = settings.toggle("cluster.channels.warm_on_miss")) out.channel_warm_on_miss = *warm;
   if (const auto punch = ms("cluster.punch_ms")) out.punch_window = *punch;
   if (const auto reprobe = ms("cluster.reprobe_ms")) out.reprobe_while_incapable = *reprobe;
   if (const auto variable = settings.text("cluster.custody.passphrase_env")) {

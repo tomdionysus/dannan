@@ -132,6 +132,9 @@ struct NodeConfig {
   /// How many times a call refused by a session retiring or closing under it is routed again
   /// (cluster.reroutes).
   uint32_t max_reroutes = 3;
+  /// Whether a channel publish that finds no route to a subscriber pings it to warm one
+  /// (cluster.channels.warm_on_miss; 0.13.0, the audit).
+  bool channel_warm_on_miss = true;
 
   /// How often the node exchanges rosters with its peers.
   std::chrono::milliseconds heartbeat{5000};

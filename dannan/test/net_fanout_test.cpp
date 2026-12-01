@@ -52,8 +52,11 @@ struct Pair {
   // Held on the way to b, for the test to deliver later: a reordering.
   std::function<bool(const ChannelMessage&)> hold_to_b = [](const ChannelMessage&) { return false; };
   std::vector<Message> held;
+  // No route from a to b: a's sends fail, and its pings are counted.
+  std::atomic<bool> no_route_to_b{false};
+  std::atomic<int> pings_from_a{0};
 
-  Fanout::Hooks hooks(NodeRecord& self, NodeRecord& other, std::shared_ptr<Fanout>& peer, bool sender) {
+  Fanout::Hooks hooks(NodeRecord& self, NodeRecord& other, std::shared_ptr<Fanout>& peer, bool sender, bool warm = true) {
     Fanout::Hooks out;
     out.self = [&self] { return self; };
     out.roster = [this, &self, &other] {
@@ -68,8 +71,9 @@ struct Pair {
       else
         self.adverts.erase(key);
     };
-    out.call = [&self, &peer](const NodeRecord&, MessageType type, Bytes payload, sched::FrameType, std::chrono::milliseconds, asio::any_io_executor executor,
-                              Client::Done done) {
+    out.call = [this, &self, &peer, sender](const NodeRecord&, MessageType type, Bytes payload, sched::FrameType, std::chrono::milliseconds,
+                                            asio::any_io_executor executor, Client::Done done) {
+      if (sender && type == message::ping) ++pings_from_a;
       Handled handled = Handled::unrecognised();
       const Message request{type, std::move(payload), {}};
       if (type == message::channel_replay) handled = peer->on_replay(self, request);
@@ -78,6 +82,7 @@ struct Pair {
       asio::post(executor, [done, reply = handled.take_reply()] { done({reply, {}, {}}); });
     };
     out.send = [this, &self, &peer, sender](const identity::NodeId&, const Message& message, sched::FrameType, bool) {
+      if (sender && no_route_to_b) return false;
       if (sender) {
         Reader reader(message.payload);
         ChannelMessage peek;
@@ -96,13 +101,14 @@ struct Pair {
       return true;
     };
     out.executor = io.context.get_executor();
+    out.warm_on_miss = warm;
     return out;
   }
 
-  Pair() {
+  explicit Pair(bool warm = true) {
     a.id.bytes[0] = 1;
     b.id.bytes[0] = 2;
-    fa = std::make_shared<Fanout>(hooks(a, b, fb, true));
+    fa = std::make_shared<Fanout>(hooks(a, b, fb, true, warm));
     fb = std::make_shared<Fanout>(hooks(b, a, fa, false));
   }
 };
@@ -166,6 +172,22 @@ TEST(Channels, APublishGoesOnlyWhereSomeoneListens) {
   EXPECT_EQ(inbox.messages[0].topic, "a/x");
   EXPECT_EQ(inbox.messages[0].payload, Bytes{7});
   EXPECT_EQ(inbox.messages[0].sequence, 0u);
+}
+
+// A publish that finds no route pings the subscriber to warm one, unless the hooks say not to
+// (0.13.0, the audit).
+TEST(Channels, AMissWarmsARouteOnlyWhenAsked) {
+  for (const bool warm : {true, false}) {
+    Pair pair(warm);
+    for (auto* f : {pair.fa.get(), pair.fb.get()}) f->open("events", Delivery::notify, 0);
+    Inbox inbox;
+    pair.fb->subscribe("events", "", pair.io.context.get_executor(), inbox.handler());
+    pair.no_route_to_b = true;
+    const auto sent = pair.fa->publish("events", "t", Bytes{1});
+    EXPECT_TRUE(sent.to.empty());
+    ASSERT_EQ(sent.missed.size(), 1u);
+    EXPECT_EQ(pair.pings_from_a.load(), warm ? 1 : 0) << warm;
+  }
 }
 
 // ordered (0.11.1, for Lir's MQTT 5.0 ordered QoS 0): at most once and in order per origin. A

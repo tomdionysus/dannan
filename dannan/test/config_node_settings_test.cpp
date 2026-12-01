@@ -75,9 +75,10 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.ping.attempts",
                           "cluster.ping.floor_ms",
                           "cluster.ping.pause_ms",
-                          "cluster.reroutes"})
+                          "cluster.reroutes",
+                          "cluster.channels.warm_on_miss"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 42u);
+  EXPECT_EQ(reader.settings.size(), 43u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -190,6 +191,8 @@ TEST(NodeSettings, PingPacingAndReroutesAreSet) {
   EXPECT_EQ(set.ping_retry_pause, std::chrono::milliseconds(7));
   EXPECT_EQ(set.max_reroutes, 0u);
   EXPECT_THROW(node_config(reader.read({"--cluster-ping-attempts", "0"})), ConfigError);
+  EXPECT_TRUE(defaults.channel_warm_on_miss);
+  EXPECT_FALSE(node_config(reader.read({"--cluster-channels-warm-on-miss", "no"})).channel_warm_on_miss);
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.

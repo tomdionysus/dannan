@@ -132,6 +132,9 @@ class Fanout : public std::enable_shared_from_this<Fanout> {
     boost::asio::any_io_executor executor;
     /// How long a stream receiver waits for a replay it asked for.
     std::chrono::milliseconds replay_deadline{5000};
+    /// Whether a publish that finds no route to a subscriber pings it, so a route is dialled or a
+    /// path made for the next publish (0.13.0, the audit: always before).
+    bool warm_on_miss = true;
   };
 
   /// Held by shared_ptr: its asynchronous completions hold it weakly.

@@ -239,7 +239,7 @@ Published Fanout::publish(const std::string& channel, std::string topic, Bytes p
     }
     out.missed.emplace_back(peer.id, delivery == Delivery::stream ? "no route yet: held for replay" : "no route, or the route is busy: dropped");
     // Warm a route for the next publish: a ping dials, or makes a path.
-    _hooks.call(peer, message::ping, {}, sched::FrameType::control, _hooks.replay_deadline, _hooks.executor, [](CallOutcome) {});
+    if (_hooks.warm_on_miss) _hooks.call(peer, message::ping, {}, sched::FrameType::control, _hooks.replay_deadline, _hooks.executor, [](CallOutcome) {});
   }
   if (local) {
     out.to.push_back(self.id);

@@ -112,7 +112,9 @@ control by name, or none; `ServerOptions::reuse_address` and `backlog` for the l
 and bytes, the small-message reserve, and what a best-effort notification waits behind;
 `ServerLimits::ordered_control_share`, the ordered queue's share kept for control work (a quarter);
 `ClientOptions::ping_attempts`, `ping_attempt_floor`, `ping_retry_pause` and `max_reroutes`
-(`NodeConfig`, `cluster.ping.*`, `cluster.reroutes`); `NodeConfig::session_limits` passes `SessionLimits` to
+(`NodeConfig`, `cluster.ping.*`, `cluster.reroutes`); `Fanout::Hooks::warm_on_miss`
+(`NodeConfig::channel_warm_on_miss`, `cluster.channels.warm_on_miss`), the warm-up ping a publish
+sends on a miss; `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
