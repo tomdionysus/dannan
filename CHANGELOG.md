@@ -99,7 +99,10 @@ in the handshake); `Credentials::speak` and `NodeConfig::wire_versions`;
 `cluster.agree.notice_ceiling` (`Agreement::set_notice_ceiling`, both ends);
 `NodeConfig::telemetry_persistence` (a file past it keeps its newest); `NodeConfig::event_kinds`;
 `AsyncSink::OnFull::block`; the UPnP response bound; the retained-memory ledger's foreground and
-loader reserves may be 0.
+loader reserves may be 0; `agree::Agreement::Tuning` (`NodeConfig::agreement_tuning`,
+`cluster.agree.*`): the first round and its doublings, the retry jitter, the notice and page
+waits, found()'s window, the catch-up batch, the fast path's entries (now forgetting the oldest
+first, where it was cleared whole) and how many moves a `Registers` call follows.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
 now, so every decoder call that parses what a client sends needs its old strictness asked for.

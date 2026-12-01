@@ -722,7 +722,8 @@ Node::Node(asio::io_context& io, NodeConfig config)
         for (const auto& record : _members.active())
           if (const auto value = record.advert(key)) out.emplace_back(record.id, net::Bytes(value->begin(), value->end()));
         return out;
-      });
+      },
+      _config.agreement_tuning);
   _agreement->set_notice_ceiling(_config.agreement_notice_ceiling);
   _agreement->set_notice_inline(_config.agreement_notice_inline);
   // Tombstones loaded with the roster fence telemetry before anything runs.

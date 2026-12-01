@@ -115,6 +115,9 @@ struct NodeConfig {
   /// The most a notice carries inline, sent or taken (cluster.agree.notice_ceiling, 0.13.0): the
   /// same on every node of a cluster.
   size_t agreement_notice_ceiling = agree::max_notice_inline;
+  /// Agreement's pacing and bounds (0.13.0, the audit; cluster.agree.*): a node's own, not
+  /// carried on the wire.
+  agree::Agreement::Tuning agreement_tuning;
 
   /// How often the node exchanges rosters with its peers.
   std::chrono::milliseconds heartbeat{5000};
