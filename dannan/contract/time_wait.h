@@ -13,6 +13,7 @@
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/steady_timer.hpp>
+#include <boost/asio/strand.hpp>
 #include <functional>
 #include <memory>
 
@@ -36,7 +37,10 @@ namespace dannan::contract {
 /// Ownership: the wait keeps itself until it fires or is cancelled, as a pending timer does, so a
 /// caller may drop the pointer start() returns. The TimeSource must outlive it.
 ///
-/// Thread safety: every member may be called from any thread; nothing waits.
+/// Thread safety: every member may be called from any thread; nothing waits. The wait's own work
+/// (its timer, armed and cancelled) runs on a strand it makes over the executor given, so a
+/// cancel() racing the timer's arming is safe on a multi-threaded io_context (0.13.0; Dagda's TSan,
+/// 2026-11-29 and 2026-12-01). The task itself is posted to the executor given, as before.
 ///
 /// @code
 /// auto wait = contract::TimeWait::start(executor, time, time.now() + std::chrono::seconds(5),
@@ -73,13 +77,15 @@ class TimeWait : public std::enable_shared_from_this<TimeWait> {
   void poll();
 
   const boost::asio::any_io_executor _executor;
+  // The wait's own work: the timer is armed, rearmed and cancelled only here.
+  const boost::asio::strand<boost::asio::any_io_executor> _strand;
   const TimeSource& _time;
   const TimePoint _at;
   std::atomic<bool> _over{false};
   Mutex _mutex;
   std::function<void()> _fn DANNAN_GUARDED_BY(_mutex);
   uint64_t _watch DANNAN_GUARDED_BY(_mutex) = 0;
-  // Only for a source that does not say when it moves; touched only on the executor.
+  // Only for a source that does not say when it moves; touched only on the strand.
   std::unique_ptr<boost::asio::steady_timer> _timer;
 };
 
