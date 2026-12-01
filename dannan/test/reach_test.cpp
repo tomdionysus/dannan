@@ -268,7 +268,7 @@ TEST(PublicConnectivity, AdvertisesAMappingItMadeAndRemovesItOnExit) {
 
 TEST(PublicConnectivity, NamesWhyAMappingIsNotThere) {
   auto gateway = std::make_shared<FakeGateway>();
-  gateway->existing = Gateway::Mapping{"192.168.1.99", 7437};
+  gateway->existing = Gateway::Mapping{"192.168.1.99", 7437, {}};
   PublicConnectivity elsewhere(upnp_on(), id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr);
   auto status = elsewhere.refresh(false);
   EXPECT_EQ(status.upnp.error_code, "port_mapped_elsewhere");
@@ -418,7 +418,7 @@ TEST(PublicConnectivity, AMappingChangedSinceIsLeftAndSaid) {
   {
     PublicConnectivity connectivity(upnp_on(), id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &contract::system_wall_clock(), log);
     (void)connectivity.refresh(false);
-    gateway->existing = Gateway::Mapping{"192.168.1.99", 7437};
+    gateway->existing = Gateway::Mapping{"192.168.1.99", 7437, {}};
   }
   EXPECT_EQ(gateway->deletes, 0);
   EXPECT_EQ(log->count(status::LogLevel::debug, "UPnP owned mapping no longer matches; leaving external_port=7437"), 1u);
