@@ -101,6 +101,9 @@ net::Bytes u64_advert(uint64_t value);
 struct Pushed {
   std::vector<identity::NodeId> held;
   std::vector<std::pair<identity::NodeId, std::string>> missed;
+  // Past their own bound (net::PeerBound; 0.13.0, item 8): not waited for and not failed. The push
+  // still goes to them, and they hold it once it lands.
+  std::vector<identity::NodeId> slow;
 };
 
 void encode(net::Writer&, const NodeRecord&);
