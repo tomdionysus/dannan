@@ -61,10 +61,25 @@ default; `TODO/2026-11-29-nanny-audit.md`). Changed defaults first, as they chan
   and `argon2id` take any well-formed cost; an empty custody passphrase is allowed;
   `KeySource::node_key_algorithm`.
 
+Config gives the caller yaml-cpp's native node (the maintainer, 2026-12-01, on Manannan's plugin
+blocks): `Settings::document()` is the file with `secrets.yaml` merged over it, `Settings::node(key)`
+any block at a dotted key, and `Setting::Kind::node` a subtree the binary reads itself, warned
+about nowhere and with no flag or variable. yaml-cpp is now part of Dannan's interface:
+`dannan::dannan` links it publicly, the package config finds it, and `libdannan-dev` depends on
+`libyaml-cpp-dev`. `supervise::add_program_settings(reader, prefix)` declares what
+`run_node_program` reads besides the program's own (Lugh's ask), so a binary's config tests read
+exactly what the helper would.
+
 Fixed: `contract::TimeWait` armed its timer in poll() and cancelled it from cancel()'s handler,
 both posted to the executor it was given, so on a multi-threaded io_context a cancel raced a
 rearm (Dagda's TSan, 2026-11-29 and 2026-12-01, through every call watchdog). The wait now makes
 its own strand over that executor for its timer; its task is still posted to the executor itself.
+
+Fixed: a node program's drain step's `done` posted to the helper's io context, so one called from
+another thread could still be inside that post as the helper destroyed the context, and one called
+after the deadline or after `run_node_program` returned touched what was gone (TSan, 2026-12-01).
+`done` now counts under the drain's own lock and touches nothing once the drain is over; it is safe
+from any thread at any time.
 
 No RSA (0.12.3, carried on; the maintainer's rule, 2026-11-30: no RSA except where an external
 system forces it). `identity::verify_rs256` is removed. A `TlsTuning` list cannot bring RSA back:
@@ -86,8 +101,12 @@ in the handshake); `Credentials::speak` and `NodeConfig::wire_versions`;
 `AsyncSink::OnFull::block`; the UPnP response bound; the retained-memory ledger's foreground and
 loader reserves may be 0.
 
-Adopting 0.13.0: pass `Strictness::canonical` where a token must have one spelling, and
-`MalformedEscape::refuse` where a malformed escape must fail; set `fail_in_backoff`,
+Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
+now, so every decoder call that parses what a client sends needs its old strictness asked for.
+Pass `encoding::Strictness::canonical` to the base64, base64url and base32 decoders and
+`MalformedEscape::refuse` to percent-decoding wherever a value must have one spelling or a
+malformed escape must fail: tokens, HTTP Basic credentials, form bodies, query and path escapes,
+topic scopes, base32 TOTP keys (Lugh needed it at eleven call sites). Then: set `fail_in_backoff`,
 `refuse_unreachable_cluster` or a CPU target if you relied on the old behaviour; drop
 `verify_rs256`, and set `ClientTls::allow_rsa` only on a connection to an external system that
 forces RSA. Set the same

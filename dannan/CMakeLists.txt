@@ -103,8 +103,9 @@ target_include_directories(dannan
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_link_libraries(dannan
-  PUBLIC Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads
-  PRIVATE dannan_warnings yaml-cpp::yaml-cpp ZLIB::ZLIB
+  # yaml-cpp is public from 0.13.0: config::Settings hands the caller its native YAML::Node.
+  PUBLIC Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads yaml-cpp::yaml-cpp
+  PRIVATE dannan_warnings ZLIB::ZLIB
 )
 # The vendored SHA-1DC (the top CMakeLists): its objects inside libdannan.
 target_sources(dannan PRIVATE $<TARGET_OBJECTS:dannan_sha1dc>)

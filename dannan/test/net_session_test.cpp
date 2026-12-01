@@ -536,14 +536,15 @@ TEST(Session, AnUnregisteredUserNotificationReachesTheHandler) {
 }
 
 // A call refused because the session retired or closed under it keeps its
-// payload, so the client can route it again without having copied it.
+// payload, so the client can route it again without having copied it. Both sides retired, the
+// session closes (0.13.0), so by the call it may be retiring or already closed.
 TEST(Session, ARefusedCallKeepsItsPayload) {
   Io io;
   Pair pair(io, echo(), echo());
   pair.dialler->retire();
   Bytes payload(1000, 7);
   const auto admitted = pair.dialler->call(message::members, std::move(payload), FrameType::control, io.context.get_executor(), [](CallOutcome) {});
-  EXPECT_EQ(admitted.refused, "peer channel is retiring");
+  EXPECT_TRUE(admitted.refused == "peer channel is retiring" || admitted.refused == "peer channel is closed") << admitted.refused;
   EXPECT_EQ(payload, Bytes(1000, 7));
 }
 
