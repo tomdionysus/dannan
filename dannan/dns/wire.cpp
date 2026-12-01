@@ -7,6 +7,7 @@
 
 #include "dannan/dns/wire.h"
 
+#include <algorithm>
 #include <cctype>
 
 namespace dannan::dns {
