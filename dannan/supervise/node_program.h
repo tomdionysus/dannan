@@ -63,6 +63,11 @@ struct ProgramSpec {
   bool second_signal_hard_stop = true;
   /// Whether SIGPIPE is ignored, so a write to a closed socket or pipe fails rather than kills.
   bool ignore_sigpipe = true;
+  /// The exit codes (0.13.0, the audit: fixed before): a drain every step finished, a drain left at
+  /// node.drain_ms, and a second signal's stop.
+  int drained_exit = 0;
+  int drain_timeout_exit = 0;
+  int hard_stop_exit = 1;
 };
 
 /// What the hosted root is given once its node has started. Every member is thread-safe.

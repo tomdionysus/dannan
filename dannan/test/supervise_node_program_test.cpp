@@ -188,6 +188,29 @@ TEST(NodeProgram, TheSignalsAreTheProgramsToChoose) {
   EXPECT_EQ(exit_of(*child), 0);
 }
 
+// The exit codes are the program's (0.13.0, the audit): a finished drain, one left at its deadline,
+// and a second signal's stop each exit as the spec says.
+TEST(NodeProgram, TheExitCodesAreTheProgramsToChoose) {
+  Probe drained;
+  auto finished = drained.node().with({"--probe-exits", "own", "--probe-drain-ms", "50"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*finished, "probe.started", seen)) << "stderr in " << (drained.dir.path() / "probe.log");
+  finished->signal(SIGTERM);
+  EXPECT_EQ(exit_of(*finished), 5);
+  Probe late;
+  auto left = late.node().with({"--probe-exits", "own", "--probe-drain-ms", "never", "--node-drain-ms", "200"}).start();
+  ASSERT_TRUE(line_with(*left, "probe.started", seen));
+  left->signal(SIGTERM);
+  EXPECT_EQ(exit_of(*left), 6);
+  Probe twice;
+  auto hard = twice.node().with({"--probe-exits", "own", "--probe-drain-ms", "never", "--node-drain-ms", "600000"}).start();
+  ASSERT_TRUE(line_with(*hard, "probe.started", seen));
+  hard->signal(SIGTERM);
+  ASSERT_TRUE(line_with(*hard, "probe.drain", seen));
+  hard->signal(SIGINT);
+  EXPECT_EQ(exit_of(*hard), 7);
+}
+
 // The run settings are bounded by what a timer holds, not a day or a year (0.13.0, the audit).
 TEST(NodeProgram, ItsRunSettingsTakeLongValues) {
   Probe probe;
