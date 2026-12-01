@@ -75,6 +75,12 @@ both posted to the executor it was given, so on a multi-threaded io_context a ca
 rearm (Dagda's TSan, 2026-11-29 and 2026-12-01, through every call watchdog). The wait now makes
 its own strand over that executor for its timer; its task is still posted to the executor itself.
 
+Fixed: a node program's drain step's `done` posted to the helper's io context, so one called from
+another thread could still be inside that post as the helper destroyed the context, and one called
+after the deadline or after `run_node_program` returned touched what was gone (TSan, 2026-12-01).
+`done` now counts under the drain's own lock and touches nothing once the drain is over; it is safe
+from any thread at any time.
+
 No RSA (0.12.3, carried on; the maintainer's rule, 2026-11-30: no RSA except where an external
 system forces it). `identity::verify_rs256` is removed. A `TlsTuning` list cannot bring RSA back:
 `rsa_free_cipher_rule` is appended to the caller's cipher list, and signature algorithms naming RSA
