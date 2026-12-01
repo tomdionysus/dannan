@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -91,6 +92,21 @@ uint64_t logical_capacity(const std::vector<NodeRecord>& nodes, size_t replicas,
 /// @param latency each peer's measured round trip, or nothing.
 std::vector<NodeRecord> order_commit_replicas(std::vector<NodeRecord> replicas, const identity::NodeId& local,
                                               const std::function<std::optional<std::chrono::milliseconds>(const identity::NodeId&)>& latency);
+
+/// Named slots filled from a candidate set (0.13.0, Manannan's ns1 to ns4): every slot a distinct
+/// node, and a slot moves only when its own node has left `candidates`. A slot whose node left, or
+/// that had none, takes the candidate highest by rendezvous over SHA-256(salt, slot, node id) among
+/// those no slot holds, the slots taking their turns in `slots`' order; with fewer candidates than
+/// slots, a slot left with no free candidate stays empty. Pure: every node given the same candidates and the same `previous` computes the same
+/// slots, so a system that agrees `previous` (an agreement register) agrees the slots; recompute it
+/// on Nodes::watch.
+/// @param slots the slots' names, in the order they are filled ("ns1", ..., "ns4").
+/// @param candidates the nodes that may hold one.
+/// @param previous the slots as last computed; empty for a first fill.
+/// @param salt names the system, so two systems' slots fall apart.
+/// @return each slot that has a node, by name.
+std::map<std::string, identity::NodeId> named_slots(const std::vector<std::string>& slots, const std::vector<identity::NodeId>& candidates,
+                                                    const std::map<std::string, identity::NodeId>& previous, std::string_view salt);
 
 /// The nodes advertising `key`: how a hosted system narrows placement to the nodes that serve it
 /// (a store's "hosts extents").

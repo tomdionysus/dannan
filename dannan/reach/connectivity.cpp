@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <boost/asio/ip/address.hpp>
 #include <cerrno>
 #include <cstring>
 
@@ -219,15 +220,36 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
                             (status.advertised_source == "configured" || upnp.private_wan || (upnp.mapping_active && !ip_literal(upnp.external_address)));
   if (needs_lookup) {
     status.external_ip.attempted = true;
-    try {
-      if (!_lookup) throw std::runtime_error("external IP lookup was not built");
-      status.external_ip.address = _lookup(_config.external_ip.timeout);
+    // Each family asked apart, so both are known; the advertised one is IPv4 when found.
+    std::vector<AddressFamily> families;
+    if (_config.external_ip.family != AddressFamily::v6) families.push_back(AddressFamily::v4);
+    if (_config.external_ip.family != AddressFamily::v4) families.push_back(AddressFamily::v6);
+    for (const auto family : families) {
+      auto& observed = family == AddressFamily::v4 ? status.external_ip.v4 : status.external_ip.v6;
+      try {
+        if (!_lookup) throw std::runtime_error("external IP lookup was not built");
+        auto found = _lookup(_config.external_ip.timeout, family);
+        // An injected lookup may answer another family than it was asked: that answer is not this one.
+        boost::system::error_code bad;
+        const auto parsed = boost::asio::ip::make_address(found, bad);
+        if (bad || parsed.is_v4() != (family == AddressFamily::v4))
+          throw std::runtime_error("the external IP lookup answered " + found + " when asked for " + (family == AddressFamily::v4 ? "IPv4" : "IPv6"));
+        observed = ObservedAddress{std::move(found), _wall->unix_ms()};
+        if (status.external_ip.address.empty()) status.external_ip.address = observed->address;
+      } catch (const std::exception& error) {
+        // One family missing (a host with no IPv6 route) is not a failure while the other is found.
+        status.external_ip.error_code = "lookup_failed";
+        status.external_ip.error += (status.external_ip.error.empty() ? "" : "; ") + std::string(error.what());
+      }
+    }
+    if (!status.external_ip.address.empty()) {
+      if (families.size() > 1) {
+        status.external_ip.error_code.clear();
+        status.external_ip.error.clear();
+      }
       status.advertised.host = status.external_ip.address;
       status.advertised.port = upnp.mapping_active ? external_port : _configured.port;
       status.advertised_source = upnp.mapping_active ? "upnp+external_ip" : "external_ip";
-    } catch (const std::exception& error) {
-      status.external_ip.error_code = "lookup_failed";
-      status.external_ip.error = error.what();
     }
   }
   status.checked_unix_ms = _wall->unix_ms();
