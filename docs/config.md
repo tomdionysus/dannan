@@ -21,6 +21,16 @@ same words whichever layer gave it, naming the key and the source: the file's pa
 variable or the flag. A key in a file that no setting reads is reported, since it is most likely
 a misspelling.
 
+## Blocks a binary reads itself
+
+Some settings are structured: a plugin's block, a list of records. A binary declares such a key
+as a node setting (`Setting::Kind::node`, from 0.13.0) and reads it whole as yaml-cpp's node with
+`Settings::node("source.route53")`. The reader warns about nothing under a node setting, and gives
+it no flag or variable: a block has no form for either, and declaring one is refused. The whole
+file, with `secrets.yaml` merged over it (maps key by key, anything else replaced), is
+`Settings::document()`. Flat settings are read as before; for those, a variable or flag still
+overrides the file, so read them through the typed reads, not the document.
+
 ## Names
 
 A setting is named once, by its YAML key. The flag and the variable are made from that key the
