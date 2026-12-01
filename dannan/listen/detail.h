@@ -56,11 +56,14 @@ struct ServerTls {
   std::vector<std::array<uint8_t, 32>> pinned;
   std::optional<std::string> sni;
   bool partial_wildcards = false;
+  // ClientTls::allow_rsa: this connection may meet an RSA server.
+  bool allow_rsa = false;
 };
 
-// The versions and the tuning on a context, either end. Throws std::runtime_error naming
+// The versions and the tuning on a context, either end, without RSA unless `allow_rsa` (a
+// connector's, for one connection; never a listener's). Throws std::runtime_error naming
 // `who`, never a value.
-void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, const std::string& who);
+void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, const std::string& who, bool allow_rsa = false);
 
 // Throws std::runtime_error naming the listener, never a value.
 std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, const TlsPolicy& policy, const std::string& listener);

@@ -34,18 +34,26 @@ struct CertificatePaths {
 // private network; under OpenSSL 3 they also need TlsTuning::security_level 0.
 enum class TlsVersion : uint8_t { tls10, tls11, tls12, tls13 };
 
+// What every TLS 1.2 and below cipher list is given, the caller's too: no static RSA key
+// exchange, whose sessions anyone who factors the server's key could read, and no
+// RSA-authenticated suite (0.12.3: the stack takes no RSA).
+inline constexpr const char* rsa_free_cipher_rule = "!kRSA:!aRSA";
+
 // What a TLS context offers and accepts beyond its versions, either end (0.13.0, the audit):
-// each unset leaves OpenSSL's own default. The strings are OpenSSL's own syntax.
+// each unset leaves OpenSSL's own default, but never RSA (identity::refuse_rsa, 0.12.3). The
+// strings are OpenSSL's own syntax.
 struct TlsTuning {
   // The highest version; none: the highest OpenSSL has.
   std::optional<TlsVersion> maximum;
-  // TLS 1.2 and below cipher list (SSL_CTX_set_cipher_list).
+  // TLS 1.2 and below cipher list (SSL_CTX_set_cipher_list), with rsa_free_cipher_rule
+  // appended. None: OpenSSL's DEFAULT with it.
   std::optional<std::string> ciphers;
   // TLS 1.3 suites (SSL_CTX_set_ciphersuites).
   std::optional<std::string> ciphersuites;
   // Key exchange groups (SSL_CTX_set1_groups_list).
   std::optional<std::string> groups;
-  // Signature algorithms (SSL_CTX_set1_sigalgs_list).
+  // Signature algorithms (SSL_CTX_set1_sigalgs_list). A list naming RSA is refused. None:
+  // ECDSA, Ed25519 and Ed448.
   std::optional<std::string> signature_algorithms;
   // OpenSSL's security level, 0 to 5 (SSL_CTX_set_security_level).
   std::optional<int> security_level;
