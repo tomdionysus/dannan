@@ -288,8 +288,8 @@ bool Session::try_notify(Message message, sched::FrameType frame) {
   {
     contract::Lock lock(_mutex);
     if (_closed || _retiring || !_routes->allowed(message.type, _established.lane, frame)) return false;
-    const bool small = message.payload.size() <= max_try_notify_payload;
-    if (_queue.size() && (!small || _queue.bytes() > max_try_notify_backlog)) return false;
+    const bool small = message.payload.size() <= _options.outbound.try_notify_payload;
+    if (_queue.size() && (!small || _queue.bytes() > _options.outbound.try_notify_backlog)) return false;
     try {
       (void)_queue.push(0, frame, std::move(message), false);
     } catch (const OutboundRefused&) {

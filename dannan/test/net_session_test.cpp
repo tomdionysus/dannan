@@ -720,6 +720,29 @@ TEST(Session, BehindAPeerThatStoppedReadingNothingWaitsAndAPingIsAdmitted) {
   EXPECT_NO_THROW(pair.dialler->notify({message::ping, {}, {}}, FrameType::control, io.context.get_executor()));
 }
 
+// What best effort waits behind is the limits' (0.13.0, the audit): with the dialler not started,
+// whatever is queued stays, so the thresholds alone decide.
+TEST(Session, BestEffortWaitsBehindNoMoreThanTheLimitsSay) {
+  Io io;
+  OutboundLimits limits;
+  limits.try_notify_payload = 4;
+  limits.try_notify_backlog = 8;
+  Pair pair(io, {}, {}, Lane::control, 65536, nullptr, nullptr, nullptr, false, false, nullptr, limits);
+  // Behind nothing, any size goes in.
+  EXPECT_TRUE(pair.dialler->try_notify({news_for_test, Bytes(100, 1), {}}, FrameType::loader));
+  // Behind it, a larger one does not; a small one does while the backlog is within its bound.
+  EXPECT_FALSE(pair.dialler->try_notify({news_for_test, Bytes(5, 1), {}}, FrameType::loader));
+  Pair small(io, {}, {}, Lane::control, 65536, nullptr, nullptr, nullptr, false, false, nullptr, limits);
+  EXPECT_TRUE(small.dialler->try_notify({news_for_test, Bytes(4, 1), {}}, FrameType::loader));
+  EXPECT_TRUE(small.dialler->try_notify({news_for_test, Bytes(4, 1), {}}, FrameType::loader));
+  EXPECT_TRUE(small.dialler->try_notify({news_for_test, Bytes(4, 1), {}}, FrameType::loader));
+  EXPECT_FALSE(small.dialler->try_notify({news_for_test, Bytes(4, 1), {}}, FrameType::loader));
+  pair.dialler->start();
+  pair.acceptor->start();
+  small.dialler->start();
+  small.acceptor->start();
+}
+
 // Past the bound the session closes, which is what answers its callers:
 // session.cpp's queue_reply.
 TEST(Session, PastTheBoundOnRefusalsTheSessionCloses) {
