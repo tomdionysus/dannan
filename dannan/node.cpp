@@ -576,7 +576,7 @@ NodeConfig prepared(NodeConfig config) {
 
 void Node::IoCpu::tick() {
   std::lock_guard lock(mutex);
-  auto [found, fresh] = reporters.try_emplace(std::this_thread::get_id(), "net-io", every, status::ScopedLogger(log, "net"));
+  auto [found, fresh] = reporters.try_emplace(std::this_thread::get_id(), "net-io", every, status::ScopedLogger(log, "net"), thresholds);
   (void)fresh;
   found->second.tick();
 }
@@ -778,6 +778,8 @@ void Node::start() {
     server_options.log = _config.log;
     server_options.threads = &_threads;
     server_options.socket = _config.peer_socket;
+    server_options.limits.cpu_report_every = _config.cpu_report_every;
+    server_options.limits.thread_cpu = _config.thread_cpu;
     server_options.session_limits = _config.session_limits;
     _server = std::make_unique<net::Server>(
         _io, _config.listen_host, _config.port, server_options,
@@ -1570,7 +1572,7 @@ void Node::flush_counters() {
 }
 
 void Node::roster_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-roster", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"));
+  status::ThreadCpuReporter cpu("cluster-roster", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"), _config.thread_cpu);
   while (!stop.stop_requested()) {
     cpu.tick();
     roster_step();
@@ -1593,7 +1595,7 @@ void Node::roster_step() {
 }
 
 void Node::membership_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-maintenance", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"));
+  status::ThreadCpuReporter cpu("cluster-maintenance", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"), _config.thread_cpu);
   while (!stop.stop_requested()) {
     cpu.tick();
     run_step(_membership_io, [this, &stop](asio::any_io_executor on, std::function<void()> done) {
@@ -1802,7 +1804,7 @@ void Node::telemetry_step(contract::TimePoint& last_gossip) {
 }
 
 void Node::telemetry_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-telemetry", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"));
+  status::ThreadCpuReporter cpu("cluster-telemetry", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"), _config.thread_cpu);
   const auto interval = std::max(_config.telemetry_interval, _config.telemetry_floor);
   contract::TimePoint last_gossip{};
   while (!stop.stop_requested()) {
@@ -1862,7 +1864,7 @@ void Node::connectivity_loop(std::stop_token stop) {
   state->automatic = _config.inbound == reach::Inbound::automatic;
   state->next = _config.time->now();
   state->next_class = state->next;
-  status::ThreadCpuReporter cpu("cluster-connectivity", std::chrono::seconds(5), status::ScopedLogger(_config.log, "node"));
+  status::ThreadCpuReporter cpu("cluster-connectivity", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"), _config.thread_cpu);
   while (!stop.stop_requested()) {
     cpu.tick();
     // At least every heartbeat: the sweep runs on every tick.
