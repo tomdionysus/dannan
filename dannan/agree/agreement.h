@@ -206,6 +206,31 @@ struct AntiEntropyStats {
   uint64_t names_repaired = 0;
 };
 
+/// The runtime's pacing and bounds (0.13.0, the audit: the caller's, these defaults as before).
+/// None of it is on the wire, so nodes of one cluster may differ.
+struct AgreementTuning {
+  /// An attempt's first round's wait for each answer (agree::first_round).
+  std::chrono::milliseconds first_round = agree::first_round;
+  /// How many times the round's wait doubles, attempt by attempt; at most 30.
+  uint32_t round_doublings = 16;
+  /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
+  /// pauses 1 ms, unjittered.
+  std::chrono::milliseconds retry_jitter{50};
+  /// How long a commit notice waits for its answer before it is let go.
+  std::chrono::milliseconds notice_wait{2000};
+  /// How long a recovery or repair waits for one replica's page of a slot's names before it asks
+  /// the next.
+  std::chrono::milliseconds page_wait{1000};
+  /// How many slots found() rounds at once; at least 1.
+  uint32_t found_window = 16;
+  /// How many names a recovery or repair reads in one strict read; at least 1.
+  size_t catch_up_batch = 256;
+  /// How many name lists the fast path remembers, the oldest forgotten first; 0: no fast path.
+  size_t fast_path_entries = 65536;
+  /// How many times one Registers call follows a refusal to a newer set.
+  uint32_t registers_moves = 8;
+};
+
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
 ///
 /// Each space a hosted system serves is divided into slots (slot_of()), each served by a replica set
@@ -252,30 +277,8 @@ class Agreement {
   /// notice only to the replicas that publish it.
   static std::string notice_advert(const std::string& space) { return "agree.notices/" + space; }
 
-  /// The runtime's pacing and bounds (0.13.0, the audit: the caller's, these defaults as before).
-  /// None of it is on the wire, so nodes of one cluster may differ.
-  struct Tuning {
-    /// An attempt's first round's wait for each answer (agree::first_round).
-    std::chrono::milliseconds first_round = agree::first_round;
-    /// How many times the round's wait doubles, attempt by attempt; at most 30.
-    uint32_t round_doublings = 16;
-    /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
-    /// pauses 1 ms, unjittered.
-    std::chrono::milliseconds retry_jitter{50};
-    /// How long a commit notice waits for its answer before it is let go.
-    std::chrono::milliseconds notice_wait{2000};
-    /// How long a recovery or repair waits for one replica's page of a slot's names before it asks
-    /// the next.
-    std::chrono::milliseconds page_wait{1000};
-    /// How many slots found() rounds at once; at least 1.
-    uint32_t found_window = 16;
-    /// How many names a recovery or repair reads in one strict read; at least 1.
-    size_t catch_up_batch = 256;
-    /// How many name lists the fast path remembers, the oldest forgotten first; 0: no fast path.
-    size_t fast_path_entries = 65536;
-    /// How many times one Registers call follows a refusal to a newer set.
-    uint32_t registers_moves = 8;
-  };
+  /// The runtime's pacing and bounds (AgreementTuning).
+  using Tuning = AgreementTuning;
 
   /// The cluster's slot table, fixed for its life.
   struct Table {
