@@ -93,8 +93,12 @@ in the handshake); `Credentials::speak` and `NodeConfig::wire_versions`;
 `AsyncSink::OnFull::block`; the UPnP response bound; the retained-memory ledger's foreground and
 loader reserves may be 0.
 
-Adopting 0.13.0: pass `Strictness::canonical` where a token must have one spelling, and
-`MalformedEscape::refuse` where a malformed escape must fail; set `fail_in_backoff`,
+Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
+now, so every decoder call that parses what a client sends needs its old strictness asked for.
+Pass `encoding::Strictness::canonical` to the base64, base64url and base32 decoders and
+`MalformedEscape::refuse` to percent-decoding wherever a value must have one spelling or a
+malformed escape must fail: tokens, HTTP Basic credentials, form bodies, query and path escapes,
+topic scopes, base32 TOTP keys (Lugh needed it at eleven call sites). Then: set `fail_in_backoff`,
 `refuse_unreachable_cluster` or a CPU target if you relied on the old behaviour; drop
 `verify_rs256`, and set `ClientTls::allow_rsa` only on a connection to an external system that
 forces RSA. Set the same
