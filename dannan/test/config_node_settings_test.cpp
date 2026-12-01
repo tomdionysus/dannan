@@ -76,9 +76,25 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.ping.floor_ms",
                           "cluster.ping.pause_ms",
                           "cluster.reroutes",
-                          "cluster.channels.warm_on_miss"})
+                          "cluster.channels.warm_on_miss",
+                          "cluster.dead_after_ms",
+                          "cluster.forget_after_ms",
+                          "cluster.telemetry_ms",
+                          "cluster.connect_timeout_ms",
+                          "cluster.exchange_budget_ms",
+                          "cluster.dial_back_ms",
+                          "cluster.reprobe_capable_ms",
+                          "cluster.health_hold_ms",
+                          "cluster.hlc_max_ahead_ms",
+                          "cluster.clock_offset_ms",
+                          "cluster.observation_ms",
+                          "cluster.control_no_progress_ms",
+                          "cluster.data_no_progress_ms",
+                          "cluster.max_frame",
+                          "cluster.memory_bytes",
+                          "cluster.memory_limit_bytes"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 43u);
+  EXPECT_EQ(reader.settings.size(), 59u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -193,6 +209,41 @@ TEST(NodeSettings, PingPacingAndReroutesAreSet) {
   EXPECT_THROW(node_config(reader.read({"--cluster-ping-attempts", "0"})), ConfigError);
   EXPECT_TRUE(defaults.channel_warm_on_miss);
   EXPECT_FALSE(node_config(reader.read({"--cluster-channels-warm-on-miss", "no"})).channel_warm_on_miss);
+}
+
+// NodeConfig's timings and sizes are settings (0.13.0, the audit), and dead_after may be given
+// apart from the heartbeat's six beats.
+TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
+  Reader reader;
+  add_node_settings(reader, "MIMIR");
+  NoEnvironment none;
+  reader.environment = &none;
+  using std::chrono::milliseconds;
+  EXPECT_EQ(node_config(reader.read({"--cluster-heartbeat-ms", "1000"})).dead_after, milliseconds(6000));
+  EXPECT_EQ(node_config(reader.read({"--cluster-heartbeat-ms", "1000", "--cluster-dead-after-ms", "2500"})).dead_after, milliseconds(2500));
+  const auto set = node_config(
+      reader.read({"--cluster-forget-after-ms=11", "--cluster-telemetry-ms=12", "--cluster-connect-timeout-ms=13", "--cluster-exchange-budget-ms=14",
+                   "--cluster-dial-back-ms=15", "--cluster-reprobe-capable-ms=16", "--cluster-health-hold-ms=17", "--cluster-hlc-max-ahead-ms=18",
+                   "--cluster-clock-offset-ms=19", "--cluster-observation-ms=0", "--cluster-control-no-progress-ms=21", "--cluster-data-no-progress-ms=22",
+                   "--cluster-max-frame=65536", "--cluster-memory-bytes=1048576", "--cluster-memory-limit-bytes=2097152"}));
+  EXPECT_EQ(set.forget_after, milliseconds(11));
+  EXPECT_EQ(set.telemetry_interval, milliseconds(12));
+  EXPECT_EQ(set.connect_timeout, milliseconds(13));
+  EXPECT_EQ(set.exchange_budget, milliseconds(14));
+  EXPECT_EQ(set.dial_back_min_interval, milliseconds(15));
+  EXPECT_EQ(set.reprobe_while_capable, milliseconds(16));
+  EXPECT_EQ(set.health_hold, milliseconds(17));
+  EXPECT_EQ(set.hlc_max_ahead, milliseconds(18));
+  EXPECT_EQ(set.clock_offset_bound, milliseconds(19));
+  EXPECT_EQ(set.observation_interval, milliseconds(0));
+  EXPECT_EQ(set.control_no_progress, milliseconds(21));
+  EXPECT_EQ(set.data_no_progress, milliseconds(22));
+  EXPECT_EQ(set.max_frame, 65536u);
+  EXPECT_EQ(set.memory_bytes, 1048576u);
+  EXPECT_EQ(set.memory_limit_bytes, 2097152u);
+  EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4095"})), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4194305"})), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-connect-timeout-ms", "0"})), ConfigError);
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.
