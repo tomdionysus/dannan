@@ -40,9 +40,13 @@ add_executable(dannan_tests
   identity_secure_memory_test.cpp
   identity_sha1_test.cpp
   identity_signing_test.cpp
+  http_forms_test.cpp
+  http_server_test.cpp
+  http_static_site_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
   listen_prefix_test.cpp
+  listen_proxy_test.cpp
   listen_rate_limiter_test.cpp
   listen_test.cpp
   membership_agreed_test.cpp
