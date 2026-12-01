@@ -72,6 +72,7 @@ struct ServerLimits {
   size_t max_deferred_per_peer = 0;
   /// How often each worker reports its CPU, and when it is hot (0.13.0, the audit).
   std::chrono::milliseconds cpu_report_every{5000};
+  /// When a worker's CPU report says it is hot.
   status::ThreadCpuThresholds thread_cpu;
 };
 
