@@ -32,6 +32,7 @@ Read these first: each says what Dannan does and why.
 - Limits on callers: dannan::listen::RateLimiter and dannan::listen::Backoff.
 - Stored passwords: dannan::identity::make_password.
 - Large transfer buffers: dannan::sched::BufferPool.
+- Name lookups: dannan::dns::Resolver.
 
 The concept guides (the model: nodes, membership, founding, the clocks, delivery, settings, faults
 and evidence) and the worked examples under examples/ join this reference as they are written.
