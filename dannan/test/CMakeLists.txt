@@ -39,6 +39,7 @@ add_executable(dannan_tests
   identity_random_id_test.cpp
   identity_secure_memory_test.cpp
   identity_sha1_test.cpp
+  dns_test.cpp
   identity_signing_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
