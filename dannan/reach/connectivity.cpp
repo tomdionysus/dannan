@@ -176,14 +176,16 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
         upnp.error_code = "igd_not_connected";
         upnp.error = "UPnP IGD is not connected status=" + std::to_string(session->igd_status);
       } else {
-        const auto existing = _gateway->mapping(external_port);
+        auto existing = _gateway->mapping(external_port);
         bool active = existing && existing->internal_port == _configured.port && existing->internal_client == upnp.lan_address;
+        const auto description = _config.upnp.description.empty() ? "Dannan " + to_string(_node).substr(0, 12) : _config.upnp.description;
+        // A mapping this node made to another of its addresses (a new DHCP lease), replaced if asked.
+        if (existing && !active && _config.upnp.replace_own && existing->description == description && _gateway->remove(external_port) == 0) existing.reset();
         if (existing && !active) {
           upnp.error_code = "port_mapped_elsewhere";
           upnp.error = "UPnP external port " + std::to_string(external_port) + " is already mapped to " + existing->internal_client + ":" +
                        std::to_string(existing->internal_port);
         } else if (!active) {
-          const auto description = "Dannan " + to_string(_node).substr(0, 12);
           if (const auto failed = _gateway->add(external_port, _configured.port, upnp.lan_address, description, _config.upnp.lease_seconds); failed.empty()) {
             const auto made = _gateway->mapping(external_port);
             active = made && made->internal_port == _configured.port && made->internal_client == upnp.lan_address;

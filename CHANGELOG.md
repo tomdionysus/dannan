@@ -128,7 +128,11 @@ the node's own pacing, each fixed before (`NodeConfig::telemetry_floor`, `teleme
 `cpu_report_every`; `BufferPool`'s reuse factor (a held buffer answers a take of half its size or more;
 `NodeConfig::transfer_buffers_reuse_factor`); `fit_to_limit`'s floor
 (`NodeConfig::memory_limit_floor_bytes`, 1 MiB); `TelemetryPersistence::boot_skew`, how far behind
-a new boot's record may be (a minute); `NodeConfig::session_limits` passes `SessionLimits` to
+a new boot's record may be (a minute); the external address lookup's service
+(`ConnectivityConfig::ExternalIp::host`, `checkip_external_ip(..., host)`, `cluster.external_ip.*`);
+UPnP's mapping description (`Upnp::description`), replacing a stale mapping this node made
+(`Upnp::replace_own`, off; `Gateway::Mapping::description`), and a `UpnpGateway`'s protocol, TCP
+or UDP; `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default

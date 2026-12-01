@@ -30,12 +30,20 @@ struct ConnectivityConfig {
     uint16_t external_port = 0;
     std::chrono::milliseconds discovery_timeout{2000};
     uint32_t lease_seconds = 0;
+    // The mapping's description (0.13.0, the audit); empty: "Dannan " and the node id's first 12
+    // characters.
+    std::string description;
+    // Whether a mapping of the external port this node made before (its description is this one's)
+    // to another address of this host is replaced; false: it is left, and said to be elsewhere.
+    bool replace_own = false;
   } upnp;
   struct ExternalIp {
     bool enabled = false;
     std::chrono::milliseconds timeout{3000};
     // Which family the built-in lookup asks over and takes (0.13.0: IPv4 only before).
     AddressFamily family = AddressFamily::any;
+    // The service the built-in lookup asks (0.13.0, the audit); empty: icanhazip.com.
+    std::string host;
   } external_ip;
   struct Check {
     bool enabled = false;
@@ -59,6 +67,8 @@ class Gateway {
   struct Mapping {
     std::string internal_client;
     uint16_t internal_port = 0;
+    // What it was made with (0.13.0): tells this node's own from another's.
+    std::string description;
   };
 
   virtual ~Gateway() = default;

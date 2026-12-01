@@ -341,11 +341,12 @@ std::optional<std::string> UpnpGateway::call(std::string_view action, const std:
 std::optional<Gateway::Mapping> UpnpGateway::mapping(uint16_t external_port) {
   std::string error;
   const auto response =
-      call("GetSpecificPortMappingEntry", {{"NewRemoteHost", ""}, {"NewExternalPort", std::to_string(external_port)}, {"NewProtocol", "TCP"}}, error);
+      call("GetSpecificPortMappingEntry", {{"NewRemoteHost", ""}, {"NewExternalPort", std::to_string(external_port)}, {"NewProtocol", _protocol}}, error);
   if (!response || soap_fault(*response)) return std::nullopt;
   auto values = soap_values(*response);
   Mapping out;
   out.internal_client = values["NewInternalClient"];
+  out.description = values["NewPortMappingDescription"];
   try {
     const auto port = std::stoul(values["NewInternalPort"]);
     out.internal_port = port <= 65535 ? static_cast<uint16_t>(port) : 0;
@@ -361,7 +362,7 @@ std::string UpnpGateway::add(uint16_t external_port, uint16_t internal_port, con
   const auto response = call("AddPortMapping",
                              {{"NewRemoteHost", ""},
                               {"NewExternalPort", std::to_string(external_port)},
-                              {"NewProtocol", "TCP"},
+                              {"NewProtocol", _protocol},
                               {"NewInternalPort", std::to_string(internal_port)},
                               {"NewInternalClient", internal_client},
                               {"NewEnabled", "1"},
@@ -378,7 +379,8 @@ std::string UpnpGateway::add(uint16_t external_port, uint16_t internal_port, con
 
 int UpnpGateway::remove(uint16_t external_port) {
   std::string error;
-  const auto response = call("DeletePortMapping", {{"NewRemoteHost", ""}, {"NewExternalPort", std::to_string(external_port)}, {"NewProtocol", "TCP"}}, error);
+  const auto response =
+      call("DeletePortMapping", {{"NewRemoteHost", ""}, {"NewExternalPort", std::to_string(external_port)}, {"NewProtocol", _protocol}}, error);
   if (!response) return -3;  // miniupnpc's UPNPCOMMAND_HTTP_ERROR, which Macha's journal prints
   if (!soap_fault(*response)) return 0;
   try {

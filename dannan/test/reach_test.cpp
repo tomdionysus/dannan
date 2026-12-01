@@ -176,9 +176,9 @@ struct FakeGateway : Gateway {
   // The gateway says it made the mapping and then does not show it.
   bool forgets = false;
   std::optional<Mapping> mapping(uint16_t) override { return forgets ? std::nullopt : existing; }
-  std::string add(uint16_t, uint16_t internal, const std::string& client, const std::string&, uint32_t) override {
+  std::string add(uint16_t, uint16_t internal, const std::string& client, const std::string& description, uint32_t) override {
     if (!add_ok) return "refused";
-    existing = Mapping{client, internal};
+    existing = Mapping{client, internal, description};
     return {};
   }
   int remove(uint16_t) override {
@@ -282,6 +282,32 @@ TEST(PublicConnectivity, NamesWhyAMappingIsNotThere) {
   gateway->usable = true;
   gateway->add_ok = false;
   EXPECT_EQ(elsewhere.refresh(false).upnp.error_code, "add_mapping_failed");
+}
+
+// The description is the caller's, and a mapping this node made to another of its addresses is
+// replaced only when asked (0.13.0, the audit); another's is never touched.
+TEST(PublicConnectivity, ItsOwnStaleMappingIsReplacedOnlyWhenAsked) {
+  auto gateway = std::make_shared<FakeGateway>();
+  auto config = upnp_on();
+  config.upnp.description = "lugh-node 7437";
+  gateway->existing = Gateway::Mapping{"192.168.1.99", 7437, "lugh-node 7437"};
+  PublicConnectivity left(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr);
+  EXPECT_EQ(left.refresh(false).upnp.error_code, "port_mapped_elsewhere");
+  EXPECT_EQ(gateway->deletes, 0);
+  config.upnp.replace_own = true;
+  {
+    PublicConnectivity replaced(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr);
+    const auto status = replaced.refresh(false);
+    EXPECT_TRUE(status.upnp.mapping_active) << status.upnp.error;
+    ASSERT_TRUE(gateway->existing);
+    EXPECT_EQ(gateway->existing->internal_client, "192.168.1.10");
+    EXPECT_EQ(gateway->existing->description, "lugh-node 7437");
+  }
+  gateway->existing = Gateway::Mapping{"192.168.1.99", 7437, "someone else"};
+  const auto deletes = gateway->deletes;
+  PublicConnectivity theirs(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr);
+  EXPECT_EQ(theirs.refresh(false).upnp.error_code, "port_mapped_elsewhere");
+  EXPECT_EQ(gateway->deletes, deletes);
 }
 
 // Without a usable mapping, the external address comes from the lookup.

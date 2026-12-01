@@ -27,6 +27,8 @@ std::string external_ip_from_body(std::string_view body, AddressFamily family = 
 // with no RSA in the handshake or the chain (identity::refuse_rsa; 0.12.3:
 // checkip.amazonaws.com before, which is RSA from end to end). Throws with the
 // reason. Waits on the network, within `timeout`.
-std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family = AddressFamily::any);
+// @param host another service answering GET / with the address alone (0.13.0, the audit: the
+//   caller's); empty: icanhazip.com as above. Its certificate is held to the same rules.
+std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family = AddressFamily::any, const std::string& host = {});
 
 }  // namespace dannan::reach
