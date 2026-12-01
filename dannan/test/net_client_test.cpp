@@ -1124,6 +1124,25 @@ TEST(Client, AWaitForThePeersSessionIsBounded) {
   EXPECT_EQ(a.client->stats().dials, 1u);
 }
 
+// How many times a call is routed again is the caller's (0.13.0, the audit): with none, a call
+// refused by a session retiring under it fails at once, saying so, and nothing waits or dials.
+TEST(Client, ACallIsRoutedAgainNoMoreThanItsOptionsSay) {
+  Io io;
+  std::atomic<bool> retire{false};
+  ClientOptions tuning;
+  tuning.max_reroutes = 0;
+  tuning.place_hook = [&](Session& session) {
+    if (retire.exchange(false)) session.retire();
+  };
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  retire = true;
+  const auto outcome = call(a, b.self);
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_EQ(outcome.failure, "peer channel is retiring");
+  EXPECT_EQ(a.client->stats().dials, 1u);
+}
+
 // In the ordinary race, not forced: the call still comes through, and the pair settles.
 TEST(Client, ACallInASimultaneousConnectComesThrough) {
   for (int round = 0; round < 10; ++round) {

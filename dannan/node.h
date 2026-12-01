@@ -124,6 +124,14 @@ struct NodeConfig {
   /// What each peer session holds of a peer's messages, queues to send, and awaits replies for
   /// (0.13.0, the audit).
   net::SessionLimits session_limits;
+  /// A health ping waits dead_after / ping_attempts (at least ping_attempt_floor) before it is
+  /// retried, after ping_retry_pause (0.13.0, the audit; cluster.ping.*).
+  uint32_t ping_attempts = 3;
+  std::chrono::milliseconds ping_attempt_floor{100};
+  std::chrono::milliseconds ping_retry_pause{50};
+  /// How many times a call refused by a session retiring or closing under it is routed again
+  /// (cluster.reroutes).
+  uint32_t max_reroutes = 3;
 
   /// How often the node exchanges rosters with its peers.
   std::chrono::milliseconds heartbeat{5000};

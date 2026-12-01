@@ -71,9 +71,13 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.tcp.keepalive_idle_s",
                           "cluster.tcp.keepalive_interval_s",
                           "cluster.tcp.keepalive_count",
-                          "cluster.tcp.congestion_control"})
+                          "cluster.tcp.congestion_control",
+                          "cluster.ping.attempts",
+                          "cluster.ping.floor_ms",
+                          "cluster.ping.pause_ms",
+                          "cluster.reroutes"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 38u);
+  EXPECT_EQ(reader.settings.size(), 42u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -166,6 +170,26 @@ TEST(NodeSettings, PeerSocketOptionsAreSet) {
   EXPECT_EQ(set.congestion_control, "cubic");
   EXPECT_EQ(node_config(reader.read({"--cluster-tcp-congestion-control="})).peer_socket.congestion_control, "");
   EXPECT_THROW(node_config(reader.read({"--cluster-tcp-keepalive-idle-s", "0"})), ConfigError);
+}
+
+// The health ping's pacing and the reroutes are the node's (0.13.0, the audit).
+TEST(NodeSettings, PingPacingAndReroutesAreSet) {
+  Reader reader;
+  add_node_settings(reader, "MIMIR");
+  NoEnvironment none;
+  reader.environment = &none;
+  const auto defaults = node_config(reader.read({}));
+  EXPECT_EQ(defaults.ping_attempts, 3u);
+  EXPECT_EQ(defaults.ping_attempt_floor, std::chrono::milliseconds(100));
+  EXPECT_EQ(defaults.ping_retry_pause, std::chrono::milliseconds(50));
+  EXPECT_EQ(defaults.max_reroutes, 3u);
+  const auto set =
+      node_config(reader.read({"--cluster-ping-attempts", "5", "--cluster-ping-floor-ms", "20", "--cluster-ping-pause-ms", "7", "--cluster-reroutes", "0"}));
+  EXPECT_EQ(set.ping_attempts, 5u);
+  EXPECT_EQ(set.ping_attempt_floor, std::chrono::milliseconds(20));
+  EXPECT_EQ(set.ping_retry_pause, std::chrono::milliseconds(7));
+  EXPECT_EQ(set.max_reroutes, 0u);
+  EXPECT_THROW(node_config(reader.read({"--cluster-ping-attempts", "0"})), ConfigError);
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.

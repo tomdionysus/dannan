@@ -101,6 +101,10 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.tcp.keepalive_interval_s", Kind::value, "seconds between probes (15)");
   add("cluster.tcp.keepalive_count", Kind::value, "probes before the connection is dropped (4)");
   add("cluster.tcp.congestion_control", Kind::value, "a congestion control by name, empty: the system's (bbr)");
+  add("cluster.ping.attempts", Kind::value, "health ping attempts per liveness window (3)");
+  add("cluster.ping.floor_ms", Kind::value, "milliseconds, the least one attempt waits (100)");
+  add("cluster.ping.pause_ms", Kind::value, "milliseconds between attempts (50)");
+  add("cluster.reroutes", Kind::value, "times a call is routed again off a retiring session (3)");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -164,6 +168,11 @@ NodeConfig node_config(const Settings& settings) {
   if (const auto interval = settings.number("cluster.tcp.keepalive_interval_s", 1, int_most)) socket.keepalive_interval = std::chrono::seconds(*interval);
   if (const auto count = settings.number("cluster.tcp.keepalive_count", 1, int_most)) socket.keepalive_count = static_cast<int>(*count);
   if (const auto name = settings.text("cluster.tcp.congestion_control")) socket.congestion_control = *name;
+  if (const auto attempts = settings.number("cluster.ping.attempts", 1, std::numeric_limits<uint32_t>::max()))
+    out.ping_attempts = static_cast<uint32_t>(*attempts);
+  if (const auto floor = ms("cluster.ping.floor_ms")) out.ping_attempt_floor = *floor;
+  if (const auto pause = ms("cluster.ping.pause_ms")) out.ping_retry_pause = *pause;
+  if (const auto reroutes = settings.number("cluster.reroutes", 0, std::numeric_limits<uint32_t>::max())) out.max_reroutes = static_cast<uint32_t>(*reroutes);
   if (const auto punch = ms("cluster.punch_ms")) out.punch_window = *punch;
   if (const auto reprobe = ms("cluster.reprobe_ms")) out.reprobe_while_incapable = *reprobe;
   if (const auto variable = settings.text("cluster.custody.passphrase_env")) {
