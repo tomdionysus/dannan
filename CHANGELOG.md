@@ -109,7 +109,8 @@ it was 2 s whatever `max_ahead` was; a `max_ahead` of zero or less is refused.
 `NodeConfig::peer_socket`, `cluster.tcp.*`): Nagle, keepalive and its timings, and the congestion
 control by name, or none; `ServerOptions::reuse_address` and `backlog` for the listening socket.
 `net::OutboundLimits` (`SessionLimits::outbound`): calls awaiting replies, the queue's messages
-and bytes, the small-message reserve, and what a best-effort notification waits behind; `NodeConfig::session_limits` passes `SessionLimits` to
+and bytes, the small-message reserve, and what a best-effort notification waits behind;
+`ServerLimits::ordered_control_share`, the ordered queue's share kept for control work (a quarter); `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
