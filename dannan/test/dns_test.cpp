@@ -89,6 +89,8 @@ Raw soa(const std::string& name, uint32_t minimum) {
 }
 
 struct Reply {
+  Reply() = default;
+  Reply(uint8_t r, std::vector<Raw> a, std::vector<Raw> au) : rcode(r), answers(std::move(a)), authority(std::move(au)) {}
   uint8_t rcode = 0;
   std::vector<Raw> answers;
   std::vector<Raw> authority;
