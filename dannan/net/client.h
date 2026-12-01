@@ -28,6 +28,7 @@
 #include "dannan/membership/identity_reset.h"
 #include "dannan/net/scheduler.h"
 #include "dannan/net/session.h"
+#include "dannan/net/socket_options.h"
 #include "dannan/status/log.h"
 
 namespace dannan::net {
