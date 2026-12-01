@@ -151,7 +151,7 @@ TEST(HttpServer, AFallbackIsToldWhatWouldHaveMatched) {
   router.add(Verb::post, "/login", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
   router.fallback([](std::shared_ptr<Exchange> exchange, bool differs, std::vector<Verb> allowed) {
     Response response;
-    response.status = Status::im_a_teapot;
+    response.status = Status::accepted;
     response.body = std::string(differs ? "differs" : "none") + ":" + std::to_string(allowed.size());
     exchange->respond(std::move(response));
   });
@@ -503,8 +503,8 @@ TEST(HttpServer, TheHealthRouteFollowsReadiness) {
 
 TEST(HttpServer, ForwardedFieldsAreBelievedOnlyFromATrustedProxy) {
   Request head;
-  head.set(bhttp::field::x_forwarded_for, "203.0.113.9, 10.0.0.5");
-  head.set(bhttp::field::x_forwarded_proto, "https");
+  head.set("X-Forwarded-For", "203.0.113.9, 10.0.0.5");
+  head.set("X-Forwarded-Proto", "https");
   const auto proxy = asio::ip::make_address("10.0.0.2");
   const std::vector<listen::Prefix> trusted{listen::Prefix::parse("10.0.0.0/8")};
   EXPECT_EQ(detail::forwarded_client(head, proxy, trusted), asio::ip::make_address("203.0.113.9"));
