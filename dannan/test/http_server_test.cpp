@@ -18,7 +18,6 @@
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/read.hpp>
-#include <boost/asio/read_until.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -334,10 +333,14 @@ TEST(HttpServer, OneHundredContinueComesWithTheFirstReadOnly) {
   Served served(std::move(router));
   Client reading(served.port());
   reading.send("POST /read HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n");
-  asio::read_until(reading.socket, reading.buffer, "\r\n\r\n");
-  const std::string interim(static_cast<const char*>(reading.buffer.data().data()), reading.buffer.size());
+  // The interim answer alone, a byte at a time, so nothing of the final one is taken with it.
+  std::string interim;
+  while (!interim.ends_with("\r\n\r\n")) {
+    char byte;
+    asio::read(reading.socket, asio::buffer(&byte, 1));
+    interim += byte;
+  }
   EXPECT_EQ(interim, "HTTP/1.1 100 Continue\r\n\r\n");
-  reading.buffer.consume(reading.buffer.size());
   reading.send("data");
   EXPECT_EQ(reading.answer().body(), "data");
   Client refused(served.port());
