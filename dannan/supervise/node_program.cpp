@@ -232,20 +232,24 @@ ListenerSettings listener_settings(const config::Settings& settings, const std::
   return out;
 }
 
-int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void(Program&)> host) {
+void add_program_settings(config::Reader& reader, const std::string& prefix) {
   using Kind = config::Setting::Kind;
+  config::add_node_settings(reader, prefix);
+  add_setting(reader, prefix, "log.level", Kind::value, "debug, info, warn, error or all");
+  add_setting(reader, prefix, "log.format", Kind::value, "text or json");
+  add_setting(reader, prefix, "node.io_threads", Kind::value, "io threads, 1 to 256 (default: the cores, at least 2)");
+  add_setting(reader, prefix, "node.drain_ms", Kind::value, "how long a stop waits for the drain, in ms (default 30000)");
+  add_setting(reader, prefix, "node.status_ms", Kind::value, "ms between node.status lines (default 0: none)");
+  add_setting(reader, prefix, "node.seconds", Kind::value, "seconds to run, then stop as on a signal (default 0: until one)");
+  add_setting(reader, prefix, "init_custody", Kind::toggle, "make the node's key custody, print its root, and exit", false);
+  add_setting(reader, prefix, "show_identity", Kind::toggle, "print the node's id and public key, and exit", false);
+  add_setting(reader, prefix, "version", Kind::toggle, "print the version, and exit", false);
+  add_setting(reader, prefix, "help", Kind::toggle, "list every setting, and exit", false);
+}
+
+int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void(Program&)> host) {
   config::Reader reader;
-  config::add_node_settings(reader, spec.prefix);
-  add_setting(reader, spec.prefix, "log.level", Kind::value, "debug, info, warn, error or all");
-  add_setting(reader, spec.prefix, "log.format", Kind::value, "text or json");
-  add_setting(reader, spec.prefix, "node.io_threads", Kind::value, "io threads, 1 to 256 (default: the cores, at least 2)");
-  add_setting(reader, spec.prefix, "node.drain_ms", Kind::value, "how long a stop waits for the drain, in ms (default 30000)");
-  add_setting(reader, spec.prefix, "node.status_ms", Kind::value, "ms between node.status lines (default 0: none)");
-  add_setting(reader, spec.prefix, "node.seconds", Kind::value, "seconds to run, then stop as on a signal (default 0: until one)");
-  add_setting(reader, spec.prefix, "init_custody", Kind::toggle, "make the node's key custody, print its root, and exit", false);
-  add_setting(reader, spec.prefix, "show_identity", Kind::toggle, "print the node's id and public key, and exit", false);
-  add_setting(reader, spec.prefix, "version", Kind::toggle, "print the version, and exit", false);
-  add_setting(reader, spec.prefix, "help", Kind::toggle, "list every setting, and exit", false);
+  add_program_settings(reader, spec.prefix);
   if (spec.settings) spec.settings(reader);
   reader.config_variable = spec.prefix + "_CONFIG";
   reader.default_path = spec.default_config;

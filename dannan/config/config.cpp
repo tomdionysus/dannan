@@ -232,16 +232,18 @@ std::optional<std::string> Settings::choice(const std::string& key, const std::v
 }
 
 YAML::Node Settings::node(const std::string& key) const {
+  // Absent: an undefined node, which tests false (yaml-cpp's default node is a defined null).
+  const auto absent = [] { return YAML::Node(YAML::NodeType::Undefined); };
   YAML::Node at;
   at.reset(_document);
   size_t from = 0;
   while (from <= key.size()) {
     const auto dot = key.find('.', from);
     const auto part = key.substr(from, dot == std::string::npos ? std::string::npos : dot - from);
-    if (!at.IsMap()) return YAML::Node();
+    if (!at.IsMap()) return absent();
     const YAML::Node& here = at;
     const YAML::Node next = here[part];
-    if (!next) return YAML::Node();
+    if (!next) return absent();
     at.reset(next);
     if (dot == std::string::npos) break;
     from = dot + 1;
