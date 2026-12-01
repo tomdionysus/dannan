@@ -32,7 +32,6 @@ Read these first: each says what Dannan does and why.
 - Limits on callers: dannan::listen::RateLimiter and dannan::listen::Backoff.
 - Stored passwords: dannan::identity::make_password.
 - Large transfer buffers: dannan::sched::BufferPool.
-- Name lookups: dannan::dns::Resolver.
 - An HTTP API or dashboard: dannan::http::Server, dannan::http::Router and dannan::http::Exchange.
 - Name lookups: dannan::dns::Resolver.
 
