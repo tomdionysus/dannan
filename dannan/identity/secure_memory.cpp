@@ -136,11 +136,14 @@ bool operator==(const Secret& a, const Secret& b) noexcept {
   return constant_time_equal(a.reveal(), b.reveal());
 }
 
-Hardening harden_process() noexcept {
+Hardening harden_process(const HardeningOptions& options) noexcept {
   Hardening out;
-  const rlimit none{0, 0};
-  out.core_dumps_disabled = ::setrlimit(RLIMIT_CORE, &none) == 0;
-  if (!out.core_dumps_disabled) out.detail = std::string("RLIMIT_CORE: ") + std::strerror(errno);
+  if (options.disable_core_dumps) {
+    const rlimit none{0, 0};
+    out.core_dumps_disabled = ::setrlimit(RLIMIT_CORE, &none) == 0;
+    if (!out.core_dumps_disabled) out.detail = std::string("RLIMIT_CORE: ") + std::strerror(errno);
+  }
+  if (!options.refuse_attach) return out;
 #if defined(__linux__)
   out.attach_refused = ::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0;
   if (!out.attach_refused) out.detail += std::string(out.detail.empty() ? "" : "; ") + "PR_SET_DUMPABLE: " + std::strerror(errno);
