@@ -82,7 +82,7 @@ void Session::start() {
 
 void Session::read_header() {
   asio::async_read(_socket, asio::buffer(_header), asio::bind_executor(_strand, [self = shared_from_this()](const boost::system::error_code& error, size_t) {
-                     if (error) return self->fail(error == asio::error::eof ? "peer closed" : error.message());
+                     if (error) return self->read_ended(error);
                      // Read before the close landed: its owner may be gone.
                      if (self->is_closed()) return;
                      size_t rest = 0;
@@ -108,7 +108,7 @@ void Session::read_body(size_t size) {
   _body.resize(size);
   asio::async_read(_socket, asio::buffer(_body),
                    asio::bind_executor(_strand, [self = shared_from_this(), size](const boost::system::error_code& error, size_t) {
-                     if (error) return self->fail(error == asio::error::eof ? "peer closed" : error.message());
+                     if (error) return self->read_ended(error);
                      if (self->is_closed()) return;
                      try {
                        auto fragment = self->_opener.open(self->_body);
@@ -119,6 +119,21 @@ void Session::read_body(size_t size) {
                      }
                      self->read_header();
                    }));
+}
+
+void Session::read_ended(const boost::system::error_code& error) {
+  if (error == asio::error::eof) {
+    // Once both ends have said they retire, the peer closes as our notice reaches it, and that
+    // can be read before our own write's completion settles this end: it is the retirement
+    // ending, not a failure (0.13.0).
+    bool retired = false;
+    {
+      contract::Lock lock(_mutex);
+      retired = _retiring && _retire_sent && _peer_retired;
+    }
+    if (retired) return close("retired");
+  }
+  fail(error == asio::error::eof ? "peer closed" : error.message());
 }
 
 void Session::deliver(Frame frame) {
@@ -337,24 +352,30 @@ void Session::write_next() {
   }
   const auto frame = fragment->frame;
   const auto request_id = fragment->request_id;
+  const auto type = fragment->type;
   asio::async_write(_socket, asio::buffer(_wire),
-                    asio::bind_executor(_strand, [self = shared_from_this(), frame, request_id](const boost::system::error_code& error, size_t bytes) {
+                    asio::bind_executor(_strand, [self = shared_from_this(), frame, request_id, type](const boost::system::error_code& error, size_t bytes) {
                       if (error) return self->fail(error.message(), true);
-                      {
-                        contract::Lock lock(self->_mutex);
-                        self->_writing = false;
-                        self->_queue.written();
-                        // A call whose bytes are leaving is making progress, as one whose
-                        // reply is arriving is: an upload is not idle for having no answer yet.
-                        if (request_id && self->ours(request_id)) {
-                          if (const auto found = self->_pending.find(request_id); found != self->_pending.end())
-                            found->second.last_progress = self->_options.time->now();
+                      auto rest = [self, frame, request_id, bytes] {
+                        {
+                          contract::Lock lock(self->_mutex);
+                          self->_writing = false;
+                          self->_queue.written();
+                          // A call whose bytes are leaving is making progress, as one whose
+                          // reply is arriving is: an upload is not idle for having no answer yet.
+                          if (request_id && self->ours(request_id)) {
+                            if (const auto found = self->_pending.find(request_id); found != self->_pending.end())
+                              found->second.last_progress = self->_options.time->now();
+                          }
                         }
-                      }
-                      // After the progress, released: one who sees the count rise may rely
-                      // on the write's progress already being recorded.
-                      if (self->_options.traffic) self->_options.traffic->note(true, frame, bytes);
-                      self->settle();
+                        // After the progress, released: one who sees the count rise may rely
+                        // on the write's progress already being recorded.
+                        if (self->_options.traffic) self->_options.traffic->note(true, frame, bytes);
+                        self->settle();
+                      };
+                      if (self->_options.on_written)
+                        return self->_options.on_written(type, [self, rest = std::move(rest)] { asio::post(self->_strand, rest); });
+                      rest();
                     }));
 }
 
