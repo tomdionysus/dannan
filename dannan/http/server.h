@@ -1,0 +1,263 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+/// @file
+/// The HTTP server every project on Dannan shares (0.13.0, item 24; TODO/2026-11-29-http-core.md):
+/// routes, bodies streamed both ways, bounds and deadlines on every wait, and a health route.
+
+#include <atomic>
+#include <boost/asio/any_io_executor.hpp>
+#include <boost/asio/ip/address.hpp>
+#include <boost/beast/http/fields.hpp>
+#include <boost/beast/http/message.hpp>
+#include <boost/beast/http/status.hpp>
+#include <boost/beast/http/verb.hpp>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "dannan/contract/time_source.h"
+#include "dannan/json/json.h"
+#include "dannan/listen/limits.h"
+#include "dannan/listen/listener.h"
+#include "dannan/status/readiness.h"
+
+namespace dannan::http {
+
+/// A method.
+using Verb = boost::beast::http::verb;
+/// A status code.
+using Status = boost::beast::http::status;
+/// Header fields, case-insensitive by name, in the order added.
+using Headers = boost::beast::http::fields;
+/// A request's head: the method, the target, the version and the fields. Its body is streamed.
+using Request = boost::beast::http::request_header<>;
+
+/// A whole answer: its status, its fields and its body (any bytes).
+struct Response {
+  /// The status.
+  Status status = Status::ok;
+  /// The fields; the core adds Content-Length, and ServerOptions::default_headers for any name not
+  /// set here.
+  Headers headers;
+  /// The body.
+  std::string body;
+};
+
+namespace detail {
+struct Connection;
+}
+
+/// One request and its answer (0.13.0). Every member may be called from any thread; the work is
+/// done on the connection's strand, and every completion is posted there, never called inline.
+///
+/// The body is read in pieces with backpressure (read_body), or whole up to a limit (read_whole);
+/// `Expect: 100-continue` is answered by the first read, never when the handler answers without
+/// reading. A body left unread when the answer is complete closes the connection after it.
+///
+/// The answer is given once: whole (respond), or a head (begin), pieces (write, one at a time) and
+/// the end (end). A second respond() or begin() does nothing. The last reference to an exchange
+/// dropped unanswered: 500 when nothing was begun, the connection closed when an answer was under
+/// way.
+class Exchange : public std::enable_shared_from_this<Exchange> {
+ public:
+  /// Made by the server.
+  Exchange(std::shared_ptr<detail::Connection> connection, std::string path, std::map<std::string, std::string> parameters,
+           std::multimap<std::string, std::string> query, uint64_t body_limit);
+  /// Answers 500, or closes the connection, when it was never answered.
+  ~Exchange();
+  /// Not copyable.
+  Exchange(const Exchange&) = delete;
+  /// Not copyable.
+  Exchange& operator=(const Exchange&) = delete;
+
+  /// The request's head.
+  const Request& head() const noexcept;
+  /// The path, its segments decoded, without the query.
+  const std::string& path() const noexcept { return _path; }
+  /// The route's {name} and {name...} captures, decoded.
+  const std::map<std::string, std::string>& parameters() const noexcept { return _parameters; }
+  /// The query's names and values, decoded ('+' a space).
+  const std::multimap<std::string, std::string>& query() const noexcept { return _query; }
+  /// The client: the peer, or, when the peer is a trusted proxy (ServerOptions::trusted_proxies),
+  /// the address the forwarded fields name (RFC 7239 Forwarded, then X-Forwarded-For).
+  boost::asio::ip::address client() const;
+  /// "https" or "http": the forwarded protocol from a trusted proxy (Forwarded proto=, then
+  /// X-Forwarded-Proto), or the listener's own.
+  std::string scheme() const;
+  /// The certificate the client presented, on a listener that asks for one.
+  const std::optional<listen::ClientCertificate>& peer_certificate() const noexcept;
+  /// The name of the listener it arrived on.
+  const std::string& listener() const noexcept;
+
+  /// Reads the body's next piece, at most `room` bytes (at least 1): `done` gets the piece, an
+  /// empty one at the end, or nothing and why the read failed. Nothing more is read from the
+  /// connection until it is asked for again. Past the route's body limit the core answers 413 and
+  /// the read fails.
+  void read_body(size_t room, std::function<void(std::optional<std::string> piece, std::string why)> done);
+  /// Reads the whole body, at most `limit` bytes: past it the core answers 413 and `done` gets
+  /// nothing.
+  void read_whole(uint64_t limit, std::function<void(std::optional<std::string> body, std::string why)> done);
+
+  /// Answers whole.
+  void respond(Response response);
+  /// Answers with a JSON body (application/json).
+  void respond_json(Status status, const json::value& value);
+  /// Begins a streamed answer: its head, chunked unless `length` is given. `ready` is told whether
+  /// the head went.
+  void begin(Status status, Headers headers, std::optional<uint64_t> length, std::function<void(bool ok)> ready);
+  /// Writes the next piece of a streamed answer; one at a time: the next waits for `ready`.
+  void write(std::string piece, std::function<void(bool ok)> ready);
+  /// Ends a streamed answer.
+  void end();
+
+ private:
+  friend struct detail::Connection;
+  const std::shared_ptr<detail::Connection> _connection;
+  const std::string _path;
+  const std::map<std::string, std::string> _parameters;
+  const std::multimap<std::string, std::string> _query;
+  const uint64_t _body_limit;
+};
+
+/// A handler: given each exchange its route matched, on the connection's strand.
+using Handler = std::function<void(std::shared_ptr<Exchange>)>;
+
+/// A route's bounds.
+struct RouteOptions {
+  /// The most body read_body() reads in all, decoded (chunked or not): past it, 413.
+  uint64_t body_limit = 64 * 1024;
+  /// No progress either way (a byte read or written) for this long: the connection closes.
+  std::chrono::milliseconds idle{30000};
+  /// The whole exchange; none: unbounded.
+  std::optional<std::chrono::milliseconds> total;
+};
+
+/// The routes. Patterns are split on '/': `{name}` matches one segment, `{name...}` the rest of
+/// the path and only as the last segment, anything else itself. The first route added that matches
+/// wins.
+class Router {
+ public:
+  /// A route.
+  /// @throws std::invalid_argument for a pattern not starting with '/', an empty or repeated
+  ///   capture name, or a `{name...}` that is not the last segment.
+  void add(Verb method, std::string pattern, Handler handler, RouteOptions options = {});
+  /// Called when no route matched: `method_differs` when a route matched the path under another
+  /// method, and `allowed` those methods. None: the core answers 404, or 405 with Allow.
+  void fallback(std::function<void(std::shared_ptr<Exchange>, bool method_differs, std::vector<Verb> allowed)> handler);
+
+  /// @cond internal
+  struct Route {
+    Verb method;
+    std::vector<std::string> segments;
+    Handler handler;
+    RouteOptions options;
+  };
+  struct Match {
+    const Route* route = nullptr;
+    std::map<std::string, std::string> parameters;
+    std::vector<Verb> allowed;
+  };
+  // The route for `method` and the decoded `segments`, and the other methods that match the path.
+  Match match(Verb method, const std::vector<std::string>& segments) const;
+  std::vector<Route> routes;
+  std::function<void(std::shared_ptr<Exchange>, bool, std::vector<Verb>)> unmatched;
+  /// @endcond
+};
+
+/// The server's bounds and policy. Nothing is refused or added that is not asked for here.
+struct ServerOptions {
+  /// The request head's bytes at most: past it, 431.
+  size_t header_bytes = 16 * 1024;
+  /// The request head's fields at most: past it, 431.
+  size_t header_count = 100;
+  /// Exchanges in flight at once, over every connection: past it, 503 with Retry-After: 1.
+  size_t in_flight = 256;
+  /// How long a request head may take to arrive, from the connection's start or the last answer:
+  /// past it, 408.
+  std::chrono::milliseconds head_deadline{10000};
+  /// The proxies whose forwarded fields are believed; none: the peer is always the client.
+  std::vector<listen::Prefix> trusted_proxies;
+  /// Added to every response, the core's own included, for each name the response does not set.
+  Headers default_headers;
+  /// The body of the core's own answers (400, 404, 405, 408, 413, 431, 500, 503), given the status
+  /// and a reason; none: the reason as plain text.
+  std::function<Response(Status status, const std::string& reason)> error_body;
+  /// The time deadlines are kept on.
+  const contract::TimeSource* time = &contract::steady_time_source();
+};
+
+/// An HTTP/1.1 server over Dannan's listeners (plain or TLS, as each is set). Thread-safe.
+///
+/// @code
+/// http::Router router;
+/// router.add(http::Verb::get, "/repos/{name}", [](std::shared_ptr<http::Exchange> exchange) {
+///   exchange->respond_json(http::Status::ok, json::object{{"name", exchange->parameters().at("name")}});
+/// });
+/// http::Server server(executor, {}, std::move(router), &context.readiness());
+/// server.serve(listener);
+/// // ... at the end:
+/// server.stop([] { /* every connection has finished */ });
+/// @endcode
+class Server {
+ public:
+  /// @param readiness when given, GET or HEAD /health answers 200 while the health is ready or
+  ///   degraded and 503 otherwise, with a JSON body naming the health and every check that is not
+  ///   ready (never a reason: the route is unauthenticated). It must outlive the server.
+  Server(boost::asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness = nullptr);
+  /// Stops, if not stopped.
+  ~Server();
+  /// Not copyable.
+  Server(const Server&) = delete;
+  /// Not copyable.
+  Server& operator=(const Server&) = delete;
+
+  /// Serves every connection `listener` accepts, the same routes on each; once per listener. It
+  /// starts the listener, which must not be started yet, and must outlive the server or be stopped
+  /// first.
+  void serve(listen::StreamListener& listener);
+  /// Stops accepting; an idle connection closes at once, one with an exchange in flight after its
+  /// answer (or its deadline). `done` is posted to the server's executor once every connection has
+  /// finished.
+  void stop(std::function<void()> done = {});
+  /// Exchanges in flight now.
+  size_t in_flight() const noexcept;
+
+  /// @cond internal
+  struct Shared;
+  /// @endcond
+
+ private:
+  std::shared_ptr<Shared> _shared;
+};
+
+/// @cond internal
+namespace detail {
+// The path and query of a request target, split and decoded strictly: the path's segments (each
+// decoded), the decoded path, and the query. Throws std::invalid_argument for a malformed escape or
+// a target that is not origin-form.
+struct Target {
+  std::vector<std::string> segments;
+  std::string path;
+  std::multimap<std::string, std::string> query;
+};
+Target parse_target(std::string_view target);
+// The client a request names when its peer is trusted, or the peer.
+boost::asio::ip::address forwarded_client(const Request& head, const boost::asio::ip::address& peer, const std::vector<listen::Prefix>& trusted);
+// The scheme the same way, or `own`.
+std::string forwarded_scheme(const Request& head, const boost::asio::ip::address& peer, const std::vector<listen::Prefix>& trusted, std::string own);
+}  // namespace detail
+/// @endcond
+
+}  // namespace dannan::http

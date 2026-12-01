@@ -48,6 +48,31 @@ Mimir), `dannan/dns/`, hand-written over Asio, working with any servers:
   `reverse()`: PTR names confirmed forward (Kvasir's host-named accounts).
 - `dns/wire.h`: A, AAAA, CNAME, NS, PTR, MX, TXT, SOA, SRV and NAPTR read; compression pointers
   only backwards, so none loops; a fuzz target, `dns_reply`. `read_resolv_conf()` for the rules.
+The HTTP server (item 24; `TODO/2026-11-29-http-core.md`, read by Lugh, Louhi, Lir, Kvasir,
+Mimir, Manannan and Ilmarinen), `dannan/http/`, over Beast on Dannan's listeners, plain or TLS:
+
+- `http::Router`: `{name}` and `{name...}` (a tail) captures, the first route added that matches,
+  and a fallback told whether only the method differed; without one, 404, or 405 with Allow.
+- `http::Exchange`: the head, the decoded path, captures and query, the client and scheme from
+  trusted proxies' forwarded fields (RFC 7239 Forwarded, then X-Forwarded-For and
+  X-Forwarded-Proto), the client certificate and the listener. Bodies read in pieces with
+  backpressure (`read_body`) or whole up to a limit (`read_whole`), `Expect: 100-continue` answered
+  by the first read; answers whole (`respond`, `respond_json`) or streamed (`begin`, `write`,
+  `end`), once; an exchange dropped unanswered is 500.
+- Bounds and deadlines on every wait (`ServerOptions`, `RouteOptions`): head bytes and fields
+  (431), the head's deadline (408), a body limit per route (413), exchanges in flight (503,
+  Retry-After), and per route an idle deadline and an optional total. A malformed target or head is
+  400. The core's answers carry `default_headers` (none unless set) and `error_body`'s body when
+  set.
+- GET /health from `status::Readiness`: 200 while ready or degraded, 503 otherwise, naming each
+  check not ready and never a reason.
+- `http::parse_form`, `http::cookie` and `http::SetCookie` (RFC 6265bis's `__Host-` and
+  `__Secure-` prefixes held); `http::StaticSite`, files loaded once and bounded, a strong ETag and
+  304, immutable assets under a prefix, and a single-page app's fallback.
+- The PROXY protocol, version 2, at the listener (`ListenerConfig::proxies`; Ilmarinen behind
+  HAProxy): from those peers the header is required and read first, within the handshake
+  deadline, and its client becomes the stream's peer; without it the connection is refused and
+  counted (`ListenerCounters::refused_proxy`). `listen/proxy.h` parses it.
 
 The no-nanny audit (the maintainer's ruling, 2026-11-29: a library refuses only for a real
 protocol or safety invariant; every other restriction is the caller's option, with a permissive
