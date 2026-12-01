@@ -239,8 +239,8 @@ struct GatedExecutor {
     }
     asio::require(inner, asio::execution::blocking.never).execute(std::move(function));
   }
+  // C++20 writes != from this (clang refuses an unused one, -Wunneeded-internal-declaration).
   friend bool operator==(const GatedExecutor& a, const GatedExecutor& b) noexcept { return a.inner == b.inner && a.gate == b.gate; }
-  friend bool operator!=(const GatedExecutor& a, const GatedExecutor& b) noexcept { return !(a == b); }
 };
 
 // 0.12.4: a stream's frames reach a subscriber in order even when a gap's replay and a new frame
