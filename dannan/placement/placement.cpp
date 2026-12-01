@@ -373,4 +373,42 @@ std::vector<NodeRecord> with_advert(const std::vector<NodeRecord>& nodes, const 
   return out;
 }
 
+std::map<std::string, identity::NodeId> named_slots(const std::vector<std::string>& slots, const std::vector<identity::NodeId>& candidates,
+                                                    const std::map<std::string, identity::NodeId>& previous, std::string_view salt) {
+  std::map<std::string, identity::NodeId> out;
+  std::set<identity::NodeId> taken;
+  const std::set<identity::NodeId> present(candidates.begin(), candidates.end());
+  // Each slot keeps its node while that node is a candidate (and no earlier slot holds it, which a
+  // `previous` never agreed upon could say).
+  for (const auto& slot : slots) {
+    const auto held = previous.find(slot);
+    if (held == previous.end() || !present.contains(held->second) || taken.contains(held->second)) continue;
+    out.emplace(slot, held->second);
+    taken.insert(held->second);
+  }
+  // The rest take, in order, the free candidate highest by rendezvous for each.
+  for (const auto& slot : slots) {
+    if (out.contains(slot)) continue;
+    std::optional<identity::NodeId> best;
+    identity::Hash256 best_weight{};
+    for (const auto& node : present) {
+      if (taken.contains(node)) continue;
+      Bytes input(text(salt).begin(), text(salt).end());
+      input.push_back(0);
+      input.insert(input.end(), slot.begin(), slot.end());
+      input.push_back(0);
+      input.insert(input.end(), node.bytes.begin(), node.bytes.end());
+      const auto weight = identity::sha256(input);
+      if (!best || weight.bytes > best_weight.bytes) {
+        best = node;
+        best_weight = weight;
+      }
+    }
+    if (!best) break;
+    out.emplace(slot, *best);
+    taken.insert(*best);
+  }
+  return out;
+}
+
 }  // namespace dannan::placement

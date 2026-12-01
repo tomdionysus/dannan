@@ -400,6 +400,16 @@ class Node::IdentityNoun final : public Identity {
     return {false, 0, "not a node of this cluster"};
   }
   std::vector<identity::Revocation> revocations() const override { return _node._revocations ? _node._revocations->all() : decltype(revocations()){}; }
+  uint64_t watch_revocations(boost::asio::any_io_executor executor, std::function<void(identity::Revocation)> handler) override {
+    contract::Lock lock(_node._revocation_watch_mutex);
+    const auto id = ++_node._next_revocation_watch;
+    _node._revocation_watchers.emplace(id, RevocationWatcher{std::move(executor), std::move(handler)});
+    return id;
+  }
+  void unwatch_revocations(uint64_t id) override {
+    contract::Lock lock(_node._revocation_watch_mutex);
+    _node._revocation_watchers.erase(id);
+  }
   identity::Bytes node_public_key() const override { return _node._custody ? _node._custody->node_key().public_key() : identity::Bytes{}; }
   identity::Bytes sign(std::span<const uint8_t> message) const override { return custody().node_key().sign(message); }
   identity::Secret derive_local(std::string_view label) const override { return custody().derive(label); }
@@ -497,6 +507,12 @@ class Node::TimeNoun final : public Time {
   const contract::TimeSource& source() const override { return *_node._config.time; }
   asio::any_io_executor executor() const override { return _node._io.get_executor(); }
   void after(std::chrono::milliseconds delay, std::function<void()> fn) override { _node.after(delay, std::move(fn)); }
+  std::optional<TrueTime> true_time() const override {
+    if (!_node._hlc->issuing()) return std::nullopt;
+    const auto wall = _node._config.wall->unix_ms();
+    const auto bound = static_cast<uint64_t>(std::max<int64_t>(_node._config.clock_offset_bound.count(), 0));
+    return TrueTime{wall > bound ? wall - bound : 0, wall + bound};
+  }
 
  private:
   Node& _node;
@@ -899,8 +915,9 @@ void Node::start() {
   _connectivity = std::make_unique<reach::PublicConnectivity>(
       _config.connectivity, _identity.id, net::Endpoint{_members.self().host, _bound_port}, _config.gateway,
       _config.external_ip ? _config.external_ip
-                          : reach::ExternalIpLookup([family = _config.connectivity.external_ip.family, host = _config.connectivity.external_ip.host](
-                                                        auto timeout) { return reach::checkip_external_ip(timeout, family, host); }),
+                          : reach::ExternalIpLookup([host = _config.connectivity.external_ip.host](auto timeout, reach::AddressFamily family) {
+                              return reach::checkip_external_ip(timeout, family, host);
+                            }),
       _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _config.wall, _config.log);
   {
     contract::Lock lock(_refresh_mutex);
@@ -1969,6 +1986,11 @@ std::vector<identity::Revocation> Node::apply_revocations(const std::vector<iden
     }
   }
   if (!kept.empty()) topology_changed();
+  {
+    contract::Lock lock(_revocation_watch_mutex);
+    for (const auto& [id, watcher] : _revocation_watchers)
+      for (const auto& revocation : kept) asio::post(watcher.executor, [handler = watcher.handler, revocation] { handler(revocation); });
+  }
   return kept;
 }
 

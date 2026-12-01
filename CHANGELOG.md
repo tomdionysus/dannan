@@ -25,6 +25,16 @@ Changed and Outcome gain members.
 - `Agreement::recover()`: a store that lost its state is caught up slot by slot, its names paged
   from a ready replica (never a whole slot in one message), each register handed over, then
   `AcceptorStore::caught_up()`. `MemoryStore` becomes ready by it.
+- `placement::named_slots()`: named slots (Manannan's ns1 to ns4) filled from candidates, each a
+  distinct node moving only when its own node leaves, the rest by rendezvous.
+- `Time::true_time()`: the wall time widened by the clock's offset bound, nothing while this
+  node's clock is out of bounds (Manannan's RRSIG windows).
+- The external address per family (Manannan's A and AAAA): `ExternalIpStatus::v4` and `v6`, each
+  with when it was seen, kept when a later lookup of that family fails; with family any both are
+  asked for, IPv4 advertised when found. `ExternalIpLookup` takes the family asked, and an answer of
+  another family is refused.
+- `Identity::watch_revocations()` and `unwatch_revocations()`: each revocation newly held here,
+  however it came, told once on the caller's executor (Dagda's lease-bound secrets).
 - `KeyCustody::adopt()`: custody under a root the source already holds (Lugh's P8.1).
 - `identity::Sha1Hasher`: incremental SHA-1 with collision detection (Ilmarinen's git objects),
   Stevens and Shumow's sha1collisiondetection vendored unmodified (MIT) in third_party/sha1dc;
