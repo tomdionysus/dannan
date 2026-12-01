@@ -105,9 +105,14 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.certificate_warning_ms",
                           "cluster.external_ip.enabled",
                           "cluster.external_ip.host",
-                          "cluster.external_ip.family"})
+                          "cluster.external_ip.family",
+                          "cluster.punch.attempt_ms",
+                          "cluster.punch.pause_ms",
+                          "cluster.punch.attempts",
+                          "cluster.paths.workers",
+                          "cluster.paths.observers"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 72u);
+  EXPECT_EQ(reader.settings.size(), 77u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -281,6 +286,14 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(lookup.connectivity.external_ip.host, "ip.example.net");
   EXPECT_EQ(lookup.connectivity.external_ip.family, reach::AddressFamily::v6);
   EXPECT_THROW(node_config(reader.read({"--cluster-external-ip-family", "v5"})), ConfigError);
+  const auto paths = node_config(reader.read({"--cluster-punch-attempt-ms=41", "--cluster-punch-pause-ms=42", "--cluster-punch-attempts=5",
+                                              "--cluster-paths-workers=3", "--cluster-paths-observers=4"}));
+  EXPECT_EQ(paths.punch_attempt_timeout, milliseconds(41));
+  EXPECT_EQ(paths.punch_retry_pause, milliseconds(42));
+  EXPECT_EQ(paths.punch_attempts, 5);
+  EXPECT_EQ(paths.path_workers, 3u);
+  EXPECT_EQ(paths.path_observers, 4u);
+  EXPECT_THROW(node_config(reader.read({"--cluster-paths-workers", "0"})), ConfigError);
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.
