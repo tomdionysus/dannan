@@ -805,6 +805,10 @@ void Node::start() {
     client_options.control_stall_notice = _config.control_stall_notice;
     client_options.data_stall_notice = _config.data_stall_notice;
     client_options.socket = _config.peer_socket;
+    client_options.ping_attempts = _config.ping_attempts;
+    client_options.ping_attempt_floor = _config.ping_attempt_floor;
+    client_options.ping_retry_pause = _config.ping_retry_pause;
+    client_options.max_reroutes = _config.max_reroutes;
     client_options.session_limits = _config.session_limits;
     client_options.log = _config.log;
     client_options.dial_hook = _config.dial_hook;

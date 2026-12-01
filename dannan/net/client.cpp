@@ -793,7 +793,7 @@ void Client::place(const std::shared_ptr<Session>& session, Call call, const Tar
       });
   if (!admitted.refused.empty()) {
     const bool gone = admitted.refused == "peer channel is retiring" || admitted.refused == "peer channel is closed";
-    if (gone && call.reroutes < 3) {
+    if (gone && call.reroutes < _options.max_reroutes) {
       call.done = std::move(*done);
       ++call.reroutes;
       // Simultaneous dials keep one session a lane, so this end's can go before the
@@ -1674,8 +1674,8 @@ void Client::attempt(const std::shared_ptr<Probe>& probe) {
     probe->last_error = admitted.refused;
     return retry(probe);
   }
-  // A third of the liveness budget per attempt, leaving room to retry.
-  probe->give_up_at = std::min(probe->sent + std::max(_options.dead_after / 3, std::chrono::milliseconds(100)), probe->deadline);
+  // A share of the liveness budget per attempt (a third by default), leaving room to retry.
+  probe->give_up_at = std::min(probe->sent + ping_budget(), probe->deadline);
   probe->awaiting = admitted.request_id;
   await_ping(probe);
 }
@@ -1686,7 +1686,7 @@ void Client::redial(const std::shared_ptr<Probe>& probe) {
     ++_stats.pings;
   }
   CallWatch watch;
-  watch.no_progress = std::max(_options.dead_after / 3, std::chrono::milliseconds(100));
+  watch.no_progress = ping_budget();
   watch.stall_notice = std::chrono::milliseconds(0);
   call(
       probe->peer, message::ping, {}, sched::FrameType::control, _health_strand,
@@ -1715,7 +1715,7 @@ void Client::await_ping(const std::shared_ptr<Probe>& probe) {
     // not lost. The budgets start again from now.
     if (live && live->path_progress() > probe->sent) {
       probe->sent = live->path_progress();
-      probe->give_up_at = liveness_time()->now() + std::max(_options.dead_after / 3, std::chrono::milliseconds(100));
+      probe->give_up_at = liveness_time()->now() + ping_budget();
       probe->deadline = std::max(probe->deadline, liveness_time()->now() + _options.dead_after);
       return await_ping(probe);
     }
@@ -1757,7 +1757,7 @@ void Client::answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome) 
   // An attempt abandoned is not the peer abandoned: the retry still has most
   // of the liveness budget, on either lane.
   if (probe->stalled) {
-    probe->last_error = "ping made no progress for " + std::to_string(std::max(_options.dead_after / 3, std::chrono::milliseconds(100)).count()) + " ms";
+    probe->last_error = "ping made no progress for " + std::to_string(ping_budget().count()) + " ms";
     return retry(probe);
   }
   probe->last_error = outcome.reply ? std::string("health probe rejected") : outcome.failure;
@@ -1767,9 +1767,12 @@ void Client::answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome) 
   retry(probe);
 }
 
+std::chrono::milliseconds Client::ping_budget() const {
+  return std::max(_options.dead_after / static_cast<int64_t>(std::max<uint32_t>(_options.ping_attempts, 1)), _options.ping_attempt_floor);
+}
+
 void Client::retry(const std::shared_ptr<Probe>& probe) {
-  constexpr auto pause = std::chrono::milliseconds(50);
-  const auto resume_at = liveness_time()->now() + pause;
+  const auto resume_at = liveness_time()->now() + _options.ping_retry_pause;
   if (resume_at >= probe->deadline) {
     // No ping outstanding, nothing to close on DATA: CONTROL decides whether
     // the peer is dead. Close exactly the route this probe was on: a
