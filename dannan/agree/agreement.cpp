@@ -12,6 +12,7 @@
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <deque>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -230,8 +231,6 @@ Refusal refusal_of(std::string why) { return Refusal{std::move(why), std::nullop
 constexpr uint8_t notice_has_value = 1;
 constexpr uint8_t notice_deleted = 2;
 constexpr uint8_t notice_repair = 4;
-// A notice is answered at once and never waited on: this long for the answer, then let go.
-constexpr std::chrono::milliseconds notice_deadline{2000};
 
 net::Bytes encode_notice(const Notice& notice) {
   net::Writer out;
@@ -270,6 +269,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   identity::NodeId self;
   identity::NodeId epoch;
   Table table;
+  Tuning tuning;
   // The table's fingerprint, carried on every request and checked on every one served.
   uint64_t fingerprint = 0;
   Call call;
@@ -317,9 +317,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     // Each name's ancestry as the commit left it.
     std::vector<std::vector<Ballot>> ancestry{};
   };
-  static constexpr size_t max_lasts = 65536;
   contract::Mutex lasts_mutex;
-  std::map<std::string, Last> lasts DANNAN_GUARDED_BY(lasts_mutex);
+  // Each entry with its place in `lasts_order`, oldest first, so the bound forgets one at a time.
+  std::map<std::string, std::pair<Last, std::list<std::string>::iterator>> lasts DANNAN_GUARDED_BY(lasts_mutex);
+  std::list<std::string> lasts_order DANNAN_GUARDED_BY(lasts_mutex);
 
   static std::string last_key(const std::string& space, Slot slot, const ReplicaSet& set, const std::vector<Name>& names) {
     net::Writer out;
@@ -335,15 +336,25 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     contract::Lock lock(lasts_mutex);
     const auto found = lasts.find(key);
     if (found == lasts.end()) return std::nullopt;
-    auto out = std::move(found->second);
+    auto out = std::move(found->second.first);
+    lasts_order.erase(found->second.second);
     lasts.erase(found);
     return out;
   }
   void keep_last(const std::string& key, Last last) {
+    if (tuning.fast_path_entries == 0) return;
     contract::Lock lock(lasts_mutex);
-    // Bounded: past it, the cache starts again, and the next change of each goes the full way.
-    if (lasts.size() >= max_lasts) lasts.clear();
-    lasts[key] = std::move(last);
+    if (const auto found = lasts.find(key); found != lasts.end()) {
+      found->second.first = std::move(last);
+      return;
+    }
+    // Bounded: past it, the oldest is forgotten, and its next change goes the full way.
+    while (lasts.size() >= tuning.fast_path_entries) {
+      lasts.erase(lasts_order.front());
+      lasts_order.pop_front();
+    }
+    lasts_order.push_back(key);
+    lasts.emplace(key, std::make_pair(std::move(last), std::prev(lasts_order.end())));
   }
   std::atomic<uint64_t> counter{0};
   // Operation ids' counter (operation_id()); the epoch keeps a restart's from repeating.
@@ -620,7 +631,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
         if (values[i] && values[i]->size() <= bound) notice.value = values[i];
       }
       const auto payload = encode_notice(notice);
-      for (const auto& node : asking) send(node, net::message::agree_notice, payload, notice_deadline, [](std::optional<net::Bytes>, std::string) {});
+      for (const auto& node : asking) send(node, net::message::agree_notice, payload, tuning.notice_wait, [](std::optional<net::Bytes>, std::string) {});
     }
   }
 
@@ -787,13 +798,13 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     return std::max(std::chrono::ceil<std::chrono::milliseconds>(deadline - core->time->now()), std::chrono::milliseconds(1));
   }
 
-  // How long this attempt's prepares, accepts and fetches wait for an answer: first_round,
-  // doubled with each attempt, never past the deadline. A silent acceptor then counts as not
+  // How long this attempt's prepares, accepts and fetches wait for an answer: the first round's,
+  // doubled with each attempt up to the tuning's doublings, never past the deadline. A silent acceptor then counts as not
   // answering, so the attempt retries, or a fetch moves to the next holder, rather than waiting
   // on it until the deadline.
   std::chrono::milliseconds round() const {
-    const auto doublings = std::min<uint32_t>(attempts > 0 ? attempts - 1 : 0, 16);
-    return std::min(first_round * (int64_t{1} << doublings), left());
+    const auto doublings = std::min<uint32_t>(attempts > 0 ? attempts - 1 : 0, core->tuning.round_doublings);
+    return std::min(core->tuning.first_round * (int64_t{1} << doublings), left());
   }
 
   // The deadline on the injected time, through the core's schedule.
@@ -1041,9 +1052,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   // Jittered and growing, so two proposers duelling on one name pull apart.
   void retry(uint64_t above) {
-    const uint64_t ceiling = std::min<uint64_t>(50, uint64_t{1} << std::min<uint32_t>(attempts, 6));
+    const auto jitter = static_cast<uint64_t>(core->tuning.retry_jitter.count());
+    const uint64_t ceiling = std::min<uint64_t>(jitter, uint64_t{1} << std::min<uint32_t>(attempts, 62));
     // Drawn without the standard library's distributions, which differ between libraries.
-    const auto wait = std::chrono::milliseconds(1 + static_cast<int64_t>(random() % ceiling));
+    const auto wait = std::chrono::milliseconds(1 + (ceiling == 0 ? 0 : static_cast<int64_t>(random() % ceiling)));
     const auto current = ++retries;
     core->schedule(wait, [self = shared_from_this(), above, current] {
       asio::post(self->strand, [self, above, current] {
@@ -1121,9 +1133,17 @@ void after_on(const asio::any_io_executor& executor, const contract::TimeSource*
 }  // namespace
 
 Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-                     const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts)
+                     const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning)
     : _core(std::make_shared<Core>()) {
   if (table.slots == 0 || table.slots > max_slots) throw std::invalid_argument("a slot table holds 1 to 8192 slots");
+  if (tuning.first_round.count() <= 0) throw std::invalid_argument("an agreement's first round must be positive");
+  if (tuning.round_doublings > 30) throw std::invalid_argument("an agreement's round doubles at most 30 times");
+  if (tuning.retry_jitter.count() < 0) throw std::invalid_argument("an agreement's retry jitter cannot be negative");
+  if (tuning.notice_wait.count() < 0) throw std::invalid_argument("an agreement's notice wait cannot be negative");
+  if (tuning.page_wait.count() <= 0) throw std::invalid_argument("an agreement's page wait must be positive");
+  if (tuning.found_window == 0) throw std::invalid_argument("found() rounds at least one slot at once");
+  if (tuning.catch_up_batch == 0) throw std::invalid_argument("a catch-up batch holds at least one name");
+  _core->tuning = tuning;
   _core->executor = std::move(executor);
   _core->self = self;
   _core->epoch = epoch;
@@ -1166,6 +1186,8 @@ Agreement::~Agreement() {
 }
 
 const Agreement::Table& Agreement::table() const noexcept { return _core->table; }
+
+const Agreement::Tuning& Agreement::tuning() const noexcept { return _core->tuning; }
 
 const identity::NodeId& Agreement::self() const noexcept { return _core->self; }
 
@@ -1392,7 +1414,7 @@ void Agreement::found(std::string space, std::chrono::milliseconds deadline, asi
   // it, and a slot not begun when it passes is not tried.
   const auto until = _core->time->now() + deadline;
   // A window of slots at a time, so a table of 8192 is not 8192 rounds in flight.
-  constexpr uint32_t window = 16;
+  const uint32_t window = _core->tuning.found_window;
   auto step = std::make_shared<std::function<void()>>();
   *step = [core = _core, founding, step = std::weak_ptr(step), space, until, executor, slots = table.slots, genesis = table.genesis]() {
     Slot slot = 0;
@@ -1592,8 +1614,6 @@ struct SlotPage {
 
 template <class Core>
 struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
-  static constexpr std::chrono::milliseconds page_wait{1000};
-
   std::shared_ptr<Core> core;
   std::string space;
   Slot slot = 0;
@@ -1641,7 +1661,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     if (remaining.count() == 0) return done(std::nullopt, "slot " + std::to_string(slot) + " was not paged within the deadline");
     if (peer >= peers.size()) return done(std::nullopt, "slot " + std::to_string(slot) + ": no replica answered for its names");
     NamesMessage request{space, slot, core->fingerprint, after, max_names_page};
-    core->send(peers[peer], net::message::agree_names, encode(request), std::min(remaining, page_wait),
+    core->send(peers[peer], net::message::agree_names, encode(request), std::min(remaining, core->tuning.page_wait),
                [self = this->shared_from_this()](std::optional<net::Bytes> reply, std::string) {
                  asio::post(self->executor, [self, reply = std::move(reply)]() mutable { self->paged(std::move(reply)); });
                });
@@ -1683,9 +1703,6 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
 // batches. Holds itself through each step's completion, and reaches only the core, never the
 // Agreement: an Agreement going away closes the core, and every call after says so.
 struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
-  // Names caught up in one catch_up: one strict read's worth.
-  static constexpr size_t batch = 256;
-
   std::shared_ptr<Core> core;
   std::string space;
   contract::TimePoint until;
@@ -1732,7 +1749,7 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
     }
     const auto remaining = left();
     if (remaining.count() == 0) return finish("slot " + std::to_string(slot) + " was not caught up within the deadline");
-    const auto count = std::min(batch, names.size() - at);
+    const auto count = std::min(core->tuning.catch_up_batch, names.size() - at);
     std::vector<Name> some(names.begin() + static_cast<std::ptrdiff_t>(at), names.begin() + static_cast<std::ptrdiff_t>(at + count));
     Agreement::catch_up_on(core, space, slot, some, record->nodes, record->version, remaining, executor,
                            [self = shared_from_this(), some](Outcome caught) { self->caught(some, std::move(caught)); });
@@ -1764,8 +1781,6 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
 // mismatch two rounds running (or nothing known yet) its names are read strictly and each delivered
 // as a repair notice. Ends when the space is unserved or the Agreement goes.
 struct Agreement::Repair : std::enable_shared_from_this<Repair> {
-  static constexpr size_t batch = 256;
-
   std::weak_ptr<Core> weak;
   std::string space;
   std::chrono::milliseconds interval{0};
@@ -1814,7 +1829,7 @@ struct Agreement::Repair : std::enable_shared_from_this<Repair> {
       served->entropy->repaired(names.size());
       return schedule();
     }
-    const auto count = std::min(batch, names.size() - from);
+    const auto count = std::min(core->tuning.catch_up_batch, names.size() - from);
     std::vector<Name> some(names.begin() + static_cast<std::ptrdiff_t>(from), names.begin() + static_cast<std::ptrdiff_t>(from + count));
     Agreement::any_change_on(core, space, at, some, record.nodes, record.version, Agreement::identity_change(), {}, interval, served->executor,
                              [self = shared_from_this(), core, served, at, record, names = std::move(names), from, digest, some](Outcome read) mutable {

@@ -137,6 +137,10 @@ std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes, uint
 struct TelemetryPersistence {
   size_t max_records = 65536;
   uint64_t max_bytes = 256ull * 1024 * 1024;
+  // A record from a new boot of a node is taken unless the one held was observed more than this
+  // after it (0.13.0, the audit: 60 s was fixed), so a restarted node's clock may be behind its
+  // last run's by this much.
+  std::chrono::milliseconds boot_skew{60000};
 };
 
 // The transport's totals by frame class, as TransportTraffic counts them.

@@ -272,6 +272,43 @@ TEST(PeerSocket, KeepsAliveAtSixtySecondsWithoutNagle) {
   }
 }
 
+// The options are the caller's (0.13.0, the audit): Nagle and keepalive may be left on or off, the
+// keepalive's timings set, and no congestion control asked for.
+TEST(PeerSocket, TheCallersOptionsAreApplied) {
+  asio::io_context io;
+  asio::ip::tcp::acceptor acceptor(io, {asio::ip::address_v4::loopback(), 0});
+  asio::ip::tcp::socket dialled(io);
+  dialled.connect(acceptor.local_endpoint());
+  auto accepted = acceptor.accept();
+  const auto read = [](int fd, int level, int name) {
+    int value = -1;
+    socklen_t length = sizeof(value);
+    EXPECT_EQ(::getsockopt(fd, level, name, &value, &length), 0);
+    return value;
+  };
+  PeerSocketOptions tuned;
+  tuned.keepalive_idle = std::chrono::seconds(7);
+  tuned.keepalive_interval = std::chrono::seconds(3);
+  tuned.keepalive_count = 9;
+  tuned.congestion_control.clear();
+  const int fd = dialled.native_handle();
+  EXPECT_FALSE(peer_socket_options(fd, status::ScopedLogger(status::null_sink(), "net"), tuned));
+#ifdef TCP_KEEPIDLE
+  EXPECT_EQ(read(fd, IPPROTO_TCP, TCP_KEEPIDLE), 7);
+#else
+  EXPECT_EQ(read(fd, IPPROTO_TCP, TCP_KEEPALIVE), 7);
+#endif
+  EXPECT_EQ(read(fd, IPPROTO_TCP, TCP_KEEPINTVL), 3);
+  EXPECT_EQ(read(fd, IPPROTO_TCP, TCP_KEEPCNT), 9);
+  PeerSocketOptions off;
+  off.no_delay = false;
+  off.keepalive = false;
+  const int other = accepted.native_handle();
+  (void)peer_socket_options(other, status::ScopedLogger(status::null_sink(), "net"), off);
+  EXPECT_EQ(read(other, IPPROTO_TCP, TCP_NODELAY), 0);
+  EXPECT_EQ(read(other, SOL_SOCKET, SO_KEEPALIVE), 0);
+}
+
 // A hello whose whole range lies above ours is closed without a word: nothing tells
 // a stranger what we speak.
 TEST(Server, ClosesAHelloOfAnotherVersionUnanswered) {

@@ -10,6 +10,7 @@
 // mixture, and a failure leaves the old contents and no debris.
 
 #include <gtest/gtest.h>
+#include <sys/stat.h>
 
 #include <atomic>
 #include <filesystem>
@@ -61,6 +62,21 @@ TEST(DurableFile, OnlyItsOwnerMayReadIt) {
   durable_replace_file(path, "secret");
   const auto permissions = std::filesystem::status(path).permissions();
   EXPECT_EQ(permissions & (std::filesystem::perms::group_all | std::filesystem::perms::others_all), std::filesystem::perms::none);
+}
+
+// The file's mode is the caller's (0.13.0, the audit), for state another user or group reads; the
+// umask still applies, as for any file made.
+TEST(DurableFile, TheModeIsTheCallers) {
+  test::TempDir dir;
+  const auto old_mask = ::umask(022);
+  const auto shared = dir.path() / "shared";
+  durable_replace_file(shared, "public", storage::posix_file_system(), 0700, 0644);
+  const auto created = dir.path() / "created";
+  durable_create_file(created, "public", storage::posix_file_system(), 0700, 0640);
+  ::umask(old_mask);
+  using std::filesystem::perms;
+  EXPECT_EQ(std::filesystem::status(shared).permissions() & perms::all, perms::owner_read | perms::owner_write | perms::group_read | perms::others_read);
+  EXPECT_EQ(std::filesystem::status(created).permissions() & perms::all, perms::owner_read | perms::owner_write | perms::group_read);
 }
 
 // The rename cannot replace a directory: the call fails, the target is as it

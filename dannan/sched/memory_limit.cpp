@@ -19,7 +19,7 @@ std::string mib(uint64_t bytes) { return std::to_string(bytes >> 20) + "M"; }
 
 }  // namespace
 
-std::optional<std::string> fit_to_limit(uint64_t limit, MemoryPlan& plan) {
+std::optional<std::string> fit_to_limit(uint64_t limit, MemoryPlan& plan, uint64_t floor) {
   if (!limit) return std::nullopt;
   uint64_t total = 0;
   for (const auto& part : plan.parts) total += part.bytes;
@@ -28,7 +28,7 @@ std::optional<std::string> fit_to_limit(uint64_t limit, MemoryPlan& plan) {
     std::string said;
     for (auto& part : parts) {
       const auto was = part.bytes;
-      part.bytes = std::max<uint64_t>(1ull << 20, static_cast<uint64_t>(static_cast<u128>(part.bytes) * limit / total));
+      part.bytes = std::max<uint64_t>(floor, static_cast<uint64_t>(static_cast<u128>(part.bytes) * limit / total));
       said += (said.empty() ? "" : ", ") + part.name + " " + mib(was) + " to " + mib(part.bytes);
     }
     return said;

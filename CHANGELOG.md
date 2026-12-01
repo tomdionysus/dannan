@@ -99,7 +99,45 @@ in the handshake); `Credentials::speak` and `NodeConfig::wire_versions`;
 `cluster.agree.notice_ceiling` (`Agreement::set_notice_ceiling`, both ends);
 `NodeConfig::telemetry_persistence` (a file past it keeps its newest); `NodeConfig::event_kinds`;
 `AsyncSink::OnFull::block`; the UPnP response bound; the retained-memory ledger's foreground and
-loader reserves may be 0.
+loader reserves may be 0; `agree::Agreement::Tuning` (`NodeConfig::agreement_tuning`,
+`cluster.agree.*`): the first round and its doublings, the retry jitter, the notice and page
+waits, found()'s window, the catch-up batch, the fast path's entries (now forgetting the oldest
+first, where it was cleared whole) and how many moves a `Registers` call follows. The hybrid
+clock's ceiling reserve follows `max_ahead` (two fifths of it, `HybridClock::reserve()`), where
+it was 2 s whatever `max_ahead` was; a `max_ahead` of zero or less is refused.
+`net::PeerSocketOptions` (`ServerOptions::socket`, `ClientOptions::socket`, `PathsConfig::socket`,
+`NodeConfig::peer_socket`, `cluster.tcp.*`): Nagle, keepalive and its timings, and the congestion
+control by name, or none; `ServerOptions::reuse_address` and `backlog` for the listening socket.
+`net::OutboundLimits` (`SessionLimits::outbound`): calls awaiting replies, the queue's messages
+and bytes, the small-message reserve, and what a best-effort notification waits behind;
+`ServerLimits::ordered_control_share`, the ordered queue's share kept for control work (a quarter);
+`ClientOptions::ping_attempts`, `ping_attempt_floor`, `ping_retry_pause` and `max_reroutes`
+(`NodeConfig`, `cluster.ping.*`, `cluster.reroutes`); `Fanout::Hooks::warm_on_miss`
+(`NodeConfig::channel_warm_on_miss`, `cluster.channels.warm_on_miss`), the warm-up ping a publish
+sends on a miss; `ListenerConfig::reuse_address`, `reuse_port`, `v6_only`, `backlog` and
+`stop_wait` (stop_accepting()'s 5 s); `identity::HardeningOptions` for `harden_process()`, core
+dumps and attaching chosen apart; the mode a durable file is made with (`durable_replace_file`,
+`durable_create_file`; 0600 by default); node settings for `NodeConfig`'s timings and sizes
+(`cluster.dead_after_ms`, apart from the heartbeat's six beats, and fifteen more: docs/config.md);
+the node's own pacing, each fixed before (`NodeConfig::telemetry_floor`, `telemetry_gossip_every`,
+`telemetry_gossip_records`, `telemetry_min_ttl`, `roster_flush_every`, `cpu_report_every`,
+`thread_restart_backoff`, `thread_restart_backoff_max`, `clock_probe_deadline` and
+`certificate_warning`, with `cluster.*` settings); `ProgramSpec::drained_exit`,
+`drain_timeout_exit` and `hard_stop_exit`, the node program's exit codes (0, 0 and 1); `status::ThreadCpuThresholds` (hot 10%, recovered 5%, repeated each minute, idle 1%), for a
+`ThreadCpuReporter`, `NodeConfig::thread_cpu` and `ServerLimits::thread_cpu` with
+`cpu_report_every`; `BufferPool`'s reuse factor (a held buffer answers a take of half its size or more;
+`NodeConfig::transfer_buffers_reuse_factor`); `fit_to_limit`'s floor
+(`NodeConfig::memory_limit_floor_bytes`, 1 MiB); `TelemetryPersistence::boot_skew`, how far behind
+a new boot's record may be (a minute); the external address lookup's service
+(`ConnectivityConfig::ExternalIp::host`, `checkip_external_ip(..., host)`, `cluster.external_ip.*`);
+UPnP's mapping description (`Upnp::description`), replacing a stale mapping this node made
+(`Upnp::replace_own`, off; `Gateway::Mapping::description`), and a `UpnpGateway`'s protocol, TCP
+or UDP; `reach::PunchOptions` for `simultaneous_open` (a connect's wait, the pause between), and
+`PathsConfig::punch_attempts`, `workers` and `observers` (`NodeConfig`, `cluster.punch.*`,
+`cluster.paths.*`); dannan-node's `io_threads` and `echo_deadline_ms`, its telemetry at the heartbeat only
+when `cluster.telemetry_ms` is not given; `DANNAN_CI_JOBS` for `tools/ci.sh`; `dannan-custody
+--passphrase-env VAR`, custody under a passphrase as well as a credential; `NodeConfig::session_limits` passes `SessionLimits` to
+the node's client and server.
 
 Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
 now, so every decoder call that parses what a client sends needs its old strictness asked for.

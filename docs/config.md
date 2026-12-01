@@ -88,6 +88,35 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.punch_ms`, `cluster.reprobe_ms` | a punch's window; the reprobe while incapable |
 | `cluster.agree.notice_inline` | bytes a commit notice carries inline (4096), up to the ceiling |
 | `cluster.agree.notice_ceiling` | the most a notice carries inline, sent or taken (16384); alike on every node |
+| `cluster.agree.first_round_ms`, `.round_doublings` | an attempt's first wait for answers (250), doubled attempt by attempt up to this many times (16, at most 30) |
+| `cluster.agree.retry_jitter_ms` | the ceiling on a retry's random pause (50); 0: 1 ms, unjittered |
+| `cluster.agree.notice_wait_ms`, `.page_wait_ms` | how long a commit notice waits for its answer (2000); a recovery's or repair's page from one replica (1000) |
+| `cluster.agree.found_window`, `.catch_up_batch` | slots founded at once (16); names read in one recovery or repair read (256) |
+| `cluster.agree.fast_path_entries` | name lists the fast path remembers, the oldest forgotten first (65536); 0: no fast path |
+| `cluster.agree.registers_moves` | how many moved sets one `Registers` call follows (8) |
+| `cluster.tcp.no_delay`, `.keepalive` | no Nagle (yes); keepalive (yes), on every peer socket |
+| `cluster.tcp.keepalive_idle_s`, `.keepalive_interval_s`, `.keepalive_count` | the first probe after this many idle seconds (60), then every this many (15), dropped after this many unanswered (4) |
+| `cluster.ping.attempts`, `.floor_ms`, `.pause_ms` | a health ping waits the liveness window over this many attempts (3), at least the floor (100), and the pause between them (50) |
+| `cluster.dead_after_ms`, `.forget_after_ms` | unheard this long, a peer leaves the active roster (six heartbeats unless given); is forgotten (30 days) |
+| `cluster.telemetry_ms`, `.observation_ms` | between telemetry samples (10000); between observation windows (60000, 0: none) |
+| `cluster.connect_timeout_ms`, `.exchange_budget_ms` | a dial (2500); a peer's answer to the node's own exchanges (30000) |
+| `cluster.dial_back_ms`, `.reprobe_capable_ms` | between dial-back probes, at least (10000); between inbound probes while capable (one hour) |
+| `cluster.health_hold_ms` | how long a worse health holds before it is advertised (10000) |
+| `cluster.hlc_max_ahead_ms`, `.clock_offset_ms` | how far ahead a peer's stamp may be (5000); how far a peer's clock may differ before it counts against this node (2000) |
+| `cluster.control_no_progress_ms`, `.data_no_progress_ms` | how long a call may make no progress, per lane (0: no bound) |
+| `cluster.max_frame` | bytes in one frame on the wire, 4096 to 4194304 (262144) |
+| `cluster.memory_bytes`, `.memory_limit_bytes` | the retained-memory budget (768 MiB); a ceiling on all the node's memory (0: none) |
+| `cluster.telemetry.floor_ms`, `.gossip_ms`, `.gossip_records`, `.min_ttl_ms` | the shortest sampling interval (250); the most often telemetry is gossiped (1000); records in one gossip (64); the least a gossiped record lives (60000, or twice dead_after) |
+| `cluster.roster_flush_ms`, `.cpu_report_ms` | between roster and counter flushes (1000); between a thread's CPU reports (5000) |
+| `cluster.thread_restart_ms`, `.thread_restart_max_ms` | a failed loop thread's first restart wait (1000), doubling to this (60000) |
+| `cluster.clock_probe_ms` | the longest a clock probe waits (2000, or the heartbeat when shorter) |
+| `cluster.certificate_warning_ms` | how long before its certificate expires the node says degraded (seven days) |
+| `cluster.external_ip.enabled`, `.host`, `.family` | look up the address the internet sees (no), from this service (icanhazip.com, held to the same no-RSA rule), over `any`, `v4` or `v6` |
+| `cluster.punch.attempt_ms`, `.pause_ms`, `.attempts` | one punch connect's wait (700); the pause between connects (100); punches tried through one broker while they cross (3) |
+| `cluster.paths.workers`, `.observers` | threads that make paths (2); peers asked how they see this node, to classify its path (2) |
+| `cluster.channels.warm_on_miss` | whether a publish that finds no route to a subscriber pings it to warm one (yes) |
+| `cluster.reroutes` | how many times a call refused by a session retiring under it is routed again (3) |
+| `cluster.tcp.congestion_control` | a congestion control by name where the platform offers a choice (bbr); empty: the system's |
 
 A span (`*_ms`) is any positive number of milliseconds a timer can hold (from 0.13.0; a day was the
 ceiling before).

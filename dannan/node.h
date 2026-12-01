@@ -115,6 +115,33 @@ struct NodeConfig {
   /// The most a notice carries inline, sent or taken (cluster.agree.notice_ceiling, 0.13.0): the
   /// same on every node of a cluster.
   size_t agreement_notice_ceiling = agree::max_notice_inline;
+  /// Agreement's pacing and bounds (0.13.0, the audit; cluster.agree.*): a node's own, not
+  /// carried on the wire.
+  agree::Agreement::Tuning agreement_tuning;
+  /// What every peer socket is given, dialled, accepted or punched (0.13.0, the audit; cluster.tcp.*):
+  /// no Nagle, keepalive at 60 s then 15 s, four probes, and BBR where offered.
+  net::PeerSocketOptions peer_socket;
+  /// What each peer session holds of a peer's messages, queues to send, and awaits replies for
+  /// (0.13.0, the audit).
+  net::SessionLimits session_limits;
+  /// A health ping waits dead_after / ping_attempts (at least ping_attempt_floor) before it is
+  /// retried, after ping_retry_pause (0.13.0, the audit; cluster.ping.*).
+  uint32_t ping_attempts = 3;
+  std::chrono::milliseconds ping_attempt_floor{100};
+  std::chrono::milliseconds ping_retry_pause{50};
+  /// How many times a call refused by a session retiring or closing under it is routed again
+  /// (cluster.reroutes).
+  uint32_t max_reroutes = 3;
+  /// Whether a channel publish that finds no route to a subscriber pings it to warm one
+  /// (cluster.channels.warm_on_miss; 0.13.0, the audit).
+  bool channel_warm_on_miss = true;
+  /// Level 0's paths (reach::PathsConfig; 0.13.0, the audit; cluster.punch.*, cluster.paths.*): one
+  /// punch connect's wait, the pause between, punches per broker, the path workers and observers.
+  std::chrono::milliseconds punch_attempt_timeout{700};
+  std::chrono::milliseconds punch_retry_pause{100};
+  int punch_attempts = reach::punch_attempts;
+  size_t path_workers = 2;
+  size_t path_observers = 2;
 
   /// How often the node exchanges rosters with its peers.
   std::chrono::milliseconds heartbeat{5000};
@@ -133,8 +160,29 @@ struct NodeConfig {
   status::TelemetryPersistence telemetry_persistence;
   /// How many event kinds Context::events() has room for, Dannan's two among them (0.13.0).
   size_t event_kinds = status::NodeEvents::default_max_kinds;
-  /// How often telemetry is sampled; gossiped at most once a second.
+  /// How often telemetry is sampled, at least telemetry_floor apart; gossiped at most every
+  /// telemetry_gossip_every.
   std::chrono::milliseconds telemetry_interval{10000};
+  /// The node's own pacing (0.13.0, the audit: each was fixed). Telemetry: the shortest sampling
+  /// interval; the most often it is gossiped; how many records one gossip carries; the least a
+  /// gossiped record lives (twice dead_after when that is longer).
+  std::chrono::milliseconds telemetry_floor{250};
+  std::chrono::milliseconds telemetry_gossip_every{1000};
+  size_t telemetry_gossip_records = 64;
+  std::chrono::milliseconds telemetry_min_ttl{60000};
+  /// How often the roster, the agreed roster, the counters and the clock's ceiling are flushed.
+  std::chrono::milliseconds roster_flush_every{1000};
+  /// How often each of the node's threads reports its CPU.
+  std::chrono::milliseconds cpu_report_every{5000};
+  /// When those reports say a thread is hot, and recovered.
+  status::ThreadCpuThresholds thread_cpu;
+  /// A failed loop thread's restart backoff: the first wait, doubling to the most.
+  std::chrono::milliseconds thread_restart_backoff{1000};
+  std::chrono::milliseconds thread_restart_backoff_max{60000};
+  /// The longest a clock probe waits for its answer (the heartbeat's when shorter).
+  std::chrono::milliseconds clock_probe_deadline{2000};
+  /// How long before its certificate expires the node says it is degraded.
+  std::chrono::milliseconds certificate_warning = std::chrono::hours(24 * 7);
   /// How long a dial may take.
   std::chrono::milliseconds connect_timeout{2500};
   /// A no-progress deadline for every CONTROL call. A node watches no call unless asked: a hosted
@@ -198,6 +246,8 @@ struct NodeConfig {
   /// A ceiling on all of the node's memory, hosted parts included; zero for none. Over it every part
   /// shrinks by the same fraction and the node starts, warning once (fit_memory_limit()).
   uint64_t memory_limit_bytes = 0;
+  /// No part shrinks below this under memory_limit_bytes (0.13.0, the audit: 1 MiB was fixed).
+  uint64_t memory_limit_floor_bytes = 1ull << 20;
   /// Set by fit_memory_limit(): what the node logs when it is built.
   std::optional<std::string> memory_warning;
   /// Set by fit_memory_limit(): it has run.
@@ -226,6 +276,8 @@ struct NodeConfig {
 
   /// The transfer-buffer pool's bound (Context::buffers()): what it holds at most.
   size_t transfer_buffers_bound = 256ull * 1024 * 1024;
+  /// A held buffer answers a take of at least 1 / this of its size (0.13.0, the audit).
+  size_t transfer_buffers_reuse_factor = 2;
   /// The smallest buffer it keeps: a 256 KiB frame is kept, so fragments go round too.
   size_t transfer_buffers_floor = 128 * 1024;
 
@@ -562,7 +614,7 @@ class Node final : public Context {
   sched::RetainedMemoryLedger _memory;
   // After the ledger it charges; detached as the node goes, so a holder's late give frees.
   const std::shared_ptr<sched::BufferPool> _buffers =
-      std::make_shared<sched::BufferPool>(_config.transfer_buffers_bound, _config.transfer_buffers_floor, &_memory);
+      std::make_shared<sched::BufferPool>(_config.transfer_buffers_bound, _config.transfer_buffers_floor, &_memory, _config.transfer_buffers_reuse_factor);
   const std::shared_ptr<net::TransportTraffic> _traffic = std::make_shared<net::TransportTraffic>();
 
   // Hosted types' wire rules, written before start and read only after;
@@ -644,13 +696,16 @@ class Node final : public Context {
   // A reporter for each io thread that takes a reading, under the pool's name.
   // Shared with posted work, which may outlive this node.
   struct IoCpu {
-    explicit IoCpu(std::shared_ptr<status::LogSink> sink) : log(std::move(sink)) {}
+    IoCpu(std::shared_ptr<status::LogSink> sink, std::chrono::milliseconds report_every, status::ThreadCpuThresholds when)
+        : log(std::move(sink)), every(report_every), thresholds(when) {}
     void tick();
     std::shared_ptr<status::LogSink> log;
+    std::chrono::milliseconds every;
+    status::ThreadCpuThresholds thresholds;
     std::mutex mutex;
     std::map<std::thread::id, status::ThreadCpuReporter> reporters;
   };
-  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_config.log);
+  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_config.log, _config.cpu_report_every, _config.thread_cpu);
   std::unique_ptr<reach::DialBackResponder> _dial_back;
 
   // Guards nothing: the loops' wait.

@@ -22,12 +22,17 @@ plus the designs written on 2026-11-29. Each item: where, what it does, the opti
 - Decoding is lenient by default (padding, whitespace, malformed escapes accepted); canonical is
   an option for token comparisons.
 
-## Where it stands (2026-11-29, evening)
+## Where it stands (2026-12-01)
 
-Done on develop or in the second batch on its way there: every item of section A (1 to 35), the
-section B net items (session caps passed through, max_pre_auth 256, the dial backoff), section C's
-zlib bound, and section D (the UPnP bound). Left: the rest of section B, item by item, each a
-setting with its current default; section C's HTTP, DNS and SSH items land with those features.
+Done: every item of section A (1 to 35), section B whole (feature/settable-values, 2026-12-01:
+each value an option with its old value as the default, most also a `cluster.*` node setting in
+docs/config.md), section C's zlib bound, and section D (the UPnP bound). Section C's HTTP, DNS
+and SSH items land with those features.
+
+Kept from section B, and why: the custody and counter files' names inside the state directory.
+The directory is the caller's (`NodeConfig::state_path`); the names in it are Dannan's on-disk
+layout, which a restart and every tool (dannan-custody, dannan-node) find by, not a restriction
+on what a caller can do.
 
 ## A. Refusals a caller cannot get past (worst first)
 
