@@ -121,6 +121,9 @@ struct NodeConfig {
   /// What every peer socket is given, dialled, accepted or punched (0.13.0, the audit; cluster.tcp.*):
   /// no Nagle, keepalive at 60 s then 15 s, four probes, and BBR where offered.
   net::PeerSocketOptions peer_socket;
+  /// What each peer session holds of a peer's messages, queues to send, and awaits replies for
+  /// (0.13.0, the audit).
+  net::SessionLimits session_limits;
 
   /// How often the node exchanges rosters with its peers.
   std::chrono::milliseconds heartbeat{5000};
