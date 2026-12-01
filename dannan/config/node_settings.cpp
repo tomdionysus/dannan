@@ -123,6 +123,16 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.max_frame", Kind::value, "bytes in one frame on the wire, 4096 to 4194304 (262144)");
   add("cluster.memory_bytes", Kind::value, "the retained-memory budget (805306368)");
   add("cluster.memory_limit_bytes", Kind::value, "a ceiling on all the node's memory, 0: none (0)");
+  add("cluster.telemetry.floor_ms", Kind::value, "milliseconds, the shortest sampling interval (250)");
+  add("cluster.telemetry.gossip_ms", Kind::value, "milliseconds, the most often telemetry is gossiped (1000)");
+  add("cluster.telemetry.gossip_records", Kind::value, "records one gossip carries (64)");
+  add("cluster.telemetry.min_ttl_ms", Kind::value, "milliseconds a gossiped record lives at least (60000)");
+  add("cluster.roster_flush_ms", Kind::value, "milliseconds between roster and counter flushes (1000)");
+  add("cluster.cpu_report_ms", Kind::value, "milliseconds between a thread's CPU reports (5000)");
+  add("cluster.thread_restart_ms", Kind::value, "milliseconds, a failed thread's first restart wait (1000)");
+  add("cluster.thread_restart_max_ms", Kind::value, "milliseconds, its longest (60000)");
+  add("cluster.clock_probe_ms", Kind::value, "milliseconds a clock probe waits at most (2000)");
+  add("cluster.certificate_warning_ms", Kind::value, "milliseconds before expiry the node says degraded (604800000)");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -173,6 +183,17 @@ NodeConfig node_config(const Settings& settings) {
   if (const auto value = ms_or_zero("cluster.observation_ms")) out.observation_interval = *value;
   if (const auto value = ms_or_zero("cluster.control_no_progress_ms")) out.control_no_progress = *value;
   if (const auto value = ms_or_zero("cluster.data_no_progress_ms")) out.data_no_progress = *value;
+  if (const auto value = ms("cluster.telemetry.floor_ms")) out.telemetry_floor = *value;
+  if (const auto value = ms("cluster.telemetry.gossip_ms")) out.telemetry_gossip_every = *value;
+  if (const auto value = settings.number("cluster.telemetry.gossip_records", 1, std::numeric_limits<uint32_t>::max()))
+    out.telemetry_gossip_records = static_cast<size_t>(*value);
+  if (const auto value = ms("cluster.telemetry.min_ttl_ms")) out.telemetry_min_ttl = *value;
+  if (const auto value = ms("cluster.roster_flush_ms")) out.roster_flush_every = *value;
+  if (const auto value = ms("cluster.cpu_report_ms")) out.cpu_report_every = *value;
+  if (const auto value = ms("cluster.thread_restart_ms")) out.thread_restart_backoff = *value;
+  if (const auto value = ms("cluster.thread_restart_max_ms")) out.thread_restart_backoff_max = *value;
+  if (const auto value = ms("cluster.clock_probe_ms")) out.clock_probe_deadline = *value;
+  if (const auto value = ms_or_zero("cluster.certificate_warning_ms")) out.certificate_warning = *value;
   if (const auto value = settings.number("cluster.max_frame", net::min_frame_size, net::max_frame_size)) out.max_frame = static_cast<size_t>(*value);
   if (const auto value = settings.number("cluster.memory_bytes", 1, std::numeric_limits<uint64_t>::max())) out.memory_bytes = *value;
   if (const auto value = settings.number("cluster.memory_limit_bytes", 0, std::numeric_limits<uint64_t>::max())) out.memory_limit_bytes = *value;

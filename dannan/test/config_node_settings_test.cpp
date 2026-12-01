@@ -92,9 +92,19 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.data_no_progress_ms",
                           "cluster.max_frame",
                           "cluster.memory_bytes",
-                          "cluster.memory_limit_bytes"})
+                          "cluster.memory_limit_bytes",
+                          "cluster.telemetry.floor_ms",
+                          "cluster.telemetry.gossip_ms",
+                          "cluster.telemetry.gossip_records",
+                          "cluster.telemetry.min_ttl_ms",
+                          "cluster.roster_flush_ms",
+                          "cluster.cpu_report_ms",
+                          "cluster.thread_restart_ms",
+                          "cluster.thread_restart_max_ms",
+                          "cluster.clock_probe_ms",
+                          "cluster.certificate_warning_ms"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 59u);
+  EXPECT_EQ(reader.settings.size(), 69u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -244,6 +254,24 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4095"})), ConfigError);
   EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4194305"})), ConfigError);
   EXPECT_THROW(node_config(reader.read({"--cluster-connect-timeout-ms", "0"})), ConfigError);
+  const auto paced = node_config(
+      reader.read({"--cluster-telemetry-floor-ms=31", "--cluster-telemetry-gossip-ms=32", "--cluster-telemetry-gossip-records=33",
+                   "--cluster-telemetry-min-ttl-ms=34", "--cluster-roster-flush-ms=35", "--cluster-cpu-report-ms=36", "--cluster-thread-restart-ms=37",
+                   "--cluster-thread-restart-max-ms=38", "--cluster-clock-probe-ms=39", "--cluster-certificate-warning-ms=0"}));
+  EXPECT_EQ(paced.telemetry_floor, milliseconds(31));
+  EXPECT_EQ(paced.telemetry_gossip_every, milliseconds(32));
+  EXPECT_EQ(paced.telemetry_gossip_records, 33u);
+  EXPECT_EQ(paced.telemetry_min_ttl, milliseconds(34));
+  EXPECT_EQ(paced.roster_flush_every, milliseconds(35));
+  EXPECT_EQ(paced.cpu_report_every, milliseconds(36));
+  EXPECT_EQ(paced.thread_restart_backoff, milliseconds(37));
+  EXPECT_EQ(paced.thread_restart_backoff_max, milliseconds(38));
+  EXPECT_EQ(paced.clock_probe_deadline, milliseconds(39));
+  EXPECT_EQ(paced.certificate_warning, milliseconds(0));
+  const auto defaults = node_config(reader.read({}));
+  EXPECT_EQ(defaults.telemetry_floor, milliseconds(250));
+  EXPECT_EQ(defaults.telemetry_gossip_records, 64u);
+  EXPECT_EQ(defaults.certificate_warning, std::chrono::hours(24 * 7));
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.
