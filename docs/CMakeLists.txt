@@ -19,6 +19,8 @@ set(DANNAN_DOC_HEADERS
   config/config.h
   config/node_settings.h
   context.h
+  dns/resolver.h
+  dns/wire.h
   encoding/zlib.h
   http/forms.h
   http/server.h
