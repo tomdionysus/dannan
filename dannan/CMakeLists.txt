@@ -76,6 +76,8 @@ add_library(dannan SHARED
   http/forms.cpp
   http/server.cpp
   http/static_site.cpp
+  dns/resolver.cpp
+  dns/wire.cpp
   sched/buffer_pool.cpp
   sched/class_gate.cpp
   sched/cpu_pacing.cpp
