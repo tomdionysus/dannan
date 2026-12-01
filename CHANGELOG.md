@@ -79,6 +79,19 @@ Mimir, Manannan and Ilmarinen), `dannan/http/`, over Beast on Dannan's listeners
   HAProxy): from those peers the header is required and read first, within the handshake
   deadline, and its client becomes the stream's peer; without it the connection is refused and
   counted (`ListenerCounters::refused_proxy`). `listen/proxy.h` parses it.
+The DNS client (`TODO/2026-11-29-dns-client.md`, read by AthenaSIP, Kvasir, Louhi, Lugh and
+Mimir), `dannan/dns/`, hand-written over Asio, working with any servers:
+
+- `dns::Resolver::query()`: one name and type within a deadline, on UDP from a fresh port and id
+  (RFC 5452, a reply taken only from the server asked, with the id and question sent), TCP when a
+  reply is truncated; each server in turn for resolv.conf's attempts; CNAMEs followed (8 at
+  most); search domains and ndots as resolv.conf(5) has them; cached by TTL, a negative answer by
+  its SOA (RFC 2308), the least recently used going first.
+- `dns::Status` tells answered, no_such_name, no_data, unavailable, timed_out and malformed apart.
+- `addresses()`: AAAA and A together in RFC 8305's order, an address literal answering itself;
+  `reverse()`: PTR names confirmed forward (Kvasir's host-named accounts).
+- `dns/wire.h`: A, AAAA, CNAME, NS, PTR, MX, TXT, SOA, SRV and NAPTR read; compression pointers
+  only backwards, so none loops; a fuzz target, `dns_reply`. `read_resolv_conf()` for the rules.
 
 The no-nanny audit (the maintainer's ruling, 2026-11-29: a library refuses only for a real
 protocol or safety invariant; every other restriction is the caller's option, with a permissive
