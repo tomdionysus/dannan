@@ -56,6 +56,10 @@ Mimir, Manannan and Ilmarinen), `dannan/http/`, over Beast on Dannan's listeners
 - `http::parse_form`, `http::cookie` and `http::SetCookie` (RFC 6265bis's `__Host-` and
   `__Secure-` prefixes held); `http::StaticSite`, files loaded once and bounded, a strong ETag and
   304, immutable assets under a prefix, and a single-page app's fallback.
+- The PROXY protocol, version 2, at the listener (`ListenerConfig::proxies`; Ilmarinen behind
+  HAProxy): from those peers the header is required and read first, within the handshake
+  deadline, and its client becomes the stream's peer; without it the connection is refused and
+  counted (`ListenerCounters::refused_proxy`). `listen/proxy.h` parses it.
 
 The no-nanny audit (the maintainer's ruling, 2026-11-29: a library refuses only for a real
 protocol or safety invariant; every other restriction is the caller's option, with a permissive

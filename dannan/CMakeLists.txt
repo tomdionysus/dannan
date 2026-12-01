@@ -66,6 +66,7 @@ add_library(dannan SHARED
   listen/connector.cpp
   listen/limits.cpp
   listen/memory.cpp
+  listen/proxy.cpp
   listen/listener.cpp
   listen/rate_limiter.cpp
   listen/stream.cpp

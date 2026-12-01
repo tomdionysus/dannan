@@ -46,6 +46,7 @@ add_executable(dannan_tests
   listen_backoff_test.cpp
   listen_memory_test.cpp
   listen_prefix_test.cpp
+  listen_proxy_test.cpp
   listen_rate_limiter_test.cpp
   listen_test.cpp
   membership_agreed_test.cpp
