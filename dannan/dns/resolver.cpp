@@ -246,10 +246,14 @@ struct Ask : std::enable_shared_from_this<Ask> {
       why = endpoint.address().to_string() + ": " + error.message();
       return next();
     }
-    const auto timeout = std::min(core->options.try_timeout, std::chrono::duration_cast<std::chrono::milliseconds>(until - now));
-    wait = contract::TimeWait::start(strand, *core->options.time, now + timeout, [self = shared_from_this(), attempt = generation, endpoint] {
+    // A try cut short by the caller's deadline ends the lookup there: it is timed out, not one
+    // more server failed.
+    const bool last = until - now <= core->options.try_timeout;
+    const auto at = last ? until : now + core->options.try_timeout;
+    wait = contract::TimeWait::start(strand, *core->options.time, at, [self = shared_from_this(), attempt = generation, endpoint, last] {
       if (self->finished || attempt != self->generation) return;
       self->why = endpoint.address().to_string() + " did not answer in time";
+      if (last) return self->finish({Status::timed_out, std::nullopt, "no answer for " + self->name + " before the deadline: " + self->why});
       self->next();
     });
     datagram->async_send_to(asio::buffer(query), endpoint,
@@ -401,8 +405,9 @@ struct Lookup : std::enable_shared_from_this<Lookup> {
       const auto& reply = *asked.reply;
       // Follow CNAMEs within the reply, then take the type's records at the end of the chain.
       std::string at = name;
+      bool moved = false;
       for (uint32_t hop = 0; hop <= core->options.cname_chain; ++hop) {
-        bool moved = false;
+        moved = false;
         for (const auto& record : reply.answers)
           if (record.name == at && record.type == Type::cname && type != Type::cname) {
             at = std::get<std::string>(record.data);
@@ -410,6 +415,13 @@ struct Lookup : std::enable_shared_from_this<Lookup> {
             break;
           }
         if (!moved) break;
+      }
+      // Still moving past the bound: a loop, or a chain too long, within the one reply.
+      if (moved) {
+        Answer looped;
+        looped.status = Status::unavailable;
+        looped.why = "more than " + std::to_string(core->options.cname_chain) + " CNAMEs from " + name;
+        return settled(std::move(looped), name);
       }
       for (const auto& record : reply.answers)
         if (record.name == at && record.type == type) answer.records.push_back(record);
