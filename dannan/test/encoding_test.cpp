@@ -41,14 +41,34 @@ TEST(Base64, DecodesExactlyWhatItEncodes) {
   EXPECT_EQ(base64_decode("+/+/"), high);
 }
 
-TEST(Base64, RefusesAnyOtherSpelling) {
-  EXPECT_FALSE(base64_decode("Zg="));     // length
-  EXPECT_FALSE(base64_decode("Zg"));      // unpadded
-  EXPECT_FALSE(base64_decode("Zh=="));    // trailing bits set
-  EXPECT_FALSE(base64_decode("-_-_"));    // the url alphabet
-  EXPECT_FALSE(base64_decode("Z==="));    // too much padding
-  EXPECT_FALSE(base64_decode("Zm9v\n"));  // whitespace
-  EXPECT_FALSE(base64_decode("Z=g="));    // padding inside
+// Canonical, as a token API asks: one spelling.
+TEST(Base64, CanonicalRefusesAnyOtherSpelling) {
+  const auto canonical = [](std::string_view text) { return base64_decode(text, Strictness::canonical); };
+  EXPECT_FALSE(canonical("Zg="));     // length
+  EXPECT_FALSE(canonical("Zg"));      // unpadded
+  EXPECT_FALSE(canonical("Zh=="));    // trailing bits set
+  EXPECT_FALSE(canonical("-_-_"));    // the url alphabet
+  EXPECT_FALSE(canonical("Z==="));    // too much padding
+  EXPECT_FALSE(canonical("Zm9v\n"));  // whitespace
+  EXPECT_FALSE(canonical("Z=g="));    // padding inside
+  EXPECT_EQ(canonical("Zg=="), bytes("f"));
+}
+
+// Lenient by default (0.13.0, the maintainer's ruling): padding or none, and trailing bits
+// ignored; the alphabet still holds.
+TEST(Base64, LenientByDefault) {
+  EXPECT_EQ(base64_decode("Zg"), bytes("f"));
+  EXPECT_EQ(base64_decode("Zg="), bytes("f"));
+  EXPECT_EQ(base64_decode("Zh=="), bytes("f"));
+  EXPECT_FALSE(base64_decode("-_-_"));
+  EXPECT_FALSE(base64_decode("Z==="));
+  EXPECT_FALSE(base64_decode("Z=g="));
+  // Whitespace is skipped, wherever it falls.
+  EXPECT_EQ(base64_decode("Zm9v\n"), bytes("foo"));
+  EXPECT_EQ(base64_decode("Zm9v\r\nYmFy\n"), bytes("foobar"));
+  EXPECT_EQ(base64_decode(" Zg = = \n"), bytes("f"));
+  EXPECT_EQ(base64_decode("Zg==\n"), bytes("f"));
+  EXPECT_FALSE(base64_decode("Z\n"));
 }
 
 TEST(Base64Url, UnpaddedByDefault) {
@@ -64,14 +84,20 @@ TEST(Base64Url, PaddedWhenAsked) {
   EXPECT_EQ(base64url(bytes("f"), Padding::padded), "Zg==");
   EXPECT_EQ(base64url(bytes("fo"), Padding::padded), "Zm8=");
   EXPECT_EQ(base64url_decode("Zg==", Padding::padded), bytes("f"));
-  EXPECT_FALSE(base64url_decode("Zg", Padding::padded));
-  EXPECT_FALSE(base64url_decode("Zg==", Padding::none));
+  EXPECT_FALSE(base64url_decode("Zg", Padding::padded, Strictness::canonical));
+  EXPECT_FALSE(base64url_decode("Zg==", Padding::none, Strictness::canonical));
+  // Lenient, either is taken.
+  EXPECT_EQ(base64url_decode("Zg", Padding::padded), bytes("f"));
+  EXPECT_EQ(base64url_decode("Zg==", Padding::none), bytes("f"));
 }
 
-TEST(Base64Url, RefusesAnyOtherSpelling) {
-  EXPECT_FALSE(base64url_decode("Z"));   // a length no encoder makes
-  EXPECT_FALSE(base64url_decode("Zh"));  // trailing bits set
-  EXPECT_FALSE(base64url_decode("+/"));  // the standard alphabet
+TEST(Base64Url, CanonicalRefusesAnyOtherSpelling) {
+  EXPECT_FALSE(base64url_decode("Z", Padding::none, Strictness::canonical));   // a length no encoder makes
+  EXPECT_FALSE(base64url_decode("Zh", Padding::none, Strictness::canonical));  // trailing bits set
+  EXPECT_FALSE(base64url_decode("+/", Padding::none, Strictness::canonical));  // the standard alphabet
+  EXPECT_FALSE(base64url_decode("Z"));
+  EXPECT_EQ(base64url_decode("Zh"), bytes("f"));
+  EXPECT_FALSE(base64url_decode("+/"));
 }
 
 TEST(Base32, MatchesRfc4648UpperCaseUnpadded) {
@@ -89,11 +115,21 @@ TEST(Base32, DecodesEitherCase) {
   EXPECT_EQ(base32_decode("mzxw6ytboi"), bytes("foobar"));
 }
 
-TEST(Base32, RefusesAnyOtherSpelling) {
-  EXPECT_FALSE(base32_decode("MZXW6YTBOI======"));  // padding
-  EXPECT_FALSE(base32_decode("MZ"));                // trailing bits set
-  EXPECT_FALSE(base32_decode("M"));                 // a length no encoder makes
-  EXPECT_FALSE(base32_decode("MZ1"));               // outside the alphabet
+TEST(Base32, CanonicalRefusesAnyOtherSpelling) {
+  const auto canonical = [](std::string_view text) { return base32_decode(text, Strictness::canonical); };
+  EXPECT_FALSE(canonical("MZXW6YTBOI======"));  // padding
+  EXPECT_FALSE(canonical("MZ"));                // trailing bits set
+  EXPECT_FALSE(canonical("M"));                 // a length no encoder makes
+  EXPECT_FALSE(canonical("MZ1"));               // outside the alphabet
+}
+
+// Lenient by default: padding and trailing bits taken, as authenticator apps print them.
+TEST(Base32, LenientByDefault) {
+  EXPECT_EQ(base32_decode("MZXW6YTBOI======"), bytes("foobar"));
+  EXPECT_EQ(base32_decode("MZ"), bytes("f"));
+  EXPECT_EQ(base32_decode("MZXW 6YTB OI"), bytes("foobar"));
+  EXPECT_FALSE(base32_decode("M"));
+  EXPECT_FALSE(base32_decode("MZ1"));
 }
 
 TEST(Base32, DecodesASecretIntoSecureMemory) {

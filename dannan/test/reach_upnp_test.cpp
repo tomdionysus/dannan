@@ -79,7 +79,13 @@ TEST(Upnp, KnowsAPrivateWan) {
 struct FakeIgd {
   asio::io_context io;
   asio::ip::tcp::acceptor acceptor{io, {asio::ip::address_v4::loopback(), 0}};
-  std::map<std::string, std::pair<std::string, std::string>> mappings;
+  // By "port/protocol": the client, the port and the description.
+  struct Entry {
+    std::string client;
+    std::string port;
+    std::string description;
+  };
+  std::map<std::string, Entry> mappings;
   std::string status = "Connected";
   std::thread thread;
   std::atomic<bool> stopping{false};
@@ -134,16 +140,18 @@ struct FakeIgd {
       } else if (head.find("#GetExternalIPAddress") != std::string::npos) {
         reply = "<s:Envelope><s:Body><u:R><NewExternalIPAddress>203.0.113.5</NewExternalIPAddress></u:R></s:Body></s:Envelope>";
       } else if (head.find("#GetSpecificPortMappingEntry") != std::string::npos) {
-        const auto found = mappings.find(value("NewExternalPort"));
+        const auto found = mappings.find(value("NewExternalPort") + "/" + value("NewProtocol"));
         reply = found == mappings.end()
                     ? "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>714</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
-                    : "<s:Envelope><s:Body><u:R><NewInternalPort>" + found->second.second + "</NewInternalPort><NewInternalClient>" + found->second.first +
-                          "</NewInternalClient></u:R></s:Body></s:Envelope>";
+                    : "<s:Envelope><s:Body><u:R><NewInternalPort>" + found->second.port + "</NewInternalPort><NewInternalClient>" + found->second.client +
+                          "</NewInternalClient><NewPortMappingDescription>" + found->second.description +
+                          "</NewPortMappingDescription></u:R></s:Body></s:Envelope>";
       } else if (head.find("#AddPortMapping") != std::string::npos) {
-        mappings[value("NewExternalPort")] = {value("NewInternalClient"), value("NewInternalPort")};
+        mappings[value("NewExternalPort") + "/" + value("NewProtocol")] = {value("NewInternalClient"), value("NewInternalPort"),
+                                                                           value("NewPortMappingDescription")};
         reply = "<s:Envelope><s:Body><u:R/></s:Body></s:Envelope>";
       } else if (head.find("#DeletePortMapping") != std::string::npos) {
-        mappings.erase(value("NewExternalPort"));
+        mappings.erase(value("NewExternalPort") + "/" + value("NewProtocol"));
         reply = "<s:Envelope><s:Body><u:R/></s:Body></s:Envelope>";
       }
     }
@@ -175,6 +183,25 @@ TEST(Upnp, MapsAPortThroughAGateway) {
   EXPECT_FALSE(gateway.discover(std::chrono::seconds(2), error)->usable);
 }
 
+// A gateway's protocol is the caller's (0.13.0, the audit): a UDP mapping is its own, apart from
+// TCP's on the same port, and a mapping reads back its description.
+TEST(Upnp, AGatewayMapsTheProtocolItWasMadeFor) {
+  FakeIgd igd;
+  UpnpGateway udp({igd.location()}, 1 << 20, "UDP");
+  UpnpGateway tcp({igd.location()});
+  std::string error;
+  ASSERT_TRUE(udp.discover(std::chrono::seconds(2), error)) << error;
+  ASSERT_TRUE(tcp.discover(std::chrono::seconds(2), error)) << error;
+  EXPECT_EQ(udp.add(5353, 5353, "127.0.0.1", "dns 5353", 0), "");
+  const auto made = udp.mapping(5353);
+  ASSERT_TRUE(made);
+  EXPECT_EQ(made->description, "dns 5353");
+  EXPECT_FALSE(tcp.mapping(5353));
+  EXPECT_EQ(udp.remove(5353), 0);
+  EXPECT_FALSE(udp.mapping(5353));
+  EXPECT_THROW(UpnpGateway({}, 1 << 20, "SCTP"), std::invalid_argument);
+}
+
 TEST(Upnp, ADiscoveryThatFindsNothingSaysSo) {
   UpnpGateway gateway({"http://127.0.0.1:1/rootDesc.xml"});
   std::string error;
@@ -182,10 +209,74 @@ TEST(Upnp, ADiscoveryThatFindsNothingSaysSo) {
   EXPECT_FALSE(error.empty());
 }
 
-TEST(ExternalIp, AcceptsOnlyAnIpv4Literal) {
+// A device on the LAN is not trusted (the audit, 2026-11-29): whatever it claims or sends, the
+// node holds at most its bound of it, and a malformed answer is an error, never a throw.
+struct HostileDevice {
+  asio::io_context io;
+  asio::ip::tcp::acceptor acceptor{io, {asio::ip::address_v4::loopback(), 0}};
+  std::string head;
+  size_t body_bytes = 0;
+  std::thread thread;
+  std::atomic<bool> stopping{false};
+
+  HostileDevice(std::string response_head, size_t body) : head(std::move(response_head)), body_bytes(body) {
+    thread = std::thread([this] {
+      while (!stopping) {
+        asio::ip::tcp::socket socket(io);
+        boost::system::error_code error;
+        acceptor.accept(socket, error);
+        if (error || stopping) return;
+        asio::streambuf request;
+        asio::read_until(socket, request, "\r\n\r\n", error);
+        asio::write(socket, asio::buffer(head), error);
+        const std::string chunk(64 * 1024, 'x');
+        for (size_t sent = 0; sent < body_bytes && !error; sent += chunk.size()) asio::write(socket, asio::buffer(chunk), error);
+      }
+    });
+  }
+  ~HostileDevice() {
+    stopping = true;
+    boost::system::error_code ignored;
+    asio::ip::tcp::socket wake(io);
+    wake.connect(acceptor.local_endpoint(), ignored);
+    thread.join();
+  }
+  std::string location() const { return "http://127.0.0.1:" + std::to_string(acceptor.local_endpoint().port()) + "/rootDesc.xml"; }
+};
+
+TEST(Upnp, AClaimedLengthPastTheBoundIsRefusedNotAllocated) {
+  HostileDevice device("HTTP/1.1 200 OK\r\nContent-Length: 1000000000000000\r\n\r\n", 0);
+  UpnpGateway gateway({device.location()}, 1 << 20);
+  std::string error;
+  EXPECT_FALSE(gateway.discover(std::chrono::seconds(2), error));
+  EXPECT_NE(error.find("bound"), std::string::npos) << error;
+}
+
+TEST(Upnp, ABodyWithoutALengthIsReadOnlyToTheBound) {
+  HostileDevice device("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n", 4u << 20);
+  UpnpGateway gateway({device.location()}, 1 << 20);
+  std::string error;
+  EXPECT_FALSE(gateway.discover(std::chrono::seconds(5), error));
+  EXPECT_NE(error.find("bound"), std::string::npos) << error;
+}
+
+TEST(Upnp, AMalformedLengthIsAnErrorNotAThrow) {
+  HostileDevice device("HTTP/1.1 200 OK\r\nContent-Length: lots\r\n\r\n", 0);
+  UpnpGateway gateway({device.location()});
+  std::string error;
+  EXPECT_NO_THROW(EXPECT_FALSE(gateway.discover(std::chrono::seconds(2), error)));
+  EXPECT_FALSE(error.empty());
+}
+
+// Either family by default (0.13.0, the audit: IPv4 only before), or the one asked for.
+TEST(ExternalIp, AcceptsAnAddressLiteralOfTheFamilyAskedFor) {
   EXPECT_EQ(external_ip_from_body("  198.51.100.7\n"), "198.51.100.7");
+  EXPECT_EQ(external_ip_from_body("2001:db8::1\n"), "2001:db8::1");
   EXPECT_THROW(external_ip_from_body("<html>"), std::runtime_error);
-  EXPECT_THROW(external_ip_from_body("2001:db8::1"), std::runtime_error);
+  EXPECT_EQ(external_ip_from_body("198.51.100.7", AddressFamily::v4), "198.51.100.7");
+  EXPECT_THROW(external_ip_from_body("2001:db8::1", AddressFamily::v4), std::runtime_error);
+  EXPECT_EQ(external_ip_from_body("2001:db8::1", AddressFamily::v6), "2001:db8::1");
+  EXPECT_THROW(external_ip_from_body("198.51.100.7", AddressFamily::v6), std::runtime_error);
 }
 
 }  // namespace

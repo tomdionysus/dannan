@@ -261,6 +261,31 @@ TEST(StreamListener, HandsUpAPlaintextConnectionThatWorksAsASocket) {
   listener.stop();
 }
 
+// The listening socket's options are the caller's (0.13.0, the audit): with SO_REUSEPORT two
+// listeners share a port; without it the second cannot bind.
+TEST(StreamListener, ReusePortLetsTwoListenersShareAPort) {
+#ifdef SO_REUSEPORT
+  Io io;
+  auto shared = plain_config();
+  shared.reuse_port = true;
+  shared.backlog = 16;
+  StreamListener first(io.context, shared);
+  first.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {});
+  ASSERT_NE(first.port(), 0);
+  shared.port = first.port();
+  StreamListener second(io.context, shared);
+  EXPECT_NO_THROW(second.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {}));
+  auto alone = plain_config();
+  alone.port = first.port();
+  StreamListener third(io.context, alone);
+  EXPECT_ANY_THROW(third.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {}));
+  second.stop();
+  first.stop();
+#else
+  GTEST_SKIP() << "no SO_REUSEPORT here";
+#endif
+}
+
 // Every accepted socket sends at once (TCP_NODELAY): a public protocol's small
 // packets, MQTT's PUBACK among them, never wait on Nagle behind the peer's
 // delayed ACK (Lir: about 40 ms). A protocol that wants Nagle back says so.
@@ -354,13 +379,16 @@ TEST(StreamListener, StopsAtOnceOnAContextThatNeverRan) {
   EXPECT_TRUE(refused);
 }
 
-// TLS at accept, with the listener's minimum version: 1.3 only refuses a 1.2 client.
+// TLS at accept, with the listener's minimum version: a 1.3 minimum refuses a 1.2 client,
+// and the default (1.2 since 0.13.0, the audit) does not.
 TEST(StreamListener, ServesTlsAtItsMinimumVersion) {
   Io io;
   Pki pki;
   auto certificates = std::make_shared<Certificates>(pki.server());
   Served served;
-  StreamListener listener(io.context, tls_config(certificates));
+  auto strict = tls_config(certificates);
+  strict.tls.minimum = TlsVersion::tls13;
+  StreamListener listener(io.context, strict);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -378,9 +406,9 @@ TEST(StreamListener, ServesTlsAtItsMinimumVersion) {
   EXPECT_TRUE(eventually([&] { return listener.counters().handshakes_failed == 1; }));
   EXPECT_EQ(served.count(), 1u);
 
-  // Lugh's LDAP allows 1.2 for old clients: the minimum is per listener.
+  // The default takes a 1.2 client (Lugh's LDAP's old clients among them).
   auto lenient = tls_config(certificates, "ldaps");
-  lenient.tls.minimum = TlsVersion::tls12;
+  EXPECT_EQ(lenient.tls.minimum, TlsVersion::tls12);
   StreamListener ldaps(io.context, lenient);
   ldaps.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   Client legacy;
@@ -593,7 +621,8 @@ TEST(Certificates, AReloadReachesEveryListenerItServesAndAFailureKeepsTheOld) {
     const auto size = BIO_get_mem_data(out.get(), &bytes);
     write(paths.key, std::string(bytes, static_cast<size_t>(size)));
   }
-  refused("an encrypted key, which is not supported");
+  // Given no passphrase (0.13.0: one may be given; AnEncryptedKeyOpensWithItsPassphrase).
+  refused("an encrypted key, and no passphrase given for it");
   write(paths.key, renewed.key);
   std::filesystem::remove(paths.client_ca);
   EXPECT_THROW(certificates->reload(), std::runtime_error);
@@ -791,6 +820,120 @@ TEST(StreamConnector, ChecksTheServersChainAndNameOverTls) {
   listener.stop();
 }
 
+// Every check of the server is the caller's to choose (0.13.0, the audit; the maintainer: "If
+// it needs to be secure, give options for it to be secure"): the default refuses what does not
+// verify; chain_only takes any name; record_only takes anything and keeps the verdict; none
+// checks nothing; a pin holds whatever else is chosen; no trust named means the system's.
+TEST(StreamConnector, EveryCheckOfTheServerIsTheCallersToChoose) {
+  Io io;
+  Pki pki;
+  auto server = std::make_shared<Certificates>(named_server(pki, "named", "DNS:localhost,IP:127.0.0.1"));
+  StreamListener listener(io.context, tls_config(server, "tls"));
+  listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
+  write(pki.dir.path() / "trust.pem", pki.ca.certificate().pem());
+  write(pki.dir.path() / "stranger.pem", pki.stranger.certificate().pem());
+  const auto trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
+  const auto stranger = std::make_shared<ClientTrust>(pki.dir.path() / "stranger.pem");
+  ConnectorConfig settings;
+  settings.name = "client";
+  StreamConnector connector(io.context.get_executor(), settings);
+  const auto tls = [&](std::shared_ptr<const ClientTrust> by, ServerVerify verify, std::string name = {}) {
+    ClientTls out;
+    out.trust = std::move(by);
+    out.verify = verify;
+    out.server_name = std::move(name);
+    return out;
+  };
+  const auto port = listener.port();
+
+  // The leaf's thumbprint, from a connection that verified.
+  const auto good = connect_now(connector, io, "127.0.0.1", port, tls(trust, ServerVerify::chain_and_name));
+  ASSERT_TRUE(good.stream) << good.why;
+  ASSERT_TRUE(good.stream->peer_certificate());
+  const auto leaf = good.stream->peer_certificate()->thumbprint;
+
+  // A chain nobody vouches for: refused by default and under chain_only, taken under
+  // record_only (the verdict kept: not verified) and under none.
+  EXPECT_FALSE(connect_now(connector, io, "127.0.0.1", port, tls(stranger, ServerVerify::chain_and_name)).stream);
+  EXPECT_FALSE(connect_now(connector, io, "127.0.0.1", port, tls(stranger, ServerVerify::chain_only)).stream);
+  const auto recorded = connect_now(connector, io, "127.0.0.1", port, tls(stranger, ServerVerify::record_only));
+  ASSERT_TRUE(recorded.stream) << recorded.why;
+  ASSERT_TRUE(recorded.stream->peer_certificate());
+  EXPECT_FALSE(recorded.stream->peer_certificate()->verified);
+  EXPECT_FALSE(recorded.stream->peer_certificate()->reason.empty());
+  EXPECT_EQ(ask(recorded.stream, "taken"), "taken");
+  const auto unchecked = connect_now(connector, io, "127.0.0.1", port, tls(nullptr, ServerVerify::none));
+  ASSERT_TRUE(unchecked.stream) << unchecked.why;
+  EXPECT_EQ(ask(unchecked.stream, "open"), "open");
+
+  // A name the certificate does not carry: refused by default, taken under chain_only, and
+  // taken under record_only with the mismatch in its verdict.
+  EXPECT_FALSE(connect_now(connector, io, "127.0.0.1", port, tls(trust, ServerVerify::chain_and_name, "other.example")).stream);
+  EXPECT_TRUE(connect_now(connector, io, "127.0.0.1", port, tls(trust, ServerVerify::chain_only, "other.example")).stream);
+  const auto misnamed = connect_now(connector, io, "127.0.0.1", port, tls(trust, ServerVerify::record_only, "other.example"));
+  ASSERT_TRUE(misnamed.stream) << misnamed.why;
+  EXPECT_FALSE(misnamed.stream->peer_certificate()->verified);
+
+  // Pinned: the leaf's own thumbprint is taken even with nothing else checked, and another
+  // refused even where the chain verifies.
+  auto pinned = tls(nullptr, ServerVerify::none);
+  pinned.pinned = {leaf};
+  EXPECT_TRUE(connect_now(connector, io, "127.0.0.1", port, pinned).stream);
+  auto mispinned = tls(trust, ServerVerify::chain_and_name);
+  mispinned.pinned = {std::array<uint8_t, 32>{}};
+  const auto refused = connect_now(connector, io, "127.0.0.1", port, mispinned);
+  EXPECT_FALSE(refused.stream);
+  EXPECT_NE(refused.why.find("pinned"), std::string::npos) << refused.why;
+
+  // No trust named under a checking mode: the system's, which does not know this test's CA.
+  const auto system = connect_now(connector, io, "127.0.0.1", port, tls(nullptr, ServerVerify::chain_and_name));
+  EXPECT_FALSE(system.stream);
+  EXPECT_NE(system.why.find("certificate"), std::string::npos) << system.why;
+
+  // An SNI of the caller's, or none, does not change what is checked.
+  auto own_sni = tls(trust, ServerVerify::chain_and_name, "localhost");
+  own_sni.sni = "service.internal";
+  EXPECT_TRUE(connect_now(connector, io, "127.0.0.1", port, own_sni).stream);
+  own_sni.sni = "";
+  EXPECT_TRUE(connect_now(connector, io, "127.0.0.1", port, own_sni).stream);
+  connector.close_all();
+  listener.stop();
+}
+
+// What a TLS context offers is the caller's too: its highest version, and an old one for old
+// devices (a 1.0 minimum and security level 0 take a 1.0 client).
+TEST(StreamListener, TheVersionsAndTuningAreTheCallers) {
+  Io io;
+  Pki pki;
+  auto certificates = std::make_shared<Certificates>(pki.server());
+  Served served;
+  auto capped = tls_config(certificates, "capped");
+  capped.tls.tuning.maximum = TlsVersion::tls12;
+  StreamListener listener(io.context, capped);
+  listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
+    echo(stream);
+    served.handler()(std::move(stream));
+  });
+  Client modern;
+  ASSERT_FALSE(modern.connect_tls(listener.port()));
+  EXPECT_EQ(SSL_version(modern.tls->native_handle()), TLS1_2_VERSION);
+  EXPECT_EQ(modern.round_trip(*modern.tls, "capped"), "capped");
+
+  auto old = tls_config(certificates, "old");
+  old.tls.minimum = TlsVersion::tls10;
+  old.tls.tuning.security_level = 0;
+  StreamListener legacy(io.context, old);
+  legacy.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
+  Client device;
+  SSL_CTX_set_security_level(device.context.native_handle(), 0);
+  SSL_CTX_set_min_proto_version(device.context.native_handle(), TLS1_VERSION);
+  ASSERT_FALSE(device.connect_tls(legacy.port(), TLS1_VERSION));
+  EXPECT_EQ(SSL_version(device.tls->native_handle()), TLS1_VERSION);
+  EXPECT_EQ(device.round_trip(*device.tls, "ancient"), "ancient");
+  legacy.stop();
+  listener.stop();
+}
+
 // --- No RSA (0.12.3) -----------------------------------------------------------------
 
 using PkeyPointer = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
@@ -892,6 +1035,7 @@ TEST(Certificates, RefuseAnyRsaInTheChainOrTheClientBundle) {
     ADD_FAILURE() << "an RSA certificate loaded";
   } catch (const std::runtime_error& error) {
     EXPECT_NE(std::string(error.what()).find("RSA"), std::string::npos) << error.what();
+    EXPECT_EQ(std::string(error.what()).rfind(rsa_paths.chain.string(), 0), 0u) << error.what();
   }
   const auto rsa_ca = made(rsa.get(), rsa.get(), nullptr, true);
   const auto under_rsa = made(leaf_key.native_handle(), rsa.get(), &rsa_ca, false);
@@ -904,9 +1048,9 @@ TEST(Certificates, RefuseAnyRsaInTheChainOrTheClientBundle) {
   EXPECT_THROW(Certificates{good}, std::runtime_error);
 }
 
-// Out, the connector takes no RSA from a server: not an RSA certificate, and not an ECDSA
-// one whose chain reaches an RSA root, though the trust vouches for both; an ECDSA chain to an
-// ECDSA root connects.
+// Out, the connector takes no RSA from a server under any verify mode: not an RSA
+// certificate, and not an ECDSA one whose chain reaches an RSA root, though the trust vouches
+// for both; an ECDSA chain to an ECDSA root connects.
 TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
   Io io;
   test::TempDir dir;
@@ -924,20 +1068,62 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
   ConnectorConfig settings;
   settings.name = "out";
   StreamConnector connector(io.context.get_executor(), settings);
-  ClientTls tls;
-  tls.trust = trust;
-
   OutsideServer rsa_server(rsa_leaf_certificate.pem + rsa_ca.pem, pem_of(rsa_leaf_key.get()));
-  const auto rsa_leaf = connect_now(connector, io, "127.0.0.1", rsa_server.port(), tls);
-  EXPECT_FALSE(rsa_leaf.stream);
   OutsideServer rsa_rooted(under_rsa.pem + rsa_ca.pem, key_pem(leaf_key));
-  const auto rsa_root = connect_now(connector, io, "127.0.0.1", rsa_rooted.port(), tls);
-  EXPECT_FALSE(rsa_root.stream);
   OutsideServer ec_rooted(under_ec.pem + ec_ca.pem, key_pem(leaf_key));
-  const auto ec = connect_now(connector, io, "127.0.0.1", ec_rooted.port(), tls);
-  EXPECT_TRUE(ec.stream) << ec.why;
-  EXPECT_EQ(connector.counters().handshakes_failed, 2u);
+  uint64_t refused = 0;
+  for (const auto verify : {ServerVerify::chain_and_name, ServerVerify::chain_only, ServerVerify::record_only, ServerVerify::none}) {
+    ClientTls tls;
+    tls.trust = trust;
+    tls.verify = verify;
+    const auto rsa_leaf = connect_now(connector, io, "127.0.0.1", rsa_server.port(), tls);
+    EXPECT_FALSE(rsa_leaf.stream) << static_cast<int>(verify);
+    const auto rsa_root = connect_now(connector, io, "127.0.0.1", rsa_rooted.port(), tls);
+    EXPECT_FALSE(rsa_root.stream) << static_cast<int>(verify);
+    refused += 2;
+    const auto ec = connect_now(connector, io, "127.0.0.1", ec_rooted.port(), tls);
+    EXPECT_TRUE(ec.stream) << static_cast<int>(verify) << ": " << ec.why;
+  }
+  EXPECT_EQ(connector.counters().handshakes_failed, refused);
+  // An external system that forces RSA (the maintainer's rule): allowed on that connection
+  // alone, the chain still checked against the trust; the next connection refuses again.
+  ClientTls allowed;
+  allowed.trust = trust;
+  allowed.allow_rsa = true;
+  const auto external = connect_now(connector, io, "127.0.0.1", rsa_server.port(), allowed);
+  EXPECT_TRUE(external.stream) << external.why;
+  EXPECT_TRUE(external.stream && external.stream->peer_certificate() && external.stream->peer_certificate()->verified);
+  const auto external_rooted = connect_now(connector, io, "127.0.0.1", rsa_rooted.port(), allowed);
+  EXPECT_TRUE(external_rooted.stream) << external_rooted.why;
+  ClientTls again;
+  again.trust = trust;
+  EXPECT_FALSE(connect_now(connector, io, "127.0.0.1", rsa_server.port(), again).stream);
   connector.close_all();
+}
+
+// A caller's own TLS lists cannot bring RSA back: signature algorithms naming it are refused,
+// either end, saying so.
+TEST(StreamConnector, ACallersListCannotBringRsaBack) {
+  Io io;
+  Pki pki;
+  StreamListener listener(io.context, tls_config(std::make_shared<Certificates>(named_server(pki, "named", "IP:127.0.0.1")), "tls"));
+  listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
+  write(pki.dir.path() / "trust.pem", pki.ca.certificate().pem());
+  ConnectorConfig settings;
+  settings.name = "out";
+  StreamConnector connector(io.context.get_executor(), settings);
+  ClientTls tls;
+  tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
+  tls.tuning.signature_algorithms = "ECDSA+SHA256:rsa_pss_rsae_sha256";
+  const auto refused = connect_now(connector, io, "127.0.0.1", listener.port(), tls);
+  EXPECT_FALSE(refused.stream);
+  EXPECT_NE(refused.why.find("name RSA"), std::string::npos) << refused.why;
+  tls.tuning.signature_algorithms = "ECDSA+SHA256";
+  tls.tuning.ciphers = "DEFAULT";
+  const auto chosen = connect_now(connector, io, "127.0.0.1", listener.port(), tls);
+  EXPECT_TRUE(chosen.stream) << chosen.why;
+  connector.close_all();
+  listener.stop();
 }
 
 // In, a listener asking for client certificates takes none that uses RSA: an RSA one is never
@@ -978,6 +1164,61 @@ TEST(StreamListener, TakesNoClientCertificateThatUsesRsa) {
     EXPECT_FALSE(presented && presented->thumbprint == sha256(rsa_signed.der)) << "an RSA-signed client certificate was kept";
   }
   EXPECT_GE(listener.counters().handshakes_failed, 1u);
+  listener.stop();
+}
+
+// An encrypted key opens with the operator's passphrase; without one, or with a wrong one, it is
+// refused naming its path (0.13.0, the audit).
+TEST(Certificates, AnEncryptedKeyOpensWithItsPassphrase) {
+  Pki pki;
+  auto paths = pki.server("sealed");
+  const auto key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
+  const auto issued = pki.ca.issue(identity::NodeId::random(), key.public_key(), 5, now_ms() - 60000);
+  write(paths.chain, issued.pem() + pki.ca.certificate().pem());
+  std::unique_ptr<BIO, decltype(&BIO_free)> out(BIO_new(BIO_s_mem()), BIO_free);
+  const std::string phrase = "a good passphrase";
+  ASSERT_EQ(PEM_write_bio_PrivateKey(out.get(), key.native_handle(), EVP_aes_256_cbc(), reinterpret_cast<const unsigned char*>(phrase.data()),
+                                     static_cast<int>(phrase.size()), nullptr, nullptr),
+            1);
+  char* data = nullptr;
+  const auto size = BIO_get_mem_data(out.get(), &data);
+  write(paths.key, std::string(data, static_cast<size_t>(size)));
+  try {
+    Certificates refused(paths);
+    ADD_FAILURE() << "an encrypted key opened without its passphrase";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find("passphrase"), std::string::npos) << error.what();
+  }
+  EXPECT_THROW(Certificates(paths, [] { return std::string("the wrong one"); }), std::runtime_error);
+  EXPECT_NO_THROW(Certificates(paths, [phrase] { return phrase; }));
+}
+
+// A hashed directory of CAs is trust too (c_rehash's names), as an operator's host may keep only
+// that.
+TEST(StreamConnector, TrustsAHashedDirectory) {
+  Io io;
+  Pki pki;
+  auto server = std::make_shared<Certificates>(named_server(pki, "named", "DNS:localhost,IP:127.0.0.1"));
+  StreamListener listener(io.context, tls_config(server, "tls"));
+  listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
+  const auto directory = pki.dir.path() / "certs";
+  std::filesystem::create_directories(directory);
+  const auto pem = pki.ca.certificate().pem();
+  std::unique_ptr<BIO, decltype(&BIO_free)> in(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), BIO_free);
+  std::unique_ptr<X509, decltype(&X509_free)> ca(PEM_read_bio_X509(in.get(), nullptr, nullptr, nullptr), X509_free);
+  ASSERT_TRUE(ca);
+  char hashed[16];
+  std::snprintf(hashed, sizeof(hashed), "%08lx.0", X509_subject_name_hash(ca.get()));
+  write(directory / hashed, pem);
+  ClientTls tls;
+  tls.trust = std::make_shared<ClientTrust>(std::filesystem::path{}, directory);
+  ConnectorConfig settings;
+  settings.name = "client";
+  StreamConnector connector(io.context.get_executor(), settings);
+  const auto made = connect_now(connector, io, "127.0.0.1", listener.port(), tls);
+  ASSERT_TRUE(made.stream) << made.why;
+  EXPECT_TRUE(made.stream->peer_certificate()->verified);
+  connector.close_all();
   listener.stop();
 }
 

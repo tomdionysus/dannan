@@ -15,6 +15,7 @@
 #include <atomic>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
+#include <cmath>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -74,6 +75,14 @@ GateConfig even_share() {
   return config;
 }
 
+// Macha's pacing, asked for: half a core for everything else, contended or not.
+GateConfig paced() {
+  GateConfig config;
+  config.cpu_target = 0.5;
+  config.pace_only_when_contended = false;
+  return config;
+}
+
 WorkerPoolConfig one_thread() {
   WorkerPoolConfig config;
   config.threads = 1;
@@ -107,8 +116,15 @@ TEST(ClassGate, PacesOnlyTheBackgroundClasses) {
   EXPECT_THROW((void)ClassGate(WorkClass::control), std::invalid_argument);
   EXPECT_THROW((void)ClassGate(WorkClass::foreground), std::invalid_argument);
   GateConfig bad;
-  bad.cpu_target = 0.0;
+  bad.cpu_target = -0.5;
   EXPECT_THROW((void)ClassGate(WorkClass::loader, bad), std::invalid_argument);
+  bad.cpu_target = std::nan("");
+  EXPECT_THROW((void)ClassGate(WorkClass::loader, bad), std::invalid_argument);
+  // Any positive target, past one core too (0.13.0, the audit), and 0, no pacing.
+  GateConfig many;
+  many.cpu_target = 12.0;
+  EXPECT_NO_THROW((void)ClassGate(WorkClass::loader, many));
+  EXPECT_NO_THROW((void)ClassGate(WorkClass::loader, GateConfig{}));
   ClassGates gates;
   EXPECT_EQ(gates.gate(WorkClass::loader).work(), WorkClass::loader);
   EXPECT_EQ(gates.gate(WorkClass::speculative).work(), WorkClass::speculative);
@@ -218,7 +234,7 @@ TEST(ClassGate, ALoopsBurstEarnsItsRest) {
 TEST(ClassGate, ScalesByTheLoadOfEverythingElseAndRestsTasksByIt) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGate gate(WorkClass::speculative, {}, &time, cpu.process_source());
+  ClassGate gate(WorkClass::speculative, paced(), &time, cpu.process_source());
   EXPECT_DOUBLE_EQ(gate.cpu_scale(), 1.0);
   time.advance(1s);
   cpu.process = 1.0;
@@ -245,11 +261,61 @@ TEST(ClassGate, ScalesByTheLoadOfEverythingElseAndRestsTasksByIt) {
 TEST(ClassGate, TheScaleHasAFloor) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGate gate(WorkClass::loader, {}, &time, cpu.process_source());
+  ClassGate gate(WorkClass::loader, paced(), &time, cpu.process_source());
   (void)gate.cpu_scale();
   time.advance(1s);
   cpu.process = 1000.0;
   EXPECT_DOUBLE_EQ(gate.cpu_scale(), 0.05);
+}
+
+// By default nothing is paced by CPU (0.13.0, the audit): however loaded the process, the
+// budget is whole and a task earns no rest.
+TEST(ClassGate, PacesNothingByCpuUnlessAskedTo) {
+  EXPECT_DOUBLE_EQ(background_cpu_scale(100.0, 0.0, 1.0, 0.0), 1.0);
+  test::SteppedTime time;
+  FakeCpu cpu;
+  ClassGate gate(WorkClass::loader, {}, &time, cpu.process_source());
+  (void)gate.cpu_scale();
+  time.advance(1s);
+  cpu.process = 1000.0;
+  EXPECT_DOUBLE_EQ(gate.cpu_scale(), 1.0);
+  EXPECT_EQ(gate.charge_and_rest(1.0), 0ms);
+  EXPECT_EQ(gate.rest(), 0ms);
+}
+
+// A target past one core: four cores of everything else is within a target of 4.
+TEST(ClassGate, ATargetMayBeSeveralCores) {
+  test::SteppedTime time;
+  FakeCpu cpu;
+  auto config = paced();
+  config.cpu_target = 4.0;
+  ClassGate gate(WorkClass::loader, config, &time, cpu.process_source());
+  (void)gate.cpu_scale();
+  time.advance(1s);
+  cpu.process = 4.0;
+  EXPECT_DOUBLE_EQ(gate.cpu_scale(), 1.0);
+  time.advance(1s);
+  cpu.process = 12.0;
+  EXPECT_DOUBLE_EQ(gate.cpu_scale(), 0.5);
+}
+
+// Paced only while contended, by default: the same load earns a rest only while work above
+// the class is queued (0.13.0, the audit).
+TEST(ClassGate, ATaskRestsByItsCpuOnlyWhileContended) {
+  test::SteppedTime time;
+  FakeCpu cpu;
+  GateConfig config;
+  config.cpu_target = 0.5;
+  ClassGate gate(WorkClass::loader, config, &time, cpu.process_source());
+  (void)gate.cpu_scale();
+  time.advance(1s);
+  cpu.process = 1.1;
+  EXPECT_EQ(gate.charge_and_rest(0.1), 0ms);
+  gate.note_higher(1);
+  EXPECT_EQ(gate.charge_and_rest(0.1), 100ms);
+  gate.note_higher(-1);
+  time.advance(100ms);
+  EXPECT_EQ(gate.charge_and_rest(0.1), 0ms);
 }
 
 // --- The pool ---------------------------------------------------------------
@@ -459,7 +525,7 @@ TEST(WorkerPool, BackgroundWorkIsPacedNotStoppedWhileTheWorkAboveContends) {
 TEST(WorkerPool, ABackgroundTaskRestsByTheCpuItUsed) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGates gates({}, {}, &time, cpu.process_source());
+  ClassGates gates(paced(), paced(), &time, cpu.process_source());
   WorkerPool pool(one_thread(), gates, nullptr, &time, cpu.thread_source());
   (void)gates.gate(WorkClass::loader).cpu_scale();
   time.advance(1s);

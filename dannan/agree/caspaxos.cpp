@@ -331,7 +331,14 @@ Attempt Attempt::fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name
   if (!(ballot > last)) throw std::invalid_argument("the fast path's ballot is above its last");
   if (values.size() != names.size() || changed_at.size() != names.size()) throw std::invalid_argument("the fast path's last values name a different count");
   Attempt out(std::move(set), slot, ballot, std::move(names), std::move(change), {}, ReplicaSet{});
+  out._previous = changed_at;
   auto changed = out._change(values);
+  // Declined: the same values go back unchanged, an identity change, so the decline is a read.
+  if (changed.decline) {
+    out._declined_change = true;
+    changed.values = values;
+    changed.result.clear();
+  }
   if (changed.values.size() != values.size()) throw std::logic_error("a change returned a different count of values");
   Accept accept{out._prepare.set, std::nullopt, slot, ballot, out._prepare.names, std::move(changed.values), {}, last, std::nullopt};
   for (size_t i = 0; i < values.size(); ++i) accept.changed_at.push_back(accept.values[i] == values[i] ? changed_at[i] : ballot);
@@ -363,6 +370,7 @@ Attempt Attempt::fast_deltas(ReplicaSet set, Slot slot, Ballot ballot, std::vect
   const size_t count = out._prepare.names.size();
   std::vector<Base> bases;
   for (size_t i = 0; i < count; ++i) bases.push_back(Base{last, summaries[i], true, local});
+  out._previous = changed_at;
   auto made = out._deltas_change(bases);
   if (made.decline) {
     out._declined = true;
@@ -451,6 +459,7 @@ std::optional<Accept> Attempt::delta_bases() {
     has_value.push_back(base.has_value ? 1 : 0);
     changed_at.push_back(base.changed_at);
   }
+  _previous = changed_at;
   // An earlier accept of this change is in every base (its ancestry says so): its deltas are
   // already in. It is committed as it stands, the ballot only, never applied twice.
   const auto [found, own] = earlier();
@@ -743,6 +752,8 @@ std::optional<Accept> Attempt::change_bases(std::vector<std::optional<Bytes>> cu
   const auto& set = _prepare.set;
   const size_t count = _prepare.names.size();
   const auto& bases = _bases;
+  _previous.clear();
+  for (const auto& base : bases) _previous.push_back(base.changed_at);
   // An earlier accept of this change is in every base (its ancestry says so, whoever built on
   // it since): the change is already in the values, which are committed as they are (reduced,
   // with an owner's reduction), with that attempt's result.
@@ -756,16 +767,29 @@ std::optional<Accept> Attempt::change_bases(std::vector<std::optional<Bytes>> cu
     return accept;
   }
   auto changed = _change(current);
-  if (changed.values.size() != count) throw std::logic_error("a change returned a different count of values");
-  if (!changed.deltas.empty() && changed.deltas.size() != count) throw std::logic_error("a change returned a different count of deltas");
   // Another proposer may have built on an earlier accept of this change: applied again, it
-  // could be in the value twice. Only a repeatable change goes on.
+  // could be in the value twice. Only a repeatable change goes on. A decline is no exception:
+  // made over a value that may hold this change's own earlier accept, it could refuse what was
+  // in fact taken (a TOTP step written once, then called a replay).
   if (!changed.repeatable && found == Earlier::unknown) {
     _unknown = true;
     _why = "an earlier accept of this change may be in the value found, so it is not applied again: its outcome is unknown";
     _phase = Phase::refused;
     return std::nullopt;
   }
+  // Declined: nothing is applied; the attempt commits the values it found unchanged, an identity
+  // change, so the decline is as strict as a read.
+  if (changed.decline) {
+    _declined_change = true;
+    Accept accept{set, std::nullopt, _prepare.slot, _prepare.ballot, _prepare.names, std::move(current), {}, std::nullopt, std::nullopt};
+    for (const auto& base : bases) accept.changed_at.push_back(base.changed_at);
+    accept.ancestry = descended();
+    note_unchanged(accept);
+    _result.clear();
+    return accept;
+  }
+  if (changed.values.size() != count) throw std::logic_error("a change returned a different count of values");
+  if (!changed.deltas.empty() && changed.deltas.size() != count) throw std::logic_error("a change returned a different count of deltas");
   Accept accept{set, std::nullopt, _prepare.slot, _prepare.ballot, _prepare.names, std::move(changed.values), {}, std::nullopt, std::nullopt};
   for (size_t i = 0; i < count; ++i)
     // Unaltered, a value keeps the ballot that last changed it: a stable fencing token.

@@ -3,7 +3,7 @@
 ## From source
 
 Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.83 or later (Asio,
-headers only), OpenSSL 3 and yaml-cpp; GoogleTest for the tests.
+headers only), OpenSSL 3, yaml-cpp and zlib; GoogleTest for the tests.
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDANNAN_BUILD_TESTING=ON
@@ -42,7 +42,7 @@ A project that fetches Dannan sets it before the fetch, from its own option:
 
 ```cmake
 set(DANNAN_SANITIZE address)   # or thread; a plain variable wins over the cache entry (CMP0126)
-FetchContent_Declare(dannan GIT_REPOSITORY https://github.com/tomdionysus/dannan.git GIT_TAG 0.12.4)
+FetchContent_Declare(dannan GIT_REPOSITORY https://github.com/tomdionysus/dannan.git GIT_TAG 0.13.0)
 FetchContent_MakeAvailable(dannan)
 ```
 
@@ -54,7 +54,7 @@ To check that a build is instrumented, look for the runtime's symbols among the
 library's undefined ones:
 
 ```
-nm -D --undefined-only build/dannan/libdannan.so.0.12.4 | grep -c __asan_    # or __tsan_
+nm -D --undefined-only build/dannan/libdannan.so.0.13.0 | grep -c __asan_    # or __tsan_
 ```
 
 `tools/ci.sh asan` and `tools/ci.sh tsan` build through `DANNAN_SANITIZE` and make

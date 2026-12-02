@@ -42,7 +42,8 @@ HlcStamp decode(std::span<const uint8_t, 8> bytes) noexcept {
 }
 
 HybridClock::HybridClock(const WallClock& wall, HlcCeiling& ceiling, std::chrono::milliseconds max_ahead)
-    : _wall(wall), _store(ceiling), _max_ahead(max_ahead) {
+    : _wall(wall), _store(ceiling), _max_ahead(max_ahead), _reserve(std::max(std::chrono::milliseconds(1), max_ahead * 2 / 5)) {
+  if (max_ahead.count() <= 0) throw std::invalid_argument("a hybrid clock's max_ahead must be positive");
   // Every stamp a run before issued had a physical part at most the ceiling it persisted, so
   // beginning past the ceiling, or at a wall already past it, is after them all.
   const auto persisted = ceiling.load();
@@ -56,7 +57,7 @@ void HybridClock::allow(uint64_t unix_ms, bool on_loop) {
   if (unix_ms <= _ceiling.load()) return;
   Lock lock(_raising);
   if (unix_ms <= _ceiling.load()) return;
-  const auto raised = unix_ms + static_cast<uint64_t>(reserve.count());
+  const auto raised = unix_ms + static_cast<uint64_t>(_reserve.count());
   _store.raise(raised);
   _ceiling.store(raised);
   if (!on_loop) ++_raises_off_loop;
@@ -160,9 +161,9 @@ HlcStats HybridClock::stats() const {
 void HybridClock::keep_ahead() {
   if (!_issued.load()) return;
   const auto issued = HlcStamp{_last.load()}.unix_ms();
-  if (_ceiling.load() >= issued + static_cast<uint64_t>(reserve.count())) return;
+  if (_ceiling.load() >= issued + static_cast<uint64_t>(_reserve.count())) return;
   Lock lock(_raising);
-  const auto raised = issued + static_cast<uint64_t>(reserve.count());
+  const auto raised = issued + static_cast<uint64_t>(_reserve.count());
   if (_ceiling.load() >= raised) return;
   _store.raise(raised);
   _ceiling.store(raised);

@@ -381,7 +381,7 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net:
 }
 
 void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
-                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying) {
+                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying, PunchOptions options) {
   struct Opening : std::enable_shared_from_this<Opening> {
     asio::strand<asio::any_io_executor> strand;
     asio::ip::tcp::socket tcp;
@@ -395,6 +395,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
     std::chrono::steady_clock::time_point until;
     std::function<void(int, int, std::string)> done;
     std::function<void()> retrying;
+    PunchOptions options;
     std::string last_error = "no attempt";
     uint64_t attempts = 0;
     bool connecting = false;
@@ -434,11 +435,11 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
         last_error = "bind: " + error.message();
         boost::system::error_code ignored;
         tcp.close(ignored);
-        return again(std::chrono::milliseconds(100));
+        return again(options.retry_pause);
       }
       connecting = true;
       ++attempts;
-      timer.expires_after(std::chrono::milliseconds(700));
+      timer.expires_after(options.attempt_timeout);
       timer.async_wait([self = shared_from_this()](const boost::system::error_code& timer_error) {
         if (timer_error || !self->connecting) return;
         boost::system::error_code ignored;
@@ -463,7 +464,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
           self->listen();
           return self->again(self->after_refusal());
         }
-        self->again(std::chrono::milliseconds(100));
+        self->again(self->options.retry_pause);
       });
     }
     void connected(asio::ip::tcp::socket& socket) {
@@ -471,7 +472,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
       timer.cancel();
       stop_listening();
       // The warning, if any, comes from the node's first ordinary socket.
-      net::peer_socket_options(socket.native_handle(), status::ScopedLogger(status::null_sink(), "net"));
+      net::peer_socket_options(socket.native_handle(), status::ScopedLogger(status::null_sink(), "net"), options.socket);
       const int family = socket.local_endpoint().protocol().family();
       done(socket.release(), family, "");
     }
@@ -553,6 +554,7 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
   }
   auto opening = std::make_shared<Opening>(io, remote, port, within, std::move(done));
   opening->retrying = std::move(retrying);
+  opening->options = std::move(options);
   asio::dispatch(opening->strand, [opening] { opening->attempt(); });
 }
 
@@ -831,7 +833,8 @@ Paths::Paths(asio::io_context& io, PathsConfig config, net::Client& client, std:
       _roster(std::move(roster)),
       _caller(std::move(caller)) {
   _owner->paths = this;
-  for (int i = 0; i < 2; ++i)
+  if (_config.workers == 0 || _config.observers == 0) throw std::invalid_argument("paths need at least one worker and one observer");
+  for (size_t i = 0; i < _config.workers; ++i)
     _workers.emplace_back(
         [this](std::stop_token stop) { supervise::supervised_loop(_config.threads, "reach-path-worker", stop, [this, stop] { work(stop); }); });
 }
@@ -918,7 +921,7 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
     // An open that connected but whose handshake failed crossed: it met its own port, or
     // another punch's (hosted CI saw both). That says nothing of whether the pair can be
     // punched, so it is tried again from fresh ports; anything else goes to the next broker.
-    for (int attempt = 0; attempt < punch_attempts; ++attempt) {
+    for (int attempt = 0; attempt < _config.punch_attempts; ++attempt) {
       bool crossed = false;
       {
         contract::Lock lock(_mutex);
@@ -939,8 +942,10 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         auto opened = std::make_shared<std::promise<std::tuple<int, int, std::string>>>();
         auto future = opened->get_future();
         const auto target = _config.punch_target_hook ? _config.punch_target_hook(port, answer.at) : answer.at;
-        simultaneous_open(_io, port, target, _config.punch_window,
-                          [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); });
+        simultaneous_open(
+            _io, port, target, _config.punch_window,
+            [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); }, {},
+            PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
         auto [descriptor, family, failure] = future.get();
         if (descriptor < 0) {
           why = failure;
@@ -1168,21 +1173,24 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
   const auto lane = go.lane;
   const auto token = go.token;
   const auto role = self.id < peer ? net::Role::dialler : net::Role::acceptor;
-  simultaneous_open(_io, observed.first, go.at, _config.punch_window, [owner = _owner, peer, lane, token, role](int descriptor, int family, std::string) {
-    if (descriptor < 0) return;
-    bool adopted = false;
-    with(owner, [&](Paths& paths) {
-      adopted = true;
-      paths._client.adopt(descriptor, family, peer, lane, role, net::Purpose::punched, token, [owner](std::string why) {
-        if (!why.empty()) return;
-        with(owner, [](Paths& counted) {
-          contract::Lock lock(counted._mutex);
-          ++counted._stats.punches_made;
+  simultaneous_open(
+      _io, observed.first, go.at, _config.punch_window,
+      [owner = _owner, peer, lane, token, role](int descriptor, int family, std::string) {
+        if (descriptor < 0) return;
+        bool adopted = false;
+        with(owner, [&](Paths& paths) {
+          adopted = true;
+          paths._client.adopt(descriptor, family, peer, lane, role, net::Purpose::punched, token, [owner](std::string why) {
+            if (!why.empty()) return;
+            with(owner, [](Paths& counted) {
+              contract::Lock lock(counted._mutex);
+              ++counted._stats.punches_made;
+            });
+          });
         });
-      });
-    });
-    if (!adopted) ::close(descriptor);
-  });
+        if (!adopted) ::close(descriptor);
+      },
+      {}, PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
   return reply(m::punch_reply, encode(PunchReply{true, {}, observed.second, {}}));
 }
 
@@ -1534,7 +1542,7 @@ std::optional<Observation> Paths::observe() {
   const auto self = _self();
   Observation out;
   for (const auto& peer : _roster()) {
-    if (out.seen.size() == 2) break;
+    if (out.seen.size() >= _config.observers) break;
     if (peer.id == self.id || !peer.inbound_capable() || peer.host.empty() || !peer.port) continue;
     try {
       const auto [port, seen] = observe_from(_io, _config.credentials, self, out.local_port, {peer.host, peer.port}, peer.id, _config.connect_timeout);

@@ -64,8 +64,11 @@ RetainedMemoryLedger::RetainedMemoryLedger(uint64_t capacity_bytes, uint64_t con
       _foreground_reserve(foreground_reserve_bytes),
       _loader_reserve(loader_reserve_bytes),
       _reassembly_reserve(reassembly_reserve_bytes) {
-  if (!_capacity || !_control_reserve || !_foreground_reserve || !_loader_reserve || !_reassembly_reserve || _control_reserve > _capacity ||
-      _foreground_reserve > _capacity - _control_reserve || _loader_reserve > _capacity - _control_reserve - _foreground_reserve ||
+  // Control's and reassembly's reserves stay nonzero: without them a node could not answer its
+  // own control traffic or finish reading a message once full. Foreground's and loader's may be
+  // 0 (0.13.0, the audit): no share kept back from the classes below.
+  if (!_capacity || !_control_reserve || !_reassembly_reserve || _control_reserve > _capacity || _foreground_reserve > _capacity - _control_reserve ||
+      _loader_reserve > _capacity - _control_reserve - _foreground_reserve ||
       _reassembly_reserve > _capacity - _control_reserve - _foreground_reserve - _loader_reserve)
     throw std::invalid_argument("retained-memory reserves exceed capacity");
 }

@@ -194,6 +194,11 @@ class Nodes {
   /// @throws std::invalid_argument as advertise() does.
   virtual void advertise(const std::string& key, std::optional<net::Bytes> value, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                          std::function<void(membership::Pushed)> done) = 0;
+  /// The same, a peer past its own bound (net::PeerBound) not waited for and named in Pushed::slow
+  /// (0.13.0, item 8, Lir's L2): `done` is told once every peer has answered or passed its bound.
+  /// A slow peer still gets the record, and holds it once it lands.
+  virtual void advertise(const std::string& key, std::optional<net::Bytes> value, std::chrono::milliseconds deadline, net::PeerBound bound,
+                         boost::asio::any_io_executor executor, std::function<void(membership::Pushed)> done) = 0;
 
   /// Which side of a split this node is on (P2), read against the roster as last agreed: a majority
   /// only with more than half of it reachable, this node counted, so an even split is a minority.
@@ -297,6 +302,11 @@ class Channels {
   /// SUBACK).
   virtual uint64_t subscribe(const std::string& channel, std::string prefix, boost::asio::any_io_executor executor, net::ChannelHandler handler,
                              std::chrono::milliseconds deadline, boost::asio::any_io_executor done_executor, std::function<void(membership::Pushed)> done) = 0;
+  /// The same, a peer past its own bound not waited for and named slow (0.13.0, item 8: Lir's SUBACK
+  /// held only as long as the peers that answer in time).
+  virtual uint64_t subscribe(const std::string& channel, std::string prefix, boost::asio::any_io_executor executor, net::ChannelHandler handler,
+                             std::chrono::milliseconds deadline, net::PeerBound bound, boost::asio::any_io_executor done_executor,
+                             std::function<void(membership::Pushed)> done) = 0;
   /// Ends a subscription; a delivery already posted may still arrive.
   virtual void unsubscribe(uint64_t id) = 0;
   /// Publishes on a notify, stream or ordered channel: sent now, never waiting. A destination with no
@@ -307,6 +317,10 @@ class Channels {
   /// Publishes on a bulk channel: `done` is posted to `executor` once every destination has
   /// acknowledged or `deadline` has passed.
   virtual void publish_bulk(const std::string& channel, std::string topic, net::Bytes payload, std::chrono::milliseconds deadline,
+                            boost::asio::any_io_executor executor, std::function<void(net::Published)> done) = 0;
+  /// The same, a destination past its own bound not waited for and named in Published::slow (0.13.0,
+  /// item 8).
+  virtual void publish_bulk(const std::string& channel, std::string topic, net::Bytes payload, std::chrono::milliseconds deadline, net::PeerBound bound,
                             boost::asio::any_io_executor executor, std::function<void(net::Published)> done) = 0;
   /// Sends `message` to every peer in the control class, queued behind whatever is there; waits for
   /// a queue that is full, never for a peer.
@@ -412,6 +426,13 @@ class Identity {
   virtual void revoke(const identity::Revocation& revocation) = 0;
   /// Every revocation held.
   virtual std::vector<identity::Revocation> revocations() const = 0;
+  /// Tells `handler` of each revocation newly held here, whichever way it came (revoke(), a peer,
+  /// the revocations file at start), once each, posted to `executor`, in order when it is a strand
+  /// (0.13.0; Dagda's lease-bound secrets rotate their shares on it). Waits on nothing.
+  /// @return an id for unwatch_revocations().
+  virtual uint64_t watch_revocations(boost::asio::any_io_executor executor, std::function<void(identity::Revocation)> handler) = 0;
+  /// Stops telling a handler; one already posted may still arrive.
+  virtual void unwatch_revocations(uint64_t id) = 0;
 
   /// Installs the scope source (contract/scope.h) the directory provides (Lugh). Without one, this
   /// node and any node of the cluster may write, and nobody else. Never waits.
@@ -464,6 +485,14 @@ class Faults {
   virtual void raise(std::string reason) = 0;
 };
 
+/// An interval the true time is within, Unix milliseconds (0.13.0, Manannan's RRSIG windows).
+struct TrueTime {
+  /// The earliest it can be.
+  uint64_t earliest_unix_ms = 0;
+  /// The latest.
+  uint64_t latest_unix_ms = 0;
+};
+
 /// The node's injected clocks, its executor, and a timer. Thread-safe.
 class Time {
  public:
@@ -480,6 +509,11 @@ class Time {
   virtual boost::asio::any_io_executor executor() const = 0;
   /// Posts `fn` to the node's executor after `delay` of the node's time. Waits on nothing.
   virtual void after(std::chrono::milliseconds delay, std::function<void()> fn) = 0;
+  /// The node's wall time widened by the bound its clock is held to against its peers
+  /// (NodeConfig::clock_offset_bound): the true time lies within it while the cluster's clocks do.
+  /// Nothing while this node's clock is out of bounds, when it issues no hybrid-clock stamp either,
+  /// so a signature's validity window (an RRSIG's) is never drawn from a clock nobody vouches for.
+  virtual std::optional<TrueTime> true_time() const = 0;
 };
 
 /// What a hosted system receives at start, and the only way it touches the network: the design's

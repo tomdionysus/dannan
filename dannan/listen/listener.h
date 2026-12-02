@@ -57,6 +57,22 @@ struct ListenerConfig {
   // executor as it is given, for a hosted system that confines its connections to one
   // strand of its own (Lir's review); the executor must then serialise them itself.
   bool strand_per_stream = true;
+  // TCP-mode proxies (HAProxy) that send the PROXY protocol's version 2 header first (0.13.0,
+  // Ilmarinen's): from a peer within these the header is required, read before anything else
+  // (TLS's handshake included) within handshake_timeout, and its client becomes the stream's peer,
+  // so limits, forwarded_for and the hosted system see the client. A connection from one of them
+  // without a good header is refused and counted; from any other peer, no header is read.
+  std::vector<Prefix> proxies;
+  // The listening socket (0.13.0, the audit: the caller's, these defaults as before):
+  // SO_REUSEADDR, so a restart binds while old connections linger; SO_REUSEPORT, so several
+  // processes may share the port; IPV6_V6ONLY on an IPv6 address (none: the system's); and the
+  // backlog (0: the system's most). Not applied to an inherited socket.
+  bool reuse_address = true;
+  bool reuse_port = false;
+  std::optional<bool> v6_only;
+  int backlog = 0;
+  // How long stop_accepting() from a thread outside the io context waits for the acceptor's close.
+  std::chrono::milliseconds stop_wait{5000};
 };
 
 struct ListenerCounters {
@@ -69,6 +85,8 @@ struct ListenerCounters {
   uint64_t closed_clean = 0;
   uint64_t closed_abrupt = 0;
   uint64_t slow_readers = 0;
+  // From a proxy, without a good PROXY header in time.
+  uint64_t refused_proxy = 0;
   uint64_t open = 0;
 };
 
@@ -128,7 +146,11 @@ class StreamListener {
  private:
   // The accept loop holds only the shared state, never the listener, which may go first.
   static void accept(const std::shared_ptr<ListenerShared>& shared);
-  static void served(const std::shared_ptr<ListenerShared>& shared, std::unique_ptr<Carrier> carrier);
+  // `header_read`: a proxy's header has been read, naming `client` (none for its LOCAL command).
+  static void served(const std::shared_ptr<ListenerShared>& shared, std::unique_ptr<Carrier> carrier, bool header_read = false,
+                     std::optional<boost::asio::ip::tcp::endpoint> client = std::nullopt);
+  // Reads a proxy's PROXY header, then serves the connection as its client's.
+  static void proxied(const std::shared_ptr<ListenerShared>& shared, std::unique_ptr<Carrier> carrier);
 
   std::shared_ptr<ListenerShared> _shared;
   std::atomic<uint16_t> _port{0};

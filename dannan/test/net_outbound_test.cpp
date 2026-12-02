@@ -109,6 +109,44 @@ TEST(OutboundRefusal, LargeMessagesStopShortOfTheSmallReserve) {
   EXPECT_NE(outbound_refusal(0, 0, max_outbound_bytes + 1), nullptr);
 }
 
+// The bounds are the caller's (0.13.0, the audit): a queue holds what its limits say, the small
+// reserve included, and a reserve as large as the cap leaves large messages nothing.
+TEST(OutboundRefusal, TheCallersLimitsBound) {
+  OutboundLimits limits;
+  limits.max_messages = 4;
+  limits.max_bytes = 1000;
+  limits.small_message = 10;
+  limits.small_reserve_messages = 1;
+  limits.small_reserve_bytes = 100;
+  EXPECT_EQ(outbound_refusal(2, 0, 11, limits), nullptr);
+  EXPECT_NE(outbound_refusal(3, 0, 11, limits), nullptr);
+  EXPECT_EQ(outbound_refusal(3, 0, 10, limits), nullptr);
+  EXPECT_NE(outbound_refusal(4, 0, 10, limits), nullptr);
+  EXPECT_EQ(outbound_refusal(0, 889, 11, limits), nullptr);
+  EXPECT_NE(outbound_refusal(0, 890, 11, limits), nullptr);
+  EXPECT_EQ(outbound_refusal(0, 990, 10, limits), nullptr);
+  limits.small_reserve_messages = 9;
+  EXPECT_NE(outbound_refusal(0, 0, 11, limits), nullptr);
+  EXPECT_EQ(outbound_refusal(0, 0, 10, limits), nullptr);
+}
+
+// A queue built with limits holds them: past its messages a request is refused, and refused
+// replies' substitutes stop at with_refusals().
+TEST(Outbound, AQueueHoldsItsOwnLimits) {
+  OutboundLimits limits;
+  limits.max_messages = 2;
+  limits.max_pending_replies = 1;
+  OutboundQueue queue(nullptr, {}, limits);
+  ASSERT_TRUE(queue.push(1, FrameType::control, msg(10), false));
+  ASSERT_TRUE(queue.push(3, FrameType::control, msg(10), false));
+  EXPECT_THROW(queue.push(5, FrameType::control, msg(10), false), OutboundRefused);
+  queue.register_inbound(2, FrameType::control);
+  ASSERT_TRUE(queue.push(2, FrameType::control, msg(10), true));
+  EXPECT_EQ(queue.size(), 3u);
+  queue.register_inbound(4, FrameType::control);
+  EXPECT_THROW(queue.push(4, FrameType::control, msg(10), true), OutboundRefused);
+}
+
 TEST(Outbound, TheMostUrgentClassLeavesFirst) {
   OutboundQueue queue;
   queue.push(1, FrameType::speculative, msg(10), false);

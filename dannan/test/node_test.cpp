@@ -115,6 +115,64 @@ struct Pair {
   }
 };
 
+// A node nobody could reach (inbound off, founding) is warned of and starts; refused only when the
+// operator asks (0.13.0, the audit: a lone node in a test or a lab is legitimate). Relaying is on
+// by default.
+TEST(Node, AnUnreachableNodeIsWarnedOfAndStartsUnlessToldToRefuse) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  auto lonely = config(dir.path() / "lonely", key);
+  lonely.inbound = reach::Inbound::no;
+  auto log = std::make_shared<test::RecordingSink>();
+  lonely.log = log;
+  EXPECT_TRUE(lonely.relay);
+  EXPECT_FALSE(lonely.refuse_unreachable_cluster);
+  {
+    Node node(io.context, lonely);
+    EXPECT_NO_THROW(node.start());
+    EXPECT_GE(log->count(status::LogLevel::warn, "starting anyway"), 1u);
+    node.stop();
+  }
+  lonely.refuse_unreachable_cluster = true;
+  Node strict(io.context, lonely);
+  EXPECT_THROW(strict.start(), std::runtime_error);
+}
+
+// The true-time interval (0.13.0, Manannan's RRSIG windows): the wall time widened by the offset
+// bound, and nothing while this node's clock is out of bounds.
+TEST(Node, TrueTimeIsTheWallWidenedByTheBoundAndNothingOutOfBounds) {
+  Io io;
+  test::TempDir dir;
+  test::SteppedWall wall(1793700000000ull);
+  auto settings = config(dir.path() / "a", cluster_key(dir.path()));
+  settings.wall = &wall;
+  settings.clock_offset_bound = 2s;
+  Node node(io.context, settings);
+  const auto interval = node.context().time().true_time();
+  ASSERT_TRUE(interval);
+  EXPECT_EQ(interval->earliest_unix_ms, 1793700000000ull - 2000);
+  EXPECT_EQ(interval->latest_unix_ms, 1793700000000ull + 2000);
+  node.context().hlc().set_out_of_bounds(true);
+  EXPECT_FALSE(node.context().time().true_time());
+  node.context().hlc().set_out_of_bounds(false);
+  EXPECT_TRUE(node.context().time().true_time());
+}
+
+// Level 0's paths need a worker and an observer (0.13.0, the audit: their counts are the node's):
+// none is refused before anything is built.
+TEST(Node, PathsWithNoWorkerOrObserverAreRefused) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  auto idle = config(dir.path() / "idle", key);
+  idle.path_workers = 0;
+  EXPECT_THROW(Node(io.context, idle), std::invalid_argument);
+  auto blind = config(dir.path() / "blind", key);
+  blind.path_observers = 0;
+  EXPECT_THROW(Node(io.context, blind), std::invalid_argument);
+}
+
 // A founding node and one that bootstraps from it: each lists the other,
 // directly, and each has the other's telemetry.
 TEST(Node, TwoNodesFormOneCluster) {
@@ -685,6 +743,42 @@ TEST(Node, AStalledCallIsHeldUnansweredUntilItsDeadline) {
   EXPECT_NE(out.failure.find("deadline of 600 ms"), std::string::npos) << out.failure;
   EXPECT_EQ(pair.b->stalled_calls(), 0u);
   EXPECT_EQ(handled.load(), 0);
+}
+
+// Slow peers (0.13.0, item 8, Lir's L2): a push with a per-peer bound is not held to the deadline by
+// a peer that does not answer; that peer is named slow, apart from the missed. Without the bound
+// the same push waits for it until the deadline and calls it missed.
+TEST(Node, APushIsNotHeldByASlowPeerPastItsBound) {
+  std::atomic<int> handled{0};
+  auto plan = std::make_shared<FaultPlan>();
+  Pair pair([&](NodeConfig& b) { b.call_fault = FaultPlan::hook(plan); }, counted_types(handled));
+  const auto a = pair.a->context().identity().id();
+  pair.b->start();
+  ASSERT_TRUE(eventually([&] { return record_of(*pair.b, a).has_value(); }));
+  plan->set(a, {net::message::members}, net::CallFault::stall());
+  const auto push = [&](std::optional<net::PeerBound> bound) {
+    auto told = std::make_shared<std::promise<membership::Pushed>>();
+    auto future = told->get_future();
+    const auto done = [told](membership::Pushed pushed) { told->set_value(std::move(pushed)); };
+    if (bound)
+      pair.b->context().nodes().advertise("test.slow", net::Bytes{1}, 5s, *bound, pair.io.context.get_executor(), done);
+    else
+      pair.b->context().nodes().advertise("test.slow", net::Bytes{2}, 600ms, pair.io.context.get_executor(), done);
+    EXPECT_EQ(future.wait_for(10s), std::future_status::ready);
+    return future.get();
+  };
+  net::PeerBound bound;
+  bound.per_peer = 200ms;
+  const auto started = std::chrono::steady_clock::now();
+  const auto bounded = push(bound);
+  EXPECT_LT(std::chrono::steady_clock::now() - started, 3s);
+  EXPECT_EQ(bounded.slow, std::vector<identity::NodeId>{a});
+  EXPECT_TRUE(bounded.missed.empty());
+  EXPECT_TRUE(bounded.held.empty());
+  const auto unbounded = push(std::nullopt);
+  EXPECT_TRUE(unbounded.slow.empty());
+  ASSERT_EQ(unbounded.missed.size(), 1u);
+  EXPECT_EQ(unbounded.missed[0].first, a);
 }
 
 // A stalled call is watched as a placed one is: its no-progress watch cancels
@@ -1439,6 +1533,14 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   c.start();
   const auto b_id = b.context().identity().id();
   const auto c_id = c.context().identity().id();
+  // C's hosted system is told of each revocation newly held, whichever node it was given to (0.13.0,
+  // Dagda's lease-bound secrets).
+  std::mutex told_mutex;
+  std::vector<identity::NodeId> told;
+  const auto watch = c.context().identity().watch_revocations(io.context.get_executor(), [&](identity::Revocation revoked) {
+    std::lock_guard lock(told_mutex);
+    told.push_back(revoked.node);
+  });
   EXPECT_TRUE(eventually([&] { return knows(a, b_id) && knows(a, c_id) && knows(b, c_id) && knows(c, b_id); }));
   EXPECT_TRUE(b.context().identity().certificate());
   // Another CA's node never gets in.
@@ -1452,6 +1554,13 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   const auto revocation = ca.revoke(b_id, 0, a.context().time().unix_ms(), "decommissioned");
   a.context().identity().revoke(revocation);
   EXPECT_TRUE(eventually([&] { return c.context().identity().revocations().size() == 1; }));
+  EXPECT_TRUE(eventually([&] {
+    std::lock_guard lock(told_mutex);
+    return told == std::vector<identity::NodeId>{b_id};
+  }));
+  // Held already, a revocation given again tells nobody.
+  c.context().identity().revoke(revocation);
+  c.context().identity().unwatch_revocations(watch);
   const auto c_record = c.context().nodes().self();
   EXPECT_TRUE(eventually([&] { return !b.context().routes().call_and_wait(c_record, net::message::ping, {}, FrameType::control, 1s).reply; }));
   const auto a_record = a.context().nodes().self();
@@ -1459,6 +1568,10 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   // Another CA's revocation is refused, never kept or passed on.
   EXPECT_THROW(a.context().identity().revoke(stranger_ca.revoke(c_id, 0, 0, "not ours")), std::invalid_argument);
   EXPECT_EQ(a.context().identity().revocations().size(), 1u);
+  {
+    std::lock_guard lock(told_mutex);
+    EXPECT_EQ(told.size(), 1u);
+  }
   c.stop();
   b.stop();
   a.stop();
@@ -2041,7 +2154,7 @@ TEST(Journal, AnEndpointThatChangesIsSaid) {
   Pair pair([&](NodeConfig& c) {
     c.log = log;
     c.connectivity.external_ip.enabled = true;
-    c.external_ip = [](std::chrono::milliseconds) { return std::string("203.0.113.7"); };
+    c.external_ip = [](std::chrono::milliseconds, reach::AddressFamily) { return std::string("203.0.113.7"); };
   });
   pair.b->start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::info, "node advertised endpoint changed from=127.0.0.1:") == 1; }));

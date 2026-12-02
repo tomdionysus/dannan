@@ -1687,6 +1687,81 @@ TEST(Simulation, TheFastPathIsTakenUncontendedAndLeftWhenContended) {
   EXPECT_EQ(decode(after.result), 5u);
 }
 
+// The fast path's memory is bounded by the tuning (0.13.0, the audit) and forgets its oldest entry
+// first: past the bound, one name list goes the full way, not every one (it was cleared whole).
+TEST(Simulation, TheFastPathForgetsItsOldestEntryFirst) {
+  World world(5);
+  Cluster cluster(world, 3, NetworkFaults{});
+  cluster.tuning_for = [](size_t) {
+    agree::Agreement::Tuning tuning;
+    tuning.fast_path_entries = 2;
+    return tuning;
+  };
+  cluster.crash(0);
+  cluster.restart(0);
+  const auto increment_of = [&](uint8_t name) {
+    std::optional<agree::Outcome> out;
+    cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{name}}, cluster.ids(), Cluster::genesis_version, increment(), {}, 2000ms,
+                                world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
+    world.run_until([&] { return out.has_value(); }, 2'000'000);
+    return out.value_or(agree::Outcome{});
+  };
+  for (const uint8_t name : {'a', 'b', 'c'}) ASSERT_TRUE(increment_of(name).committed);
+  // 'a' was the oldest, forgotten for 'c'; 'b' and 'c' are remembered.
+  const auto b = increment_of('b');
+  ASSERT_TRUE(b.committed) << b.why;
+  EXPECT_TRUE(b.fast);
+  const auto a = increment_of('a');
+  ASSERT_TRUE(a.committed) << a.why;
+  EXPECT_FALSE(a.fast);
+}
+
+// No fast path at all when the tuning remembers nothing.
+TEST(Simulation, NoFastPathWithNoEntries) {
+  World world(5);
+  Cluster cluster(world, 3, NetworkFaults{});
+  cluster.tuning_for = [](size_t) {
+    agree::Agreement::Tuning tuning;
+    tuning.fast_path_entries = 0;
+    return tuning;
+  };
+  cluster.crash(0);
+  cluster.restart(0);
+  for (int i = 0; i < 3; ++i) {
+    std::optional<agree::Outcome> out;
+    cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'c'}}, cluster.ids(), Cluster::genesis_version, increment(), {}, 2000ms,
+                                world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
+    world.run_until([&] { return out.has_value(); }, 2'000'000);
+    ASSERT_TRUE(out && out->committed);
+    EXPECT_FALSE(out->fast);
+  }
+}
+
+// A tuning the runtime cannot use is refused when the Agreement is built.
+TEST(Simulation, AnUnusableTuningIsRefused) {
+  World world(5);
+  const auto self = identity::NodeId{};
+  const auto build = [&](agree::Agreement::Tuning tuning) {
+    agree::Agreement(
+        world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
+        [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::function<void(std::optional<net::Bytes>, std::string)>) {},
+        [](const identity::NodeId&, const std::string&) { return true; }, &contract::steady_time_source(), {}, {}, {}, tuning);
+  };
+  EXPECT_NO_THROW(build({}));
+  const std::vector<std::function<void(agree::Agreement::Tuning&)>> bad{[](auto& t) { t.first_round = std::chrono::milliseconds(0); },
+                                                                        [](auto& t) { t.round_doublings = 31; },
+                                                                        [](auto& t) { t.retry_jitter = std::chrono::milliseconds(-1); },
+                                                                        [](auto& t) { t.notice_wait = std::chrono::milliseconds(-1); },
+                                                                        [](auto& t) { t.page_wait = std::chrono::milliseconds(0); },
+                                                                        [](auto& t) { t.found_window = 0; },
+                                                                        [](auto& t) { t.catch_up_batch = 0; }};
+  for (size_t i = 0; i < bad.size(); ++i) {
+    agree::Agreement::Tuning tuning;
+    bad[i](tuning);
+    EXPECT_THROW(build(tuning), std::invalid_argument) << i;
+  }
+}
+
 // Liveness with one acceptor silent (the maintainer, 2026-11-17: "watch that commit fail"). Node 0
 // commits while node 2 hears nothing from it, reserving its next ballot at acceptors 0 and 1
 // (the fast path), and falls silent. Node 2's first prepare is promised by its own acceptor,

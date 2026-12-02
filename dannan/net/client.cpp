@@ -424,8 +424,9 @@ void Client::call(Target target, Call call) {
     if (target.id) route = route_locked(*target.id, lane);
     if (route) {
       ++_stats.reused;
-    } else if (const auto backoff = _backoff.find(backoff_key); backoff != _backoff.end() && _options.time->now() < backoff->second.retry_after) {
-      // Backoff governs new dials, never a route the peer opened.
+    } else if (const auto backoff = _backoff.find(backoff_key);
+               _options.fail_in_backoff && backoff != _backoff.end() && _options.time->now() < backoff->second.retry_after) {
+      // Asked for: backoff governs a call's new dial too, never a route the peer opened.
       return fail(call, "peer " + address_of(target.endpoint) + " in retry backoff");
     } else if (target.id && !capable_locked(*target.id)) {
       // Never dialled: asked, over its own CONTROL session, to dial back.
@@ -792,7 +793,7 @@ void Client::place(const std::shared_ptr<Session>& session, Call call, const Tar
       });
   if (!admitted.refused.empty()) {
     const bool gone = admitted.refused == "peer channel is retiring" || admitted.refused == "peer channel is closed";
-    if (gone && call.reroutes < 3) {
+    if (gone && call.reroutes < _options.max_reroutes) {
       call.done = std::move(*done);
       ++call.reroutes;
       // Simultaneous dials keep one session a lane, so this end's can go before the
@@ -809,6 +810,7 @@ void Client::place(const std::shared_ptr<Session>& session, Call call, const Tar
   if (deadline.count() <= 0 && notice.count() <= 0) return;
   const std::weak_ptr<Session> watched = session;
   const auto request_id = admitted.request_id;
+  if (_options.before_watch) _options.before_watch();
   auto watchdog = std::make_shared<Watchdog>(
       _io, idle_on(watched, request_id),
       [watched, request_id] {
@@ -999,7 +1001,7 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
               attempt->tcp, results,
               [this, attempt, target, lane, complete, failed](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
                 if (connect_error) return failed("", connect_error.message());
-                peer_socket_options(attempt->tcp.native_handle(), _log);
+                peer_socket_options(attempt->tcp.native_handle(), _log, _options.socket);
                 attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
                 async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
                                      [this, attempt, target, lane, complete, failed](std::exception_ptr refusal, Established established) {
@@ -1255,6 +1257,10 @@ SessionOptions Client::session_options() const {
   options.traffic = _options.traffic;
   options.time = liveness_time();
   options.log = _options.log;
+  options.max_incomplete_messages = _options.session_limits.max_incomplete_messages;
+  options.max_incomplete_bytes = _options.session_limits.max_incomplete_bytes;
+  options.max_message_bytes = _options.session_limits.max_message_bytes;
+  options.outbound = _options.session_limits.outbound;
   return options;
 }
 
@@ -1489,9 +1495,14 @@ void Client::observe_dial_locked(const std::string& key, bool success) {
     _backoff.erase(key);
     return;
   }
+  if (_options.dial_backoff.count() <= 0) {
+    _backoff.erase(key);
+    return;
+  }
   auto& backoff = _backoff[key];
-  backoff.failures = std::min(backoff.failures + 1, 8u);
-  backoff.retry_after = _options.time->now() + std::chrono::milliseconds(250) * (1u << std::min(backoff.failures - 1, 4u));
+  backoff.failures = std::min(backoff.failures + 1, 32u);
+  const auto doubled = _options.dial_backoff * (int64_t{1} << std::min(backoff.failures - 1, 20u));
+  backoff.retry_after = _options.time->now() + std::min(doubled, std::max(_options.dial_backoff_max, _options.dial_backoff));
 }
 
 std::vector<std::shared_ptr<Session>> Client::control_routes_locked() const {
@@ -1663,8 +1674,8 @@ void Client::attempt(const std::shared_ptr<Probe>& probe) {
     probe->last_error = admitted.refused;
     return retry(probe);
   }
-  // A third of the liveness budget per attempt, leaving room to retry.
-  probe->give_up_at = std::min(probe->sent + std::max(_options.dead_after / 3, std::chrono::milliseconds(100)), probe->deadline);
+  // A share of the liveness budget per attempt (a third by default), leaving room to retry.
+  probe->give_up_at = std::min(probe->sent + ping_budget(), probe->deadline);
   probe->awaiting = admitted.request_id;
   await_ping(probe);
 }
@@ -1675,7 +1686,7 @@ void Client::redial(const std::shared_ptr<Probe>& probe) {
     ++_stats.pings;
   }
   CallWatch watch;
-  watch.no_progress = std::max(_options.dead_after / 3, std::chrono::milliseconds(100));
+  watch.no_progress = ping_budget();
   watch.stall_notice = std::chrono::milliseconds(0);
   call(
       probe->peer, message::ping, {}, sched::FrameType::control, _health_strand,
@@ -1704,7 +1715,7 @@ void Client::await_ping(const std::shared_ptr<Probe>& probe) {
     // not lost. The budgets start again from now.
     if (live && live->path_progress() > probe->sent) {
       probe->sent = live->path_progress();
-      probe->give_up_at = liveness_time()->now() + std::max(_options.dead_after / 3, std::chrono::milliseconds(100));
+      probe->give_up_at = liveness_time()->now() + ping_budget();
       probe->deadline = std::max(probe->deadline, liveness_time()->now() + _options.dead_after);
       return await_ping(probe);
     }
@@ -1746,7 +1757,7 @@ void Client::answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome) 
   // An attempt abandoned is not the peer abandoned: the retry still has most
   // of the liveness budget, on either lane.
   if (probe->stalled) {
-    probe->last_error = "ping made no progress for " + std::to_string(std::max(_options.dead_after / 3, std::chrono::milliseconds(100)).count()) + " ms";
+    probe->last_error = "ping made no progress for " + std::to_string(ping_budget().count()) + " ms";
     return retry(probe);
   }
   probe->last_error = outcome.reply ? std::string("health probe rejected") : outcome.failure;
@@ -1756,9 +1767,12 @@ void Client::answered(const std::shared_ptr<Probe>& probe, CallOutcome outcome) 
   retry(probe);
 }
 
+std::chrono::milliseconds Client::ping_budget() const {
+  return std::max(_options.dead_after / static_cast<int64_t>(std::max<uint32_t>(_options.ping_attempts, 1)), _options.ping_attempt_floor);
+}
+
 void Client::retry(const std::shared_ptr<Probe>& probe) {
-  constexpr auto pause = std::chrono::milliseconds(50);
-  const auto resume_at = liveness_time()->now() + pause;
+  const auto resume_at = liveness_time()->now() + _options.ping_retry_pause;
   if (resume_at >= probe->deadline) {
     // No ping outstanding, nothing to close on DATA: CONTROL decides whether
     // the peer is dead. Close exactly the route this probe was on: a

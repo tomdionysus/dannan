@@ -9,7 +9,10 @@
 
 #include <algorithm>
 #include <boost/asio/post.hpp>
+#include <set>
 #include <stdexcept>
+
+#include "dannan/contract/time_wait.h"
 
 namespace dannan::net {
 namespace {
@@ -117,7 +120,22 @@ uint64_t Fanout::subscribe(const std::string& channel, std::string prefix, asio:
     id = _next_subscription++;
     _subscriptions.emplace(id, Subscription{channel, std::move(prefix), std::move(executor), std::move(handler)});
   }
-  readvertise(channel, Push{deadline, std::move(done_executor), std::move(done)});
+  readvertise(channel, Push{deadline, std::nullopt, std::move(done_executor), std::move(done)});
+  return id;
+}
+
+uint64_t Fanout::subscribe(const std::string& channel, std::string prefix, asio::any_io_executor executor, ChannelHandler handler,
+                           std::chrono::milliseconds deadline, PeerBound bound, asio::any_io_executor done_executor,
+                           std::function<void(membership::Pushed)> done) {
+  if (prefix.size() > max_topic) throw std::invalid_argument("a topic prefix is at most 4096 bytes");
+  uint64_t id;
+  {
+    contract::Lock lock(_mutex);
+    if (!_channels.contains(channel)) throw std::invalid_argument("channel " + channel + " is not open");
+    id = _next_subscription++;
+    _subscriptions.emplace(id, Subscription{channel, std::move(prefix), std::move(executor), std::move(handler)});
+  }
+  readvertise(channel, Push{deadline, bound, std::move(done_executor), std::move(done)});
   return id;
 }
 
@@ -156,7 +174,7 @@ void Fanout::readvertise(const std::string& channel, std::optional<Push> push) {
     return asio::post(push->executor, [done = std::move(push->done)] { done({}); });
   }
   // The push sets the advert at once and sends it on: done is told later, on its executor.
-  _hooks.push(interest_advert(channel), std::move(advert), push->deadline, std::move(push->executor), std::move(push->done));
+  _hooks.push(interest_advert(channel), std::move(advert), push->deadline, push->bound, std::move(push->executor), std::move(push->done));
 }
 
 std::vector<NodeRecord> Fanout::destinations(const std::string& channel, const std::string& topic) const {
@@ -239,7 +257,7 @@ Published Fanout::publish(const std::string& channel, std::string topic, Bytes p
     }
     out.missed.emplace_back(peer.id, delivery == Delivery::stream ? "no route yet: held for replay" : "no route, or the route is busy: dropped");
     // Warm a route for the next publish: a ping dials, or makes a path.
-    _hooks.call(peer, message::ping, {}, sched::FrameType::control, _hooks.replay_deadline, _hooks.executor, [](CallOutcome) {});
+    if (_hooks.warm_on_miss) _hooks.call(peer, message::ping, {}, sched::FrameType::control, _hooks.replay_deadline, _hooks.executor, [](CallOutcome) {});
   }
   if (local) {
     out.to.push_back(self.id);
@@ -250,6 +268,16 @@ Published Fanout::publish(const std::string& channel, std::string topic, Bytes p
 
 void Fanout::publish_bulk(const std::string& channel, std::string topic, Bytes payload, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                           std::function<void(Published)> done) {
+  bulk(channel, std::move(topic), std::move(payload), deadline, std::nullopt, std::move(executor), std::move(done));
+}
+
+void Fanout::publish_bulk(const std::string& channel, std::string topic, Bytes payload, std::chrono::milliseconds deadline, PeerBound bound,
+                          asio::any_io_executor executor, std::function<void(Published)> done) {
+  bulk(channel, std::move(topic), std::move(payload), deadline, bound, std::move(executor), std::move(done));
+}
+
+void Fanout::bulk(const std::string& channel, std::string topic, Bytes payload, std::chrono::milliseconds deadline, std::optional<PeerBound> bound,
+                  asio::any_io_executor executor, std::function<void(Published)> done) {
   if (topic.size() > max_topic) throw std::invalid_argument("a topic is at most 4096 bytes");
   bool local;
   {
@@ -264,6 +292,8 @@ void Fanout::publish_bulk(const std::string& channel, std::string topic, Bytes p
     contract::Mutex mutex;
     Published published DANNAN_GUARDED_BY(mutex);
     size_t waiting DANNAN_GUARDED_BY(mutex) = 0;
+    // Destinations settled: answered, or past their bound and so slow.
+    std::set<identity::NodeId> settled DANNAN_GUARDED_BY(mutex);
     asio::any_io_executor executor;
     std::function<void(Published)> done;
   };
@@ -293,10 +323,25 @@ void Fanout::publish_bulk(const std::string& channel, std::string topic, Bytes p
   writer.bytes(payload);
   const auto body = writer.take();
   for (const auto& peer : peers) {
+    if (bound) {
+      const auto latency = _hooks.latency ? _hooks.latency(peer.id) : std::nullopt;
+      (void)contract::TimeWait::start(_hooks.executor, *_hooks.time, _hooks.time->now() + bound->for_peer(latency, deadline),
+                                      [gathering, finish, id = peer.id] {
+                                        bool last;
+                                        {
+                                          contract::Lock lock(gathering->mutex);
+                                          if (!gathering->settled.insert(id).second) return;
+                                          gathering->published.slow.push_back(id);
+                                          last = --gathering->waiting == 0;
+                                        }
+                                        if (last) finish();
+                                      });
+    }
     _hooks.call(peer, message::channel_bulk, body, sched::FrameType::loader, deadline, _hooks.executor, [gathering, finish, id = peer.id](CallOutcome outcome) {
       bool last;
       {
         contract::Lock lock(gathering->mutex);
+        if (!gathering->settled.insert(id).second) return;
         if (outcome.reply && outcome.reply->type == message::ok)
           gathering->published.to.push_back(id);
         else

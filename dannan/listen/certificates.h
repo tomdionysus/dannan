@@ -9,7 +9,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,7 +30,34 @@ struct CertificatePaths {
   std::filesystem::path client_ca;
 };
 
-enum class TlsVersion : uint8_t { tls12, tls13 };
+// The protocol versions a context may use. TLS 1.0 and 1.1 are there for old devices on a
+// private network; under OpenSSL 3 they also need TlsTuning::security_level 0.
+enum class TlsVersion : uint8_t { tls10, tls11, tls12, tls13 };
+
+// What every TLS 1.2 and below cipher list is given, the caller's too: no static RSA key
+// exchange, whose sessions anyone who factors the server's key could read, and no
+// RSA-authenticated suite (0.12.3: the stack takes no RSA).
+inline constexpr const char* rsa_free_cipher_rule = "!kRSA:!aRSA";
+
+// What a TLS context offers and accepts beyond its versions, either end (0.13.0, the audit):
+// each unset leaves OpenSSL's own default, but never RSA (identity::refuse_rsa, 0.12.3). The
+// strings are OpenSSL's own syntax.
+struct TlsTuning {
+  // The highest version; none: the highest OpenSSL has.
+  std::optional<TlsVersion> maximum;
+  // TLS 1.2 and below cipher list (SSL_CTX_set_cipher_list), with rsa_free_cipher_rule
+  // appended. None: OpenSSL's DEFAULT with it.
+  std::optional<std::string> ciphers;
+  // TLS 1.3 suites (SSL_CTX_set_ciphersuites).
+  std::optional<std::string> ciphersuites;
+  // Key exchange groups (SSL_CTX_set1_groups_list).
+  std::optional<std::string> groups;
+  // Signature algorithms (SSL_CTX_set1_sigalgs_list). A list naming RSA is refused. None:
+  // ECDSA, Ed25519 and Ed448.
+  std::optional<std::string> signature_algorithms;
+  // OpenSSL's security level, 0 to 5 (SSL_CTX_set_security_level).
+  std::optional<int> security_level;
+};
 // Whether a listener asks for a client certificate. `optional` asks every
 // connection and never ends the handshake on the chain: the verdict is kept on the
 // stream for the hosted system to judge (RFC 8705's certificate-bound tokens bind to
@@ -40,10 +69,12 @@ enum class TlsVersion : uint8_t { tls12, tls13 };
 enum class ClientCertificates : uint8_t { never, optional, required };
 
 struct TlsPolicy {
-  TlsVersion minimum = TlsVersion::tls13;
+  // TLS 1.2 by default (0.13.0, the audit; 1.3 before turned ordinary 1.2 clients away).
+  TlsVersion minimum = TlsVersion::tls12;
   ClientCertificates client_certificates = ClientCertificates::never;
   // The protocols offered, in preference order ("http/1.1"); none: no ALPN.
   std::vector<std::string> alpn;
+  TlsTuning tuning;
 };
 
 // The operator's certificate material, loaded and checked (the key is the chain's
@@ -56,7 +87,9 @@ class Certificates {
 
   // Throws std::runtime_error naming the path that failed (never a value read from
   // it). Waits on the device.
-  explicit Certificates(CertificatePaths paths);
+  // @param passphrase the key's passphrase, asked at each load, for an encrypted key (0.13.0);
+  //   empty: an encrypted key is refused, saying so.
+  explicit Certificates(CertificatePaths paths, std::function<std::string()> passphrase = {});
   ~Certificates();
   Certificates(const Certificates&) = delete;
   Certificates& operator=(const Certificates&) = delete;
@@ -72,6 +105,7 @@ class Certificates {
 
  private:
   const CertificatePaths _paths;
+  const std::function<std::string()> _passphrase;
   mutable contract::Mutex _mutex;
   std::shared_ptr<const Material> _material DANNAN_GUARDED_BY(_mutex);
   uint64_t _generation DANNAN_GUARDED_BY(_mutex) = 0;

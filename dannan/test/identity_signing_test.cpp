@@ -12,10 +12,9 @@
 // token signing both use these.
 
 #include <gtest/gtest.h>
-#include <openssl/bn.h>
-#include <openssl/core_names.h>
 #include <openssl/evp.h>
 #include <openssl/rsa.h>
+#include <openssl/x509.h>
 
 #include <memory>
 #include <string>
@@ -27,72 +26,31 @@ namespace {
 
 Bytes text(const std::string& s) { return Bytes(s.begin(), s.end()); }
 
-// An RSA key made here, its modulus and exponent as WebAuthn's COSE gives them, and
-// signatures under it with PKCS#1 v1.5 or PSS.
-struct RsaKey {
-  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key;
-  Bytes n, e;
-
-  explicit RsaKey(unsigned bits) : key(EVP_RSA_gen(bits), EVP_PKEY_free) {
-    BIGNUM* modulus = nullptr;
-    BIGNUM* exponent = nullptr;
-    EVP_PKEY_get_bn_param(key.get(), OSSL_PKEY_PARAM_RSA_N, &modulus);
-    EVP_PKEY_get_bn_param(key.get(), OSSL_PKEY_PARAM_RSA_E, &exponent);
-    n.resize(static_cast<size_t>(BN_num_bytes(modulus)));
-    e.resize(static_cast<size_t>(BN_num_bytes(exponent)));
-    BN_bn2bin(modulus, n.data());
-    BN_bn2bin(exponent, e.data());
-    BN_free(modulus);
-    BN_free(exponent);
+// The stack takes no RSA (0.12.3; RS256 gone in 0.13.0): an RSA key is no signing key, its
+// public key names no algorithm, and nothing it signed verifies under either.
+TEST(Rsa, IsNoSigningKeyAndVerifiesNothing) {
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(EVP_RSA_gen(2048), EVP_PKEY_free);
+  ASSERT_TRUE(key);
+  Bytes public_key(static_cast<size_t>(i2d_PUBKEY(key.get(), nullptr)));
+  unsigned char* cursor = public_key.data();
+  i2d_PUBKEY(key.get(), &cursor);
+  EXPECT_FALSE(algorithm_of_public_key(public_key));
+  std::unique_ptr<PKCS8_PRIV_KEY_INFO, decltype(&PKCS8_PRIV_KEY_INFO_free)> info(EVP_PKEY2PKCS8(key.get()), PKCS8_PRIV_KEY_INFO_free);
+  Bytes pkcs8(static_cast<size_t>(i2d_PKCS8_PRIV_KEY_INFO(info.get(), nullptr)));
+  cursor = pkcs8.data();
+  i2d_PKCS8_PRIV_KEY_INFO(info.get(), &cursor);
+  EXPECT_THROW(SigningKey::from_pkcs8(pkcs8), std::runtime_error);
+  const auto message = text("webauthn assertion");
+  std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+  EVP_DigestSignInit(context.get(), nullptr, EVP_sha256(), nullptr, key.get());
+  size_t size = 0;
+  EVP_DigestSign(context.get(), nullptr, &size, message.data(), message.size());
+  Bytes signature(size);
+  EVP_DigestSign(context.get(), signature.data(), &size, message.data(), message.size());
+  for (const auto algorithm : {SigningAlgorithm::es256, SigningAlgorithm::ed25519}) {
+    EXPECT_FALSE(verify(algorithm, public_key, message, signature));
+    EXPECT_FALSE(verify(algorithm, public_key, message, Bytes(signature.begin(), signature.begin() + 64)));
   }
-
-  Bytes sign(const Bytes& message, int padding = RSA_PKCS1_PADDING) const {
-    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-    EVP_PKEY_CTX* settings = nullptr;
-    EVP_DigestSignInit(context.get(), &settings, EVP_sha256(), nullptr, key.get());
-    EVP_PKEY_CTX_set_rsa_padding(settings, padding);
-    size_t size = 0;
-    EVP_DigestSign(context.get(), nullptr, &size, message.data(), message.size());
-    Bytes out(size);
-    EVP_DigestSign(context.get(), out.data(), &size, message.data(), message.size());
-    out.resize(size);
-    return out;
-  }
-};
-
-// The stack takes no RSA (0.12.3): RS256 refuses even a good PKCS#1 v1.5 SHA-256 signature
-// under (n, e), at every size, and everything else as before.
-TEST(Rs256, RefusesEvenWhatItsKeySigned) {
-  for (const unsigned bits : {2048u, 3072u, 4096u}) {
-    const RsaKey key(bits);
-    const auto message = text("webauthn assertion");
-    const auto signature = key.sign(message);
-    EXPECT_FALSE(verify_rs256(key.n, key.e, message, signature)) << bits;
-    Bytes padded(1, 0);
-    padded.insert(padded.end(), key.n.begin(), key.n.end());
-    EXPECT_FALSE(verify_rs256(padded, key.e, message, signature)) << bits;
-    EXPECT_FALSE(verify_rs256(key.n, key.e, text("another assertion"), signature));
-    EXPECT_FALSE(verify_rs256(key.n, key.e, message, key.sign(message, RSA_PKCS1_PSS_PADDING)));
-  }
-}
-
-// The bounds Lugh asked for, and malformed input: false, never a throw.
-TEST(Rs256, RefusesWeakKeysAndMalformedInput) {
-  const RsaKey small(1024);
-  const auto message = text("m");
-  EXPECT_FALSE(verify_rs256(small.n, small.e, message, small.sign(message)));
-  const RsaKey key(2048);
-  const auto signature = key.sign(message);
-  EXPECT_FALSE(verify_rs256(key.n, Bytes{4}, message, signature));
-  EXPECT_FALSE(verify_rs256(key.n, Bytes{1}, message, signature));
-  EXPECT_FALSE(verify_rs256(key.n, Bytes{}, message, signature));
-  EXPECT_FALSE(verify_rs256({}, key.e, message, signature));
-  EXPECT_FALSE(verify_rs256(key.n, key.e, message, Bytes(signature.begin(), signature.end() - 1)));
-  EXPECT_FALSE(verify_rs256(key.n, key.e, message, {}));
-  EXPECT_FALSE(verify_rs256(Bytes(1100, 0xff), key.e, message, signature));
-  auto even = key.n;
-  even.back() &= 0xfe;
-  EXPECT_FALSE(verify_rs256(even, key.e, message, signature));
 }
 
 class Signing : public testing::TestWithParam<SigningAlgorithm> {};

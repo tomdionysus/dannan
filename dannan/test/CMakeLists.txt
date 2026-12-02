@@ -18,6 +18,8 @@ add_executable(dannan_tests
   contract_hlc_test.cpp
   agree_caspaxos_test.cpp
   agree_memory_store_test.cpp
+  agree_registers_test.cpp
+  encoding_zlib_test.cpp
   contract_completion_test.cpp
   contract_test.cpp
   config_node_settings_test.cpp
@@ -37,10 +39,16 @@ add_executable(dannan_tests
   identity_random_id_test.cpp
   identity_secure_memory_test.cpp
   identity_sha1_test.cpp
+  dns_test.cpp
   identity_signing_test.cpp
+  http_client_test.cpp
+  http_forms_test.cpp
+  http_server_test.cpp
+  http_static_site_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
   listen_prefix_test.cpp
+  listen_proxy_test.cpp
   listen_rate_limiter_test.cpp
   listen_test.cpp
   membership_agreed_test.cpp

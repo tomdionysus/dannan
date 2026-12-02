@@ -124,12 +124,24 @@ class Telemetry {
 
 // The encodings (DNNTEL01): one record, or a set of them.
 // Decoding throws net::DecodeError for a bad magic, a core field of the
-// wrong width, a phase out of range, a zero sequence, or over 65536
-// records.
+// wrong width, a phase out of range, a zero sequence, or over `max_records`
+// records (65536, a peer's set, by default).
 net::Bytes encode_telemetry(const Telemetry& record);
 Telemetry decode_telemetry(std::span<const uint8_t> bytes);
 net::Bytes encode_telemetry_set(const std::vector<Telemetry>& records);
-std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes);
+std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes, uint32_t max_records = 65536);
+
+// How much telemetry a store persists (0.13.0, the audit: 1024 records and 16 MiB were fixed, and
+// a file past them was dropped whole). A file with more records than `max_records` keeps the
+// newest; one past `max_bytes` is not read.
+struct TelemetryPersistence {
+  size_t max_records = 65536;
+  uint64_t max_bytes = 256ull * 1024 * 1024;
+  // A record from a new boot of a node is taken unless the one held was observed more than this
+  // after it (0.13.0, the audit: 60 s was fixed), so a restarted node's clock may be behind its
+  // last run's by this much.
+  std::chrono::milliseconds boot_skew{60000};
+};
 
 // The transport's totals by frame class, as TransportTraffic counts them.
 struct TrafficTotals {
@@ -166,8 +178,8 @@ class TelemetryStore {
   // start.
   // `boot`: this start's boot id; none, a fresh random one.
   TelemetryStore(identity::NodeId self, std::filesystem::path persisted_path = {}, const contract::TimeSource* time = &contract::steady_time_source(),
-                 const contract::WallClock* wall = &contract::system_wall_clock(), std::vector<uint16_t> layout = {},
-                 std::optional<identity::NodeId> boot = {});
+                 const contract::WallClock* wall = &contract::system_wall_clock(), std::vector<uint16_t> layout = {}, std::optional<identity::NodeId> boot = {},
+                 TelemetryPersistence limits = {});
   TelemetryStore(const TelemetryStore&) = delete;
   // Why the persisted records could not be read; empty if they could.
   const std::string& load_error() const noexcept { return _load_error; }
@@ -193,7 +205,7 @@ class TelemetryStore {
   // The last persisted set, read at start and after each persist().
   std::vector<Telemetry> persisted() const;
   // Writes the newest record per node, persisted and live merged, at most
-  // 1024. Waits on the file.
+  // the limits' max_records. Waits on the file.
   void persist();
 
  private:
@@ -202,6 +214,7 @@ class TelemetryStore {
     contract::TimePoint at;
   };
 
+  const TelemetryPersistence _limits;
   const identity::NodeId _self;
   const identity::NodeId _boot;
   const std::filesystem::path _path;

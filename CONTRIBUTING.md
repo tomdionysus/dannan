@@ -15,8 +15,9 @@ customer: the design is complete when Macha can be refactored onto it. Dannan
 is written from the design, never transcribed from Macha, and has its own wire,
 versioned from 1.
 
-The four laws and five disciplines (`docs/principles-and-laws.md`, a verbatim copy
-of Macha's) govern every change here, cited by number. A change that touches
+The four laws and five disciplines (`docs/principles-and-laws.md`, the stack's laws in
+Dannan's own words for a network layer, with the stack's numbering) govern every change here,
+cited by number. A change that touches
 scheduling, admission, priority, retry or recovery says which law it serves and
 which discipline it follows.
 

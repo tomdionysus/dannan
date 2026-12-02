@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/agree/operations.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/net/codec.h"
@@ -97,6 +98,9 @@ class AcceptorStore {
   /// Every slot record the store holds, for the slot advert after a start. The default holds none,
   /// and the advert fills as requests arrive.
   virtual void records(std::function<void(std::vector<std::pair<Slot, SlotState>>)> done) { done({}); }
+  /// Told when Agreement::recover() has caught every slot this node serves up (0.13.0), so a store
+  /// that lost its state may say ready() from now on. The default does nothing.
+  virtual void caught_up() {}
 };
 
 /// What an agreement call did, and who said what: never a boolean.
@@ -135,9 +139,96 @@ struct Outcome {
   bool fast = false;
   /// forget(): every replica held the tombstone and was told to purge it.
   bool forgotten = false;
+  /// The change's function declined (Changed::decline, 0.13.0): nothing was written, `committed`
+  /// and `unknown` are false, and `values` hold what the function was given, read from a
+  /// majority. Told apart from not decided (a minority side, the deadline, unknown).
+  bool declined = false;
   /// change_deltas(): the acceptors that needed a name whole, which it does not carry; the owner
   /// catches them up by its own copy, or by an identity change().
   std::vector<identity::NodeId> need_whole;
+};
+
+/// A commit notice (0.13.0, the register layer): a change that altered a register committed, told
+/// to the slot's replicas that asked for notices. Best effort and at most once: never retried and
+/// never waited for. Gaps are seen by chaining: `previous` is the version the change replaced, so
+/// a receiver whose view holds another version, or none for a name with a `previous`, missed one.
+struct Notice {
+  /// The space and slot.
+  std::string space;
+  /// The slot.
+  Slot slot = 0;
+  /// The register.
+  Name name;
+  /// version_of(changed_at) after the commit.
+  Bytes version;
+  /// version_of(the changed_at it replaced); empty for a name that held nothing.
+  Bytes previous;
+  /// The new value, inline when it is at most the inline bound (and not a value-less change's);
+  /// otherwise read it.
+  std::optional<Bytes> value;
+  /// The register now holds nothing (a forget's tombstone, a change to absent).
+  bool deleted = false;
+  /// Delivered by repair, not by a commit: `previous` is empty, and a receiver applies it only if
+  /// it is newer than what it holds.
+  bool repair = false;
+};
+
+/// The inline bound's default (the maintainer, 2026-11-29): the node setting agree.notice_inline.
+inline constexpr size_t default_notice_inline = 4096;
+/// The ceiling's default: the most a notice carries inline, sent or taken (agree.notice_ceiling;
+/// 0.13.0, the audit: the node's to set, alike on every node).
+inline constexpr size_t max_notice_inline = 16384;
+
+/// How a space is served beyond its store.
+struct ServeOptions {
+  /// Told each notice for a name of this space this node serves, on `executor` (empty: the
+  /// Agreement's). Empty: no notices are asked for, and none are sent here.
+  std::function<void(Notice)> on_committed;
+  /// Where on_committed runs.
+  boost::asio::any_io_executor executor;
+  /// Anti-entropy (0.13.0, opt-in, needs on_committed): each slot this node serves is compared with
+  /// a replica's once per interval, and repaired when what notices told this node differs from what
+  /// the replicas hold two rounds running (once may be an accept not yet committed). It finds what
+  /// chaining cannot: a lost notice on a name never changed again. A repair delivers each of the
+  /// slot's registers as a Notice with `repair` set. Zero, the default: off.
+  std::chrono::milliseconds anti_entropy{0};
+};
+
+/// What anti-entropy has done for a space on this node, for Status.
+struct AntiEntropyStats {
+  /// Slots compared.
+  uint64_t rounds = 0;
+  /// Comparisons that differed (or found nothing known yet).
+  uint64_t mismatches = 0;
+  /// Slots repaired.
+  uint64_t repairs = 0;
+  /// Registers delivered by repairs.
+  uint64_t names_repaired = 0;
+};
+
+/// The runtime's pacing and bounds (0.13.0, the audit: the caller's, these defaults as before).
+/// None of it is on the wire, so nodes of one cluster may differ.
+struct AgreementTuning {
+  /// An attempt's first round's wait for each answer (agree::first_round).
+  std::chrono::milliseconds first_round = agree::first_round;
+  /// How many times the round's wait doubles, attempt by attempt; at most 30.
+  uint32_t round_doublings = 16;
+  /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
+  /// pauses 1 ms, unjittered.
+  std::chrono::milliseconds retry_jitter{50};
+  /// How long a commit notice waits for its answer before it is let go.
+  std::chrono::milliseconds notice_wait{2000};
+  /// How long a recovery or repair waits for one replica's page of a slot's names before it asks
+  /// the next.
+  std::chrono::milliseconds page_wait{1000};
+  /// How many slots found() rounds at once; at least 1.
+  uint32_t found_window = 16;
+  /// How many names a recovery or repair reads in one strict read; at least 1.
+  size_t catch_up_batch = 256;
+  /// How many name lists the fast path remembers, the oldest forgotten first; 0: no fast path.
+  size_t fast_path_entries = 65536;
+  /// How many times one Registers call follows a refusal to a newer set.
+  uint32_t registers_moves = 8;
 };
 
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
@@ -182,6 +273,12 @@ class Agreement {
   /// The advert a node's slot table is published under: its fingerprint (table_fingerprint), a u64.
   /// A node whose table differs is refused when it joins, as well as at every agreement request.
   static std::string table_advert() { return "agree.table"; }
+  /// The advert a node publishes while it asks for `space`'s notices: a proposer sends a commit's
+  /// notice only to the replicas that publish it.
+  static std::string notice_advert(const std::string& space) { return "agree.notices/" + space; }
+
+  /// The runtime's pacing and bounds (AgreementTuning).
+  using Tuning = AgreementTuning;
 
   /// The cluster's slot table, fixed for its life.
   struct Table {
@@ -195,9 +292,13 @@ class Agreement {
   /// @param executor runs the proposers' and acceptors' steps.
   /// @param epoch the node's durability epoch, so a restart never reuses a ballot.
   /// @param publish and @p adverts carry the slot advert; without them there is none.
-  /// @throws std::invalid_argument for a table of no slots or more than max_slots.
+  /// @param tuning the runtime's pacing and bounds.
+  /// @throws std::invalid_argument for a table of no slots or more than max_slots, or a tuning with
+  ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
+  ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-            const contract::TimeSource* time = &contract::steady_time_source(), Schedule schedule = {}, Publish publish = {}, Adverts adverts = {});
+            const contract::TimeSource* time = &contract::steady_time_source(), Schedule schedule = {}, Publish publish = {}, Adverts adverts = {},
+            Tuning tuning = {});
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.
@@ -209,11 +310,34 @@ class Agreement {
   /// (only the owner's nodes vote or write).
   /// @throws std::invalid_argument for an empty or overlong space, or one already served.
   void serve(std::string space, std::string capability, std::shared_ptr<AcceptorStore> store);
+  /// As above, with commit notices asked for (ServeOptions::on_committed).
+  void serve(std::string space, std::string capability, std::shared_ptr<AcceptorStore> store, ServeOptions options);
+
+  /// What anti-entropy has done for `space` here; nothing when it is not on for it.
+  std::optional<AntiEntropyStats> anti_entropy(const std::string& space) const;
+
+  /// The inline bound for the notices this node sends: a value at most this long travels in the
+  /// notice. The node sets it from agree.notice_inline.
+  /// @throws std::invalid_argument above the ceiling (set_notice_ceiling, max_notice_inline by
+  ///   default).
+  void set_notice_inline(size_t bytes);
+  /// The most a notice carries inline, sent or taken: a notice whose value is longer is refused
+  /// (400). The node sets it from agree.notice_ceiling; every node of a cluster sets the same. An
+  /// inline bound above it is lowered to it.
+  void set_notice_ceiling(size_t bytes);
   /// Stops serving `space`.
   void unserve(const std::string& space);
 
   /// The slot table.
   const Table& table() const noexcept;
+  /// The tuning it was built with.
+  const Tuning& tuning() const noexcept;
+  /// This node's id: a proposer must be a member of the set it names.
+  const identity::NodeId& self() const noexcept;
+
+  /// A new operation id: this node's id, its durability epoch and a counter, so no node and no
+  /// restart ever issues one twice (Mimir 2c). Thread-safe; waits on nothing.
+  OperationId operation_id();
 
   /// The nodes whose advert says they serve `slot` of `space`, sorted: where to look first for a
   /// slot that has moved. A stale or wrong hint costs one refusal, which names the set and its
@@ -274,6 +398,20 @@ class Agreement {
   void catch_up(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
                 std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
+  /// A register recover() hands over: its slot, its name, its value (none: absent) and its version.
+  using Recovered = std::function<void(Slot slot, const Name& name, const std::optional<Bytes>& value, const Bytes& version)>;
+
+  /// Recovers `space` for a store that restarted without its state (0.13.0, Mimir 2a): every slot
+  /// whose set includes this node, learned from a ready replica's record, has its names paged from
+  /// that replica (never a whole slot in one message) and caught up in batches (catch_up()); each
+  /// register goes to `on_register` on `executor`; and the store is told caught_up() at the end. A
+  /// replica that fails or is silent for a second is left for the next. Committed when every such
+  /// slot is caught up; otherwise `why` names the first that was not. One deadline for the whole;
+  /// an Agreement destroyed meanwhile ends it, not committed.
+  /// @throws std::invalid_argument for a space this node does not serve.
+  void recover(std::string space, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Recovered on_register,
+               std::function<void(Outcome)> done);
+
   /// A peer's agreement request (prepare, accept, purge or settle), answered through `answer`, later.
   /// The node routes them here.
   /// @return the message to answer at once when it cannot be served (an unknown space, a refusal
@@ -284,6 +422,19 @@ class Agreement {
  private:
   struct Core;
   struct Run;
+  struct Recovery;
+  struct Repair;
+
+  // The core's own forms of any_change() and catch_up(), for work that must not hold the Agreement
+  // (recover()); and a read's identity change.
+  static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
+                            uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                            std::function<void(Outcome)> done);
+  static void catch_up_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
+                          uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+  static Change identity_change();
+  // Starts anti-entropy's rounds for a space just served.
+  static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);
 
   // change() without its one-name rule: a read's identity change may name several.
   void any_change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,

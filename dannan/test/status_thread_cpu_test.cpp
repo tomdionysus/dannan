@@ -40,8 +40,9 @@ struct Fixture {
   uint64_t cpu = 0;
   ThreadCpuReporter::Clock::time_point now{std::chrono::hours(1)};
   ThreadCpuReporter reporter;
-  explicit Fixture(LogLevel level)
-      : sink(std::make_shared<AtLevel>(level)), reporter("net-io", 5s, ScopedLogger(sink, "net"), false, [this] { return cpu; }, [this] { return now; }) {}
+  explicit Fixture(LogLevel level, ThreadCpuThresholds thresholds = {})
+      : sink(std::make_shared<AtLevel>(level)),
+        reporter("net-io", 5s, ScopedLogger(sink, "net"), false, [this] { return cpu; }, [this] { return now; }, thresholds) {}
   // A period at `percent` of a core, with `iterations` ticks' work in it.
   void period(uint64_t percent, uint64_t iterations = 3) {
     cpu += 50'000'000 * percent;
@@ -83,6 +84,29 @@ TEST(ThreadCpu, EveryPeriodIsTracedAtAll) {
   f.period(40);
   EXPECT_EQ(f.sink->count("DIAG thread name=net-io"), 2u);
   EXPECT_EQ(f.sink->count("high"), 0u);
+}
+
+// The thresholds are the caller's (0.13.0, the audit): hot from 29.5%, recovered at 20.5% or below,
+// again every period while hot, and at ALL a period of 2% with no work is reported (from 1.5%).
+TEST(ThreadCpu, TheThresholdsAreTheCallers) {
+  ThreadCpuThresholds thresholds;
+  thresholds.hot_percent = 29.5;
+  thresholds.recovered_percent = 20.5;
+  thresholds.hot_repeat = 5s;
+  thresholds.idle_percent = 1.5;
+  Fixture f(LogLevel::debug, thresholds);
+  f.period(25);
+  EXPECT_EQ(f.sink->count("high"), 0u);
+  f.period(30);
+  f.period(30);
+  EXPECT_EQ(f.sink->count("DIAG high thread CPU"), 2u);
+  f.period(20);
+  EXPECT_EQ(f.sink->count("recovered"), 1u);
+  Fixture all(LogLevel::all, thresholds);
+  all.period(1, 0);
+  EXPECT_TRUE(all.sink->lines.empty());
+  all.period(2, 0);
+  EXPECT_EQ(all.sink->count("DIAG thread name=net-io"), 1u);
 }
 
 TEST(ThreadCpu, NothingIsReportedInsideAPeriod) {

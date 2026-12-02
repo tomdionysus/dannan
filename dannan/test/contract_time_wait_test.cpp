@@ -12,7 +12,14 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <boost/asio/execution.hpp>
+#include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/require.hpp>
+#include <future>
+#include <thread>
 #include <vector>
 
 #include "dannan/contract/time_wait.h"
@@ -124,6 +131,69 @@ TEST(TimeWait, ASourceThatDoesNotWatchIsPolledAndMayBeCancelled) {
   time.at.fetch_add(std::chrono::duration_cast<Clock::duration>(2h).count());
   io.run();
   EXPECT_EQ(fired, 1);
+}
+
+// An executor over two io_contexts, each run by its own thread, taking turns: one post goes to the
+// first, the next to the second. A wait's poll and its cancel's handler land on different threads.
+struct TakingTurns {
+  boost::asio::io_context* one;
+  boost::asio::io_context* two;
+  std::atomic<unsigned>* turn;
+
+  boost::asio::execution_context& query(boost::asio::execution::context_t) const noexcept { return *one; }
+  TakingTurns require(boost::asio::execution::blocking_t::never_t) const { return *this; }
+  template <typename Function>
+  void execute(Function function) const {
+    auto& to = turn->fetch_add(1) % 2 == 0 ? *one : *two;
+    boost::asio::require(to.get_executor(), boost::asio::execution::blocking.never).execute(std::move(function));
+  }
+  friend bool operator==(const TakingTurns& a, const TakingTurns& b) noexcept { return a.one == b.one && a.two == b.two && a.turn == b.turn; }
+};
+
+// The wait's timer is rearmed by each poll and cancelled by its cancel's handler; on a
+// multi-threaded io_context those ran unsynchronised, a data race (Dagda's TSan, 2026-11-29 and
+// 2026-12-01). Here the wait has rearmed at least twice before it is cancelled, and its polls and
+// the cancel's handler run on different threads: under TSan, unsynchronised, the rearm after the
+// count and the cancel are reported as a race on every run. On the wait's own strand they are
+// ordered.
+TEST(TimeWait, ACancelOnAnotherThreadIsOrderedAfterThePollThatArmedTheTimer) {
+  struct Polled final : TimeSource {
+    mutable std::atomic<int> polls{0};
+    TimePoint now() const noexcept override { return TimePoint(Clock::duration(1)); }
+    std::chrono::milliseconds wake_within(std::chrono::milliseconds) const noexcept override {
+      ++polls;
+      return std::chrono::milliseconds(1);
+    }
+  } time;
+  boost::asio::io_context one;
+  boost::asio::io_context two;
+  auto keep_one = boost::asio::make_work_guard(one);
+  auto keep_two = boost::asio::make_work_guard(two);
+  std::thread first([&] { one.run(); });
+  std::thread second([&] { two.run(); });
+  std::atomic<unsigned> turn{0};
+  std::atomic<int> fired{0};
+  for (int i = 0; i < 20; ++i) {
+    const auto before = time.polls.load();
+    const auto wait = TimeWait::start(TakingTurns{&one, &two, &turn}, time, time.now() + 1h, [&] { ++fired; });
+    const auto until = std::chrono::steady_clock::now() + 10s;
+    while (time.polls.load() < before + 2 && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+    ASSERT_GE(time.polls.load(), before + 2);
+    wait->cancel();
+  }
+  // Every post made so far has run once a marker posted after it to each context has.
+  for (auto* io : {&one, &two}) {
+    std::promise<void> marker;
+    boost::asio::post(*io, [&] { marker.set_value(); });
+    marker.get_future().wait();
+  }
+  keep_one.reset();
+  keep_two.reset();
+  one.stop();
+  two.stop();
+  first.join();
+  second.join();
+  EXPECT_EQ(fired.load(), 0);
 }
 
 }  // namespace

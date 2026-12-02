@@ -231,11 +231,13 @@ void RequestScheduler::submit(std::shared_ptr<const membership::NodeRecord> peer
     size_t job_limit = _limits.max_queued_jobs;
     if (_routes->is_ordered(frame.message.type)) {
       which = Queue::ordered;
-      // A quarter of the queue is kept for control-class work: background
+      // A share of the queue is kept for control-class work: background
       // work cannot fill it and have a commit refused.
       const bool control = frame.frame == sched::FrameType::control;
-      job_limit = control ? _limits.ordered_pending_jobs : _limits.ordered_pending_jobs - _limits.ordered_pending_jobs / 4;
-      byte_limit = control ? _limits.ordered_pending_bytes : _limits.ordered_pending_bytes - _limits.ordered_pending_bytes / 4;
+      const auto share = std::min<size_t>(_limits.ordered_control_share, 100);
+      const auto kept = [share](size_t whole) { return whole / 100 * share + whole % 100 * share / 100; };
+      job_limit = control ? _limits.ordered_pending_jobs : _limits.ordered_pending_jobs - kept(_limits.ordered_pending_jobs);
+      byte_limit = control ? _limits.ordered_pending_bytes : _limits.ordered_pending_bytes - kept(_limits.ordered_pending_bytes);
     } else if (frame.frame == sched::FrameType::control && _routes->is_fast_control(frame.message.type)) {
       which = Queue::fast;
       byte_limit = _limits.fast_control_pending_bytes;
@@ -346,7 +348,7 @@ void RequestScheduler::run(Job job) {
 }
 
 void RequestScheduler::fast_loop(std::stop_token) {
-  status::ThreadCpuReporter cpu("net-rpc-fast-control-worker", std::chrono::seconds(5), _log);
+  status::ThreadCpuReporter cpu("net-rpc-fast-control-worker", _limits.cpu_report_every, _log, _limits.thread_cpu);
   for (;;) {
     Job job;
     {
@@ -363,7 +365,7 @@ void RequestScheduler::fast_loop(std::stop_token) {
 }
 
 void RequestScheduler::control_loop(std::stop_token) {
-  status::ThreadCpuReporter cpu("net-rpc-control-worker", std::chrono::seconds(5), _log);
+  status::ThreadCpuReporter cpu("net-rpc-control-worker", _limits.cpu_report_every, _log, _limits.thread_cpu);
   for (;;) {
     Job job;
     {
@@ -380,7 +382,7 @@ void RequestScheduler::control_loop(std::stop_token) {
 }
 
 void RequestScheduler::ordered_loop(std::stop_token) {
-  status::ThreadCpuReporter cpu("net-rpc-metadata-worker", std::chrono::seconds(5), _log);
+  status::ThreadCpuReporter cpu("net-rpc-metadata-worker", _limits.cpu_report_every, _log, _limits.thread_cpu);
   for (;;) {
     Job job;
     {
@@ -422,7 +424,7 @@ void RequestScheduler::ordered_loop(std::stop_token) {
 bool RequestScheduler::data_ready_locked() const { return !_foreground.empty() || !_read_ahead.empty() || !_loader.empty() || !_speculative.empty(); }
 
 void RequestScheduler::data_loop(std::stop_token) {
-  status::ThreadCpuReporter cpu("net-rpc-data-worker", std::chrono::seconds(5), _log);
+  status::ThreadCpuReporter cpu("net-rpc-data-worker", _limits.cpu_report_every, _log, _limits.thread_cpu);
   const auto lower_limit = _limits.data_workers - _limits.foreground_data_reserve;
   for (;;) {
     Job job;

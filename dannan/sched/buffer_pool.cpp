@@ -7,11 +7,13 @@
 
 #include "dannan/sched/buffer_pool.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace dannan::sched {
 
-BufferPool::BufferPool(size_t bound_bytes, size_t floor_bytes, RetainedMemoryLedger* ledger) : _bound(bound_bytes), _floor(floor_bytes), _ledger(ledger) {}
+BufferPool::BufferPool(size_t bound_bytes, size_t floor_bytes, RetainedMemoryLedger* ledger, size_t reuse_factor)
+    : _bound(bound_bytes), _floor(floor_bytes), _reuse_factor(std::max<size_t>(reuse_factor, 1)), _ledger(ledger) {}
 
 Bytes BufferPool::take(size_t n) {
   Bytes out;
@@ -23,7 +25,7 @@ Bytes BufferPool::take(size_t n) {
       ++_stats.taken;
       if (n >= _floor) {
         const auto fit = _held.lower_bound(n);
-        if (fit != _held.end() && fit->first / 2 <= n) {
+        if (fit != _held.end() && fit->first / _reuse_factor <= n) {
           found = std::move(fit->second);
           _stats.held_bytes -= fit->first;
           --_stats.held_buffers;

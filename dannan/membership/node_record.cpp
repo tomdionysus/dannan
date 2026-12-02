@@ -64,7 +64,7 @@ void encode(net::Writer& writer, const NodeRecord& node) {
   }
 }
 
-NodeRecord decode(net::Reader& reader) {
+NodeRecord decode(net::Reader& reader, const RecordLimits& limits) {
   NodeRecord node;
   node.id.bytes = reader.fixed<16>();
   node.host = reader.string(4096);
@@ -77,7 +77,7 @@ NodeRecord decode(net::Reader& reader) {
   if (path > static_cast<uint8_t>(PathClass::relay_only)) throw net::DecodeError("bad path class");
   node.path_class = static_cast<PathClass>(path);
   const auto candidates = reader.u16();
-  if (candidates > max_candidates) throw net::DecodeError("too many candidates");
+  if (candidates > limits.max_candidates) throw net::DecodeError("too many candidates");
   for (uint16_t i = 0; i < candidates; ++i) {
     Candidate candidate;
     candidate.host = reader.string(4096);
@@ -89,11 +89,11 @@ NodeRecord decode(net::Reader& reader) {
     node.candidates.push_back(std::move(candidate));
   }
   const auto adverts = reader.u16();
-  if (adverts > max_adverts) throw net::DecodeError("too many adverts");
+  if (adverts > limits.max_adverts) throw net::DecodeError("too many adverts");
   for (uint16_t i = 0; i < adverts; ++i) {
-    auto key = reader.string(max_advert_key);
+    auto key = reader.string(limits.max_advert_key);
     if (key.empty()) throw net::DecodeError("empty advert key");
-    auto value = reader.bytes(max_advert_value);
+    auto value = reader.bytes(limits.max_advert_value);
     if (!node.adverts.emplace(std::move(key), std::move(value)).second) throw net::DecodeError("duplicate advert");
   }
   return node;
