@@ -51,11 +51,14 @@ if(DANNAN_SANITIZER_FLAGS)
   add_link_options(${DANNAN_SANITIZER_FLAGS})
 endif()
 
-# Asio is header-only. The floor is Debian 13's 1.83, which the live nodes run
-# and the suite passes on (test/linux, arm64). One number for the build and the
-# installed package's config, which a consumer meets (test/linux package).
-set(DANNAN_BOOST_MINIMUM 1.83)
-find_package(Boost ${DANNAN_BOOST_MINIMUM} CONFIG REQUIRED COMPONENTS headers)
+# The stack's Boost, headers only, pinned exactly (the maintainer, 2026-11-24): the package
+# dannan-boost1.92-dev installs it under its own prefix, beside Debian's libboost-dev, and it is
+# looked for there after Boost_ROOT and CMAKE_PREFIX_PATH, which may name another copy of the same
+# version. One version and one prefix for the build and the installed package's config, which a
+# consumer meets (tools/ci.sh package).
+set(DANNAN_BOOST_VERSION 1.92.0)
+set(DANNAN_BOOST_PREFIX /opt/dannan/boost-${DANNAN_BOOST_VERSION})
+find_package(Boost ${DANNAN_BOOST_VERSION} EXACT CONFIG REQUIRED COMPONENTS headers HINTS ${DANNAN_BOOST_PREFIX})
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 # The configuration file reader's YAML (dannan/config; the maintainer, 2026-11-04).

@@ -18,16 +18,22 @@
 #   tools/ci.sh abi        the library against the minor's last release, by abidiff
 #   tools/ci.sh docs       the API reference and guides by Doxygen, warnings as errors: an
 #                          undocumented public declaration in a gated header fails it
+#   tools/ci.sh boost      installs the stack's Boost, dannan-boost<major.minor>-dev, unless it
+#                          is installed already: built from dannan-boost's tag for the version
+#                          CMakeLists.txt pins (its tools/ci.sh install-deb); DANNAN_BOOST_REPOSITORY
+#                          names another clone source
 #   tools/ci.sh install-debs <tag>
-#                          for a dependant's CI: builds the tag's libdannan<major.minor>
-#                          and libdannan-dev with tools/build-deb.sh (tests skipped) and
-#                          installs them; DANNAN_REPOSITORY names another clone source, and
-#                          DEB_BUILD_OPTIONS (parallel=N, say) is kept, with nocheck added
+#                          for a dependant's CI: installs the tag's Boost (as boost), then builds
+#                          the tag's libdannan<major.minor> and libdannan-dev with
+#                          tools/build-deb.sh (tests skipped) and installs them; DANNAN_REPOSITORY
+#                          names another clone source, and DEB_BUILD_OPTIONS (parallel=N, say) is
+#                          kept, with nocheck added
 #
 # Builds go under build-ci/ (DANNAN_CI_OUT to move it), with as many jobs as the host has cores
 # (DANNAN_CI_JOBS to set them, on a shared machine). Needs g++ cmake
-# ninja-build libboost-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev,
-# and for its step clang, clang-format, lcov, abigail-tools (abi; the tags fetched), or doxygen.
+# ninja-build libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev and the stack's
+# Boost (the boost step: git, curl, dpkg-dev, root or sudo), and for its step clang, clang-format,
+# lcov, abigail-tools (abi; the tags fetched), or doxygen.
 
 set -eu
 
@@ -58,7 +64,26 @@ instrumented() {
   echo "$library: $count $2 symbols"
 }
 
+# The stack's Boost at the version a tree's CMakeLists.txt pins, from dannan-boost's tag of that
+# version, unless that package is installed already.
+install_boost() {
+  boost=$(sed -n 's/^set(DANNAN_BOOST_VERSION \([0-9.]*\))$/\1/p' "$1/CMakeLists.txt")
+  package="dannan-boost${boost%.*}-dev"
+  if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
+    echo "boost: $package is installed"
+    return
+  fi
+  repository=${DANNAN_BOOST_REPOSITORY:-https://github.com/tomdionysus/dannan-boost.git}
+  rm -rf "$out/boost"
+  mkdir -p "$out/boost"
+  git clone --quiet --depth 1 --branch "$boost" "$repository" "$out/boost/src"
+  DANNAN_BOOST_CI_OUT="$out/boost/ci" "$out/boost/src/tools/ci.sh" install-deb "$boost"
+}
+
 case "$step" in
+  boost)
+    install_boost "$top"
+    ;;
   check)
     cd "$top"
     missing=0
@@ -198,7 +223,11 @@ case "$step" in
     rm -rf "$work"
     mkdir -p "$work"
     git clone --quiet --depth 1 --branch "$tag" "$repository" "$work/src"
-    $sudo apt-get install -y --no-install-recommends dpkg-dev
+    $sudo apt-get install -y --no-install-recommends dpkg-dev curl ca-certificates
+    # A tag from before the stack's Boost (0.13.x and earlier) pins none, and builds on Debian's.
+    if grep -q '^set(DANNAN_BOOST_VERSION ' "$work/src/CMakeLists.txt"; then
+      install_boost "$work/src"
+    fi
     $sudo apt-get build-dep -y "$work/src"
     # The caller's options kept, nocheck added: a caller's parallel= holds the build to the cores it
     # claimed (Mimir's, a 1.5 GB container on one core).
@@ -207,7 +236,7 @@ case "$step" in
     dpkg-query -W -f='${Package} ${Version}\n' 'libdannan*'
     ;;
   *)
-    echo "usage: tools/ci.sh check|release|clang|asan|tsan|package|coverage|abi|docs|install-debs <tag>" >&2
+    echo "usage: tools/ci.sh boost|check|release|clang|asan|tsan|package|coverage|abi|docs|install-debs <tag>" >&2
     exit 2
     ;;
 esac
