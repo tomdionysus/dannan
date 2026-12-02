@@ -1,5 +1,21 @@
 # Current release
 
+## 0.13.1: settings for the rest of a node's connectivity
+
+A patch: the ABI is 0.13.0's (settings added inside `add_node_settings` and `node_config`,
+no type or symbol changed).
+
+Added, at Macha's ask: seven `cluster.*` keys for NodeConfig's connectivity fields that had
+none, each defaulting to the field's own default.
+
+- `cluster.upnp.enabled` (no), `.external_port` (0: the listen port), `.discovery_timeout_ms`
+  (2000) and `.lease_seconds` (0: until the mapping is removed).
+- `cluster.connectivity_check.enabled` (no) and `.timeout_ms` (3000).
+- `cluster.external_ip.timeout_ms` (3000), beside `.enabled`, `.host` and `.family`.
+
+Adopting 0.13.1: move a pin from 0.13.0; nothing else changes. A program that read these keys
+itself and set the fields after `node_config()` may drop that code.
+
 ## 0.13.0: the register layer, an HTTP server and client, a DNS client, slow peers, and restrictions made the caller's
 
 A new minor: the ABI changes, so move a pin from 0.12.x to 0.13.0 in one step. The library
