@@ -1,3 +1,12 @@
+# Unreleased (0.14.0)
+
+- **The stack's Boost, 1.92.0 exactly** (the maintainer, 2026-11-24): Dannan builds against the
+  package `dannan-boost1.92-dev`, Boost 1.92.0's headers and CMake configuration under
+  `/opt/dannan/boost-1.92.0`, in place of Debian 13's 1.83. `libdannan-dev` depends on it, and
+  Dannan's installed CMake configuration finds that exact version there, so a consumer needs
+  nothing more. Boost's types are in Dannan's ABI, so this is a minor's change.
+  `tools/ci.sh boost` installs it from dannan-boost's tag; `install-debs` does so first.
+
 # Current release
 
 ## 0.13.1: settings for the rest of a node's connectivity
