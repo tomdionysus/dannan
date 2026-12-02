@@ -9,7 +9,8 @@
 // Kvasir and Louhi), through a probe binary made of it alone: --version and --help, command words,
 // the exit codes, before_start, prepare before start, the status line, SIGHUP reloading and never
 // stopping, a signal draining in order (drain, on_stop, the node's stop, on_exit), a drain step
-// left at its deadline, a second signal stopping at once, and node.seconds.
+// left at its deadline, its done called after the helper returned, a second signal stopping at
+// once, and node.seconds.
 
 #include <gtest/gtest.h>
 #include <signal.h>
@@ -18,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "dannan/config/config.h"
+#include "dannan/supervise/node_program.h"
 #include "dannan/test/fixtures/child_process.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "dannan/version.h"
@@ -145,6 +148,19 @@ TEST(NodeProgram, ADrainStepNotDoneByTheDeadlineIsLeft) {
   EXPECT_LT(Clock::now() - signalled, 15s);
 }
 
+// A drain step's done may come from any thread at any time: after the deadline and after the helper
+// has returned, it does nothing (it once posted to the io context the helper had destroyed).
+TEST(NodeProgram, ADoneCalledAfterTheHelperReturnedDoesNothing) {
+  Probe probe;
+  auto child = probe.node().with({"--probe-drain-ms", "late", "--node-drain-ms", "200"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*child, "probe.started", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  child->signal(SIGTERM);
+  ASSERT_TRUE(line_with(*child, "probe.exit", seen));
+  ASSERT_TRUE(line_with(*child, "probe.late", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  EXPECT_EQ(exit_of(*child), 0);
+}
+
 TEST(NodeProgram, ASecondSignalStopsAtOnce) {
   Probe probe;
   auto child = probe.node().with({"--probe-drain-ms", "never", "--node-drain-ms", "600000"}).start();
@@ -156,6 +172,60 @@ TEST(NodeProgram, ASecondSignalStopsAtOnce) {
   EXPECT_EQ(exit_of(*child), 1);
 }
 
+// The signal policy is the program's (0.13.0, the audit): here SIGHUP stops, SIGUSR1 reloads, and
+// a second stop during the drain is ignored, so the drain runs to its deadline and exits 0.
+TEST(NodeProgram, TheSignalsAreTheProgramsToChoose) {
+  Probe probe;
+  auto child = probe.node().with({"--probe-signals", "swapped", "--probe-drain-ms", "never", "--node-drain-ms", "1500"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*child, "probe.started", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  child->signal(SIGUSR1);
+  ASSERT_TRUE(line_with(*child, "probe.reload", seen));
+  child->signal(SIGHUP);
+  ASSERT_TRUE(line_with(*child, "probe.drain", seen));
+  child->signal(SIGHUP);
+  ASSERT_TRUE(line_with(*child, "probe.exit", seen));
+  EXPECT_EQ(exit_of(*child), 0);
+}
+
+// The exit codes are the program's (0.13.0, the audit): a finished drain, one left at its deadline,
+// and a second signal's stop each exit as the spec says.
+TEST(NodeProgram, TheExitCodesAreTheProgramsToChoose) {
+  Probe drained;
+  auto finished = drained.node().with({"--probe-exits", "own", "--probe-drain-ms", "50"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*finished, "probe.started", seen)) << "stderr in " << (drained.dir.path() / "probe.log");
+  finished->signal(SIGTERM);
+  EXPECT_EQ(exit_of(*finished), 5);
+  Probe late;
+  auto left = late.node().with({"--probe-exits", "own", "--probe-drain-ms", "never", "--node-drain-ms", "200"}).start();
+  ASSERT_TRUE(line_with(*left, "probe.started", seen));
+  left->signal(SIGTERM);
+  EXPECT_EQ(exit_of(*left), 6);
+  Probe twice;
+  auto hard = twice.node().with({"--probe-exits", "own", "--probe-drain-ms", "never", "--node-drain-ms", "600000"}).start();
+  ASSERT_TRUE(line_with(*hard, "probe.started", seen));
+  hard->signal(SIGTERM);
+  ASSERT_TRUE(line_with(*hard, "probe.drain", seen));
+  hard->signal(SIGINT);
+  EXPECT_EQ(exit_of(*hard), 7);
+}
+
+// The run settings are bounded by what a timer holds, not a day or a year (0.13.0, the audit).
+TEST(NodeProgram, ItsRunSettingsTakeLongValues) {
+  Probe probe;
+  auto child = probe.node().with({"--node-drain-ms", "864000000", "--node-status-ms", "864000000", "--node-seconds", "1"}).start();
+  std::vector<std::string> seen;
+  ASSERT_TRUE(line_with(*child, "probe.started", seen)) << "stderr in " << (probe.dir.path() / "probe.log");
+  ASSERT_TRUE(line_with(*child, "probe.exit", seen));
+  EXPECT_EQ(exit_of(*child), 0);
+  Probe year;
+  auto longer = year.node().with({"--node-seconds", "315360000"}).start();
+  ASSERT_TRUE(line_with(*longer, "probe.started", seen)) << "stderr in " << (year.dir.path() / "probe.log");
+  longer->signal(SIGTERM);
+  EXPECT_EQ(exit_of(*longer), 0);
+}
+
 TEST(NodeProgram, NodeSecondsEndsTheRunAsASignalWould) {
   Probe probe;
   auto child = probe.node().with({"--node-seconds", "1"}).start();
@@ -164,6 +234,30 @@ TEST(NodeProgram, NodeSecondsEndsTheRunAsASignalWould) {
   ASSERT_TRUE(line_with(*child, "probe.drain", seen));
   ASSERT_TRUE(line_with(*child, "probe.exit", seen));
   EXPECT_EQ(exit_of(*child), 0);
+}
+
+// What the helper reads besides the program's own is declarable on its own (0.13.0, Lugh's ask), so
+// a binary's config tests read exactly what the helper would: the node settings, log.*, node.*, and
+// the command toggles, named by the stack's rule, the toggles never from the environment.
+TEST(NodeProgram, ItsOwnSettingsAreDeclarableAlone) {
+  config::Reader reader;
+  add_program_settings(reader, "LUGH");
+  const auto find = [&](const std::string& key) -> const config::Setting* {
+    for (const auto& setting : reader.settings)
+      if (setting.key == key) return &setting;
+    return nullptr;
+  };
+  for (const auto* key : {"cluster.state", "cluster.key", "log.level", "log.format", "node.io_threads", "node.drain_ms", "node.status_ms", "node.seconds"})
+    EXPECT_TRUE(find(key)) << key;
+  ASSERT_TRUE(find("node.drain_ms"));
+  EXPECT_EQ(find("node.drain_ms")->flag, "--node-drain-ms");
+  EXPECT_EQ(find("node.drain_ms")->variable, "LUGH_NODE_DRAIN_MS");
+  for (const auto* key : {"init_custody", "show_identity", "version", "help"}) {
+    ASSERT_TRUE(find(key)) << key;
+    EXPECT_EQ(find(key)->kind, config::Setting::Kind::toggle) << key;
+    EXPECT_TRUE(find(key)->variable.empty()) << key;
+  }
+  EXPECT_EQ(find("init_custody")->flag, "--init-custody");
 }
 
 }  // namespace

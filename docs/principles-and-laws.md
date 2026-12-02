@@ -1,287 +1,134 @@
-<!-- Verbatim copy of docs/principles-and-laws.md in Macha (https://github.com/tomdionysus/macha) at Macha develop a547ddf (2026-11-03). Dannan cites the laws and disciplines by these numbers; Macha's copy is the master. -->
+# Dannan principles and laws
 
-# Macha principles and laws
+Every project in the Cluster Stack states the stack's laws in its own words, for its own side, and
+keeps their numbers and order, so a review in any repository cites them the same way (the
+maintainer, 2026-11-29). This is Dannan's statement: the network layer's. Macha's
+(`docs/principles-and-laws.md` in Macha) is where they were first written, for a media server;
+the numbers here are the same.
 
-These principles and laws are shared by every Macha project: the server, the
-shared client core (`@machafoundation/core`) and the clients built on it. Each
-repository states them in its own words for its own side, but the laws keep
-the same numbers and order everywhere, and every repository cites them by
-these numbers. This is the server's statement. They define the
-conceptual boundary of the product and the priority contract every component
-must preserve. They are constraints on design and implementation, not
-performance aspirations.
+They are constraints on design and implementation, not performance aspirations.
 
-The numbering is canonical across all projects.
+## What Dannan is
 
-## Conceptual principles
+Dannan is the network layer a cluster's hosted systems run on: the virtual PHY and MAC. It carries
+frames between nodes and knows who the nodes are, on any mix of home hardware and rented cloud and
+behind any NAT. It stores nothing of a hosted system's: Dagda, Lugh, Mimir, Kvasir and the rest
+own their state, and Dannan owns only what it needs to be a node (its identity, its roster, its
+clock's ceiling).
 
-### Macha is a media system
+**Dannan carries facts; the hosted system decides.** Dannan says who answered, who did not and
+why, which replicas took a write and which were silent; it never decides for a hosted system what
+that evidence means. Every call returns evidence, never a bare boolean, for anything that happened
+on more than one node.
 
-Macha is a distributed media filesystem and media server, not a general-purpose
-distributed POSIX filesystem or cloud entertainment platform. Clients exist to
-browse and play the owner's media. They do not add accounts, advertising,
-recommendations, social activity, other-viewer activity or a global watchlist.
-
-### Authority and presentation remain separate
-
-The server owns catalogue authority, immutable media identity, durability,
-placement and media transformation. The client owns presentation, navigation,
-controls, platform capabilities and local playback intent.
-
-**The server serves facts; the client negotiates.** The server states what a
-title is, what its streams are and what operations it can perform. Choosing
-between Direct Play, remux and transcode is the client's, made from its own
-measured capabilities - and it is made in `@machafoundation/core` rather than in
-any one client, so every client decides the same way from the same facts. The
-server obeys the result; it does not pick on the client's behalf.
-
-The catalogue wire model mirrors the server contract. A client must not infer
-cluster truth, invent a parallel server model, transcode media, or treat a local
-cache as authority.
-
-### Control, data and cache are distinct
-
-Macha separates namespace/catalogue authority, immutable media DATA and optional
-non-authoritative CACHE. Every component preserves this distinction in its own
-behaviour:
-
-- control and status operations remain responsive independently of bulk media;
-- playback DATA is consumed through the source selected by the server;
-- cached or persisted state is an optimization or resumable history, never
-  proof of server authority or a live playback lease.
-
-### Playback resources have one owner
-
-In a client, `PlaybackRuntime` is the application-scoped owner of the platform
-player and active playback coordinator. The coordinator owns the server session
-lease and source generations. The UI presents snapshots and binds surfaces;
-route and presentation changes do not create, replace or destroy playback
-resources.
-
-New user intent supersedes obsolete work. Play, pause and seeks supported by the
-active generation are immediate local transport operations. Server preparation
-for another generation must not serialize or disable those controls.
-
-### Work is bounded and event-driven
-
-Demand, resource availability, completion, queue transitions and pressure
-thresholds wake work through events. Polling, artificial quiet periods and
-unbounded hidden work are not substitutes for explicit ownership and bounded
-state transitions.
-
-Retries, buffering, recovery, queues and caches must be bounded. Failure and
-degraded states must be visible and actionable rather than becoming indefinite
-waiting.
-
-### Compatibility is explicit
-
-Platform-specific code is restricted to capabilities, playback, application
-lifecycle and input integration. Compatibility fallbacks must be deliberate and
-testable. They must not silently weaken playback ownership, viewer priority or
-server authority.
-
-Application modules are eagerly bundled. Ordinary catalogue artwork may be
-viewport-lazy, while the logo and core UI assets required for startup are
-preloaded or embedded.
+**Restrictions are the caller's.** A library refuses only for a protocol or safety invariant;
+every other limit is an option with a permissive default (the maintainer, 2026-11-29).
 
 ## The classes of work
 
-- **Control** is health, membership, metadata coordination, status, session
-  traffic, cancellation and shutdown, and the bounded control work needed to
-  admit viewer operations. It must stay answerable whatever else is happening,
-  because it is how the cluster, the client and the operator find out anything
-  at all.
-- **A viewer** is a person using the system right now: watching or listening
-  (playback startup, reads, seeks and transport, read-ahead for what is
-  playing) or using the API (browsing the catalogue, editing, managing
-  files). Every API route but the control routes is viewer work, and so is
-  everything the web serves, because it is viewed. That includes a response
-  body on its way out: the bytes are viewer work for as long as they flow,
-  so a viewer whose stream is still draining is a viewer present, whether or
-  not the server is reading anything for them at that moment.
-- **A loader** is durable work the user asked for - FUSE publication and
-  mount reads, ingest, acquisition - which must finish but need not finish
-  first.
-- **Speculative** work is everything nobody is waiting for: maintenance,
-  repair, the scanner, diagnostics.
+Work travels in a frame of one class, and every part of Dannan that admits, paces, schedules or
+measures work reads that one class (`sched::WorkClass`). None keeps its own notion of which work is
+which.
 
-Work has exactly one class, and every part of the server that admits, paces,
-schedules or measures work reads that one class (`WorkClass`, from the frame
-the work travels on: `foreground` and `read_ahead` are viewer frames). None
-keeps its own notion of which work is which.
+- **Control**: membership, health pings, the clock's probes, agreement's rounds, cancellation and
+  shutdown. It must stay answerable whatever else is happening: it is how the cluster finds out
+  anything at all.
+- **Foreground**: someone is waiting for it now: a hosted system's call made for a user, its
+  reply, and the bytes of that reply while they flow.
+- **Loader**: durable work that must finish but need not finish first: a store's replication, a
+  transfer someone asked for.
+- **Speculative**: what nobody is waiting for: telemetry, repair, read-ahead, diagnostics.
 
-A request's class is the class of answering it; the work it starts has its
-own. A torrent added from the API is answered as viewer work and downloaded
-as loader work; a rescan is requested as viewer work and run as speculative
-work. The DATA work a request does itself, such as artwork a person stages
-in the editor, carries the request's class.
-
-What work may wait on is said beside its class: by default control may wait
-on its own state device and locks, never the DATA device or the network, and
-every other class on anything; work may allow itself less, never more.
+A request's class is the class of answering it; the work it starts has its own. What work may wait
+on is said beside its class: control may wait on its own state device and locks, never on the
+network to a slow peer or on DATA; every other class on anything; work may allow itself less,
+never more.
 
 ## Scheduling laws
 
-1. **Thou Shalt Not Make Control Wait.** Cluster membership, health, metadata
-   coordination, cancellation, shutdown and the bounded control work needed to
-   admit viewer operations must never queue behind or execute inline with bulk
-   data work. Control has independently reserved admission and execution
-   capacity which lower classes never occupy. Shared physical capacity may be
-   used work-conservingly only while an independent control submission credit
-   and a bounded completion path remain available. Control's reservation is a
-   floor, not a share of the viewer's: it is set aside first, and viewer
-   priority operates within what remains. A node that serves viewers perfectly
-   while failing to answer `ping` has broken this law, and its peers will
-   record it as dead.
-2. **Thou Shalt Not Make The Viewer Wait. And no viewer may be allowed to make
-   another viewer wait.** Playback startup, reads, seeks, and the control work
-   required to serve them have overwhelming priority. No ingest throughput
-   improvement is acceptable if it introduces viewer-visible delay, buffering,
-   starvation, or latency spikes. The second clause is not a footnote:
-   protecting viewers as a class against loader and speculative work is only
-   half of the law. One viewer must not be able to consume a shared resource to
-   the point where another cannot start, so every per-viewer resource needs a
-   per-account bound as well as a component-wide one.
-3. **Thou Shalt Not Make The Ingester/Loader Wait, Unless It Would Make The
-   Viewer Wait.** In the absence of viewer contention, ingest must use the
-   available spool, storage, network, CPU, and publication capacity. It may be
-   paced for hard capacity, durability, bounded-memory, fairness, or genuine
-   downstream throughput limits, but not by an artificial quiet period or the
-   mere existence of another open writer. Its second clause makes it
-   subordinate to law 2: loader work yields to a viewer rather than negotiating
-   with one.
-4. **Thou Shalt Not Shoot Thyself In The Foot.** No operation, code path or
-   subsystem may leave the node - or the client - in a state it cannot recover
-   from on its own. It is different in kind from the three above: laws 1-3
-   decide who goes first, this one decides what may not be done **at any
-   priority**. It is a veto over all three and where it conflicts it wins,
-   because a component that has destroyed itself serves no viewer.
+1. **Thou Shalt Not Make Control Wait.** Membership, health, the clock, agreement and cancellation
+   never queue behind or run inline with data. Control travels on its own lane, has its own
+   workers and reserved memory (`RetainedMemoryLedger`'s control reserve), and a control frame is
+   chosen before any other on every session's writer. A node that moves data perfectly while
+   failing to answer a ping has broken this law, and its peers will record it as dead.
+2. **Thou Shalt Not Make The Foreground Wait. And no caller may make another caller wait.**
+   Foreground work goes before loader and speculative work at every queue it meets. Protecting the
+   foreground as a class is only half of it: one peer must not take a class's whole allowance
+   (`ServerLimits::max_deferred_per_peer`), and one slow peer must not hold every other caller to
+   its pace.
+3. **Thou Shalt Not Make The Loader Wait, Unless It Would Make The Foreground Wait.** With nothing
+   in the foreground, loader work uses the capacity there is. It is paced for real limits (memory,
+   a peer's credit, a gate's CPU target when one is set), never by an artificial quiet period.
+4. **Thou Shalt Not Shoot Thyself In The Foot.** No operation may leave the node in a state it
+   cannot recover from on its own: one that needs someone to travel to the machine, state surgery,
+   an undocumented incantation, the loss of what was acknowledged, a node that cannot stop or
+   start cleanly, or a degradation without bound (a queue that never drains, a budget that cannot
+   admit one item). It is a veto over the other three and wins where they conflict. Its test: *if
+   this goes wrong on the node furthest away, does it come back without anyone?*
 
-   "Non-recoverable" is deliberately broad, and means any of these:
-
-   - it needs physical access to fix, which on a remote node means an outage
-     lasting until somebody travels;
-   - it needs manual state surgery, or an operator who knows an undocumented
-     incantation;
-   - it loses data that was already acknowledged;
-   - it cannot be stopped or restarted cleanly, so the ordinary remedy is
-     unavailable;
-   - it degrades without bound and offers no path back - a loop that will not
-     finish, a queue that will not drain, a budget that cannot admit one item.
-
-   The last is the easiest to ship by accident and the hardest to see, because
-   the component stays up and reports itself healthy the whole time.
-
-   Its test, in the server's words: *if this goes wrong on the node furthest
-   away, does it come back without me?* The client's version of the same
-   question is a television in another room that nobody will relaunch. If the
-   honest answer is no, it does not ship in that form.
-
-These laws define priority, not polling. Viewer demand, resource availability,
-durability completion, queue transitions and pressure thresholds must wake or
-pace work through events.
-
-They also define priority, not exclusion. The strict order is:
+These laws define priority, not polling: demand, completion, queue transitions and pressure wake
+work through events. And they define priority, not exclusion:
 
 ```text
-control > viewer >> loader > speculative
+control > foreground >> loader > speculative
 ```
 
-Capacity is work-conserving where safe, but a lower class may have only a
-bounded amount of non-pre-emptible work outstanding when a higher class arrives.
-The non-zero loader share must still prove continued progress under sustained
-viewing.
+Capacity is work-conserving where safe, but a lower class holds only a bounded amount of
+non-pre-emptible work when a higher class arrives.
 
 ## Self-healing disciplines
 
-Law 4 comes with five disciplines governing how a component behaves when
-something is wrong. They exist because a system whose failures do not fail
-loudly produces outages that are only visible one at a time, each hiding the
-next. They are cited by number like the laws.
+Law 4 comes with five disciplines, cited by number like the laws.
 
-1. **Re-derive, don't assert.** A check that fails against recorded evidence
-   probes the ground truth and re-stamps the evidence. It never retries the
-   stale assertion, and bookkeeping that could be cheaply re-derived is never
-   trusted over the truth it records.
-2. **One work-item policy.** Every retried unit of work has backoff, a failure
-   budget, a parked state that is visible, and an operator action. No loop
-   retries at a fixed interval, and no wait on another component lacks a
-   deadline. "Not yet" must never silently become "forever".
-3. **Recover by resolving.** Recovery paths do not throw on an inconsistency
-   that has a deterministic resolution: they resolve it, log one line, record
-   the outcome so the next start does not see it again, and count it. Only a
-   genuinely fatal condition may refuse to start: for recovery, that is key
-   mismatch or header corruption. A configuration the node cannot work with
-   is a separate matter, refused at startup for the operator to correct. A
-   component that stays up with a counter to read beats one that exits
-   correctly.
-4. **Compact history out of the hot path.** The size of live state is a
-   function of what is live, not of its history. Retirement history and
-   resolved conflicts belong in separately compacted structures, so that read,
-   merge, replay and transfer cost scales with the library rather than with its
-   past. (This one bites the server hardest, in its metadata snapshots.)
-5. **A bound smaller than one unit of its own work is not a bound.** A cache
-   whose eviction policy can evict everything a running operation needs to make
-   progress converts a linear operation into a quadratic one, silently. The same
-   holds for any budget: if it cannot admit one item, it does not degrade
-   gracefully, it fails superlinearly and without a log line. Prefer a bound
-   derived from the observed unit size over a byte count chosen when the unit
-   was smaller, make a budget that cannot admit one item a visible error at
-   startup, and count pinned or exempt entries against the budget rather than
-   reporting a capacity the caller cannot actually use.
+1. **Re-derive, don't assert.** A check that fails against recorded evidence probes the ground
+   truth and re-stamps the evidence; it never retries the stale assertion. A roster entry is
+   re-learned from the node itself, not trusted over what the node says now.
+2. **One work-item policy.** Every retried unit of work has backoff, a failure budget, a visible
+   parked state and an operator action. No loop retries at a fixed interval, and no wait lacks a
+   deadline: "not yet" never silently becomes "forever".
+3. **Recover by resolving.** A recovery path resolves an inconsistency that has a deterministic
+   resolution, logs one line, records it and counts it; it does not throw. Only a genuinely fatal
+   condition refuses to start (a key that does not match, a corrupt header). A node that stays up
+   with a counter to read beats one that exits correctly.
+4. **Compact history out of the hot path.** The size of live state is a function of what is live,
+   not of its history: a roster's forgotten nodes, agreement's tombstones and a log's past are
+   compacted apart from what every round reads.
+5. **A bound smaller than one unit of its own work is not a bound.** A budget that cannot admit
+   one message, a buffer pool smaller than one transfer, a window smaller than one frame: each
+   fails superlinearly and without a log line. Prefer a bound derived from the unit, and make one
+   that cannot admit one unit a visible error at start.
 
-## Non-bypassable end-to-end invariant
+## The invariant that cannot be bypassed
 
-Classification at the UI, API or playback boundary is necessary but
-insufficient. Priority must accompany a request through every resource it can
-wait for or occupy:
+Classification at a hosted system's boundary is necessary but not enough. A frame's class goes
+with it through everything it can wait for or hold:
 
 ```text
-user intent -> client state -> network request -> server admission
-            -> executor -> lock -> buffer/byte credit -> CPU work
-            -> physical I/O -> RPC -> source delivery -> media pipeline
+hosted call -> client admission -> route -> session queue -> writer -> socket
+            -> peer's reader -> scheduler queue -> worker -> handler -> reply
 ```
 
-No function called from bounded work may hide an unbounded subordinate
-operation. A lower-priority operation may not hold a shared lock, executor slot,
-buffer reservation, network allowance or media resource while waiting for slow
-work if doing so can block control or viewer progress.
+No function called from bounded work may hide an unbounded wait. A lower class may not hold a lock,
+a worker, a memory reservation or a session's writer while it waits on slow work if that can block
+control or the foreground. Priority inversion is a correctness failure, not a poor benchmark.
 
-Priority inversion is a correctness failure, not merely a poor benchmark.
-Bookkeeping, artwork, diagnostics, ingest/status activity and speculative
-read-ahead must not delay playback startup, transport controls or seeks.
-
-These are software scheduling invariants, not a promise that failed hardware or
-an unavailable server has zero latency. When a required resource is unavailable,
-the higher class must complete from already-published state where its contract
-permits or fail/degrade within an explicit boundary. It must never wait
-indefinitely while lower-priority work continues against the same resource.
+These are software invariants, not a promise that a dead peer answers at once. When what a higher
+class needs is unavailable, it completes from what is already known where its contract allows, or
+fails within its deadline; it never waits without one while lower work goes on against the same
+thing.
 
 ## Review gates
 
-Any material change is reviewed against these questions. Each repository adds
-its own, more specific gates beside them (the server's are in its
-`CONTRIBUTING.md`).
+Any material change is reviewed against these questions, beside CONTRIBUTING.md's own.
 
-- Can control, cancellation, shutdown or error recovery become queued behind
-  media, artwork, ingest, diagnostics or speculative work? (Law 1.)
-- Can playback startup, transport or seek wait for unrelated bookkeeping,
-  caching, read-ahead, presentation or another viewer's work? (Law 2.)
-- Is loader work held back by anything other than a viewer or a genuine hard
-  limit? (Law 3.)
-- If this goes wrong where nobody can reach it, does it come back on its own?
-  (Law 4.)
-- Is any retry, queue, buffer, cache, recovery loop or in-flight generation
-  unbounded, or bounded below one unit of its own work? (Disciplines 2 and 5.)
-- Is polling being introduced where an event or owned state transition exists?
-- Is cached/local state being mistaken for server authority or a live resource?
-- Does a compatibility path silently change the ownership or priority contract?
+- Can control, cancellation, shutdown or a ping queue behind data, telemetry or repair? (Law 1.)
+- Can a foreground call wait on unrelated bookkeeping, or on another caller's slow peer? (Law 2.)
+- Is loader work held back by anything but the foreground or a real limit? (Law 3.)
+- If this goes wrong where nobody can reach it, does it come back on its own? (Law 4.)
+- Is any retry, queue, buffer, cache or wait unbounded, or bounded below one unit of its own work?
+  (Disciplines 2 and 5.)
+- Does a call that touched several nodes return evidence, or a bare yes or no?
+- Is a restriction being added that is not a protocol or safety invariant? Make it an option.
+- Is polling being introduced where an event or an owned state transition exists?
 
-For a client, also:
-
-- Can a route/render lifecycle accidentally acquire or destroy playback
-  resources?
-- Does the change preserve eager module loading and immediate core UI assets?
-
-If any answer is uncertain, add characterization or regression coverage before
-changing the mechanism.
+If any answer is uncertain, add a test that pins the behaviour before changing the mechanism.

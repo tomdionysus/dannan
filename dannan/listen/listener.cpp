@@ -12,15 +12,19 @@
 #include <atomic>
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/v6_only.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
+#include <cerrno>
 #include <chrono>
 #include <functional>
 #include <future>
 #include <stdexcept>
 #include <system_error>
 
+#include "dannan/contract/time_wait.h"
 #include "dannan/listen/detail.h"
+#include "dannan/listen/proxy.h"
 
 namespace dannan::listen {
 
@@ -95,9 +99,19 @@ void StreamListener::start(asio::any_io_executor executor, Accepted accepted) {
   } else {
     const tcp::endpoint endpoint(asio::ip::make_address(settings.host), settings.port);
     acceptor.open(endpoint.protocol());
-    acceptor.set_option(tcp::acceptor::reuse_address(true));
+    acceptor.set_option(tcp::acceptor::reuse_address(settings.reuse_address));
+    if (settings.reuse_port) {
+#ifdef SO_REUSEPORT
+      const int on = 1;
+      if (::setsockopt(acceptor.native_handle(), SOL_SOCKET, SO_REUSEPORT, &on, sizeof(on)) != 0)
+        throw std::system_error(errno, std::generic_category(), settings.name + ": SO_REUSEPORT");
+#else
+      throw std::invalid_argument(settings.name + ": SO_REUSEPORT is not offered here");
+#endif
+    }
+    if (settings.v6_only && endpoint.address().is_v6()) acceptor.set_option(asio::ip::v6_only(*settings.v6_only));
     acceptor.bind(endpoint);
-    acceptor.listen();
+    acceptor.listen(settings.backlog > 0 ? settings.backlog : asio::socket_base::max_listen_connections);
   }
   _port = acceptor.local_endpoint().port();
   _accepting = true;
@@ -125,15 +139,84 @@ void StreamListener::accept(const std::shared_ptr<ListenerShared>& shared) {
   });
 }
 
-void StreamListener::served(const std::shared_ptr<ListenerShared>& shared, std::unique_ptr<Carrier> carrier) {
+void StreamListener::proxied(const std::shared_ptr<ListenerShared>& shared, std::unique_ptr<Carrier> carrier) {
+  // One header read exactly, the fixed part then the rest, so no byte of the protocol after it is
+  // taken; within the handshake deadline, on the carrier's executor.
+  struct Reading : std::enable_shared_from_this<Reading> {
+    std::shared_ptr<ListenerShared> shared;
+    std::unique_ptr<Carrier> carrier;
+    std::array<uint8_t, proxy_v2_fixed> fixed{};
+    std::vector<uint8_t> rest;
+    std::shared_ptr<contract::TimeWait> deadline;
+    bool over = false;
+
+    void read(uint8_t* into, size_t want, size_t got, std::function<void()> then) {
+      if (got == want) return then();
+      carrier->async_read_some(asio::buffer(into + got, want - got), [self = shared_from_this(), into, want, got, then = std::move(then)](
+                                                                         const boost::system::error_code& error, size_t size) mutable {
+        if (self->over) return;
+        if (error) return self->refuse();
+        self->read(into, want, got + size, std::move(then));
+      });
+    }
+    void refuse() {
+      if (over) return;
+      over = true;
+      if (deadline) deadline->cancel();
+      {
+        contract::Lock lock(shared->mutex);
+        ++shared->counters.refused_proxy;
+      }
+      boost::system::error_code ignored;
+      carrier->close(ignored);
+    }
+    void begin() {
+      deadline =
+          contract::TimeWait::start(carrier->get_executor(), *shared->time, shared->time->now() + shared->config.handshake_timeout, [weak = weak_from_this()] {
+            if (const auto self = weak.lock()) self->refuse();
+          });
+      read(fixed.data(), fixed.size(), 0, [self = shared_from_this()] {
+        size_t length = 0;
+        try {
+          length = proxy_v2_length(self->fixed);
+        } catch (const ProxyError&) {
+          return self->refuse();
+        }
+        self->rest.resize(length);
+        self->read(self->rest.data(), length, 0, [self] {
+          std::optional<tcp::endpoint> client;
+          try {
+            client = proxy_v2_source(self->fixed, self->rest);
+          } catch (const ProxyError&) {
+            return self->refuse();
+          }
+          self->over = true;
+          self->deadline->cancel();
+          served(self->shared, std::move(self->carrier), true, client);
+        });
+      });
+    }
+  };
+  auto reading = std::make_shared<Reading>();
+  reading->shared = shared;
+  reading->carrier = std::move(carrier);
+  const auto executor = reading->carrier->get_executor();
+  asio::post(executor, [reading] { reading->begin(); });
+}
+
+void StreamListener::served(const std::shared_ptr<ListenerShared>& shared, std::unique_ptr<Carrier> carrier, bool header_read,
+                            std::optional<tcp::endpoint> client) {
   boost::system::error_code ignored;
   // Accepted before the acceptor's close ran, after stop_accepting() returned.
   if (gate_shut(*shared)) {
     carrier->close(ignored);
     return;
   }
-  const auto peer = carrier->remote_endpoint(ignored);
   const auto& settings = shared->config;
+  const auto connected = carrier->remote_endpoint(ignored);
+  if (!header_read && !settings.proxies.empty() && within(settings.proxies, unmapped(connected.address()))) return proxied(shared, std::move(carrier));
+  // The client a proxy named, or the connection's own peer.
+  const auto peer = client.value_or(connected);
   // What refuses at accept closes at once: a hosted system that answers its own
   // "busy" sets these only as a backstop above its own.
   const auto refuse = [&](uint64_t ListenerCounters::* counter) {
@@ -167,6 +250,7 @@ void StreamListener::served(const std::shared_ptr<ListenerShared>& shared, std::
     }
   }
   auto stream = std::make_shared<Stream>(Stream::Private{}, std::move(carrier), shared);
+  if (client) stream->_peer = *client;
   {
     contract::Lock lock(shared->mutex);
     ++shared->counters.accepted;
@@ -241,7 +325,7 @@ void StreamListener::stop_accepting() {
     close();
     closed->set_value();
   });
-  (void)done.wait_for(std::chrono::seconds(5));
+  (void)done.wait_for(shared->config.stop_wait);
 }
 
 void StreamListener::close_all() { close_all({}, {}); }

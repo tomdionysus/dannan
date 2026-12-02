@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -49,6 +50,17 @@ class Running final : public Program {
  public:
   Running(asio::io_context& io, Node& node, const config::Settings& settings, std::shared_ptr<status::LogSink> log, std::string name)
       : _io(io), _node(node), _settings(settings), _log(std::move(log)), _name(std::move(name)) {}
+  // A step's done called after this is gone does nothing.
+  ~Running() override {
+    std::shared_ptr<Drain> drain;
+    {
+      std::lock_guard lock(_steps);
+      drain = _drain;
+    }
+    if (!drain) return;
+    std::lock_guard lock(drain->lock);
+    drain->running = nullptr;
+  }
 
   asio::io_context& io() override { return _io; }
   Node& node() override { return _node; }
@@ -89,9 +101,12 @@ class Running final : public Program {
     asio::post(_io, [this] { begin_drain(); });
   }
 
-  // A second stop while draining ends it at once, exit 1.
-  void signalled() {
-    if (_draining.load()) return hard_stop();
+  // A second stop while draining ends it at once, exit 1, if the program asks for that.
+  void signalled(bool second_is_hard) {
+    if (_draining.load()) {
+      if (second_is_hard) hard_stop();
+      return;
+    }
     begin_drain();
   }
 
@@ -133,6 +148,10 @@ class Running final : public Program {
   }
 
   contract::Deadline drain_for{std::chrono::seconds(30)};
+  // The exit codes: a drain finished, one left at its deadline, a second signal's stop.
+  int drained_code = 0;
+  int drain_timeout_code = 0;
+  int hard_stop_code = 1;
 
  private:
   // On the io context.
@@ -144,34 +163,55 @@ class Running final : public Program {
       std::lock_guard lock(_steps);
       steps = _drains;
     }
-    if (steps.empty()) return finish(0);
-    auto left = std::make_shared<size_t>(steps.size());
+    if (steps.empty()) return finish(drained_code);
+    // done may be called from any thread, and after the deadline or the program's end, so it never
+    // touches the io context: it counts under the drain's lock, and once the drain is over (its last
+    // step, its deadline, or this object gone) it does nothing.
+    auto drain = std::make_shared<Drain>();
+    drain->left = steps.size();
+    drain->running = this;
+    {
+      std::lock_guard lock(_steps);
+      _drain = drain;
+    }
     auto timer = std::make_shared<asio::steady_timer>(_io);
     timer->expires_after(drain_for);
     // The handler holds the timer: a step that never calls done drops its copy, and the deadline
     // must still fire.
-    timer->async_wait([this, timer](const boost::system::error_code& error) {
+    timer->async_wait([this, timer, drain](const boost::system::error_code& error) {
       if (error) return;
+      {
+        std::lock_guard lock(drain->lock);
+        if (!drain->running) return;
+        drain->running = nullptr;
+      }
       status::ScopedLogger(_log, _name).warn("the drain did not finish within " + std::to_string(drain_for.count()) + " ms: stopping regardless");
-      finish(0);
+      finish(drain_timeout_code);
     });
     for (auto& step : steps) {
-      asio::post(_io, [this, step, left, timer] {
-        step(drain_for, [this, left, timer] {
-          asio::post(_io, [this, left, timer] {
-            if (--*left == 0) {
-              timer->cancel();
-              finish(0);
-            }
-          });
+      asio::post(_io, [this, step, drain] {
+        step(drain_for, [drain] {
+          std::lock_guard lock(drain->lock);
+          if (!drain->running || --drain->left > 0) return;
+          auto* running = drain->running;
+          drain->running = nullptr;
+          running->finish(running->drained_code);
         });
       });
     }
   }
 
+  // One drain's count, shared with each step's done; both members under its lock.
+  struct Drain {
+    std::mutex lock;
+    size_t left = 0;
+    // Null once the drain is over.
+    Running* running = nullptr;
+  };
+
   void hard_stop() {
     status::ScopedLogger(_log, _name).warn("a second signal: stopping at once");
-    finish(1);
+    finish(hard_stop_code);
   }
 
   void finish(int code) {
@@ -191,6 +231,7 @@ class Running final : public Program {
   std::vector<std::function<void()>> _exits;
   std::vector<std::function<void()>> _reloads;
   std::vector<std::function<void(json::object&)>> _statuses;
+  std::shared_ptr<Drain> _drain;
   // Set from any io thread: a signal, a stop, the drain's deadline and its last step may race.
   std::atomic<bool> _draining{false};
   std::atomic<bool> _finished_set{false};
@@ -228,20 +269,24 @@ ListenerSettings listener_settings(const config::Settings& settings, const std::
   return out;
 }
 
-int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void(Program&)> host) {
+void add_program_settings(config::Reader& reader, const std::string& prefix) {
   using Kind = config::Setting::Kind;
+  config::add_node_settings(reader, prefix);
+  add_setting(reader, prefix, "log.level", Kind::value, "debug, info, warn, error or all");
+  add_setting(reader, prefix, "log.format", Kind::value, "text or json");
+  add_setting(reader, prefix, "node.io_threads", Kind::value, "io threads, 1 to 256 (default: the cores, at least 2)");
+  add_setting(reader, prefix, "node.drain_ms", Kind::value, "how long a stop waits for the drain, in ms (default 30000)");
+  add_setting(reader, prefix, "node.status_ms", Kind::value, "ms between node.status lines (default 0: none)");
+  add_setting(reader, prefix, "node.seconds", Kind::value, "seconds to run, then stop as on a signal (default 0: until one)");
+  add_setting(reader, prefix, "init_custody", Kind::toggle, "make the node's key custody, print its root, and exit", false);
+  add_setting(reader, prefix, "show_identity", Kind::toggle, "print the node's id and public key, and exit", false);
+  add_setting(reader, prefix, "version", Kind::toggle, "print the version, and exit", false);
+  add_setting(reader, prefix, "help", Kind::toggle, "list every setting, and exit", false);
+}
+
+int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void(Program&)> host) {
   config::Reader reader;
-  config::add_node_settings(reader, spec.prefix);
-  add_setting(reader, spec.prefix, "log.level", Kind::value, "debug, info, warn, error or all");
-  add_setting(reader, spec.prefix, "log.format", Kind::value, "text or json");
-  add_setting(reader, spec.prefix, "node.io_threads", Kind::value, "io threads, 1 to 256 (default: the cores, at least 2)");
-  add_setting(reader, spec.prefix, "node.drain_ms", Kind::value, "how long a stop waits for the drain, in ms (default 30000)");
-  add_setting(reader, spec.prefix, "node.status_ms", Kind::value, "ms between node.status lines (default 0: none)");
-  add_setting(reader, spec.prefix, "node.seconds", Kind::value, "seconds to run, then stop as on a signal (default 0: until one)");
-  add_setting(reader, spec.prefix, "init_custody", Kind::toggle, "make the node's key custody, print its root, and exit", false);
-  add_setting(reader, spec.prefix, "show_identity", Kind::toggle, "print the node's id and public key, and exit", false);
-  add_setting(reader, spec.prefix, "version", Kind::toggle, "print the version, and exit", false);
-  add_setting(reader, spec.prefix, "help", Kind::toggle, "list every setting, and exit", false);
+  add_program_settings(reader, spec.prefix);
   if (spec.settings) spec.settings(reader);
   reader.config_variable = spec.prefix + "_CONFIG";
   reader.default_path = spec.default_config;
@@ -288,10 +333,14 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
     log = status::console_sink(format, level);
     config.log = log;
     config.version = spec.version;
-    if (const auto threads = settings.number("node.io_threads", 1, 256)) io_threads = static_cast<size_t>(*threads);
-    if (const auto drain = settings.number("node.drain_ms", 0, 86400000)) drain_for = std::chrono::milliseconds(*drain);
-    if (const auto every = settings.number("node.status_ms", 0, 86400000)) status_every = std::chrono::milliseconds(*every);
-    if (const auto seconds = settings.number("node.seconds", 0, 31536000)) run_for = std::chrono::seconds(*seconds);
+    // Bounded only by what a timer can hold (0.13.0, the audit): the steady clock's range, halved
+    // so a deadline from now cannot overflow.
+    const auto longest_ms =
+        static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::duration::max()).count() / 2);
+    if (const auto threads = settings.number("node.io_threads", 1, std::numeric_limits<size_t>::max())) io_threads = static_cast<size_t>(*threads);
+    if (const auto drain = settings.number("node.drain_ms", 0, longest_ms)) drain_for = std::chrono::milliseconds(*drain);
+    if (const auto every = settings.number("node.status_ms", 0, longest_ms)) status_every = std::chrono::milliseconds(*every);
+    if (const auto seconds = settings.number("node.seconds", 0, longest_ms / 1000)) run_for = std::chrono::seconds(*seconds);
     if (spec.configure) spec.configure(settings, config);
   } catch (const std::exception& error) {
     return refuse(spec.name, error.what(), 2);
@@ -326,11 +375,13 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
     }
   }
 
-  signal(SIGPIPE, SIG_IGN);
+  if (spec.ignore_sigpipe) signal(SIGPIPE, SIG_IGN);
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   // Set before the threads run, so no signal is missed while they start.
-  asio::signal_set signals(io, SIGINT, SIGTERM, SIGHUP);
+  asio::signal_set signals(io);
+  for (const auto& list : {spec.stop_signals, spec.reload_signals})
+    for (const int number : list) signals.add(number);
   std::vector<std::thread> threads;
   for (size_t i = 0; i < io_threads; ++i) threads.emplace_back([&io] { io.run(); });
   const auto end_threads = [&] {
@@ -349,15 +400,18 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
     for (const auto& revocation : config::node_revocations(settings)) node.context().identity().revoke(revocation);
     Running running(io, node, settings, log, spec.name);
     running.drain_for = drain_for;
+    running.drained_code = spec.drained_exit;
+    running.drain_timeout_code = spec.drain_timeout_exit;
+    running.hard_stop_code = spec.hard_stop_exit;
     std::function<void(const boost::system::error_code&, int)> on_signal = [&](const boost::system::error_code& error, int number) {
       if (error) return;
-      if (number == SIGHUP)
+      if (std::find(spec.reload_signals.begin(), spec.reload_signals.end(), number) != spec.reload_signals.end())
         running.reload();
       else
-        running.signalled();
+        running.signalled(spec.second_signal_hard_stop);
       signals.async_wait(on_signal);
     };
-    signals.async_wait(on_signal);
+    if (!spec.stop_signals.empty() || !spec.reload_signals.empty()) signals.async_wait(on_signal);
     asio::steady_timer status_timer(io);
     std::function<void(const boost::system::error_code&)> on_status = [&](const boost::system::error_code& error) {
       if (error) return;

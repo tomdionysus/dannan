@@ -8,6 +8,7 @@
 #include "dannan/sched/class_gate.h"
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <stdexcept>
 #include <utility>
@@ -20,7 +21,7 @@ namespace {
 
 GateConfig checked(WorkClass work, GateConfig config) {
   if (work == WorkClass::control || work == WorkClass::foreground) throw std::invalid_argument("only loader and speculative work is paced by a gate");
-  if (!(config.cpu_target > 0.0 && config.cpu_target <= 1.0)) throw std::invalid_argument("a gate's cpu_target is in (0, 1]");
+  if (!(config.cpu_target >= 0.0 && std::isfinite(config.cpu_target))) throw std::invalid_argument("a gate's cpu_target is 0 (no pacing) or positive");
   if (!(config.min_scale > 0.0 && config.min_scale <= 1.0)) throw std::invalid_argument("a gate's min_scale is in (0, 1]");
   if (config.cpu_window.count() <= 0) throw std::invalid_argument("a gate's cpu_window is positive");
   return config;
@@ -113,11 +114,13 @@ void ClassGate::charge(double cpu_seconds) {
 
 std::chrono::milliseconds ClassGate::charge_and_rest(double cpu_seconds) {
   const auto now = _time->now();
+  // Read before the lock: the hosted reading is never called holding it.
+  const bool pace = !_config.pace_only_when_contended || contended();
   contract::Lock lock(_mutex);
   const double used = std::max(0.0, cpu_seconds);
   _own += used;
   const double scale = scale_locked(now);
-  if (scale >= 1.0 || used <= 0.0) return {};
+  if (!pace || scale >= 1.0 || used <= 0.0) return {};
   const auto rest = std::chrono::round<std::chrono::milliseconds>(std::chrono::duration<double>(used * (1.0 / scale - 1.0)));
   if (rest.count() <= 0) return {};
   _cpu_rest_until = std::max(_cpu_rest_until, now) + rest;

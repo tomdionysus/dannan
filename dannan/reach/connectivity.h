@@ -18,6 +18,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/net/client.h"
+#include "dannan/reach/external_ip.h"
 #include "dannan/status/log.h"
 
 namespace dannan::reach {
@@ -29,10 +30,20 @@ struct ConnectivityConfig {
     uint16_t external_port = 0;
     std::chrono::milliseconds discovery_timeout{2000};
     uint32_t lease_seconds = 0;
+    // The mapping's description (0.13.0, the audit); empty: "Dannan " and the node id's first 12
+    // characters.
+    std::string description;
+    // Whether a mapping of the external port this node made before (its description is this one's)
+    // to another address of this host is replaced; false: it is left, and said to be elsewhere.
+    bool replace_own = false;
   } upnp;
   struct ExternalIp {
     bool enabled = false;
     std::chrono::milliseconds timeout{3000};
+    // Which family the built-in lookup asks over and takes (0.13.0: IPv4 only before).
+    AddressFamily family = AddressFamily::any;
+    // The service the built-in lookup asks (0.13.0, the audit); empty: icanhazip.com.
+    std::string host;
   } external_ip;
   struct Check {
     bool enabled = false;
@@ -56,6 +67,8 @@ class Gateway {
   struct Mapping {
     std::string internal_client;
     uint16_t internal_port = 0;
+    // What it was made with (0.13.0): tells this node's own from another's.
+    std::string description;
   };
 
   virtual ~Gateway() = default;
@@ -69,8 +82,9 @@ class Gateway {
   virtual int remove(uint16_t external_port) = 0;
 };
 
-// This node's address as the internet sees it; throws with the reason.
-using ExternalIpLookup = std::function<std::string(std::chrono::milliseconds timeout)>;
+// This node's address as the internet sees it over `family` (0.13.0: a family asked, so a node
+// learns its IPv4 and IPv6 addresses apart); throws with the reason.
+using ExternalIpLookup = std::function<std::string(std::chrono::milliseconds timeout, AddressFamily family)>;
 // Whether a connection to `endpoint` completes within `timeout`; `error`
 // says why not.
 using SelfProbe = std::function<bool(const net::Endpoint& endpoint, std::chrono::milliseconds timeout, std::string& error)>;
@@ -100,10 +114,21 @@ struct UpnpStatus {
   std::string error;
 };
 
+// An address and when it was last seen.
+struct ObservedAddress {
+  std::string address;
+  uint64_t observed_unix_ms = 0;
+};
+
 struct ExternalIpStatus {
   bool enabled = false;
   bool attempted = false;
+  // The address advertised: IPv4 when one was found, else IPv6.
   std::string address;
+  // Each family's address as last found, kept when a later lookup of that family fails (0.13.0,
+  // Manannan's A and AAAA records): with ExternalIp::family any, both are asked for.
+  std::optional<ObservedAddress> v4;
+  std::optional<ObservedAddress> v6;
   std::string error_code;  // lookup_failed
   std::string error;
 };

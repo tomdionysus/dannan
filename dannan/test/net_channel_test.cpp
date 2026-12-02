@@ -294,6 +294,45 @@ TEST(Channel, ANodeWithBothMeetsEither) {
   EXPECT_THROW(Credentials().versions(), std::logic_error);
 }
 
+// The versions a node speaks ride in its credentials (0.13.0, the audit): a node holding both a key
+// and a certificate may speak certificates only, and then never meets a key-only node. A range its
+// credentials cannot prove is refused on either side.
+TEST(Channel, ANodeMaySpeakCertificatesOnly) {
+  Cluster cluster;
+  const auto k = key("cluster");
+  const auto a = node("10.0.0.1");
+  const auto b = node("10.0.0.2");
+  Credentials strict(k);
+  strict.certificate = cluster.credential(b);
+  strict.speak = WireVersions{2, 2};
+  EXPECT_EQ(strict.versions().min, 2);
+  Credentials both(k);
+  both.certificate = cluster.credential(a);
+  EXPECT_EQ(handshake(both, a, strict, b).server.version, 2);
+  ClientHandshake key_only(Credentials(k), a, 65536, Lane::control);
+  EXPECT_THROW(server_handshake(strict, b, 65536, body(key_only.hello_blob()), {"h", 1}), HandshakeRefused);
+  Credentials unprovable(k);
+  unprovable.speak = WireVersions{2, 2};
+  EXPECT_THROW(ClientHandshake(unprovable, a, 65536, Lane::control), std::invalid_argument);
+  // A server speaking only what it cannot prove shares nothing with any hello.
+  EXPECT_THROW(server_handshake(unprovable, b, 65536, body(key_only.hello_blob()), {"h", 1}), HandshakeRefused);
+}
+
+// A peer's record in the handshake is held to the credentials' record limits, which are the
+// cluster's to set (0.13.0, the audit).
+TEST(Channel, APeersRecordIsHeldToTheRecordLimits) {
+  const auto k = key("cluster");
+  auto a = node("10.0.0.1");
+  a.adverts["big"] = Bytes(4096, 1);
+  const auto b = node("10.0.0.2");
+  ClientHandshake hello(Credentials(k), a, 65536, Lane::control);
+  EXPECT_THROW(server_handshake(Credentials(k), b, 65536, body(hello.hello_blob()), {"h", 1}), HandshakeRefused);
+  Credentials wide(k);
+  wide.record_limits.max_advert_value = 8192;
+  const auto reply = server_handshake(wide, b, 65536, body(hello.hello_blob()), {"h", 1});
+  EXPECT_EQ(reply.session.peer.advert("big")->size(), 4096u);
+}
+
 // What a certificate must be, checked inside the handshake both ways:
 // this cluster's CA, the receiver's clock, the node the hello names, not
 // revoked.

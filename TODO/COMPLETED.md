@@ -3,6 +3,94 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.13.0, 2026-12-02: the register layer, an HTTP server and client, a DNS client, slow peers, and restrictions made the caller's
+
+A new minor; the ABI changes (libdannan0.13). What shipped is in CHANGELOG.md, with "Adopting
+0.13.0" for the consumers (decoding lenient by default). Landed on develop as squashes: section B,
+the register layer (item 2), the HTTP server with PROXY v2 at the listener (item 24), the DNS
+client, the revocation watch (Dagda's), Manannan's four asks, the principles in Dannan's words, the
+HTTP client (ccaf545) and slow peers (d157eb5, item 8, coded to `2026-12-01-slow-peers.md` with
+the maintainer's word; Lir reviews it). Each change was run red then green on the build cluster.
+The release branch adds comments only, answering Lir (PeerBound's slow send, d202523; the HTTP
+server's stop and a client's close, f51303a), and one test fixture fix (c4a4a84, below).
+
+The gate, fresh clones of 5abc44a on the build cluster:
+- Hosted CI on 5abc44a, every job green: release and ASan on both architectures, TSan, clang,
+  package, coverage, abi, deb (both), docs.
+- Fuzz: agree, dns, handshake, level0, records and zlib, 61 s each, all clean.
+- ASan and UBSan: 1420 tests, 1419 passed, one skipped as root, no reports.
+- TSan: the first run had one failure, `DnsResolver.AddressesComeInRfc8305OrderAndALiteralAnswersItself`,
+  "bind: Address already in use". The fixture's fault: its fake DNS server bound UDP to an
+  ephemeral port and then TCP to the same number, which another process on the shared Pi held for
+  TCP. `bind_pair` now gives up a pair that does not bind whole (c4a4a84), proven by
+  `DnsFakeServer.APortHeldForTcpIsPassedOver`, red with the retry cut to one attempt and green on
+  the fix. The rerun with it: 1421 tests, 1420 passed, one skipped as root, no reports.
+
+## 0.12.4, 2026-12-01: a stream channel keeps its order when a replay and a new frame settle together
+
+Hosted CI on 0.12.3 failed two tests the RSA work never touched. One was a real bug, older than
+0.12.3: a stream channel settled its ready frames under the lock and posted them after it, so a
+gap's replay (on the io thread) and a new frame (on the publisher's) settled together interleaved
+their posts, and the subscriber saw 1, 2, 5, 3, 4. Fixed as the ordered channel already was: posted
+under the lock. Proven by a test whose subscriber executor holds the replay's first post while
+frame 5 is published from another thread: 1, 5, 2, 3, 4 on the 0.12.3 code three runs of three,
+in order on the fix three of three. The other was the scheduler test's race (the 503 goes from
+inside `Answer::hold`, before the handler counts it; seen on develop 2026-11-29 too): it waits
+now. The maintainer chose a patch, 2026-11-30. Branch fix/stream-order-0.12 off 0.12.3, merged to
+main as 8145351, tagged 0.12.4.
+
+The gate, fresh clones of 3e80d0e on the build cluster:
+- release: 1235 passed.
+- ASan and UBSan: 1235 passed, no reports.
+- TSan: 1235 passed, no reports.
+- abidiff against 0.12.3: no change.
+- Hosted CI on main: all green but the clang job, which could not compile the new test (an unused
+  `operator!=` in its executor, -Wunneeded-internal-declaration under -Werror; C++20 writes it).
+  The library and the packages are unaffected (GCC, both deb jobs green); the tag stands and develop
+  carries the fix (97c193f on the port). The packages are from its artifacts.
+
+## 0.12.3, 2026-11-30: no RSA anywhere
+
+The maintainer's RSA-2048 audit and ruling: RSA may have been broken, so the stack takes none,
+cut tonight as a patch. The audit found the cluster wire, signatures, custody and key exchange
+free of RSA, and one real hole: a node took a cluster CA of any key, though revocations verify
+only as ES256 or Ed25519. Fixed with the rest: RS256 refuses everything; TLS at both ends takes
+no RSA suite, handshake signature or certificate anywhere in the chain as built, its anchor
+included; listener material is checked at load; the external IP comes from ipv4.icanhazip.com
+(ECDSA to an ECDSA root; checkip.amazonaws.com is RSA end to end). Each fix's test fails on the
+0.12.2 code and passes on the fix (the CA test separately; the four TLS and RS256 tests together).
+Branch fix/ca-algorithm-0.12 off 0.12.2, merged to main as c9e9cb3, tagged 0.12.3. Later the same
+night the maintainer's rule allowed RSA only on a connection to an external system that forces it:
+`ClientTls::allow_rsa` in 0.13.0, off by default (asked of the maintainer directly over a relayed
+reading that would have made the refusal opt-in).
+
+The gate, fresh clones on the build cluster:
+- release (479cf75): 1234 passed, one skipped as root.
+- ASan and UBSan, TSan (5a0d359; 479cf75 changes only the external IP lookup, which no test
+  reaches, run live instead and answered over an all-ECDSA chain): 1234 passed, one skipped, no
+  reports each.
+- abidiff against 0.12.2 (479cf75): nothing changed or removed, three functions added. A first
+  version wrapping Boost's host-name callback dropped its template instance from the library;
+  the lookup keeps that callback and checks the verified chain after the handshake instead.
+- Hosted CI on main, and the packages from its artifacts.
+
+## 0.12.2, 2026-11-29: the transfer-buffer pool keeps a large block over small idle ones
+
+A patch on 0.12.1's ABI, for Dagda 0.5.0's memory gate (the maintainer's word, 2026-11-29). At its
+bound, BufferPool freed the buffer given back; with the joiner's pool full of idle 256 KiB frame
+buffers, each 16 MiB extent was the one freed and glibc kept it. A buffer given back now displaces
+smaller idle ones when they make room for it. Dagda's gate: 16 of 16 (4 to 8 of 16 before, on
+0.11.1 as on 0.12.x: not a 0.12 regression, as Dagda first thought). Branch fix/pool-evict-0.12 off
+0.12.1, merged to main as 7537c7b, tagged 0.12.2; develop carries it as 7bfd44a.
+
+The gate, fresh clones of 3ae49a5 on the build cluster:
+- release: 1230 passed, one skipped as root.
+- ASan and UBSan: 1230 passed, one skipped, no reports, the library instrumented.
+- TSan: 1230 passed, one skipped, no reports, the library instrumented.
+- abidiff against 0.12.1: no function or variable changed, removed or added (abigail-tools
+  installed on one build machine for it; no build machine had it).
+- Hosted CI on main, and the arm64 packages built from the tag on the build cluster.
+
 ## 0.12.1, 2026-11-24: a call's watchdog counts from the call, not from its arming
 
 A patch; the ABI is 0.12.0's. 0.12.0's arm64 package build failed

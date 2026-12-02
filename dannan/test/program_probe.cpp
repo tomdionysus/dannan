@@ -8,14 +8,26 @@
 // A node binary made of the node-program helper alone (item 14), for its tests: each hook says
 // what it did as a line on stdout, so a test reads the order things happened in.
 //
-//   probe.drain_ms   how long its drain step takes before it calls done; "never": it does not
+//   probe.drain_ms   how long its drain step takes before it calls done; "never": it does not;
+//                    "late": it calls done after the helper has returned, then says probe.late
 //   probe.before     "exit3": before_start ends the program with 3
 //   command "hello"  prints hello and exits 7
+//   probe.signals    "swapped": SIGHUP stops, SIGUSR1 reloads, a second stop is ignored, SIGPIPE
+//                    is left at its default (read from argv before the helper runs: the spec's)
+//   probe.exits      "own": a drain that finishes exits 5, one left at its deadline 6, a second
+//                    signal 7 (read from argv as probe.signals is)
 
+#include <csignal>
 #include <cstdio>
+#include <string>
 #include <thread>
 
 #include "dannan/supervise/node_program.h"
+
+namespace {
+// The drain step's done, kept past the helper's return by --probe-drain-ms late.
+std::function<void()> late_done;
+}  // namespace
 
 int main(int argc, char** argv) {
   using namespace dannan;
@@ -23,9 +35,24 @@ int main(int argc, char** argv) {
   spec.name = "probe-node";
   spec.prefix = "PROBE";
   spec.version = "9.9.9";
+  for (int i = 1; i + 1 < argc; ++i) {
+    if (std::string(argv[i]) == "--probe-signals" && std::string(argv[i + 1]) == "swapped") {
+      spec.stop_signals = {SIGHUP};
+      spec.reload_signals = {SIGUSR1};
+      spec.second_signal_hard_stop = false;
+      spec.ignore_sigpipe = false;
+    }
+    if (std::string(argv[i]) == "--probe-exits" && std::string(argv[i + 1]) == "own") {
+      spec.drained_exit = 5;
+      spec.drain_timeout_exit = 6;
+      spec.hard_stop_exit = 7;
+    }
+  }
   spec.settings = [](config::Reader& reader) {
     reader.settings.push_back({"probe.drain_ms", config::Setting::Kind::value, "--probe-drain-ms", "PROBE_PROBE_DRAIN_MS", "ms, or never"});
     reader.settings.push_back({"probe.before", config::Setting::Kind::value, "--probe-before", "", "exit3"});
+    reader.settings.push_back({"probe.signals", config::Setting::Kind::value, "--probe-signals", "", "swapped"});
+    reader.settings.push_back({"probe.exits", config::Setting::Kind::value, "--probe-exits", "", "own"});
   };
   spec.before_start = [](const config::Settings& settings, NodeConfig&) -> std::optional<int> {
     if (settings.text("probe.before").value_or("") == "exit3") return 3;
@@ -39,7 +66,7 @@ int main(int argc, char** argv) {
     std::printf("{\"event\":\"probe.prepared\"}\n");
     std::fflush(stdout);
   };
-  return supervise::run_node_program(argc, argv, spec, [](supervise::Program& program) {
+  const int code = supervise::run_node_program(argc, argv, spec, [](supervise::Program& program) {
     const auto drain = program.settings().text("probe.drain_ms").value_or("0");
     const auto said = [&program](const char* event) {
       json::object line;
@@ -49,6 +76,10 @@ int main(int argc, char** argv) {
     program.on_drain([said, drain](contract::Deadline, std::function<void()> done) {
       said("probe.drain");
       if (drain == "never") return;
+      if (drain == "late") {
+        late_done = done;
+        return;
+      }
       std::thread([done, ms = std::stoi(drain)] {
         std::this_thread::sleep_for(std::chrono::milliseconds(ms));
         done();
@@ -63,4 +94,10 @@ int main(int argc, char** argv) {
     started["port"] = program.node().port();
     program.say(started);
   });
+  if (late_done) {
+    late_done();
+    std::printf("{\"event\":\"probe.late\"}\n");
+    std::fflush(stdout);
+  }
+  return code;
 }

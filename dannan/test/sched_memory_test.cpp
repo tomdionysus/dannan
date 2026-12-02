@@ -59,6 +59,16 @@ TEST(RetainedMemory, RefusesReservesThatDoNotFitTheTotal) {
   EXPECT_NO_THROW(RetainedMemoryLedger(100, 50, 30, 10, 1));
 }
 
+// Foreground's and loader's reserves may be 0 (0.13.0, the audit): nothing kept back from the
+// classes below, so speculative work may hold all that control and reassembly leave.
+TEST(RetainedMemory, ForegroundAndLoaderReservesMayBeZero) {
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 1);
+  auto speculative = ledger.try_acquire(WorkClass::speculative, hosted, 90);
+  ASSERT_TRUE(speculative);
+  EXPECT_FALSE(ledger.try_acquire(WorkClass::foreground, hosted, 1));
+  EXPECT_TRUE(ledger.try_acquire(WorkClass::control, hosted, 10));
+}
+
 // Law 1: control may use the whole total; nothing else may touch its reserve.
 TEST(RetainedMemory, ControlAloneMayUseItsReserve) {
   auto memory = ledger();
@@ -270,6 +280,14 @@ TEST(MemoryLimit, NoPartShrinksBelowOneMebibyte) {
   MemoryPlan plan{{{"a", 2ull << 20}, {"b", 2000ull << 20}}, {}};
   ASSERT_TRUE(fit_to_limit(10ull << 20, plan).has_value());
   EXPECT_EQ(plan.parts[0].bytes, 1ull << 20);
+}
+
+// The floor is the caller's (0.13.0, the audit): with none, a part shrinks by the fraction alone.
+TEST(MemoryLimit, TheFloorIsTheCallers) {
+  MemoryPlan plan{{{"a", 2ull << 20}, {"b", 2000ull << 20}}, {}};
+  ASSERT_TRUE(fit_to_limit(10ull << 20, plan, 0).has_value());
+  EXPECT_LT(plan.parts[0].bytes, 1ull << 20);
+  EXPECT_EQ(plan.parts[0].bytes, (2ull << 20) * (10ull << 20) / (2002ull << 20));
 }
 
 // Macha's rule for the reassembly reserve: a queued lower waiter does not shut

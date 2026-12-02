@@ -66,9 +66,7 @@ bool verify(SigningAlgorithm algorithm, std::span<const uint8_t> public_key, std
 // Which algorithm a SubjectPublicKeyInfo is for; nothing for anything else.
 std::optional<SigningAlgorithm> algorithm_of_public_key(std::span<const uint8_t> public_key) noexcept;
 
-// RS256 (RSASSA-PKCS1-v1_5 with SHA-256), once verify only for WebAuthn's COSE RSA keys. False
-// for every input from 0.12.3: the stack takes no RSA (the maintainer: RSA-2048 may have been
-// broken). Kept so the ABI holds within 0.12; removed in 0.13.0.
-bool verify_rs256(std::span<const uint8_t> n, std::span<const uint8_t> e, std::span<const uint8_t> message, std::span<const uint8_t> signature) noexcept;
+// No RSA: RS256 (verify_rs256, for WebAuthn's COSE RSA keys) refused everything in 0.12.3 and
+// is gone from 0.13.0 (the maintainer, 2026-11-30: RSA-2048 may have been broken).
 
 }  // namespace dannan::identity

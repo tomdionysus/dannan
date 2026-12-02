@@ -15,15 +15,18 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <boost/asio/ip/address.hpp>
 #include <cerrno>
 #include <cstring>
 
 namespace dannan::reach {
 namespace {
 
-bool ipv4_literal(const std::string& value) {
-  in_addr address{};
-  return ::inet_pton(AF_INET, value.c_str(), &address) == 1;
+// An address literal of either family (0.13.0, the audit: IPv4 only before).
+bool ip_literal(const std::string& value) {
+  in_addr v4{};
+  in6_addr v6{};
+  return ::inet_pton(AF_INET, value.c_str(), &v4) == 1 || ::inet_pton(AF_INET6, value.c_str(), &v6) == 1;
 }
 
 }  // namespace
@@ -174,14 +177,16 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
         upnp.error_code = "igd_not_connected";
         upnp.error = "UPnP IGD is not connected status=" + std::to_string(session->igd_status);
       } else {
-        const auto existing = _gateway->mapping(external_port);
+        auto existing = _gateway->mapping(external_port);
         bool active = existing && existing->internal_port == _configured.port && existing->internal_client == upnp.lan_address;
+        const auto description = _config.upnp.description.empty() ? "Dannan " + to_string(_node).substr(0, 12) : _config.upnp.description;
+        // A mapping this node made to another of its addresses (a new DHCP lease), replaced if asked.
+        if (existing && !active && _config.upnp.replace_own && existing->description == description && _gateway->remove(external_port) == 0) existing.reset();
         if (existing && !active) {
           upnp.error_code = "port_mapped_elsewhere";
           upnp.error = "UPnP external port " + std::to_string(external_port) + " is already mapped to " + existing->internal_client + ":" +
                        std::to_string(existing->internal_port);
         } else if (!active) {
-          const auto description = "Dannan " + to_string(_node).substr(0, 12);
           if (const auto failed = _gateway->add(external_port, _configured.port, upnp.lan_address, description, _config.upnp.lease_seconds); failed.empty()) {
             const auto made = _gateway->mapping(external_port);
             active = made && made->internal_port == _configured.port && made->internal_client == upnp.lan_address;
@@ -200,7 +205,7 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
         }
         upnp.mapping_active = active;
         upnp.mapping_owned = active && _owned;
-        if (active && ipv4_literal(upnp.external_address)) {
+        if (active && ip_literal(upnp.external_address)) {
           status.advertised = {upnp.external_address, external_port};
           status.advertised_source = "upnp";
         }
@@ -212,18 +217,39 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
   }
 
   const bool needs_lookup = _config.external_ip.enabled &&
-                            (status.advertised_source == "configured" || upnp.private_wan || (upnp.mapping_active && !ipv4_literal(upnp.external_address)));
+                            (status.advertised_source == "configured" || upnp.private_wan || (upnp.mapping_active && !ip_literal(upnp.external_address)));
   if (needs_lookup) {
     status.external_ip.attempted = true;
-    try {
-      if (!_lookup) throw std::runtime_error("external IP lookup was not built");
-      status.external_ip.address = _lookup(_config.external_ip.timeout);
+    // Each family asked apart, so both are known; the advertised one is IPv4 when found.
+    std::vector<AddressFamily> families;
+    if (_config.external_ip.family != AddressFamily::v6) families.push_back(AddressFamily::v4);
+    if (_config.external_ip.family != AddressFamily::v4) families.push_back(AddressFamily::v6);
+    for (const auto family : families) {
+      auto& observed = family == AddressFamily::v4 ? status.external_ip.v4 : status.external_ip.v6;
+      try {
+        if (!_lookup) throw std::runtime_error("external IP lookup was not built");
+        auto found = _lookup(_config.external_ip.timeout, family);
+        // An injected lookup may answer another family than it was asked: that answer is not this one.
+        boost::system::error_code bad;
+        const auto parsed = boost::asio::ip::make_address(found, bad);
+        if (bad || parsed.is_v4() != (family == AddressFamily::v4))
+          throw std::runtime_error("the external IP lookup answered " + found + " when asked for " + (family == AddressFamily::v4 ? "IPv4" : "IPv6"));
+        observed = ObservedAddress{std::move(found), _wall->unix_ms()};
+        if (status.external_ip.address.empty()) status.external_ip.address = observed->address;
+      } catch (const std::exception& error) {
+        // One family missing (a host with no IPv6 route) is not a failure while the other is found.
+        status.external_ip.error_code = "lookup_failed";
+        status.external_ip.error += (status.external_ip.error.empty() ? "" : "; ") + std::string(error.what());
+      }
+    }
+    if (!status.external_ip.address.empty()) {
+      if (families.size() > 1) {
+        status.external_ip.error_code.clear();
+        status.external_ip.error.clear();
+      }
       status.advertised.host = status.external_ip.address;
       status.advertised.port = upnp.mapping_active ? external_port : _configured.port;
       status.advertised_source = upnp.mapping_active ? "upnp+external_ip" : "external_ip";
-    } catch (const std::exception& error) {
-      status.external_ip.error_code = "lookup_failed";
-      status.external_ip.error = error.what();
     }
   }
   status.checked_unix_ms = _wall->unix_ms();

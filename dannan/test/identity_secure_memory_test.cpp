@@ -172,5 +172,22 @@ TEST(SecureMemory, TheProcessCanBeHardened) {
   EXPECT_TRUE(report.core_dumps_disabled) << report.detail;
 }
 
+// What is done is the caller's (0.13.0, the audit): asked for nothing, nothing is done or
+// reported; asked for core dumps alone, the attach is left as it is.
+TEST(SecureMemory, HardeningDoesOnlyWhatItIsAsked) {
+  HardeningOptions nothing;
+  nothing.disable_core_dumps = false;
+  nothing.refuse_attach = false;
+  const auto none = harden_process(nothing);
+  EXPECT_FALSE(none.core_dumps_disabled);
+  EXPECT_FALSE(none.attach_refused);
+  EXPECT_TRUE(none.detail.empty());
+  HardeningOptions cores;
+  cores.refuse_attach = false;
+  const auto only = harden_process(cores);
+  EXPECT_TRUE(only.core_dumps_disabled) << only.detail;
+  EXPECT_FALSE(only.attach_refused);
+}
+
 }  // namespace
 }  // namespace dannan::identity

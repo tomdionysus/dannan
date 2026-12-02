@@ -26,6 +26,7 @@
 #include "dannan/net/message.h"
 #include "dannan/net/session.h"
 #include "dannan/status/log.h"
+#include "dannan/status/thread_cpu.h"
 #include "dannan/supervise/supervised.h"
 
 /// @file
@@ -43,10 +44,14 @@ struct ServerLimits {
   /// Workers for ordered types: one job per peer at a time, so more workers serve more peers at
   /// once.
   size_t ordered_workers = 1;
-  /// Ordered jobs queued at most; a quarter is kept for control-class work.
+  /// Ordered jobs queued at most; ordered_control_share of them is kept for control-class work.
   size_t ordered_pending_jobs = 64;
-  /// Ordered bytes queued at most; a quarter is kept for control-class work.
+  /// Ordered bytes queued at most; ordered_control_share of them is kept for control-class work.
   size_t ordered_pending_bytes = 256ull * 1024 * 1024;
+  /// The share of the ordered queue kept for control-class work, in parts of 100 (0.13.0, the
+  /// audit: a quarter was fixed): background work cannot fill it and have a commit refused. 0:
+  /// none kept; 100: background work queues nothing ordered.
+  size_t ordered_control_share = 25;
   /// Workers for DATA.
   size_t data_workers = 8;
   /// DATA workers only foreground work may take, so lower classes never hold every one (law 2).
@@ -65,6 +70,10 @@ struct ServerLimits {
   /// The most of those one peer may hold (0.12.0; Macha): 0 is a quarter of max_deferred, at least
   /// one, so no one peer takes a class's whole allowance.
   size_t max_deferred_per_peer = 0;
+  /// How often each worker reports its CPU, and when it is hot (0.13.0, the audit).
+  std::chrono::milliseconds cpu_report_every{5000};
+  /// When a worker's CPU report says it is hot.
+  status::ThreadCpuThresholds thread_cpu;
 };
 
 /// How long requests waited and ran, per frame type or message type.

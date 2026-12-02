@@ -52,8 +52,14 @@ struct Pair {
   // Held on the way to b, for the test to deliver later: a reordering.
   std::function<bool(const ChannelMessage&)> hold_to_b = [](const ChannelMessage&) { return false; };
   std::vector<Message> held;
+  // No route from a to b: a's sends fail, and its pings are counted.
+  std::atomic<bool> no_route_to_b{false};
+  std::atomic<int> pings_from_a{0};
+  // a's bulk publishes to b held unanswered, and their completions kept.
+  std::atomic<bool> stall_bulk{false};
+  std::vector<Client::Done> stalled;
 
-  Fanout::Hooks hooks(NodeRecord& self, NodeRecord& other, std::shared_ptr<Fanout>& peer, bool sender) {
+  Fanout::Hooks hooks(NodeRecord& self, NodeRecord& other, std::shared_ptr<Fanout>& peer, bool sender, bool warm = true) {
     Fanout::Hooks out;
     out.self = [&self] { return self; };
     out.roster = [this, &self, &other] {
@@ -68,8 +74,15 @@ struct Pair {
       else
         self.adverts.erase(key);
     };
-    out.call = [&self, &peer](const NodeRecord&, MessageType type, Bytes payload, sched::FrameType, std::chrono::milliseconds, asio::any_io_executor executor,
-                              Client::Done done) {
+    out.call = [this, &self, &peer, sender](const NodeRecord&, MessageType type, Bytes payload, sched::FrameType, std::chrono::milliseconds,
+                                            asio::any_io_executor executor, Client::Done done) {
+      if (sender && type == message::ping) ++pings_from_a;
+      // A destination that never answers a bulk publish: held, as a stalled link would.
+      if (sender && type == message::channel_bulk && stall_bulk) {
+        std::lock_guard lock(mutex);
+        stalled.push_back(std::move(done));
+        return;
+      }
       Handled handled = Handled::unrecognised();
       const Message request{type, std::move(payload), {}};
       if (type == message::channel_replay) handled = peer->on_replay(self, request);
@@ -78,6 +91,7 @@ struct Pair {
       asio::post(executor, [done, reply = handled.take_reply()] { done({reply, {}, {}}); });
     };
     out.send = [this, &self, &peer, sender](const identity::NodeId&, const Message& message, sched::FrameType, bool) {
+      if (sender && no_route_to_b) return false;
       if (sender) {
         Reader reader(message.payload);
         ChannelMessage peek;
@@ -96,13 +110,14 @@ struct Pair {
       return true;
     };
     out.executor = io.context.get_executor();
+    out.warm_on_miss = warm;
     return out;
   }
 
-  Pair() {
+  explicit Pair(bool warm = true) {
     a.id.bytes[0] = 1;
     b.id.bytes[0] = 2;
-    fa = std::make_shared<Fanout>(hooks(a, b, fb, true));
+    fa = std::make_shared<Fanout>(hooks(a, b, fb, true, warm));
     fb = std::make_shared<Fanout>(hooks(b, a, fa, false));
   }
 };
@@ -166,6 +181,57 @@ TEST(Channels, APublishGoesOnlyWhereSomeoneListens) {
   EXPECT_EQ(inbox.messages[0].topic, "a/x");
   EXPECT_EQ(inbox.messages[0].payload, Bytes{7});
   EXPECT_EQ(inbox.messages[0].sequence, 0u);
+}
+
+// A publish that finds no route pings the subscriber to warm one, unless the hooks say not to
+// (0.13.0, the audit).
+TEST(Channels, AMissWarmsARouteOnlyWhenAsked) {
+  for (const bool warm : {true, false}) {
+    Pair pair(warm);
+    for (auto* f : {pair.fa.get(), pair.fb.get()}) f->open("events", Delivery::notify, 0);
+    Inbox inbox;
+    pair.fb->subscribe("events", "", pair.io.context.get_executor(), inbox.handler());
+    pair.no_route_to_b = true;
+    const auto sent = pair.fa->publish("events", "t", Bytes{1});
+    EXPECT_TRUE(sent.to.empty());
+    ASSERT_EQ(sent.missed.size(), 1u);
+    EXPECT_EQ(pair.pings_from_a.load(), warm ? 1 : 0) << warm;
+  }
+}
+
+// Slow peers (0.13.0, item 8): a bulk publish with a per-peer bound is not held by a destination
+// that does not answer; it is named slow, apart from the missed.
+TEST(Channels, ABulkPublishIsNotHeldByASlowDestinationPastItsBound) {
+  Pair pair;
+  for (auto* f : {pair.fa.get(), pair.fb.get()}) f->open("bulk", Delivery::bulk, 0);
+  Inbox inbox;
+  pair.fb->subscribe("bulk", "", pair.io.context.get_executor(), inbox.handler());
+  pair.stall_bulk = true;
+  PeerBound bound;
+  bound.per_peer = 100ms;
+  std::promise<Published> told;
+  const auto started = std::chrono::steady_clock::now();
+  pair.fa->publish_bulk("bulk", "t", Bytes{1}, 10s, bound, pair.io.context.get_executor(), [&](Published published) { told.set_value(std::move(published)); });
+  auto future = told.get_future();
+  ASSERT_EQ(future.wait_for(5s), std::future_status::ready);
+  EXPECT_LT(std::chrono::steady_clock::now() - started, 5s);
+  const auto published = future.get();
+  EXPECT_EQ(published.slow, std::vector<identity::NodeId>{pair.b.id});
+  EXPECT_TRUE(published.missed.empty());
+  EXPECT_TRUE(published.to.empty());
+  // Its late answer is not counted again.
+  std::vector<Client::Done> late;
+  {
+    std::lock_guard lock(pair.mutex);
+    late.swap(pair.stalled);
+  }
+  for (auto& done : late) done({Message{message::ok, {}, {}}, {}, {}});
+  // A measured round trip widens the bound: four of 50 ms is 200 ms, past a per_peer of 10 ms.
+  PeerBound far;
+  far.per_peer = std::chrono::milliseconds(10);
+  EXPECT_EQ(far.for_peer(std::chrono::milliseconds(50), 10s), std::chrono::milliseconds(200));
+  EXPECT_EQ(far.for_peer(std::nullopt, 10s), std::chrono::milliseconds(10));
+  EXPECT_EQ(far.for_peer(std::chrono::milliseconds(50), std::chrono::milliseconds(100)), std::chrono::milliseconds(100));
 }
 
 // ordered (0.11.1, for Lir's MQTT 5.0 ordered QoS 0): at most once and in order per origin. A
@@ -239,8 +305,8 @@ struct GatedExecutor {
     }
     asio::require(inner, asio::execution::blocking.never).execute(std::move(function));
   }
+  // C++20 writes != from this (clang refuses an unused one, -Wunneeded-internal-declaration).
   friend bool operator==(const GatedExecutor& a, const GatedExecutor& b) noexcept { return a.inner == b.inner && a.gate == b.gate; }
-  friend bool operator!=(const GatedExecutor& a, const GatedExecutor& b) noexcept { return !(a == b); }
 };
 
 // 0.12.4: a stream's frames reach a subscriber in order even when a gap's replay and a new frame

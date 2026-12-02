@@ -8,7 +8,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 # One number for the repository: both libraries, the tag and --version.
-project(dannan VERSION 0.12.4 LANGUAGES CXX)
+project(dannan VERSION 0.13.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,6 +60,9 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 # The configuration file reader's YAML (dannan/config; the maintainer, 2026-11-04).
 find_package(yaml-cpp 0.7 CONFIG REQUIRED)
+# encoding/zlib.h's (the maintainer, 2026-11-29: one zlib for every project on Dannan). Private:
+# zlib's types stay out of Dannan's headers.
+find_package(ZLIB 1.2.11 REQUIRED)
 # Where an install puts things; before any target names its install paths.
 include(GNUInstallDirs)
 
@@ -74,6 +77,23 @@ if(DANNAN_WARNINGS_AS_ERRORS)
 endif()
 
 configure_file(dannan/include/dannan/version.h.in ${PROJECT_BINARY_DIR}/generated/dannan/version.h @ONLY)
+
+# SHA-1 with collision detection (identity/crypto.h's Sha1Hasher): Stevens and Shumow's
+# sha1collisiondetection at a06f1ad, the code git ships, vendored unmodified under its MIT licence
+# (the maintainer, 2026-11-29). Its own C, built without Dannan's warning flags, folded into
+# libdannan; nothing of it is installed.
+add_library(dannan_sha1dc OBJECT third_party/sha1dc/sha1.c third_party/sha1dc/ubc_check.c)
+set_target_properties(dannan_sha1dc PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+# Aligned access always: on x86-64 sha1.c otherwise reads a caller's buffer as uint32_t at any
+# address, which is undefined in C (UBSan's misaligned load, Ilmarinen's report, 2026-11-29); git
+# builds it so under UBSan. One 64-byte copy a block. DANNAN_SHA1DC_ACCESS overrides it for the
+# test that proves it (unaligned: the old behaviour, on any target).
+set(DANNAN_SHA1DC_ACCESS "aligned" CACHE STRING "sha1dc's buffer access: aligned (always) or unaligned (the red run's)")
+if(DANNAN_SHA1DC_ACCESS STREQUAL "unaligned")
+  target_compile_definitions(dannan_sha1dc PRIVATE SHA1DC_FORCE_UNALIGNED_ACCESS)
+else()
+  target_compile_definitions(dannan_sha1dc PRIVATE SHA1DC_FORCE_ALIGNED_ACCESS)
+endif()
 
 add_subdirectory(dannan)
 if(DANNAN_SANITIZER_FLAGS)

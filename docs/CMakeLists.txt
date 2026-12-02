@@ -14,9 +14,18 @@ find_package(Doxygen 1.9 REQUIRED)
 
 set(DANNAN_DOC_HEADERS
   agree/agreement.h
+  agree/operations.h
+  agree/registers.h
   config/config.h
   config/node_settings.h
   context.h
+  dns/resolver.h
+  dns/wire.h
+  encoding/zlib.h
+  http/client.h
+  http/forms.h
+  http/server.h
+  http/static_site.h
   contract/completion.h
   contract/hlc.h
   contract/time_source.h
@@ -26,6 +35,8 @@ set(DANNAN_DOC_HEADERS
   listen/rate_limiter.h
   node.h
   net/fanout.h
+  net/peer_bound.h
+  net/routes.h
   net/scheduler.h
   placement/placement.h
   sched/buffer_pool.h

@@ -58,6 +58,8 @@ class MemoryStore final : public AcceptorStore {
 
   // Caught up: it may vote from now on.
   void set_ready() { _ready.store(true); }
+  // Agreement::recover() caught every slot up: ready, as set_ready().
+  void caught_up() override { set_ready(); }
 
   // What this acceptor holds for `name`, for tests and Status.
   std::optional<AcceptorState> state(Slot slot, const Name& name) const;

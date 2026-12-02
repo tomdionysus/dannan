@@ -468,6 +468,81 @@ FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes) {
   return out;
 }
 
+bool name_before(std::span<const uint8_t> a, std::span<const uint8_t> b) noexcept {
+  const auto common = std::min(a.size(), b.size());
+  for (size_t i = 0; i < common; ++i)
+    if (a[i] != b[i]) return a[i] < b[i];
+  return a.size() < b.size();
+}
+
+net::Bytes encode(const NamesMessage& message) {
+  Writer out;
+  out.u8(message_version);
+  out.string(message.space);
+  out.u32(message.slot);
+  out.u64(message.table);
+  put(out, message.after);
+  out.u32(message.limit);
+  return out.take();
+}
+
+NamesMessage decode_names(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  NamesMessage out;
+  out.space = in.string(max_space);
+  out.slot = get_slot(in);
+  out.table = in.u64();
+  const auto present = in.u8();
+  if (present > 1) throw DecodeError("a names page's start is 0 or 1");
+  if (present) out.after = in.bytes(max_name);
+  out.limit = in.u32();
+  in.finish();
+  if (out.limit == 0 || out.limit > max_names_page) throw DecodeError("a names page of " + std::to_string(out.limit) + " names");
+  return out;
+}
+
+net::Bytes encode(const NamesAnswer& answer) {
+  if (answer.changed_at.size() != answer.names.size() || answer.has_value.size() != answer.names.size())
+    throw std::invalid_argument("a names page's lists differ in length");
+  Writer out;
+  out.u8(message_version);
+  put(out, answer.refused);
+  put(out, answer.served);
+  out.u32(static_cast<uint32_t>(answer.names.size()));
+  for (size_t i = 0; i < answer.names.size(); ++i) {
+    out.bytes(answer.names[i]);
+    put(out, answer.changed_at[i]);
+    out.u8(answer.has_value[i] ? 1 : 0);
+  }
+  out.u8(answer.more ? 1 : 0);
+  return out.take();
+}
+
+NamesAnswer decode_names_answer(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  NamesAnswer out;
+  out.refused = get_refusal(in);
+  out.served = get_optional_set(in, "a slot's record");
+  const auto count = in.u32();
+  if (count > max_names_page) throw DecodeError("a names page of " + std::to_string(count) + " names");
+  for (uint32_t i = 0; i < count; ++i) {
+    auto name = in.bytes(max_name);
+    if (!out.names.empty() && !name_before(out.names.back(), name)) throw DecodeError("a names page out of byte order");
+    out.names.push_back(std::move(name));
+    out.changed_at.push_back(get_ballot(in));
+    const auto has = in.u8();
+    if (has > 1) throw DecodeError("a name's value presence is 0 or 1");
+    out.has_value.push_back(has);
+  }
+  const auto more = in.u8();
+  if (more > 1) throw DecodeError("a names page's more is 0 or 1");
+  out.more = more == 1;
+  in.finish();
+  return out;
+}
+
 uint64_t table_fingerprint(uint32_t slots, const ReplicaSet& genesis) {
   Writer out;
   out.u32(slots);

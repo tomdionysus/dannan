@@ -65,7 +65,7 @@ consumers' answers.
   so a retried change applies once (not a delivery guarantee); ballots as ordered bytes; a
   "something moved" notice after a commit to the replica set, with an opaque version and an
   optional bounded inline payload, at most once, plus gap reporting or per-slot anti-entropy.
-- Open: the notice's bound and whether gaps are reported or repaired.
+- Settled (the maintainer, 2026-11-29): both, in 0.13.0. Gaps are reported by chaining per name (each notice carries the version it replaced; a per-slot sequence would serialise a slot), and per-slot anti-entropy, opt-in, repairs what chaining cannot see. The design: 2026-11-29-register-layer.md. The inline payload is a node setting, default 4 KiB, ceiling 16 KiB; a larger value sends the version only.
 
 ### 3. Replica sets follow membership (third minor)
 - Users: Mimir (Mi-1), Louhi (S3), Kvasir.

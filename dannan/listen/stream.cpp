@@ -17,6 +17,7 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/write.hpp>
 
+#include "dannan/identity/certificate.h"
 #include "dannan/listen/detail.h"
 
 namespace dannan::listen {
@@ -27,6 +28,13 @@ namespace ssl = boost::asio::ssl;
 namespace {
 
 // The certificate a TLS peer presented, with the chain's verdict.
+// Whether any certificate of `chain` uses RSA (identity::free_of_rsa); none for no chain.
+bool uses_rsa(STACK_OF(X509) * chain) {
+  for (int i = 0; chain && i < sk_X509_num(chain); ++i)
+    if (!identity::free_of_rsa(sk_X509_value(chain, i))) return true;
+  return false;
+}
+
 std::optional<ClientCertificate> presented(SSL* session, bool bundle) {
   X509* certificate = SSL_get1_peer_certificate(session);
   if (!certificate) return std::nullopt;
@@ -117,20 +125,28 @@ void Stream::client_handshake(std::shared_ptr<detail::ServerTls> context, const 
   X509_VERIFY_PARAM* param = SSL_get0_param(session);
   boost::system::error_code literal;
   const auto address = asio::ip::make_address(name, literal);
-  bool named = false;
-  if (!literal) {
-    // An IP literal is checked against the certificate's addresses, and sent as no SNI
-    // (RFC 6066, section 3; Lir's and Lugh's reviews).
-    named = X509_VERIFY_PARAM_set1_ip_asc(param, address.to_string().c_str()) == 1;
-  } else {
-    // One wildcard label at most, the leftmost, never part of a label (Lugh's review).
-    X509_VERIFY_PARAM_set_hostflags(param, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
-    // A trailing dot names the same host: it is left out of the check (OpenSSL does not
-    // strip it, macOS CI) and of the SNI (RFC 6066, section 3).
-    std::string host = name;
-    if (host.size() > 1 && host.back() == '.') host.pop_back();
-    named = X509_VERIFY_PARAM_set1_host(param, host.c_str(), host.size()) == 1 && SSL_set_tlsext_host_name(session, const_cast<char*>(host.c_str())) == 1;
+  // The name is checked under chain_and_name, and under record_only too, so its verdict says
+  // whether it matched; chain_only and none leave it unchecked (0.13.0, the audit).
+  const bool check_name = _context->verify == ServerVerify::chain_and_name || _context->verify == ServerVerify::record_only;
+  // A trailing dot names the same host: it is left out of the check (OpenSSL does not strip
+  // it, macOS CI) and of the SNI (RFC 6066, section 3).
+  std::string host = name;
+  if (literal && host.size() > 1 && host.back() == '.') host.pop_back();
+  bool named = true;
+  if (check_name) {
+    if (!literal) {
+      // An IP literal is checked against the certificate's addresses (Lir's and Lugh's reviews).
+      named = X509_VERIFY_PARAM_set1_ip_asc(param, address.to_string().c_str()) == 1;
+    } else {
+      // One wildcard label at most, the leftmost, unless partial wildcards are allowed.
+      if (!_context->partial_wildcards) X509_VERIFY_PARAM_set_hostflags(param, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+      named = X509_VERIFY_PARAM_set1_host(param, host.c_str(), host.size()) == 1;
+    }
   }
+  // The SNI: the caller's when given (empty: none); otherwise the DNS name, and none for an IP
+  // literal (RFC 6066, section 3).
+  const std::string sni = _context->sni ? *_context->sni : (literal ? host : std::string());
+  if (named && !sni.empty()) named = SSL_set_tlsext_host_name(session, const_cast<char*>(sni.c_str())) == 1;
   if (!named) {
     finish(false);
     asio::post(get_executor(), [done = std::move(done), name] { done("cannot check the server's name " + name); });
@@ -154,8 +170,32 @@ void Stream::client_handshake(std::shared_ptr<detail::ServerTls> context, const 
       return;
     }
     SSL* established = self->_tls->native_handle();
-    // A chain or a name that failed ended the handshake: what is here verified.
+    // No RSA from a server under any mode (0.12.3): not in the chain it presented, nor in the
+    // chain as built when there was a store. Under chain_and_name and chain_only the verify
+    // callback has already refused one; under record_only and none it is refused here.
+    if (!self->_context->allow_rsa && (uses_rsa(SSL_get_peer_cert_chain(established)) || uses_rsa(SSL_get0_verified_chain(established)))) {
+      {
+        contract::Lock lock(self->_shared->mutex);
+        ++self->_shared->counters.handshakes_failed;
+      }
+      self->finish(false);
+      done("the server's certificate chain uses RSA, which the stack takes from no one");
+      return;
+    }
+    // Under chain_and_name and chain_only a failure ended the handshake; under record_only
+    // and none the verdict is here for the caller to judge.
     self->_client_certificate = presented(established, true);
+    // Pinned: the leaf must be one of them, whatever else was checked.
+    const auto& pinned = self->_context->pinned;
+    if (!pinned.empty() && (!self->_client_certificate || std::find(pinned.begin(), pinned.end(), self->_client_certificate->thumbprint) == pinned.end())) {
+      {
+        contract::Lock lock(self->_shared->mutex);
+        ++self->_shared->counters.handshakes_failed;
+      }
+      self->finish(false);
+      done("the server's certificate is not one of those pinned");
+      return;
+    }
     const unsigned char* protocol = nullptr;
     unsigned int length = 0;
     SSL_get0_alpn_selected(established, &protocol, &length);

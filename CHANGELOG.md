@@ -1,5 +1,225 @@
 # Current release
 
+## 0.13.0: the register layer, an HTTP server and client, a DNS client, slow peers, and restrictions made the caller's
+
+A new minor: the ABI changes, so move a pin from 0.12.x to 0.13.0 in one step. The library
+package is libdannan0.13. Read "Adopting 0.13.0" at the end of this entry first: decoding is
+lenient by default now, and nothing fails at compile time.
+
+The register layer (item 2), first in 0.13.0 (the maintainer's reprioritisation, 2026-11-24);
+the design is `TODO/2026-11-29-register-layer.md`. An ABI change: Agreement, AcceptorStore,
+Changed and Outcome gain members.
+
+- `agree::Registers`: a space's registers by name. change(), read() and forget() without naming a
+  slot or set (the genesis set until a refusal names another, then that one), and found_on(), which
+  founds a space onto some nodes only, so no other node votes on its names (Lugh's).
+- A decline: `Changed::decline` and `Outcome::declined`. The function said no, nothing was
+  written, and the value it was given is a majority's; told apart from not decided (a minority
+  side, the deadline, unknown).
+- `agree/operations.h`: `version_of()` and `ballot_of()` (a register's version as ordered bytes),
+  `OperationId` from `Agreement::operation_id()` (node, epoch, counter), and `AppliedWindow`, kept
+  inside a value so a retried change answers its first reply; bounded by count and a horizon on
+  issue times, refusing rather than evicting a live id (Mimir 2c and 2d).
+- Commit notices: `serve()` with `ServeOptions::on_committed`. After a change that altered a
+  register commits, its proposer tells each replica that asked: the name, its version, the version
+  it replaced (so a receiver sees a gap), and the value inline up to `cluster.agree.notice_inline`
+  (4 KiB by default, at most `cluster.agree.notice_ceiling`, 16 KiB by default). Best effort, at
+  most once.
+- Anti-entropy, opt-in (`ServeOptions::anti_entropy`): a per-slot digest of what notices told this
+  node, compared each interval with a replica's, and a slot that differs two rounds running is
+  read and each register delivered as a repair notice. `Agreement::anti_entropy()` for Status.
+- `Agreement::recover()`: a store that lost its state is caught up slot by slot, its names paged
+  from a ready replica (never a whole slot in one message), each register handed over, then
+  `AcceptorStore::caught_up()`. `MemoryStore` becomes ready by it.
+- `placement::named_slots()`: named slots (Manannan's ns1 to ns4) filled from candidates, each a
+  distinct node moving only when its own node leaves, the rest by rendezvous.
+- `Time::true_time()`: the wall time widened by the clock's offset bound, nothing while this
+  node's clock is out of bounds (Manannan's RRSIG windows).
+- The external address per family (Manannan's A and AAAA): `ExternalIpStatus::v4` and `v6`, each
+  with when it was seen, kept when a later lookup of that family fails; with family any both are
+  asked for, IPv4 advertised when found. `ExternalIpLookup` takes the family asked, and an answer of
+  another family is refused.
+- `Identity::watch_revocations()` and `unwatch_revocations()`: each revocation newly held here,
+  however it came, told once on the caller's executor (Dagda's lease-bound secrets).
+- Slow peers (item 8, Lir's L2; `TODO/2026-12-01-slow-peers.md`, coded to the draft with the
+  maintainer's word, for Lir to review): `net::PeerBound` (a per-peer floor and a multiple of the
+  peer's measured round trip) on `Nodes::advertise`, `Channels::subscribe` and `publish_bulk` with a
+  deadline, and `Pushed::slow` and `Published::slow` naming the peers past their bound apart from the
+  missed. A slow peer is not waited for; what was sent still reaches it.
+- `KeyCustody::adopt()`: custody under a root the source already holds (Lugh's P8.1).
+- `identity::Sha1Hasher`: incremental SHA-1 with collision detection (Ilmarinen's git objects),
+  Stevens and Shumow's sha1collisiondetection vendored unmodified (MIT) in third_party/sha1dc;
+  `Sha1Collision` for an input carrying a collision attack. The one-shot `sha1()` stays plain.
+- `encoding/zlib.h`: streaming inflate and deflate over Debian's zlib1g, exact stream ends for
+  concatenated streams, a bound per stream, one-shot forms, a fuzz target. A new build dependency,
+  `zlib1g-dev`, private to libdannan (the maintainer, 2026-11-29).
+- The library package is `libdannan0.13`.
+- Core message types `agree_notice` (28), `agree_names` (29) and `agree_names_reply` (116).
+
+The HTTP server (item 24; `TODO/2026-11-29-http-core.md`, read by Lugh, Louhi, Lir, Kvasir,
+Mimir, Manannan and Ilmarinen), `dannan/http/`, over Beast on Dannan's listeners, plain or TLS:
+
+- `http::Router`: `{name}` and `{name...}` (a tail) captures, the first route added that matches,
+  and a fallback told whether only the method differed; without one, 404, or 405 with Allow.
+- `http::Exchange`: the head, the decoded path, captures and query, the client and scheme from
+  trusted proxies' forwarded fields (RFC 7239 Forwarded, then X-Forwarded-For and
+  X-Forwarded-Proto), the client certificate and the listener. Bodies read in pieces with
+  backpressure (`read_body`) or whole up to a limit (`read_whole`), `Expect: 100-continue` answered
+  by the first read; answers whole (`respond`, `respond_json`) or streamed (`begin`, `write`,
+  `end`), once; an exchange dropped unanswered is 500.
+- Bounds and deadlines on every wait (`ServerOptions`, `RouteOptions`): head bytes and fields
+  (431), the head's deadline (408), a body limit per route (413), exchanges in flight (503,
+  Retry-After), and per route an idle deadline and an optional total. A malformed target or head is
+  400. The core's answers carry `default_headers` (none unless set) and `error_body`'s body when
+  set.
+- GET /health from `status::Readiness`: 200 while ready or degraded, 503 otherwise, naming each
+  check not ready and never a reason.
+- `http::parse_form`, `http::cookie` and `http::SetCookie` (RFC 6265bis's `__Host-` and
+  `__Secure-` prefixes held); `http::StaticSite`, files loaded once and bounded, a strong ETag and
+  304, immutable assets under a prefix, and a single-page app's fallback.
+- `http::Client`: one exchange within one deadline, http or https, the host looked up through
+  `dns::Resolver` and each address dialled in turn (TLS through `listen::ClientTls`, checked as
+  the connector checks it, no RSA). Off or unbounded unless asked: redirects followed (303, and
+  301 or 302 of anything but GET or HEAD, as GET), an answer limit, refused address prefixes
+  (none by default: the stack runs on private networks). Its fault says which step failed.
+  `parse_url` and `resolve_url`.
+- The PROXY protocol, version 2, at the listener (`ListenerConfig::proxies`; Ilmarinen behind
+  HAProxy): from those peers the header is required and read first, within the handshake
+  deadline, and its client becomes the stream's peer; without it the connection is refused and
+  counted (`ListenerCounters::refused_proxy`). `listen/proxy.h` parses it.
+The DNS client (`TODO/2026-11-29-dns-client.md`, read by AthenaSIP, Kvasir, Louhi, Lugh and
+Mimir), `dannan/dns/`, hand-written over Asio, working with any servers:
+
+- `dns::Resolver::query()`: one name and type within a deadline, on UDP from a fresh port and id
+  (RFC 5452, a reply taken only from the server asked, with the id and question sent), TCP when a
+  reply is truncated; each server in turn for resolv.conf's attempts; CNAMEs followed (8 at
+  most); search domains and ndots as resolv.conf(5) has them; cached by TTL, a negative answer by
+  its SOA (RFC 2308), the least recently used going first.
+- `dns::Status` tells answered, no_such_name, no_data, unavailable, timed_out and malformed apart.
+- `addresses()`: AAAA and A together in RFC 8305's order, an address literal answering itself;
+  `reverse()`: PTR names confirmed forward (Kvasir's host-named accounts).
+- `dns/wire.h`: A, AAAA, CNAME, NS, PTR, MX, TXT, SOA, SRV and NAPTR read; compression pointers
+  only backwards, so none loops; a fuzz target, `dns_reply`. `read_resolv_conf()` for the rules.
+
+The no-nanny audit (the maintainer's ruling, 2026-11-29: a library refuses only for a real
+protocol or safety invariant; every other restriction is the caller's option, with a permissive
+default; `TODO/2026-11-29-nanny-audit.md`). Changed defaults first, as they change behaviour:
+
+- A node relays by default (`NodeConfig::relay`, `PathsConfig::relay`, `cluster.relay`).
+- A node nobody could reach (inbound off, no reachable seed) is warned of and starts;
+  `NodeConfig::refuse_unreachable_cluster` refuses it as before.
+- A call after a failed dial dials again at once; `ClientOptions::fail_in_backoff` restores the
+  refusal, and `dial_backoff`, `dial_backoff_max` set the lane upkeep's pacing.
+- `ServerOptions::max_pre_auth` is 256 (was 8).
+- Background work is not paced by CPU unless asked (`GateConfig::cpu_target` 0; any positive
+  figure in cores), and only while contended (`pace_only_when_contended`).
+- Decoding is lenient (the maintainer's ruling): base64, base64url and base32 take padding or none,
+  skip whitespace and ignore trailing bits; `encoding::Strictness::canonical` for tokens. A malformed percent escape
+  is kept as written; `MalformedEscape::refuse` throws as before. A PHC string stays canonical.
+- `forget_after` is taken as given (it was raised to twice `dead_after`).
+- The external address may be IPv6 (`ConnectivityConfig::ExternalIp::family`, any by default).
+- An `Inflater`'s output bound is none unless set.
+- TLS: `ClientTls` takes `verify` (`ServerVerify`: chain and name by default, chain only, record
+  only, none), `pinned` thumbprints, `sni`, `partial_wildcards`, `trust` (a bundle or hashed
+  directory; the system's, loaded lazily, by default) and `tuning`; `TlsPolicy::minimum` takes
+  TLS 1.0 and 1.1; `Certificates` takes an encrypted key with a passphrase source.
+- Identity: `Argon2Limits` bound stored costs only (`verify_password`, `from_phc`); `make_password`
+  and `argon2id` take any well-formed cost; an empty custody passphrase is allowed;
+  `KeySource::node_key_algorithm`.
+
+Config gives the caller yaml-cpp's native node (the maintainer, 2026-12-01, on Manannan's plugin
+blocks): `Settings::document()` is the file with `secrets.yaml` merged over it, `Settings::node(key)`
+any block at a dotted key, and `Setting::Kind::node` a subtree the binary reads itself, warned
+about nowhere and with no flag or variable. yaml-cpp is now part of Dannan's interface:
+`dannan::dannan` links it publicly, the package config finds it, and `libdannan-dev` depends on
+`libyaml-cpp-dev`. `supervise::add_program_settings(reader, prefix)` declares what
+`run_node_program` reads besides the program's own (Lugh's ask), so a binary's config tests read
+exactly what the helper would.
+
+Fixed: `contract::TimeWait` armed its timer in poll() and cancelled it from cancel()'s handler,
+both posted to the executor it was given, so on a multi-threaded io_context a cancel raced a
+rearm (Dagda's TSan, 2026-11-29 and 2026-12-01, through every call watchdog). The wait now makes
+its own strand over that executor for its timer; its task is still posted to the executor itself.
+
+Fixed: a node program's drain step's `done` posted to the helper's io context, so one called from
+another thread could still be inside that post as the helper destroyed the context, and one called
+after the deadline or after `run_node_program` returned touched what was gone (TSan, 2026-12-01).
+`done` now counts under the drain's own lock and touches nothing once the drain is over; it is safe
+from any thread at any time.
+
+No RSA (0.12.3, carried on; the maintainer's rule, 2026-11-30: no RSA except where an external
+system forces it). `identity::verify_rs256` is removed. A `TlsTuning` list cannot bring RSA back:
+`rsa_free_cipher_rule` is appended to the caller's cipher list, and signature algorithms naming RSA
+are refused. The connector refuses RSA under every `ServerVerify` mode, `record_only` and `none`
+included, by the chain the server presented and the chain as built. `ClientTls::allow_rsa`, off by
+default, takes an RSA server on that one connection, for an external system that forces it and
+cannot change; a listener has no such option.
+
+Now the caller's (current values as defaults): `SessionLimits` through `ClientOptions` and
+`ServerOptions` (never passed before); `Invocation::environment`, `search_path`, `output_mode`,
+`kill_group_on_exit` and a nice of -20 to 19; `ProgramSpec::stop_signals`, `reload_signals`,
+`second_signal_hard_stop`, `ignore_sigpipe`, and the node program's settings bounded by what a timer
+holds; `cluster.*_ms` past a day; `config::Reader::secrets_name`; `NodeConfig::roster_limits`
+(`RosterLimits`, with `RecordLimits` for every record decoded, and `net::Credentials::record_limits`
+in the handshake); `Credentials::speak` and `NodeConfig::wire_versions`;
+`cluster.agree.notice_ceiling` (`Agreement::set_notice_ceiling`, both ends);
+`NodeConfig::telemetry_persistence` (a file past it keeps its newest); `NodeConfig::event_kinds`;
+`AsyncSink::OnFull::block`; the UPnP response bound; the retained-memory ledger's foreground and
+loader reserves may be 0; `agree::Agreement::Tuning` (`NodeConfig::agreement_tuning`,
+`cluster.agree.*`): the first round and its doublings, the retry jitter, the notice and page
+waits, found()'s window, the catch-up batch, the fast path's entries (now forgetting the oldest
+first, where it was cleared whole) and how many moves a `Registers` call follows. The hybrid
+clock's ceiling reserve follows `max_ahead` (two fifths of it, `HybridClock::reserve()`), where
+it was 2 s whatever `max_ahead` was; a `max_ahead` of zero or less is refused.
+`net::PeerSocketOptions` (`ServerOptions::socket`, `ClientOptions::socket`, `PathsConfig::socket`,
+`NodeConfig::peer_socket`, `cluster.tcp.*`): Nagle, keepalive and its timings, and the congestion
+control by name, or none; `ServerOptions::reuse_address` and `backlog` for the listening socket.
+`net::OutboundLimits` (`SessionLimits::outbound`): calls awaiting replies, the queue's messages
+and bytes, the small-message reserve, and what a best-effort notification waits behind;
+`ServerLimits::ordered_control_share`, the ordered queue's share kept for control work (a quarter);
+`ClientOptions::ping_attempts`, `ping_attempt_floor`, `ping_retry_pause` and `max_reroutes`
+(`NodeConfig`, `cluster.ping.*`, `cluster.reroutes`); `Fanout::Hooks::warm_on_miss`
+(`NodeConfig::channel_warm_on_miss`, `cluster.channels.warm_on_miss`), the warm-up ping a publish
+sends on a miss; `ListenerConfig::reuse_address`, `reuse_port`, `v6_only`, `backlog` and
+`stop_wait` (stop_accepting()'s 5 s); `identity::HardeningOptions` for `harden_process()`, core
+dumps and attaching chosen apart; the mode a durable file is made with (`durable_replace_file`,
+`durable_create_file`; 0600 by default); node settings for `NodeConfig`'s timings and sizes
+(`cluster.dead_after_ms`, apart from the heartbeat's six beats, and fifteen more: docs/config.md);
+the node's own pacing, each fixed before (`NodeConfig::telemetry_floor`, `telemetry_gossip_every`,
+`telemetry_gossip_records`, `telemetry_min_ttl`, `roster_flush_every`, `cpu_report_every`,
+`thread_restart_backoff`, `thread_restart_backoff_max`, `clock_probe_deadline` and
+`certificate_warning`, with `cluster.*` settings); `ProgramSpec::drained_exit`,
+`drain_timeout_exit` and `hard_stop_exit`, the node program's exit codes (0, 0 and 1); `status::ThreadCpuThresholds` (hot 10%, recovered 5%, repeated each minute, idle 1%), for a
+`ThreadCpuReporter`, `NodeConfig::thread_cpu` and `ServerLimits::thread_cpu` with
+`cpu_report_every`; `BufferPool`'s reuse factor (a held buffer answers a take of half its size or more;
+`NodeConfig::transfer_buffers_reuse_factor`); `fit_to_limit`'s floor
+(`NodeConfig::memory_limit_floor_bytes`, 1 MiB); `TelemetryPersistence::boot_skew`, how far behind
+a new boot's record may be (a minute); the external address lookup's service
+(`ConnectivityConfig::ExternalIp::host`, `checkip_external_ip(..., host)`, `cluster.external_ip.*`);
+UPnP's mapping description (`Upnp::description`), replacing a stale mapping this node made
+(`Upnp::replace_own`, off; `Gateway::Mapping::description`), and a `UpnpGateway`'s protocol, TCP
+or UDP; `reach::PunchOptions` for `simultaneous_open` (a connect's wait, the pause between), and
+`PathsConfig::punch_attempts`, `workers` and `observers` (`NodeConfig`, `cluster.punch.*`,
+`cluster.paths.*`); dannan-node's `io_threads` and `echo_deadline_ms`, its telemetry at the heartbeat only
+when `cluster.telemetry_ms` is not given; `DANNAN_CI_JOBS` for `tools/ci.sh`; `dannan-custody
+--passphrase-env VAR`, custody under a passphrase as well as a credential; `NodeConfig::session_limits` passes `SessionLimits` to
+the node's client and server.
+
+### Adopting 0.13.0
+
+First, because nothing fails at compile time: decoding is lenient by default
+now, so every decoder call that parses what a client sends needs its old strictness asked for.
+Pass `encoding::Strictness::canonical` to the base64, base64url and base32 decoders and
+`MalformedEscape::refuse` to percent-decoding wherever a value must have one spelling or a
+malformed escape must fail: tokens, HTTP Basic credentials, form bodies, query and path escapes,
+topic scopes, base32 TOTP keys (Lugh needed it at eleven call sites). Then: set `fail_in_backoff`,
+`refuse_unreachable_cluster` or a CPU target if you relied on the old behaviour; drop
+`verify_rs256`, and set `ClientTls::allow_rsa` only on a connection to an external system that
+forces RSA. Set the same
+`roster_limits.records` and notice ceiling on every node of a cluster.
+
+# Earlier releases
+
 ## 0.12.4: a stream channel keeps its order when a replay and a new frame settle together
 
 A patch: the ABI is 0.12.3's.
@@ -57,7 +277,7 @@ one freed, and glibc kept it in an arena for good: memory beyond the pools climb
 round. Now a buffer given back displaces idle smaller ones, smallest first, when together they
 make room for it (counted as `freed_bound`); otherwise nothing held is touched and the returning
 one is freed as before. Dagda's memory gate passes 16 of 16 on it (4 to 8 of 16 before), memory
-beyond the pools flat across its rounds.
+beyond the pools flat across its rounds. 0.13.0 carries it too.
 
 Adopting 0.12.2: move a pin from 0.12.0 or 0.12.1; nothing else changes.
 
