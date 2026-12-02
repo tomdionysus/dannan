@@ -3,6 +3,29 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.13.0, 2026-12-02: the register layer, an HTTP server and client, a DNS client, slow peers, and restrictions made the caller's
+
+A new minor; the ABI changes (libdannan0.13). What shipped is in CHANGELOG.md, with "Adopting
+0.13.0" for the consumers (decoding lenient by default). Landed on develop as squashes: section B,
+the register layer (item 2), the HTTP server with PROXY v2 at the listener (item 24), the DNS
+client, the revocation watch (Dagda's), Manannan's four asks, the principles in Dannan's words, the
+HTTP client (dc2d5d8) and slow peers (36f19da, item 8, coded to `2026-12-01-slow-peers.md` with
+the maintainer's word; Lir reviews it). Each change was run red then green on the build cluster.
+The release branch adds comments only, answering Lir (PeerBound's slow send, d202523; the HTTP
+server's stop and a client's close, f51303a), and one test fixture fix (c4a4a84, below).
+
+The gate, fresh clones of d1e7788 on the build cluster:
+- Hosted CI on d1e7788, every job green: release and ASan on both architectures, TSan, clang,
+  package, coverage, abi, deb (both), docs.
+- Fuzz: agree, dns, handshake, level0, records and zlib, 61 s each, all clean.
+- ASan and UBSan: 1420 tests, 1419 passed, one skipped as root, no reports.
+- TSan: the first run had one failure, `DnsResolver.AddressesComeInRfc8305OrderAndALiteralAnswersItself`,
+  "bind: Address already in use". The fixture's fault: its fake DNS server bound UDP to an
+  ephemeral port and then TCP to the same number, which another process on the shared Pi held for
+  TCP. `bind_pair` now gives up a pair that does not bind whole (c4a4a84), proven by
+  `DnsFakeServer.APortHeldForTcpIsPassedOver`, red with the retry cut to one attempt and green on
+  the fix. The rerun with it: 1421 tests, 1420 passed, one skipped as root, no reports.
+
 ## 0.12.4, 2026-12-01: a stream channel keeps its order when a replay and a new frame settle together
 
 Hosted CI on 0.12.3 failed two tests the RSA work never touched. One was a real bug, older than
