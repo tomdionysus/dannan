@@ -70,6 +70,11 @@ struct Connection;
 /// the end (end). A second respond() or begin() does nothing. The last reference to an exchange
 /// dropped unanswered: 500 when nothing was begun, the connection closed when an answer was under
 /// way.
+///
+/// While an answer is streamed nothing is read from the connection, so a client that closes it is
+/// not told to the handler as it happens: a later write() is told false (the first after the
+/// close may still be taken by the kernel's buffer). A handler that writes nothing more is ended by the route's idle deadline (30 s unless set) or its total,
+/// which close the connection; a route with neither waits for the handler to write, end or drop it.
 class Exchange : public std::enable_shared_from_this<Exchange> {
  public:
   /// Made by the server.
@@ -228,8 +233,9 @@ class Server {
   /// first.
   void serve(listen::StreamListener& listener);
   /// Stops accepting; an idle connection closes at once, one with an exchange in flight after its
-  /// answer (or its deadline). `done` is posted to the server's executor once every connection has
-  /// finished.
+  /// answer (or its deadline). A streamed answer is waited for, not cut short: its writes go on
+  /// until end(), the idle deadline or the total, then the connection closes. `done` is posted to
+  /// the server's executor once every connection has finished.
   void stop(std::function<void()> done = {});
   /// Exchanges in flight now.
   size_t in_flight() const noexcept;

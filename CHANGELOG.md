@@ -1,4 +1,10 @@
-# Unreleased (0.13.0)
+# Current release
+
+## 0.13.0: the register layer, an HTTP server and client, a DNS client, slow peers, and restrictions made the caller's
+
+A new minor: the ABI changes, so move a pin from 0.12.x to 0.13.0 in one step. The library
+package is libdannan0.13. Read "Adopting 0.13.0" at the end of this entry first: decoding is
+lenient by default now, and nothing fails at compile time.
 
 The register layer (item 2), first in 0.13.0 (the maintainer's reprioritisation, 2026-11-24);
 the design is `TODO/2026-11-29-register-layer.md`. An ABI change: Agreement, AcceptorStore,
@@ -199,7 +205,9 @@ when `cluster.telemetry_ms` is not given; `DANNAN_CI_JOBS` for `tools/ci.sh`; `d
 --passphrase-env VAR`, custody under a passphrase as well as a credential; `NodeConfig::session_limits` passes `SessionLimits` to
 the node's client and server.
 
-Adopting 0.13.0, first, because nothing fails at compile time: decoding is lenient by default
+### Adopting 0.13.0
+
+First, because nothing fails at compile time: decoding is lenient by default
 now, so every decoder call that parses what a client sends needs its old strictness asked for.
 Pass `encoding::Strictness::canonical` to the base64, base64url and base32 decoders and
 `MalformedEscape::refuse` to percent-decoding wherever a value must have one spelling or a
@@ -210,7 +218,7 @@ topic scopes, base32 TOTP keys (Lugh needed it at eleven call sites). Then: set 
 forces RSA. Set the same
 `roster_limits.records` and notice ceiling on every node of a cluster.
 
-# Current release
+# Earlier releases
 
 ## 0.12.4: a stream channel keeps its order when a replay and a new frame settle together
 
