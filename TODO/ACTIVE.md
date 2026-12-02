@@ -21,10 +21,17 @@ ACTIVE at the 2026-12-02 rationalisation".
   `dannan-boost1.92-dev`, CI installs it with `tools/ci.sh boost`. Its gate on neptune: 1421 tests,
   1420 passed, 1 skipped as root. Dagda and AthenaSIP know the package is built; AthenaSIP moves at
   its 0.14.0 repin.
-- **Waiting on hosted CI** (pushed 2026-12-02 about 12:00Z; read each when it ends, never watched):
-  main for 0.13.1 (sanitizers, abidiff against 0.13.0, its packages), and develop for the Boost
-  move (the first hosted run of the `boost` step, in every job and CodeQL). A failure is
-  reproduced in a `debian:trixie` container first.
+- **Hosted CI.** Main for 0.13.1 is green, CI and CodeQL (run 46872658761). Develop's first run
+  with the `boost` step (46872818789, cd9f4d0) was green in every job but `abi`, on both
+  architectures: the tree still said 0.13.1, so abi built the 0.13.0 tag as its base, and that
+  tag looks for Debian's Boost 1.83, which the job no longer installs. The Boost move changes the
+  ABI, so the tree is now called 0.14.0 and its package libdannan0.14 (333b57a, as 3ac4c6d did
+  for 0.13.0), and abi has no earlier 0.14 release to compare with. Develop's run on eaafb6d is
+  read when it ends; it should be green throughout.
+- **The laws** (the maintainer's ask, 2026-12-02): `docs/principles-and-laws.md` restated in full
+  for the network layer (eaafb6d), with the principle behind the laws the style document requires,
+  Dannan's conceptual boundary, what non-recoverable means for a node, and fuller review gates.
+  The local CLAUDE.md still points at Macha's copy; it changes only on the maintainer's word.
 - **The apt uploads are the maintainer's** (never with `--delete`): `debs-0.13.0/ci/`, 0.13.1's
   packages once staged from main's CI artifacts in `debs-0.13.1/ci/`, and
   `../dannan-boost/build-deb/dannan-boost1.92-dev_1.92.0-1_all.deb`.
@@ -36,8 +43,10 @@ ACTIVE at the 2026-12-02 rationalisation".
   `../dannan-boost/build-deb/`). The 0.13.x line still builds on Debian's 1.83.
 
 **Next, in order:**
-1. Read hosted CI on main (0.13.1) and develop (the Boost move); stage 0.13.1's packages in
-   `debs-0.13.1/ci/` (see "Release mechanics" below).
+1. Read develop's hosted CI on eaafb6d. Stage 0.13.1's packages in `debs-0.13.1/ci/`: main's run
+   46872658761 started before the tag was pushed, so check its packages' version, and if it is
+   `0.13.0+gitN`, re-run that run whole and download the new attempt's artifacts ("Release
+   mechanics" below).
 2. Atomic commit (item 26): `feature/atomic-commit` has four commits (0b641d3 to c078e34,
    2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
    continue from the design ([`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its
