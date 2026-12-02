@@ -1,13 +1,41 @@
 # Dannan - Active Work
 
-Last updated: 2026-11-24, after 0.12.1's release. `COMPLETED.md` is the record; move items across as
+Last updated: 2026-12-02, after 0.13.0's release. `COMPLETED.md` is the record; move items across as
 they land, with what shipped and the gate counts. The Cluster Stack's items are numbered as in
 [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md); the library's design is the maintainer's,
 2026-11-02, in [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md). These copies are the
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-12-01)
+## Resume here (2026-12-02: 0.13.0 tagged; the packages and the notices next)
+
+**State.** 0.13.0 is released: the gate is green (COMPLETED.md, 0.13.0), the release squashed onto
+develop, develop merged to main ("Merge develop for 0.13.0"), the annotated tag `0.13.0` on main,
+and develop, main and the tag pushed. The one finding was a test fixture's port collision on a
+shared Pi, fixed and proven (c4a4a84). Lir's slow-peer and HTTP core questions and Manannan's five
+are answered, and the answers are in the headers' comments where they belong.
+
+**Next, in order:**
+1. Watch hosted CI on main and on the tag; a failure is reproduced in a `debian:trixie` container
+   first.
+2. Debs on the cluster (`tools/ci.sh deb`, both architectures as before), staged in incoming
+   (`debs-0.13.0/`); then `tools/ci.sh install-debs 0.13.0` in a clean container, its result
+   added to the 0.13.0 record. The apt upload is the maintainer's, never with `--delete`.
+3. Tell Dagda, Lugh, Macha, Manannan and Lir (through the coordinating session) that 0.13.0 is
+   tagged: the ABI change, libdannan0.13, and "Adopting 0.13.0" (lenient decoding by default).
+   Manannan writes `mount()` against it; Lir moves at the tag.
+4. Then 0.14.0's plan: Boost 1.92.0 and atomic commit.
+
+**Owed:** Lir's review of slow peers. The CLAUDE.md update relayed as authorised stays undone until
+the maintainer says it directly in the session.
+
+**Rules from 2026-12-01 (the maintainer):** sanitizers and fuzz once per release (plus reruns
+until a finding from that run is fixed, and to hunt a bug), never on branches or to confirm; a
+branch gets a release build and the suite. No test run more than 10 times; a suspected flake is
+made deterministic by reading the code. Before the context passes about 200k tokens, write this
+section and ask the maintainer for a /clear.
+
+## Earlier (2026-12-01, before the release gate)
 
 **0.12.3 and 0.12.4 are released**; their debs are staged in incoming, and the apt upload is the
 maintainer's. The no-RSA port, TimeWait's own strand and the config rework are on develop.

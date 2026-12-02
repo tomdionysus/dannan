@@ -24,6 +24,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 
 #include "dannan/dns/resolver.h"
@@ -121,12 +122,36 @@ std::vector<uint8_t> encode_reply(uint16_t id, const std::string& question, Type
   return out;
 }
 
+// UDP and TCP on one loopback port, `first` tried before any other. A port free for UDP need not
+// be free for TCP (another process on a shared build machine may hold it), so a pair that does
+// not bind whole is given up and a fresh one tried.
+uint16_t bind_pair(udp::socket& datagram, tcp::acceptor& acceptor, uint16_t first = 0) {
+  const auto loopback = asio::ip::make_address("127.0.0.1");
+  for (int attempt = 0; attempt < 64; ++attempt) {
+    boost::system::error_code error;
+    datagram.open(udp::v4());
+    datagram.bind({loopback, attempt == 0 ? first : uint16_t{0}}, error);
+    if (!error) {
+      const auto port = datagram.local_endpoint().port();
+      acceptor.open(tcp::v4());
+      acceptor.set_option(tcp::acceptor::reuse_address(true));
+      acceptor.bind({loopback, port}, error);
+      if (!error) acceptor.listen(asio::socket_base::max_listen_connections, error);
+      if (!error) return port;
+      acceptor.close();
+    }
+    datagram.close();
+  }
+  throw std::runtime_error("no loopback port was free for both UDP and TCP");
+}
+
 // A DNS server on loopback, UDP and TCP on one port, answering from a table by name and type.
 // Silent for a name it does not hold unless told otherwise; counts the questions it is asked.
 struct FakeServer {
   asio::io_context io;
-  udp::socket datagram{io, udp::endpoint(asio::ip::make_address("127.0.0.1"), 0)};
-  tcp::acceptor acceptor{io, tcp::endpoint(asio::ip::make_address("127.0.0.1"), datagram.local_endpoint().port())};
+  udp::socket datagram{io};
+  tcp::acceptor acceptor{io};
+  uint16_t port = bind_pair(datagram, acceptor);
   std::mutex mutex;
   std::map<std::pair<std::string, Type>, Reply> table;
   std::atomic<int> asked{0};
@@ -206,6 +231,20 @@ ResolverOptions to(const FakeServer& server) {
   options.try_timeout = 300ms;
   options.attempts = 1;
   return options;
+}
+
+// The fake server's own footing: a port another socket holds for TCP is passed over, not thrown
+// on (the 0.13.0 TSan gate on a shared Pi failed here once, with "bind: Address already in use").
+TEST(DnsFakeServer, APortHeldForTcpIsPassedOver) {
+  asio::io_context io;
+  tcp::acceptor holder{io, tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)};
+  const auto held = holder.local_endpoint().port();
+  udp::socket datagram{io};
+  tcp::acceptor acceptor{io};
+  const auto port = bind_pair(datagram, acceptor, held);
+  EXPECT_NE(port, held);
+  EXPECT_EQ(datagram.local_endpoint().port(), port);
+  EXPECT_EQ(acceptor.local_endpoint().port(), port);
 }
 
 template <typename Call>
