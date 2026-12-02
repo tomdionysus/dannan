@@ -32,12 +32,10 @@ ACTIVE at the 2026-12-02 rationalisation".
   for the network layer (eaafb6d), with the principle behind the laws the style document requires,
   Dannan's conceptual boundary, what non-recoverable means for a node, and fuller review gates.
   The local CLAUDE.md still points at Macha's copy; it changes only on the maintainer's word.
-- **The apt uploads are the maintainer's** (never with `--delete`), all three staged and checked
-  (2026-12-02): `../tomcully-apt/incoming/dannan/0.13.0/`, `incoming/dannan/0.13.1/` (main's run
-  46872658761 built them as 0.13.1, from the tag's commit 48b97c7; copied from `debs-0.13.1/ci/`)
-  and `incoming/dannan-boost/1.92.0-1/`; `release.sh -n` passes for each. He runs
-  `sh release.sh dannan 0.13.0`, `dannan 0.13.1`, then `dannan-boost 1.92.0-1` (each signs, then
-  asks before the upload).
+- **On apt** (the maintainer's upload, 2026-12-02): Dannan 0.13.0 and 0.13.1 (main's run
+  46872658761 built 0.13.1 from the tag's commit 48b97c7) and `dannan-boost1.92-dev` 1.92.0-1, on
+  both architectures. Checked against the served Packages files: every file in the pool, the
+  InRelease signature good.
 - **Worktrees.** Work from `build/wt-fix` (develop). `build/wt-main` is on main. The main checkout
   is on `feature/stream-carrier`, a leftover from 2026-11-20 whose work shipped; basemind indexes
   that checkout, so for develop's code use `basemind -q code ...` from `build/wt-fix` or Read.
