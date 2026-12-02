@@ -32,9 +32,12 @@ ACTIVE at the 2026-12-02 rationalisation".
   for the network layer (eaafb6d), with the principle behind the laws the style document requires,
   Dannan's conceptual boundary, what non-recoverable means for a node, and fuller review gates.
   The local CLAUDE.md still points at Macha's copy; it changes only on the maintainer's word.
-- **The apt uploads are the maintainer's** (never with `--delete`): `debs-0.13.0/ci/`, 0.13.1's
-  packages once staged from main's CI artifacts in `debs-0.13.1/ci/`, and
-  `../dannan-boost/build-deb/dannan-boost1.92-dev_1.92.0-1_all.deb`.
+- **The apt uploads are the maintainer's** (never with `--delete`), all three staged and checked
+  (2026-12-02): `../tomcully-apt/incoming/dannan/0.13.0/`, `incoming/dannan/0.13.1/` (main's run
+  46872658761 built them as 0.13.1, from the tag's commit 48b97c7; copied from `debs-0.13.1/ci/`)
+  and `incoming/dannan-boost/1.92.0-1/`; `release.sh -n` passes for each. He runs
+  `sh release.sh dannan 0.13.0`, `dannan 0.13.1`, then `dannan-boost 1.92.0-1` (each signs, then
+  asks before the upload).
 - **Worktrees.** Work from `build/wt-fix` (develop). `build/wt-main` is on main. The main checkout
   is on `feature/stream-carrier`, a leftover from 2026-11-20 whose work shipped; basemind indexes
   that checkout, so for develop's code use `basemind -q code ...` from `build/wt-fix` or Read.
@@ -43,10 +46,7 @@ ACTIVE at the 2026-12-02 rationalisation".
   `../dannan-boost/build-deb/`). The 0.13.x line still builds on Debian's 1.83.
 
 **Next, in order:**
-1. Read develop's hosted CI on eaafb6d. Stage 0.13.1's packages in `debs-0.13.1/ci/`: main's run
-   46872658761 started before the tag was pushed, so check its packages' version, and if it is
-   `0.13.0+gitN`, re-run that run whole and download the new attempt's artifacts ("Release
-   mechanics" below).
+1. Read develop's hosted CI on eaafb6d.
 2. Atomic commit (item 26): `feature/atomic-commit` has four commits (0b641d3 to c078e34,
    2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
    continue from the design ([`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its
@@ -74,6 +74,14 @@ coordinator's survey (2026-11-23) of who waits on what, with the maintainer's re
      SHA-512 and HMAC-SHA-512, OpenSSH's chacha20-poly1305 (its two-key construction, not RFC
      8439), and SSH key-format helpers (Ed25519 and P-256 public keys and signatures to and from
      SSH's wire forms; RSA only where an external client forces it, per the no-RSA rule).
+   - As additions, OpenAPI against the route table (stack plan item 24's notes; Ilmarinen, the
+     maintainer's yes, 2026-12-02): a documented read-only route table on `http::Router` (method
+     and pattern per route; `Router::routes` stays internal), and
+     `http::check_openapi(const json::value& document, const Router&, prefix)` reporting each route
+     under the prefix missing from the document's `paths`, and each documented path and method with
+     no route. `{name}` segments compare by position, not name; a `{name...}` tail is one templated
+     segment; no `servers[].url` prefix and no HEAD implied by GET (Ilmarinen confirmed the shape).
+     Ilmarinen's item 10 test waits for it.
    - The version commit moves `debian/control`'s library package to libdannan0.14.
 2. **0.15.0, about January: the SSH server listener** (Ilmarinen, the maintainer's yes,
    2026-11-29), generic, beside listen/ and the HTTP core: the transport (RFC 4253) and key exchange
