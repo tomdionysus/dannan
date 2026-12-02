@@ -141,6 +141,14 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.external_ip.enabled", Kind::toggle, "look up the address the internet sees (no)");
   add("cluster.external_ip.host", Kind::value, "the lookup service's host (icanhazip.com)");
   add("cluster.external_ip.family", Kind::value, "any, v4 or v6 (any)");
+  // The rest of NodeConfig's connectivity (0.13.1, Macha's ask: every Macha node sets them).
+  add("cluster.external_ip.timeout_ms", Kind::value, "milliseconds the lookup waits (3000)");
+  add("cluster.upnp.enabled", Kind::toggle, "map the listen port on the gateway by UPnP (no)");
+  add("cluster.upnp.external_port", Kind::value, "the gateway's port, 0 to 65535, 0: the listen port (0)");
+  add("cluster.upnp.discovery_timeout_ms", Kind::value, "milliseconds gateway discovery waits (2000)");
+  add("cluster.upnp.lease_seconds", Kind::value, "seconds the gateway keeps the mapping, 0: until it is removed (0)");
+  add("cluster.connectivity_check.enabled", Kind::toggle, "dial this node's own external address to check it is reachable (no)");
+  add("cluster.connectivity_check.timeout_ms", Kind::value, "milliseconds the check waits (3000)");
 }
 
 NodeConfig node_config(const Settings& settings) {
@@ -211,6 +219,15 @@ NodeConfig node_config(const Settings& settings) {
   if (const auto host = settings.text("cluster.external_ip.host")) out.connectivity.external_ip.host = *host;
   if (const auto family = settings.choice("cluster.external_ip.family", {"any", "v4", "v6"}))
     out.connectivity.external_ip.family = *family == "v4" ? reach::AddressFamily::v4 : *family == "v6" ? reach::AddressFamily::v6 : reach::AddressFamily::any;
+  if (const auto value = ms("cluster.external_ip.timeout_ms")) out.connectivity.external_ip.timeout = *value;
+  auto& upnp = out.connectivity.upnp;
+  if (const auto on = settings.toggle("cluster.upnp.enabled")) upnp.enabled = *on;
+  if (const auto port = settings.number("cluster.upnp.external_port", 0, 65535)) upnp.external_port = static_cast<uint16_t>(*port);
+  if (const auto value = ms("cluster.upnp.discovery_timeout_ms")) upnp.discovery_timeout = *value;
+  if (const auto lease = settings.number("cluster.upnp.lease_seconds", 0, std::numeric_limits<uint32_t>::max()))
+    upnp.lease_seconds = static_cast<uint32_t>(*lease);
+  if (const auto on = settings.toggle("cluster.connectivity_check.enabled")) out.connectivity.check.enabled = *on;
+  if (const auto value = ms("cluster.connectivity_check.timeout_ms")) out.connectivity.check.timeout = *value;
   if (const auto value = settings.number("cluster.max_frame", net::min_frame_size, net::max_frame_size)) out.max_frame = static_cast<size_t>(*value);
   if (const auto value = settings.number("cluster.memory_bytes", 1, std::numeric_limits<uint64_t>::max())) out.memory_bytes = *value;
   if (const auto value = settings.number("cluster.memory_limit_bytes", 0, std::numeric_limits<uint64_t>::max())) out.memory_limit_bytes = *value;

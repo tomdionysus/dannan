@@ -106,13 +106,20 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.external_ip.enabled",
                           "cluster.external_ip.host",
                           "cluster.external_ip.family",
+                          "cluster.external_ip.timeout_ms",
+                          "cluster.upnp.enabled",
+                          "cluster.upnp.external_port",
+                          "cluster.upnp.discovery_timeout_ms",
+                          "cluster.upnp.lease_seconds",
+                          "cluster.connectivity_check.enabled",
+                          "cluster.connectivity_check.timeout_ms",
                           "cluster.punch.attempt_ms",
                           "cluster.punch.pause_ms",
                           "cluster.punch.attempts",
                           "cluster.paths.workers",
                           "cluster.paths.observers"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 77u);
+  EXPECT_EQ(reader.settings.size(), 84u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -177,6 +184,40 @@ TEST(NodeSettings, AgreementsTuningIsSetAndBounded) {
                                                                {"--cluster-agree-page-wait-ms", "0"},
                                                                {"--cluster-agree-found-window", "0"},
                                                                {"--cluster-agree-catch-up-batch", "0"}})
+    EXPECT_THROW(node_config(reader.read(bad)), ConfigError) << bad[0];
+}
+
+// The rest of the connectivity (0.13.1, Macha's ask): UPnP, the self check and the external
+// address lookup's wait, defaulted as NodeConfig's, each set, and each held to what the field holds.
+TEST(NodeSettings, ConnectivityIsSetAndBounded) {
+  Reader reader;
+  add_node_settings(reader, "MACHA");
+  NoEnvironment none;
+  reader.environment = &none;
+  const auto defaults = node_config(reader.read({})).connectivity;
+  EXPECT_FALSE(defaults.upnp.enabled);
+  EXPECT_EQ(defaults.upnp.external_port, 0u);
+  EXPECT_EQ(defaults.upnp.discovery_timeout, std::chrono::milliseconds(2000));
+  EXPECT_EQ(defaults.upnp.lease_seconds, 0u);
+  EXPECT_FALSE(defaults.check.enabled);
+  EXPECT_EQ(defaults.check.timeout, std::chrono::milliseconds(3000));
+  EXPECT_EQ(defaults.external_ip.timeout, std::chrono::milliseconds(3000));
+  const auto set = node_config(reader.read({"--cluster-upnp-enabled=yes", "--cluster-upnp-external-port", "65535", "--cluster-upnp-discovery-timeout-ms", "750",
+                                            "--cluster-upnp-lease-seconds", "4294967295", "--cluster-connectivity-check-enabled=yes",
+                                            "--cluster-connectivity-check-timeout-ms", "1500", "--cluster-external-ip-timeout-ms", "9000"}))
+                       .connectivity;
+  EXPECT_TRUE(set.upnp.enabled);
+  EXPECT_EQ(set.upnp.external_port, 65535u);
+  EXPECT_EQ(set.upnp.discovery_timeout, std::chrono::milliseconds(750));
+  EXPECT_EQ(set.upnp.lease_seconds, 4294967295u);
+  EXPECT_TRUE(set.check.enabled);
+  EXPECT_EQ(set.check.timeout, std::chrono::milliseconds(1500));
+  EXPECT_EQ(set.external_ip.timeout, std::chrono::milliseconds(9000));
+  for (const auto& bad : std::vector<std::vector<std::string>>{{"--cluster-upnp-external-port", "65536"},
+                                                               {"--cluster-upnp-discovery-timeout-ms", "0"},
+                                                               {"--cluster-upnp-lease-seconds", "4294967296"},
+                                                               {"--cluster-connectivity-check-timeout-ms", "0"},
+                                                               {"--cluster-external-ip-timeout-ms", "0"}})
     EXPECT_THROW(node_config(reader.read(bad)), ConfigError) << bad[0];
 }
 
