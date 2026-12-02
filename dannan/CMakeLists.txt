@@ -13,6 +13,7 @@ add_library(dannan SHARED
   config/node_settings.cpp
   encoding/base.cpp
   encoding/percent.cpp
+  encoding/zlib.cpp
   contract/completion.cpp
   contract/hlc.cpp
   contract/thread_safety.cpp
@@ -57,15 +58,24 @@ add_library(dannan SHARED
   agree/agreement.cpp
   agree/caspaxos.cpp
   agree/memory_store.cpp
+  agree/operations.cpp
+  agree/registers.cpp
   agree/wire.cpp
   listen/carrier.cpp
   listen/certificates.cpp
   listen/connector.cpp
   listen/limits.cpp
   listen/memory.cpp
+  listen/proxy.cpp
   listen/listener.cpp
   listen/rate_limiter.cpp
   listen/stream.cpp
+  http/client.cpp
+  http/forms.cpp
+  http/server.cpp
+  http/static_site.cpp
+  dns/resolver.cpp
+  dns/wire.cpp
   sched/buffer_pool.cpp
   sched/class_gate.cpp
   sched/cpu_pacing.cpp
@@ -100,9 +110,12 @@ target_include_directories(dannan
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_link_libraries(dannan
-  PUBLIC Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads
-  PRIVATE dannan_warnings yaml-cpp::yaml-cpp
+  # yaml-cpp is public from 0.13.0: config::Settings hands the caller its native YAML::Node.
+  PUBLIC Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads yaml-cpp::yaml-cpp
+  PRIVATE dannan_warnings ZLIB::ZLIB
 )
+# The vendored SHA-1DC (the top CMakeLists): its objects inside libdannan.
+target_sources(dannan PRIVATE $<TARGET_OBJECTS:dannan_sha1dc>)
 # The SONAME is major.minor: a patch release keeps the ABI (tools/ci.sh abi checks
 # it against the minor's last release), so a host built against 0.5.x loads any
 # later 0.5 patch. An ABI change is a minor release, with its own SONAME and package.

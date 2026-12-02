@@ -115,11 +115,11 @@ void InboundResolver::persist(const InboundState& state) {
   identity::durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(writer.data().data()), writer.data().size()));
 }
 
-void refuse_impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,
-                               const identity::NodeId& self) {
-  if (mode != Inbound::no) return;
+std::optional<std::string> impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,
+                                              const identity::NodeId& self) {
+  if (mode != Inbound::no) return std::nullopt;
   if (bootstrap.empty())
-    throw std::runtime_error(
+    return std::string(
         "network.inbound_capable is false and no bootstrap peers are configured: a founding node must accept inbound connections, or nothing could ever "
         "join this cluster");
   // Only a bootstrap peer met before can be known to be incapable.
@@ -127,11 +127,16 @@ void refuse_impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& b
     const auto found = std::find_if(known.begin(), known.end(), [&](const membership::NodeRecord& node) {
       return node.id != self && node.host == endpoint.host && node.port == endpoint.port;
     });
-    if (found == known.end() || found->inbound_capable()) return;
+    if (found == known.end() || found->inbound_capable()) return std::nullopt;
   }
-  throw std::runtime_error(
+  return std::string(
       "network.inbound_capable is false and every bootstrap peer is known to accept no inbound connections either: no node in this cluster could be reached "
       "by anyone");
+}
+
+void refuse_impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,
+                               const identity::NodeId& self) {
+  if (const auto why = impossible_cluster(mode, bootstrap, known, self)) throw std::runtime_error(*why);
 }
 
 }  // namespace dannan::reach

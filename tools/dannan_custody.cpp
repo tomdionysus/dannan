@@ -17,7 +17,9 @@
 //       ($CREDENTIALS_DIRECTORY unless a directory is given) and prints
 //       {"id":...,"public_key":...}
 //
-// Both refuse while a node holds the state directory's lock.
+// Either takes --passphrase-env VAR in place of --credential (0.13.0, the audit): custody sealed
+// under the passphrase that variable holds, as cluster.custody.passphrase_env; init then prints
+// nothing. Both refuse while a node holds the state directory's lock.
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -25,6 +27,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
@@ -46,7 +49,8 @@ std::map<std::string, std::string> parse(int argc, char** argv, int from) {
     const std::string option = argv[i];
     if (option.rfind("--", 0) != 0 || i + 1 >= argc) throw std::invalid_argument("expected --option value, at " + option);
     const auto name = option.substr(2);
-    if (name != "state" && name != "credential" && name != "credentials-dir") throw std::invalid_argument("unknown option " + option);
+    if (name != "state" && name != "credential" && name != "credentials-dir" && name != "passphrase-env")
+      throw std::invalid_argument("unknown option " + option);
     out[name] = argv[++i];
   }
   return out;
@@ -62,8 +66,8 @@ std::string need(const std::map<std::string, std::string>& options, const std::s
 
 int main(int argc, char** argv) {
   const char* usage =
-      "usage: dannan-custody init --state DIR --credential NAME\n"
-      "       dannan-custody show --state DIR --credential NAME [--credentials-dir DIR]\n";
+      "usage: dannan-custody init --state DIR (--credential NAME | --passphrase-env VAR)\n"
+      "       dannan-custody show --state DIR (--credential NAME [--credentials-dir DIR] | --passphrase-env VAR)\n";
   if (argc < 2) {
     std::cerr << usage;
     return 2;
@@ -77,8 +81,19 @@ int main(int argc, char** argv) {
     options = parse(argc, argv, 2);
     if (command == "init" && options.contains("credentials-dir")) throw std::invalid_argument("init reads no credential: --credentials-dir is for show");
     state = need(options, "state");
-    const auto directory = options.contains("credentials-dir") ? std::filesystem::path(options.at("credentials-dir")) : std::filesystem::path();
-    source = identity::KeySource::systemd_credential(need(options, "credential"), directory);
+    if (options.contains("passphrase-env")) {
+      if (options.contains("credential") || options.contains("credentials-dir")) throw std::invalid_argument("--passphrase-env goes without --credential");
+      const auto variable = need(options, "passphrase-env");
+      // Read when the custody is made or opened, not now: the passphrase is never held longer.
+      source = identity::KeySource::typed_passphrase([variable] {
+        const char* value = std::getenv(variable.c_str());
+        if (!value || !*value) throw std::runtime_error("the passphrase variable " + variable + " is empty");
+        return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(value), std::char_traits<char>::length(value)));
+      });
+    } else {
+      const auto directory = options.contains("credentials-dir") ? std::filesystem::path(options.at("credentials-dir")) : std::filesystem::path();
+      source = identity::KeySource::systemd_credential(need(options, "credential"), directory);
+    }
   } catch (const std::exception& error) {
     std::cerr << "dannan-custody: " << error.what() << "\n" << usage;
     return 2;
@@ -106,6 +121,8 @@ int main(int argc, char** argv) {
       // start (one there already, Macha's, is kept).
       (void)identity::load_or_create_node_id(state);
       const auto root = identity::KeyCustody::create(state, source);
+      // Under a passphrase there is no root to print.
+      if (source.kind == identity::KeySource::Kind::passphrase) return 0;
       if (!root) throw std::runtime_error("no root was made");
       // The new root goes to stdout and nowhere else. A write that fails (a
       // closed stdout, a reader that went: no SIGPIPE, so EPIPE) takes the

@@ -290,6 +290,10 @@ struct Changed {
   // repeatable change is always run again on the retry's own base, never handed an earlier
   // one, so an owner's own mark check sees the value its result is applied to (Kvasir's review).
   bool repeatable = false;
+  // The owner declines (0.13.0, Lugh's): nothing is written, and `values` and `result` are
+  // ignored. The attempt still commits its read as an identity change, so the value the decline
+  // was made on is a majority's, as strict as a read; the outcome says declined, not committed.
+  bool decline = false;
 };
 using Change = std::function<Changed(std::span<const std::optional<Bytes>> current)>;
 
@@ -407,6 +411,12 @@ class Attempt {
   // each name's summary as the owner said the commit leaves it; whether it committed without an
   // accept.
   bool declined() const noexcept { return _declined; }
+  // A plain change whose owner declined (Changed::decline): the attempt goes on as an identity
+  // change, and its commit is a decline, not a change.
+  bool declined_change() const noexcept { return _declined_change; }
+  // Each name's changed_at before this attempt: what a commit notice says it replaced (the
+  // register layer's chaining). Empty until the attempt has its bases.
+  const std::vector<Ballot>& previous_changed_at() const noexcept { return _previous; }
   const std::vector<identity::NodeId>& need_whole() const noexcept { return _need_whole_nodes; }
   const std::vector<std::optional<Bytes>>& summaries() const noexcept { return _new_summaries; }
   bool read_only() const noexcept { return _read_only; }
@@ -535,6 +545,8 @@ class Attempt {
   DeltaChange _deltas_change;
   identity::NodeId _self;
   bool _declined = false;
+  bool _declined_change = false;
+  std::vector<Ballot> _previous;
   bool _read_only = false;
   bool _unknown = false;
   // Refusals naming another set held only pending, while they all name one: that set, and how

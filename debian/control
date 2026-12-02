@@ -8,6 +8,7 @@ Build-Depends:
  libboost-dev (>= 1.83),
  libssl-dev,
  libyaml-cpp-dev,
+ zlib1g-dev,
  libgtest-dev <!nocheck>,
  libgmock-dev <!nocheck>,
 Standards-Version: 4.7.0
@@ -16,7 +17,7 @@ Vcs-Git: https://github.com/tomdionysus/dannan.git
 Vcs-Browser: https://github.com/tomdionysus/dannan
 Rules-Requires-Root: no
 
-Package: libdannan0.12
+Package: libdannan0.13
 Architecture: any
 Multi-Arch: same
 Depends:
@@ -36,9 +37,10 @@ Architecture: any
 Multi-Arch: same
 Section: libdevel
 Depends:
- libdannan0.12 (= ${binary:Version}),
+ libdannan0.13 (= ${binary:Version}),
  libboost-dev (>= 1.83),
  libssl-dev,
+ libyaml-cpp-dev (>= 0.7),
  ${misc:Depends},
 Description: network layer for a cluster of trusted machines (development files)
  Dannan makes a set of nodes, on any mix of home hardware and rented cloud

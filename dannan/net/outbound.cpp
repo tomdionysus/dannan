@@ -27,10 +27,11 @@ void give_back(const std::shared_ptr<sched::BufferPool>& buffers, Bytes& payload
 
 }  // namespace
 
-const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload) noexcept {
-  const bool small = payload <= small_message;
-  const size_t message_cap = small ? max_outbound_messages : max_outbound_messages - small_reserve_messages;
-  const size_t byte_cap = small ? max_outbound_bytes : max_outbound_bytes - small_reserve_bytes;
+const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload, const OutboundLimits& limits) noexcept {
+  const bool small = payload <= limits.small_message;
+  // A reserve as large as the cap leaves large messages nothing.
+  const size_t message_cap = small ? limits.max_messages : limits.max_messages - std::min(limits.small_reserve_messages, limits.max_messages);
+  const size_t byte_cap = small ? limits.max_bytes : limits.max_bytes - std::min(limits.small_reserve_bytes, limits.max_bytes);
   if (queued >= message_cap) return "peer outbound queue full";
   if (payload > byte_cap || queued_bytes > byte_cap - payload) return "peer outbound byte queue full";
   return nullptr;
@@ -51,11 +52,11 @@ bool OutboundQueue::push(uint64_t request_id, sched::FrameType frame, Message me
     lease = _memory->try_acquire(sched::work_class(frame), sched::MemoryOwner::rpc_frame, sizeof(Item) + message.payload.size());
     if (!lease) refused = memory_refusal;
   }
-  if (!refused) refused = outbound_refusal(size(), _bytes, message.payload.size());
+  if (!refused) refused = outbound_refusal(size(), _bytes, message.payload.size(), _limits);
   if (refused) {
     give_back(_buffers, message.payload);
     if (!reply) throw OutboundRefused(refused);
-    if (size() >= max_outbound_with_refusals) throw OutboundRefused("peer outbound queue full of refusals");
+    if (size() >= _limits.with_refusals()) throw OutboundRefused("peer outbound queue full of refusals");
     message = reply_not_sent(refused);
     lease.reset();
   }

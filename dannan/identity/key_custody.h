@@ -51,6 +51,11 @@ struct KeySource {
   std::filesystem::path credentials_directory;
   std::function<Secret()> ask;
   Argon2Costs costs;
+  // The ceiling the file's costs are held to when opened (0.13.0, the audit): create refuses
+  // costs past it, since nothing could open what it made.
+  Argon2Limits limits;
+  // The node key's algorithm, at create (0.13.0, the audit); open reads whichever it holds.
+  SigningAlgorithm node_key_algorithm = SigningAlgorithm::es256;
 };
 
 // A node's custody, open. Immutable; thread-safe.
@@ -63,6 +68,15 @@ class KeyCustody {
   // nothing is returned. Throws std::runtime_error if custody exists: it is
   // never replaced. Waits on the state device (and Argon2id).
   static std::optional<Secret> create(const std::filesystem::path& state, const KeySource& source);
+  // Makes custody as create() does, under the root the source already
+  // holds rather than a new one (0.13.0, Lugh's P8.1): for a credential, the
+  // loaded credential's bytes (32 raw, or 64 hex digits), so an install
+  // keeps the one credential it has and has nothing new to seal; for a
+  // passphrase, the same as create(). The root is read before anything is
+  // written, so a credential not loaded or not a key leaves no custody.
+  // Throws std::runtime_error if custody exists, or for a credential it
+  // cannot read. Waits on the state device (and Argon2id).
+  static void adopt(const std::filesystem::path& state, const KeySource& source);
   // Throws std::runtime_error, saying what is wrong in the operator's terms:
   // no custody, the credential missing, or a root that does not open it
   // (wrong, or the file altered). Waits on the state device (and Argon2id).
@@ -83,6 +97,7 @@ class KeyCustody {
  private:
   KeyCustody(SigningKey node_key, Secret seal_root) : _node_key(std::move(node_key)), _seal_root(std::move(seal_root)) {}
   static KeyCustody open_with(const std::filesystem::path& state, const KeySource& source, const Secret* root);
+  static std::optional<Secret> make(const std::filesystem::path& state, const KeySource& source, bool adopted);
 
   SigningKey _node_key;
   Secret _seal_root;

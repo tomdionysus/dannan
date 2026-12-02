@@ -148,7 +148,7 @@ LogFormat parse_log_format(std::string_view value) {
   throw std::invalid_argument("invalid log format: " + std::string(value) + " (expected text or json)");
 }
 
-AsyncSink::AsyncSink(std::shared_ptr<LogSink> inner, size_t capacity) : _inner(std::move(inner)), _capacity(capacity) {
+AsyncSink::AsyncSink(std::shared_ptr<LogSink> inner, size_t capacity, OnFull on_full) : _inner(std::move(inner)), _capacity(capacity), _on_full(on_full) {
   if (!_inner) throw std::invalid_argument("AsyncSink: an inner sink is required");
   if (_capacity == 0) throw std::invalid_argument("AsyncSink: the queue must hold at least one record");
   // Supervised as every library thread is: a fault restarts the writer rather than ending the process.
@@ -169,6 +169,10 @@ void AsyncSink::write(LogLevel level, std::string_view scope, std::string_view m
 void AsyncSink::write_at(std::chrono::system_clock::time_point at, LogLevel level, std::string_view scope, std::string_view message) {
   {
     contract::Lock lock(_mutex);
+    // Blocking, a writer waits for the stage to take the queue; the stage's own thread never
+    // waits for itself.
+    if (_on_full == OnFull::block && std::this_thread::get_id() != _thread.get_id())
+      _written.wait(lock.native(), [&]() DANNAN_REQUIRES(_mutex) { return _queue.size() < _capacity || _stopping; });
     if (_queue.size() >= _capacity) {
       ++_dropped;
       ++_unreported;
@@ -203,6 +207,8 @@ void AsyncSink::run() {
       unreported = _unreported;
       _unreported = 0;
     }
+    // The queue has room again: a blocked writer goes on.
+    if (_on_full == OnFull::block) _written.notify_all();
     // Outside the lock: the inner sink may wait on its device, and writers never wait on it.
     for (const auto& record : batch) {
       try {

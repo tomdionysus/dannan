@@ -24,18 +24,31 @@ namespace dannan::reach {
 
 namespace asio = boost::asio;
 
-std::string external_ip_from_body(std::string_view body) {
+std::string external_ip_from_body(std::string_view body, AddressFamily family) {
   while (!body.empty() && std::isspace(static_cast<unsigned char>(body.front()))) body.remove_prefix(1);
   while (!body.empty() && std::isspace(static_cast<unsigned char>(body.back()))) body.remove_suffix(1);
   const std::string address(body);
-  in_addr parsed{};
-  if (address.size() > 15 || ::inet_pton(AF_INET, address.c_str(), &parsed) != 1) throw std::runtime_error("the external IP response was not an IPv4 literal");
-  return address;
+  in_addr v4{};
+  in6_addr v6{};
+  const bool is_v4 = address.size() <= 15 && ::inet_pton(AF_INET, address.c_str(), &v4) == 1;
+  const bool is_v6 = address.size() <= 45 && ::inet_pton(AF_INET6, address.c_str(), &v6) == 1;
+  if (family != AddressFamily::v6 && is_v4) return address;
+  if (family != AddressFamily::v4 && is_v6) return address;
+  throw std::runtime_error(std::string("the external IP response was not an ") +
+                           (family == AddressFamily::v4   ? "IPv4"
+                            : family == AddressFamily::v6 ? "IPv6"
+                                                          : "IP") +
+                           " literal");
 }
 
-std::string checkip_external_ip(std::chrono::milliseconds timeout) {
+std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family, const std::string& service) {
   // Served under ECDSA to an ECDSA root (Google Trust Services' R4): the stack takes no RSA.
-  static constexpr const char* host = "ipv4.icanhazip.com";
+  // The family's own name answers only over that family.
+  const std::string named = !service.empty()              ? service
+                            : family == AddressFamily::v4 ? "ipv4.icanhazip.com"
+                            : family == AddressFamily::v6 ? "ipv6.icanhazip.com"
+                                                          : "icanhazip.com";
+  const char* host = named.c_str();
   asio::io_context io;
   asio::ssl::context tls(asio::ssl::context::tls_client);
   tls.set_default_verify_paths();
@@ -53,7 +66,7 @@ std::string checkip_external_ip(std::chrono::milliseconds timeout) {
     failure = std::string("external IP lookup failed (") + stage + "): " + error.message();
     done = true;
   };
-  resolver.async_resolve(asio::ip::tcp::v4(), host, "443", [&](const boost::system::error_code& error, const asio::ip::tcp::resolver::results_type& found) {
+  const auto resolved = [&](const boost::system::error_code& error, const asio::ip::tcp::resolver::results_type& found) {
     if (error) return fail("resolve", error);
     asio::async_connect(stream.lowest_layer(), found, [&](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint&) {
       if (connect_error) return fail("connect", connect_error);
@@ -87,14 +100,20 @@ std::string checkip_external_ip(std::chrono::milliseconds timeout) {
         });
       });
     });
-  });
+  };
+  if (family == AddressFamily::v4)
+    resolver.async_resolve(asio::ip::tcp::v4(), host, "443", resolved);
+  else if (family == AddressFamily::v6)
+    resolver.async_resolve(asio::ip::tcp::v6(), host, "443", resolved);
+  else
+    resolver.async_resolve(host, "443", resolved);
   io.run_for(timeout);
   if (!done) throw std::runtime_error("external IP lookup timed out");
   if (!failure.empty()) throw std::runtime_error(failure);
   const auto head_end = response.find("\r\n\r\n");
   if (!response.starts_with("HTTP/1.1 200") || head_end == std::string::npos)
     throw std::runtime_error("external IP lookup answered " + response.substr(0, response.find("\r\n")));
-  return external_ip_from_body(std::string_view(response).substr(head_end + 4));
+  return external_ip_from_body(std::string_view(response).substr(head_end + 4), family);
 }
 
 }  // namespace dannan::reach

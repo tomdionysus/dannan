@@ -122,6 +122,8 @@ void check_signature(const identity::Certificate& certificate, std::span<const u
 
 WireVersions Credentials::versions() const {
   if (!key && !certificate) throw std::logic_error("credentials hold neither a cluster key nor a certificate");
+  // What the handshake can prove of `speak` is checked as it is built.
+  if (speak) return *speak;
   return {static_cast<uint16_t>(key ? 1 : 2), static_cast<uint16_t>(certificate ? 2 : 1)};
 }
 
@@ -202,7 +204,7 @@ Established ClientHandshake::finish(std::span<const uint8_t> response) {
     identity::NodeId server_id{reader.fixed<16>()};
     const auto server_nonce = reader.fixed<32>();
     const auto server_public = reader.fixed<32>();
-    auto peer = membership::decode(reader);
+    auto peer = membership::decode(reader, _credentials.record_limits);
     Endpoint observed;
     observed.host = reader.string(4096);
     observed.port = reader.u16();
@@ -301,7 +303,7 @@ ServerReply server_handshake(const Credentials& credentials, const membership::N
     const auto purpose = static_cast<Purpose>(purpose_byte);
     PathToken token{};
     if (purpose != Purpose::ordinary) token = reader.fixed<16>();
-    auto peer = membership::decode(reader);
+    auto peer = membership::decode(reader, credentials.record_limits);
     reader.finish();
     if (peer.id != client_id) throw HandshakeRefused("client identity mismatch");
 

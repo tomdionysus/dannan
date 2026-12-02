@@ -167,9 +167,4 @@ bool verify(SigningAlgorithm algorithm, std::span<const uint8_t> public_key, std
   return EVP_DigestVerify(context.get(), checked.data(), checked.size(), message.data(), message.size()) == 1;
 }
 
-bool verify_rs256(std::span<const uint8_t>, std::span<const uint8_t>, std::span<const uint8_t>, std::span<const uint8_t>) noexcept {
-  // The stack takes no RSA (0.12.3): kept only so the ABI holds; gone in 0.13.0.
-  return false;
-}
-
 }  // namespace dannan::identity

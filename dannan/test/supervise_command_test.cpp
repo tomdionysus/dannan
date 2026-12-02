@@ -11,6 +11,8 @@
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
+#include <signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <boost/asio/io_context.hpp>
@@ -104,8 +106,9 @@ TEST(Command, AnEmptyArgumentListOrABadNiceIsRefused) {
   const auto ignore = [](CommandOutcome) {};
   EXPECT_THROW(runner.commands.run(Invocation{}, 1s, runner.io.get_executor(), ignore), std::invalid_argument);
   EXPECT_THROW(runner.commands.run(invocation({""}), 1s, runner.io.get_executor(), ignore), std::invalid_argument);
+  // -20 to 19, the kernel's own range (0.13.0, the audit: below 0 is the kernel's to refuse).
   auto negative = shell("true");
-  negative.nice = -1;
+  negative.nice = -21;
   EXPECT_THROW(runner.commands.run(negative, 1s, runner.io.get_executor(), ignore), std::invalid_argument);
   auto high = shell("true");
   high.nice = 20;
@@ -128,6 +131,62 @@ TEST(Command, ItsEnvironmentIsThePathAndTheLocaleOnly) {
   const auto out = runner.run(invocation({"env"}));
   ASSERT_TRUE(out.ok()) << out.message;
   EXPECT_EQ(out.value.output, "PATH=/usr/sbin:/usr/bin:/sbin:/bin\nLC_ALL=C\n");
+}
+
+// The environment, the search path and the output file's mode are the caller's (0.13.0, the
+// audit), with the defaults above.
+TEST(Command, ItsEnvironmentSearchPathAndFileModeAreTheCallers) {
+  Runner runner;
+  auto own = invocation({"env"});
+  own.environment = {"A=1", "B=two"};
+  const auto out = runner.run(own);
+  ASSERT_TRUE(out.ok()) << out.message;
+  EXPECT_EQ(out.value.output, "A=1\nB=two\n");
+
+  const auto bin = std::filesystem::path(::testing::TempDir()) / "dannan-command-bin";
+  std::filesystem::remove_all(bin);
+  std::filesystem::create_directories(bin);
+  {
+    std::ofstream script(bin / "dannan-own-program");
+    script << "#!/bin/sh\necho mine\n";
+  }
+  std::filesystem::permissions(bin / "dannan-own-program", std::filesystem::perms::owner_all);
+  EXPECT_EQ(runner.run(invocation({"dannan-own-program"})).fault, contract::Fault::unavailable);
+  auto searched = invocation({"dannan-own-program"});
+  searched.search_path = {"/nonexistent-dannan", bin.string()};
+  const auto found = runner.run(searched);
+  ASSERT_TRUE(found.ok()) << found.message;
+  EXPECT_EQ(found.value.output, "mine\n");
+  std::filesystem::remove_all(bin);
+
+  const auto file = std::filesystem::path(::testing::TempDir()) / "dannan-command-mode.txt";
+  std::filesystem::remove(file);
+  const auto old_mask = ::umask(022);
+  auto shared = shell("echo x");
+  shared.output_file = file;
+  shared.output_mode = 0644;
+  ASSERT_TRUE(runner.run(shared).ok());
+  ::umask(old_mask);
+  EXPECT_EQ(
+      std::filesystem::status(file).permissions() & std::filesystem::perms::all,
+      std::filesystem::perms::owner_read | std::filesystem::perms::owner_write | std::filesystem::perms::group_read | std::filesystem::perms::others_read);
+  std::filesystem::remove(file);
+}
+
+// Asked to keep its group (0.13.0, the audit), a leader's exit ends the run with the output read
+// by then, and what it started runs on: the caller's to stop.
+TEST(Command, ALeaderMayLeaveWhatItStartedRunning) {
+  Runner runner;
+  auto keeping = shell("sleep 30 & echo $!");
+  keeping.kill_group_on_exit = false;
+  const auto started = std::chrono::steady_clock::now();
+  const auto out = runner.run(keeping, 20s);
+  ASSERT_TRUE(out.ok()) << out.message;
+  EXPECT_LT(std::chrono::steady_clock::now() - started, 10s);
+  const auto child = std::stoi(out.value.output);
+  EXPECT_EQ(::kill(child, 0), 0);
+  (void)::kill(child, SIGKILL);
+  EXPECT_TRUE(dead(child));
 }
 
 TEST(Command, ADeadlineKillsTheWholeGroup) {

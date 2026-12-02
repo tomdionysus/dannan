@@ -82,7 +82,9 @@ class BufferPool {
   /// @param floor_bytes buffers smaller than this are never kept.
   /// @param ledger what holding is charged to; none: nothing is charged. It must outlive the pool
   ///   or be let go by detach() first.
-  BufferPool(size_t bound_bytes, size_t floor_bytes, RetainedMemoryLedger* ledger = nullptr);
+  /// @param reuse_factor a held buffer answers a take of at least 1 / reuse_factor of its size
+  ///   (0.13.0, the audit: it was half); 1: only a take of its whole size, 0 is taken as 1.
+  BufferPool(size_t bound_bytes, size_t floor_bytes, RetainedMemoryLedger* ledger = nullptr, size_t reuse_factor = 2);
   /// Not copyable: one pool, one set of blocks.
   BufferPool(const BufferPool&) = delete;
   /// Not copyable.
@@ -115,6 +117,7 @@ class BufferPool {
 
   const size_t _bound;
   const size_t _floor;
+  const size_t _reuse_factor;
   mutable contract::Mutex _mutex;
   RetainedMemoryLedger* _ledger DANNAN_GUARDED_BY(_mutex);
   bool _detached DANNAN_GUARDED_BY(_mutex) = false;

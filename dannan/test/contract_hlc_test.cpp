@@ -155,6 +155,23 @@ TEST(Hlc, TheLoopKeepsTheCeilingAheadSoTheWritePathNeverWaits) {
   EXPECT_EQ(ceiling.value, clock.ceiling());
 }
 
+// The reserve follows max_ahead (0.13.0, the audit: it was 2 s whatever max_ahead was): two fifths
+// of it, so a longer max_ahead keeps the ceiling further ahead and a shorter one stays inside it.
+TEST(Hlc, TheReserveFollowsMaxAhead) {
+  SteppedWall wall(t0);
+  MemoryCeiling ceiling;
+  HybridClock wide(wall, ceiling, std::chrono::seconds(50));
+  EXPECT_EQ(wide.reserve(), std::chrono::milliseconds(20000));
+  const auto stamp = wide.now();
+  EXPECT_EQ(ceiling.value, stamp.unix_ms() + 20000);
+  MemoryCeiling narrow_ceiling;
+  HybridClock narrow(wall, narrow_ceiling, std::chrono::milliseconds(500));
+  EXPECT_EQ(narrow.reserve(), std::chrono::milliseconds(200));
+  EXPECT_EQ(HybridClock(wall, narrow_ceiling, std::chrono::milliseconds(1)).reserve(), std::chrono::milliseconds(1));
+  EXPECT_EQ(HybridClock(wall, narrow_ceiling).reserve(), std::chrono::milliseconds(2000));
+  EXPECT_THROW(HybridClock(wall, narrow_ceiling, std::chrono::milliseconds(0)), std::invalid_argument);
+}
+
 // Lir's finding (2026-11-19): every node rewrote its ceiling once a second, idle or not. A clock
 // that issues nothing writes nothing: not at start, and not over a minute of the roster loop
 // with the wall moving.

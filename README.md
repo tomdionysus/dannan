@@ -45,7 +45,7 @@ release keeps the ABI, so any later patch of the same minor is accepted and
 loads:
 
 ```cmake
-find_package(dannan 0.12.4 CONFIG REQUIRED)
+find_package(dannan 0.13.0 CONFIG REQUIRED)
 target_link_libraries(my_system PRIVATE dannan::dannan)
 ```
 
@@ -187,7 +187,7 @@ dannan-node ... --cluster-identity-revocations revocation.bin
 ## Build from source
 
 Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.83 or later (Asio,
-headers only), OpenSSL 3 and yaml-cpp; GoogleTest for the tests.
+headers only), OpenSSL 3, yaml-cpp and zlib; GoogleTest for the tests.
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDANNAN_BUILD_TESTING=ON
@@ -227,7 +227,7 @@ Dannan and, where they share state, share it through Dagda.
 
 ## Status
 
-Version 0.12.4. The library, wire versions 1 and 2, reachability, identity and
+Version 0.13.0. The library, wire versions 1 and 2, reachability, identity and
 agreement are complete and tested. Within a minor the ABI is kept; interfaces
 may change between minors while the hosted systems are built on them.
 

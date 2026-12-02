@@ -51,7 +51,7 @@ net::Bytes encode_header(const Header& header) {
   return writer.take();
 }
 
-Header decode_header(net::Reader& reader) {
+Header decode_header(net::Reader& reader, const Argon2Limits& limits) {
   if (reader.fixed<8>() != magic) throw net::DecodeError("not a key custody file");
   Header out;
   const auto kind = reader.u8();
@@ -64,7 +64,7 @@ Header decode_header(net::Reader& reader) {
     out.costs.iterations = reader.u32();
     out.costs.lanes = reader.u32();
     // Checked before a passphrase is asked for or a byte is spent.
-    if (!out.costs.valid()) throw net::DecodeError("Argon2id costs beyond the ceiling");
+    if (!limits.admit(out.costs)) throw net::DecodeError("Argon2id costs beyond the ceiling");
     out.salt = reader.fixed<16>();
   } else {
     throw net::DecodeError("unknown key source");
@@ -121,8 +121,8 @@ Secret read_credential(const KeySource& source) {
 Secret root_for(const Header& header, const KeySource& source) {
   if (header.kind == KeySource::Kind::credential) return read_credential(source);
   if (!source.ask) throw std::runtime_error("key custody is under a passphrase and none can be asked for");
+  // An empty passphrase is a passphrase (0.13.0, the audit; RFC 9106 allows it).
   const auto passphrase = source.ask();
-  if (!passphrase.size()) throw std::runtime_error("an empty passphrase");
   return argon2id(passphrase.reveal(), header.salt, header.costs);
 }
 
@@ -151,7 +151,11 @@ KeySource KeySource::typed_passphrase(std::function<Secret()> ask, Argon2Costs c
 
 bool KeyCustody::exists(const std::filesystem::path& state) { return std::filesystem::exists(custody_path(state)); }
 
-std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, const KeySource& source) {
+std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, const KeySource& source) { return make(state, source, false); }
+
+void KeyCustody::adopt(const std::filesystem::path& state, const KeySource& source) { (void)make(state, source, true); }
+
+std::optional<Secret> KeyCustody::make(const std::filesystem::path& state, const KeySource& source, bool adopted) {
   if (exists(state)) throw std::runtime_error("key custody already exists at " + custody_path(state).string() + ": it is never replaced");
   Header header;
   header.kind = source.kind;
@@ -162,15 +166,16 @@ std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, con
   std::optional<Secret> root;
   std::optional<Secret> stretched;
   if (source.kind == KeySource::Kind::credential) {
-    root = Secret::random(32);
+    // Adopted, the operator's own root, read before anything is written; made, a new one.
+    root = adopted ? read_credential(source) : Secret::random(32);
   } else {
     if (!source.ask) throw std::invalid_argument("a passphrase source needs a way to ask");
+    if (!source.limits.admit(source.costs)) throw std::invalid_argument("custody's costs are past the limits it would be opened with: raise the limits");
     const auto passphrase = source.ask();
-    if (!passphrase.size()) throw std::runtime_error("an empty passphrase");
     stretched = argon2id(passphrase.reveal(), header.salt, header.costs);
   }
   const auto& sealing_root = root ? *root : *stretched;
-  const auto node_key = SigningKey::generate(SigningAlgorithm::es256);
+  const auto node_key = SigningKey::generate(source.node_key_algorithm);
   const auto seal_root = Secret::random(32);
   const auto pkcs8 = node_key.to_pkcs8();
   // The body is assembled in secure memory, sealed, then wiped.
@@ -197,6 +202,8 @@ std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, con
       throw std::runtime_error("key custody already exists at " + custody_path(state).string() + ": it is never replaced");
     throw;
   }
+  // An adopted root is the operator's already: nothing is handed back.
+  if (adopted) return std::nullopt;
   return root;
 }
 
@@ -220,7 +227,7 @@ KeyCustody KeyCustody::open_with(const std::filesystem::path& state, const KeySo
   const auto refused = [&](const std::string& why) { return std::runtime_error("key custody at " + path.string() + " " + why); };
   try {
     net::Reader reader(bytes);
-    const auto header = decode_header(reader);
+    const auto header = decode_header(reader, source.limits);
     if (header.kind != source.kind)
       throw refused(header.kind == KeySource::Kind::credential ? "is under the systemd credential " + header.credential + ", not a passphrase"
                                                                : "is under a passphrase, not a systemd credential");

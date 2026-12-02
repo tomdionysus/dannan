@@ -22,19 +22,16 @@
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/scheduler.h"
 #include "dannan/net/session.h"
+#include "dannan/net/socket_options.h"
 #include "dannan/status/log.h"
 
 namespace dannan::net {
 
-// Keepalive at 60 s (then every 15 s, four probes), so a dead NAT mapping
-// is noticed within two minutes; no Nagle; and BBR where the kernel offers
-// it, so a bulk transfer keeps no standing queue for control frames to wait
-// behind. Returns whether the socket got BBR. Every peer socket, dialled or
-// accepted, gets these.
-// BBR's absence is warned of once per process, through `log`, naming the
-// reason. Where the platform has no choice of congestion control, nothing is.
-bool peer_socket_options(int fd, const status::ScopedLogger& log);
-std::string congestion_control_unavailable(int error);
+// Applies `options` to a peer socket. Returns whether it got the congestion control asked for.
+// Its absence is warned of once per process, through `log`, naming the reason. Where the platform
+// has no choice of congestion control, or none is asked for, nothing is.
+bool peer_socket_options(int fd, const status::ScopedLogger& log, const PeerSocketOptions& options = {});
+std::string congestion_control_unavailable(int error, const std::string& name = "bbr");
 
 struct ServerOptions {
   // How this node proves itself and checks its peers.
@@ -54,11 +51,20 @@ struct ServerOptions {
   // Where the workers' faults are recorded; none, nowhere readable.
   supervise::SupervisedThreads* threads = nullptr;
   // Connections accepted and not yet authenticated; past it a new one is
-  // closed at once, so unauthenticated sockets cost bounded resources.
-  size_t max_pre_auth = 8;
+  // closed at once, so unauthenticated sockets cost bounded resources. 256 by default (0.13.0, the
+  // audit: 8 dropped honest peers when many nodes restarted together, two lanes each).
+  size_t max_pre_auth = 256;
+  // What each accepted session holds of a peer's messages.
+  SessionLimits session_limits;
   // Called as each connection is admitted; a test's way to make admitting fail.
   std::function<void()> admit_hook;
   std::chrono::milliseconds handshake_timeout{5000};
+  // What each accepted peer socket is given.
+  PeerSocketOptions socket;
+  // SO_REUSEADDR on the listening socket, so a restart binds while old connections linger.
+  bool reuse_address = true;
+  // The listen backlog; 0: the system's most.
+  int backlog = 0;
 };
 
 // Accepts peers' connections, authenticates them, and serves their requests
