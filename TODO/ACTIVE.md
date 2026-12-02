@@ -7,7 +7,7 @@ they land, with what shipped and the gate counts. The Cluster Stack's items are 
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-12-02: 0.13.0 released; install-debs, then 0.14.0's plan)
+## Resume here (2026-12-02: 0.13.0 released and checked; 0.14.0's plan next)
 
 **State.** 0.13.0 is released: the gate is green (COMPLETED.md, 0.13.0), the release squashed onto
 develop (3d75399), develop merged to main as cfb3995 ("Merge develop for 0.13.0"; main's 0.12.2 to
@@ -17,10 +17,8 @@ packages for both architectures, from main's CI artifacts, are staged in `debs-0
 consumers were told through the coordinating session. Lir's and Manannan's questions are answered.
 
 **Next, in order:**
-1. `tools/ci.sh install-debs 0.13.0` in a clean `debian:trixie` container on a Pi, -j2 under a
-   claim (a `claim-board wait` was queued for it), its result added to the 0.13.0 record. The apt
-   upload is the maintainer's, never with `--delete`.
-2. Then 0.14.0's plan: Boost 1.92.0 and atomic commit.
+1. 0.14.0's plan: Boost 1.92.0 and atomic commit. install-debs for 0.13.0 passed (COMPLETED.md);
+   the apt upload of `debs-0.13.0/` is the maintainer's, never with `--delete`.
 
 **Owed:** Lir's review of slow peers. The CLAUDE.md update relayed as authorised stays undone until
 the maintainer says it directly in the session.
