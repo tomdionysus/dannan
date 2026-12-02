@@ -31,6 +31,12 @@ is on main.
    - **All of Boost's headers**, plus Boost.JSON's source (libdannan compiles it once); no
      compiled libraries. Built from the 1.92.0 release tarball checked against Boost's published
      SHA-256.
+   **Built, 2026-12-02:** `../dannan-boost` (develop, 9905f0e, local; no remote yet), its
+   `dannan-boost1.92-dev_1.92.0-1_all.deb` green on the cluster (checksum, lintian, a consumer
+   of Asio, Beast, JSON and MQTT5 against the staged and the installed tree; its
+   `TODO/COMPLETED.md`). The maintainer's decisions that day: the version is Boost's plus a Debian
+   revision, the tag Boost's version; the tagline "Boost for the Stack". Waiting on the
+   maintainer: the GitHub remote and push, and the apt upload.
    Then in Dannan: libdannan-dev depends on it instead of libboost-dev, DANNAN_BOOST_MINIMUM
    becomes 1.92.0 (pinned exactly), dannan's CMake config finds it under the prefix so consumers
    need nothing extra, and CI and the Pis install it. Tell Dagda and AthenaSIP when it is staged.
