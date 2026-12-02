@@ -25,6 +25,10 @@ The gate, fresh clones of d1e7788 on the build cluster:
   TCP. `bind_pair` now gives up a pair that does not bind whole (c4a4a84), proven by
   `DnsFakeServer.APortHeldForTcpIsPassedOver`, red with the retry cut to one attempt and green on
   the fix. The rerun with it: 1421 tests, 1420 passed, one skipped as root, no reports.
+- Hosted CI on main (11bb405) and develop after the tag: every job green. The packages for both
+  architectures are from main's run, staged in `debs-0.13.0/ci/`.
+- install-debs in a clean debian:trixie container on the build cluster (arm64), built from the tag:
+  libdannan0.13, libdannan-dev and libdannan0.13-dbgsym 0.13.0 installed.
 
 ## 0.12.4, 2026-12-01: a stream channel keeps its order when a replay and a new frame settle together
 
