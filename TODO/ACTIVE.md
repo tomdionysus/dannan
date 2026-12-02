@@ -7,44 +7,30 @@ they land, with what shipped and the gate counts. The Cluster Stack's items are 
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-12-02: 0.13.0 released and checked; 0.14.0 begins with the Boost package)
+## Resume here (2026-12-02: 0.13.1 released; the stack's Boost on develop; atomic commit next)
 
-**State.** 0.13.0 is released: the gate is green (COMPLETED.md, 0.13.0), the release squashed onto
-develop (3d75399), develop merged to main as cfb3995 ("Merge develop for 0.13.0"; main's 0.12.2 to
-0.12.4 fixes checked present on develop first, so the merge takes develop's tree), the annotated tag
-`0.13.0` on main, and all three pushed. Hosted CI is green on main and develop, every job. The
-packages for both architectures, from main's CI artifacts, are staged in `debs-0.13.0/ci/`. The
-consumers were told through the coordinating session. Lir's and Manannan's questions are answered.
-Work from the `build/wt-fix` worktree, which is on develop; the main checkout is on
-`feature/stream-carrier`, a leftover from 2026-11-20 whose work shipped (item 17), and `build/wt-main`
-is on main.
+**State.**
+- **0.13.1 is released** (COMPLETED.md): Macha's seven connectivity settings, a patch on 0.13.0's
+  ABI; main 48b97c7, tag `0.13.1`, pushed; squashed onto develop (a4d78f3). Macha told. Hosted CI
+  on main runs now: read it when it ends, then stage its packages in `debs-0.13.1/ci/` as for
+  0.13.0. The apt upload is the maintainer's, never with `--delete`.
+- **The stack's Boost 1.92.0** (COMPLETED.md): `../dannan-boost` released as `1.92.0` (its own
+  repository, public, CI green on both architectures); its package's apt upload is the
+  maintainer's (he publishes it from `../dannan-boost/build-deb/`). Dannan builds on it from
+  develop 280d356 (squash of `feature/boost-1.92`): pinned exactly, `libdannan-dev` depends on
+  `dannan-boost1.92-dev`, CI installs it with `tools/ci.sh boost`. Its gate on neptune: 1421, 1420
+  passed, 1 skipped. Hosted CI on develop is the first run of the new `boost` step: read it when
+  it ends. Dagda and AthenaSIP were told the package is built (AthenaSIP moves at its 0.14.0 repin).
+- **The Pis**: neptune has `dannan-boost1.92-dev` installed; any other Pi a 0.14 build lands on
+  gets it first (one core claimed, a board note, `apt-get install ./<deb>`).
+- Work from `build/wt-fix` (develop); `build/wt-main` is on main.
 
 **Next, in order:**
-1. **The stack's Boost 1.92.0 package, first** (built and staged before the rest of 0.14.0, so
-   each project can try it). The maintainer's decisions, 2026-12-02, asked with recommendations:
-   - The package is **`dannan-boost1.92-dev`**, installing under **`/opt/dannan/boost-1.92.0`**,
-     with Boost's CMake config in its `lib/cmake`.
-   - Its packaging lives in **a repository of its own** (not in Dannan's): a new project, so read
-     `/Users/tom/devroot/CLAUDE-STYLE-2026.md` in full before creating it. Name it to match the
-     package (`dannan-boost` recommended; ask if unsure). Creating its GitHub remote and pushing
-     need the maintainer's word.
-   - **All of Boost's headers**, plus Boost.JSON's source (libdannan compiles it once); no
-     compiled libraries. Built from the 1.92.0 release tarball checked against Boost's published
-     SHA-256.
-   **Built, 2026-12-02:** `../dannan-boost` (develop, 9905f0e, local; no remote yet), its
-   `dannan-boost1.92-dev_1.92.0-1_all.deb` green on the cluster (checksum, lintian, a consumer
-   of Asio, Beast, JSON and MQTT5 against the staged and the installed tree; its
-   `TODO/COMPLETED.md`). The maintainer's decisions that day: the version is Boost's plus a Debian
-   revision, the tag Boost's version; the tagline "Boost for the Stack". Waiting on the
-   maintainer: the GitHub remote and push, and the apt upload.
-   Then in Dannan: libdannan-dev depends on it instead of libboost-dev, DANNAN_BOOST_MINIMUM
-   becomes 1.92.0 (pinned exactly), dannan's CMake config finds it under the prefix so consumers
-   need nothing extra, and CI and the Pis install it. Tell Dagda and AthenaSIP when it is staged.
+1. Read hosted CI on main (0.13.1) and develop (the Boost move) when each ends; a failure is
+   reproduced in a `debian:trixie` container first.
 2. Atomic commit (item 26): `feature/atomic-commit` has four commits (0b641d3 to c078e34,
    2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
-   continue from the design (`2026-11-29-atomic-commit.md`, its proof section first). install-debs
-   for 0.13.0 passed (COMPLETED.md); the apt upload of `debs-0.13.0/` is the maintainer's, never
-   with `--delete`.
+   continue from the design (`2026-11-29-atomic-commit.md`, its proof section first).
 
 **Owed:** Lir's review of slow peers. The CLAUDE.md update relayed as authorised stays undone until
 the maintainer says it directly in the session.
