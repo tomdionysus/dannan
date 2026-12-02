@@ -7,24 +7,20 @@ they land, with what shipped and the gate counts. The Cluster Stack's items are 
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-12-02: 0.13.0 tagged; the packages and the notices next)
+## Resume here (2026-12-02: 0.13.0 released; install-debs, then 0.14.0's plan)
 
 **State.** 0.13.0 is released: the gate is green (COMPLETED.md, 0.13.0), the release squashed onto
-develop, develop merged to main ("Merge develop for 0.13.0"), the annotated tag `0.13.0` on main,
-and develop, main and the tag pushed. The one finding was a test fixture's port collision on a
-shared Pi, fixed and proven (c4a4a84). Lir's slow-peer and HTTP core questions and Manannan's five
-are answered, and the answers are in the headers' comments where they belong.
+develop (3e5700d), develop merged to main as 11bb405 ("Merge develop for 0.13.0"; main's 0.12.2 to
+0.12.4 fixes checked present on develop first, so the merge takes develop's tree), the annotated tag
+`0.13.0` on main, and all three pushed. Hosted CI is green on main and develop, every job. The
+packages for both architectures, from main's CI artifacts, are staged in `debs-0.13.0/ci/`. The
+consumers were told through the coordinating session. Lir's and Manannan's questions are answered.
 
 **Next, in order:**
-1. Watch hosted CI on main and on the tag; a failure is reproduced in a `debian:trixie` container
-   first.
-2. Debs on the cluster (`tools/ci.sh deb`, both architectures as before), staged in incoming
-   (`debs-0.13.0/`); then `tools/ci.sh install-debs 0.13.0` in a clean container, its result
-   added to the 0.13.0 record. The apt upload is the maintainer's, never with `--delete`.
-3. Tell Dagda, Lugh, Macha, Manannan and Lir (through the coordinating session) that 0.13.0 is
-   tagged: the ABI change, libdannan0.13, and "Adopting 0.13.0" (lenient decoding by default).
-   Manannan writes `mount()` against it; Lir moves at the tag.
-4. Then 0.14.0's plan: Boost 1.92.0 and atomic commit.
+1. `tools/ci.sh install-debs 0.13.0` in a clean `debian:trixie` container on a Pi, -j2 under a
+   claim (a `claim-board wait` was queued for it), its result added to the 0.13.0 record. The apt
+   upload is the maintainer's, never with `--delete`.
+2. Then 0.14.0's plan: Boost 1.92.0 and atomic commit.
 
 **Owed:** Lir's review of slow peers. The CLAUDE.md update relayed as authorised stays undone until
 the maintainer says it directly in the session.
