@@ -3,6 +3,35 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.13.1, 2026-12-02: settings for the rest of a node's connectivity (Macha's ask)
+
+A patch, ABI 0.13.0's: seven `cluster.*` keys for NodeConfig's connectivity fields that had none,
+each defaulting to the field's own (`cluster.upnp.enabled`, `.external_port`,
+`.discovery_timeout_ms`, `.lease_seconds`; `cluster.connectivity_check.enabled`, `.timeout_ms`;
+`cluster.external_ip.timeout_ms`). Macha asked (0.98.0 moves to `config::Reader`); the maintainer
+said yes to a 0.13.1 patch in the session. Branch `fix/connectivity-settings-0.13` off main
+(afd6aed, release 21835eb), merged to main as 69d6fdc and tagged `0.13.1`; main, the tag and the
+branch pushed; squashed onto develop (a88645a). Gate: release build and suite on build-3, 1422
+tests, 1421 passed, 1 skipped as root (one test added: `NodeSettings.ConnectivityIsSetAndBounded`,
+and the registration count 77 to 84). Hosted CI on main (sanitizers, abidiff against 0.13.0) is
+read when it ends; its packages are the ones to stage. Macha told the final names and defaults.
+
+## The stack's Boost 1.92.0, 2026-12-02 (`feature/boost-1.92`, for 0.14.0)
+
+- **dannan-boost**, a repository of its own (`../dannan-boost`, `tomdionysus/dannan-boost`,
+  public): `dannan-boost1.92-dev` 1.92.0-1, all Boost headers and its CMake config under
+  `/opt/dannan/boost-1.92.0`, from the tarball checked against Boost's SHA-256. Green on the
+  cluster and in hosted CI on both architectures; tagged `1.92.0` on its main, all on the
+  maintainer's word. The apt upload of its `build-deb/` package is his.
+- **Dannan on it** (`feature/boost-1.92`, 66b375d, pushed): Boost pinned at 1.92.0 EXACT with
+  `/opt/dannan/boost-1.92.0` as a hint, here and in the installed config;
+  `libdannan-dev` depends on `dannan-boost1.92-dev`; `tools/ci.sh boost` installs it from the
+  tag, and every CI job, CodeQL and `install-debs` run it first. No code change was needed: release
+  build with warnings as errors and the suite on build-3 against 1.92.0, 1421 tests, 1420 passed,
+  1 skipped as root (before 0.13.1's test was added). build-3 has the package installed (a board
+  note said so). Not yet run: hosted CI on the branch (develop and main only), which runs when it
+  lands.
+
 ## 0.13.0, 2026-12-02: the register layer, an HTTP server and client, a DNS client, slow peers, and restrictions made the caller's
 
 A new minor; the ABI changes (libdannan0.13). What shipped is in CHANGELOG.md, with "Adopting
