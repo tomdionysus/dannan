@@ -72,6 +72,7 @@ coordinator's survey (2026-11-23) of who waits on what, with the maintainer's re
      SHA-512 and HMAC-SHA-512, OpenSSH's chacha20-poly1305 (its two-key construction, not RFC
      8439), and SSH key-format helpers (Ed25519 and P-256 public keys and signatures to and from
      SSH's wire forms; RSA only where an external client forces it, per the no-RSA rule).
+     Kept with no consumer (see 0.15.0 below).
    - As additions, OpenAPI against the route table (stack plan item 24's notes; Ilmarinen, the
      maintainer's yes, 2026-12-02): a documented read-only route table on `http::Router` (method
      and pattern per route; `Router::routes` stays internal), and
@@ -88,6 +89,10 @@ coordinator's survey (2026-11-23) of who waits on what, with the maintainer's re
    status); the carrier's limits and RateLimiter and Backoff for failed sign-ins. Ilmarinen keeps
    what is git's. No libssh (its own event loop breaks the executor rule). The interface goes to
    Ilmarinen to read against its design before any of it is written.
+   Ilmarinen no longer needs it or 0.14.0's SSH crypto (2026-12-02): SSH is shared on every host
+   and the hosts' own must keep working, so Ilmarinen serves git over each node's own OpenSSH
+   (a git user, an AuthorizedKeysCommand asking ilmarinend, a forced command). No other project
+   has asked for either. The maintainer keeps both in the plan (2026-12-02), for a later consumer.
 3. **Then:** selective channel interest (31: Lir), and the stack plan's third minor (3, 4, 5, 22).
    After those, unless a waiting project says one blocks it: DTLS and UDP for `dannan::listen`;
    the peer-witnessed high-water mark (it also covers the hybrid clock's restore without custody);
