@@ -7,7 +7,7 @@ they land, with what shipped and the gate counts. The Cluster Stack's items are 
 masters (the maintainer, 2026-11-04); the Claude Docs the projects started from are never read for
 direction or edited.
 
-## Resume here (2026-12-02: 0.13.0 released and checked; 0.14.0's plan next)
+## Resume here (2026-12-02: 0.13.0 released and checked; 0.14.0 begins with the Boost package)
 
 **State.** 0.13.0 is released: the gate is green (COMPLETED.md, 0.13.0), the release squashed onto
 develop (3e5700d), develop merged to main as 11bb405 ("Merge develop for 0.13.0"; main's 0.12.2 to
@@ -15,10 +15,30 @@ develop (3e5700d), develop merged to main as 11bb405 ("Merge develop for 0.13.0"
 `0.13.0` on main, and all three pushed. Hosted CI is green on main and develop, every job. The
 packages for both architectures, from main's CI artifacts, are staged in `debs-0.13.0/ci/`. The
 consumers were told through the coordinating session. Lir's and Manannan's questions are answered.
+Work from the `build/wt-fix` worktree, which is on develop; the main checkout is on
+`feature/stream-carrier`, a leftover from 2026-11-20 whose work shipped (item 17), and `build/wt-main`
+is on main.
 
 **Next, in order:**
-1. 0.14.0's plan: Boost 1.92.0 and atomic commit. install-debs for 0.13.0 passed (COMPLETED.md);
-   the apt upload of `debs-0.13.0/` is the maintainer's, never with `--delete`.
+1. **The stack's Boost 1.92.0 package, first** (built and staged before the rest of 0.14.0, so
+   each project can try it). The maintainer's decisions, 2026-12-02, asked with recommendations:
+   - The package is **`dannan-boost1.92-dev`**, installing under **`/opt/dannan/boost-1.92.0`**,
+     with Boost's CMake config in its `lib/cmake`.
+   - Its packaging lives in **a repository of its own** (not in Dannan's): a new project, so read
+     `/Users/tom/devroot/CLAUDE-STYLE-2026.md` in full before creating it. Name it to match the
+     package (`dannan-boost` recommended; ask if unsure). Creating its GitHub remote and pushing
+     need the maintainer's word.
+   - **All of Boost's headers**, plus Boost.JSON's source (libdannan compiles it once); no
+     compiled libraries. Built from the 1.92.0 release tarball checked against Boost's published
+     SHA-256.
+   Then in Dannan: libdannan-dev depends on it instead of libboost-dev, DANNAN_BOOST_MINIMUM
+   becomes 1.92.0 (pinned exactly), dannan's CMake config finds it under the prefix so consumers
+   need nothing extra, and CI and the Pis install it. Tell Dagda and AthenaSIP when it is staged.
+2. Atomic commit (item 26): `feature/atomic-commit` has four commits (b586a63 to 56c5b07,
+   2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
+   continue from the design (`2026-11-29-atomic-commit.md`, its proof section first). install-debs
+   for 0.13.0 passed (COMPLETED.md); the apt upload of `debs-0.13.0/` is the maintainer's, never
+   with `--delete`.
 
 **Owed:** Lir's review of slow peers. The CLAUDE.md update relayed as authorised stays undone until
 the maintainer says it directly in the session.
