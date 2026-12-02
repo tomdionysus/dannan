@@ -111,7 +111,9 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.thread_restart_ms`, `.thread_restart_max_ms` | a failed loop thread's first restart wait (1000), doubling to this (60000) |
 | `cluster.clock_probe_ms` | the longest a clock probe waits (2000, or the heartbeat when shorter) |
 | `cluster.certificate_warning_ms` | how long before its certificate expires the node says degraded (seven days) |
-| `cluster.external_ip.enabled`, `.host`, `.family` | look up the address the internet sees (no), from this service (icanhazip.com, held to the same no-RSA rule), over `any`, `v4` or `v6` |
+| `cluster.external_ip.enabled`, `.host`, `.family`, `.timeout_ms` | look up the address the internet sees (no), from this service (icanhazip.com, held to the same no-RSA rule), over `any`, `v4` or `v6`, waiting at most this long (3000) |
+| `cluster.upnp.enabled`, `.external_port`, `.discovery_timeout_ms`, `.lease_seconds` | map the listen port on the gateway by UPnP (no); the gateway's port (0: the listen port); how long discovery waits (2000); how long the gateway keeps the mapping (0: until it is removed) |
+| `cluster.connectivity_check.enabled`, `.timeout_ms` | dial this node's own external address to check it is reachable (no), waiting at most this long (3000) |
 | `cluster.punch.attempt_ms`, `.pause_ms`, `.attempts` | one punch connect's wait (700); the pause between connects (100); punches tried through one broker while they cross (3) |
 | `cluster.paths.workers`, `.observers` | threads that make paths (2); peers asked how they see this node, to classify its path (2) |
 | `cluster.channels.warm_on_miss` | whether a publish that finds no route to a subscriber pings it to warm one (yes) |
