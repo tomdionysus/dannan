@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace dannan::sched {
 namespace {
@@ -73,11 +74,22 @@ RetainedMemoryLedger::RetainedMemoryLedger(uint64_t capacity_bytes, uint64_t con
     throw std::invalid_argument("retained-memory reserves exceed capacity");
 }
 
+uint64_t RetainedMemoryLedger::ceiling(WorkClass work, MemoryOwner owner) const noexcept {
+  if (work == WorkClass::control) return _capacity;
+  const auto non_control = _capacity - _control_reserve;
+  return owner == MemoryOwner::bulk_frame ? non_control - _reassembly_reserve : non_control;
+}
+
 bool RetainedMemoryLedger::available_locked(WorkClass work, MemoryOwner owner, uint64_t bytes, bool reclaimable) const {
   if (bytes > _capacity || _used > _capacity - bytes) return false;
   if (work == WorkClass::control) return true;
   const auto non_control = _capacity - _control_reserve;
   if (bytes > non_control || _used > non_control - bytes) return false;
+  // A data lane's reassembly leaves the reassembly reserve to the control lane (law 1).
+  if (owner == MemoryOwner::bulk_frame) {
+    const auto share = ceiling(work, owner);
+    if (bytes > share || _used > share - bytes) return false;
+  }
   if (work == WorkClass::foreground) return true;
   if (_classes.waiting(WorkClass::control) || _classes.waiting(WorkClass::foreground)) return false;
   if (owner == MemoryOwner::rpc_frame) {
@@ -89,7 +101,7 @@ bool RetainedMemoryLedger::available_locked(WorkClass work, MemoryOwner owner, u
   if (reclaimable) return true;
   // Reassembly's exemption from the durable-lower budget is bounded by the
   // transport's own reassembly limits; the class reserves above still apply.
-  if (owner == MemoryOwner::rpc_frame) return true;
+  if (owner == MemoryOwner::rpc_frame || owner == MemoryOwner::bulk_frame) return true;
   const auto durable_lower = non_control - _foreground_reserve;
   if (bytes > durable_lower || _lower_durable > durable_lower - bytes) return false;
   if (work == WorkClass::loader) return true;
@@ -167,6 +179,33 @@ std::optional<RetainedMemoryLedger::Lease> RetainedMemoryLedger::try_acquire(Wor
   return admit_locked(work, owner, bytes, reclaimable, std::move(shed));
 }
 
+RetainedMemoryLedger::Attempt RetainedMemoryLedger::try_acquire_or_notify(WorkClass work, MemoryOwner owner, uint64_t requested, std::function<void()> retry) {
+  const auto bytes = charge(requested);
+  Attempt attempt;
+  contract::Lock lock(_mutex);
+  if (_stopping || bytes > ceiling(work, owner)) {
+    attempt.refused = true;
+  } else if (available_locked(work, owner, bytes, false)) {
+    attempt.lease = admit_locked(work, owner, bytes, false, {});
+  } else {
+    _retries.push_back(std::move(retry));
+    ++_release_waits;
+  }
+  return attempt;
+}
+
+std::vector<std::function<void()>> RetainedMemoryLedger::take_retries_locked() { return std::exchange(_retries, {}); }
+
+void RetainedMemoryLedger::run(std::vector<std::function<void()>>& retries) noexcept {
+  for (auto& retry : retries) {
+    try {
+      if (retry) retry();
+    } catch (...) {
+      // A holder's retry posts its work; one that throws loses only its own wake.
+    }
+  }
+}
+
 RetainedMemoryLedger::Lease RetainedMemoryLedger::restore(WorkClass work, MemoryOwner owner, uint64_t requested) {
   const auto bytes = charge(requested);
   contract::Lock lock(_mutex);
@@ -177,9 +216,18 @@ RetainedMemoryLedger::Lease RetainedMemoryLedger::restore(WorkClass work, Memory
 }
 
 void RetainedMemoryLedger::release(uint64_t id) {
-  contract::Lock lock(_mutex);
+  std::vector<std::function<void()>> retries;
+  {
+    contract::Lock lock(_mutex);
+    if (!release_locked(id)) return;
+    retries = take_retries_locked();
+  }
+  run(retries);
+}
+
+bool RetainedMemoryLedger::release_locked(uint64_t id) {
   const auto found = _allocations.find(id);
-  if (found == _allocations.end()) return;
+  if (found == _allocations.end()) return false;
   const auto allocation = std::move(found->second);
   _allocations.erase(found);
   _used -= allocation.bytes;
@@ -192,6 +240,7 @@ void RetainedMemoryLedger::release(uint64_t id) {
   }
   _classes.released();
   _changed.notify_all();
+  return true;
 }
 
 void RetainedMemoryLedger::wake() {
@@ -200,9 +249,14 @@ void RetainedMemoryLedger::wake() {
 }
 
 void RetainedMemoryLedger::stop() {
-  contract::Lock lock(_mutex);
-  _stopping = true;
-  _changed.notify_all();
+  std::vector<std::function<void()>> retries;
+  {
+    contract::Lock lock(_mutex);
+    _stopping = true;
+    _changed.notify_all();
+    retries = take_retries_locked();
+  }
+  run(retries);
 }
 
 RetainedMemoryStats RetainedMemoryLedger::stats() const {
@@ -222,6 +276,8 @@ RetainedMemoryStats RetainedMemoryLedger::stats() const {
   out.shed_requests = _shed_requests;
   out.cancelled_waits = _classes.gave_up();
   out.restored_bytes = _restored;
+  out.release_waiters = _retries.size();
+  out.release_waits = _release_waits;
   return out;
 }
 

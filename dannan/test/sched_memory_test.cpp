@@ -325,5 +325,78 @@ TEST(RetainedMemory, ReassemblyUsesItsReserveBesideALowerWaiter) {
   EXPECT_EQ(ledger.stats().used_bytes, 0u);
 }
 
+// Law 1 for the control lane (Ilmarinen's node-two, 2026-12-03): a data lane's reassembly never
+// takes the reassembly reserve, so however full the data lane runs, the control lane's
+// foreground frames still have room. Total 100: control 10, reassembly 20, so a data lane's
+// foreground stops at 70 and the control lane's goes on to 90.
+TEST(RetainedMemory, ADataLaneLeavesTheReassemblyReserveToTheControlLane) {
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 20);
+  auto data = ledger.try_acquire(WorkClass::foreground, MemoryOwner::bulk_frame, 70);
+  ASSERT_TRUE(data.has_value());
+  EXPECT_FALSE(ledger.try_acquire(WorkClass::foreground, MemoryOwner::bulk_frame, 1).has_value());
+  EXPECT_FALSE(ledger.try_acquire(WorkClass::loader, MemoryOwner::bulk_frame, 1).has_value());
+  auto control_lane = ledger.try_acquire(WorkClass::foreground, MemoryOwner::rpc_frame, 20);
+  ASSERT_TRUE(control_lane.has_value());
+  // Control's own reserve is untouched by either.
+  EXPECT_TRUE(ledger.try_acquire(WorkClass::control, MemoryOwner::rpc_frame, 10).has_value());
+  EXPECT_EQ(ledger.stats().owner_bytes.at(MemoryOwner::bulk_frame), 70u);
+}
+
+// A data lane's reassembly is bounded by the transport's own limits, as the control lane's is:
+// it is exempt from the durable-lower budget, never from the reserves above it.
+TEST(RetainedMemory, ADataLanesLowerFramesSkipTheDurableLowerBudget) {
+  RetainedMemoryLedger ledger(100, 10, 30, 10, 5);
+  // Loader's durable budget is 60 (100 less control's 10 and foreground's 30); a data lane's
+  // loader frames go past it, to 85: 100 less control's 10 and the reassembly reserve's 5.
+  auto data = ledger.try_acquire(WorkClass::loader, MemoryOwner::bulk_frame, 85);
+  ASSERT_TRUE(data.has_value());
+  EXPECT_FALSE(ledger.try_acquire(WorkClass::loader, MemoryOwner::bulk_frame, 1).has_value());
+}
+
+// Never waits and never blocks a thread: what cannot be held now is told to try again, once,
+// when memory is released (a session's reader pauses on it rather than failing).
+TEST(RetainedMemory, WhatCannotBeHeldNowIsToldWhenMemoryIsReleased) {
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 20);
+  auto first = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 70, [] { FAIL() << "admitted: no retry"; });
+  ASSERT_TRUE(first.lease.has_value());
+  EXPECT_FALSE(first.refused);
+  std::atomic<int> retries{0};
+  auto second = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 10, [&] { ++retries; });
+  EXPECT_FALSE(second.lease.has_value());
+  EXPECT_FALSE(second.refused);
+  EXPECT_EQ(retries.load(), 0);
+  // Another holder's release, not this one's own: the retry runs once.
+  auto other = ledger.try_acquire(WorkClass::control, MemoryOwner::rpc_frame, 5);
+  ASSERT_TRUE(other.has_value());
+  other.reset();
+  EXPECT_EQ(retries.load(), 1);
+  first.lease.reset();
+  EXPECT_EQ(retries.load(), 1);
+  auto third = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 10, [&] { ++retries; });
+  EXPECT_TRUE(third.lease.has_value());
+}
+
+// What a class could never hold is refused at once and never waited for: more than the data
+// lane's share, or anything once the ledger stops. A waiter is told when it stops.
+TEST(RetainedMemory, WhatCouldNeverBeHeldIsRefusedAndAStopTellsTheWaiters) {
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 20);
+  bool called = false;
+  auto too_big = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 71, [&] { called = true; });
+  EXPECT_FALSE(too_big.lease.has_value());
+  EXPECT_TRUE(too_big.refused);
+  // The control lane's share is larger.
+  auto control_lane = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::rpc_frame, 71, [] {});
+  EXPECT_TRUE(control_lane.lease.has_value());
+  int stopped = 0;
+  auto waiting = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 50, [&] { ++stopped; });
+  ASSERT_FALSE(waiting.lease.has_value());
+  ASSERT_FALSE(waiting.refused);
+  ledger.stop();
+  EXPECT_EQ(stopped, 1);
+  const auto after = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 1, [&] { called = true; });
+  EXPECT_TRUE(after.refused);
+  EXPECT_FALSE(called);
+}
+
 }  // namespace
 }  // namespace dannan::sched

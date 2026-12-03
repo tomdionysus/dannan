@@ -92,11 +92,12 @@ class OutboundQueue {
     std::span<const uint8_t> payload;
   };
 
-  // `memory` may be null; queued messages are charged to it as rpc frames. `buffers`, if given,
-  // takes each message's payload back once it is written, or dropped as the session closes.
-  // `limits` bounds what it holds.
-  explicit OutboundQueue(sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<sched::BufferPool> buffers = {}, OutboundLimits limits = {})
-      : _memory(memory), _buffers(std::move(buffers)), _limits(limits) {}
+  // `memory` may be null; queued messages are charged to it as `owner` (a data lane's apart from
+  // the control lane's, 0.14.0). `buffers`, if given, takes each message's payload back once it is
+  // written, or dropped as the session closes. `limits` bounds what it holds.
+  explicit OutboundQueue(sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<sched::BufferPool> buffers = {}, OutboundLimits limits = {},
+                         sched::MemoryOwner owner = sched::MemoryOwner::rpc_frame)
+      : _memory(memory), _buffers(std::move(buffers)), _limits(limits), _owner(owner) {}
 
   // Queues a request (an odd or even id), a notification (id 0) or a reply.
   // A request or notification the queue or the memory ledger refuses throws
@@ -149,6 +150,7 @@ class OutboundQueue {
   sched::RetainedMemoryLedger* _memory;
   std::shared_ptr<sched::BufferPool> _buffers;
   OutboundLimits _limits;
+  sched::MemoryOwner _owner;
   std::deque<Item> _queue;
   std::optional<Item> _in_flight;
   uint64_t _bytes = 0;
