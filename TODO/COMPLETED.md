@@ -27,6 +27,13 @@ The gate, on the build cluster:
   as root, no reports (37 `__asan_` symbols in the library); TSan, the same counts, no reports (36
   `__tsan_` symbols).
 - Fuzz (clang 19, libFuzzer): agree, dns, handshake, level0, records and zlib, 62 s each, all clean.
+- Hosted CI on main 32a58dd (run 47194476357): every job green but release (arm64), which failed
+  `SwappableSink.SwapsWhileOtherThreadsLogFreeNoSinkInUse`, the test's fault: it summed only the
+  sinks it still held (the first and the last four), so writers that finished inside dropped
+  sinks left a count of 0. The library and both deb jobs are unaffected; the tag stands, as at
+  0.12.4. Develop carries the fix (ea0e0fb): every sink adds to one total, asserted exact (4 x
+  2000). The packages for both architectures are from main's run, staged in `debs-0.14.0/ci/` and
+  `../tomcully-apt/incoming/dannan/0.14.0/`; the coordinating session has their location.
 
 ## 0.13.1, 2026-12-02: settings for the rest of a node's connectivity (Macha's ask)
 
