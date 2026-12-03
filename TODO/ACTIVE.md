@@ -15,13 +15,12 @@ ACTIVE at the 2026-12-02 rationalisation".
 backpressure fix (a bulk data lane pauses its reads on a full ledger instead of ending the session,
 and never takes the control lane's reassembly reserve). Tag `0.14.0` on main.
 
-**Next, in order:**
-1. Read hosted CI on main for the tag; take the debs (both architectures) from main's run into
-   `debs-0.14.0/ci/`, and stage them in `../tomcully-apt/incoming/dannan/0.14.0/`.
-2. Tell Dagda and Ilmarinen the tag directly (they repin together, so both link one minor), and
-   send the coordinating session the debs' location and architectures the moment they exist; the
-   maintainer signs and uploads.
-3. Pause again: no new work until called.
+**Done for the release:** Dagda and Ilmarinen told the tag (Dagda gates its 0.7.0 on it; Ilmarinen
+repins with Dagda). The debs for both architectures are staged in
+`../tomcully-apt/incoming/dannan/0.14.0/` and the coordinating session has their location; the
+maintainer signs and uploads. Main's CI failed one test's flake (COMPLETED.md); develop has the fix.
+
+**Next:** paused. No new work until the maintainer or the coordinating session calls it.
 
 **Who waits:** Ilmarinen's live nodes stay on its mitigation (at most two pieces in flight per
 fetch, `ReaderLimits::pieces_in_flight`) until it repins. Dagda 0.6.0 is tagged on Dannan 0.13.0
