@@ -6,6 +6,25 @@
   Dannan's installed CMake configuration finds that exact version there, so a consumer needs
   nothing more. Boost's types are in Dannan's ABI, so this is a minor's change.
   `tools/ci.sh boost` installs it from dannan-boost's tag; `install-debs` does so first.
+- **Bulk transfers can no longer starve the control lane** (law 1; Ilmarinen's dunfaire,
+  2026-12-03). In 0.13.x, a fragment the node's retained-memory ledger could not hold at once was
+  refused, and its session ended. Twenty 16 MiB replies filled a 384 MiB node's share, so the
+  control lane's next heads or lease frame was refused, and the control session was redialled
+  286 times in 15 minutes.
+  - A session whose fragment the ledger cannot hold now pauses its reads: nothing more is read,
+    so the peer's writes back off, until a release lets it go on. A pause that never ends is
+    broken by the caller's no-progress deadline (`data_no_progress`), which closes the session
+    and frees what its incomplete messages hold. Only what the ledger could never hold for the
+    lane is refused.
+  - A data lane's reassembly and outbound queue are charged as a new owner,
+    `MemoryOwner::bulk_frame` (4), which never takes the reassembly reserve: outside control it
+    stops short of control's reserve and the reassembly reserve both. The control lane's frames
+    keep that reserve however full the data lane runs. With the defaults the reserve is 32 MiB;
+    a node whose control lane carries more than that at once raises `reassembly_reserve_bytes`.
+  - `RetainedMemoryLedger::try_acquire_or_notify()` takes a lease now, or keeps a retry it calls
+    once memory is released or the ledger stops. `RetainedMemoryStats` gains `release_waiters`
+    and `release_waits`.
+  - Status's per-owner figures list owner 4 for a data lane's bytes, which were owner 1's before.
 
 # Current release
 

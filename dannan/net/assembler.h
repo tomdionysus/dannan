@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 
@@ -22,17 +23,25 @@ namespace dannan::net {
 // Reassembles one session's incoming fragments into messages, with bounds
 // beyond the per-message one: how many messages may be incomplete at once,
 // and how many bytes they may hold together. Every fragment's bytes are
-// charged to the node's retained-memory ledger as reassembly; the leases
-// travel with the finished message. A fragment that breaks a rule throws
-// FrameRefused and the session ends. Single owner: the session's reader.
+// charged to the node's retained-memory ledger as reassembly, as `owner` (a
+// data lane's apart from the control lane's, 0.14.0); the leases travel with
+// the finished message. A fragment that breaks a rule throws FrameRefused and
+// the session ends. Single owner: the session's reader.
 class MessageAssembler {
  public:
   // Throws std::invalid_argument for a zero bound. `memory` may be null. `buffers`, if given, is
   // where a joined message comes from and where its fragments go back.
   MessageAssembler(size_t max_incomplete_messages, size_t max_incomplete_bytes, size_t max_message_bytes, sched::RetainedMemoryLedger* memory = nullptr,
-                   std::shared_ptr<sched::BufferPool> buffers = {});
+                   std::shared_ptr<sched::BufferPool> buffers = {}, sched::MemoryOwner owner = sched::MemoryOwner::rpc_frame);
 
-  // The finished message when `fragment` was its last, else empty.
+  // Takes the ledger's lease for `fragment` ahead of push(), which then charges it (0.14.0): a
+  // reader that cannot have the memory now waits rather than ending its session. False when the
+  // ledger cannot hold it now: `retry` is then called once, from any thread, when memory is
+  // released, and the reader asks again. True with no ledger, or with a lease already taken.
+  // Throws FrameRefused for what the ledger could never hold for this lane, or once it stops.
+  bool reserve(const WireFragment& fragment, std::function<void()> retry);
+  // The finished message when `fragment` was its last, else empty. Charges the lease reserve()
+  // took, or, without one, takes it now and throws FrameRefused when the ledger cannot hold it.
   std::optional<Frame> push(WireFragment fragment);
   // A promotion of an incomplete message to a more urgent class.
   void promote(uint64_t request_id, sched::FrameType frame);
@@ -55,6 +64,9 @@ class MessageAssembler {
     MemoryHold memory;
   };
 
+  // The class a fragment's bytes are charged at: its message's, raised by any promotion.
+  sched::FrameType charged_class(const WireFragment& fragment) const;
+  static uint64_t charged_bytes(size_t payload) noexcept { return payload + sizeof(sched::RetainedMemoryLedger::Lease); }
   void charge(MemoryHold& memory, sched::FrameType frame, size_t bytes);
 
   std::map<uint64_t, Partial> _partial;
@@ -64,6 +76,9 @@ class MessageAssembler {
   const size_t _max_message;
   sched::RetainedMemoryLedger* _memory;
   std::shared_ptr<sched::BufferPool> _buffers;
+  const sched::MemoryOwner _owner;
+  // The lease reserve() took for the next fragment pushed.
+  std::optional<sched::RetainedMemoryLedger::Lease> _reserved;
 };
 
 // The more urgent of two frame classes.
