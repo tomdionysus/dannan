@@ -1,4 +1,10 @@
-# Unreleased (0.14.0)
+# Current release
+
+## 0.14.0: the stack's Boost 1.92.0, and bulk transfers can no longer starve the control lane
+
+A new minor: the ABI changes (Boost's types are in it, and `MemoryOwner` gains a value), so move a
+pin from 0.13.x to 0.14.0 in one step. The library package is libdannan0.14. Read "Adopting 0.14.0"
+at the end of this entry.
 
 - **The stack's Boost, 1.92.0 exactly** (the maintainer, 2026-11-24): Dannan builds against the
   package `dannan-boost1.92-dev`, Boost 1.92.0's headers and CMake configuration under
@@ -26,7 +32,16 @@
     and `release_waits`.
   - Status's per-owner figures list owner 4 for a data lane's bytes, which were owner 1's before.
 
-# Current release
+### Adopting 0.14.0
+
+Install `dannan-boost1.92-dev` (libdannan-dev depends on it, so the package manager does) and
+build against Boost 1.92.0: a program that uses Boost itself, beside Dannan, takes it from the
+same package, because Boost's types cross Dannan's interface. Move the pin to 0.14.0. Nothing else
+changes at compile time. A dashboard or alert that reads retained memory by owner adds owner 4
+(`bulk_frame`) to owner 1 to keep the old figure. A node whose control lane holds more than the
+32 MiB reassembly reserve at once raises `reassembly_reserve_bytes`.
+
+# Earlier releases
 
 ## 0.13.1: settings for the rest of a node's connectivity
 
@@ -261,8 +276,6 @@ topic scopes, base32 TOTP keys (Lugh needed it at eleven call sites). Then: set 
 `verify_rs256`, and set `ClientTls::allow_rsa` only on a connection to an external system that
 forces RSA. Set the same
 `roster_limits.records` and notice ceiling on every node of a cluster.
-
-# Earlier releases
 
 ## 0.12.4: a stream channel keeps its order when a replay and a new frame settle together
 
