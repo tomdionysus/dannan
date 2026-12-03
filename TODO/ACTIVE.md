@@ -11,6 +11,12 @@ ACTIVE at the 2026-12-02 rationalisation".
 
 ## Resume here (2026-12-02: 0.13.1 released; the stack's Boost on develop; atomic commit next)
 
+**Paused (2026-12-03).** The maintainer's order, relayed by the coordinating session: the cluster's
+one focus is an operational Ilmarinen cluster on the three external nodes; the scheduler's priority
+is Dagda, Ilmarinen and Manannan, and Dannan's priority has ended. Dannan is not on that path (the
+OpenAPI test that wanted 0.14.0 follows later). Nothing was in flight and no claims were held; take
+on no new work until called. The "Next" list below stands for when it resumes.
+
 **State.**
 - **0.13.1 is the last release** (COMPLETED.md): Macha's seven connectivity settings, a patch on
   0.13.0's ABI; main 69d6fdc, tag `0.13.1`, pushed; squashed onto develop (a88645a). Macha was told
