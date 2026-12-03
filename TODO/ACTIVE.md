@@ -16,6 +16,9 @@ one focus is an operational Ilmarinen cluster on the three external nodes; the s
 is Dagda, Ilmarinen and Manannan, and Dannan's priority has ended. Dannan is not on that path (the
 OpenAPI test that wanted 0.14.0 follows later). Nothing was in flight and no claims were held; take
 on no new work until called. The "Next" list below stands for when it resumes.
+Versions settled the same day: Dagda 0.6.0 and Ilmarinen's first cluster link Dannan 0.13.x on
+Debian's Boost 1.83 (Dagda: nothing in 0.6.0 needs 0.14.0). Dagda moves to 0.14.0 and Boost 1.92.0
+in a later minor and says so first. A Dannan fault they find is fixed as a 0.13.x patch.
 
 **State.**
 - **0.13.1 is the last release** (COMPLETED.md): Macha's seven connectivity settings, a patch on
