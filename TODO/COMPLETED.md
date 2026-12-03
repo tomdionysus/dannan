@@ -3,6 +3,31 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.14.0, 2026-12-03: the stack's Boost 1.92.0, and bulk transfers can no longer starve the control lane
+
+A new minor, cut early for one fix (the maintainer's order, relayed by the coordinating session:
+Ilmarinen's node-two, a large fetch filling reassembly and dropping the control channel). The
+maintainer chose the fix's shape ("backpressure + reserve") and a minor over a 0.13.x patch, since
+the patch ABI gate fails on `MemoryOwner`'s new value. 0.14.0 is develop as it stood (the Boost
+1.92.0 move, below) plus the fix, squashed onto develop as 623c11a. Atomic commit, check_openapi
+and the SSH crypto move to the next minor. What shipped is in CHANGELOG.md, with "Adopting 0.14.0".
+
+The fix: a data lane's frames are charged as `MemoryOwner::bulk_frame`, which never takes the
+reassembly reserve; a fragment the ledger cannot hold pauses the session's reads
+(`RetainedMemoryLedger::try_acquire_or_notify`, `MessageAssembler::reserve`, `Session::admit`)
+instead of ending the session. Eight tests (four ledger, three assembler, one session). The proof:
+with the reader's pause removed, `Session.AFullLedgerPausesADataLaneRatherThanEndingIt` failed 5 of
+5 runs on build-3, and passed on the fix.
+
+The gate, on the build cluster:
+- Release build and suite of the fix (build-1): 1430 tests, 1429 passed, one skipped as root.
+- Hosted CI on develop 623c11a, every job green: release, ASan and abi on both architectures, TSan,
+  clang, check, package (both), coverage, docs, deb (both).
+- A fresh clone of 623c11a on build-1: ASan and UBSan, 1430 tests, 1429 passed, one skipped
+  as root, no reports (37 `__asan_` symbols in the library); TSan, the same counts, no reports (36
+  `__tsan_` symbols).
+- Fuzz (clang 19, libFuzzer): agree, dns, handshake, level0, records and zlib, 62 s each, all clean.
+
 ## 0.13.1, 2026-12-02: settings for the rest of a node's connectivity (Macha's ask)
 
 A patch, ABI 0.13.0's: seven `cluster.*` keys for NodeConfig's connectivity fields that had none,
