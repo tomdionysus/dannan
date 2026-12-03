@@ -1,5 +1,48 @@
 # Current release
 
+## 0.14.0: the stack's Boost 1.92.0, and bulk transfers can no longer starve the control lane
+
+A new minor: the ABI changes (Boost's types are in it, and `MemoryOwner` gains a value), so move a
+pin from 0.13.x to 0.14.0 in one step. The library package is libdannan0.14. Read "Adopting 0.14.0"
+at the end of this entry.
+
+- **The stack's Boost, 1.92.0 exactly** (the maintainer, 2026-11-24): Dannan builds against the
+  package `dannan-boost1.92-dev`, Boost 1.92.0's headers and CMake configuration under
+  `/opt/dannan/boost-1.92.0`, in place of Debian 13's 1.83. `libdannan-dev` depends on it, and
+  Dannan's installed CMake configuration finds that exact version there, so a consumer needs
+  nothing more. Boost's types are in Dannan's ABI, so this is a minor's change.
+  `tools/ci.sh boost` installs it from dannan-boost's tag; `install-debs` does so first.
+- **Bulk transfers can no longer starve the control lane** (law 1; Ilmarinen's dunfaire,
+  2026-12-03). In 0.13.x, a fragment the node's retained-memory ledger could not hold at once was
+  refused, and its session ended. Twenty 16 MiB replies filled a 384 MiB node's share, so the
+  control lane's next heads or lease frame was refused, and the control session was redialled
+  286 times in 15 minutes.
+  - A session whose fragment the ledger cannot hold now pauses its reads: nothing more is read,
+    so the peer's writes back off, until a release lets it go on. A pause that never ends is
+    broken by the caller's no-progress deadline (`data_no_progress`), which closes the session
+    and frees what its incomplete messages hold. Only what the ledger could never hold for the
+    lane is refused.
+  - A data lane's reassembly and outbound queue are charged as a new owner,
+    `MemoryOwner::bulk_frame` (4), which never takes the reassembly reserve: outside control it
+    stops short of control's reserve and the reassembly reserve both. The control lane's frames
+    keep that reserve however full the data lane runs. With the defaults the reserve is 32 MiB;
+    a node whose control lane carries more than that at once raises `reassembly_reserve_bytes`.
+  - `RetainedMemoryLedger::try_acquire_or_notify()` takes a lease now, or keeps a retry it calls
+    once memory is released or the ledger stops. `RetainedMemoryStats` gains `release_waiters`
+    and `release_waits`.
+  - Status's per-owner figures list owner 4 for a data lane's bytes, which were owner 1's before.
+
+### Adopting 0.14.0
+
+Install `dannan-boost1.92-dev` (libdannan-dev depends on it, so the package manager does) and
+build against Boost 1.92.0: a program that uses Boost itself, beside Dannan, takes it from the
+same package, because Boost's types cross Dannan's interface. Move the pin to 0.14.0. Nothing else
+changes at compile time. A dashboard or alert that reads retained memory by owner adds owner 4
+(`bulk_frame`) to owner 1 to keep the old figure. A node whose control lane holds more than the
+32 MiB reassembly reserve at once raises `reassembly_reserve_bytes`.
+
+# Earlier releases
+
 ## 0.13.1: settings for the rest of a node's connectivity
 
 A patch: the ABI is 0.13.0's (settings added inside `add_node_settings` and `node_config`,
@@ -233,8 +276,6 @@ topic scopes, base32 TOTP keys (Lugh needed it at eleven call sites). Then: set 
 `verify_rs256`, and set `ClientTls::allow_rsa` only on a connection to an external system that
 forces RSA. Set the same
 `roster_limits.records` and notice ceiling on every node of a cluster.
-
-# Earlier releases
 
 ## 0.12.4: a stream channel keeps its order when a replay and a new frame settle together
 
