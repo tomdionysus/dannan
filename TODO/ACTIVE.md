@@ -22,6 +22,14 @@ maintainer signs and uploads. Main's CI failed one test's flake (COMPLETED.md); 
 
 **Next:** paused. No new work until the maintainer or the coordinating session calls it.
 
+**Open, unproven (2026-12-03 evening):** node-two on 0.13 re-dials its control lane to node-one
+about 22 times a minute (867 from 22:55Z) while Ilmarinen's 4b run clones through it, and no data
+lane is up. Ilmarinen had filed this under the 0.13 starvation bug that 0.14.0 fixes, then withdrew
+that: the timing matches but there is no close reason. It is asked to run node-two with debug for
+scope "net", which logs the close reason, and to log `context.budget().stats()` (ledger owners and
+used bytes). A full ledger means it is the known bug, fixed by 0.14.0. A ledger with room means
+something new: report it to the maintainer before any change.
+
 **Who waits:** Ilmarinen's live nodes stay on its mitigation (at most two pieces in flight per
 fetch, `ReaderLimits::pieces_in_flight`) until it repins. Dagda 0.6.0 is tagged on Dannan 0.13.0
 and moves to 0.14.0 first thing, then cuts its next minor. Ilmarinen's check_openapi test waits for
