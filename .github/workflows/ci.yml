@@ -60,12 +60,17 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ clang clang-format cmake ninja-build git ca-certificates openssl doxygen \
-            libboost-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev
+            curl dpkg-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev
 
       - uses: actions/checkout@v4
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # The stack's Boost (dannan-boost), which every step but the check builds against.
+      - name: Boost
+        if: matrix.step != 'check'
+        run: tools/ci.sh boost
 
       - name: ${{ matrix.step }}
         run: tools/ci.sh ${{ matrix.step }}
@@ -90,7 +95,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ cmake ninja-build git ca-certificates binutils abigail-tools \
-            libboost-dev libssl-dev libyaml-cpp-dev zlib1g-dev
+            curl dpkg-dev libssl-dev libyaml-cpp-dev zlib1g-dev
 
       - uses: actions/checkout@v4
         with:
@@ -98,6 +103,9 @@ jobs:
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Boost
+        run: tools/ci.sh boost
 
       - name: abi
         run: tools/ci.sh abi
@@ -120,7 +128,7 @@ jobs:
       - name: Install packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends dpkg-dev debhelper git ca-certificates lintian
+          apt-get install -y --no-install-recommends dpkg-dev debhelper git ca-certificates curl lintian
 
       - uses: actions/checkout@v4
         with:
@@ -128,6 +136,10 @@ jobs:
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # Before build-dep, which needs dannan-boost<major.minor>-dev installed.
+      - name: Boost
+        run: tools/ci.sh boost
 
       - name: Install build dependencies
         run: apt-get build-dep -y ./
@@ -154,13 +166,16 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ cmake ninja-build git ca-certificates openssl \
-            libboost-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev lcov \
+            curl dpkg-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev lcov \
             curl gnupg  # Codecov's uploader verifies its own signature
 
       - uses: actions/checkout@v4
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Boost
+        run: tools/ci.sh boost
 
       - name: Build and test
         run: tools/ci.sh coverage

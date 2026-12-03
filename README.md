@@ -45,7 +45,7 @@ release keeps the ABI, so any later patch of the same minor is accepted and
 loads:
 
 ```cmake
-find_package(dannan 0.13.1 CONFIG REQUIRED)
+find_package(dannan 0.14.0 CONFIG REQUIRED)
 target_link_libraries(my_system PRIVATE dannan::dannan)
 ```
 
@@ -186,8 +186,11 @@ dannan-node ... --cluster-identity-revocations revocation.bin
 
 ## Build from source
 
-Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.83 or later (Asio,
-headers only), OpenSSL 3, yaml-cpp and zlib; GoogleTest for the tests.
+Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.92.0 exactly (headers
+only), OpenSSL 3, yaml-cpp and zlib; GoogleTest for the tests. The stack's Boost is
+the package `dannan-boost1.92-dev`
+([dannan-boost](https://github.com/tomdionysus/dannan-boost)), installed under
+`/opt/dannan/boost-1.92.0`, where the build finds it.
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDANNAN_BUILD_TESTING=ON
@@ -195,9 +198,9 @@ cmake --build build -j8
 ./build/dannan_tests
 ```
 
-Pass `-DCMAKE_PREFIX_PATH` where Boost and OpenSSL are not on the default
-path (on macOS with MacPorts, for example
-`"/opt/local/libexec/boost/1.88;/opt/local"`). [`docs/building.md`](docs/building.md)
+Pass `-DBoost_ROOT` for a Boost 1.92.0 elsewhere, and `-DCMAKE_PREFIX_PATH` where
+OpenSSL is not on the default path (on macOS with MacPorts, for example
+`-DBoost_ROOT=/opt/local/libexec/boost/1.92 -DCMAKE_PREFIX_PATH=/opt/local`). [`docs/building.md`](docs/building.md)
 has every option, including `DANNAN_SANITIZE` for an instrumented build.
 
 ## The stack
@@ -227,7 +230,7 @@ Dannan and, where they share state, share it through Dagda.
 
 ## Status
 
-Version 0.13.1. The library, wire versions 1 and 2, reachability, identity and
+Version 0.14.0. The library, wire versions 1 and 2, reachability, identity and
 agreement are complete and tested. Within a minor the ABI is kept; interfaces
 may change between minors while the hosted systems are built on them.
 

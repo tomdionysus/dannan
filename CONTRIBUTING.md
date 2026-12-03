@@ -83,7 +83,8 @@ current behaviour.
 
 ## Dependencies
 
-Boost (Asio), OpenSSL and yaml-cpp (the settings reader, `dannan/config`;
+Boost 1.92.0, headers only, from the stack's package `dannan-boost1.92-dev`
+(Asio, Beast and Boost.JSON), OpenSSL and yaml-cpp (the settings reader, `dannan/config`;
 the maintainer, 2026-11-04: lifted from Lugh's, so every node binary in the stack reads
 its configuration one way), plus GoogleTest for the test build. Prefer writing
 something by hand over adding a library, and say so if a dependency really is

@@ -36,6 +36,9 @@ enum class MemoryOwner : uint16_t {
   transfer_buffers = 2,
   /// What a deferring handler holds for its answer (net::Answer::hold(), 0.12.0).
   deferred_reply = 3,
+  /// Inbound frames on a data lane being reassembled, and requests until their handler returns
+  /// (0.14.0): kept out of the reassembly reserve, which stays the control lane's.
+  bulk_frame = 4,
   /// The first number a hosted system's own owners take.
   hosted_first = 256,
 };
@@ -70,6 +73,11 @@ struct RetainedMemoryStats {
   uint64_t cancelled_waits = 0;
   /// Bytes restored at recovery (restore()).
   uint64_t restored_bytes = 0;
+  /// Holders waiting now to be told of a release (try_acquire_or_notify(), 0.14.0): a session's
+  /// reader paused on a full ledger is one.
+  uint64_t release_waiters = 0;
+  /// Such waits begun since the ledger was made.
+  uint64_t release_waits = 0;
 };
 
 /// The node's ledger of heap retained across an asynchronous boundary (a queued frame, a pending
@@ -88,7 +96,11 @@ struct RetainedMemoryStats {
 ///
 /// Inbound reassembly (MemoryOwner::rpc_frame) has a small reserve of its own ahead of the lower
 /// gates, and is exempt from the durable-lower budget: publication holds its bytes until a peer's
-/// confirmation is reassembled, so charging reassembly to the same budget would deadlock.
+/// confirmation is reassembled, so charging reassembly to the same budget would deadlock. A data
+/// lane's reassembly (MemoryOwner::bulk_frame, 0.14.0) is exempt the same way, but never takes the
+/// reassembly reserve: outside control it stops short of control's reserve and the reassembly
+/// reserve both, so bulk transfers can never leave the control lane without room to read its
+/// heads, leases and calls (law 1).
 /// Reclaimable memory may borrow idle headroom only with a shed callback, which a higher class that
 /// would otherwise wait calls before waiting. Thread-safe.
 class RetainedMemoryLedger {
@@ -156,6 +168,21 @@ class RetainedMemoryLedger {
                                std::function<void()> shed = {});
   /// Never waits: a lease if `bytes` may be held now, else empty.
   std::optional<Lease> try_acquire(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable = false, std::function<void()> shed = {});
+
+  /// What try_acquire_or_notify() gave.
+  struct Attempt {
+    /// The lease, when `bytes` could be held now.
+    std::optional<Lease> lease;
+    /// No lease and never will be: more than the class may ever hold for that owner, or the
+    /// ledger stopped. The retry is not kept.
+    bool refused = false;
+  };
+  /// Never waits and never blocks a thread (0.14.0): a lease if `bytes` may be held now; if not,
+  /// `retry` is kept and called once, after the next release or when the ledger stops, on the
+  /// releasing or stopping thread and outside the ledger's lock. It must not block: post the
+  /// retry to the holder's own executor. Refused at once, keeping nothing, for what could never
+  /// be held.
+  Attempt try_acquire_or_notify(WorkClass, MemoryOwner, uint64_t bytes, std::function<void()> retry);
   /// Ownership of work already acknowledged, reconstructed at recovery. Never refused; an overcommit
   /// blocks new admissions until it drains.
   Lease restore(WorkClass, MemoryOwner, uint64_t bytes);
@@ -187,10 +214,17 @@ class RetainedMemoryLedger {
   };
 
   static constexpr size_t index(WorkClass work) noexcept { return static_cast<size_t>(work); }
+  // The most `owner` may ever hold in `work`.
+  uint64_t ceiling(WorkClass, MemoryOwner) const noexcept;
+  // Takes the retries waiting on a release, to call outside the lock.
+  std::vector<std::function<void()>> take_retries_locked() DANNAN_REQUIRES(_mutex);
+  static void run(std::vector<std::function<void()>>& retries) noexcept;
   bool available_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable) const DANNAN_REQUIRES(_mutex);
   std::vector<std::function<void()>> request_shedding_locked(WorkClass incoming) DANNAN_REQUIRES(_mutex);
   Lease admit_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable, std::function<void()> shed) DANNAN_REQUIRES(_mutex);
   void release(uint64_t id);
+  // False when `id` holds nothing.
+  bool release_locked(uint64_t id) DANNAN_REQUIRES(_mutex);
 
   const uint64_t _capacity;
   const uint64_t _control_reserve;
@@ -211,6 +245,8 @@ class RetainedMemoryLedger {
   ClassWaits _classes DANNAN_GUARDED_BY(_mutex);
   uint64_t _shed_requests DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _restored DANNAN_GUARDED_BY(_mutex) = 0;
+  std::vector<std::function<void()>> _retries DANNAN_GUARDED_BY(_mutex);
+  uint64_t _release_waits DANNAN_GUARDED_BY(_mutex) = 0;
   bool _stopping DANNAN_GUARDED_BY(_mutex) = false;
   const std::shared_ptr<Anchor> _anchor = std::make_shared<Anchor>(this);
   /// @endcond

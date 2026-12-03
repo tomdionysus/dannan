@@ -62,9 +62,11 @@ Session::Session(Socket socket, Established established, Role role, std::shared_
       _handlers(std::move(handlers)),
       _options(options),
       _opener(_established, _routes, options.buffers),
-      _assembler(options.max_incomplete_messages, options.max_incomplete_bytes, options.max_message_bytes, options.memory, options.buffers),
+      _assembler(options.max_incomplete_messages, options.max_incomplete_bytes, options.max_message_bytes, options.memory, options.buffers,
+                 _established.lane == Lane::data ? sched::MemoryOwner::bulk_frame : sched::MemoryOwner::rpc_frame),
       _sealer(_established, _routes),
-      _queue(options.memory, options.buffers, options.outbound),
+      _queue(options.memory, options.buffers, options.outbound,
+             _established.lane == Lane::data ? sched::MemoryOwner::bulk_frame : sched::MemoryOwner::rpc_frame),
       _next_request(role == Role::dialler ? 1 : 2) {
 #ifdef SO_NOSIGPIPE
   // A peer that goes away must never end the process: whatever socket the
@@ -111,14 +113,33 @@ void Session::read_body(size_t size) {
                      if (error) return self->read_ended(error);
                      if (self->is_closed()) return;
                      try {
-                       auto fragment = self->_opener.open(self->_body);
-                       if (self->_options.traffic) self->_options.traffic->note(false, fragment.frame, frame_header_size + size);
-                       if (auto frame = self->_assembler.push(std::move(fragment))) self->deliver(std::move(*frame));
+                       self->_waiting = self->_opener.open(self->_body);
+                       if (self->_options.traffic) self->_options.traffic->note(false, self->_waiting->frame, frame_header_size + size);
                      } catch (const std::exception& refused) {
                        return self->fail(refused.what());
                      }
-                     self->read_header();
+                     self->admit();
                    }));
+}
+
+void Session::admit() {
+  if (!_waiting || is_closed()) return;
+  try {
+    // A full ledger pauses the reader rather than ending the session (0.14.0, law 1): nothing more
+    // is read, so the peer's writes back off, until a release posts this again. A pause that never
+    // ends is the caller's no-progress deadline's to break, which closes the session and frees what
+    // its incomplete messages hold.
+    const bool ready = _assembler.reserve(*_waiting, [weak = weak_from_this()] {
+      if (auto self = weak.lock()) asio::post(self->_strand, [self] { self->admit(); });
+    });
+    if (!ready) return;
+    auto fragment = std::move(*_waiting);
+    _waiting.reset();
+    if (auto frame = _assembler.push(std::move(fragment))) deliver(std::move(*frame));
+  } catch (const std::exception& refused) {
+    return fail(refused.what());
+  }
+  read_header();
 }
 
 void Session::read_ended(const boost::system::error_code& error) {
