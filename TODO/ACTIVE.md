@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-03, rationalised for compaction mid-fix (the reassembly backpressure).
+Last updated: 2026-12-03, the reassembly backpressure fix landed on develop.
 `COMPLETED.md` is the record; move items across as they land, with what shipped and the gate
 counts. The Cluster Stack's items are numbered as in [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md);
 the library's design is the maintainer's, 2026-11-02, in [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md).
@@ -11,10 +11,13 @@ ACTIVE at the 2026-12-02 rationalisation".
 
 ## Resume here (2026-12-03: one fix, then an early 0.14.0, then pause again)
 
-**In progress: the control lane starved by bulk data** (`feature/reassembly-backpressure`, off
-develop, in `build/wt-fix`; uncommitted when this was written). Ilmarinen's dunfaire (384 MiB
+**Landed on develop: the control lane starved by bulk data** (`feature/reassembly-backpressure`,
+squashed onto develop). Release build and suite on corvus-jupiter: 1430 tests, 1429 passed, 1 skipped
+(`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`, as always). The proof: with the reader's pause
+removed (`build/proof/session.cpp`), `Session.AFullLedgerPausesADataLaneRatherThanEndingIt` failed
+5 of 5 runs on corvus-neptune. The cause, on Ilmarinen's dunfaire (384 MiB
 ledger, default reserves): twenty 16 MiB Dagda replies filled the data lane's share; in 0.13.x a
-fragment the ledger cannot hold now throws FrameRefused and ends its session
+fragment the ledger could not hold threw FrameRefused and ended its session
 (`net/assembler.cpp` charge(), `net/session.cpp` read_body), and the control lane's foreground
 frames had no headroom of their own, so the control session was refused and redialled 286 times
 in 15 minutes. The fix (the maintainer chose "backpressure + reserve", 2026-12-03):
@@ -29,19 +32,15 @@ in 15 minutes. The fix (the maintainer chose "backpressure + reserve", 2026-12-0
   `Session.AFullLedgerPausesADataLaneRatherThanEndingIt`. CHANGELOG entry under 0.14.0 written.
 
 **Next, in order:**
-1. Read jupiter's release build and suite (`/root/dannan-bp`, log `/root/dannan-bp-release.log`;
-   Dannan's claim on corvus-jupiter, 4 cores). jupiter now has `dannan-boost1.92-dev` installed.
-2. The proof: `build/proof/session.cpp` is session.cpp with the reader's pause removed; built in
-   its place, the session test must fail every time. Then release the claim.
-3. Commit on the branch, squash onto develop, push; read hosted CI on develop.
-4. Cut 0.14.0 from develop as it stands plus this fix (the maintainer, 2026-12-03: "Ship as
+1. Read hosted CI on develop for the squash commit.
+2. Cut 0.14.0 from develop as it stands plus this fix (the maintainer, 2026-12-03: "Ship as
    0.14.0", not a patch). Atomic commit and check_openapi stay out. No dates (the coordinating
    session: tag when the gate passes). The gate for a minor: the full local matrix once
    (ASan, UBSan, TSan, fuzz), docs, debs from main's CI after the tag.
-5. Tell Dagda and Ilmarinen the tag directly (Dagda repins first, then cuts its next minor), and
+3. Tell Dagda and Ilmarinen the tag directly (Dagda repins first, then cuts its next minor), and
    send the coordinating session the debs' location and architectures the moment they exist; the
    maintainer signs and uploads.
-6. Pause again: no new work until called.
+4. Pause again: no new work until called.
 
 **Who waits:** Ilmarinen's live nodes are exposed until 0.14.0 (its mitigation: few 16 MiB reads in
 flight; Dannan has no knob for it). Dagda 0.6.0 is tagged on Dannan 0.13.0 and moves to 0.14.0
