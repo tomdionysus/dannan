@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-03, the reassembly backpressure fix landed on develop.
+Last updated: 2026-12-03, 0.14.0 released.
 `COMPLETED.md` is the record; move items across as they land, with what shipped and the gate
 counts. The Cluster Stack's items are numbered as in [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md);
 the library's design is the maintainer's, 2026-11-02, in [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md).
@@ -9,64 +9,32 @@ are never read for direction or edited. The history this file carried until 2026
 and 0.13 plans, the documentation order, earlier outcomes) is in `COMPLETED.md`, "Moved here from
 ACTIVE at the 2026-12-02 rationalisation".
 
-## Resume here (2026-12-03: one fix, then an early 0.14.0, then pause again)
+## Resume here (2026-12-03: 0.14.0 released, then pause again)
 
-**Landed on develop: the control lane starved by bulk data** (`feature/reassembly-backpressure`,
-squashed onto develop). Release build and suite on build-1: 1430 tests, 1429 passed, 1 skipped
-(`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`, as always). The proof: with the reader's pause
-removed (`build/proof/session.cpp`), `Session.AFullLedgerPausesADataLaneRatherThanEndingIt` failed
-5 of 5 runs on build-3. The cause, on Ilmarinen's node-two (384 MiB
-ledger, default reserves): twenty 16 MiB Dagda replies filled the data lane's share; in 0.13.x a
-fragment the ledger could not hold threw FrameRefused and ended its session
-(`net/assembler.cpp` charge(), `net/session.cpp` read_body), and the control lane's foreground
-frames had no headroom of their own, so the control session was refused and redialled 286 times
-in 15 minutes. The fix (the maintainer chose "backpressure + reserve", 2026-12-03):
-- `MemoryOwner::bulk_frame` (4): a data lane's reassembly and outbound queue, never taking the
-  reassembly reserve (`RetainedMemoryLedger::ceiling()`); the control lane keeps it.
-- `RetainedMemoryLedger::try_acquire_or_notify()`: a lease now, or a retry called once on the
-  next release or stop; `RetainedMemoryStats::release_waiters`, `release_waits`.
-- `MessageAssembler::reserve()` before push(); `Session::admit()` pauses the reader on a full
-  ledger and resumes on the posted retry. A pause that never ends is broken by the caller's
-  `data_no_progress`.
-- Tests: four in `sched_memory_test.cpp`, three in `net_assembler_test.cpp`,
-  `Session.AFullLedgerPausesADataLaneRatherThanEndingIt`. CHANGELOG entry under 0.14.0 written.
+**0.14.0 is cut** (COMPLETED.md, with the gate): the stack's Boost 1.92.0 and the reassembly
+backpressure fix (a bulk data lane pauses its reads on a full ledger instead of ending the session,
+and never takes the control lane's reassembly reserve). Tag `0.14.0` on main.
 
 **Next, in order:**
-1. Read hosted CI on develop for the squash commit.
-2. Cut 0.14.0 from develop as it stands plus this fix (the maintainer, 2026-12-03: "Ship as
-   0.14.0", not a patch). Atomic commit and check_openapi stay out. No dates (the coordinating
-   session: tag when the gate passes). The gate for a minor: the full local matrix once
-   (ASan, UBSan, TSan, fuzz), docs, debs from main's CI after the tag.
-3. Tell Dagda and Ilmarinen the tag directly (Dagda repins first, then cuts its next minor), and
+1. Read hosted CI on main for the tag; take the debs (both architectures) from main's run into
+   `debs-0.14.0/ci/`, and stage them in `../tomcully-apt/incoming/dannan/0.14.0/`.
+2. Tell Dagda and Ilmarinen the tag directly (they repin together, so both link one minor), and
    send the coordinating session the debs' location and architectures the moment they exist; the
    maintainer signs and uploads.
-4. Pause again: no new work until called.
+3. Pause again: no new work until called.
 
-**Who waits:** Ilmarinen's live nodes are exposed until 0.14.0 (its mitigation: few 16 MiB reads in
-flight; Dannan has no knob for it). Dagda 0.6.0 is tagged on Dannan 0.13.0 and moves to 0.14.0
-first thing. Ilmarinen's check_openapi test waits for a later 0.14.x or 0.15.0.
+**Who waits:** Ilmarinen's live nodes stay on its mitigation (at most two pieces in flight per
+fetch, `ReaderLimits::pieces_in_flight`) until it repins. Dagda 0.6.0 is tagged on Dannan 0.13.0
+and moves to 0.14.0 first thing, then cuts its next minor. Ilmarinen's check_openapi test waits for
+0.15.0.
 
 **Paused otherwise (2026-12-03).** The cluster's one focus is an operational Ilmarinen cluster; the
-scheduler's priority is Dagda, Ilmarinen and Manannan. Dagda 0.6.0 and Ilmarinen's first cluster
-link Dannan 0.13.x on Debian's Boost 1.83 until 0.14.0.
+scheduler's priority is Dagda, Ilmarinen and Manannan, and Dannan's claims yield to them.
 
 **State.**
-- **0.13.1 is the last release** (COMPLETED.md): Macha's seven connectivity settings, a patch on
-  0.13.0's ABI; main 69d6fdc, tag `0.13.1`, pushed; squashed onto develop (a88645a). Macha was told
-  the final keys and moves its pin.
-- **The stack's Boost 1.92.0** (COMPLETED.md): `../dannan-boost` (its own repository,
-  `tomdionysus/dannan-boost`, public) is released as `1.92.0`, CI green on both architectures.
-  Dannan builds on it from develop 750e017: pinned exactly, `libdannan-dev` depends on
-  `dannan-boost1.92-dev`, CI installs it with `tools/ci.sh boost`. Its gate on build-3: 1421 tests,
-  1420 passed, 1 skipped as root. Dagda and AthenaSIP know the package is built; AthenaSIP moves at
-  its 0.14.0 repin.
-- **Hosted CI.** Main for 0.13.1 is green, CI and CodeQL (run 46872658761). Develop's first run
-  with the `boost` step (46872818789, b61faf0) was green in every job but `abi`, on both
-  architectures: the tree still said 0.13.1, so abi built the 0.13.0 tag as its base, and that
-  tag looks for Debian's Boost 1.83, which the job no longer installs. The Boost move changes the
-  ABI, so the tree is now called 0.14.0 and its package libdannan0.14 (5c1ef6b, as 13e583d did
-  for 0.13.0), and abi has no earlier 0.14 release to compare with. Develop's run on f434d8a is
-  read when it ends; it should be green throughout.
+- **0.14.0 is the last release**: develop 623c11a, merged to main and tagged.
+- **0.13.x** stays on Debian's Boost 1.83; a 0.13.x patch is cut from the `0.13.1` tag if one is
+  ever needed.
 - **The laws** (the maintainer's ask, 2026-12-02): `docs/principles-and-laws.md` restated in full
   for the network layer (f434d8a), with the principle behind the laws the style document requires,
   Dannan's conceptual boundary, what non-recoverable means for a node, and fuller review gates.
@@ -82,7 +50,7 @@ link Dannan 0.13.x on Debian's Boost 1.83 until 0.14.0.
   first (one core claimed, a board note, `apt-get install ./<deb>` from
   `../dannan-boost/build-deb/`). The 0.13.x line still builds on Debian's 1.83.
 
-**After 0.14.0 and the pause, in order:**
+**After the pause, in order (0.15.0):**
 1. Atomic commit (item 26): `feature/atomic-commit` has four commits (b586a63 to 56c5b07,
    2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
    continue from the design ([`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its
@@ -99,11 +67,7 @@ update relayed as authorised stays undone until the maintainer says it directly 
 Each minor changes the ABI; within one, only additions (`tools/ci.sh abi`). The order is the
 coordinator's survey (2026-11-23) of who waits on what, with the maintainer's reprioritisations.
 
-1. **0.14.0, early (the maintainer, 2026-12-03)**: develop as it stands plus the reassembly fix.
-   - The stack's Boost 1.92.0, exactly (the maintainer, 2026-11-24): on develop. Dagda follows on
-     that Dannan, then AthenaSIP drops its vendored MQTT5.
-   - The control lane never starved by bulk data (Resume here).
-   - The version commit moves `debian/control`'s library package to libdannan0.14 (done, 5c1ef6b).
+1. **0.14.0** shipped 2026-12-03 (COMPLETED.md): the stack's Boost 1.92.0 and the reassembly fix.
 2. **The next minor (0.15.0)**, when Dannan is called again:
    - Atomic commit across replica sets (26): Kvasir step 3 and every multi-key write in Mimir. Its
      intents live in register values (item 2, shipped in 0.13.0). The design is Mimir's proposal
