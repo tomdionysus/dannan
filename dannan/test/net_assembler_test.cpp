@@ -158,6 +158,58 @@ TEST(Assembler, RefusesWhatTheMemoryLedgerCannotHold) {
   EXPECT_THROW(assembler.push(fragment(3, true, false, 1800)), FrameRefused);
 }
 
+// A session's reader takes a fragment's memory before pushing it (Ilmarinen's dunfaire,
+// 2026-12-03): what the ledger cannot hold now is not a refusal, the reader waits to be told
+// memory was released, and the fragment it held back then goes in, charged as it would have been.
+TEST(Assembler, AFragmentTheLedgerCannotHoldNowWaitsForARelease) {
+  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512);
+  MessageAssembler data(4, 4096, 4096, &memory, {}, sched::MemoryOwner::bulk_frame);
+  auto first = fragment(1, true, false, 2000);
+  ASSERT_TRUE(data.reserve(first, [] {}));
+  EXPECT_FALSE(data.push(std::move(first)));
+  auto other = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 900);
+  ASSERT_TRUE(other.has_value());
+  int retries = 0;
+  auto last = fragment(1, false, true, 600);
+  EXPECT_FALSE(data.reserve(last, [&] { ++retries; }));
+  EXPECT_EQ(retries, 0);
+  other.reset();
+  EXPECT_EQ(retries, 1);
+  ASSERT_TRUE(data.reserve(last, [] {}));
+  const auto done = data.push(std::move(last));
+  ASSERT_TRUE(done);
+  EXPECT_EQ(done->message.payload.size(), 2600u);
+  EXPECT_GE(memory.stats().owner_bytes.at(sched::MemoryOwner::bulk_frame), 2600u);
+  EXPECT_FALSE(memory.stats().owner_bytes.contains(sched::MemoryOwner::rpc_frame));
+}
+
+// With the data lane's share full, the control lane's reassembly still has its reserve.
+TEST(Assembler, AFullDataLaneLeavesTheControlLaneRoom) {
+  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512);
+  MessageAssembler data(4, 4096, 4096, &memory, {}, sched::MemoryOwner::bulk_frame);
+  MessageAssembler control(4, 4096, 4096, &memory);
+  auto bulk = fragment(1, true, false, 3000);
+  ASSERT_TRUE(data.reserve(bulk, [] {}));
+  EXPECT_FALSE(data.push(std::move(bulk)));
+  EXPECT_FALSE(data.reserve(fragment(3, true, false, 100), [] {}));
+  const auto heads = fragment(2, true, true, 400, FrameType::foreground);
+  ASSERT_TRUE(control.reserve(heads, [] {}));
+  EXPECT_TRUE(control.push(heads));
+}
+
+// What the ledger could never hold for the lane, and a fragment that breaks a rule, are still
+// refusals.
+TEST(Assembler, AFragmentTheLedgerCouldNeverHoldIsRefused) {
+  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512);
+  MessageAssembler data(4, 8192, 8192, &memory, {}, sched::MemoryOwner::bulk_frame);
+  EXPECT_THROW((void)data.reserve(fragment(1, true, false, 3100), [] {}), FrameRefused);
+  memory.stop();
+  EXPECT_THROW((void)data.reserve(fragment(2, true, false, 1), [] {}), FrameRefused);
+  // Without a ledger there is nothing to wait for.
+  MessageAssembler plain(4, 1024, 1024);
+  EXPECT_TRUE(plain.reserve(fragment(1, true, false, 10), [] {}));
+}
+
 TEST(Refusal, AnErrorReplyCarriesItsStatusCodeAndText) {
   const auto reply = error_reply(503, "transport_busy", "reply not sent: peer outbound queue full");
   EXPECT_EQ(reply.type, message::error);

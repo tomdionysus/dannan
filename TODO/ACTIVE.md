@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-02, rationalised for a context clear after 0.13.1 and the stack's Boost.
+Last updated: 2026-12-03, the reassembly backpressure fix landed on develop.
 `COMPLETED.md` is the record; move items across as they land, with what shipped and the gate
 counts. The Cluster Stack's items are numbered as in [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md);
 the library's design is the maintainer's, 2026-11-02, in [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md).
@@ -9,16 +9,46 @@ are never read for direction or edited. The history this file carried until 2026
 and 0.13 plans, the documentation order, earlier outcomes) is in `COMPLETED.md`, "Moved here from
 ACTIVE at the 2026-12-02 rationalisation".
 
-## Resume here (2026-12-02: 0.13.1 released; the stack's Boost on develop; atomic commit next)
+## Resume here (2026-12-03: one fix, then an early 0.14.0, then pause again)
 
-**Paused (2026-12-03).** The maintainer's order, relayed by the coordinating session: the cluster's
-one focus is an operational Ilmarinen cluster on the three external nodes; the scheduler's priority
-is Dagda, Ilmarinen and Manannan, and Dannan's priority has ended. Dannan is not on that path (the
-OpenAPI test that wanted 0.14.0 follows later). Nothing was in flight and no claims were held; take
-on no new work until called. The "Next" list below stands for when it resumes.
-Versions settled the same day: Dagda 0.6.0 and Ilmarinen's first cluster link Dannan 0.13.x on
-Debian's Boost 1.83 (Dagda: nothing in 0.6.0 needs 0.14.0). Dagda moves to 0.14.0 and Boost 1.92.0
-in a later minor and says so first. A Dannan fault they find is fixed as a 0.13.x patch.
+**Landed on develop: the control lane starved by bulk data** (`feature/reassembly-backpressure`,
+squashed onto develop). Release build and suite on corvus-jupiter: 1430 tests, 1429 passed, 1 skipped
+(`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`, as always). The proof: with the reader's pause
+removed (`build/proof/session.cpp`), `Session.AFullLedgerPausesADataLaneRatherThanEndingIt` failed
+5 of 5 runs on corvus-neptune. The cause, on Ilmarinen's dunfaire (384 MiB
+ledger, default reserves): twenty 16 MiB Dagda replies filled the data lane's share; in 0.13.x a
+fragment the ledger could not hold threw FrameRefused and ended its session
+(`net/assembler.cpp` charge(), `net/session.cpp` read_body), and the control lane's foreground
+frames had no headroom of their own, so the control session was refused and redialled 286 times
+in 15 minutes. The fix (the maintainer chose "backpressure + reserve", 2026-12-03):
+- `MemoryOwner::bulk_frame` (4): a data lane's reassembly and outbound queue, never taking the
+  reassembly reserve (`RetainedMemoryLedger::ceiling()`); the control lane keeps it.
+- `RetainedMemoryLedger::try_acquire_or_notify()`: a lease now, or a retry called once on the
+  next release or stop; `RetainedMemoryStats::release_waiters`, `release_waits`.
+- `MessageAssembler::reserve()` before push(); `Session::admit()` pauses the reader on a full
+  ledger and resumes on the posted retry. A pause that never ends is broken by the caller's
+  `data_no_progress`.
+- Tests: four in `sched_memory_test.cpp`, three in `net_assembler_test.cpp`,
+  `Session.AFullLedgerPausesADataLaneRatherThanEndingIt`. CHANGELOG entry under 0.14.0 written.
+
+**Next, in order:**
+1. Read hosted CI on develop for the squash commit.
+2. Cut 0.14.0 from develop as it stands plus this fix (the maintainer, 2026-12-03: "Ship as
+   0.14.0", not a patch). Atomic commit and check_openapi stay out. No dates (the coordinating
+   session: tag when the gate passes). The gate for a minor: the full local matrix once
+   (ASan, UBSan, TSan, fuzz), docs, debs from main's CI after the tag.
+3. Tell Dagda and Ilmarinen the tag directly (Dagda repins first, then cuts its next minor), and
+   send the coordinating session the debs' location and architectures the moment they exist; the
+   maintainer signs and uploads.
+4. Pause again: no new work until called.
+
+**Who waits:** Ilmarinen's live nodes are exposed until 0.14.0 (its mitigation: few 16 MiB reads in
+flight; Dannan has no knob for it). Dagda 0.6.0 is tagged on Dannan 0.13.0 and moves to 0.14.0
+first thing. Ilmarinen's check_openapi test waits for a later 0.14.x or 0.15.0.
+
+**Paused otherwise (2026-12-03).** The cluster's one focus is an operational Ilmarinen cluster; the
+scheduler's priority is Dagda, Ilmarinen and Manannan. Dagda 0.6.0 and Ilmarinen's first cluster
+link Dannan 0.13.x on Debian's Boost 1.83 until 0.14.0.
 
 **State.**
 - **0.13.1 is the last release** (COMPLETED.md): Macha's seven connectivity settings, a patch on
@@ -48,13 +78,12 @@ in a later minor and says so first. A Dannan fault they find is fixed as a 0.13.
 - **Worktrees.** Work from `build/wt-fix` (develop). `build/wt-main` is on main. The main checkout
   is on `feature/stream-carrier`, a leftover from 2026-11-20 whose work shipped; basemind indexes
   that checkout, so for develop's code use `basemind -q code ...` from `build/wt-fix` or Read.
-- **The Pis.** neptune has `dannan-boost1.92-dev` installed. A 0.14 build on another Pi installs it
+- **The Pis.** neptune and jupiter have `dannan-boost1.92-dev` installed. A 0.14 build on another Pi installs it
   first (one core claimed, a board note, `apt-get install ./<deb>` from
   `../dannan-boost/build-deb/`). The 0.13.x line still builds on Debian's 1.83.
 
-**Next, in order:**
-1. Read develop's hosted CI on eaafb6d.
-2. Atomic commit (item 26): `feature/atomic-commit` has four commits (0b641d3 to c078e34,
+**After 0.14.0 and the pause, in order:**
+1. Atomic commit (item 26): `feature/atomic-commit` has four commits (0b641d3 to c078e34,
    2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
    continue from the design ([`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its
    proof section first).
@@ -70,9 +99,12 @@ update relayed as authorised stays undone until the maintainer says it directly 
 Each minor changes the ABI; within one, only additions (`tools/ci.sh abi`). The order is the
 coordinator's survey (2026-11-23) of who waits on what, with the maintainer's reprioritisations.
 
-1. **0.14.0, target mid-December**, so the stack repins once:
+1. **0.14.0, early (the maintainer, 2026-12-03)**: develop as it stands plus the reassembly fix.
    - The stack's Boost 1.92.0, exactly (the maintainer, 2026-11-24): on develop. Dagda follows on
-     that Dannan (about a day and a gate), then AthenaSIP drops its vendored MQTT5.
+     that Dannan, then AthenaSIP drops its vendored MQTT5.
+   - The control lane never starved by bulk data (Resume here).
+   - The version commit moves `debian/control`'s library package to libdannan0.14 (done, 333b57a).
+2. **The next minor (0.15.0)**, when Dannan is called again:
    - Atomic commit across replica sets (26): Kvasir step 3 and every multi-key write in Mimir. Its
      intents live in register values (item 2, shipped in 0.13.0). The design is Mimir's proposal
      with Kvasir's corrections.
@@ -90,8 +122,7 @@ coordinator's survey (2026-11-23) of who waits on what, with the maintainer's re
      no route. `{name}` segments compare by position, not name; a `{name...}` tail is one templated
      segment; no `servers[].url` prefix and no HEAD implied by GET (Ilmarinen confirmed the shape).
      Ilmarinen's item 10 test waits for it.
-   - The version commit moves `debian/control`'s library package to libdannan0.14.
-2. **0.15.0, about January: the SSH server listener** (Ilmarinen, the maintainer's yes,
+3. **Then: the SSH server listener** (Ilmarinen, the maintainer's yes,
    2026-11-29), generic, beside listen/ and the HTTP core: the transport (RFC 4253) and key exchange
    with rekeying, user authentication by public key decided by a callback into the hosted system
    (Dannan keeps no key list), and the connection protocol (channels, windows, exec requests, exit
@@ -133,8 +164,11 @@ coordinator's survey (2026-11-23) of who waits on what, with the maintainer's re
   reruns until a finding from that run is fixed, and to hunt a bug; never on branches or to confirm.
 - No test is run more than 10 times; a suspected flake is made deterministic by reading the code.
 - No patch release until a downstream project needs one (0.13.1 was Macha's).
-- Before the context passes about 200k tokens, write "Resume here" and ask the maintainer for a
-  /clear.
+- Context (the maintainer, 2026-12-03, replacing the 200k hand-off rule): auto-compaction runs at
+  200k; a hook asks once, at about 170k and again after a compaction, to "Rationalise TODO and
+  docs, and prepare for compaction". Then bring this file to the current state with a short
+  "Resume here", move finished items to COMPLETED.md, update the docs the work touched, record
+  decisions, and carry on.
 
 **Where things are built and tested:**
 - The Pi 5 cluster only (jupiter, saturn, neptune, venus; `ssh root@<ip>`, the claim board names
@@ -279,6 +313,22 @@ For AthenaSIP (step 11, not yet): `./build-tests/athenasip_tests` with Redis and
 Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
+
+- (2026-12-03, the maintainer) **The control lane is never starved by bulk data, fixed as
+  backpressure plus a reserve**: a session the ledger cannot serve pauses its reads rather than
+  ending, and a data lane's memory (`MemoryOwner::bulk_frame`) never takes the reassembly
+  reserve. Chosen over a reserve alone (bulk transfers would keep failing on small nodes) and
+  backpressure alone (control could still wait behind bulk).
+- (2026-12-03, the maintainer) **The fix ships as an early 0.14.0, not a 0.13.x patch.** Every
+  header is installed, so the patch ABI gate fails on the new members in `net::Session`,
+  `net::MessageAssembler` and the ledger; suppressing those internal types was declined. 0.14.0
+  is develop as it stands plus the fix; atomic commit, check_openapi and the SSH crypto move to
+  the next minor. Dagda and Ilmarinen move to it.
+- (2026-12-03, the maintainer, relayed) **No release dates**: tag when the gate passes.
+- (2026-12-02, the maintainer) The SSH crypto and listener stay planned with no consumer, after
+  Ilmarinen moved git to the hosts' own OpenSSH.
+- (2026-12-02, the maintainer) check_openapi and a read-only route table were planned for 0.14.0;
+  moved to the next minor on 2026-12-03 (above).
 
 - (2026-11-02, design) **Name: Dannan.** Two libraries: Dannan (network)
   and Dagda (the store). Dagda links Dannan and is a hosted system.
