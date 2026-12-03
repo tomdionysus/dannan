@@ -208,6 +208,9 @@ class Session : public std::enable_shared_from_this<Session> {
   bool ours(uint64_t request_id) const noexcept { return (request_id % 2 == 1) == (_role == Role::dialler); }
   void read_header();
   void read_body(size_t size);
+  // On the strand: charges the fragment read and passes it on, then reads the next; or, when the
+  // ledger cannot hold it now, waits for a release (0.14.0).
+  void admit();
   // On the strand, when a read ends in error: a retirement ending after both ends said so, or
   // a failure.
   void read_ended(const boost::system::error_code& error);
@@ -242,6 +245,8 @@ class Session : public std::enable_shared_from_this<Session> {
   MessageAssembler _assembler;
   std::array<uint8_t, frame_header_size> _header{};
   Bytes _body;
+  // The fragment read and not yet admitted: held while the reader waits for memory.
+  std::optional<WireFragment> _waiting;
   // Writer state, on the strand.
   FrameSealer _sealer;
   Bytes _wire;
