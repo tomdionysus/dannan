@@ -28,6 +28,19 @@ certificates, and the tools; (3) the TLS policy from the Suite; (4) the IoC fixe
 check test; (5) the docs (the restart-together procedure), and the gate. Dagda, Ilmarinen and
 Manannan consume the ports once they exist.
 
+**In progress, step (1):** the port interfaces are committed (9b0e0bf, pushed; they compile with
+-Wall -Wextra on the Pis): `dannan/crypto/{algorithm,ports,certificates,suite}.h`, the HTTP client
+port `dannan/http/requester.h` (`http::Requester`; `http::Exchange` was taken by the server), and
+`dannan/ports.h` (`Ports`; the network port and the io-context runner join it in step 4).
+Manannan writes against them now; Dagda has the commit. Next in step (1): `identity::Hash384`
+(Dagda's ask, below), then the OpenSSL adapters in `dannan/crypto/openssl/` and the fakes, each
+test first from FIPS 203/204/205 and RFC vectors, added to CMake.
+
+**Agreed with Dagda (2026-12-06):** `identity::Hash384`, a fixed 48-byte value type beside
+`Hash256` (comparison, std::hash, hex, a fixed<48> codec read). Dagda's ids move to SHA-384 as
+its layout v20; Dannan's own fingerprints are SHA-384 too, so the type lives here (the placement
+rule: the lowest project that needs it).
+
 **Open, unproven (2026-12-03 evening):** node-two on 0.13 re-dials its control lane to node-one
 about 22 times a minute (867 from 22:55Z) while Ilmarinen's 4b run clones through it, and no data
 lane is up. Ilmarinen had filed this under the 0.13 starvation bug that 0.14.0 fixes, then withdrew
@@ -312,6 +325,12 @@ words, so a session does not re-derive it.
   `build/ioc-audit/report.md`, and its fixes land in 0.15.0 after the crypto ports.
 - (2026-12-06, the maintainer) **0.15.0 is crypto and IoC first.** Atomic commit,
   check_openapi and the SSH crypto follow them.
+- (2026-12-06) **Dannan's HTTP client is a port, `http::Requester`**, with `http::Client` as its
+  adapter, in `Ports`. Why: Manannan asked for an HTTP client; Dannan has had one since 0.13.0, so
+  consumers fake the port rather than each writing a curl adapter.
+- (2026-12-06, Dagda's ask) **`identity::Hash384` is Dannan's.** Why: Dannan's fingerprints are
+  SHA-384, and it is the lowest project needing a fixed 48-byte value, so Dagda does not define
+  its own.
 
 - (2026-12-03, the maintainer) **The control lane is never starved by bulk data, fixed as
   backpressure plus a reserve**: a session the ledger cannot serve pauses its reads rather than
