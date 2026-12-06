@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-06, 0.15.0 (crypto ports and IoC) started.
+Last updated: 2026-12-06, 0.14.1 on main awaiting CI; 0.15.0 step (2) next.
 `COMPLETED.md` is the record; move items across as they land, with what shipped and the gate
 counts. The Cluster Stack's items are numbered as in [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md);
 the library's design is the maintainer's, 2026-11-02, in [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md).
@@ -11,66 +11,44 @@ ACTIVE at the 2026-12-02 rationalisation".
 
 ## Resume here (2026-12-06: building 0.15.0, crypto ports and IoC)
 
-**0.14.0 is cut** (COMPLETED.md, with the gate): the stack's Boost 1.92.0 and the reassembly
-backpressure fix (a bulk data lane pauses its reads on a full ledger instead of ending the session,
-and never takes the control lane's reassembly reserve). Tag `0.14.0` on main.
+**0.14.0 is cut** (COMPLETED.md): the stack's Boost 1.92.0 and the reassembly backpressure fix.
+Its debs are on apt (the maintainer's upload, checked in the live Packages files).
 
-**Done for the release:** Dagda and Ilmarinen told the tag (Dagda gates its 0.7.0 on it; Ilmarinen
-repins with Dagda). The debs for both architectures are staged in
-`../tomcully-apt/incoming/dannan/0.14.0/`; the maintainer uploaded them, checked in the live
-Packages files on both architectures (Lir told). Main's CI failed one test's flake (COMPLETED.md); develop has the fix.
+**In progress (2026-12-06): 0.14.1, the stale exchange's 500, waiting on main's CI.**
+`fix/exchange-serial-0.14` (ef455c7 tests, b5ecd00 fix, 16c9458 release text; gate in
+COMPLETED.md) merged to main as 6a5dd49; its abi step was red on the private
+`http::detail::Connection` only, so the maintainer approved a suppression ("Suppress, fix in
+0.15.0"): f77e511, main e832fd4, pushed. Main's run 47678736443 on e832fd4 is in progress.
+On green: tag `0.14.1` (annotated) on e832fd4 and push it; stage the debs from main's CI packages
+in `../tomcully-apt/incoming/dannan/0.14.1/` and tell Lir they are ready to sign and upload; tell
+Ilmarinen to repin (it reruns its repro) and Manannan; squash onto develop and merge into
+`feature/crypto-ports` (both merge clean, checked); record in COMPLETED.md. On red: no tag, report
+to Lir. Owed to 0.15.0 from it: Exchange keeps its own copy of the head, client and scheme (no
+consumer reads a stale one, checked 2026-12-06).
 
-**Next (2026-12-06, P0): 0.15.0, crypto ports and IoC**, on `feature/crypto-ports` in
-`build/wt-crypto`. The design and order of work are in `TODO/2026-12-06-crypto-ports.md`, the
-audit in `build/ioc-audit/report.md`. Steps: (1) the ports, the OpenSSL adapters and the fakes,
-test first; (2) identity and the channel onto the Suite: handshake v3, custody v2, ML-DSA
-certificates, and the tools; (3) the TLS policy from the Suite; (4) the IoC fixes and the IoC
-check test; (5) the docs (the restart-together procedure), and the gate. Also in 0.15.0 (the maintainer,
-2026-12-06): hidden symbol visibility by default (`-fvisibility=hidden`,
-`-fvisibility-inlines-hidden`) with explicit export macros on the public interface, so abidiff
-sees only the interface; then drop whichever suppressions in `tools/abi-suppressions.ini`
-(std, Boost, http::detail::Connection) it makes unneeded. Dagda, Ilmarinen and
-Manannan consume the ports once they exist.
+**Waiting: the forge mirror** (the maintainer, 2026-12-06, Decisions). Ilmarinen says when
+`/Users/tom/.claude/git.tomcully.com/dannan.token` exists. Then, in dannan and dannan-boost, the
+remote `forge` and a credential helper reading that file, and the first push (`--all`, `--tags`,
+and `refs/remotes/origin/*:refs/heads/*`); after that every origin push also goes to forge.
 
-**Interrupt (2026-12-06): 0.14.1, the stale exchange's 500: built, waiting on the tag.**
-`fix/exchange-serial-0.14` from main, pushed: ef455c7 the tests, b5ecd00 the fix (a per-exchange
-serial in the private Connection, every operation checks it; ABI kept; an added Server constructor
-takes a ScopedLogger for one WARN, method and path, when an exchange is dropped unanswered),
-16c9458 the release text. Gate in COMPLETED.md. The maintainer approved (through Lir): merge to
-main, tag on green. Merged as 6a5dd49 and main pushed; main's run 47677307050 is red on abi (both
-architectures): 169 removed symbols, every one of the private `http::detail::Connection` (only
-forward-declared in any public header) or a template instance of its lambdas. No tag. Proposed to
-Lir: a suppression for that type in `tools/abi-suppressions.ini`; the maintainer approved it
-("Suppress, fix in 0.15.0"), landed as f77e511, main e832fd4. Next: tag on green; as for 0.13.1 (hosted CI there: sanitizers, abidiff against 0.14.0,
-the packages to stage), squash onto develop and merge into `feature/crypto-ports` (both merge
-clean, checked), and tell Ilmarinen (it repins and reruns its repro), Lir, and Manannan (consumer).
-Owed to 0.15.0 from it: Exchange keeps its own copy of the head, client and scheme (a stale one
-reads the current request's; no consumer does, checked 2026-12-06), and the Supervisor test that
-needs root to skip gets a fake filesystem with step (4).
-
-**In progress, step (1)**, every commit pushed on `feature/crypto-ports`:
-- Landed: the port interfaces (9b0e0bf): `dannan/crypto/{algorithm,ports,certificates,suite}.h`,
-  `dannan/http/requester.h` (`http::Requester`) and `dannan/ports.h` (`Ports`; the network port
-  and the io-context runner join it in step 4). `identity::Digest48` (750924f). The OpenSSL
-  adapters: `SystemEntropy`, `EvpHash`, `EvpHmac`, `EvpHkdf`, `EvpAead` (e8ae015), then `EvpKem`,
-  `EvpSigner`, `EvpVerifier`, `Argon2id` (ebd0223), tested against the NIST ACVP cases vendored
-  in `dannan/test/fixtures/nist_acvp.h` (the full sets in `build/nist-acvp/`). SHA-1 and
-  HMAC-SHA1 for the external formats that fix them, no HKDF over SHA-1 (54be95c, the
-  maintainer's "Add, with HMAC-SHA1"). `Crypto.*:CryptoOpenssl.*` 41/41 on build-3, no warnings.
-- Also landed: `crypto::Relaxation` (`admit()`: WARN per use, INFO and false when refused, false
-  when the WARN cannot be written) and `crypto::RelaxedVerifier` in `dannan/crypto/relaxation.h`,
-  and the fakes in `dannan/test/fixtures/crypto_fakes.h` (`SeededEntropy`, a `Counting*` per
-  port). Crypto tests 57/57 on build-3 (`Crypto.*:CryptoOpenssl.*:CryptoFakes.*:RelaxedVerifierTest.*`),
-  the whole suite 1470 passed and one skipped (root), no warnings.
-- Next, in order: the `MemoryOwner` range constants in
-  `dannan/sched/retained_memory.h` (Dagda hosted_first+1..+15, Ilmarinen from +16; Dagda gets
-  the commit); then Lir's Boost pin guard (a consumer's earlier `find_package(Boost)` leaves
-  Debian's 1.83 Boost::headers in place and defeats the 1.92.0 EXACT pin: refuse at configure
-  time naming the culprit, with a CMake test if the tests allow it; Lir gets the commit).
-- Who waits: Manannan (step C on ebd0223; repins to 54be95c for NSEC3, and moves its
-  `dnssec.nsec3` relaxation onto `crypto::Relaxation`, sent). Macha waits for step (2)'s cluster key v2. Dagda waits for step (4)'s commit (Node
-  taking Ports from the root): its roots build their own adapters until then, and its Node takes
-  a WrapSuite of port references from its root, never through Context.
+**Next (P0): 0.15.0, crypto ports and IoC**, on `feature/crypto-ports` in `build/wt-crypto`,
+every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`; the audit:
+`build/ioc-audit/report.md`.
+- **Step (1) done:** the port interfaces (9b0e0bf), `identity::Digest48` (750924f), the OpenSSL
+  adapters (e8ae015, ebd0223; NIST ACVP vectors in `dannan/test/fixtures/nist_acvp.h`), SHA-1 and
+  HMAC-SHA1 for external formats (54be95c), `crypto::Relaxation`, `RelaxedVerifier` and the fakes
+  (8007e84). Crypto tests 57/57, suite 1470 passed and one skipped (root) on build-3. Also: the
+  `MemoryOwner` ranges for Dagda and Ilmarinen (94716fd) and Lir's Boost pin guard (07ff1f1).
+- **Step (2) next:** identity and `net/channel` onto the Suite: handshake v3, custody v2, ML-DSA-65
+  certificates through `crypto::Certificates`, the cluster key v2 (`derive(label, size)`), NodeId
+  random, SHA-384 fingerprints, and the tools. Macha waits on the cluster key v2.
+- Then (3) the TLS policy from the Suite (a listener's ordered groups, classical only under a
+  named Relaxation, the negotiated group per connection); (4) the IoC fixes and the IoC check
+  test, with a fake filesystem for Supervisor.ADirectoryThatCannotBeListedIsWarnedOf (Dagda waits
+  for its Ports commit); (5) the docs, the restart-together procedure, and the gate. Also hidden
+  symbol visibility with export macros, then drop the suppressions it makes unneeded.
+- Who waits: Manannan (on 54be95c; moves `dnssec.nsec3` onto `crypto::Relaxation`), Macha (step 2),
+  Dagda (step 4), Ilmarinen (check_openapi waits for 0.15.0).
 
 **External cases (2026-12-06):** Manannan's eight and Macha's five (macha_client_tls included)
 are in the design's table; Dagda, Pi5 WiFi SDR and a private project have none. Ilmarinen's answer: Debian's
@@ -79,17 +57,6 @@ git (GnuTLS 3.8.9) cannot do X25519MLKEM768, so it proposes to Lir the relaxatio
 plus the ECDSA WebPKI certificate, certbot's ACME and SSH keys. Ruled by the maintainer
 (2026-12-06, relayed by the coordinating session): "Accept, logged" (Decisions). Dannan's part, step (3): a listener's ordered group list,
 a classical group only under a named Relaxation, and the negotiated group exposed per connection.
-
-**Closed (2026-12-06): the node-two redials.** Ilmarinen's counters showed node-one's ledger
-full (726 of 768 MiB, nothing reclaimable) and, on the callers, dials and connections_created
-rising together with retired flat: 0.13's known case of a session ended under a full ledger, so
-each failed call redialled. The pressure was Ilmarinen's piece cache (its fc3004a); 0.14.0's
-backpressure fix removes the redial. Nothing new in Dannan.
-
-**Who waits:** Ilmarinen's live nodes stay on its mitigation (at most two pieces in flight per
-fetch, `ReaderLimits::pieces_in_flight`) until it repins. Dagda 0.6.0 is tagged on Dannan 0.13.0
-and moves to 0.14.0 first thing, then cuts its next minor. Ilmarinen's check_openapi test waits for
-0.15.0.
 
 **Sent (2026-12-06):** the design to the coordinating session, Dagda, Ilmarinen and Manannan
 (they consume the ports. The RSA and ECC code is kept, the maintainer 2026-12-06, so nothing
@@ -347,13 +314,16 @@ For AthenaSIP (step 11, not yet): `./build-tests/athenasip_tests` with Redis and
 
 ## Decisions
 
-- 2026-12-06, the maintainer: 0.14.1's abi step may suppress the private `http::detail::Connection`
-  (only forward-declared in public headers); the root fix is hidden visibility in 0.15.0.
-
 Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- (2026-12-06, the maintainer, directly) **Every push is mirrored to git.tomcully.com** ("Yes, mirror
+  there (Recommended)"): dannan and dannan-boost, all branches and tags, remote `forge`, HTTPS
+  with a token file read by a credential helper; never --mirror, never force.
+- (2026-12-06, the maintainer, through Lir) **0.14.1's abi step suppresses the private
+  `http::detail::Connection`** ("Suppress, fix in 0.15.0"): a type every public header only
+  forward-declares is not interface; the root fix is hidden visibility in 0.15.0.
 - (2026-12-06, the maintainer) **The stale exchange fix ships as 0.14.1**, a patch from main
   ("Patch 0.14.1 (Recommended)"), ahead of the 0.15.0 crypto work; Lir set the same order. A
   consumer's report, so it needed his word (the consumer-asks rule): the hole is Dannan's and
