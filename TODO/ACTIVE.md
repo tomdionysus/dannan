@@ -18,8 +18,10 @@ Its debs are on apt (the maintainer's upload, checked in the live Packages files
 `fix/exchange-serial-0.14` (ef455c7 tests, b5ecd00 fix, 16c9458 release text; gate in
 COMPLETED.md) merged to main as 6a5dd49; its abi step was red on the private
 `http::detail::Connection` only, so the maintainer approved a suppression ("Suppress, fix in
-0.15.0"): f77e511, main e832fd4, pushed. Main's run 47678736443 on e832fd4 is in progress.
-On green: tag `0.14.1` (annotated) on e832fd4 and push it; stage the debs from main's CI packages
+0.15.0"): f77e511, main e832fd4. That run's abi was red again on 63 ELF-only symbols (a template
+instance names the namespace by substitution, `NS7_4http6detail10Connection`), so the symbol
+patterns dropped "6dannan" (2e06d07, same type, pushed; every removed symbol checked to match on
+both architectures). On green: tag `0.14.1` (annotated) on 2e06d07 and push it; stage the debs from main's CI packages
 in `../tomcully-apt/incoming/dannan/0.14.1/` and tell Lir they are ready to sign and upload; tell
 Ilmarinen to repin (it reruns its repro) and Manannan; squash onto develop and merge into
 `feature/crypto-ports` (both merge clean, checked); record in COMPLETED.md. On red: no tag, report
