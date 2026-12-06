@@ -46,10 +46,15 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   random, SHA-384 fingerprints, and the tools. Macha waits on the cluster key v2.
   Sub-steps, each test first (scoped 2026-12-06; about 50 files touch these types, the most in
   `dannan/test/net_channel_test.cpp`, `identity_key_custody_test.cpp`, `fuzz/handshake_fuzz.cpp`):
-  (a) `ClusterKey` v2 (today `dannan/identity/cluster_key.h`: master/auth/cluster_id arrays,
-  `from_master`, `derive(label)`, `load_cluster_key(path)` on ifstream and `sha256`) becomes a
-  Secret master plus `const crypto::Kdf&`, `derive(label, size)`, and `load_cluster_key(FileSystem&,
-  path, Hash&, Kdf&)` with the /2 labels; Macha told when it lands. (b) An OpenSSL
+  (a) **In progress, uncommitted in `build/wt-crypto`:** `ClusterKey` v2 is written
+  (`ClusterKey(Secret, shared_ptr<const Kdf>, ClusterKeyLabels)`, `derive(label, size)`,
+  `load_cluster_key(FileSystem&, path, Hash&, kdf, labels)`, labels `cluster_key_v2` and Macha's
+  `cluster_key_v1`; tests in `dannan/test/identity_cluster_key_test.cpp`, known answers computed
+  apart in Python). Callers ported: node_settings (a `ClusterKeyReader` from the root), Node and
+  NodeIdentity (`std::optional<ClusterKey>`), the channel, both node roots, dannan-bench, and the
+  tests through `dannan/test/fixtures/cluster_key.h`. Left: `fuzz/handshake_fuzz.cpp` (fills the
+  old fields from a function-static), `test/fixtures/bare_peer.h`, a test for `derive_key` without a
+  key; then format, build and run on a claimed Pi, commit, push, tell Macha and Lir (the finding). (b) An OpenSSL
   `crypto::Certificates` adapter (none exists yet in `dannan/crypto/openssl/adapters.h`) for ML-DSA-65
   CA and node certificates and revocations. (c) `net/channel` v3: `Credentials` and the handshake
   take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
@@ -335,6 +340,18 @@ words, so a session does not re-derive it.
 - (2026-12-06, the maintainer, directly) **Every push is mirrored to git.tomcully.com** ("Yes, mirror
   there (Recommended)"): dannan and dannan-boost, all branches and tags, remote `forge`, HTTPS
   with a token file read by a credential helper; never --mirror, never force.
+- (2026-12-06, this session) **A `ClusterKey` holds its Kdf by `shared_ptr<const crypto::Kdf>`**,
+  not the `const Kdf&` the design wrote: the key is a value copied through NodeConfig,
+  Credentials, NodeIdentity and Macha's bridge, and a reference would dangle once the root's
+  adapter went. The root still makes the adapter; the key only keeps it alive.
+- (2026-12-06, this session, a finding) **A node with no cluster key derives nothing**: until now
+  a certificate-only node held an all-zero `ClusterKey{}` and `Context::derive_key` derived hosted
+  systems' keys from that public master. `NodeConfig::key` is now optional and `derive_key`
+  throws `logic_error` without one. A node with neither key nor certificate still starts (Mimir
+  runs a cluster of one with neither). Reported to Lir with the commit.
+- (2026-12-06, this session) **The v2 labels change the v1 wire's auth and every derived key**:
+  this is inside 0.15.0's restart-together plan; a hosted system opens data kept under v1 by
+  loading a `cluster_key_v1` key in its own root.
 - (2026-12-06, the maintainer, through Lir) **Dannan stays a shared library with the ABI gate**
   ("Shared, hidden symbols", over linking statically and dropping the gate): libdannan0.x stays,
   patches keep their ABI. 0.15.0 builds with `-fvisibility=hidden` and
