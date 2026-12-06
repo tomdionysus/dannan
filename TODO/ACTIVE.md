@@ -57,7 +57,8 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   named Relaxation, the negotiated group per connection); (4) the IoC fixes and the IoC check
   test, with a fake filesystem for Supervisor.ADirectoryThatCannotBeListedIsWarnedOf (Dagda waits
   for its Ports commit); (5) the docs, the restart-together procedure, and the gate. Also hidden
-  symbol visibility with export macros, then drop the suppressions it makes unneeded.
+  symbol visibility with export macros (ruled), then drop the suppressions it makes unneeded, and a
+  build check that fails on any symbol exported outside the export list.
 - Who waits: Manannan (on 54be95c; moves `dnssec.nsec3` onto `crypto::Relaxation`), Macha (step 2),
   Dagda (step 4), Ilmarinen (check_openapi waits for 0.15.0).
 
@@ -332,6 +333,12 @@ words, so a session does not re-derive it.
 - (2026-12-06, the maintainer, directly) **Every push is mirrored to git.tomcully.com** ("Yes, mirror
   there (Recommended)"): dannan and dannan-boost, all branches and tags, remote `forge`, HTTPS
   with a token file read by a credential helper; never --mirror, never force.
+- (2026-12-06, the maintainer, through Lir) **Dannan stays a shared library with the ABI gate**
+  ("Shared, hidden symbols", over linking statically and dropping the gate): libdannan0.x stays,
+  patches keep their ABI. 0.15.0 builds with `-fvisibility=hidden` and
+  `-fvisibility-inlines-hidden`, exports the public interface by explicit macros, removes every
+  suppression that no longer applies (both `detail::Connection` patterns included), and adds a
+  check that fails the build when a symbol outside the export list is exported.
 - (2026-12-06, the maintainer, through Lir) **0.14.1's abi step suppresses the private
   `http::detail::Connection`** ("Suppress, fix in 0.15.0"): a type every public header only
   forward-declares is not interface; the root fix is hidden visibility in 0.15.0.
