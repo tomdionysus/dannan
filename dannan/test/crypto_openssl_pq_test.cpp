@@ -368,6 +368,20 @@ TEST(CryptoOpenssl, RsaIsVerifiedButNeverMade) {
   }
 }
 
+// SHA-1, for the formats that fix it: FIPS 180's "abc", RFC 2202's first HMAC-SHA1 case. No HKDF.
+TEST(CryptoOpenssl, Sha1IsAHashAndAnHmacOnly) {
+  const openssl::EvpHash hash(alg::sha1);
+  EXPECT_EQ(hash.id(), alg::sha1);
+  EXPECT_EQ(hash.digest(text("abc")), from_hex("a9993e364706816aba3e25717850c26c9cd0d89d"));
+  const openssl::EvpHmac hmac(alg::sha1);
+  EXPECT_EQ(hmac.id(), alg::sha1 + alg::hmac_offset);
+  const Bytes key(20, 0x0b);
+  const auto tag = hmac.compute(key, text("Hi There"));
+  EXPECT_EQ(tag, from_hex("b617318655057264e28bc0b6fb378c8ef146be00"));
+  EXPECT_TRUE(hmac.verify(key, text("Hi There"), tag));
+  EXPECT_THROW(openssl::EvpHkdf(alg::sha1), std::invalid_argument);
+}
+
 // The Argon2 reference implementation's test (phc-winner-argon2, test.c): Argon2id version 19,
 // t=2, m=2^16 KiB, p=1, "password" under "somesalt".
 TEST(CryptoOpenssl, Argon2idMatchesTheReferenceImplementation) {
