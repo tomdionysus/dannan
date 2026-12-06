@@ -40,7 +40,10 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   Sub-steps, each test first (scoped 2026-12-06; about 50 files touch these types, the most in
   `dannan/test/net_channel_test.cpp`, `identity_key_custody_test.cpp`, `fuzz/handshake_fuzz.cpp`):
   (a) **Done** (COMPLETED.md): the cluster key v2, every caller ported, 1477 passed and 1 skipped
-  on build-2. Dagda changes its Node and StorageKey to match when told the commit. (b) **Done** (COMPLETED.md): `crypto::openssl::X509Certificates`, 1491 passed
+  on build-2. Dagda is on it: feature/wrap2 6d73852 (its root loads v1 by name for domain v1's
+  StorageKey; `dagda::Node` takes the key in its constructor and refuses a null one), gate on
+  build-2 against crypto-ports 1310 ran, 1307 passed and 3 permission cases passed unprivileged;
+  its v2 store-key pin comes with v20. (b) **Done** (COMPLETED.md): `crypto::openssl::X509Certificates`, 1491 passed
   and 1 skipped on build-3. Found for (c): `identity::free_of_rsa` passes only EC and EdDSA keys,
   so it must learn ML-DSA and SLH-DSA; the DNNREV01 set caps a signature at 512 bytes, so
   revocations need DNNREV02 (cap about 32 KiB). (c) `net/channel` v3: `Credentials` and the handshake
