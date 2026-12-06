@@ -16,9 +16,9 @@ Its debs are on apt (the maintainer's upload, checked in the live Packages files
 
 **0.14.1 is tagged** (2026-12-06): `0.14.1` (annotated, tag object 5c0e59f) on 2e06d07, main's run
 47694038769 all green; squashed onto develop (d2a2a79), merged into `feature/crypto-ports`. Its
-debs (run 47694038769 attempt 3, artifacts 16008281874 and 16007539876, all 0.14.1) are staged in
-`../tomcully-apt/incoming/dannan/0.14.1/`, ten packages; Lir told to sign and upload, Ilmarinen
-and Manannan told to repin. Owed to 0.15.0 from it: Exchange keeps its own copy of the head,
+debs (run 47694038769 attempt 3, artifacts 16008281874 and 16007539876, all 0.14.1) are signed and
+published by the maintainer; the live Packages files serve all ten at 0.14.1 with the staged
+SHA-256s (checked 2026-12-06). Ilmarinen repinned (f0d34a2); Manannan told. Owed to 0.15.0 from it: Exchange keeps its own copy of the head,
 client and scheme.
 
 **Waiting: the forge mirror** (the maintainer, 2026-12-06, Decisions). Ilmarinen says when
