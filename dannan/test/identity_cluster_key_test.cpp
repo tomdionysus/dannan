@@ -234,5 +234,16 @@ TEST_F(ClusterKeyTest, StoreKeysCarryOverThroughV1Only) {
   EXPECT_FALSE(v2.derive("macha/storage/v1", 32) == v1.derive("macha/storage/v1", 32));
 }
 
+// Where the stores move (the maintainer, 2026-12-06, through the coordinating session): the v1
+// load is a bridge. Dagda's v20 migration, and Louhi's in turn, re-encrypt each store under a key
+// derived from v2 (HKDF-SHA384 over the SHA-384 master), then the root stops loading v1, and the
+// release after deletes it. These are the keys they move to, computed apart from Dannan.
+TEST_F(ClusterKeyTest, StoreKeysMoveToTheseV2Keys) {
+  write("/k", "known answer secret\n");
+  const auto v2 = load("/k");
+  EXPECT_EQ(hex(v2.derive("dagda/storage/2", 32).reveal()), "eec8742b28a0085f318af3a72c787ab9e6b076d336e2cdb30ccde7a0e7304abc");
+  EXPECT_EQ(hex(v2.derive("louhi/storage/2", 32).reveal()), "cc5c45eef11f32460f8fadb95a2c7af702a8f60020ee52cdbac9c9da75bfe9e4");
+}
+
 }  // namespace
 }  // namespace dannan::identity
