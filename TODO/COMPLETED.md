@@ -3,6 +3,24 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.14.1, 2026-12-06: an exchange released or called after its answer leaves the next request alone (built, not yet tagged)
+
+Ilmarinen's report: `Exchange::~Exchange` posted `Connection::unanswered()`, which checked only the
+connection's current state, so a late release of an answered exchange answered the next
+keep-alive request 500, and a late call acted on the next request. The maintainer chose a patch
+from main. Branch `fix/exchange-serial-0.14` off main (32a58dd): ef455c7 the tests, b5ecd00 the
+fix, 16c9458 the release text. The ABI is 0.14.0's: the serial lives in the private Connection; one
+constructor is added, `Server(..., status::ScopedLogger)`, for a WARN when an exchange is dropped
+unanswered (Lir's ask).
+- Red at ef455c7 on build-1, three runs out of three: 500 where 202 was expected, and the
+  stale body "stale" answering the next request.
+- Release build and suite of 16c9458 (build-1): HttpServer 25/25 three times; 1433 tests,
+  1432 passed as root, and the one root skips (`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`)
+  passed as nobody in a private mount namespace: 0 skipped. No warnings.
+- Consumers checked for reads of a stale exchange's head, client or scheme: none (Ilmarinen,
+  Manannan; Macha and Dagda don't use dannan::http).
+- Waiting on the tag, then main's merge and its hosted CI.
+
 ## 0.14.0, 2026-12-03: the stack's Boost 1.92.0, and bulk transfers can no longer starve the control lane
 
 A new minor, cut early for one fix (the maintainer's order, relayed by the coordinating session:
