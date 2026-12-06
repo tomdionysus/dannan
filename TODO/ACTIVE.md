@@ -34,7 +34,13 @@ lane is up. Ilmarinen had filed this under the 0.13 starvation bug that 0.14.0 f
 that: the timing matches but there is no close reason. It is asked to run node-two with debug for
 scope "net", which logs the close reason, and to log `context.budget().stats()` (ledger owners and
 used bytes). A full ledger means it is the known bug, fixed by 0.14.0. A ledger with room means
-something new: report it to the maintainer before any change.
+something new: report it to the maintainer before any change. 2026-12-06: on debug, 16 redials
+in 6 minutes and no close line on either side, so these are silent closes (retired, stopped or
+an association reset). Ilmarinen's `/health` showed `"checks":[]`, which cannot be Dannan's
+readiness (it always lists dannan.clock and dannan.memory), so it proves nothing about the
+ledger. Asked: log `Node::client_stats()` (retired against connections_created) and
+`budget().stats()` once a minute on both nodes. A rising `retired` means reconciliation churn,
+a new Dannan bug.
 
 **Who waits:** Ilmarinen's live nodes stay on its mitigation (at most two pieces in flight per
 fetch, `ReaderLimits::pieces_in_flight`) until it repins. Dagda 0.6.0 is tagged on Dannan 0.13.0
