@@ -43,19 +43,6 @@ enum class MemoryOwner : uint16_t {
   hosted_first = 256,
 };
 
-/// Each hosted system's range of owners, registered here before it numbers one, so two systems in
-/// one process never take the same number (Dagda's ask, 2026-12-06; the lowest project every
-/// system reaches keeps the record). A system casts its own numbers to MemoryOwner; Dannan never
-/// reads meaning into them. A new system takes the next range after the last one here.
-inline constexpr uint16_t hosted_owner_base = static_cast<uint16_t>(MemoryOwner::hosted_first);
-/// Dagda: hosted_first + 1 to + 15 (its object payloads at + 1).
-inline constexpr uint16_t dagda_owners_first = hosted_owner_base + 1;
-inline constexpr uint16_t dagda_owners_last = hosted_owner_base + 15;
-/// Ilmarinen: from hosted_first + 16 (its piece cache), open at the top until a later system
-/// registers after it.
-inline constexpr uint16_t ilmarinen_owners_first = hosted_owner_base + 16;
-static_assert(dagda_owners_first > hosted_owner_base && dagda_owners_last < ilmarinen_owners_first, "hosted owner ranges overlap");
-
 /// The ledger as it stands, for Status.
 struct RetainedMemoryStats {
   /// The total budget.
