@@ -5,8 +5,6 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-#include "dannan/crypto/openssl/adapters.h"
-
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
@@ -14,18 +12,24 @@
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
+#include <openssl/objects.h>
 #include <openssl/params.h>
 #include <openssl/rand.h>
 #include <openssl/x509.h>
+#include <openssl/x509v3.h>
 
 #include <algorithm>
 #include <array>
 #include <climits>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/identity/node_id.h"
 #include "dannan/identity/password.h"
+#include "dannan/net/codec.h"
 
 namespace dannan::crypto::openssl {
 
@@ -423,6 +427,257 @@ std::optional<Bytes> ecdsa_der(std::span<const uint8_t> raw, size_t field) {
   return out;
 }
 
+// X.509 (X509Certificates).
+
+using X509Pointer = std::unique_ptr<X509, decltype(&X509_free)>;
+using Names = std::unique_ptr<GENERAL_NAMES, decltype(&GENERAL_NAMES_free)>;
+
+constexpr std::string_view revocation_label = "dannan/revocation/2";
+constexpr std::string_view node_uri_prefix = "dannan:node:";
+
+// Every signature the adapter makes, for telling a key the adapter could certify from one it
+// never will (RSA, DSA, a key exchange's).
+constexpr std::array<AlgorithmId, 9> signature_algorithms{
+    algorithm::ml_dsa_44, algorithm::ml_dsa_65, algorithm::ml_dsa_87, algorithm::slh_dsa_sha2_128s, algorithm::slh_dsa_sha2_256s, algorithm::ed25519,
+    algorithm::ed448,     algorithm::es256,     algorithm::es384};
+
+// The X.509 signature algorithm of each signature the adapter makes (RFC 9881 for ML-DSA, RFC
+// 9909 for SLH-DSA, RFC 8410 for EdDSA, RFC 5758 for ECDSA: none takes parameters); NID_undef for
+// any other, RSA included.
+int x509_signature(AlgorithmId id) {
+  switch (id) {
+    case algorithm::ml_dsa_44:
+      return NID_ML_DSA_44;
+    case algorithm::ml_dsa_65:
+      return NID_ML_DSA_65;
+    case algorithm::ml_dsa_87:
+      return NID_ML_DSA_87;
+    case algorithm::slh_dsa_sha2_128s:
+      return NID_SLH_DSA_SHA2_128s;
+    case algorithm::slh_dsa_sha2_256s:
+      return NID_SLH_DSA_SHA2_256s;
+    case algorithm::ed25519:
+      return NID_ED25519;
+    case algorithm::ed448:
+      return NID_ED448;
+    case algorithm::es256:
+      return NID_ecdsa_with_SHA256;
+    case algorithm::es384:
+      return NID_ecdsa_with_SHA384;
+    default:
+      return NID_undef;
+  }
+}
+
+int required_x509_signature(const Signer& signer) {
+  const int nid = x509_signature(signer.id());
+  if (nid == NID_undef) throw std::invalid_argument("the signer's algorithm has no X.509 identifier here");
+  return nid;
+}
+
+void put_der_length(Bytes& out, size_t size) {
+  if (size < 0x80) {
+    out.push_back(static_cast<uint8_t>(size));
+    return;
+  }
+  std::array<uint8_t, sizeof(size_t)> digits{};
+  size_t count = 0;
+  for (; size; size >>= 8) digits[count++] = static_cast<uint8_t>(size & 0xFF);
+  out.push_back(static_cast<uint8_t>(0x80 | count));
+  while (count) out.push_back(digits[--count]);
+}
+
+// One DER element's header at `at`: its header's size and its content's. Nothing for a header that
+// runs past `der` or a content that does: an indefinite or over-long length included.
+std::optional<std::pair<size_t, size_t>> der_header(std::span<const uint8_t> der, size_t at) {
+  if (der.size() < 2 || at > der.size() - 2) return std::nullopt;
+  const uint8_t first = der[at + 1];
+  size_t header = 2;
+  size_t content = first;
+  if (first >= 0x80) {
+    const size_t digits = first & 0x7F;
+    if (digits == 0 || digits > 4 || digits > der.size() - at - 2) return std::nullopt;
+    content = 0;
+    for (size_t i = 0; i < digits; ++i) content = (content << 8) | der[at + 2 + i];
+    header += digits;
+  }
+  if (content > der.size() - at - header) return std::nullopt;
+  return std::pair{header, content};
+}
+
+// The TBSCertificate's own bytes, the first element of a Certificate's SEQUENCE.
+std::optional<std::span<const uint8_t>> tbs_of(std::span<const uint8_t> certificate) {
+  const auto outer = der_header(certificate, 0);
+  if (!outer) return std::nullopt;
+  const auto inner = der_header(certificate, outer->first);
+  if (!inner) return std::nullopt;
+  return certificate.subspan(outer->first, inner->first + inner->second);
+}
+
+void set_validity(X509* x509, const Validity& validity) {
+  if (validity.length.count() < 0) throw std::invalid_argument("a validity that ends before it starts");
+  const auto length = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(validity.length).count());
+  if (!ASN1_TIME_set(X509_getm_notBefore(x509), static_cast<time_t>(validity.not_before_unix_ms / 1000)) ||
+      !ASN1_TIME_set(X509_getm_notAfter(x509), static_cast<time_t>((validity.not_before_unix_ms + length) / 1000)))
+    throw std::runtime_error("cannot set a certificate's validity");
+}
+
+// A version 3 certificate over `public_key`, its subject CN=`common_name`, yet to be signed.
+X509Pointer unsigned_certificate(uint64_t serial, const Validity& validity, const std::string& common_name, std::span<const uint8_t> public_key) {
+  const unsigned char* cursor = public_key.data();
+  Key key(public_key.empty() ? nullptr : d2i_PUBKEY_ex(nullptr, &cursor, length(public_key.size()), nullptr, nullptr), EVP_PKEY_free);
+  if (!key || cursor != public_key.data() + public_key.size()) {
+    ERR_clear_error();
+    throw std::invalid_argument("not a SubjectPublicKeyInfo");
+  }
+  if (std::none_of(signature_algorithms.begin(), signature_algorithms.end(), [&](AlgorithmId id) { return scheme_key(scheme_of(id, false), key.get()); }))
+    throw std::invalid_argument("not a key of a signature this adapter makes");
+  X509Pointer x509(X509_new(), X509_free);
+  if (!x509 || X509_set_version(x509.get(), X509_VERSION_3) != 1 || ASN1_INTEGER_set_uint64(X509_get_serialNumber(x509.get()), serial) != 1)
+    throw std::runtime_error("cannot make a certificate");
+  set_validity(x509.get(), validity);
+  if (X509_NAME_add_entry_by_txt(X509_get_subject_name(x509.get()), "CN", MBSTRING_UTF8, reinterpret_cast<const unsigned char*>(common_name.c_str()), -1, -1,
+                                 0) != 1 ||
+      X509_set_pubkey(x509.get(), key.get()) != 1)
+    throw std::runtime_error("cannot make a certificate");
+  return x509;
+}
+
+void add_extension(X509* x509, int nid, const char* value) {
+  X509_EXTENSION* extension = X509V3_EXT_conf_nid(nullptr, nullptr, nid, value);
+  const int added = extension ? X509_add_ext(x509, extension, -1) : 0;
+  X509_EXTENSION_free(extension);
+  if (added != 1) throw std::runtime_error(std::string("cannot add certificate extension ") + OBJ_nid2sn(nid));
+}
+
+// RFC 7093 method 1: the leftmost 160 bits of SHA-256 over the subjectPublicKey's bits.
+void add_subject_key_id(X509* x509) {
+  const ASN1_BIT_STRING* bits = X509_get0_pubkey_bitstr(x509);
+  std::array<uint8_t, 32> digest{};
+  unsigned int size = 0;
+  std::unique_ptr<ASN1_OCTET_STRING, decltype(&ASN1_OCTET_STRING_free)> id(ASN1_OCTET_STRING_new(), ASN1_OCTET_STRING_free);
+  if (!bits || !id ||
+      EVP_Digest(ASN1_STRING_get0_data(bits), static_cast<size_t>(ASN1_STRING_length(bits)), digest.data(), &size, EVP_sha256(), nullptr) != 1 ||
+      ASN1_OCTET_STRING_set(id.get(), digest.data(), 20) != 1 || X509_add1_ext_i2d(x509, NID_subject_key_identifier, id.get(), 0, X509V3_ADD_DEFAULT) != 1)
+    throw std::runtime_error("cannot add a subject key identifier");
+}
+
+// The issuer's subject key identifier as this certificate's authority key identifier; none when
+// the issuer has none.
+void add_authority_key_id(X509* x509, const X509* issuer) {
+  const ASN1_OCTET_STRING* issuer_id = X509_get0_subject_key_id(const_cast<X509*>(issuer));
+  if (!issuer_id) return;
+  std::unique_ptr<AUTHORITY_KEYID, decltype(&AUTHORITY_KEYID_free)> id(AUTHORITY_KEYID_new(), AUTHORITY_KEYID_free);
+  if (!id || !(id->keyid = ASN1_OCTET_STRING_dup(issuer_id)) || X509_add1_ext_i2d(x509, NID_authority_key_identifier, id.get(), 0, X509V3_ADD_DEFAULT) != 1)
+    throw std::runtime_error("cannot add an authority key identifier");
+}
+
+void add_name(GENERAL_NAMES* names, const AltName& name) {
+  std::unique_ptr<GENERAL_NAME, decltype(&GENERAL_NAME_free)> general(GENERAL_NAME_new(), GENERAL_NAME_free);
+  if (!general) throw std::runtime_error("cannot make a subjectAltName");
+  if (name.kind == AltName::Kind::ip) {
+    ASN1_OCTET_STRING* address = a2i_IPADDRESS(name.value.c_str());
+    if (!address) {
+      ERR_clear_error();
+      throw std::invalid_argument("not an IP address: " + name.value);
+    }
+    GENERAL_NAME_set0_value(general.get(), GEN_IPADD, address);
+  } else {
+    ASN1_IA5STRING* text = ASN1_IA5STRING_new();
+    if (!text || ASN1_STRING_set(text, name.value.data(), length(name.value.size())) != 1) {
+      ASN1_IA5STRING_free(text);
+      throw std::runtime_error("cannot make a subjectAltName");
+    }
+    GENERAL_NAME_set0_value(general.get(), name.kind == AltName::Kind::dns ? GEN_DNS : GEN_URI, text);
+  }
+  if (!sk_GENERAL_NAME_push(names, general.get())) throw std::runtime_error("cannot make a subjectAltName");
+  general.release();
+}
+
+void add_alt_names(X509* x509, const std::vector<AltName>& alt_names) {
+  Names names(sk_GENERAL_NAME_new_null(), GENERAL_NAMES_free);
+  if (!names) throw std::runtime_error("cannot make a subjectAltName");
+  for (const auto& name : alt_names) add_name(names.get(), name);
+  if (X509_add1_ext_i2d(x509, NID_subject_alt_name, names.get(), 0, X509V3_ADD_DEFAULT) != 1) throw std::runtime_error("cannot add a subjectAltName");
+}
+
+// Signs `x509` through the port: OpenSSL encodes the TBSCertificate with its signature algorithm
+// set to the signer's, the signer signs those bytes, and the Certificate is written around them.
+identity::Certificate signed_through(X509* x509, const Signer& signer, const Secret& key) {
+  const int nid = required_x509_signature(signer);
+  auto* inner = const_cast<X509_ALGOR*>(X509_get0_tbs_sigalg(x509));
+  if (X509_ALGOR_set0(inner, OBJ_nid2obj(nid), V_ASN1_UNDEF, nullptr) != 1) throw std::runtime_error("cannot set a certificate's signature algorithm");
+  const int tbs_size = i2d_re_X509_tbs(x509, nullptr);
+  const int algorithm_size = i2d_X509_ALGOR(inner, nullptr);
+  if (tbs_size <= 0 || algorithm_size <= 0) throw std::runtime_error("cannot encode a certificate");
+  Bytes tbs(static_cast<size_t>(tbs_size));
+  Bytes algorithm_der(static_cast<size_t>(algorithm_size));
+  unsigned char* cursor = tbs.data();
+  i2d_re_X509_tbs(x509, &cursor);
+  cursor = algorithm_der.data();
+  i2d_X509_ALGOR(inner, &cursor);
+  auto signature = signer.sign(key, tbs);
+  if (const auto field = scheme_of(signer.id(), false).field) {
+    auto der = ecdsa_der(signature, field);
+    if (!der) throw std::runtime_error("the signer's ECDSA signature is not its curve's width");
+    signature = std::move(*der);
+  }
+  Bytes bits{0x03};
+  put_der_length(bits, signature.size() + 1);
+  bits.push_back(0);  // no unused bits
+  bits.insert(bits.end(), signature.begin(), signature.end());
+  Bytes certificate{0x30};
+  put_der_length(certificate, tbs.size() + algorithm_der.size() + bits.size());
+  certificate.insert(certificate.end(), tbs.begin(), tbs.end());
+  certificate.insert(certificate.end(), algorithm_der.begin(), algorithm_der.end());
+  certificate.insert(certificate.end(), bits.begin(), bits.end());
+  return identity::Certificate::from_der(certificate);
+}
+
+// Whether `certificate` is signed, with the verifier's algorithm and no parameters in either of
+// its AlgorithmIdentifiers, under `issuer_key`.
+bool signature_holds(const Verifier& verifier, int nid, const identity::Certificate& certificate, std::span<const uint8_t> issuer_key) {
+  const ASN1_BIT_STRING* signature = nullptr;
+  const X509_ALGOR* outer = nullptr;
+  X509_get0_signature(&signature, &outer, certificate.native_handle());
+  const X509_ALGOR* inner = X509_get0_tbs_sigalg(certificate.native_handle());
+  const ASN1_OBJECT* object = nullptr;
+  int parameter = 0;
+  X509_ALGOR_get0(&object, &parameter, nullptr, outer);
+  if (!signature || OBJ_obj2nid(object) != nid || parameter != V_ASN1_UNDEF || X509_ALGOR_cmp(outer, inner) != 0) return false;
+  if ((signature->flags & ASN1_STRING_FLAG_BITS_LEFT) && (signature->flags & 0x07)) return false;
+  const auto der = certificate.der();
+  const auto tbs = tbs_of(der);
+  if (!tbs) return false;
+  std::span<const uint8_t> value(ASN1_STRING_get0_data(signature), static_cast<size_t>(ASN1_STRING_length(signature)));
+  Bytes raw;
+  if (const auto field = scheme_of(verifier.id(), true).field) {
+    try {
+      raw = ecdsa_raw(value, field);
+    } catch (const std::runtime_error&) {
+      ERR_clear_error();
+      return false;
+    }
+    value = raw;
+  }
+  return verifier.verify(issuer_key, *tbs, value);
+}
+
+bool key_is(const SignatureScheme& scheme, const identity::Certificate& certificate) {
+  const EVP_PKEY* key = X509_get0_pubkey(certificate.native_handle());
+  return key && scheme_key(scheme, key);
+}
+
+Bytes unsigned_revocation(const identity::Revocation& revocation) {
+  net::Writer writer;
+  writer.raw(std::span(reinterpret_cast<const uint8_t*>(revocation_label.data()), revocation_label.size()));
+  writer.fixed(revocation.node.bytes);
+  writer.u64(revocation.serial);
+  writer.u64(revocation.revoked_unix_ms);
+  writer.string(revocation.reason);
+  return writer.take();
+}
+
 }  // namespace
 
 void SystemEntropy::fill(std::span<uint8_t> out) {
@@ -696,6 +951,84 @@ bool Argon2id::verify(const Secret& password, std::string_view stored) const noe
 
 Secret Argon2id::derive(const Secret& password, std::span<const uint8_t> salt, const PasswordCost& cost, size_t length) const {
   return identity::argon2id(password.reveal(), salt, {cost.memory_kib, cost.iterations, cost.lanes}, length);
+}
+
+identity::Certificate X509Certificates::make_ca(const Signer& signer, const Secret& ca_key, const std::string& name, const Validity& validity) const {
+  required_x509_signature(signer);
+  auto x509 = unsigned_certificate(1, validity, name, signer.public_key(ca_key));
+  if (X509_set_issuer_name(x509.get(), X509_get_subject_name(x509.get())) != 1) throw std::runtime_error("cannot make a CA certificate");
+  add_extension(x509.get(), NID_basic_constraints, "critical,CA:TRUE,pathlen:0");
+  add_extension(x509.get(), NID_key_usage, "critical,keyCertSign,cRLSign");
+  add_subject_key_id(x509.get());
+  return signed_through(x509.get(), signer, ca_key);
+}
+
+identity::Certificate X509Certificates::issue_node(const Signer& signer, const Secret& ca_key, const identity::Certificate& ca, const identity::NodeId& node,
+                                                   std::span<const uint8_t> node_public_key, uint64_t serial, const Validity& validity) const {
+  required_x509_signature(signer);
+  if (!ca.is_ca()) throw std::invalid_argument("not a CA's certificate");
+  if (signer.public_key(ca_key) != ca.public_key()) throw std::invalid_argument("the key is not the CA certificate's");
+  const auto id = identity::to_string(node);
+  auto x509 = unsigned_certificate(serial, validity, id, node_public_key);
+  if (X509_set_issuer_name(x509.get(), X509_get_subject_name(ca.native_handle())) != 1) throw std::runtime_error("cannot make a node certificate");
+  add_extension(x509.get(), NID_basic_constraints, "critical,CA:FALSE");
+  add_extension(x509.get(), NID_key_usage, "critical,digitalSignature");
+  add_alt_names(x509.get(), {{AltName::Kind::uri, std::string(node_uri_prefix) + id}});
+  add_subject_key_id(x509.get());
+  add_authority_key_id(x509.get(), ca.native_handle());
+  return signed_through(x509.get(), signer, ca_key);
+}
+
+identity::Certificate X509Certificates::self_signed(const Signer& signer, const Secret& key, const std::string& subject, const std::vector<AltName>& names,
+                                                    uint64_t serial, const Validity& validity) const {
+  required_x509_signature(signer);
+  auto x509 = unsigned_certificate(serial, validity, subject, signer.public_key(key));
+  if (X509_set_issuer_name(x509.get(), X509_get_subject_name(x509.get())) != 1) throw std::runtime_error("cannot make a certificate");
+  add_extension(x509.get(), NID_basic_constraints, "critical,CA:FALSE");
+  add_extension(x509.get(), NID_key_usage, "critical,digitalSignature");
+  add_extension(x509.get(), NID_ext_key_usage, "serverAuth");
+  if (!names.empty()) add_alt_names(x509.get(), names);
+  add_subject_key_id(x509.get());
+  return signed_through(x509.get(), signer, key);
+}
+
+identity::Revocation X509Certificates::revoke(const Signer& signer, const Secret& ca_key, const identity::NodeId& node, uint64_t serial, uint64_t now_unix_ms,
+                                              std::string reason) const {
+  identity::Revocation out{node, serial, now_unix_ms, std::move(reason), {}};
+  out.signature = signer.sign(ca_key, unsigned_revocation(out));
+  return out;
+}
+
+std::string X509Certificates::check_node(const Verifier& verifier, const identity::Certificate& node, const identity::Certificate& ca,
+                                         uint64_t now_unix_ms) const {
+  const int nid = x509_signature(verifier.id());
+  if (nid == NID_undef) return "the verifier's algorithm has no X.509 identifier here";
+  // One algorithm for the cluster: the CA's key signs its certificates and revocations, and the
+  // node's signs its handshakes, each checked by this verifier.
+  const auto scheme = scheme_of(verifier.id(), true);
+  if (!key_is(scheme, ca)) return "the CA's key is not the verifier's algorithm";
+  if (!key_is(scheme, node)) return "the certificate's key is not the verifier's algorithm";
+  try {
+    if (node.is_ca()) return "a CA's certificate is no node's";
+    if (!node.node_id()) return "the certificate names no node";
+    if (X509_check_issued(ca.native_handle(), node.native_handle()) != X509_V_OK || !signature_holds(verifier, nid, node, ca.public_key()))
+      return "the certificate was not issued by this cluster's CA";
+    if (now_unix_ms < node.not_before_unix_ms()) return "the certificate is not valid yet";
+    if (now_unix_ms > node.not_after_unix_ms()) return "the certificate has expired";
+  } catch (const std::runtime_error& error) {
+    return error.what();
+  }
+  return {};
+}
+
+bool X509Certificates::verify_revocation(const Verifier& verifier, const identity::Revocation& revocation, const identity::Certificate& ca) const noexcept {
+  try {
+    if (x509_signature(verifier.id()) == NID_undef || !key_is(scheme_of(verifier.id(), true), ca)) return false;
+    return verifier.verify(ca.public_key(), unsigned_revocation(revocation), revocation.signature);
+  } catch (...) {
+    ERR_clear_error();
+    return false;
+  }
 }
 
 }  // namespace dannan::crypto::openssl
