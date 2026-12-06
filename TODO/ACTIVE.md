@@ -28,6 +28,20 @@ certificates, and the tools; (3) the TLS policy from the Suite; (4) the IoC fixe
 check test; (5) the docs (the restart-together procedure), and the gate. Dagda, Ilmarinen and
 Manannan consume the ports once they exist.
 
+**Interrupt (2026-12-06): 0.14.1, the stale exchange's 500.** Ilmarinen's report, confirmed in
+the code: `Exchange::~Exchange` posts `Connection::unanswered()`, which checks the connection's
+current exchange, not its own (`dannan/http/server.cpp:536-543`, `619-621`, at 0.14.0 and develop),
+so a late release of an answered exchange answers the next keep-alive request with "500 the request
+was not answered", and any late call on it acts on the next request. Being fixed on
+`fix/exchange-serial-0.14` from main in `build/wt-main`: the test first (Ilmarinen's repro,
+`ilmarinen/test/http_git_service_test.cpp`,
+`AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler`), then a per-exchange serial
+every operation checks, ABI kept, and one WARN (method and path, no values) when an exchange is
+dropped unanswered (Lir's ask). Then the gate, the debs, and the tag asked of the maintainer
+through Lir; carried into develop and `feature/crypto-ports`; Ilmarinen told the commit. The
+crypto step (1) items below wait, uncommitted in `build/wt-crypto`, for a Pi (claim-board wait
+queued).
+
 **In progress, step (1)**, every commit pushed on `feature/crypto-ports`:
 - Landed: the port interfaces (9b0e0bf): `dannan/crypto/{algorithm,ports,certificates,suite}.h`,
   `dannan/http/requester.h` (`http::Requester`) and `dannan/ports.h` (`Ports`; the network port
@@ -323,6 +337,10 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- (2026-12-06, the maintainer) **The stale exchange fix ships as 0.14.1**, a patch from main
+  ("Patch 0.14.1 (Recommended)"), ahead of the 0.15.0 crypto work; Lir set the same order. A
+  consumer's report, so it needed his word (the consumer-asks rule): the hole is Dannan's and
+  broke live git clones.
 - (2026-12-06, the maintainer, relayed by the coordinating session) **Ilmarinen's external
   relaxations: "Accept, logged".** Each is its own named `crypto::Relaxation`, WARN-logged per use,
   with config to refuse it: `git-https-classical-key-exchange` (X25519 ranked after the hybrid;
