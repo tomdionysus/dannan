@@ -3,6 +3,25 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step (2a), 2026-12-06: the cluster key v2 (`feature/crypto-ports`)
+
+`ClusterKey(Secret, shared_ptr<const Kdf>, ClusterKeyLabels)` with `master()`, `auth()`,
+`cluster_id()` and `derive(label, size)`; `load_cluster_key(FileSystem&, path, Hash&, kdf, labels)`;
+labels `cluster_key_v2` ("dannan/auth/2", "dannan/cluster-id/2") and Macha's `cluster_key_v1`. No
+default constructor: `NodeConfig::key` is `std::optional<ClusterKey>`, read by the root's
+`config::ClusterKeyReader`; `Identity::derive_key` throws `logic_error` on a node with no key.
+Callers ported: node_settings, Node, NodeIdentity, the channel, both node roots, dannan-bench, the
+handshake fuzzer (no function-static), the examples (settings included), README and
+`docs/config.md`; tests through `dannan/test/fixtures/cluster_key.h`. Known answers computed apart
+in Python (RFC 5869 by hand), including the stores' v1 keys (Dagda "macha/storage/v1" 5763...cb21,
+Louhi "louhi/storage/v1" e8a7...7277), which carry over the restart only through v1.
+Gate on build-2 (Release): dannan_tests 1478, 1477 passed and 1 skipped (root); the first
+run's one failure, the settings example without a key reader, fixed and rerun.
+
+Lir's zero-key questions answered and accepted (Decisions): no 0.14.x patch, no re-key step; a
+hosted system takes the key by type in its constructor and only the root unwraps it. Dagda takes it
+up when (2a) is pushed; Louhi's known-answer pin is owed (Lir records it).
+
 ## 0.14.1, 2026-12-06: an exchange released or called after its answer leaves the next request alone (built, not yet tagged)
 
 Ilmarinen's report: `Exchange::~Exchange` posted `Connection::unanswered()`, which checked only the
