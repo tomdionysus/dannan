@@ -37,22 +37,26 @@ have the commit. Landed since, pushed: `identity::Digest48` (750924f, Dagda has 
 first OpenSSL adapters, `SystemEntropy`, `EvpHash`, `EvpHmac`, `EvpHkdf`, `EvpAead` (e8ae015,
 with the hash ids moved to 0xF02x so HKDF's offset no longer overflows; `Crypto.*:CryptoOpenssl.*`
 26/26 on build-1, no warnings). Declared in `adapters.h` but not yet written: `EvpKem`,
-`EvpSigner`, `EvpVerifier`, `Argon2id`.
-Next in step (1): those four, test first. The NIST ACVP vectors for FIPS 203/204/205 are
-downloaded (the maintainer's yes, 2026-12-06) to `build/nist-acvp/` (keyGen and encapDecap for
-ML-KEM, keyGen and sigVer for ML-DSA and SLH-DSA); a few cases of each are vendored under
-`dannan/test/fixtures/`. Then the fakes, `crypto::Relaxation` and `crypto::RelaxedVerifier`, all
+`EvpSigner`, `EvpVerifier`, `Argon2id`: landed and pushed, with their tests in
+`dannan/test/crypto_openssl_pq_test.cpp` against the NIST ACVP cases vendored in
+`dannan/test/fixtures/nist_acvp.h` (the full sets, downloaded on the maintainer's yes, 2026-12-06,
+are in `build/nist-acvp/`); `Crypto.*:CryptoOpenssl.*` 40/40 on build-1, no warnings. Dagda and
+Manannan get the commit. Next in step (1): the fakes, `crypto::Relaxation` and `crypto::RelaxedVerifier`, all
 in CMake. Also for 0.15.0: named constants for each hosted system's `MemoryOwner` range beside
 `MemoryOwner` in `dannan/sched/retained_memory.h` (Dagda's ask: Dagda hosted_first+1..+15,
 Ilmarinen from +16; Dagda gets the commit). The cluster key v2 (Decisions) lands in step (2);
 Macha waits for its commit.
+Also for 0.15.0 (Lir's ask, 2026-12-06): the Boost 1.92.0 EXACT pin is defeated when a consumer
+calls `find_package(Boost)` before fetching Dannan (Boost::headers already exists from Debian's
+1.83 and is reused; node-three's crash-loop at 07:38Z). Refuse at configure time when Boost::headers
+exists and is not 1.92.0, naming the culprit, with a CMake test if the tests allow it.
 
 **External cases (2026-12-06):** Manannan's eight and Macha's five (macha_client_tls included)
 are in the design's table; Dagda, Pi5 WiFi SDR and a private project have none. Ilmarinen's answer: Debian's
 git (GnuTLS 3.8.9) cannot do X25519MLKEM768, so it proposes to Lir the relaxation
 `git-https-classical-key-exchange` (X25519 ranked after the hybrid, WARN per classical connection),
-plus the ECDSA WebPKI certificate, certbot's ACME and SSH keys. The maintainer decides, through Lir
-and the coordinating session. Dannan's part either way, step (3): a listener's ordered group list,
+plus the ECDSA WebPKI certificate, certbot's ACME and SSH keys. Ruled by the maintainer
+(2026-12-06, relayed by the coordinating session): "Accept, logged" (Decisions). Dannan's part, step (3): a listener's ordered group list,
 a classical group only under a named Relaxation, and the negotiated group exposed per connection.
 
 **Closed (2026-12-06): the node-two redials.** Ilmarinen's counters showed node-one's ledger
@@ -318,6 +322,13 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- (2026-12-06, the maintainer, relayed by the coordinating session) **Ilmarinen's external
+  relaxations: "Accept, logged".** Each is its own named `crypto::Relaxation`, WARN-logged per use,
+  with config to refuse it: `git-https-classical-key-exchange` (X25519 ranked after the hybrid;
+  the WARN names the client address and User-Agent; `https.refuse_classical_key_exchange`),
+  `webpki-ecdsa-certificate`, certbot's ACME, Ed25519/ECDSA SSH user keys, and the SSH host key.
+  Reason: Debian's git (GnuTLS 3.8.9) and the WebPKI and SSH tools cannot yet do post-quantum,
+  and the maintainer accepts non-PQ for external systems only, logged and refusable.
 - (2026-12-06, the maintainer, P0) **All cryptography moves to post-quantum algorithms behind
   IoC ports**, with RSA and ECC kept as adapters. The design is
   `TODO/2026-12-06-crypto-ports.md`. Node keys and the CA use ML-DSA-65. Key exchange is the
