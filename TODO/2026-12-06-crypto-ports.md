@@ -87,6 +87,13 @@ class Verifier {
 
 // X.509 for the cluster CA and node certificates: issue, check and revoke, signed by a Signer.
 class Certificates { ... };  // the existing certificate.h API, on the ports
+// How the OpenSSL adapter signs through the port (proven on build-2, OpenSSL 3.5.9, 2026-12-06):
+// OpenSSL builds the TBSCertificate, with its signature AlgorithmIdentifier set in place to
+// signer.id()'s OID (X509_get0_tbs_sigalg names a non-const object; ML-DSA's has no parameters);
+// i2d_re_X509_tbs gives the bytes, signer.sign signs them, the adapter writes the Certificate
+// SEQUENCE (tbs, the same AlgorithmIdentifier, a BIT STRING with no unused bits) and d2i_X509
+// reads it back. X509_verify accepts it and refuses a flipped bit. X509_sign is never called, so
+// the key never leaves the Signer's form.
 
 // Chosen by the root, held by reference everywhere else.
 struct Suite {

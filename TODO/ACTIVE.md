@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-06, 0.14.1 on main awaiting CI; 0.15.0 step (2) next.
+Last updated: 2026-12-06, 0.14.1 tagged, debs being staged; 0.15.0 step (2b) next.
 `COMPLETED.md` is the record; move items across as they land, with what shipped and the gate
 counts. The Cluster Stack's items are numbered as in [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md);
 the library's design is the maintainer's, 2026-11-02, in [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md).
@@ -16,10 +16,11 @@ Its debs are on apt (the maintainer's upload, checked in the live Packages files
 
 **0.14.1 is tagged** (2026-12-06): `0.14.1` (annotated, tag object 5c0e59f) on 2e06d07, main's run
 47694038769 all green, both abi jobs included; pushed to origin. Its deb jobs ran before the tag
-existed (0.14.0+git7), so both were rerun. **Next:** download both deb artifacts (0.14.1) into
-`build/`, stage them in `../tomcully-apt/incoming/dannan/0.14.1/` (the five packages per architecture,
-as 0.14.0), tell Lir they are ready to sign and upload, tell Ilmarinen (repin) and Manannan; squash
-onto develop and merge into `feature/crypto-ports`; record in COMPLETED.md. Owed to 0.15.0 from it:
+existed (0.14.0+git7), so both were rerun; squashed onto develop (d2a2a79) and merged into
+`feature/crypto-ports` (62e7e38). arm64 0.14.1 is in `build/debs-0.14.1-ci/`; the x86-64 rerun is
+attempt 3 of run 47694038769. **Next:** download it, stage both in
+`../tomcully-apt/incoming/dannan/0.14.1/` (the five packages per architecture, as 0.14.0), tell Lir
+they are ready to sign and upload, tell Ilmarinen (repin) and Manannan; record in COMPLETED.md. Owed to 0.15.0 from it:
 Exchange keeps its own copy of the head, client and scheme.
 
 **Waiting: the forge mirror** (the maintainer, 2026-12-06, Decisions). Ilmarinen says when
@@ -41,7 +42,7 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   Sub-steps, each test first (scoped 2026-12-06; about 50 files touch these types, the most in
   `dannan/test/net_channel_test.cpp`, `identity_key_custody_test.cpp`, `fuzz/handshake_fuzz.cpp`):
   (a) **Done** (COMPLETED.md): the cluster key v2, every caller ported, 1477 passed and 1 skipped
-  on build-2. Dagda changes its Node and StorageKey to match when told the commit. (b) An OpenSSL
+  on build-2. Dagda changes its Node and StorageKey to match when told the commit. (b) **In progress:** an OpenSSL
   `crypto::Certificates` adapter (none exists yet in `dannan/crypto/openssl/adapters.h`) for ML-DSA-65
   CA and node certificates and revocations. (c) `net/channel` v3: `Credentials` and the handshake
   take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
