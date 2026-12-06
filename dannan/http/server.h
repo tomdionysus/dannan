@@ -31,6 +31,7 @@
 #include "dannan/json/json.h"
 #include "dannan/listen/limits.h"
 #include "dannan/listen/listener.h"
+#include "dannan/status/log.h"
 #include "dannan/status/readiness.h"
 
 namespace dannan::http {
@@ -69,7 +70,12 @@ struct Connection;
 /// The answer is given once: whole (respond), or a head (begin), pieces (write, one at a time) and
 /// the end (end). A second respond() or begin() does nothing. The last reference to an exchange
 /// dropped unanswered: 500 when nothing was begun, the connection closed when an answer was under
-/// way.
+/// way, each logged WARN (with the server's logger) naming the method and the path.
+///
+/// Once answered, an exchange touches nothing of the connection's next request (0.14.1): a later
+/// respond() or begin() does nothing, write() is told false, a read fails, and its release does
+/// nothing. head(), client() and scheme() read the connection's request: call them while the
+/// exchange is in flight.
 ///
 /// While an answer is streamed nothing is read from the connection, so a client that closes it is
 /// not told to the handler as it happens: a later write() is told false (the first after the
@@ -221,6 +227,10 @@ class Server {
   ///   degraded and 503 otherwise, with a JSON body naming the health and every check that is not
   ///   ready (never a reason: the route is unauthenticated). It must outlive the server.
   Server(boost::asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness = nullptr);
+  /// As above, logging through `logger` (0.14.1): a WARN for each exchange dropped unanswered or
+  /// before its answer ended, naming the method and the path, never the query or a field. The
+  /// constructor without one logs nothing.
+  Server(boost::asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness, status::ScopedLogger logger);
   /// Stops, if not stopped.
   ~Server();
   /// Not copyable.
