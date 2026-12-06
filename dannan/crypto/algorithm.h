@@ -1,0 +1,65 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+/// @file
+/// Algorithm ids and the byte types every crypto port uses (TODO/2026-12-06-crypto-ports.md). An id
+/// is the TLS codepoint where one exists, Dannan's own (0xFExx) otherwise. Only adapters and a
+/// program's root name an algorithm; everything else holds a port.
+
+#include <cstdint>
+
+#include "dannan/identity/crypto.h"
+#include "dannan/identity/secure_memory.h"
+
+namespace dannan::crypto {
+
+using Bytes = identity::Bytes;
+using Secret = identity::Secret;
+using AlgorithmId = uint16_t;
+
+namespace algorithm {
+
+// Key encapsulation: TLS supported-group codepoints.
+inline constexpr AlgorithmId x25519 = 0x001D;
+inline constexpr AlgorithmId ml_kem_768 = 0x0201;
+inline constexpr AlgorithmId x25519_ml_kem_768 = 0x11EC;
+
+// Signatures: TLS signature-scheme codepoints where they exist.
+inline constexpr AlgorithmId rs256 = 0x0401;  // verify only, forced by WebAuthn
+inline constexpr AlgorithmId es256 = 0x0403;
+inline constexpr AlgorithmId es384 = 0x0503;
+inline constexpr AlgorithmId rs512 = 0x0601;  // verify only, forced by DNSSEC algorithm 10
+inline constexpr AlgorithmId ed25519 = 0x0807;
+inline constexpr AlgorithmId ed448 = 0x0808;
+inline constexpr AlgorithmId ml_dsa_44 = 0x0904;
+inline constexpr AlgorithmId ml_dsa_65 = 0x0905;
+inline constexpr AlgorithmId ml_dsa_87 = 0x0906;
+inline constexpr AlgorithmId slh_dsa_sha2_128s = 0xFE01;
+inline constexpr AlgorithmId slh_dsa_sha2_256s = 0xFE02;
+
+// Authenticated encryption.
+inline constexpr AlgorithmId aes_256_gcm = 0xFE10;
+inline constexpr AlgorithmId chacha20_poly1305 = 0xFE11;
+
+// Hashes; HMAC and HKDF over each take the hash's id plus 0x0100 and 0x0200.
+inline constexpr AlgorithmId sha256 = 0xFE20;
+inline constexpr AlgorithmId sha384 = 0xFE21;
+inline constexpr AlgorithmId sha512 = 0xFE22;
+inline constexpr AlgorithmId sha3_256 = 0xFE23;
+inline constexpr AlgorithmId sha3_512 = 0xFE24;
+inline constexpr AlgorithmId blake2b_512 = 0xFE25;
+inline constexpr AlgorithmId hmac_offset = 0x0100;
+inline constexpr AlgorithmId hkdf_offset = 0x0200;
+
+// Password hashing.
+inline constexpr AlgorithmId argon2id = 0xFE40;
+
+}  // namespace algorithm
+
+}  // namespace dannan::crypto
