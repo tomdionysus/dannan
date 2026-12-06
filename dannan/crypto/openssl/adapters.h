@@ -20,6 +20,7 @@
 #include <string>
 
 #include "dannan/crypto/ports.h"
+#include "dannan/identity/argon2.h"
 
 namespace dannan::crypto::openssl {
 
@@ -106,7 +107,10 @@ class EvpAead final : public Aead {
 
 /// x25519, ml_kem_768 or x25519_ml_kem_768 (TLS's X25519MLKEM768: ML-KEM's part first). Public keys,
 /// ciphertexts and secrets are the raw forms TLS carries; a private key is the seed (derive()'s
-/// input), from which the key is rebuilt on each use.
+/// input), from which the key is rebuilt on each use. Every random input (a generated seed, ML-KEM's
+/// encapsulation randomness, X25519's ephemeral key) is drawn from `entropy`. X25519 is TLS's raw
+/// Diffie-Hellman, not RFC 9180's DHKEM. The hybrid joins OpenSSL's two parts in TLS's order, since
+/// OpenSSL's own X25519MLKEM768 key takes no seed; the tests hold it to OpenSSL's.
 class EvpKem final : public Kem {
  public:
   EvpKem(AlgorithmId id, Entropy& entropy);
@@ -123,9 +127,12 @@ class EvpKem final : public Kem {
 };
 
 /// ml_dsa_44/65/87, slh_dsa_sha2_128s/256s, ed25519, ed448, es256, es384. RSA is never offered.
+/// generate() draws a seed from `entropy` and derives from it; ECDSA, which has no seed form, takes
+/// the provider's generator. Signing is pure, with an empty context, and hedged where the
+/// algorithm offers it.
 class EvpSigner final : public Signer {
  public:
-  explicit EvpSigner(AlgorithmId id);
+  EvpSigner(AlgorithmId id, Entropy& entropy);
   AlgorithmId id() const noexcept override { return _id; }
   size_t seed_size() const noexcept override;
   Secret generate() const override;
@@ -135,6 +142,7 @@ class EvpSigner final : public Signer {
 
  private:
   AlgorithmId _id;
+  Entropy& _entropy;
 };
 
 /// Every EvpSigner algorithm, plus rs256 and rs512 for the external systems that force them
@@ -149,10 +157,12 @@ class EvpVerifier final : public Verifier {
   AlgorithmId _id;
 };
 
-/// Argon2id (RFC 9106) through OpenSSL's KDF, stored as a PHC string.
+/// Argon2id (RFC 9106) through OpenSSL's KDF (identity::argon2id), stored as a PHC string
+/// (identity::to_phc): a 16-byte salt from `entropy`, a 32-byte hash. verify() holds a stored
+/// string's costs to `limits` before spending anything.
 class Argon2id final : public PasswordHash {
  public:
-  explicit Argon2id(Entropy& entropy) : _entropy(entropy) {}
+  explicit Argon2id(Entropy& entropy, identity::Argon2Limits limits = {}) : _entropy(entropy), _limits(limits) {}
   AlgorithmId id() const noexcept override { return algorithm::argon2id; }
   std::string hash(const Secret& password, const PasswordCost& cost) const override;
   bool verify(const Secret& password, std::string_view stored) const noexcept override;
@@ -160,6 +170,7 @@ class Argon2id final : public PasswordHash {
 
  private:
   Entropy& _entropy;
+  identity::Argon2Limits _limits;
 };
 
 }  // namespace dannan::crypto::openssl
