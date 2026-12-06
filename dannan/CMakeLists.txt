@@ -19,6 +19,7 @@ add_library(dannan SHARED
   contract/thread_safety.cpp
   contract/time_wait.cpp
   crypto/openssl/adapters.cpp
+  crypto/relaxation.cpp
   identity/argon2.cpp
   identity/certificate.cpp
   identity/cluster_key.cpp
