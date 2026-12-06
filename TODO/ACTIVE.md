@@ -40,13 +40,10 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   Sub-steps, each test first (scoped 2026-12-06; about 50 files touch these types, the most in
   `dannan/test/net_channel_test.cpp`, `identity_key_custody_test.cpp`, `fuzz/handshake_fuzz.cpp`):
   (a) **Done** (COMPLETED.md): the cluster key v2, every caller ported, 1477 passed and 1 skipped
-  on build-2. Dagda changes its Node and StorageKey to match when told the commit. (b) **In progress:** `crypto::openssl::X509Certificates`
-  (`dannan/crypto/openssl/adapters.h`), tests in `dannan/test/crypto_openssl_certificates_test.cpp`,
-  red stubs at the end of `adapters.cpp`; the implementation waits in `build/x509-experiment/impl_*.inc`
-  to replace them once the red run on build-3 has failed. Signing through the port, RFC 7093 key
-  ids, revocations under "dannan/revocation/2" (design doc, `class Certificates`). Found for (c):
-  `identity::free_of_rsa` passes only EC and EdDSA keys, so it must learn ML-DSA and SLH-DSA; the
-  DNNREV01 set caps a signature at 512 bytes, so revocations need DNNREV02 (cap about 32 KiB). (c) `net/channel` v3: `Credentials` and the handshake
+  on build-2. Dagda changes its Node and StorageKey to match when told the commit. (b) **Done** (COMPLETED.md): `crypto::openssl::X509Certificates`, 1491 passed
+  and 1 skipped on build-3. Found for (c): `identity::free_of_rsa` passes only EC and EdDSA keys,
+  so it must learn ML-DSA and SLH-DSA; the DNNREV01 set caps a signature at 512 bytes, so
+  revocations need DNNREV02 (cap about 32 KiB). (c) `net/channel` v3: `Credentials` and the handshake
   take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
   Aead frames), versions [3] only, the larger hello and ack limits (`max_handshake_blob`, the 512-byte
   signature bound). (d) Custody v2 and `dannan-custody upgrade`, `dannan-ca` on the adapter.

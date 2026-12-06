@@ -3,6 +3,25 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step (2b), 2026-12-06: X.509 through the ports
+
+`crypto::openssl::X509Certificates` (`dannan/crypto/openssl/adapters.h`, `adapters.cpp`): the
+cluster CA, node certificates, self-signed server certificates and revocations, each signed by
+the Signer the root passes, for all nine signatures the adapter makes (ML-DSA-44/65/87,
+SLH-DSA-SHA2-128s/256s, Ed25519, Ed448, ES256, ES384). OpenSSL encodes the TBSCertificate with the
+signer's algorithm set, the signer signs those bytes, and the certificate is written around them;
+`X509_sign` is never called (design doc, `class Certificates`). Key identifiers by RFC 7093 method 1
+(SHA-256, 160 bits), never OpenSSL's SHA-1; revocations signed under "dannan/revocation/2" in v1's
+layout; `check_node` holds a cluster to one algorithm, the verifier's, for the CA's key and the
+node's. Also pinned the v2 store keys the migrations move to (ClusterKeyTest.StoreKeysMoveToTheseV2Keys).
+- Red on build-3 against stubs: 9 of the 10 CryptoOpensslCertificates tests failed (the tenth asserts
+  a refusal); ClusterKeyTest 14/14.
+- Green on build-3, Release: CryptoOpensslCertificates and ClusterKeyTest 24/24; the suite 1492
+  tests, 1491 passed and 1 skipped (the root-only Supervisor test). No warnings.
+- Independent witness: OpenSSL's own `X509_verify` accepts every certificate the adapter signs.
+- Owed to the gate (5): coverage of the malformed-DER branches (`der_header`, `tbs_of`, an outer
+  algorithm that differs from the TBS one), which no well-formed certificate reaches.
+
 ## 0.15.0 step (2a), 2026-12-06: the cluster key v2 (`feature/crypto-ports`)
 
 `ClusterKey(Secret, shared_ptr<const Kdf>, ClusterKeyLabels)` with `master()`, `auth()`,

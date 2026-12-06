@@ -1,0 +1,343 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// The OpenSSL Certificates adapter (TODO/2026-12-06-crypto-ports.md, step 2b): the cluster CA,
+// node certificates, self-signed server certificates and revocations, signed through the Signer
+// port and checked through the Verifier port. OpenSSL's own X509_verify is the independent
+// witness that what the adapter writes is X.509 as OpenSSL reads it.
+
+#include <gtest/gtest.h>
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
+
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "dannan/crypto/certificates.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/identity/certificate.h"
+
+namespace dannan::crypto {
+namespace {
+
+namespace alg = algorithm;
+using identity::Certificate;
+using identity::NodeId;
+using openssl::EvpSigner;
+using openssl::EvpVerifier;
+using openssl::SystemEntropy;
+using openssl::X509Certificates;
+
+using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+
+constexpr uint64_t now_ms = 1'780'000'000'000;
+constexpr uint64_t hour_ms = 3'600'000;
+const Validity year{now_ms, std::chrono::hours(24 * 365)};
+
+Key key_of(std::span<const uint8_t> spki) {
+  const unsigned char* cursor = spki.data();
+  return Key(d2i_PUBKEY(nullptr, &cursor, static_cast<long>(spki.size())), EVP_PKEY_free);
+}
+
+// OpenSSL's own check of `certificate`'s signature under `issuer_spki`.
+bool openssl_verifies(const Certificate& certificate, std::span<const uint8_t> issuer_spki) {
+  const auto key = key_of(issuer_spki);
+  return key && X509_verify(certificate.native_handle(), key.get()) == 1;
+}
+
+int signature_nid(const Certificate& certificate) { return X509_get_signature_nid(certificate.native_handle()); }
+
+// `der` with one byte flipped `from_end` bytes before its end (inside the signature).
+Bytes flipped(Bytes der, size_t from_end) {
+  der[der.size() - from_end] ^= 0x01;
+  return der;
+}
+
+Bytes octets(const ASN1_OCTET_STRING* string) {
+  const auto* data = ASN1_STRING_get0_data(string);
+  return Bytes(data, data + ASN1_STRING_length(string));
+}
+
+// RFC 7093 method 1: the leftmost 160 bits of SHA-256 over the subjectPublicKey's bits.
+Bytes rfc7093_key_id(const Certificate& certificate) {
+  const ASN1_BIT_STRING* bits = X509_get0_pubkey_bitstr(certificate.native_handle());
+  std::array<uint8_t, 32> digest{};
+  unsigned int size = 0;
+  EXPECT_EQ(EVP_Digest(ASN1_STRING_get0_data(bits), static_cast<size_t>(ASN1_STRING_length(bits)), digest.data(), &size, EVP_sha256(), nullptr), 1);
+  return Bytes(digest.begin(), digest.begin() + 20);
+}
+
+// One algorithm's signer and verifier.
+struct Scheme {
+  SystemEntropy entropy;
+  EvpSigner signer;
+  EvpVerifier verifier;
+  explicit Scheme(AlgorithmId id) : signer(id, entropy), verifier(id) {}
+};
+
+// A cluster under one algorithm: its CA key and certificate, and one node key.
+struct Cluster {
+  Scheme scheme;
+  X509Certificates certificates;
+  Secret ca_key;
+  Certificate ca;
+  Secret node_key;
+  NodeId node = NodeId::random();
+
+  explicit Cluster(AlgorithmId id)
+      : scheme(id), ca_key(scheme.signer.generate()), ca(certificates.make_ca(scheme.signer, ca_key, "cluster ca", year)), node_key(scheme.signer.generate()) {}
+
+  Certificate issue(uint64_t serial = 7, const Validity& validity = year) const {
+    return certificates.issue_node(scheme.signer, ca_key, ca, node, scheme.signer.public_key(node_key), serial, validity);
+  }
+};
+
+TEST(CryptoOpensslCertificates, MakesAnMlDsa65Ca) {
+  Cluster cluster(alg::ml_dsa_65);
+  const auto& ca = cluster.ca;
+  EXPECT_TRUE(ca.is_ca());
+  EXPECT_EQ(ca.subject(), "CN=cluster ca");
+  EXPECT_EQ(ca.serial(), 1u);
+  EXPECT_FALSE(ca.node_id());
+  EXPECT_EQ(ca.public_key(), cluster.scheme.signer.public_key(cluster.ca_key));
+  EXPECT_EQ(ca.not_before_unix_ms(), now_ms);
+  EXPECT_EQ(ca.not_after_unix_ms(), now_ms + 24 * 365 * hour_ms);
+  EXPECT_EQ(signature_nid(ca), NID_ML_DSA_65);
+  EXPECT_TRUE(openssl_verifies(ca, ca.public_key()));
+  // CA:TRUE with pathlen 0, keyCertSign and cRLSign, both critical.
+  auto* constraints = static_cast<BASIC_CONSTRAINTS*>(X509_get_ext_d2i(ca.native_handle(), NID_basic_constraints, nullptr, nullptr));
+  ASSERT_NE(constraints, nullptr);
+  EXPECT_TRUE(constraints->ca);
+  EXPECT_EQ(ASN1_INTEGER_get(constraints->pathlen), 0);
+  BASIC_CONSTRAINTS_free(constraints);
+  EXPECT_EQ(X509_get_key_usage(ca.native_handle()), static_cast<uint32_t>(KU_KEY_CERT_SIGN | KU_CRL_SIGN));
+  EXPECT_EQ(X509_EXTENSION_get_critical(X509_get_ext(ca.native_handle(), X509_get_ext_by_NID(ca.native_handle(), NID_basic_constraints, -1))), 1);
+  EXPECT_EQ(X509_EXTENSION_get_critical(X509_get_ext(ca.native_handle(), X509_get_ext_by_NID(ca.native_handle(), NID_key_usage, -1))), 1);
+}
+
+TEST(CryptoOpensslCertificates, IssuesANodeCertificateItsCaAccepts) {
+  Cluster cluster(alg::ml_dsa_65);
+  const auto node = cluster.issue(42);
+  EXPECT_FALSE(node.is_ca());
+  ASSERT_TRUE(node.node_id());
+  EXPECT_EQ(*node.node_id(), cluster.node);
+  EXPECT_EQ(node.subject(), "CN=" + identity::to_string(cluster.node));
+  EXPECT_EQ(node.serial(), 42u);
+  EXPECT_EQ(node.public_key(), cluster.scheme.signer.public_key(cluster.node_key));
+  EXPECT_EQ(node.not_before_unix_ms(), now_ms);
+  EXPECT_EQ(signature_nid(node), NID_ML_DSA_65);
+  EXPECT_TRUE(openssl_verifies(node, cluster.ca.public_key()));
+  EXPECT_EQ(X509_check_issued(cluster.ca.native_handle(), node.native_handle()), X509_V_OK);
+  EXPECT_EQ(X509_get_key_usage(node.native_handle()), static_cast<uint32_t>(KU_DIGITAL_SIGNATURE));
+  EXPECT_EQ(cluster.certificates.check_node(cluster.scheme.verifier, node, cluster.ca, now_ms + hour_ms), "");
+}
+
+TEST(CryptoOpensslCertificates, KeyIdentifiersAreRfc7093sNotSha1) {
+  Cluster cluster(alg::ml_dsa_65);
+  const auto node = cluster.issue();
+  const auto* ca_id = X509_get0_subject_key_id(cluster.ca.native_handle());
+  const auto* node_id = X509_get0_subject_key_id(node.native_handle());
+  const auto* authority = X509_get0_authority_key_id(node.native_handle());
+  ASSERT_NE(ca_id, nullptr);
+  ASSERT_NE(node_id, nullptr);
+  ASSERT_NE(authority, nullptr);
+  EXPECT_EQ(octets(ca_id), rfc7093_key_id(cluster.ca));
+  EXPECT_EQ(octets(node_id), rfc7093_key_id(node));
+  EXPECT_EQ(octets(authority), octets(ca_id));
+}
+
+TEST(CryptoOpensslCertificates, EverySignatureTheAdapterMakesRoundTrips) {
+  struct Case {
+    AlgorithmId id;
+    int nid;
+  };
+  for (const auto& [id, nid] : std::vector<Case>{{alg::ml_dsa_44, NID_ML_DSA_44},
+                                                 {alg::ml_dsa_65, NID_ML_DSA_65},
+                                                 {alg::ml_dsa_87, NID_ML_DSA_87},
+                                                 {alg::slh_dsa_sha2_128s, NID_SLH_DSA_SHA2_128s},
+                                                 {alg::slh_dsa_sha2_256s, NID_SLH_DSA_SHA2_256s},
+                                                 {alg::ed25519, NID_ED25519},
+                                                 {alg::ed448, NID_ED448},
+                                                 {alg::es256, NID_ecdsa_with_SHA256},
+                                                 {alg::es384, NID_ecdsa_with_SHA384}}) {
+    SCOPED_TRACE(id);
+    Cluster cluster(id);
+    const auto node = cluster.issue();
+    EXPECT_EQ(signature_nid(cluster.ca), nid);
+    EXPECT_EQ(signature_nid(node), nid);
+    EXPECT_TRUE(openssl_verifies(cluster.ca, cluster.ca.public_key()));
+    EXPECT_TRUE(openssl_verifies(node, cluster.ca.public_key()));
+    EXPECT_EQ(cluster.certificates.check_node(cluster.scheme.verifier, node, cluster.ca, now_ms), "");
+    const auto revocation = cluster.certificates.revoke(cluster.scheme.signer, cluster.ca_key, cluster.node, 7, now_ms, "lost");
+    EXPECT_TRUE(revocation.covers(node));
+    EXPECT_TRUE(cluster.certificates.verify_revocation(cluster.scheme.verifier, revocation, cluster.ca));
+  }
+}
+
+TEST(CryptoOpensslCertificates, ClassicalCertificatesStillPassTheKeptChecks) {
+  // The kept ES256 and Ed25519 code reads what the adapter writes: the ECDSA signature is DER in
+  // the certificate though the port's is r||s.
+  for (const auto id : {alg::es256, alg::ed25519}) {
+    SCOPED_TRACE(id);
+    Cluster cluster(id);
+    EXPECT_EQ(identity::check_node_certificate(cluster.issue(), cluster.ca, now_ms), "");
+    EXPECT_TRUE(identity::free_of_rsa(cluster.ca.native_handle()));
+  }
+}
+
+TEST(CryptoOpensslCertificates, CheckNodeRefusesWhatItShould) {
+  Cluster cluster(alg::ml_dsa_65);
+  const auto& certificates = cluster.certificates;
+  const auto& verifier = cluster.scheme.verifier;
+  const auto node = cluster.issue(7, {now_ms, std::chrono::hours(1)});
+  EXPECT_EQ(certificates.check_node(verifier, node, cluster.ca, now_ms - 1000), "the certificate is not valid yet");
+  EXPECT_EQ(certificates.check_node(verifier, node, cluster.ca, now_ms + 2 * hour_ms), "the certificate has expired");
+  EXPECT_EQ(certificates.check_node(verifier, cluster.ca, cluster.ca, now_ms), "a CA's certificate is no node's");
+  const auto unnamed = certificates.self_signed(cluster.scheme.signer, cluster.node_key, "server", {}, 3, year);
+  EXPECT_EQ(certificates.check_node(verifier, unnamed, cluster.ca, now_ms), "the certificate names no node");
+  // Issued by another CA of the same algorithm and the same name.
+  Cluster other(alg::ml_dsa_65);
+  EXPECT_EQ(certificates.check_node(verifier, other.issue(), cluster.ca, now_ms), "the certificate was not issued by this cluster's CA");
+  // Its signature altered.
+  const auto tampered = Certificate::from_der(flipped(node.der(), 10));
+  EXPECT_EQ(certificates.check_node(verifier, tampered, cluster.ca, now_ms), "the certificate was not issued by this cluster's CA");
+  // A verifier of another algorithm: the cluster's suite is not this one.
+  Scheme ed25519(alg::ed25519);
+  EXPECT_EQ(certificates.check_node(ed25519.verifier, node, cluster.ca, now_ms), "the CA's key is not the verifier's algorithm");
+  // A node key of another algorithm, under the right CA.
+  const auto mixed =
+      certificates.issue_node(cluster.scheme.signer, cluster.ca_key, cluster.ca, cluster.node, ed25519.signer.public_key(ed25519.signer.generate()), 9, year);
+  EXPECT_TRUE(openssl_verifies(mixed, cluster.ca.public_key()));
+  EXPECT_EQ(certificates.check_node(verifier, mixed, cluster.ca, now_ms), "the certificate's key is not the verifier's algorithm");
+}
+
+TEST(CryptoOpensslCertificates, ARevocationIsCheckedWhole) {
+  Cluster cluster(alg::ml_dsa_65);
+  const auto& certificates = cluster.certificates;
+  const auto& verifier = cluster.scheme.verifier;
+  const auto revocation = certificates.revoke(cluster.scheme.signer, cluster.ca_key, cluster.node, 7, now_ms, "key lost");
+  EXPECT_EQ(revocation.node, cluster.node);
+  EXPECT_EQ(revocation.serial, 7u);
+  EXPECT_EQ(revocation.revoked_unix_ms, now_ms);
+  EXPECT_EQ(revocation.reason, "key lost");
+  EXPECT_TRUE(certificates.verify_revocation(verifier, revocation, cluster.ca));
+  auto altered = revocation;
+  altered.serial = 8;
+  EXPECT_FALSE(certificates.verify_revocation(verifier, altered, cluster.ca));
+  altered = revocation;
+  altered.revoked_unix_ms += 1;
+  EXPECT_FALSE(certificates.verify_revocation(verifier, altered, cluster.ca));
+  altered = revocation;
+  altered.reason = "key found";
+  EXPECT_FALSE(certificates.verify_revocation(verifier, altered, cluster.ca));
+  altered = revocation;
+  altered.node = NodeId::random();
+  EXPECT_FALSE(certificates.verify_revocation(verifier, altered, cluster.ca));
+  altered = revocation;
+  altered.signature.clear();
+  EXPECT_FALSE(certificates.verify_revocation(verifier, altered, cluster.ca));
+  Cluster other(alg::ml_dsa_65);
+  EXPECT_FALSE(certificates.verify_revocation(verifier, revocation, other.ca));
+  Scheme ed25519(alg::ed25519);
+  EXPECT_FALSE(certificates.verify_revocation(ed25519.verifier, revocation, cluster.ca));
+}
+
+TEST(CryptoOpensslCertificates, AKeptV1RevocationIsNotAV2One) {
+  // The same CA key and the same fields, signed by the kept code under "dannan/revocation/1":
+  // the adapter signs under "dannan/revocation/2", so neither passes for the other.
+  auto authority = identity::CertificateAuthority::create("v1", now_ms, identity::SigningKey::generate(identity::SigningAlgorithm::es256));
+  const auto v1 = authority.revoke(NodeId::random(), 7, now_ms, "lost");
+  ASSERT_TRUE(identity::verify_revocation(v1, authority.certificate()));
+  X509Certificates certificates;
+  EXPECT_FALSE(certificates.verify_revocation(EvpVerifier(alg::es256), v1, authority.certificate()));
+}
+
+TEST(CryptoOpensslCertificates, MakesASelfSignedServerCertificate) {
+  Scheme scheme(alg::ml_dsa_65);
+  X509Certificates certificates;
+  const auto key = scheme.signer.generate();
+  const std::vector<AltName> names{{AltName::Kind::dns, "node.example.net"},
+                                   {AltName::Kind::dns, "a,b.example.net"},
+                                   {AltName::Kind::ip, "192.0.2.7"},
+                                   {AltName::Kind::ip, "2001:db8::7"},
+                                   {AltName::Kind::uri, "https://node.example.net/"}};
+  const auto certificate = certificates.self_signed(scheme.signer, key, "node server", names, 99, year);
+  EXPECT_FALSE(certificate.is_ca());
+  EXPECT_EQ(certificate.subject(), "CN=node server");
+  EXPECT_EQ(certificate.serial(), 99u);
+  EXPECT_EQ(certificate.public_key(), scheme.signer.public_key(key));
+  EXPECT_TRUE(openssl_verifies(certificate, certificate.public_key()));
+  EXPECT_EQ(X509_check_host(certificate.native_handle(), "node.example.net", 0, 0, nullptr), 1);
+  EXPECT_EQ(X509_check_host(certificate.native_handle(), "a,b.example.net", 0, 0, nullptr), 1);
+  EXPECT_EQ(X509_check_ip_asc(certificate.native_handle(), "192.0.2.7", 0), 1);
+  EXPECT_EQ(X509_check_ip_asc(certificate.native_handle(), "2001:db8::7", 0), 1);
+  EXPECT_EQ(X509_check_ip_asc(certificate.native_handle(), "192.0.2.8", 0), 0);
+  auto* sans = static_cast<GENERAL_NAMES*>(X509_get_ext_d2i(certificate.native_handle(), NID_subject_alt_name, nullptr, nullptr));
+  ASSERT_NE(sans, nullptr);
+  ASSERT_EQ(sk_GENERAL_NAME_num(sans), 5);
+  const GENERAL_NAME* uri = sk_GENERAL_NAME_value(sans, 4);
+  ASSERT_EQ(uri->type, GEN_URI);
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(ASN1_STRING_get0_data(uri->d.uniformResourceIdentifier))), "https://node.example.net/");
+  GENERAL_NAMES_free(sans);
+  EXPECT_EQ(X509_get_extended_key_usage(certificate.native_handle()), static_cast<uint32_t>(XKU_SSL_SERVER));
+  // No names: no subjectAltName at all.
+  const auto bare = certificates.self_signed(scheme.signer, key, "bare", {}, 1, year);
+  EXPECT_EQ(X509_get_ext_by_NID(bare.native_handle(), NID_subject_alt_name, -1), -1);
+}
+
+// A Signer whose algorithm X.509 has no identifier for in this adapter.
+class UnknownSigner final : public Signer {
+ public:
+  AlgorithmId id() const noexcept override { return 0x1234; }
+  size_t seed_size() const noexcept override { return 0; }
+  Secret generate() const override { return Secret(); }
+  Secret derive(const Secret&) const override { return Secret(); }
+  Bytes public_key(const Secret&) const override { return _inner.public_key(_key); }
+  Bytes sign(const Secret&, std::span<const uint8_t> message) const override { return _inner.sign(_key, message); }
+
+ private:
+  SystemEntropy _entropy;
+  EvpSigner _inner{alg::ed25519, _entropy};
+  Secret _key = _inner.generate();
+};
+
+TEST(CryptoOpensslCertificates, RefusesWhatCannotBeIssued) {
+  Cluster cluster(alg::ml_dsa_65);
+  const auto& certificates = cluster.certificates;
+  const auto& signer = cluster.scheme.signer;
+  const auto node_public = signer.public_key(cluster.node_key);
+  // A key that is not the CA certificate's.
+  EXPECT_THROW(certificates.issue_node(signer, cluster.node_key, cluster.ca, cluster.node, node_public, 1, year), std::invalid_argument);
+  // A certificate that is not a CA's.
+  const auto node = cluster.issue();
+  EXPECT_THROW(certificates.issue_node(signer, cluster.node_key, node, cluster.node, node_public, 1, year), std::invalid_argument);
+  // A node key that is no SubjectPublicKeyInfo, or one with trailing bytes.
+  EXPECT_THROW(certificates.issue_node(signer, cluster.ca_key, cluster.ca, cluster.node, Bytes{1, 2, 3}, 1, year), std::invalid_argument);
+  auto trailing = node_public;
+  trailing.push_back(0);
+  EXPECT_THROW(certificates.issue_node(signer, cluster.ca_key, cluster.ca, cluster.node, trailing, 1, year), std::invalid_argument);
+  // A validity that ends before it starts.
+  EXPECT_THROW(certificates.make_ca(signer, cluster.ca_key, "ca", {now_ms, std::chrono::hours(-1)}), std::invalid_argument);
+  // An IP name that is not an address.
+  EXPECT_THROW(certificates.self_signed(signer, cluster.node_key, "s", {{AltName::Kind::ip, "not an address"}}, 1, year), std::invalid_argument);
+  // A signer of an algorithm the adapter has no X.509 identifier for.
+  EXPECT_THROW(certificates.make_ca(UnknownSigner(), Secret(), "ca", year), std::invalid_argument);
+  // A verifier likewise: refused, not thrown.
+  class UnknownVerifier final : public Verifier {
+   public:
+    AlgorithmId id() const noexcept override { return 0x1234; }
+    bool verify(std::span<const uint8_t>, std::span<const uint8_t>, std::span<const uint8_t>) const noexcept override { return true; }
+  };
+  EXPECT_EQ(certificates.check_node(UnknownVerifier(), node, cluster.ca, now_ms), "the verifier's algorithm has no X.509 identifier here");
+  EXPECT_FALSE(certificates.verify_revocation(UnknownVerifier(), certificates.revoke(signer, cluster.ca_key, cluster.node, 0, now_ms, ""), cluster.ca));
+}
+
+}  // namespace
+}  // namespace dannan::crypto
