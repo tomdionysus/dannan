@@ -32,8 +32,12 @@ Manannan consume the ports once they exist.
 `fix/exchange-serial-0.14` from main, pushed: ef455c7 the tests, b5ecd00 the fix (a per-exchange
 serial in the private Connection, every operation checks it; ABI kept; an added Server constructor
 takes a ScopedLogger for one WARN, method and path, when an exchange is dropped unanswered),
-16c9458 the release text. Gate in COMPLETED.md. Lir has reviewed it and put the tag to the
-maintainer. Next: once the maintainer tags it, merge to main as for 0.13.1 (hosted CI there: sanitizers, abidiff against 0.14.0,
+16c9458 the release text. Gate in COMPLETED.md. The maintainer approved (through Lir): merge to
+main, tag on green. Merged as 6a5dd49 and main pushed; main's run 47677307050 is red on abi (both
+architectures): 169 removed symbols, every one of the private `http::detail::Connection` (only
+forward-declared in any public header) or a template instance of its lambdas. No tag. Proposed to
+Lir: a suppression for that type in `tools/abi-suppressions.ini` (a gate change, the maintainer's).
+Next: on the answer, rerun main and tag on green; as for 0.13.1 (hosted CI there: sanitizers, abidiff against 0.14.0,
 the packages to stage), squash onto develop and merge into `feature/crypto-ports` (both merge
 clean, checked), and tell Ilmarinen (it repins and reruns its repro), Lir, and Manannan (consumer).
 Owed to 0.15.0 from it: Exchange keeps its own copy of the head, client and scheme (a stale one
