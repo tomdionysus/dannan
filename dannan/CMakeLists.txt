@@ -170,5 +170,4 @@ configure_package_config_file(${PROJECT_SOURCE_DIR}/cmake/dannanConfig.cmake.in 
                               INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/dannan PATH_VARS DANNAN_TSAN_SUPPRESSIONS_INSTALLED)
 # As the SONAME: any later patch of the same minor is compatible.
 write_basic_package_version_file(${PROJECT_BINARY_DIR}/dannanConfigVersion.cmake COMPATIBILITY SameMinorVersion)
-install(FILES ${PROJECT_BINARY_DIR}/dannanConfig.cmake ${PROJECT_BINARY_DIR}/dannanConfigVersion.cmake ${PROJECT_SOURCE_DIR}/cmake/DannanBoostCheck.cmake
-        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/dannan)
+install(FILES ${PROJECT_BINARY_DIR}/dannanConfig.cmake ${PROJECT_BINARY_DIR}/dannanConfigVersion.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/dannan)
