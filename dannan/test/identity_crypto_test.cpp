@@ -14,10 +14,12 @@
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
+#include <unordered_set>
 
 #include "dannan/identity/cluster_key.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/node_id.h"
+#include "dannan/net/codec.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::identity {
@@ -31,6 +33,32 @@ std::array<uint8_t, N> array_hex(std::string_view text) {
   std::array<uint8_t, N> out{};
   std::copy(bytes.begin(), bytes.end(), out.begin());
   return out;
+}
+
+// Dagda's ids and Dannan's fingerprints are 48-byte digests from 0.15.0: a fixed value beside
+// Hash256, named for its size, not for the algorithm the root chose.
+TEST(Crypto, Digest48OrdersHexesHashesAndReadsAsFixed) {
+  Digest48 low;
+  Digest48 high;
+  high.bytes[47] = 1;
+  EXPECT_LT(low, high);
+  EXPECT_EQ(low, Digest48{});
+  EXPECT_EQ(hex(high), std::string(94, '0') + "01");
+
+  std::unordered_set<Digest48> set{low, high, high};
+  EXPECT_EQ(set.size(), 2u);
+  std::unordered_set<Hash256> set256{Hash256{}, Hash256{}};
+  EXPECT_EQ(set256.size(), 1u);
+  high.bytes[0] = 0xAB;
+  EXPECT_NE(std::hash<Digest48>{}(high), std::hash<Digest48>{}(low));
+
+  net::Writer writer;
+  writer.raw(high.bytes);
+  net::Reader reader(writer.data());
+  Digest48 read;
+  read.bytes = reader.fixed<48>();
+  reader.finish();
+  EXPECT_EQ(read, high);
 }
 
 TEST(Crypto, Sha256MatchesFips180) {
