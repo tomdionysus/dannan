@@ -74,7 +74,10 @@ the binary's reader, and `node_config(settings, read_key)` makes the `dannan::No
 `cluster.key` through the root's `ClusterKeyReader` (from 0.15.0: the root's
 `identity::load_cluster_key` over its file system, Hash and Kdf, so the settings name no algorithm;
 `cluster.key` given with no reader is refused). A root that keeps a store from 0.14 loads the same
-file again as v1 (SHA-256 and `cluster_key_v1`) for the store's key. They live under
+file again as v1 (SHA-256 and `cluster_key_v1`) for the store's key. That load is a bridge (the
+maintainer, 2026-12-06): it logs WARN once at startup naming the store; the store's migration
+re-encrypts it under a key derived from v2 (`dagda/storage/2`, `louhi/storage/2`), after which the
+root stops loading v1, and the release after that removes the v1 path. They live under
 `cluster.*`, a section no hosted system uses for its own listener (the maintainer, 2026-11-22),
 so a binary's own `listen.*` or `mqtt.*` never meets them:
 

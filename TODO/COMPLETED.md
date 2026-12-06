@@ -22,7 +22,7 @@ Lir's zero-key questions answered and accepted (Decisions): no 0.14.x patch, no 
 hosted system takes the key by type in its constructor and only the root unwraps it. Dagda takes it
 up when (2a) is pushed; Louhi's known-answer pin is owed (Lir records it).
 
-## 0.14.1, 2026-12-06: an exchange released or called after its answer leaves the next request alone (built, not yet tagged)
+## 0.14.1, 2026-12-06: an exchange released or called after its answer leaves the next request alone
 
 Ilmarinen's report: `Exchange::~Exchange` posted `Connection::unanswered()`, which checked only the
 connection's current state, so a late release of an answered exchange answered the next
@@ -38,6 +38,10 @@ unanswered (Lir's ask).
   passed as nobody in a private mount namespace: 0 skipped. No warnings.
 - Consumers checked for reads of a stale exchange's head, client or scheme: none (Ilmarinen,
   Manannan; Macha and Dagda don't use dannan::http).
+- Tagged `0.14.1` (tag object 5c0e59f) on 2e06d07; main's run 47694038769 all green, the abi jobs
+  included. The deb jobs, rerun after the tag (attempt 3), built 0.14.1 on both architectures;
+  ten packages staged in `../tomcully-apt/incoming/dannan/0.14.1/` for Lir to sign and upload.
+- Ilmarinen repinned at f0d34a2: 542 passed on build-4, the reproduction included; deployed.
 - Waiting on the tag, then main's merge and its hosted CI.
 
 ## 0.14.0, 2026-12-03: the stack's Boost 1.92.0, and bulk transfers can no longer starve the control lane
