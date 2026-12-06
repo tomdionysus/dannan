@@ -14,19 +14,13 @@ ACTIVE at the 2026-12-02 rationalisation".
 **0.14.0 is cut** (COMPLETED.md): the stack's Boost 1.92.0 and the reassembly backpressure fix.
 Its debs are on apt (the maintainer's upload, checked in the live Packages files).
 
-**In progress (2026-12-06): 0.14.1, the stale exchange's 500, waiting on main's CI.**
-`fix/exchange-serial-0.14` (ef455c7 tests, b5ecd00 fix, 16c9458 release text; gate in
-COMPLETED.md) merged to main as 6a5dd49; its abi step was red on the private
-`http::detail::Connection` only, so the maintainer approved a suppression ("Suppress, fix in
-0.15.0"): f77e511, main e832fd4. That run's abi was red again on 63 ELF-only symbols (a template
-instance names the namespace by substitution, `NS7_4http6detail10Connection`), so the symbol
-patterns dropped "6dannan" (2e06d07, same type, pushed; every removed symbol checked to match on
-both architectures). On green: tag `0.14.1` (annotated) on 2e06d07 and push it; stage the debs from main's CI packages
-in `../tomcully-apt/incoming/dannan/0.14.1/` and tell Lir they are ready to sign and upload; tell
-Ilmarinen to repin (it reruns its repro) and Manannan; squash onto develop and merge into
-`feature/crypto-ports` (both merge clean, checked); record in COMPLETED.md. On red: no tag, report
-to Lir. Owed to 0.15.0 from it: Exchange keeps its own copy of the head, client and scheme (no
-consumer reads a stale one, checked 2026-12-06).
+**0.14.1 is tagged** (2026-12-06): `0.14.1` (annotated, tag object 5c0e59f) on 2e06d07, main's run
+47694038769 all green, both abi jobs included; pushed to origin. Its deb jobs ran before the tag
+existed (0.14.0+git7), so both were rerun. **Next:** download both deb artifacts (0.14.1) into
+`build/`, stage them in `../tomcully-apt/incoming/dannan/0.14.1/` (the five packages per architecture,
+as 0.14.0), tell Lir they are ready to sign and upload, tell Ilmarinen (repin) and Manannan; squash
+onto develop and merge into `feature/crypto-ports`; record in COMPLETED.md. Owed to 0.15.0 from it:
+Exchange keeps its own copy of the head, client and scheme.
 
 **Waiting: the forge mirror** (the maintainer, 2026-12-06, Decisions). Ilmarinen says when
 `/Users/tom/.claude/git.tomcully.com/dannan.token` exists. Then, in dannan and dannan-boost, the
@@ -46,15 +40,8 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   random, SHA-384 fingerprints, and the tools. Macha waits on the cluster key v2.
   Sub-steps, each test first (scoped 2026-12-06; about 50 files touch these types, the most in
   `dannan/test/net_channel_test.cpp`, `identity_key_custody_test.cpp`, `fuzz/handshake_fuzz.cpp`):
-  (a) **In progress, uncommitted in `build/wt-crypto`:** `ClusterKey` v2 is written
-  (`ClusterKey(Secret, shared_ptr<const Kdf>, ClusterKeyLabels)`, `derive(label, size)`,
-  `load_cluster_key(FileSystem&, path, Hash&, kdf, labels)`, labels `cluster_key_v2` and Macha's
-  `cluster_key_v1`; tests in `dannan/test/identity_cluster_key_test.cpp`, known answers computed
-  apart in Python). Callers ported: node_settings (a `ClusterKeyReader` from the root), Node and
-  NodeIdentity (`std::optional<ClusterKey>`), the channel, both node roots, dannan-bench, and the
-  tests through `dannan/test/fixtures/cluster_key.h`. Left: `fuzz/handshake_fuzz.cpp` (fills the
-  old fields from a function-static), `test/fixtures/bare_peer.h`, a test for `derive_key` without a
-  key; then format, build and run on a claimed Pi, commit, push, tell Macha and Lir (the finding). (b) An OpenSSL
+  (a) **Done** (COMPLETED.md): the cluster key v2, every caller ported, 1477 passed and 1 skipped
+  on build-2. Dagda changes its Node and StorageKey to match when told the commit. (b) An OpenSSL
   `crypto::Certificates` adapter (none exists yet in `dannan/crypto/openssl/adapters.h`) for ML-DSA-65
   CA and node certificates and revocations. (c) `net/channel` v3: `Credentials` and the handshake
   take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
@@ -94,9 +81,9 @@ scheduler's priority stays Dagda, Ilmarinen and Manannan; Dannan's claims yield 
   46872658761 built 0.13.1 from the tag's commit 69d6fdc) and `dannan-boost1.92-dev` 1.92.0-1, on
   both architectures. Checked against the served Packages files: every file in the pool, the
   InRelease signature good.
-- **Worktrees.** 0.15.0 work is in `build/wt-crypto` (`feature/crypto-ports`); `build/wt-fix` is develop. `build/wt-main` is on main. The main checkout
-  is on `feature/stream-carrier`, a leftover from 2026-11-20 whose work shipped; basemind indexes
-  that checkout, so for develop's code use `basemind -q code ...` from `build/wt-fix` or Read.
+- **Worktrees.** 0.15.0 work is in `build/wt-crypto` (`feature/crypto-ports`); `build/wt-main` is on
+  main. The main checkout is on develop (Lir's order, 2026-12-06; `build/wt-fix` removed, clean), and
+  basemind indexes it.
 - **The Pis.** build-3 and build-1 have `dannan-boost1.92-dev` installed. A 0.14 build on another Pi installs it
   first (one core claimed, a board note, `apt-get install ./<deb>` from
   `../dannan-boost/build-deb/`). The 0.13.x line still builds on Debian's 1.83.
@@ -355,6 +342,16 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- (2026-12-06, Lir, after Dannan's answers on the zero key) **The cluster key by type, not by
+  query**. Whatever needs the cluster key takes a `const ClusterKey&` (or the Kdf or StorageKey made
+  from it) in its constructor, never an optional and never through the Context; only the root
+  unwraps `NodeConfig::key`, throwing `config::ConfigError` naming the system before anything
+  starts; `derive_key` keeps its `logic_error` as the backstop. No `require_cluster_key`. Why: a
+  hosted class takes the one service it uses (the IoC ruling), and "is there a key" becomes a
+  question the compiler answers. The zero key exposed nothing (no consumer calls `derive_key`;
+  every store requires its own key), so no 0.14.x patch and no re-key step. A store's key carries
+  over the restart only through v1: the root loads the same file as v1 for it (the v2 master is
+  SHA-384 of the file, 0.14's SHA-256).
 - (2026-12-06, the maintainer, directly) **Every push is mirrored to git.tomcully.com** ("Yes, mirror
   there (Recommended)"): dannan and dannan-boost, all branches and tags, remote `forge`, HTTPS
   with a token file read by a credential helper; never --mirror, never force.
