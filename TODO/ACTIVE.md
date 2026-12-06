@@ -32,32 +32,34 @@ Manannan consume the ports once they exist.
 -Wall -Wextra on the Pis): `dannan/crypto/{algorithm,ports,certificates,suite}.h`, the HTTP client
 port `dannan/http/requester.h` (`http::Requester`; `http::Exchange` was taken by the server), and
 `dannan/ports.h` (`Ports`; the network port and the io-context runner join it in step 4).
-Manannan writes against them now; Dagda and Macha have the commit. Uncommitted in the
-worktree: `identity::Digest48` (Dagda's ask; Decisions) in identity/crypto.h with its test
-`Crypto.Digest48OrdersHexesHashesAndReadsAsFixed`, waiting on a Pi build and run (the build-1 run
-before the rename used the old name `Hash384`, so rebuild), then commit, push, and send Dagda the
-commit id. Also uncommitted: the draft `dannan/crypto/openssl/adapters.h` (no .cpp, not in CMake).
-Next in step (1): the OpenSSL adapters and the fakes, each test first from FIPS 203/204/205 and
-RFC vectors, plus `crypto::Relaxation` and `crypto::RelaxedVerifier`, added to CMake. The cluster
-key v2 (Decisions) lands in step (2); Macha waits for its commit.
+Manannan writes against them now (its step B is green on 9b0e0bf, 358/358); Dagda and Macha
+have the commit. Landed since, pushed: `identity::Digest48` (750924f, Dagda has the id) and the
+first OpenSSL adapters, `SystemEntropy`, `EvpHash`, `EvpHmac`, `EvpHkdf`, `EvpAead` (e8ae015,
+with the hash ids moved to 0xF02x so HKDF's offset no longer overflows; `Crypto.*:CryptoOpenssl.*`
+26/26 on build-1, no warnings). Declared in `adapters.h` but not yet written: `EvpKem`,
+`EvpSigner`, `EvpVerifier`, `Argon2id`.
+Next in step (1): those four, test first. The NIST ACVP vectors for FIPS 203/204/205 are
+downloaded (the maintainer's yes, 2026-12-06) to `build/nist-acvp/` (keyGen and encapDecap for
+ML-KEM, keyGen and sigVer for ML-DSA and SLH-DSA); a few cases of each are vendored under
+`dannan/test/fixtures/`. Then the fakes, `crypto::Relaxation` and `crypto::RelaxedVerifier`, all
+in CMake. Also for 0.15.0: named constants for each hosted system's `MemoryOwner` range beside
+`MemoryOwner` in `dannan/sched/retained_memory.h` (Dagda's ask: Dagda hosted_first+1..+15,
+Ilmarinen from +16; Dagda gets the commit). The cluster key v2 (Decisions) lands in step (2);
+Macha waits for its commit.
 
-**External cases (2026-12-06):** Manannan's eight and Macha's five are in the design's table.
-Dagda and Pi5 WiFi SDR have none. Still to come: Ilmarinen's list of git HTTPS clients that
-cannot do the hybrid (the maintainer decides list or cut), and a private project's answer.
+**External cases (2026-12-06):** Manannan's eight and Macha's five (macha_client_tls included)
+are in the design's table; Dagda, Pi5 WiFi SDR and a private project have none. Ilmarinen's answer: Debian's
+git (GnuTLS 3.8.9) cannot do X25519MLKEM768, so it proposes to Lir the relaxation
+`git-https-classical-key-exchange` (X25519 ranked after the hybrid, WARN per classical connection),
+plus the ECDSA WebPKI certificate, certbot's ACME and SSH keys. The maintainer decides, through Lir
+and the coordinating session. Dannan's part either way, step (3): a listener's ordered group list,
+a classical group only under a named Relaxation, and the negotiated group exposed per connection.
 
-**Open, unproven (2026-12-03 evening):** node-two on 0.13 re-dials its control lane to node-one
-about 22 times a minute (867 from 22:55Z) while Ilmarinen's 4b run clones through it, and no data
-lane is up. Ilmarinen had filed this under the 0.13 starvation bug that 0.14.0 fixes, then withdrew
-that: the timing matches but there is no close reason. It is asked to run node-two with debug for
-scope "net", which logs the close reason, and to log `context.budget().stats()` (ledger owners and
-used bytes). A full ledger means it is the known bug, fixed by 0.14.0. A ledger with room means
-something new: report it to the maintainer before any change. 2026-12-06: on debug, 16 redials
-in 6 minutes and no close line on either side, so these are silent closes (retired, stopped or
-an association reset). Ilmarinen's `/health` showed `"checks":[]`. That is Dannan's own endpoint, which lists only
-checks that are not ready (http/server.cpp:409-411), so dannan.memory was ready at that one
-read. Asked: log `Node::client_stats()` (retired against connections_created) and
-`budget().stats()` once a minute on both nodes. A rising `retired` means reconciliation churn,
-a new Dannan bug.
+**Closed (2026-12-06): the node-two redials.** Ilmarinen's counters showed node-one's ledger
+full (726 of 768 MiB, nothing reclaimable) and, on the callers, dials and connections_created
+rising together with retired flat: 0.13's known case of a session ended under a full ledger, so
+each failed call redialled. The pressure was Ilmarinen's piece cache (its fc3004a); 0.14.0's
+backpressure fix removes the redial. Nothing new in Dannan.
 
 **Who waits:** Ilmarinen's live nodes stay on its mitigation (at most two pieces in flight per
 fetch, `ReaderLimits::pieces_in_flight`) until it repins. Dagda 0.6.0 is tagged on Dannan 0.13.0
