@@ -32,11 +32,11 @@ Manannan consume the ports once they exist.
 -Wall -Wextra on the Pis): `dannan/crypto/{algorithm,ports,certificates,suite}.h`, the HTTP client
 port `dannan/http/requester.h` (`http::Requester`; `http::Exchange` was taken by the server), and
 `dannan/ports.h` (`Ports`; the network port and the io-context runner join it in step 4).
-Manannan writes against them now; Dagda has the commit. Next in step (1): `identity::Hash384`
+Manannan writes against them now; Dagda has the commit. Next in step (1): `identity::Digest48`
 (Dagda's ask, below), then the OpenSSL adapters in `dannan/crypto/openssl/` and the fakes, each
 test first from FIPS 203/204/205 and RFC vectors, added to CMake.
 
-**Agreed with Dagda (2026-12-06):** `identity::Hash384`, a fixed 48-byte value type beside
+**Agreed with Dagda (2026-12-06):** `identity::Digest48`, a fixed 48-byte value type beside
 `Hash256` (comparison, std::hash, hex, a fixed<48> codec read). Dagda's ids move to SHA-384 as
 its layout v20; Dannan's own fingerprints are SHA-384 too, so the type lives here (the placement
 rule: the lowest project that needs it).
@@ -61,7 +61,8 @@ and moves to 0.14.0 first thing, then cuts its next minor. Ilmarinen's check_ope
 0.15.0.
 
 **Sent (2026-12-06):** the design to the coordinating session, Dagda, Ilmarinen and Manannan
-(they consume the ports and move off the deprecated `identity::` crypto by 0.16.0). The
+(they consume the ports. The RSA and ECC code is kept, the maintainer 2026-12-06, so nothing
+in `identity::` is removed). The
 scheduler's priority stays Dagda, Ilmarinen and Manannan; Dannan's claims yield to them.
 
 **State.**
@@ -328,9 +329,16 @@ words, so a session does not re-derive it.
 - (2026-12-06) **Dannan's HTTP client is a port, `http::Requester`**, with `http::Client` as its
   adapter, in `Ports`. Why: Manannan asked for an HTTP client; Dannan has had one since 0.13.0, so
   consumers fake the port rather than each writing a curl adapter.
-- (2026-12-06, Dagda's ask) **`identity::Hash384` is Dannan's.** Why: Dannan's fingerprints are
+- (2026-12-06, Dagda's ask) **`identity::Digest48` is Dannan's.** Why: Dannan's fingerprints are
   SHA-384, and it is the lowest project needing a fixed 48-byte value, so Dagda does not define
-  its own.
+  its own. Named for its size, not its algorithm (the maintainer, 2026-12-06): the rest of the
+  system never names an algorithm.
+- (2026-12-06, the maintainer) **The RSA and ECC code is kept**: it becomes adapters behind the
+  ports, and nothing in `identity::` is removed.
+- (2026-12-06, the maintainer) **Post-quantum is never weakened for brevity or compatibility.**
+  Our nodes and our listeners use X25519MLKEM768 and ML-DSA-65 only, with no classical
+  fallback. Classical crypto is allowed only on a connection to an external system that forces
+  it, each case listed in the design ("You shall accept non PCE for external systems only").
 
 - (2026-12-03, the maintainer) **The control lane is never starved by bulk data, fixed as
   backpressure plus a reserve**: a session the ledger cannot serve pauses its reads rather than

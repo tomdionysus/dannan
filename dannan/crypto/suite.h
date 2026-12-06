@@ -19,8 +19,10 @@
 
 namespace dannan::crypto {
 
-/// What every TLS context is given. Groups in preference order, OpenSSL's names
-/// ("X25519MLKEM768:X25519"); signature algorithms likewise ("mldsa65:ed25519:ecdsa_secp256r1_sha256").
+/// What every TLS context is given, in OpenSSL's names. Dannan's own: groups "X25519MLKEM768",
+/// signature algorithms "mldsa65", with no classical fallback (post-quantum is never weakened for
+/// compatibility). A connection to an external system that forces classical crypto gets its own,
+/// named in the root.
 struct TlsAlgorithms {
   std::string groups;
   std::string signature_algorithms;

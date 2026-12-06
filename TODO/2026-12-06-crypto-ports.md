@@ -145,16 +145,26 @@ over each adapter.
   ML-DSA-65 key, and the node needs a new certificate (the restart procedure).
 - **Sealed counters.** AES-256-GCM is unchanged; their key comes through the Kdf port.
 - **Fingerprints.** SHA-384.
-- **NodeId.** Random, not derived from the key, so a node keeps its id across the move.
+- **NodeId.** Random, not derived from the key, so a node keeps its id across the move. It
+  stays 16 bytes (fixed<16> on the wire), and `identity::to_string` is unchanged. Consumers
+  that store node ids (Manannan's register keys and FROST holder lists, Ilmarinen's Dot.author)
+  need no map: the restart-together re-keys each node in place, keeping its custody and id
+  (answered 2026-12-06).
+- **Digest48.** A fixed 48-byte digest value (Dagda's ids, Dannan's fingerprints), named for its
+  size, never for the algorithm the root chose.
 
 ## TLS (listen/)
 
-- TlsPolicy takes the groups and signature algorithms from the Suite, with no default. Groups
-  are X25519MLKEM768, then X25519. X25519 is offered only for peers that cannot do the hybrid,
-  that connection only.
-- Our own listeners use TLS 1.3 only, with ML-DSA certificates where the clients are ours.
-  WebPKI certificates stay ECDSA, never RSA.
-- The trust store's connections and the external IP check offer the hybrid group first too.
+- **Post-quantum is never weakened for brevity or compatibility** (the maintainer, 2026-12-06:
+  "You shall not weaken PCE for brevity or compatibility", "You shall accept non PCE for
+  external systems only"). Nothing we run or serve offers a classical-only group or signature as
+  a fallback.
+- TlsPolicy takes the groups and signature algorithms from the Suite, with no default. Between
+  our own nodes, and on every listener whose clients are ours, the only group is X25519MLKEM768,
+  and certificates are ML-DSA-65, over TLS 1.3 only. A peer that cannot do these is refused.
+- A classical group or signature is accepted only on a connection to an external system that
+  forces it, for that connection only, and each case is listed here by name (none yet). The
+  Suite holds no classical fallback, so such a case must be configured in the root.
 
 ## The API, for consumers
 
@@ -162,10 +172,11 @@ over each adapter.
   one ports struct a program's root builds: io contexts or a runner, clock, wall clock,
   environment, file system, network, log sink and Suite. Node and every component take it by
   reference, with no defaults.
-- **Deprecated through 0.15.x, removed in 0.16.0.** `identity::sha256`, `hmac_sha256`,
-  `hkdf_*`, `aes_gcm_*`, `x25519_*`, `random_bytes`, `SigningKey`, `SigningAlgorithm` and
-  `verify`. They become thin wrappers over the OpenSSL adapters, so a consumer moves to the
-  ports in its own time. A consumer's own formats (Dagda's content hashes, for example) are its
+- **The RSA and ECC code is kept** (the maintainer, 2026-12-06: "We keep the RSA/ECC code"),
+  and nothing is removed. It becomes adapters behind the ports, beside the post-quantum ones.
+  `identity::sha256`, `hmac_sha256`, `hkdf_*`, `aes_gcm_*`, `x25519_*`, `random_bytes`,
+  `SigningKey`, `SigningAlgorithm` and `verify` stay as they are, and consumers move to the ports
+  in their own time. A consumer's own formats (Dagda's content hashes, for example) are its
   own choice, made in its root.
 - **Hosted systems.** A hosted class takes the service it uses (Budget&, Channels&, Identity&,
   and so on) from its own root, not the Context.
