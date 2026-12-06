@@ -45,7 +45,10 @@ Manannan get the commit. Next in step (1): the fakes, `crypto::Relaxation` and `
 in CMake. Also for 0.15.0: named constants for each hosted system's `MemoryOwner` range beside
 `MemoryOwner` in `dannan/sched/retained_memory.h` (Dagda's ask: Dagda hosted_first+1..+15,
 Ilmarinen from +16; Dagda gets the commit). The cluster key v2 (Decisions) lands in step (2);
-Macha waits for its commit.
+Macha waits for its commit. Dagda waits for step (4)'s commit (Node taking Ports from the
+root): its roots build their own adapters until then, and its Node takes a WrapSuite of port
+references from its root, never through Context (the design: hosted classes take their services
+from their own root).
 Also for 0.15.0 (Lir's ask, 2026-12-06): the Boost 1.92.0 EXACT pin is defeated when a consumer
 calls `find_package(Boost)` before fetching Dannan (Boost::headers already exists from Debian's
 1.83 and is reused; node-three's crash-loop at 07:38Z). Refuse at configure time when Boost::headers
