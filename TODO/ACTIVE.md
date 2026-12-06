@@ -120,7 +120,7 @@ agreement change, its proof first). D8 (HTTP/2 by nghttp2) comes last; the depen
 Found on the way: Macha's `parse_range` answers 416 to a satisfiable multi-range, where RFC 9110
 allows 200 whole, and to a Range in another unit or of bad syntax, which RFC 9110 says to ignore.
 Told to Macha (2026-12-06): its found-issues 27. The maintainer ruled "Serve the ranges";
-fixed on macha `fix/http-multirange` 5e493f24 (unreleased): 206 multipart/byteranges, ascending,
+fixed on macha `fix/http-multirange` 5e493f24, shipping in Macha 0.97.2: 206 multipart/byteranges, ascending,
 overlapping and adjacent ranges merged, at most 64 specs; another unit, bad syntax or over 64
 specs ignored (200 whole); 416 with `bytes */size` only when nothing is satisfiable; a
 deterministic boundary. D1 follows the same rules, with the bound a caller option (64 by default)
