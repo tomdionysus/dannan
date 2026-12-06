@@ -339,6 +339,12 @@ words, so a session does not re-derive it.
   Our nodes and our listeners use X25519MLKEM768 and ML-DSA-65 only, with no classical
   fallback. Classical crypto is allowed only on a connection to an external system that forces
   it, each case listed in the design ("You shall accept non PCE for external systems only").
+- (2026-12-06, the maintainer) **Every relaxation for an external system is logged WARN, and
+  config can refuse it** ("Each time external security is relaxed for compatibility, it shall be
+  logged WARN, and there shall be config to reject it"). Each case is a named
+  `crypto::Relaxation`, accepted by default with a `refuse` setting. Each use logs one WARN
+  line: every TLS connection that negotiated classical crypto, and every classical signature
+  verified (through `crypto::RelaxedVerifier`). Design: "Every relaxation is logged WARN".
 
 - (2026-12-03, the maintainer) **The control lane is never starved by bulk data, fixed as
   backpressure plus a reserve**: a session the ledger cannot serve pauses its reads rather than
