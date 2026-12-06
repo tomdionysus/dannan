@@ -19,6 +19,7 @@
 #include <memory>
 #include <string>
 
+#include "dannan/crypto/certificates.h"
 #include "dannan/crypto/ports.h"
 #include "dannan/identity/argon2.h"
 
@@ -155,6 +156,26 @@ class EvpVerifier final : public Verifier {
 
  private:
   AlgorithmId _id;
+};
+
+/// X.509 on OpenSSL, signed through the Signer port and checked through the Verifier port
+/// (TODO/2026-12-06-crypto-ports.md, "How the OpenSSL adapter signs through the port"): OpenSSL
+/// builds and parses, X509_sign is never called. Offers every algorithm EvpSigner makes, with
+/// ECDSA's r||s written as X.509's DER. Key identifiers are RFC 7093's (the leftmost 160 bits of
+/// SHA-256 over the subjectPublicKey), so no SHA-1 is used. A cluster is one algorithm: check_node
+/// and verify_revocation take only a CA key, and a node key, of the verifier's. Revocations are
+/// signed under "dannan/revocation/2", so the kept code's v1 ones never pass here.
+class X509Certificates final : public Certificates {
+ public:
+  identity::Certificate make_ca(const Signer& signer, const Secret& ca_key, const std::string& name, const Validity& validity) const override;
+  identity::Certificate issue_node(const Signer& signer, const Secret& ca_key, const identity::Certificate& ca, const identity::NodeId& node,
+                                   std::span<const uint8_t> node_public_key, uint64_t serial, const Validity& validity) const override;
+  identity::Certificate self_signed(const Signer& signer, const Secret& key, const std::string& subject, const std::vector<AltName>& names, uint64_t serial,
+                                    const Validity& validity) const override;
+  identity::Revocation revoke(const Signer& signer, const Secret& ca_key, const identity::NodeId& node, uint64_t serial, uint64_t now_unix_ms,
+                              std::string reason) const override;
+  std::string check_node(const Verifier& verifier, const identity::Certificate& node, const identity::Certificate& ca, uint64_t now_unix_ms) const override;
+  bool verify_revocation(const Verifier& verifier, const identity::Revocation& revocation, const identity::Certificate& ca) const noexcept override;
 };
 
 /// Argon2id (RFC 9106) through OpenSSL's KDF (identity::argon2id), stored as a PHC string
