@@ -31,6 +31,7 @@
 #include "dannan/http/server.h"
 #include "dannan/listen/listener.h"
 #include "dannan/status/readiness.h"
+#include "dannan/test/fixtures/recording_sink.h"
 
 namespace dannan::http {
 namespace {
@@ -68,6 +69,10 @@ struct Served {
   std::unique_ptr<Server> server;
   Served(Router router, ServerOptions options = {}, status::Readiness* readiness = nullptr) {
     server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), readiness);
+    server->serve(listener);
+  }
+  Served(Router router, status::ScopedLogger logger) {
+    server = std::make_unique<Server>(io.context.get_executor(), ServerOptions{}, std::move(router), nullptr, std::move(logger));
     server->serve(listener);
   }
   ~Served() {
@@ -474,6 +479,34 @@ TEST(HttpServer, AnExchangeCalledAfterItsAnswerTouchesNothingOfTheNextRequest) {
   ASSERT_EQ(answered.wait_for(10s), std::future_status::ready);
   EXPECT_EQ(answered.get(), "the exchange is over");
   held->reset();
+}
+
+// Lir, 2026-12-06 (0.14.1): a dropped exchange is a handler's fault, so each is logged WARN, with
+// the method and the path and never the query or a field; one dropped after its answer is not.
+TEST(HttpServer, AnExchangeDroppedUnansweredIsLoggedWithItsMethodAndPathOnly) {
+  auto sink = std::make_shared<test::RecordingSink>();
+  Router router;
+  router.add(Verb::get, "/drop/{name}", [](std::shared_ptr<Exchange>) {});
+  router.add(Verb::get, "/half", [](std::shared_ptr<Exchange> exchange) { exchange->begin(Status::ok, {}, std::nullopt, {}); });
+  router.add(Verb::get, "/answered", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  Served served(std::move(router), status::ScopedLogger(sink, "http"));
+  Client dropped(served.port());
+  dropped.send(get("/drop/a%20b?token=hidden", "Authorization: Bearer hidden\r\n"));
+  EXPECT_EQ(dropped.answer().result(), Status::internal_server_error);
+  EXPECT_EQ(sink->count(status::LogLevel::warn, "GET /drop/a b: the exchange was dropped unanswered; answered 500"), 1u);
+  Client half(served.port());
+  half.send(get("/half"));
+  boost::system::error_code error;
+  char byte;
+  while (!error) half.socket.read_some(asio::buffer(&byte, 1), error);
+  EXPECT_EQ(sink->count(status::LogLevel::warn, "GET /half: the exchange was dropped before its answer ended; the connection is closed"), 1u);
+  Client answered(served.port());
+  answered.send(get("/answered"));
+  EXPECT_EQ(answered.answer().result(), Status::ok);
+  answered.send(get("/answered"));
+  EXPECT_EQ(answered.answer().result(), Status::ok);
+  EXPECT_EQ(sink->lines(status::LogLevel::warn).size(), 2u);
+  EXPECT_EQ(sink->text().find("hidden"), std::string::npos);
 }
 
 TEST(HttpServer, PastTheInFlightBoundIs503WithRetryAfter) {
