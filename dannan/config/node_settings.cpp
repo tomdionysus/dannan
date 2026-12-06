@@ -151,7 +151,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.connectivity_check.timeout_ms", Kind::value, "milliseconds the check waits (3000)");
 }
 
-NodeConfig node_config(const Settings& settings) {
+NodeConfig node_config(const Settings& settings, const ClusterKeyReader& read_key) {
   NodeConfig out;
   // Any positive span a timer can hold (0.13.0, the audit: a day was the ceiling): the steady
   // clock's range, halved so a deadline from now cannot overflow.
@@ -163,7 +163,8 @@ NodeConfig node_config(const Settings& settings) {
   if (const auto state = settings.path_of("cluster.state")) out.state_path = *state;
   if (const auto key = settings.path_of("cluster.key")) {
     try {
-      out.key = identity::load_cluster_key(*key);
+      if (!read_key) throw std::invalid_argument("no cluster key reader");
+      out.key = read_key(*key);
     } catch (const std::exception&) {
       throw settings.refuse("cluster.key", "a cluster key file that can be read");
     }

@@ -377,10 +377,8 @@ class Node::IdentityNoun final : public Identity {
   identity::NodeId id() const override { return _node._identity.id; }
   identity::NodeId durability_epoch() const override { return _node._identity.durability_epoch; }
   identity::Secret derive_key(std::string_view label) const override {
-    auto key = _node._identity.key.derive(label);
-    identity::Secret out(key);
-    identity::cleanse(key);
-    return out;
+    if (!_node._identity.key) throw std::logic_error("this node holds no cluster key");
+    return _node._identity.key->derive(label, 32);
   }
   bool has_custody() const override { return _node._custody.has_value(); }
   std::optional<identity::Certificate> certificate() const override { return _node._config.certificate; }
@@ -680,7 +678,7 @@ Node::Node(asio::io_context& io, NodeConfig config)
     credential.revoked = [this](const identity::Certificate& peer) { return _revocations->revoked(peer); };
     _credentials.certificate = std::move(credential);
   }
-  if (_config.use_cluster_key || !_config.certificate) _credentials.key = _identity.key;
+  if (_config.key && (_config.use_cluster_key || !_config.certificate)) _credentials.key = _identity.key;
   _credentials.speak = _config.wire_versions;
   _credentials.record_limits = _config.roster_limits.records;
   // The slot table, published on this node's record and checked on every peer's at the

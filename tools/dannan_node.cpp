@@ -64,7 +64,11 @@
 
 #include "dannan/config/config.h"
 #include "dannan/config/node_settings.h"
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 namespace {
 
@@ -143,13 +147,13 @@ config::Reader reader() {
   return out;
 }
 
-Options parse(int argc, char** argv) {
+Options parse(int argc, char** argv, const config::ClusterKeyReader& read_key) {
   Options out;
   out.settings = reader().read(std::vector<std::string>(argv + 1, argv + argc));
   const auto& settings = out.settings;
   if (!settings.positional.empty()) throw std::runtime_error("unexpected argument " + settings.positional.front());
   for (const auto& warning : settings.warnings) std::cerr << "dannan-node: " << warning << "\n";
-  out.node = config::node_config(settings);
+  out.node = config::node_config(settings, read_key);
   if (const auto status = settings.number("status_ms", 1, 86400000)) out.status = std::chrono::milliseconds(*status);
   if (const auto echo = settings.number("echo_ms", 0, 86400000)) out.echo = std::chrono::milliseconds(*echo);
   if (const auto deadline = settings.number("echo_deadline_ms", 1, 86400000)) out.echo_deadline = std::chrono::milliseconds(*deadline);
@@ -251,9 +255,14 @@ std::string status_json(Node& node, EchoResults& results) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  // The root: the cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
   Options options;
   try {
-    options = parse(argc, argv);
+    const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
+    const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
+    auto& files = storage::posix_file_system();
+    options =
+        parse(argc, argv, [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
   } catch (const std::exception& error) {
     std::cerr << "dannan-node: " << error.what() << "\n";
     return 2;

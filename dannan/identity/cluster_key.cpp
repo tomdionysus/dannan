@@ -8,38 +8,51 @@
 #include "dannan/identity/cluster_key.h"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 
 #include "dannan/identity/crypto.h"
 
 namespace dannan::identity {
+namespace {
 
-ClusterKey ClusterKey::from_master(const std::array<uint8_t, 32>& master) {
-  ClusterKey key;
-  key.master = master;
-  key.auth = key.derive(cluster_auth_label);
-  const auto id = key.derive(cluster_id_label);
-  std::copy_n(id.begin(), key.cluster_id.size(), key.cluster_id.begin());
-  return key;
+std::span<const uint8_t> bytes_of(std::string_view text) { return {reinterpret_cast<const uint8_t*>(text.data()), text.size()}; }
+
+}  // namespace
+
+ClusterKey::ClusterKey(Secret master, std::shared_ptr<const crypto::Kdf> kdf, ClusterKeyLabels labels) : _kdf(std::move(kdf)) {
+  if (!_kdf) throw std::invalid_argument("a cluster key needs a Kdf");
+  auto keys = std::make_shared<Keys>();
+  keys->auth = _kdf->derive(master.reveal(), {}, bytes_of(labels.auth), 32);
+  const auto id = _kdf->derive(master.reveal(), {}, bytes_of(labels.cluster_id), keys->cluster_id.size());
+  std::copy_n(id.reveal().begin(), keys->cluster_id.size(), keys->cluster_id.begin());
+  keys->master = std::move(master);
+  _keys = std::move(keys);
 }
 
-std::array<uint8_t, 32> ClusterKey::derive(std::string_view label) const {
-  return hkdf_sha256(master, {}, std::span(reinterpret_cast<const uint8_t*>(label.data()), label.size()));
-}
+Secret ClusterKey::derive(std::string_view label, size_t size) const { return _kdf->derive(_keys->master.reveal(), {}, bytes_of(label), size); }
 
-ClusterKey load_cluster_key(const std::filesystem::path& path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) throw std::runtime_error("cannot open cluster key file " + path.string());
-  Bytes secret((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  while (!secret.empty() && (secret.back() == '\n' || secret.back() == '\r')) secret.pop_back();
-  if (secret.empty()) {
-    throw std::runtime_error("cluster key file " + path.string() + " is empty");
+ClusterKey load_cluster_key(storage::FileSystem& files, const storage::Path& path, const crypto::Hash& hash, std::shared_ptr<const crypto::Kdf> kdf,
+                            ClusterKeyLabels labels) {
+  auto opened = files.open(path, storage::OpenMode::reading());
+  if (!opened) throw std::runtime_error("cannot open cluster key file: " + storage::describe(opened.error()));
+  auto& file = *opened.value();
+  const auto size = file.size();
+  if (!size) throw std::runtime_error("cannot read cluster key file: " + storage::describe(size.error()));
+  SecureBuffer secret(size.value());
+  size_t held_bytes = 0;
+  while (held_bytes < secret.size()) {
+    const auto read = file.read_at(held_bytes, std::span(secret).subspan(held_bytes));
+    if (!read) throw std::runtime_error("cannot read cluster key file: " + storage::describe(read.error()));
+    if (read.value() == 0) break;
+    held_bytes += read.value();
   }
-  const auto master = sha256(secret).bytes;
-  cleanse(secret);
-  return ClusterKey::from_master(master);
+  secret.resize(held_bytes);
+  while (!secret.empty() && (secret.back() == '\n' || secret.back() == '\r')) secret.pop_back();
+  if (secret.empty()) throw std::runtime_error("cluster key file " + path.string() + " is empty");
+  auto master = hash.digest(secret);
+  Secret held(master);
+  cleanse(master);
+  return ClusterKey(std::move(held), std::move(kdf), labels);
 }
 
 }  // namespace dannan::identity

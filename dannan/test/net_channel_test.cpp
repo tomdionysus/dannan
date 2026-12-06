@@ -20,6 +20,7 @@
 #include <tuple>
 
 #include "dannan/net/channel.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -31,7 +32,7 @@ using sched::FrameType;
 identity::ClusterKey key(const std::string& secret) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << secret;
-  return identity::load_cluster_key(dir.path() / "k");
+  return test::load_cluster_key(dir.path() / "k");
 }
 
 membership::NodeRecord node(const std::string& host) {
@@ -191,7 +192,7 @@ std::string forged_ack_refusal(const std::function<void(Bytes&)>& edit, size_t c
   material.insert(material.end(), ack.begin(), ack.end());
   Writer forged;
   forged.bytes(ack);
-  forged.fixed(identity::hmac_sha256(k.auth, material));
+  forged.fixed(identity::hmac_sha256(k.auth().reveal(), material));
   const auto bytes = forged.take();
   try {
     (void)client.finish(bytes);

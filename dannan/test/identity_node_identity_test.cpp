@@ -15,6 +15,7 @@
 #include <fstream>
 
 #include "dannan/identity/node_identity.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::identity {
@@ -22,7 +23,7 @@ namespace {
 
 ClusterKey key_in(const std::filesystem::path& dir) {
   std::ofstream(dir / "cluster.key") << "identity test";
-  return load_cluster_key(dir / "cluster.key");
+  return test::load_cluster_key(dir / "cluster.key");
 }
 
 TEST(NodeIdentity, TheNodeIdIsCreatedOnceAndKept) {
