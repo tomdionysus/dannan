@@ -31,6 +31,7 @@
 #include "dannan/http/server.h"
 #include "dannan/listen/listener.h"
 #include "dannan/status/readiness.h"
+#include "dannan/test/fixtures/recording_sink.h"
 
 namespace dannan::http {
 namespace {
@@ -68,6 +69,10 @@ struct Served {
   std::unique_ptr<Server> server;
   Served(Router router, ServerOptions options = {}, status::Readiness* readiness = nullptr) {
     server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), readiness);
+    server->serve(listener);
+  }
+  Served(Router router, status::ScopedLogger logger) {
+    server = std::make_unique<Server>(io.context.get_executor(), ServerOptions{}, std::move(router), nullptr, std::move(logger));
     server->serve(listener);
   }
   ~Served() {
@@ -409,6 +414,99 @@ TEST(HttpServer, AnExchangeDroppedUnansweredIs500AndASecondAnswerDoesNothing) {
   EXPECT_EQ(twice.answer().body(), "first");
   twice.send(get("/twice"));
   EXPECT_EQ(twice.answer().body(), "first");
+}
+
+// An exchange answered and held (a completion that captured it, released later) must not answer the
+// next request on its connection when it is released (Ilmarinen, 2026-12-06: a git clone's ls-refs
+// met the 500 its info/refs exchange's late release wrote; 0.14.1). Both releases are posted to the
+// strand before the next answer, so the order is fixed, not raced.
+TEST(HttpServer, AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler) {
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  Router router;
+  router.add(Verb::get, "/held", [held](std::shared_ptr<Exchange> exchange) {
+    exchange->respond({});
+    *held = std::move(exchange);
+  });
+  router.add(Verb::get, "/next", [held](std::shared_ptr<Exchange> exchange) {
+    held->reset();
+    Response accepted;
+    accepted.status = Status::accepted;
+    exchange->respond(std::move(accepted));
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/held"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  client.send(get("/next"));
+  EXPECT_EQ(client.answer().result(), Status::accepted);
+}
+
+TEST(HttpServer, AnExchangeCalledAfterItsAnswerTouchesNothingOfTheNextRequest) {
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  auto written = std::make_shared<std::promise<bool>>();
+  auto read = std::make_shared<std::promise<std::string>>();
+  Router router;
+  router.add(Verb::get, "/held", [held](std::shared_ptr<Exchange> exchange) {
+    exchange->respond({});
+    *held = std::move(exchange);
+  });
+  router.add(Verb::post, "/next", [held, written, read](std::shared_ptr<Exchange> exchange) {
+    auto stale = *held;
+    Response late;
+    late.body = "stale";
+    stale->respond(std::move(late));
+    stale->begin(Status::ok, {}, std::nullopt, {});
+    stale->write("stale", [written](bool ok) { written->set_value(ok); });
+    stale->end();
+    stale->read_body(16, [read](std::optional<std::string> piece, std::string why) { read->set_value(piece ? "read " + *piece : why); });
+    stale->read_whole(16, [](std::optional<std::string>, std::string) {});
+    exchange->read_whole(16, [exchange](std::optional<std::string> body, std::string) {
+      Response own;
+      own.body = "next " + body.value_or("nothing");
+      exchange->respond(std::move(own));
+    });
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/held"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  client.send("POST /next HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\nbody");
+  EXPECT_EQ(client.answer().body(), "next body");
+  auto told = written->get_future();
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready);
+  EXPECT_FALSE(told.get());
+  auto answered = read->get_future();
+  ASSERT_EQ(answered.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(answered.get(), "the exchange is over");
+  held->reset();
+}
+
+// Lir, 2026-12-06 (0.14.1): a dropped exchange is a handler's fault, so each is logged WARN, with
+// the method and the path and never the query or a field; one dropped after its answer is not.
+TEST(HttpServer, AnExchangeDroppedUnansweredIsLoggedWithItsMethodAndPathOnly) {
+  auto sink = std::make_shared<test::RecordingSink>();
+  Router router;
+  router.add(Verb::get, "/drop/{name}", [](std::shared_ptr<Exchange>) {});
+  router.add(Verb::get, "/half", [](std::shared_ptr<Exchange> exchange) { exchange->begin(Status::ok, {}, std::nullopt, {}); });
+  router.add(Verb::get, "/answered", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  Served served(std::move(router), status::ScopedLogger(sink, "http"));
+  Client dropped(served.port());
+  dropped.send(get("/drop/a%20b?token=hidden", "Authorization: Bearer hidden\r\n"));
+  EXPECT_EQ(dropped.answer().result(), Status::internal_server_error);
+  EXPECT_EQ(sink->count(status::LogLevel::warn, "GET /drop/a b: the exchange was dropped unanswered; answered 500"), 1u);
+  Client half(served.port());
+  half.send(get("/half"));
+  boost::system::error_code error;
+  char byte;
+  while (!error) half.socket.read_some(asio::buffer(&byte, 1), error);
+  EXPECT_EQ(sink->count(status::LogLevel::warn, "GET /half: the exchange was dropped before its answer ended; the connection is closed"), 1u);
+  Client answered(served.port());
+  answered.send(get("/answered"));
+  EXPECT_EQ(answered.answer().result(), Status::ok);
+  answered.send(get("/answered"));
+  EXPECT_EQ(answered.answer().result(), Status::ok);
+  EXPECT_EQ(sink->lines(status::LogLevel::warn).size(), 2u);
+  EXPECT_EQ(sink->text().find("hidden"), std::string::npos);
 }
 
 TEST(HttpServer, PastTheInFlightBoundIs503WithRetryAfter) {
