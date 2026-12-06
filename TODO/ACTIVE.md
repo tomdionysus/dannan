@@ -17,8 +17,8 @@ and never takes the control lane's reassembly reserve). Tag `0.14.0` on main.
 
 **Done for the release:** Dagda and Ilmarinen told the tag (Dagda gates its 0.7.0 on it; Ilmarinen
 repins with Dagda). The debs for both architectures are staged in
-`../tomcully-apt/incoming/dannan/0.14.0/` and the coordinating session has their location; the
-maintainer signs and uploads. Main's CI failed one test's flake (COMPLETED.md); develop has the fix.
+`../tomcully-apt/incoming/dannan/0.14.0/`; the maintainer uploaded them, checked in the live
+Packages files on both architectures (Lir told). Main's CI failed one test's flake (COMPLETED.md); develop has the fix.
 
 **Next (2026-12-06, P0): 0.15.0, crypto ports and IoC**, on `feature/crypto-ports` in
 `build/wt-crypto`. The design and order of work are in `TODO/2026-12-06-crypto-ports.md`, the
@@ -28,31 +28,26 @@ certificates, and the tools; (3) the TLS policy from the Suite; (4) the IoC fixe
 check test; (5) the docs (the restart-together procedure), and the gate. Dagda, Ilmarinen and
 Manannan consume the ports once they exist.
 
-**In progress, step (1):** the port interfaces are committed (9b0e0bf, pushed; they compile with
--Wall -Wextra on the Pis): `dannan/crypto/{algorithm,ports,certificates,suite}.h`, the HTTP client
-port `dannan/http/requester.h` (`http::Requester`; `http::Exchange` was taken by the server), and
-`dannan/ports.h` (`Ports`; the network port and the io-context runner join it in step 4).
-Manannan writes against them now (its step B is green on 9b0e0bf, 358/358); Dagda and Macha
-have the commit. Landed since, pushed: `identity::Digest48` (750924f, Dagda has the id) and the
-first OpenSSL adapters, `SystemEntropy`, `EvpHash`, `EvpHmac`, `EvpHkdf`, `EvpAead` (e8ae015,
-with the hash ids moved to 0xF02x so HKDF's offset no longer overflows; `Crypto.*:CryptoOpenssl.*`
-26/26 on build-1, no warnings). Declared in `adapters.h` but not yet written: `EvpKem`,
-`EvpSigner`, `EvpVerifier`, `Argon2id`: landed and pushed, with their tests in
-`dannan/test/crypto_openssl_pq_test.cpp` against the NIST ACVP cases vendored in
-`dannan/test/fixtures/nist_acvp.h` (the full sets, downloaded on the maintainer's yes, 2026-12-06,
-are in `build/nist-acvp/`); `Crypto.*:CryptoOpenssl.*` 40/40 on build-1, no warnings. Dagda and
-Manannan get the commit. Next in step (1): the fakes, `crypto::Relaxation` and `crypto::RelaxedVerifier`, all
-in CMake. Also for 0.15.0: named constants for each hosted system's `MemoryOwner` range beside
-`MemoryOwner` in `dannan/sched/retained_memory.h` (Dagda's ask: Dagda hosted_first+1..+15,
-Ilmarinen from +16; Dagda gets the commit). The cluster key v2 (Decisions) lands in step (2);
-Macha waits for its commit. Dagda waits for step (4)'s commit (Node taking Ports from the
-root): its roots build their own adapters until then, and its Node takes a WrapSuite of port
-references from its root, never through Context (the design: hosted classes take their services
-from their own root).
-Also for 0.15.0 (Lir's ask, 2026-12-06): the Boost 1.92.0 EXACT pin is defeated when a consumer
-calls `find_package(Boost)` before fetching Dannan (Boost::headers already exists from Debian's
-1.83 and is reused; node-three's crash-loop at 07:38Z). Refuse at configure time when Boost::headers
-exists and is not 1.92.0, naming the culprit, with a CMake test if the tests allow it.
+**In progress, step (1)**, every commit pushed on `feature/crypto-ports`:
+- Landed: the port interfaces (9b0e0bf): `dannan/crypto/{algorithm,ports,certificates,suite}.h`,
+  `dannan/http/requester.h` (`http::Requester`) and `dannan/ports.h` (`Ports`; the network port
+  and the io-context runner join it in step 4). `identity::Digest48` (750924f). The OpenSSL
+  adapters: `SystemEntropy`, `EvpHash`, `EvpHmac`, `EvpHkdf`, `EvpAead` (e8ae015), then `EvpKem`,
+  `EvpSigner`, `EvpVerifier`, `Argon2id` (ebd0223), tested against the NIST ACVP cases vendored
+  in `dannan/test/fixtures/nist_acvp.h` (the full sets in `build/nist-acvp/`). SHA-1 and
+  HMAC-SHA1 for the external formats that fix them, no HKDF over SHA-1 (54be95c, the
+  maintainer's "Add, with HMAC-SHA1"). `Crypto.*:CryptoOpenssl.*` 41/41 on build-3, no warnings.
+- Next, in order: the fakes (a seeded Entropy, a counting wrapper per port) with
+  `crypto::Relaxation` and `crypto::RelaxedVerifier`; then the `MemoryOwner` range constants in
+  `dannan/sched/retained_memory.h` (Dagda hosted_first+1..+15, Ilmarinen from +16; Dagda gets
+  the commit); then Lir's Boost pin guard (a consumer's earlier `find_package(Boost)` leaves
+  Debian's 1.83 Boost::headers in place and defeats the 1.92.0 EXACT pin: refuse at configure
+  time naming the culprit, with a CMake test if the tests allow it; Lir gets the commit).
+- Who waits: Manannan (step C on ebd0223; repins to 54be95c for NSEC3, and keeps its
+  `dnssec.nsec3` relaxation in its own config until `crypto::Relaxation` lands, then gets that
+  commit). Macha waits for step (2)'s cluster key v2. Dagda waits for step (4)'s commit (Node
+  taking Ports from the root): its roots build their own adapters until then, and its Node takes
+  a WrapSuite of port references from its root, never through Context.
 
 **External cases (2026-12-06):** Manannan's eight and Macha's five (macha_client_tls included)
 are in the design's table; Dagda, Pi5 WiFi SDR and a private project have none. Ilmarinen's answer: Debian's
