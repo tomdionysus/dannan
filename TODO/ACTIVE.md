@@ -25,7 +25,11 @@ Packages files on both architectures (Lir told). Main's CI failed one test's fla
 audit in `build/ioc-audit/report.md`. Steps: (1) the ports, the OpenSSL adapters and the fakes,
 test first; (2) identity and the channel onto the Suite: handshake v3, custody v2, ML-DSA
 certificates, and the tools; (3) the TLS policy from the Suite; (4) the IoC fixes and the IoC
-check test; (5) the docs (the restart-together procedure), and the gate. Dagda, Ilmarinen and
+check test; (5) the docs (the restart-together procedure), and the gate. Also in 0.15.0 (the maintainer,
+2026-12-06): hidden symbol visibility by default (`-fvisibility=hidden`,
+`-fvisibility-inlines-hidden`) with explicit export macros on the public interface, so abidiff
+sees only the interface; then drop whichever suppressions in `tools/abi-suppressions.ini`
+(std, Boost, http::detail::Connection) it makes unneeded. Dagda, Ilmarinen and
 Manannan consume the ports once they exist.
 
 **Interrupt (2026-12-06): 0.14.1, the stale exchange's 500: built, waiting on the tag.**
@@ -36,8 +40,8 @@ takes a ScopedLogger for one WARN, method and path, when an exchange is dropped 
 main, tag on green. Merged as 6a5dd49 and main pushed; main's run 47677307050 is red on abi (both
 architectures): 169 removed symbols, every one of the private `http::detail::Connection` (only
 forward-declared in any public header) or a template instance of its lambdas. No tag. Proposed to
-Lir: a suppression for that type in `tools/abi-suppressions.ini` (a gate change, the maintainer's).
-Next: on the answer, rerun main and tag on green; as for 0.13.1 (hosted CI there: sanitizers, abidiff against 0.14.0,
+Lir: a suppression for that type in `tools/abi-suppressions.ini`; the maintainer approved it
+("Suppress, fix in 0.15.0"), landed as f77e511, main e832fd4. Next: tag on green; as for 0.13.1 (hosted CI there: sanitizers, abidiff against 0.14.0,
 the packages to stage), squash onto develop and merge into `feature/crypto-ports` (both merge
 clean, checked), and tell Ilmarinen (it repins and reruns its repro), Lir, and Manannan (consumer).
 Owed to 0.15.0 from it: Exchange keeps its own copy of the head, client and scheme (a stale one
@@ -342,6 +346,9 @@ For AthenaSIP (step 11, not yet): `./build-tests/athenasip_tests` with Redis and
    (step 3) before the rest of Dannan exists.
 
 ## Decisions
+
+- 2026-12-06, the maintainer: 0.14.1's abi step may suppress the private `http::detail::Connection`
+  (only forward-declared in public headers); the root fix is hidden visibility in 0.15.0.
 
 Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
