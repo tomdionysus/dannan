@@ -150,6 +150,15 @@ over each adapter.
   that store node ids (Manannan's register keys and FROST holder lists, Ilmarinen's Dot.author)
   need no map: the restart-together re-keys each node in place, keeping its custody and id
   (answered 2026-12-06).
+- **The cluster key, v2** (agreed with Macha, 2026-12-06). The file format is unchanged:
+  trailing CR and LF are stripped. master = the Suite's Hash over the file (SHA-384, 48 bytes),
+  and each subkey = the Suite's Kdf(master, no salt, label, size) (HKDF-SHA384). Dannan's labels
+  become "dannan/auth/2" (32 bytes) and "dannan/cluster-id/2" (the first 16 bytes). `ClusterKey`
+  holds the master as a Secret and a `const crypto::Kdf&`, and offers `derive(label, size)`, so
+  a hosted system (Macha) passes only its own labels and never names an algorithm.
+  `load_cluster_key` takes the FileSystem, Hash and Kdf ports. v1 is the same code built in the
+  root with the SHA-256 adapters and the /1 labels, so a host can open its v1 data and re-seal it
+  at its restart.
 - **Digest48.** A fixed 48-byte digest value (Dagda's ids, Dannan's fingerprints), named for its
   size, never for the algorithm the root chose.
 
@@ -203,7 +212,9 @@ the far end forces (its certificate's signature) is classical.
 | Manannan | TSIG (RFC 2136, NOTIFY, transfers) | HMAC-SHA256 as the RFC defines it (symmetric) | n/a |
 | Manannan | External IdP tokens (OIDC, JWT), when they come | verify-only RS256, RS512, ES256, ES384, EdDSA, as the IdP dictates | n/a |
 
-Node to node, nothing is classical: the transport and the store use the Suite.
+Node to node, nothing is classical: the transport and the store use the Suite. No cases from
+Dagda (its X25519 domain-key wrap becomes X25519MLKEM768 only, at wrap/2) or from Pi5 WiFi SDR
+(it makes no secure connection).
 
 ## The API, for consumers
 
