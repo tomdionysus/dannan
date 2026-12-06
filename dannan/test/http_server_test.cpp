@@ -411,6 +411,71 @@ TEST(HttpServer, AnExchangeDroppedUnansweredIs500AndASecondAnswerDoesNothing) {
   EXPECT_EQ(twice.answer().body(), "first");
 }
 
+// An exchange answered and held (a completion that captured it, released later) must not answer the
+// next request on its connection when it is released (Ilmarinen, 2026-12-06: a git clone's ls-refs
+// met the 500 its info/refs exchange's late release wrote; 0.14.1). Both releases are posted to the
+// strand before the next answer, so the order is fixed, not raced.
+TEST(HttpServer, AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler) {
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  Router router;
+  router.add(Verb::get, "/held", [held](std::shared_ptr<Exchange> exchange) {
+    exchange->respond({});
+    *held = std::move(exchange);
+  });
+  router.add(Verb::get, "/next", [held](std::shared_ptr<Exchange> exchange) {
+    held->reset();
+    Response accepted;
+    accepted.status = Status::accepted;
+    exchange->respond(std::move(accepted));
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/held"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  client.send(get("/next"));
+  EXPECT_EQ(client.answer().result(), Status::accepted);
+}
+
+TEST(HttpServer, AnExchangeCalledAfterItsAnswerTouchesNothingOfTheNextRequest) {
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  auto written = std::make_shared<std::promise<bool>>();
+  auto read = std::make_shared<std::promise<std::string>>();
+  Router router;
+  router.add(Verb::get, "/held", [held](std::shared_ptr<Exchange> exchange) {
+    exchange->respond({});
+    *held = std::move(exchange);
+  });
+  router.add(Verb::post, "/next", [held, written, read](std::shared_ptr<Exchange> exchange) {
+    auto stale = *held;
+    Response late;
+    late.body = "stale";
+    stale->respond(std::move(late));
+    stale->begin(Status::ok, {}, std::nullopt, {});
+    stale->write("stale", [written](bool ok) { written->set_value(ok); });
+    stale->end();
+    stale->read_body(16, [read](std::optional<std::string> piece, std::string why) { read->set_value(piece ? "read " + *piece : why); });
+    stale->read_whole(16, [](std::optional<std::string>, std::string) {});
+    exchange->read_whole(16, [exchange](std::optional<std::string> body, std::string) {
+      Response own;
+      own.body = "next " + body.value_or("nothing");
+      exchange->respond(std::move(own));
+    });
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/held"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  client.send("POST /next HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\nbody");
+  EXPECT_EQ(client.answer().body(), "next body");
+  auto told = written->get_future();
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready);
+  EXPECT_FALSE(told.get());
+  auto answered = read->get_future();
+  ASSERT_EQ(answered.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(answered.get(), "the exchange is over");
+  held->reset();
+}
+
 TEST(HttpServer, PastTheInFlightBoundIs503WithRetryAfter) {
   auto held = std::make_shared<std::promise<std::shared_ptr<Exchange>>>();
   Router router;
