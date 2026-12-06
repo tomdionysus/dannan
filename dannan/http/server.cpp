@@ -23,7 +23,9 @@
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 
+#include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/encoding/percent.h"
 #include "dannan/listen/beast.h"
@@ -225,6 +227,7 @@ struct Server::Shared : std::enable_shared_from_this<Shared> {
   ServerOptions options;
   Router router;
   status::Readiness* readiness = nullptr;
+  status::ScopedLogger logger{status::null_sink(), "http"};
   std::atomic<size_t> in_flight{0};
   std::mutex mutex;
   std::vector<listen::StreamListener*> listeners;
@@ -263,6 +266,12 @@ struct Connection : std::enable_shared_from_this<Connection> {
   bool continued = false;
   bool closing = false;
   uint64_t body_read = 0;
+  // Each exchange's serial, so that one released or called after its answer touches nothing of
+  // the next request (Ilmarinen, 2026-12-06; 0.14.1). `serial` is the newest exchange's, from 1;
+  // an exchange is current while it is in flight with that serial.
+  uint64_t serial = 0;
+  contract::Mutex serials_mutex;
+  std::unordered_map<const Exchange*, uint64_t> serials DANNAN_GUARDED_BY(serials_mutex);
   std::unique_ptr<Streamed> streamed;
   std::unique_ptr<bhttp::serializer<false, bhttp::buffer_body>> serializer;
 
@@ -276,6 +285,25 @@ struct Connection : std::enable_shared_from_this<Connection> {
 
   asio::any_io_executor executor() { return stream->get_executor(); }
   const Request& head() const { return parser->get().base(); }
+
+  bool current(uint64_t of) const { return exchanging && serial == of; }
+
+  // An exchange's serial, from any thread; 0, never current, once it is forgotten.
+  uint64_t serial_of(const Exchange* exchange) {
+    contract::Lock lock(serials_mutex);
+    const auto found = serials.find(exchange);
+    return found == serials.end() ? 0 : found->second;
+  }
+
+  // Called as the exchange is destroyed, so its address never names a later one.
+  uint64_t forget(const Exchange* exchange) {
+    contract::Lock lock(serials_mutex);
+    const auto found = serials.find(exchange);
+    if (found == serials.end()) return 0;
+    const auto of = found->second;
+    serials.erase(found);
+    return of;
+  }
 
   void close() {
     if (closing) return;
@@ -352,6 +380,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
     }
     ++shared->in_flight;
     exchanging = true;
+    ++serial;
     idle = options.idle;
     progress();
     arm_idle();
@@ -361,6 +390,10 @@ struct Connection : std::enable_shared_from_this<Connection> {
       });
     auto exchange =
         std::make_shared<Exchange>(shared_from_this(), std::move(target.path), std::move(matched.parameters), std::move(target.query), options.body_limit);
+    {
+      contract::Lock lock(serials_mutex);
+      serials[exchange.get()] = serial;
+    }
     asio::post(executor(), [call = std::move(call), exchange = std::move(exchange)]() mutable { call(std::move(exchange)); });
   }
 
@@ -472,15 +505,15 @@ struct Connection : std::enable_shared_from_this<Connection> {
       if (*wait) (*wait)->cancel();
   }
 
-  void respond(Response response) {
-    if (answered || closing) return;
+  void respond(uint64_t of, Response response) {
+    if (!current(of) || answered || closing) return;
     answered = begun = ended = true;
     progress();
     write_whole(std::move(response), reusable(), head().version(), head().method() == Verb::head);
   }
 
-  void begin(Status status, Headers headers, std::optional<uint64_t> length, std::function<void(bool)> ready) {
-    if (answered || closing) return;
+  void begin(uint64_t of, Status status, Headers headers, std::optional<uint64_t> length, std::function<void(bool)> ready) {
+    if (!current(of) || answered || closing) return;
     answered = begun = true;
     progress();
     streamed = std::make_unique<Streamed>(status, head().version());
@@ -501,8 +534,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
     });
   }
 
-  void write(std::string piece, std::function<void(bool)> ready) {
-    if (!serializer || ended || closing) {
+  void write(uint64_t of, std::string piece, std::function<void(bool)> ready) {
+    if (!current(of) || !serializer || ended || closing) {
       if (ready) asio::post(executor(), [ready = std::move(ready)] { ready(false); });
       return;
     }
@@ -518,8 +551,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
     });
   }
 
-  void end() {
-    if (!serializer || ended || closing) return;
+  void end(uint64_t of) {
+    if (!current(of) || !serializer || ended || closing) return;
     ended = true;
     streamed->body().data = nullptr;
     streamed->body().size = 0;
@@ -532,14 +565,20 @@ struct Connection : std::enable_shared_from_this<Connection> {
   }
 
   // The exchange was dropped: 500 if nothing was begun, the connection closed if an answer was
-  // under way.
-  void unanswered() {
-    if (!exchanging || closing) return;
+  // under way, each with a WARN naming the method and the path, never the query or a field (Lir,
+  // 2026-12-06). One dropped after its answer does nothing.
+  void unanswered(uint64_t of, const std::string& path) {
+    if (!current(of) || closing) return;
+    const auto what = std::string(bhttp::to_string(head().method())) + " " + path;
     if (!answered) {
+      shared->logger.warn(what + ": the exchange was dropped unanswered; answered 500");
       answered = begun = ended = true;
       return write_whole(made(Status::internal_server_error, "the request was not answered"), false, head().version(), false);
     }
-    if (!ended) abort();
+    if (!ended) {
+      shared->logger.warn(what + ": the exchange was dropped before its answer ended; the connection is closed");
+      abort();
+    }
   }
 
   // --- Bodies --------------------------------------------------------------
@@ -558,8 +597,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
     });
   }
 
-  void read_body(size_t room, uint64_t limit, std::function<void(std::optional<std::string>, std::string)> done) {
-    if (closing || answered) return asio::post(executor(), [done = std::move(done)] { done(std::nullopt, "the exchange is over"); });
+  void read_body(uint64_t of, size_t room, uint64_t limit, std::function<void(std::optional<std::string>, std::string)> done) {
+    if (!current(of) || closing || answered) return asio::post(executor(), [done = std::move(done)] { done(std::nullopt, "the exchange is over"); });
     if (parser->is_done()) return asio::post(executor(), [done = std::move(done)] { done(std::string(), {}); });
     continue_then([self = shared_from_this(), room = std::max<size_t>(room, 1), limit, done = std::move(done)]() mutable {
       auto piece = std::make_shared<std::string>(room, '\0');
@@ -617,7 +656,7 @@ Exchange::Exchange(std::shared_ptr<detail::Connection> connection, std::string p
     : _connection(std::move(connection)), _path(std::move(path)), _parameters(std::move(parameters)), _query(std::move(query)), _body_limit(body_limit) {}
 
 Exchange::~Exchange() {
-  asio::post(_connection->executor(), [connection = _connection] { connection->unanswered(); });
+  asio::post(_connection->executor(), [connection = _connection, of = _connection->forget(this), path = _path] { connection->unanswered(of, path); });
 }
 
 const Request& Exchange::head() const noexcept { return _connection->head(); }
@@ -636,18 +675,19 @@ const std::optional<listen::ClientCertificate>& Exchange::peer_certificate() con
 const std::string& Exchange::listener() const noexcept { return _connection->stream->listener(); }
 
 void Exchange::read_body(size_t room, std::function<void(std::optional<std::string>, std::string)> done) {
-  asio::post(_connection->executor(),
-             [connection = _connection, room, limit = _body_limit, done = std::move(done)]() mutable { connection->read_body(room, limit, std::move(done)); });
+  asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this), room, limit = _body_limit,
+                                       done = std::move(done)]() mutable { connection->read_body(of, room, limit, std::move(done)); });
 }
 
 void Exchange::read_whole(uint64_t limit, std::function<void(std::optional<std::string>, std::string)> done) {
   struct Whole : std::enable_shared_from_this<Whole> {
     std::shared_ptr<detail::Connection> connection;
+    uint64_t of;
     uint64_t limit;
     std::string body;
     std::function<void(std::optional<std::string>, std::string)> done;
     void next() {
-      connection->read_body(64 * 1024, limit, [self = shared_from_this()](std::optional<std::string> piece, std::string why) {
+      connection->read_body(of, 64 * 1024, limit, [self = shared_from_this()](std::optional<std::string> piece, std::string why) {
         if (!piece) return self->done(std::nullopt, why);
         if (piece->empty()) return self->done(std::move(self->body), {});
         self->body += *piece;
@@ -657,13 +697,16 @@ void Exchange::read_whole(uint64_t limit, std::function<void(std::optional<std::
   };
   auto whole = std::make_shared<Whole>();
   whole->connection = _connection;
+  whole->of = _connection->serial_of(this);
   whole->limit = std::min(limit, _body_limit);
   whole->done = std::move(done);
   asio::post(_connection->executor(), [whole] { whole->next(); });
 }
 
 void Exchange::respond(Response response) {
-  asio::post(_connection->executor(), [connection = _connection, response = std::move(response)]() mutable { connection->respond(std::move(response)); });
+  asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this), response = std::move(response)]() mutable {
+    connection->respond(of, std::move(response));
+  });
 }
 
 void Exchange::respond_json(Status status, const json::value& value) {
@@ -676,29 +719,32 @@ void Exchange::respond_json(Status status, const json::value& value) {
 }
 
 void Exchange::begin(Status status, Headers headers, std::optional<uint64_t> length, std::function<void(bool)> ready) {
-  asio::post(_connection->executor(), [connection = _connection, status, headers = std::move(headers), length, ready = std::move(ready)]() mutable {
-    connection->begin(status, std::move(headers), length, std::move(ready));
-  });
+  asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this), status, headers = std::move(headers), length,
+                                       ready = std::move(ready)]() mutable { connection->begin(of, status, std::move(headers), length, std::move(ready)); });
 }
 
 void Exchange::write(std::string piece, std::function<void(bool)> ready) {
-  asio::post(_connection->executor(), [connection = _connection, piece = std::move(piece), ready = std::move(ready)]() mutable {
-    connection->write(std::move(piece), std::move(ready));
-  });
+  asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this), piece = std::move(piece),
+                                       ready = std::move(ready)]() mutable { connection->write(of, std::move(piece), std::move(ready)); });
 }
 
 void Exchange::end() {
-  asio::post(_connection->executor(), [connection = _connection] { connection->end(); });
+  asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this)] { connection->end(of); });
 }
 
 // --- The server --------------------------------------------------------------
 
-Server::Server(asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness) : _shared(std::make_shared<Shared>()) {
+Server::Server(asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness)
+    : Server(std::move(executor), std::move(options), std::move(router), readiness, status::ScopedLogger(status::null_sink(), "http")) {}
+
+Server::Server(asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness, status::ScopedLogger logger)
+    : _shared(std::make_shared<Shared>()) {
   if (!options.time) throw std::invalid_argument("an HTTP server needs a time source");
   _shared->executor = std::move(executor);
   _shared->options = std::move(options);
   _shared->router = std::move(router);
   _shared->readiness = readiness;
+  _shared->logger = std::move(logger);
 }
 
 Server::~Server() { stop(); }
