@@ -209,7 +209,7 @@ the far end forces (its certificate's signature) is classical.
 | Manannan | Upstream DNSSEC validation | verify-only algorithms 8, 10, 13, 14, 15, 16, defined by the zones; no PQ DNSSEC algorithm exists | n/a |
 | Manannan | DNSSEC signing of its zones | Ed25519 (15), ZSK and FROST KSK, the only kind validating resolvers accept; behind Manannan's signing port, to be replaced when a PQ algorithm is standardised | n/a |
 | Manannan | Admin API and dashboard, browser-facing | ECDSA P-256 certificate: browsers take no ML-DSA certificates | hybrid only (current browsers offer X25519MLKEM768) |
-| Manannan | NSEC3, served and validated (RFC 5155) | SHA-1, the only NSEC3 hash defined (`algorithm::sha1` on the Hash port; the maintainer, 2026-12-06: hash and HMAC both, no HKDF); refuse = NSEC only | n/a |
+| Manannan | NSEC3, served and validated (RFC 5155) | SHA-1, the only NSEC3 hash defined (`algorithm::sha1` on the Hash port; the maintainer, 2026-12-06: hash and HMAC both, no HKDF); relaxation `dnssec.nsec3`, WARN per zone signed and per proof validated; refuse = NSEC only | n/a |
 | Manannan | TSIG (RFC 2136, NOTIFY, transfers) | HMAC-SHA256 as the RFC defines it (symmetric) | n/a |
 | Manannan | External IdP tokens (OIDC, JWT), when they come | verify-only RS256, RS512, ES256, ES384, EdDSA, as the IdP dictates | n/a |
 
