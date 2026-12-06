@@ -1,0 +1,193 @@
+# Crypto ports and inversion of control (0.15.0)
+
+This file is the design. Its source is the maintainer's P0 directive of 2026-12-06: "Move all
+cryptography off the system onto post quantum algorithms. All cryptography shall be abstracted
+IoC style, so that RSA/ECC and the directed post quantum algorithms shall be implemented without
+the rest of the system knowing. Existing RSA and ECC code shall be kept." It also follows the
+IoC rule in ~/.claude/CLAUDE.md ("inversion of control, by plain code").
+
+The maintainer's decisions (2026-12-06, asked directly and relayed by the coordinating session):
+- Node identity keys are pure ML-DSA-65.
+- Key exchange is the hybrid X25519 + ML-KEM-768.
+- The cluster CA is ML-DSA-65.
+- No v2 acceptance. Every cluster restarts onto handshake v3 together. There is no
+  compatibility option and no v2 code path in a v3 node.
+- Crypto and IoC land first in 0.15.0, before atomic commit, check_openapi and the SSH crypto.
+- Session::create becomes a constructor.
+- Hosted classes take the one service they use, not the Context.
+- External adapters come in as one ports struct from the program's root, with no defaults.
+
+## The ports (namespace dannan::crypto)
+
+Every port is an abstract class taken by reference. Each is thread-safe and stateless apart from
+its keys. Each names its algorithm by an `AlgorithmId` (uint16), and nothing outside an adapter
+and the root names an algorithm.
+
+```cpp
+using AlgorithmId = uint16_t;
+
+class Entropy { public: virtual void fill(std::span<uint8_t> out) = 0; };
+
+class Hash {
+ public:
+  virtual AlgorithmId id() const noexcept = 0;
+  virtual size_t size() const noexcept = 0;
+  virtual Bytes digest(std::span<const uint8_t>) const = 0;
+  virtual std::unique_ptr<HashState> begin() const = 0;  // update(), finish()
+};
+
+class Mac {
+ public:
+  virtual AlgorithmId id() const noexcept = 0;
+  virtual Bytes compute(std::span<const uint8_t> key, std::span<const uint8_t> data) const = 0;
+  virtual bool verify(std::span<const uint8_t> key, std::span<const uint8_t> data, std::span<const uint8_t> tag) const noexcept = 0;
+};
+
+class Kdf {
+ public:
+  virtual AlgorithmId id() const noexcept = 0;
+  virtual Secret derive(std::span<const uint8_t> ikm, std::span<const uint8_t> salt, std::span<const uint8_t> info, size_t length) const = 0;
+};
+
+class Aead {
+ public:
+  virtual AlgorithmId id() const noexcept = 0;
+  virtual size_t key_size() const noexcept = 0;    // 32
+  virtual size_t nonce_size() const noexcept = 0;  // 12
+  virtual size_t tag_size() const noexcept = 0;    // 16
+  virtual Bytes seal(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> plaintext, std::span<const uint8_t> aad) const = 0;
+  // Nothing when the tag does not verify; never an exception for outside bytes.
+  virtual std::optional<Secret> open(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> sealed, std::span<const uint8_t> aad) const = 0;
+};
+
+struct KemKeyPair { Bytes public_key; Secret private_key; };
+struct Encapsulated { Bytes ciphertext; Secret shared; };
+class Kem {
+ public:
+  virtual AlgorithmId id() const noexcept = 0;
+  virtual KemKeyPair generate() const = 0;
+  virtual Encapsulated encapsulate(std::span<const uint8_t> public_key) const = 0;  // throws on a malformed key
+  virtual std::optional<Secret> decapsulate(const Secret& private_key, std::span<const uint8_t> ciphertext) const = 0;
+};
+
+// A private key is opaque PKCS#8 in secure memory; only its Signer reads it.
+class Signer {
+ public:
+  virtual AlgorithmId id() const noexcept = 0;
+  virtual Secret generate() const = 0;
+  virtual Bytes public_key(const Secret& private_key) const = 0;  // SubjectPublicKeyInfo DER
+  virtual Bytes sign(const Secret& private_key, std::span<const uint8_t> message) const = 0;
+};
+class Verifier {
+ public:
+  virtual AlgorithmId id() const noexcept = 0;
+  // Malformed input is false, never an exception.
+  virtual bool verify(std::span<const uint8_t> spki, std::span<const uint8_t> message, std::span<const uint8_t> signature) const noexcept = 0;
+};
+
+// X.509 for the cluster CA and node certificates: issue, check and revoke, signed by a Signer.
+class Certificates { ... };  // the existing certificate.h API, on the ports
+
+// Chosen by the root, held by reference everywhere else.
+struct Suite {
+  Entropy& entropy;
+  Kem& exchange;               // X25519MLKEM768
+  Signer& identity;            // ML-DSA-65
+  const Verifier& verifier;    // ML-DSA-65
+  Aead& frames;                // AES-256-GCM
+  Kdf& kdf;                    // HKDF-SHA384
+  Mac& mac;                    // HMAC-SHA384
+  Hash& hash;                  // SHA-384
+  Certificates& certificates;
+  TlsAlgorithms tls;           // groups "X25519MLKEM768:X25519"; signature algorithms
+};
+```
+
+## Adapters (dannan/crypto/openssl/, all on OpenSSL 3.5 EVP)
+
+Never hand-rolled. OpenSSL 3.5.0 becomes the minimum; Debian trixie ships 3.5.
+
+| Port | Adapters (ids) |
+|---|---|
+| Kem | X25519 (0x001D), ML-KEM-768 (0x0201), X25519MLKEM768 (0x11EC); the TLS group codepoints, and the hybrid concatenates as TLS does |
+| Signer, Verifier | ML-DSA-44/65/87 (0x0904/0x0905/0x0906), Ed25519 (0x0807), ES256 (0x0403); SLH-DSA-SHA2-128s/256s (0xFE01/0xFE02, Dannan's own: no TLS codepoint) |
+| Verifier only | RS256 (0x0401), for WebAuthn (Lugh). The no-RSA rule holds: it is never selected for anything we run or serve |
+| Aead | AES-256-GCM (0xFE10), ChaCha20-Poly1305 (0xFE11) |
+| Hash, Mac, Kdf | SHA-256, SHA-384, SHA-512, SHA3-256, SHA3-512; HMAC and HKDF over each (0xFE20 onwards) |
+| Entropy | the OpenSSL DRBG (RAND_bytes) |
+
+The fakes for tests sit under dannan/test/fixtures: a seeded Entropy, and a counting wrapper
+over each adapter.
+
+## The wire: handshake v3 (Dannan's wire, the only version a v3 node speaks)
+
+- **Hello.** Versions [3], frame limit, lane, node id, a 32-byte nonce, the KEM id and its
+  public key (X25519MLKEM768: 1216 bytes), the reason and path token, the node record, then the
+  proof.
+- **Ack.** The version, frame limit, lane, node id, nonce, the KEM ciphertext (1120 bytes),
+  the record and the observed address, then the proof over hello and ack.
+- **Proof.** One of two kinds, both post-quantum. Keeping both loses no function from v1 and
+  v2.
+  - Certificate: the node's ML-DSA-65 X.509 certificate and its signature under
+    "dannan/hello/3" (hello) or "dannan/ack/3" (ack).
+  - Cluster key: HMAC-SHA384 under the cluster key, labelled the same way.
+- **Keys.** HKDF-SHA384. The input is the KEM's shared secret. The salt is the cluster id (or
+  the cluster key's proof secret). The info is "dannan/keys/3", then SHA-384 of the transcript,
+  both node ids and both nonces.
+- **Frames.** AES-256-GCM, exactly as today.
+- An ML-DSA-65 certificate is about 5.6 KB and a signature is 3309 bytes, so the hello and ack
+  limits rise to fit.
+
+## At rest
+
+- **Key custody format v2.** HKDF-SHA384 and an ML-DSA-65 node key. A v1 custody still opens,
+  so its secrets can be read and re-sealed as v2. Its ES256 node key is replaced by a new
+  ML-DSA-65 key, and the node needs a new certificate (the restart procedure).
+- **Sealed counters.** AES-256-GCM is unchanged; their key comes through the Kdf port.
+- **Fingerprints.** SHA-384.
+- **NodeId.** Random, not derived from the key, so a node keeps its id across the move.
+
+## TLS (listen/)
+
+- TlsPolicy takes the groups and signature algorithms from the Suite, with no default. Groups
+  are X25519MLKEM768, then X25519. X25519 is offered only for peers that cannot do the hybrid,
+  that connection only.
+- Our own listeners use TLS 1.3 only, with ML-DSA certificates where the clients are ours.
+  WebPKI certificates stay ECDSA, never RSA.
+- The trust store's connections and the external IP check offer the hybrid group first too.
+
+## The API, for consumers
+
+- **New.** `dannan/crypto/*.h` (the ports, Suite and AlgorithmId) and `dannan/ports.h`, the
+  one ports struct a program's root builds: io contexts or a runner, clock, wall clock,
+  environment, file system, network, log sink and Suite. Node and every component take it by
+  reference, with no defaults.
+- **Deprecated through 0.15.x, removed in 0.16.0.** `identity::sha256`, `hmac_sha256`,
+  `hkdf_*`, `aes_gcm_*`, `x25519_*`, `random_bytes`, `SigningKey`, `SigningAlgorithm` and
+  `verify`. They become thin wrappers over the OpenSSL adapters, so a consumer moves to the
+  ports in its own time. A consumer's own formats (Dagda's content hashes, for example) are its
+  own choice, made in its root.
+- **Hosted systems.** A hosted class takes the service it uses (Budget&, Channels&, Identity&,
+  and so on) from its own root, not the Context.
+- **Session** gets a public constructor; `create` goes.
+
+## The restart-together procedure (for docs/upgrading.md)
+
+1. Stop every node of the cluster. A v3 node and a v2 node cannot talk.
+2. Install 0.15.0 everywhere.
+3. On the CA host: `dannan-ca init` makes a new ML-DSA-65 CA for the same cluster id.
+4. On each node: `dannan-custody upgrade` turns the custody into v2 and makes the ML-DSA-65
+   node key. Then `dannan-ca issue` signs its certificate under the new CA.
+5. Start every node.
+
+Nothing on the wire carries over from v2.
+
+## The order of work (feature/crypto-ports, then feature/ioc)
+
+1. The ports, the OpenSSL adapters and the fakes, each test first (known-answer vectors from
+   FIPS 203 and 204 and the RFCs).
+2. identity/ and net/channel moved onto the Suite: handshake v3, custody v2, ML-DSA
+   certificates, and the tools.
+3. listen/ TLS policy from the Suite.
+4. The IoC fixes from the audit (build/ioc-audit/report.md), and the IoC check test.
+5. The docs, the restart procedure, CHANGELOG, and the gate.

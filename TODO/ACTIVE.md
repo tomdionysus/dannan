@@ -20,7 +20,13 @@ repins with Dagda). The debs for both architectures are staged in
 `../tomcully-apt/incoming/dannan/0.14.0/` and the coordinating session has their location; the
 maintainer signs and uploads. Main's CI failed one test's flake (COMPLETED.md); develop has the fix.
 
-**Next:** paused. No new work until the maintainer or the coordinating session calls it.
+**Next (2026-12-06, P0): 0.15.0, crypto ports and IoC**, on `feature/crypto-ports` in
+`build/wt-crypto`. The design and order of work are in `TODO/2026-12-06-crypto-ports.md`, the
+audit in `build/ioc-audit/report.md`. Steps: (1) the ports, the OpenSSL adapters and the fakes,
+test first; (2) identity and the channel onto the Suite: handshake v3, custody v2, ML-DSA
+certificates, and the tools; (3) the TLS policy from the Suite; (4) the IoC fixes and the IoC
+check test; (5) the docs (the restart-together procedure), and the gate. Dagda, Ilmarinen and
+Manannan consume the ports once they exist.
 
 **Open, unproven (2026-12-03 evening):** node-two on 0.13 re-dials its control lane to node-one
 about 22 times a minute (867 from 22:55Z) while Ilmarinen's 4b run clones through it, and no data
@@ -284,6 +290,21 @@ For AthenaSIP (step 11, not yet): `./build-tests/athenasip_tests` with Redis and
 Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
+
+- (2026-12-06, the maintainer, P0) **All cryptography moves to post-quantum algorithms behind
+  IoC ports**, with RSA and ECC kept as adapters. The design is
+  `TODO/2026-12-06-crypto-ports.md`. Node keys and the CA use ML-DSA-65. Key exchange is the
+  hybrid X25519 + ML-KEM-768. Symmetric crypto is at 256-bit strength, with HKDF-SHA384 and
+  SHA-384 fingerprints. The providers are OpenSSL 3.5's own, never hand-rolled. Handshake v3
+  only: every cluster restarts onto it together, with no v2 path. Dannan owns the stack's
+  crypto ports.
+- (2026-12-06, the maintainer) **Inversion of control by plain code** (~/.claude/CLAUDE.md).
+  External adapters come in as one ports struct from the program's root, with no defaults.
+  Node keeps building its own domain parts. Session::create becomes a constructor. Hosted
+  classes take the one service they use, not the Context. The audit is
+  `build/ioc-audit/report.md`, and its fixes land in 0.15.0 after the crypto ports.
+- (2026-12-06, the maintainer) **0.15.0 is crypto and IoC first.** Atomic commit,
+  check_openapi and the SSH crypto follow them.
 
 - (2026-12-03, the maintainer) **The control lane is never starved by bulk data, fixed as
   backpressure plus a reserve**: a session the ledger cannot serve pauses its reads rather than
