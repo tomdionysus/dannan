@@ -42,6 +42,17 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
 - **Step (2) next:** identity and `net/channel` onto the Suite: handshake v3, custody v2, ML-DSA-65
   certificates through `crypto::Certificates`, the cluster key v2 (`derive(label, size)`), NodeId
   random, SHA-384 fingerprints, and the tools. Macha waits on the cluster key v2.
+  Sub-steps, each test first (scoped 2026-12-06; about 50 files touch these types, the most in
+  `dannan/test/net_channel_test.cpp`, `identity_key_custody_test.cpp`, `fuzz/handshake_fuzz.cpp`):
+  (a) `ClusterKey` v2 (today `dannan/identity/cluster_key.h`: master/auth/cluster_id arrays,
+  `from_master`, `derive(label)`, `load_cluster_key(path)` on ifstream and `sha256`) becomes a
+  Secret master plus `const crypto::Kdf&`, `derive(label, size)`, and `load_cluster_key(FileSystem&,
+  path, Hash&, Kdf&)` with the /2 labels; Macha told when it lands. (b) An OpenSSL
+  `crypto::Certificates` adapter (none exists yet in `dannan/crypto/openssl/adapters.h`) for ML-DSA-65
+  CA and node certificates and revocations. (c) `net/channel` v3: `Credentials` and the handshake
+  take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
+  Aead frames), versions [3] only, the larger hello and ack limits (`max_handshake_blob`, the 512-byte
+  signature bound). (d) Custody v2 and `dannan-custody upgrade`, `dannan-ca` on the adapter.
 - Then (3) the TLS policy from the Suite (a listener's ordered groups, classical only under a
   named Relaxation, the negotiated group per connection); (4) the IoC fixes and the IoC check
   test, with a fake filesystem for Supervisor.ADirectoryThatCannotBeListedIsWarnedOf (Dagda waits
