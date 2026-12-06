@@ -15,13 +15,11 @@ ACTIVE at the 2026-12-02 rationalisation".
 Its debs are on apt (the maintainer's upload, checked in the live Packages files).
 
 **0.14.1 is tagged** (2026-12-06): `0.14.1` (annotated, tag object 5c0e59f) on 2e06d07, main's run
-47694038769 all green, both abi jobs included; pushed to origin. Its deb jobs ran before the tag
-existed (0.14.0+git7), so both were rerun; squashed onto develop (d2a2a79) and merged into
-`feature/crypto-ports` (62e7e38). arm64 0.14.1 is in `build/debs-0.14.1-ci/`; the x86-64 rerun is
-attempt 3 of run 47694038769. **Next:** download it, stage both in
-`../tomcully-apt/incoming/dannan/0.14.1/` (the five packages per architecture, as 0.14.0), tell Lir
-they are ready to sign and upload, tell Ilmarinen (repin) and Manannan; record in COMPLETED.md. Owed to 0.15.0 from it:
-Exchange keeps its own copy of the head, client and scheme.
+47694038769 all green; squashed onto develop (d2a2a79), merged into `feature/crypto-ports`. Its
+debs (run 47694038769 attempt 3, artifacts 16008281874 and 16007539876, all 0.14.1) are staged in
+`../tomcully-apt/incoming/dannan/0.14.1/`, ten packages; Lir told to sign and upload, Ilmarinen
+and Manannan told to repin. Owed to 0.15.0 from it: Exchange keeps its own copy of the head,
+client and scheme.
 
 **Waiting: the forge mirror** (the maintainer, 2026-12-06, Decisions). Ilmarinen says when
 `/Users/tom/.claude/git.tomcully.com/dannan.token` exists. Then, in dannan and dannan-boost, the
@@ -42,9 +40,13 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   Sub-steps, each test first (scoped 2026-12-06; about 50 files touch these types, the most in
   `dannan/test/net_channel_test.cpp`, `identity_key_custody_test.cpp`, `fuzz/handshake_fuzz.cpp`):
   (a) **Done** (COMPLETED.md): the cluster key v2, every caller ported, 1477 passed and 1 skipped
-  on build-2. Dagda changes its Node and StorageKey to match when told the commit. (b) **In progress:** an OpenSSL
-  `crypto::Certificates` adapter (none exists yet in `dannan/crypto/openssl/adapters.h`) for ML-DSA-65
-  CA and node certificates and revocations. (c) `net/channel` v3: `Credentials` and the handshake
+  on build-2. Dagda changes its Node and StorageKey to match when told the commit. (b) **In progress:** `crypto::openssl::X509Certificates`
+  (`dannan/crypto/openssl/adapters.h`), tests in `dannan/test/crypto_openssl_certificates_test.cpp`,
+  red stubs at the end of `adapters.cpp`; the implementation waits in `build/x509-experiment/impl_*.inc`
+  to replace them once the red run on build-3 has failed. Signing through the port, RFC 7093 key
+  ids, revocations under "dannan/revocation/2" (design doc, `class Certificates`). Found for (c):
+  `identity::free_of_rsa` passes only EC and EdDSA keys, so it must learn ML-DSA and SLH-DSA; the
+  DNNREV01 set caps a signature at 512 bytes, so revocations need DNNREV02 (cap about 32 KiB). (c) `net/channel` v3: `Credentials` and the handshake
   take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
   Aead frames), versions [3] only, the larger hello and ack limits (`max_handshake_blob`, the 512-byte
   signature bound). (d) Custody v2 and `dannan-custody upgrade`, `dannan-ca` on the adapter.
@@ -344,6 +346,13 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- **The v1 store key is a bridge** (the maintainer, 2026-12-06, through the coordinating
+  session). The double load is accepted for 0.15.0 only as named, transitional code: each use
+  logs WARN once at startup naming the store. Dagda's in-place v20 migration, cut at the 0.15.0
+  restart, re-encrypts each store under a v2-derived key (`dagda/storage/2`, HKDF-SHA384); once
+  migration_done() the root stops loading v1, and the release after deletes the v1 path. Louhi
+  likewise (`louhi/storage/2`) when its session runs; its v1 pin is owed meanwhile. Pinned:
+  ClusterKeyTest.StoreKeysCarryOverThroughV1Only and StoreKeysMoveToTheseV2Keys.
 - (2026-12-06, Lir, after Dannan's answers on the zero key) **The cluster key by type, not by
   query**. Whatever needs the cluster key takes a `const ClusterKey&` (or the Kdf or StorageKey made
   from it) in its constructor, never an optional and never through the Context; only the root

@@ -27,7 +27,10 @@ struct ClusterKeyLabels {
 
 // Version 2, the wire's from 3 (TODO/2026-12-06-crypto-ports.md, "At rest").
 inline constexpr ClusterKeyLabels cluster_key_v2{"dannan/auth/2", "dannan/cluster-id/2"};
-// Version 1, 0.14's and Macha's: given the SHA-256 adapters, so a host opens its v1 data.
+// Version 1, 0.14's and Macha's: given the SHA-256 adapters, so a host opens its v1 data. A bridge
+// for stores only (the maintainer, 2026-12-06): a root that loads it logs WARN once at startup
+// naming the store, stops once the store's migration has re-encrypted it under a v2-derived key,
+// and the release after that deletes it.
 inline constexpr ClusterKeyLabels cluster_key_v1{"dannan/auth/1", "dannan/cluster-id/1"};
 
 // The secret every node of a cluster shares, until certificates replace it (the degenerate
