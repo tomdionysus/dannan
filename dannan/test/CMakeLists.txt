@@ -24,7 +24,9 @@ add_executable(dannan_tests
   contract_test.cpp
   config_node_settings_test.cpp
   crypto_openssl_test.cpp
+  crypto_fakes_test.cpp
   crypto_openssl_pq_test.cpp
+  crypto_relaxation_test.cpp
   custody_tool_test.cpp
   json_test.cpp
   fixtures_test.cpp
