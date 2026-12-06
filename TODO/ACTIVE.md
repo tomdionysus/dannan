@@ -32,14 +32,18 @@ Manannan consume the ports once they exist.
 -Wall -Wextra on the Pis): `dannan/crypto/{algorithm,ports,certificates,suite}.h`, the HTTP client
 port `dannan/http/requester.h` (`http::Requester`; `http::Exchange` was taken by the server), and
 `dannan/ports.h` (`Ports`; the network port and the io-context runner join it in step 4).
-Manannan writes against them now; Dagda has the commit. Next in step (1): `identity::Digest48`
-(Dagda's ask, below), then the OpenSSL adapters in `dannan/crypto/openssl/` and the fakes, each
-test first from FIPS 203/204/205 and RFC vectors, added to CMake.
+Manannan writes against them now; Dagda and Macha have the commit. Uncommitted in the
+worktree: `identity::Digest48` (Dagda's ask; Decisions) in identity/crypto.h with its test
+`Crypto.Digest48OrdersHexesHashesAndReadsAsFixed`, waiting on a Pi build and run (the build-1 run
+before the rename used the old name `Hash384`, so rebuild), then commit, push, and send Dagda the
+commit id. Also uncommitted: the draft `dannan/crypto/openssl/adapters.h` (no .cpp, not in CMake).
+Next in step (1): the OpenSSL adapters and the fakes, each test first from FIPS 203/204/205 and
+RFC vectors, plus `crypto::Relaxation` and `crypto::RelaxedVerifier`, added to CMake. The cluster
+key v2 (Decisions) lands in step (2); Macha waits for its commit.
 
-**Agreed with Dagda (2026-12-06):** `identity::Digest48`, a fixed 48-byte value type beside
-`Hash256` (comparison, std::hash, hex, a fixed<48> codec read). Dagda's ids move to SHA-384 as
-its layout v20; Dannan's own fingerprints are SHA-384 too, so the type lives here (the placement
-rule: the lowest project that needs it).
+**External cases (2026-12-06):** Manannan's eight and Macha's five are in the design's table.
+Dagda and Pi5 WiFi SDR have none. Still to come: Ilmarinen's list of git HTTPS clients that
+cannot do the hybrid (the maintainer decides list or cut), and a private project's answer.
 
 **Open, unproven (2026-12-03 evening):** node-two on 0.13 re-dials its control lane to node-one
 about 22 times a minute (867 from 22:55Z) while Ilmarinen's 4b run clones through it, and no data
@@ -62,7 +66,7 @@ and moves to 0.14.0 first thing, then cuts its next minor. Ilmarinen's check_ope
 
 **Sent (2026-12-06):** the design to the coordinating session, Dagda, Ilmarinen and Manannan
 (they consume the ports. The RSA and ECC code is kept, the maintainer 2026-12-06, so nothing
-in `identity::` is removed). The
+in `identity::` is removed). The relaxation rules went to every session on the machine. The
 scheduler's priority stays Dagda, Ilmarinen and Manannan; Dannan's claims yield to them.
 
 **State.**
@@ -345,6 +349,13 @@ words, so a session does not re-derive it.
   `crypto::Relaxation`, accepted by default with a `refuse` setting. Each use logs one WARN
   line: every TLS connection that negotiated classical crypto, and every classical signature
   verified (through `crypto::RelaxedVerifier`). Design: "Every relaxation is logged WARN".
+- (2026-12-06, agreed with Macha at the coordinating session's direction) **The cluster key v2
+  is the Suite's Hash and Kdf over the same file**: master = SHA-384 of the file (trailing CR/LF
+  stripped, no salt), and each subkey is HKDF-SHA384(master, label, size), with Dannan's labels
+  "dannan/auth/2" and "dannan/cluster-id/2" (16 bytes). `ClusterKey` holds the master and a
+  `const crypto::Kdf&` and offers `derive(label, size)`. Why: Macha passes only its own labels
+  and drops its copy, so one derivation cannot split a cluster; v1 is the same code built with the
+  SHA-256 adapters, so a host can open v1 data and re-seal it at its restart-together.
 
 - (2026-12-03, the maintainer) **The control lane is never starved by bulk data, fixed as
   backpressure plus a reserve**: a session the ledger cannot serve pauses its reads rather than
