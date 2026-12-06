@@ -23,6 +23,7 @@ add_executable(dannan_tests
   contract_completion_test.cpp
   contract_test.cpp
   config_node_settings_test.cpp
+  crypto_openssl_test.cpp
   custody_tool_test.cpp
   json_test.cpp
   fixtures_test.cpp
