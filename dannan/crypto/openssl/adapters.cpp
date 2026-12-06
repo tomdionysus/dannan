@@ -7,17 +7,25 @@
 
 #include "dannan/crypto/openssl/adapters.h"
 
+#include <openssl/bn.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
+#include <openssl/ecdsa.h>
+#include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
 #include <openssl/params.h>
 #include <openssl/rand.h>
+#include <openssl/x509.h>
 
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <cstring>
 #include <stdexcept>
+#include <utility>
+
+#include "dannan/identity/password.h"
 
 namespace dannan::crypto::openssl {
 
@@ -149,6 +157,270 @@ bool aead_pass(const EVP_CIPHER* cipher, bool seal, std::span<const uint8_t> key
   return true;
 }
 
+using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+using KeyContext = std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)>;
+using SecureBytes = identity::SecureBytes;
+
+SecureBytes secure_copy(std::span<const uint8_t> data) {
+  SecureBytes out(data.size());
+  if (!data.empty()) std::memcpy(out.data(), data.data(), data.size());
+  return out;
+}
+
+SecureBytes joined(std::span<const uint8_t> a, std::span<const uint8_t> b) {
+  SecureBytes out(a.size() + b.size());
+  if (!a.empty()) std::memcpy(out.data(), a.data(), a.size());
+  if (!b.empty()) std::memcpy(out.data() + a.size(), b.data(), b.size());
+  return out;
+}
+
+Bytes concatenated(std::span<const uint8_t> a, std::span<const uint8_t> b) {
+  Bytes out(a.begin(), a.end());
+  out.insert(out.end(), b.begin(), b.end());
+  return out;
+}
+
+// The key generation parameter ML-KEM, ML-DSA and SLH-DSA each take their seed under
+// (OSSL_PKEY_PARAM_ML_KEM_SEED, OSSL_PKEY_PARAM_ML_DSA_SEED and SLH-DSA's own are all this name).
+constexpr const char* seed_parameter = "seed";
+
+// A key generated from a seed, for the algorithms whose key generation takes one.
+Key seeded_key(const char* type, std::span<const uint8_t> seed) {
+  KeyContext context(EVP_PKEY_CTX_new_from_name(nullptr, type, nullptr), EVP_PKEY_CTX_free);
+  if (!context || EVP_PKEY_keygen_init(context.get()) != 1) throw std::runtime_error(std::string("the OpenSSL provider lacks ") + type);
+  const OSSL_PARAM params[] = {OSSL_PARAM_construct_octet_string(seed_parameter, const_cast<uint8_t*>(seed.data()), seed.size()), OSSL_PARAM_construct_end()};
+  EVP_PKEY* key = nullptr;
+  if (EVP_PKEY_CTX_set_params(context.get(), params) != 1 || EVP_PKEY_generate(context.get(), &key) != 1)
+    throw std::runtime_error(std::string("key generation from a seed failed for ") + type);
+  return Key(key, EVP_PKEY_free);
+}
+
+Key raw_private_key(const char* type, std::span<const uint8_t> raw) {
+  Key key(EVP_PKEY_new_raw_private_key_ex(nullptr, type, nullptr, raw.data(), raw.size()), EVP_PKEY_free);
+  if (!key) throw std::runtime_error(std::string("could not make a private key for ") + type);
+  return key;
+}
+
+Bytes raw_public_key(const EVP_PKEY* key) {
+  size_t size = 0;
+  if (EVP_PKEY_get_raw_public_key(key, nullptr, &size) != 1) throw std::runtime_error("could not read a public key");
+  Bytes out(size);
+  if (EVP_PKEY_get_raw_public_key(key, out.data(), &size) != 1 || size != out.size()) throw std::runtime_error("could not read a public key");
+  return out;
+}
+
+// The two parts the KEM adapter is made of: ML-KEM-768 (FIPS 203) and X25519 (RFC 7748).
+constexpr const char* ml_kem_type = "ML-KEM-768";
+constexpr size_t ml_kem_seed = 64;
+constexpr size_t ml_kem_public = 1184;
+constexpr size_t ml_kem_ciphertext = 1088;
+constexpr size_t ml_kem_randomness = 32;
+constexpr size_t x25519_size = 32;
+
+struct Encapsulation {
+  Bytes ciphertext;
+  SecureBytes shared;
+};
+
+Bytes ml_kem_public_key(std::span<const uint8_t> seed) { return raw_public_key(seeded_key(ml_kem_type, seed).get()); }
+
+std::optional<Encapsulation> ml_kem_encapsulate(std::span<const uint8_t> public_key, Entropy& entropy) {
+  if (public_key.size() != ml_kem_public) return std::nullopt;
+  // The import runs FIPS 203's encapsulation key check, so a key that is not one fails here.
+  Key key(EVP_PKEY_new_raw_public_key_ex(nullptr, ml_kem_type, nullptr, public_key.data(), public_key.size()), EVP_PKEY_free);
+  if (!key) {
+    ERR_clear_error();
+    return std::nullopt;
+  }
+  SecureBytes randomness(ml_kem_randomness);
+  entropy.fill(randomness.span());
+  const OSSL_PARAM params[] = {OSSL_PARAM_construct_octet_string(OSSL_KEM_PARAM_IKME, randomness.data(), randomness.size()), OSSL_PARAM_construct_end()};
+  KeyContext context(EVP_PKEY_CTX_new_from_pkey(nullptr, key.get(), nullptr), EVP_PKEY_CTX_free);
+  if (!context || EVP_PKEY_encapsulate_init(context.get(), params) != 1) throw std::runtime_error("ML-KEM encapsulation init failed");
+  Encapsulation out{Bytes(ml_kem_ciphertext), SecureBytes(32)};
+  size_t ciphertext = out.ciphertext.size();
+  size_t shared = out.shared.size();
+  if (EVP_PKEY_encapsulate(context.get(), out.ciphertext.data(), &ciphertext, out.shared.data(), &shared) != 1 || ciphertext != out.ciphertext.size() ||
+      shared != out.shared.size())
+    throw std::runtime_error("ML-KEM encapsulation failed");
+  return out;
+}
+
+std::optional<SecureBytes> ml_kem_decapsulate(std::span<const uint8_t> seed, std::span<const uint8_t> ciphertext) {
+  if (ciphertext.size() != ml_kem_ciphertext) return std::nullopt;
+  const auto key = seeded_key(ml_kem_type, seed);
+  KeyContext context(EVP_PKEY_CTX_new_from_pkey(nullptr, key.get(), nullptr), EVP_PKEY_CTX_free);
+  if (!context || EVP_PKEY_decapsulate_init(context.get(), nullptr) != 1) throw std::runtime_error("ML-KEM decapsulation init failed");
+  SecureBytes out(32);
+  size_t size = out.size();
+  if (EVP_PKEY_decapsulate(context.get(), out.data(), &size, ciphertext.data(), ciphertext.size()) != 1 || size != out.size())
+    throw std::runtime_error("ML-KEM decapsulation failed");
+  return out;
+}
+
+Bytes x25519_public_key(std::span<const uint8_t> seed) { return raw_public_key(raw_private_key("X25519", seed).get()); }
+
+// Raw X25519 between a private key and a peer's public key; nothing for a peer key that is not one
+// or that gives the all-zero secret (a small-order point).
+std::optional<SecureBytes> x25519_agree(std::span<const uint8_t> private_key, std::span<const uint8_t> peer) {
+  if (peer.size() != x25519_size) return std::nullopt;
+  const auto mine = raw_private_key("X25519", private_key);
+  Key theirs(EVP_PKEY_new_raw_public_key_ex(nullptr, "X25519", nullptr, peer.data(), peer.size()), EVP_PKEY_free);
+  KeyContext context(EVP_PKEY_CTX_new_from_pkey(nullptr, mine.get(), nullptr), EVP_PKEY_CTX_free);
+  if (!theirs || !context || EVP_PKEY_derive_init(context.get()) != 1 || EVP_PKEY_derive_set_peer_ex(context.get(), theirs.get(), 0) != 1) {
+    ERR_clear_error();
+    return std::nullopt;
+  }
+  SecureBytes out(x25519_size);
+  size_t size = out.size();
+  if (EVP_PKEY_derive(context.get(), out.data(), &size) != 1 || size != out.size()) {
+    ERR_clear_error();
+    return std::nullopt;
+  }
+  return out;
+}
+
+std::optional<Encapsulation> x25519_encapsulate(std::span<const uint8_t> public_key, Entropy& entropy) {
+  if (public_key.size() != x25519_size) return std::nullopt;
+  SecureBytes ephemeral(x25519_size);
+  entropy.fill(ephemeral.span());
+  auto shared = x25519_agree(ephemeral.span(), public_key);
+  if (!shared) return std::nullopt;
+  return Encapsulation{x25519_public_key(ephemeral.span()), std::move(*shared)};
+}
+
+size_t kem_seed_size(AlgorithmId id) {
+  switch (id) {
+    case algorithm::x25519:
+      return x25519_size;
+    case algorithm::ml_kem_768:
+      return ml_kem_seed;
+    case algorithm::x25519_ml_kem_768:
+      return ml_kem_seed + x25519_size;
+    default:
+      throw std::invalid_argument("not a KEM the OpenSSL adapter offers");
+  }
+}
+
+// How each signature algorithm is made and used.
+enum class SeedForm : uint8_t { keygen, raw, none };
+
+struct SignatureScheme {
+  const char* type;
+  SeedForm form;
+  size_t seed;
+  // ECDSA's and RSA's: the curve (OpenSSL's group name), the digest, and ECDSA's field size.
+  const char* curve = nullptr;
+  const char* digest = nullptr;
+  size_t field = 0;
+};
+
+SignatureScheme scheme_of(AlgorithmId id, bool verifying) {
+  switch (id) {
+    case algorithm::ml_dsa_44:
+      return {"ML-DSA-44", SeedForm::keygen, 32};
+    case algorithm::ml_dsa_65:
+      return {"ML-DSA-65", SeedForm::keygen, 32};
+    case algorithm::ml_dsa_87:
+      return {"ML-DSA-87", SeedForm::keygen, 32};
+    case algorithm::slh_dsa_sha2_128s:
+      return {"SLH-DSA-SHA2-128s", SeedForm::keygen, 48};
+    case algorithm::slh_dsa_sha2_256s:
+      return {"SLH-DSA-SHA2-256s", SeedForm::keygen, 96};
+    case algorithm::ed25519:
+      return {"ED25519", SeedForm::raw, 32};
+    case algorithm::ed448:
+      return {"ED448", SeedForm::raw, 57};
+    case algorithm::es256:
+      return {"EC", SeedForm::none, 0, "prime256v1", "SHA2-256", 32};
+    case algorithm::es384:
+      return {"EC", SeedForm::none, 0, "secp384r1", "SHA2-384", 48};
+    case algorithm::rs256:
+      if (verifying) return {"RSA", SeedForm::none, 0, nullptr, "SHA2-256"};
+      break;
+    case algorithm::rs512:
+      if (verifying) return {"RSA", SeedForm::none, 0, nullptr, "SHA2-512"};
+      break;
+    default:
+      break;
+  }
+  throw std::invalid_argument(verifying ? "not a signature the OpenSSL adapter verifies" : "not a signature the OpenSSL adapter makes");
+}
+
+// Whether `key` is the scheme's: its type, and for ECDSA its curve.
+bool scheme_key(const SignatureScheme& scheme, const EVP_PKEY* key) {
+  if (!EVP_PKEY_is_a(key, scheme.type)) return false;
+  if (!scheme.curve) return true;
+  std::array<char, 64> group{};
+  size_t size = 0;
+  return EVP_PKEY_get_group_name(key, group.data(), group.size(), &size) == 1 && std::string_view(group.data(), size) == scheme.curve;
+}
+
+Secret private_key_der(const EVP_PKEY* key) {
+  std::unique_ptr<PKCS8_PRIV_KEY_INFO, decltype(&PKCS8_PRIV_KEY_INFO_free)> info(EVP_PKEY2PKCS8(key), PKCS8_PRIV_KEY_INFO_free);
+  const int size = info ? i2d_PKCS8_PRIV_KEY_INFO(info.get(), nullptr) : -1;
+  if (size <= 0) throw std::runtime_error("could not encode a private key");
+  SecureBytes out(static_cast<size_t>(size));
+  unsigned char* cursor = out.data();
+  if (i2d_PKCS8_PRIV_KEY_INFO(info.get(), &cursor) != size) throw std::runtime_error("could not encode a private key");
+  return Secret(std::move(out));
+}
+
+Key load_private_key(const SignatureScheme& scheme, const Secret& der) {
+  const auto bytes = der.reveal();
+  const unsigned char* cursor = bytes.data();
+  Key key(bytes.empty() ? nullptr : d2i_AutoPrivateKey_ex(nullptr, &cursor, length(bytes.size()), nullptr, nullptr), EVP_PKEY_free);
+  if (!key || cursor != bytes.data() + bytes.size() || !scheme_key(scheme, key.get())) {
+    ERR_clear_error();
+    throw std::invalid_argument(std::string("not a ") + scheme.type + " private key");
+  }
+  return key;
+}
+
+Bytes public_key_der(const EVP_PKEY* key) {
+  const int size = i2d_PUBKEY(key, nullptr);
+  if (size <= 0) throw std::runtime_error("could not encode a public key");
+  Bytes out(static_cast<size_t>(size));
+  unsigned char* cursor = out.data();
+  if (i2d_PUBKEY(key, &cursor) != size) throw std::runtime_error("could not encode a public key");
+  return out;
+}
+
+using EcdsaSignature = std::unique_ptr<ECDSA_SIG, decltype(&ECDSA_SIG_free)>;
+
+// ECDSA's DER signature as JOSE's and DNSSEC's fixed-width r || s.
+Bytes ecdsa_raw(std::span<const uint8_t> der, size_t field) {
+  const unsigned char* cursor = der.data();
+  EcdsaSignature signature(d2i_ECDSA_SIG(nullptr, &cursor, length(der.size())), ECDSA_SIG_free);
+  if (!signature) throw std::runtime_error("could not read an ECDSA signature");
+  const BIGNUM* r = nullptr;
+  const BIGNUM* s = nullptr;
+  ECDSA_SIG_get0(signature.get(), &r, &s);
+  Bytes out(2 * field);
+  if (BN_bn2binpad(r, out.data(), static_cast<int>(field)) < 0 || BN_bn2binpad(s, out.data() + field, static_cast<int>(field)) < 0)
+    throw std::runtime_error("an ECDSA signature is wider than its curve");
+  return out;
+}
+
+// And back, for verifying; nothing for a signature of the wrong width.
+std::optional<Bytes> ecdsa_der(std::span<const uint8_t> raw, size_t field) {
+  if (raw.size() != 2 * field) return std::nullopt;
+  EcdsaSignature signature(ECDSA_SIG_new(), ECDSA_SIG_free);
+  BIGNUM* r = BN_bin2bn(raw.data(), static_cast<int>(field), nullptr);
+  BIGNUM* s = BN_bin2bn(raw.data() + field, static_cast<int>(field), nullptr);
+  if (!signature || !r || !s || ECDSA_SIG_set0(signature.get(), r, s) != 1) {
+    BN_free(r);
+    BN_free(s);
+    return std::nullopt;
+  }
+  const int size = i2d_ECDSA_SIG(signature.get(), nullptr);
+  if (size <= 0) return std::nullopt;
+  Bytes out(static_cast<size_t>(size));
+  unsigned char* cursor = out.data();
+  i2d_ECDSA_SIG(signature.get(), &cursor);
+  return out;
+}
+
 }  // namespace
 
 void SystemEntropy::fill(std::span<uint8_t> out) {
@@ -254,6 +526,166 @@ bool EvpAead::open_into(std::span<const uint8_t> key, std::span<const uint8_t> n
   }
   OPENSSL_cleanse(out.data(), out.size());
   return false;
+}
+
+EvpKem::EvpKem(AlgorithmId id, Entropy& entropy) : _id(id), _entropy(entropy) { kem_seed_size(id); }
+
+size_t EvpKem::seed_size() const noexcept { return kem_seed_size(_id); }
+
+KemKeyPair EvpKem::generate() const {
+  SecureBytes seed(seed_size());
+  _entropy.fill(seed.span());
+  return derive(Secret(std::move(seed)));
+}
+
+KemKeyPair EvpKem::derive(const Secret& seed) const {
+  if (seed.size() != seed_size()) throw std::invalid_argument("a KEM seed is " + std::to_string(seed_size()) + " bytes");
+  const auto bytes = seed.reveal();
+  Bytes public_key;
+  if (_id == algorithm::x25519)
+    public_key = x25519_public_key(bytes);
+  else if (_id == algorithm::ml_kem_768)
+    public_key = ml_kem_public_key(bytes);
+  else
+    public_key = concatenated(ml_kem_public_key(bytes.first(ml_kem_seed)), x25519_public_key(bytes.subspan(ml_kem_seed)));
+  return {std::move(public_key), Secret(secure_copy(bytes))};
+}
+
+std::optional<Encapsulated> EvpKem::encapsulate(std::span<const uint8_t> public_key) const {
+  std::optional<Encapsulation> out;
+  if (_id == algorithm::x25519) {
+    out = x25519_encapsulate(public_key, _entropy);
+  } else if (_id == algorithm::ml_kem_768) {
+    out = ml_kem_encapsulate(public_key, _entropy);
+  } else {
+    if (public_key.size() != ml_kem_public + x25519_size) return std::nullopt;
+    auto lattice = ml_kem_encapsulate(public_key.first(ml_kem_public), _entropy);
+    if (!lattice) return std::nullopt;
+    auto curve = x25519_encapsulate(public_key.subspan(ml_kem_public), _entropy);
+    if (!curve) return std::nullopt;
+    out = Encapsulation{concatenated(lattice->ciphertext, curve->ciphertext), joined(lattice->shared.span(), curve->shared.span())};
+  }
+  if (!out) return std::nullopt;
+  return Encapsulated{std::move(out->ciphertext), Secret(std::move(out->shared))};
+}
+
+std::optional<Secret> EvpKem::decapsulate(const Secret& private_key, std::span<const uint8_t> ciphertext) const {
+  if (private_key.size() != seed_size()) throw std::invalid_argument("a KEM private key is its " + std::to_string(seed_size()) + "-byte seed");
+  const auto seed = private_key.reveal();
+  std::optional<SecureBytes> out;
+  if (_id == algorithm::x25519) {
+    out = x25519_agree(seed, ciphertext);
+  } else if (_id == algorithm::ml_kem_768) {
+    out = ml_kem_decapsulate(seed, ciphertext);
+  } else {
+    if (ciphertext.size() != ml_kem_ciphertext + x25519_size) return std::nullopt;
+    auto lattice = ml_kem_decapsulate(seed.first(ml_kem_seed), ciphertext.first(ml_kem_ciphertext));
+    auto curve = x25519_agree(seed.subspan(ml_kem_seed), ciphertext.subspan(ml_kem_ciphertext));
+    if (!lattice || !curve) return std::nullopt;
+    out = joined(lattice->span(), curve->span());
+  }
+  if (!out) return std::nullopt;
+  return Secret(std::move(*out));
+}
+
+EvpSigner::EvpSigner(AlgorithmId id, Entropy& entropy) : _id(id), _entropy(entropy) {
+  const auto scheme = scheme_of(id, false);
+  // Fail at the root, not at the first signature, when the provider lacks the algorithm.
+  std::unique_ptr<EVP_KEYMGMT, decltype(&EVP_KEYMGMT_free)> manager(EVP_KEYMGMT_fetch(nullptr, scheme.type, nullptr), EVP_KEYMGMT_free);
+  if (!manager) throw std::runtime_error(std::string("the OpenSSL provider lacks ") + scheme.type);
+}
+
+size_t EvpSigner::seed_size() const noexcept { return scheme_of(_id, false).seed; }
+
+Secret EvpSigner::generate() const {
+  const auto scheme = scheme_of(_id, false);
+  if (scheme.form == SeedForm::none) {
+    // ECDSA has no seed form: the provider's generator makes the key.
+    Key key(EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", scheme.curve), EVP_PKEY_free);
+    if (!key) throw std::runtime_error("ECDSA key generation failed");
+    return private_key_der(key.get());
+  }
+  SecureBytes seed(scheme.seed);
+  _entropy.fill(seed.span());
+  return derive(Secret(std::move(seed)));
+}
+
+Secret EvpSigner::derive(const Secret& seed) const {
+  const auto scheme = scheme_of(_id, false);
+  if (scheme.form == SeedForm::none) throw std::logic_error(std::string(scheme.type) + " keys have no seed form");
+  if (seed.size() != scheme.seed) throw std::invalid_argument("a " + std::string(scheme.type) + " seed is " + std::to_string(scheme.seed) + " bytes");
+  const auto key = scheme.form == SeedForm::keygen ? seeded_key(scheme.type, seed.reveal()) : raw_private_key(scheme.type, seed.reveal());
+  return private_key_der(key.get());
+}
+
+Bytes EvpSigner::public_key(const Secret& private_key) const { return public_key_der(load_private_key(scheme_of(_id, false), private_key).get()); }
+
+Bytes EvpSigner::sign(const Secret& private_key, std::span<const uint8_t> message) const {
+  const auto scheme = scheme_of(_id, false);
+  const auto key = load_private_key(scheme, private_key);
+  DigestContext context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+  if (!context || EVP_DigestSignInit_ex(context.get(), nullptr, scheme.digest, nullptr, nullptr, key.get(), nullptr) != 1)
+    throw std::runtime_error(std::string("signing init failed for ") + scheme.type);
+  size_t size = 0;
+  if (EVP_DigestSign(context.get(), nullptr, &size, never_null(message), message.size()) != 1) throw std::runtime_error("signing failed");
+  Bytes out(size);
+  if (EVP_DigestSign(context.get(), out.data(), &size, never_null(message), message.size()) != 1) throw std::runtime_error("signing failed");
+  out.resize(size);
+  return scheme.field ? ecdsa_raw(out, scheme.field) : out;
+}
+
+EvpVerifier::EvpVerifier(AlgorithmId id) : _id(id) {
+  const auto scheme = scheme_of(id, true);
+  std::unique_ptr<EVP_KEYMGMT, decltype(&EVP_KEYMGMT_free)> manager(EVP_KEYMGMT_fetch(nullptr, scheme.type, nullptr), EVP_KEYMGMT_free);
+  if (!manager) throw std::runtime_error(std::string("the OpenSSL provider lacks ") + scheme.type);
+}
+
+bool EvpVerifier::verify(std::span<const uint8_t> public_key, std::span<const uint8_t> message, std::span<const uint8_t> signature) const noexcept {
+  try {
+    const auto scheme = scheme_of(_id, true);
+    if (public_key.empty()) return false;
+    const unsigned char* cursor = public_key.data();
+    Key key(d2i_PUBKEY_ex(nullptr, &cursor, length(public_key.size()), nullptr, nullptr), EVP_PKEY_free);
+    bool good = key && cursor == public_key.data() + public_key.size() && scheme_key(scheme, key.get());
+    std::optional<Bytes> der;
+    if (good && scheme.field) {
+      der = ecdsa_der(signature, scheme.field);
+      good = der.has_value();
+    }
+    if (good) {
+      const auto checked = der ? std::span<const uint8_t>(*der) : signature;
+      DigestContext context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+      good = context && EVP_DigestVerifyInit_ex(context.get(), nullptr, scheme.digest, nullptr, nullptr, key.get(), nullptr) == 1 &&
+             EVP_DigestVerify(context.get(), never_null(checked), checked.size(), never_null(message), message.size()) == 1;
+    }
+    ERR_clear_error();
+    return good;
+  } catch (...) {
+    ERR_clear_error();
+    return false;
+  }
+}
+
+std::string Argon2id::hash(const Secret& password, const PasswordCost& cost) const {
+  identity::PasswordHash stored;
+  stored.costs = {cost.memory_kib, cost.iterations, cost.lanes};
+  _entropy.fill(stored.salt);
+  const auto tag = identity::argon2id(password.reveal(), stored.salt, stored.costs, stored.hash.size());
+  std::memcpy(stored.hash.data(), tag.reveal().data(), stored.hash.size());
+  return identity::to_phc(stored);
+}
+
+bool Argon2id::verify(const Secret& password, std::string_view stored) const noexcept {
+  try {
+    const auto parsed = identity::from_phc(stored, _limits);
+    return parsed && identity::verify_password(password.reveal(), *parsed, _limits);
+  } catch (...) {
+    return false;
+  }
+}
+
+Secret Argon2id::derive(const Secret& password, std::span<const uint8_t> salt, const PasswordCost& cost, size_t length) const {
+  return identity::argon2id(password.reveal(), salt, {cost.memory_kib, cost.iterations, cost.lanes}, length);
 }
 
 }  // namespace dannan::crypto::openssl
