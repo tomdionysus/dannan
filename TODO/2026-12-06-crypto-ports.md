@@ -216,11 +216,11 @@ the far end forces (its certificate's signature) is classical.
 | Macha | torrent_fetch_tls: .torrent fetches from user URLs, HTTPS trackers and web seeds | as above | as above |
 | Macha | bittorrent_hashes | SHA-1 (v1) and SHA-256 (v2) piece hashes and info-hashes, set by the protocol; refuse = v2-only torrents | n/a |
 | Macha | webpki_certificate: HAProxy :443 | Let's Encrypt ECDSA P-256 certificate for browsers | hybrid only, X25519MLKEM768 in HAProxy's curves; HAProxy is not Macha's process, so its WARN and refuse are HAProxy configuration |
-| Macha | (pending) X25519 on :443 | only if one of our client populations cannot do the hybrid; any exception goes to the maintainer | — |
+| Macha | macha_client_tls: X25519 on HAProxy :443 (the maintainer's ruling, relayed by the coordinating session) | X25519 key exchange for a client that cannot do the hybrid | logged WARN with a refuse value, in HAProxy's configuration, until every client is shown to negotiate the hybrid |
 
 Node to node, nothing is classical: the transport and the store use the Suite. No cases from
 Dagda (its X25519 domain-key wrap becomes X25519MLKEM768 only, at wrap/2) or from Pi5 WiFi SDR
-(it makes no secure connection).
+(it makes no secure connection), or from a private project (all its crypto goes through the Suite).
 
 ## The API, for consumers
 
