@@ -36,9 +36,9 @@ scope "net", which logs the close reason, and to log `context.budget().stats()` 
 used bytes). A full ledger means it is the known bug, fixed by 0.14.0. A ledger with room means
 something new: report it to the maintainer before any change. 2026-12-06: on debug, 16 redials
 in 6 minutes and no close line on either side, so these are silent closes (retired, stopped or
-an association reset). Ilmarinen's `/health` showed `"checks":[]`, which cannot be Dannan's
-readiness (it always lists dannan.clock and dannan.memory), so it proves nothing about the
-ledger. Asked: log `Node::client_stats()` (retired against connections_created) and
+an association reset). Ilmarinen's `/health` showed `"checks":[]`. That is Dannan's own endpoint, which lists only
+checks that are not ready (http/server.cpp:409-411), so dannan.memory was ready at that one
+read. Asked: log `Node::client_stats()` (retired against connections_created) and
 `budget().stats()` once a minute on both nodes. A rising `retired` means reconciliation churn,
 a new Dannan bug.
 
