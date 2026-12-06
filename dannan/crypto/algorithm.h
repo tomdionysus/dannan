@@ -47,13 +47,14 @@ inline constexpr AlgorithmId slh_dsa_sha2_256s = 0xFE02;
 inline constexpr AlgorithmId aes_256_gcm = 0xFE10;
 inline constexpr AlgorithmId chacha20_poly1305 = 0xFE11;
 
-// Hashes; HMAC and HKDF over each take the hash's id plus 0x0100 and 0x0200.
-inline constexpr AlgorithmId sha256 = 0xFE20;
-inline constexpr AlgorithmId sha384 = 0xFE21;
-inline constexpr AlgorithmId sha512 = 0xFE22;
-inline constexpr AlgorithmId sha3_256 = 0xFE23;
-inline constexpr AlgorithmId sha3_512 = 0xFE24;
-inline constexpr AlgorithmId blake2b_512 = 0xFE25;
+// Hashes; HMAC and HKDF over each take the hash's id plus 0x0100 and 0x0200 (0xF1xx and 0xF2xx,
+// so neither wraps nor meets another id).
+inline constexpr AlgorithmId sha256 = 0xF020;
+inline constexpr AlgorithmId sha384 = 0xF021;
+inline constexpr AlgorithmId sha512 = 0xF022;
+inline constexpr AlgorithmId sha3_256 = 0xF023;
+inline constexpr AlgorithmId sha3_512 = 0xF024;
+inline constexpr AlgorithmId blake2b_512 = 0xF025;
 inline constexpr AlgorithmId hmac_offset = 0x0100;
 inline constexpr AlgorithmId hkdf_offset = 0x0200;
 

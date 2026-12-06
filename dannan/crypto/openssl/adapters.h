@@ -1,0 +1,165 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+/// @file
+/// The crypto ports' real adapters, on OpenSSL 3.5 (TODO/2026-12-06-crypto-ports.md). Only a
+/// program's root names these; everything else holds the port. Each is stateless past the
+/// algorithm it was built for, so one instance serves every thread. A constructor given an
+/// algorithm it does not offer throws std::invalid_argument, and one whose provider lacks the
+/// algorithm throws std::runtime_error, so a build on an older OpenSSL fails at the root.
+
+#include <openssl/types.h>
+
+#include <memory>
+#include <string>
+
+#include "dannan/crypto/ports.h"
+
+namespace dannan::crypto::openssl {
+
+/// An algorithm fetched once from the provider, shared by every call (OpenSSL's fetched objects
+/// are reference counted and safe to use from many threads).
+struct FreeDigest {
+  void operator()(EVP_MD* md) const noexcept;
+};
+struct FreeCipher {
+  void operator()(EVP_CIPHER* cipher) const noexcept;
+};
+using Digest = std::unique_ptr<EVP_MD, FreeDigest>;
+using Cipher = std::unique_ptr<EVP_CIPHER, FreeCipher>;
+
+/// RAND_priv_bytes: OpenSSL's private DRBG, seeded from the system.
+class SystemEntropy final : public Entropy {
+ public:
+  void fill(std::span<uint8_t> out) override;
+};
+
+/// sha256, sha384, sha512, sha3_256, sha3_512, blake2b_512.
+class EvpHash final : public Hash {
+ public:
+  explicit EvpHash(AlgorithmId id);
+  AlgorithmId id() const noexcept override { return _id; }
+  size_t size() const noexcept override { return _size; }
+  Bytes digest(std::span<const uint8_t> data) const override;
+  std::unique_ptr<HashState> begin() const override;
+
+ private:
+  AlgorithmId _id;
+  Digest _md;
+  size_t _size;
+};
+
+/// HMAC over one of EvpHash's hashes; its id is the hash's plus algorithm::hmac_offset.
+class EvpHmac final : public Mac {
+ public:
+  explicit EvpHmac(AlgorithmId hash);
+  AlgorithmId id() const noexcept override { return _id; }
+  size_t size() const noexcept override { return _size; }
+  Bytes compute(std::span<const uint8_t> key, std::span<const uint8_t> data) const override;
+  bool verify(std::span<const uint8_t> key, std::span<const uint8_t> data, std::span<const uint8_t> tag) const noexcept override;
+
+ private:
+  AlgorithmId _id;
+  std::string _hash;
+  size_t _size;
+};
+
+/// HKDF (RFC 5869) over one of EvpHash's hashes; its id is the hash's plus algorithm::hkdf_offset.
+class EvpHkdf final : public Kdf {
+ public:
+  explicit EvpHkdf(AlgorithmId hash);
+  AlgorithmId id() const noexcept override { return _id; }
+  Secret derive(std::span<const uint8_t> ikm, std::span<const uint8_t> salt, std::span<const uint8_t> info, size_t length) const override;
+
+ private:
+  AlgorithmId _id;
+  std::string _hash;
+  size_t _size;
+};
+
+/// aes_256_gcm or chacha20_poly1305: 32-byte keys, 12-byte nonces, 16-byte tags.
+class EvpAead final : public Aead {
+ public:
+  explicit EvpAead(AlgorithmId id);
+  AlgorithmId id() const noexcept override { return _id; }
+  size_t key_size() const noexcept override { return 32; }
+  size_t nonce_size() const noexcept override { return 12; }
+  size_t tag_size() const noexcept override { return 16; }
+  Bytes seal(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> plaintext, std::span<const uint8_t> aad) const override;
+  std::optional<Secret> open(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> sealed,
+                             std::span<const uint8_t> aad) const override;
+  void seal_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> in, std::span<uint8_t> out,
+                 std::span<const uint8_t> aad, std::span<uint8_t> tag) const override;
+  bool open_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> tag, std::span<const uint8_t> in,
+                 std::span<uint8_t> out, std::span<const uint8_t> aad) const noexcept override;
+
+ private:
+  AlgorithmId _id;
+  Cipher _cipher;
+};
+
+/// x25519, ml_kem_768 or x25519_ml_kem_768 (TLS's X25519MLKEM768: ML-KEM's part first). Public keys,
+/// ciphertexts and secrets are the raw forms TLS carries; a private key is the seed (derive()'s
+/// input), from which the key is rebuilt on each use.
+class EvpKem final : public Kem {
+ public:
+  EvpKem(AlgorithmId id, Entropy& entropy);
+  AlgorithmId id() const noexcept override { return _id; }
+  size_t seed_size() const noexcept override;
+  KemKeyPair generate() const override;
+  KemKeyPair derive(const Secret& seed) const override;
+  std::optional<Encapsulated> encapsulate(std::span<const uint8_t> public_key) const override;
+  std::optional<Secret> decapsulate(const Secret& private_key, std::span<const uint8_t> ciphertext) const override;
+
+ private:
+  AlgorithmId _id;
+  Entropy& _entropy;
+};
+
+/// ml_dsa_44/65/87, slh_dsa_sha2_128s/256s, ed25519, ed448, es256, es384. RSA is never offered.
+class EvpSigner final : public Signer {
+ public:
+  explicit EvpSigner(AlgorithmId id);
+  AlgorithmId id() const noexcept override { return _id; }
+  size_t seed_size() const noexcept override;
+  Secret generate() const override;
+  Secret derive(const Secret& seed) const override;
+  Bytes public_key(const Secret& private_key) const override;
+  Bytes sign(const Secret& private_key, std::span<const uint8_t> message) const override;
+
+ private:
+  AlgorithmId _id;
+};
+
+/// Every EvpSigner algorithm, plus rs256 and rs512 for the external systems that force them
+/// (WebAuthn's RS256 credentials, DNSSEC algorithm 10): verifying a third party's signature only.
+class EvpVerifier final : public Verifier {
+ public:
+  explicit EvpVerifier(AlgorithmId id);
+  AlgorithmId id() const noexcept override { return _id; }
+  bool verify(std::span<const uint8_t> public_key, std::span<const uint8_t> message, std::span<const uint8_t> signature) const noexcept override;
+
+ private:
+  AlgorithmId _id;
+};
+
+/// Argon2id (RFC 9106) through OpenSSL's KDF, stored as a PHC string.
+class Argon2id final : public PasswordHash {
+ public:
+  explicit Argon2id(Entropy& entropy) : _entropy(entropy) {}
+  AlgorithmId id() const noexcept override { return algorithm::argon2id; }
+  std::string hash(const Secret& password, const PasswordCost& cost) const override;
+  bool verify(const Secret& password, std::string_view stored) const noexcept override;
+  Secret derive(const Secret& password, std::span<const uint8_t> salt, const PasswordCost& cost, size_t length) const override;
+
+ private:
+  Entropy& _entropy;
+};
+
+}  // namespace dannan::crypto::openssl
