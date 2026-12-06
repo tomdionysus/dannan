@@ -163,8 +163,26 @@ over each adapter.
   our own nodes, and on every listener whose clients are ours, the only group is X25519MLKEM768,
   and certificates are ML-DSA-65, over TLS 1.3 only. A peer that cannot do these is refused.
 - A classical group or signature is accepted only on a connection to an external system that
-  forces it, for that connection only, and each case is listed here by name (none yet). The
-  Suite holds no classical fallback, so such a case must be configured in the root.
+  forces it, for that connection only, and each case is listed here by name. The Suite holds no
+  classical fallback, so such a case must be configured in the root.
+
+### External systems that force classical crypto (each configured in its own root, that connection only)
+
+Wherever the far end can do X25519MLKEM768, the key exchange stays hybrid-only, and only what
+the far end forces (its certificate's signature) is classical.
+
+| Project | External system | Classical part, and why it is forced | Key exchange |
+|---|---|---|---|
+| Manannan | checkip.amazonaws.com (amazon_check_ip), outgoing HTTPS | RSA certificate chain: AWS serves only RSA (`allow_rsa` on that ClientTls alone) | hybrid first; classical accepted for this connection |
+| Manannan | Route 53 API (aws_route53), outgoing HTTPS | RSA certificate chain, as above; SigV4 is HMAC-SHA256 (symmetric, AWS's scheme) | hybrid first; classical accepted for this connection |
+| Manannan | Cloudflare trace (1.1.1.1, 2606:4700:4700::1111), outgoing HTTPS | ECDSA WebPKI chain; RSA stays refused | hybrid only (Cloudflare offers X25519MLKEM768) |
+| Manannan | Upstream DNSSEC validation | verify-only algorithms 8, 10, 13, 14, 15, 16, defined by the zones; no PQ DNSSEC algorithm exists | n/a |
+| Manannan | DNSSEC signing of its zones | Ed25519 (15), ZSK and FROST KSK, the only kind validating resolvers accept; behind Manannan's signing port, to be replaced when a PQ algorithm is standardised | n/a |
+| Manannan | Admin API and dashboard, browser-facing | ECDSA P-256 certificate: browsers take no ML-DSA certificates | hybrid only (current browsers offer X25519MLKEM768) |
+| Manannan | TSIG (RFC 2136, NOTIFY, transfers) | HMAC-SHA256 as the RFC defines it (symmetric) | n/a |
+| Manannan | External IdP tokens (OIDC, JWT), when they come | verify-only RS256, RS512, ES256, ES384, EdDSA, as the IdP dictates | n/a |
+
+Node to node, nothing is classical: the transport and the store use the Suite.
 
 ## The API, for consumers
 
