@@ -114,6 +114,12 @@ scheduler's priority stays Dagda, Ilmarinen and Manannan; Dannan's claims yield 
    2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
    continue from the design ([`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its
    proof section first).
+   Customers: Mimir, Kvasir, and Ath (2026-12-06): a POSIX filesystem whose metadata lives in
+   registers, one space per filesystem; one-shot transact() over 2 to 4 registers, the slot named
+   so a directory and its new inodes share one. Ath also needs a non-member client to call
+   (item 3's forwarding), several nodes per process (step 4's IoC), and asked for listing a space's
+   names by prefix (a new contract: the maintainer's word first). It was told the practical bounds:
+   a value up to one 1 MiB piece, and at most 4096 names in a slot that may be transferred.
 
 **Owed:** Lir's review of slow peers. Louhi (its tokens, padded base64url) and Kvasir (its
 credentials) still need telling that decoding is lenient by default from 0.13.0 (a token must pass
