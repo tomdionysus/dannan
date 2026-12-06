@@ -24,6 +24,7 @@
 
 #include "dannan/node.h"
 #include "dannan/test/fixtures/child_process.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan {
@@ -93,7 +94,7 @@ TEST(TwoProcess, ANodeProcessAndANodeHereFormOneCluster) {
   Io io;
   NodeConfig config;
   config.state_path = dir.path() / "here";
-  config.key = identity::load_cluster_key(dir.path() / "cluster.key");
+  config.key = test::load_cluster_key(dir.path() / "cluster.key");
   config.listen_host = "127.0.0.1";
   config.advertise_host = "127.0.0.1";
   config.port = 0;

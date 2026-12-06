@@ -26,6 +26,10 @@
 #include <vector>
 
 #include "dannan/config/node_settings.h"
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/identity/cluster_key.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/version.h"
 
 namespace dannan::supervise {
@@ -327,7 +331,12 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
   std::chrono::seconds run_for{0};
   size_t io_threads = std::max<size_t>(std::thread::hardware_concurrency(), 2);
   try {
-    config = config::node_config(settings);
+    // The cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
+    const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
+    const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
+    auto& files = storage::posix_file_system();
+    config = config::node_config(
+        settings, [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
     const auto level = status::parse_log_level(settings.text("log.level").value_or("info"));
     const auto format = status::parse_log_format(settings.text("log.format").value_or("text"));
     log = status::console_sink(format, level);

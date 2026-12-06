@@ -19,9 +19,13 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/cluster_key.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/supervise/node_program.h"
 
 namespace fs = std::filesystem;
@@ -84,7 +88,10 @@ int main(int argc, char** argv) {
     fs::create_directories(throwaway);
     std::ofstream(throwaway / "cluster.key") << "a throwaway cluster's key, made for this run";
     config.state_path = throwaway / "state";
-    config.key = dannan::identity::load_cluster_key(throwaway / "cluster.key");
+    const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
+    config.key = dannan::identity::load_cluster_key(dannan::storage::posix_file_system(), throwaway / "cluster.key", sha384,
+                                                    std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384),
+                                                    dannan::identity::cluster_key_v2);
     config.listen_host = "127.0.0.1";
     config.advertise_host = "127.0.0.1";
     config.port = 0;

@@ -28,6 +28,7 @@
 #include <thread>
 
 #include "dannan/net/server.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::net {
@@ -54,7 +55,7 @@ struct Io {
 identity::ClusterKey key_from(const std::string& secret) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << secret;
-  return identity::load_cluster_key(dir.path() / "k");
+  return test::load_cluster_key(dir.path() / "k");
 }
 
 membership::NodeRecord record(const std::string& host) {

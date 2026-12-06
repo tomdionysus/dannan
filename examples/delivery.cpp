@@ -22,12 +22,16 @@
 #include <fstream>
 #include <future>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
@@ -68,7 +72,10 @@ int main(int argc, char** argv) {
   std::vector<std::thread> threads;
   for (int i = 0; i < 4; ++i) threads.emplace_back([&io] { io.run(); });
   std::ofstream(root / "cluster.key") << "an example cluster's key, made for this run";
-  const auto key = dannan::identity::load_cluster_key(root / "cluster.key");
+  const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
+  const auto key = dannan::identity::load_cluster_key(dannan::storage::posix_file_system(), root / "cluster.key", sha384,
+                                                      std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384),
+                                                      dannan::identity::cluster_key_v2);
 
   dannan::Node publisher(io, settings(root / "publisher", key, {}));
   publisher.start();

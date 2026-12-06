@@ -23,6 +23,7 @@
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/transport.h"
 #include "dannan/node.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 #include "dannan/test/fixtures/sim/world.h"
@@ -357,9 +358,7 @@ class SimNodes {
   // drifting up to `drift_ppm`, from the seed. Started at once, or by start_all() once a test has
   // set `configure` and `host` (which may read ids()).
   SimNodes(World& world, size_t size, NetworkFaults faults = {}, int64_t skew_ms = 0, int64_t drift_ppm = 0, bool started = true)
-      : _world(world), _network(world, faults) {
-    std::ofstream(_dir.path() / "cluster.key") << "sim cluster";
-    _key = identity::load_cluster_key(_dir.path() / "cluster.key");
+      : _world(world), _network(world, faults), _key(written_key(_dir)) {
     for (size_t i = 0; i < size; ++i) {
       const int64_t offset = skew_ms ? static_cast<int64_t>(world.random.below(static_cast<uint64_t>(2 * skew_ms + 1))) - skew_ms : 0;
       const int64_t drift = drift_ppm ? static_cast<int64_t>(world.random.below(static_cast<uint64_t>(2 * drift_ppm + 1))) - drift_ppm : 0;
@@ -477,6 +476,12 @@ class SimNodes {
     identity::NodeId id;
     for (auto& byte : id.bytes) byte = static_cast<uint8_t>(_world.random.next());
     return id;
+  }
+
+  // The cluster's key, written into `dir` and read back as a node's root reads it.
+  static identity::ClusterKey written_key(const TempDir& dir) {
+    std::ofstream(dir.path() / "cluster.key") << "sim cluster";
+    return test::load_cluster_key(dir.path() / "cluster.key");
   }
 
   World& _world;

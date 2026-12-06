@@ -25,6 +25,7 @@
 #include <thread>
 
 #include "dannan/net/session.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -54,7 +55,7 @@ struct Io {
 identity::ClusterKey test_key() {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "session test";
-  return identity::load_cluster_key(dir.path() / "k");
+  return test::load_cluster_key(dir.path() / "k");
 }
 
 membership::NodeRecord record(const std::string& host) {

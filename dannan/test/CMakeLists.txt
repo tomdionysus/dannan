@@ -33,6 +33,7 @@ add_executable(dannan_tests
   fuzz_harness_test.cpp
   fuzz_smoke_test.cpp
   identity_certificate_test.cpp
+  identity_cluster_key_test.cpp
   identity_crypto_test.cpp
   identity_durable_directories_test.cpp
   identity_durable_file_test.cpp

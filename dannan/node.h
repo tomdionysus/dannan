@@ -53,8 +53,9 @@ namespace dannan {
 struct NodeConfig {
   /// The node's state directory: the lock, the node id, the roster, telemetry, the inbound answer.
   std::filesystem::path state_path;
-  /// The cluster key every node shares (version 1 of the wire).
-  identity::ClusterKey key;
+  /// The cluster key every node shares (version 1 of the wire), loaded by the root
+  /// (identity::load_cluster_key()). None: by certificate alone, and Identity::derive_key refuses.
+  std::optional<identity::ClusterKey> key;
   /// The address to listen on.
   std::string listen_host = "0.0.0.0";
   /// What peers dial; the advertised endpoint may move with UPnP or the external address.
@@ -349,7 +350,7 @@ void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPart>& hosted
 /// boost::asio::io_context io;
 /// dannan::NodeConfig config;
 /// config.state_path = state_directory;
-/// config.key = dannan::identity::load_cluster_key(key_file);
+/// config.key = dannan::identity::load_cluster_key(files, key_file, hash, kdf, dannan::identity::cluster_key_v2);
 /// config.bootstrap = {{"127.0.0.1", 7437}};
 /// dannan::Node node(io, config);
 /// node.context().routes().add(my_type, my_registration, my_handler);  // before start
