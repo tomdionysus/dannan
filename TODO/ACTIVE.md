@@ -53,7 +53,7 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   for its Ports commit); (5) the docs, the restart-together procedure, and the gate. Also hidden
   symbol visibility with export macros (ruled), then drop the suppressions it makes unneeded, and a
   build check that fails on any symbol exported outside the export list.
-- Who waits: Manannan (on 54be95c; moves `dnssec.nsec3` onto `crypto::Relaxation`), Macha (step 2),
+- Who waits: Manannan (on 54be95c; moves `dnssec.nsec3` onto `crypto::Relaxation`), Macha (starts its PQC step 4 from the 0.15.0 tag, told of 60a5928),
   Dagda (step 4), Ilmarinen (check_openapi waits for 0.15.0).
 
 **External cases (2026-12-06):** Manannan's eight and Macha's five (macha_client_tls included)
@@ -118,7 +118,8 @@ registers' item 3, already owed); D9 (an observer role outside AgreedRoster's ma
 agreement change, its proof first). D8 (HTTP/2 by nghttp2) is a new dependency: it waits on the
 maintainer's own word in this session, since CLAUDE.md names the dependencies, and comes last.
 Found on the way: Macha's `parse_range` answers 416 to a satisfiable multi-range, where RFC 9110
-allows 200 whole; a Macha defect, so it goes to the Macha session first.
+allows 200 whole, and to a Range in another unit or of bad syntax, which RFC 9110 says to ignore.
+Told to Macha (2026-12-06): its found-issues 27, the fix the maintainer's to schedule.
 
 **Owed:** Lir's review of slow peers. Louhi (its tokens, padded base64url) and Kvasir (its
 credentials) still need telling that decoding is lenient by default from 0.13.0 (a token must pass
