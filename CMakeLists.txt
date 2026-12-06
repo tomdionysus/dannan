@@ -59,6 +59,12 @@ endif()
 set(DANNAN_BOOST_VERSION 1.92.0)
 set(DANNAN_BOOST_PREFIX /opt/dannan/boost-${DANNAN_BOOST_VERSION})
 find_package(Boost ${DANNAN_BOOST_VERSION} EXACT CONFIG REQUIRED COMPONENTS headers HINTS ${DANNAN_BOOST_PREFIX})
+# EXACT holds the config found, not a Boost::headers a consumer's find_package(Boost) made first.
+include(${PROJECT_SOURCE_DIR}/cmake/DannanBoostCheck.cmake)
+dannan_boost_headers_problem(Boost::headers ${DANNAN_BOOST_VERSION} DANNAN_BOOST_PROBLEM)
+if(DANNAN_BOOST_PROBLEM)
+  message(FATAL_ERROR "Dannan: ${DANNAN_BOOST_PROBLEM}")
+endif()
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 # The configuration file reader's YAML (dannan/config; the maintainer, 2026-11-04).

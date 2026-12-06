@@ -13,7 +13,8 @@
 #   tools/ci.sh clang      the same with clang++ (and -Wthread-safety)
 #   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer
 #   tools/ci.sh tsan       ThreadSanitizer, with dannan/test/tsan-suppressions.txt
-#   tools/ci.sh package    install, then build and run a consumer (test/package)
+#   tools/ci.sh package    install, then build and run a consumer (test/package), and check that
+#                          a consumer's earlier Boost::headers on another Boost is refused
 #   tools/ci.sh coverage   a coverage build's tests; lcov report build-ci/coverage.info
 #   tools/ci.sh abi        the library against the minor's last release, by abidiff
 #   tools/ci.sh docs       the API reference and guides by Doxygen, warnings as errors: an
@@ -139,6 +140,23 @@ case "$step" in
       echo "package: DANNAN_BUILD_TESTING without DANNAN_BUILD_TOOLS was not refused" >&2
       exit 1
     fi
+    # The Boost pin holds the headers, not only the config: the check's own cases, then a consumer
+    # whose Boost::headers is another Boost before Dannan's, refused both installed and fetched.
+    cmake -S "$top/cmake/test/boost-check" -B "$out/package/boost-check"
+    for how in installed source; do
+      source=""
+      [ "$how" = source ] && source="$top"
+      if cmake -S "$top/test/package/boost-first" -B "$out/package/boost-first-$how" -G Ninja \
+        -DCMAKE_PREFIX_PATH="$out/package/prefix" -DDANNAN_SOURCE="$source" > "$out/package/boost-first-$how.log" 2>&1; then
+        echo "package: a Boost::headers on another Boost was not refused ($how)" >&2
+        exit 1
+      fi
+      if ! grep -q "is Boost 1.83.0 from" "$out/package/boost-first-$how.log"; then
+        echo "package: the refusal ($how) did not name the other Boost:" >&2
+        cat "$out/package/boost-first-$how.log" >&2
+        exit 1
+      fi
+    done
     ;;
   coverage)
     configure coverage -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage
