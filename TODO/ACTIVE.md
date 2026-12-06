@@ -115,6 +115,24 @@ scheduler's priority stays Dagda, Ilmarinen and Manannan; Dannan's claims yield 
    process (step 4's IoC). Told: its client protocol is its own, on dannan::listen's mutual TLS and
    the crypto ports; steps (2) and (3) bring ML-DSA certificates and the hybrid group policy.
 
+**Requested by Aonbharr (2026-12-06), planned, not ranked:** Aonbharr comes after P0 and the
+Ilmarinen mission (the maintainer's ranking, as Aonbharr relays it). The asks, in full, are in
+`../aonbharr/TODO/2026-12-06-requests.md`, section "Dannan". None goes into 0.15.0 but D11's
+constants. Placed for 0.16.0 and after, in this order, each with its own design note first:
+D11 (a MemoryOwner range and types from 512: constants, may ride in 0.15.0); D3 (`http::BodySource`
+and `Exchange::serve(Representation)`, shaped to Dannan's rules: a read answers
+`contract::Outcome<Bytes>`, empty meaning the end, not `optional<string>` and a reason; the files
+port behind FileSource); D2 (RFC 9110 13.2.2 in order, plus `evaluate()`); D1 (ranges, multipart,
+If-Range, a bound on ranges); D5 (Accept-Encoding on the Deflater); D7 (`UrlSigner` on the Mac
+and Kdf ports, a cluster-key subkey; two users, Aonbharr and Macha, so Dannan keeps it); D4
+(`listen::CertificateSet` by SNI, after step (3) gives the listener its TLS from the Suite); D6
+(the pooled, streamed client behind `http::Requester`); D10 (strict reads from a non-voter,
+registers' item 3, already owed); D9 (an observer role outside AgreedRoster's majority: an
+agreement change, its proof first). D8 (HTTP/2 by nghttp2) is a new dependency: it waits on the
+maintainer's own word in this session, since CLAUDE.md names the dependencies, and comes last.
+Found on the way: Macha's `parse_range` answers 416 to a satisfiable multi-range, where RFC 9110
+allows 200 whole; a Macha defect, so it goes to the Macha session first.
+
 **Owed:** Lir's review of slow peers. Louhi (its tokens, padded base64url) and Kvasir (its
 credentials) still need telling that decoding is lenient by default from 0.13.0 (a token must pass
 `encoding::Strictness::canonical`; a caller relying on a malformed percent escape throwing passes
