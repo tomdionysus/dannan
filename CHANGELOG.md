@@ -1,5 +1,25 @@
 # Current release
 
+## 0.14.1: an HTTP exchange released after its answer no longer answers the next request
+
+A patch: the ABI is 0.14.0's, with one constructor added (`http::Server`'s with a logger).
+
+- **Fixed, Ilmarinen's 500** (2026-12-06; a git clone through a node failed with it). An
+  `http::Exchange` released after its answer, as a completion that captured it releases it later,
+  answered the next request on the same keep-alive connection with "500 the request was not
+  answered". A late `respond()`, `begin()`, `write()`, `end()` or read on it acted on that next
+  request too. Each exchange now carries its own serial. Once answered it touches nothing of the
+  next request: a late `respond()` or `begin()` does nothing, `write()` is told false, a read fails
+  with "the exchange is over", and its release does nothing. `head()`, `client()` and `scheme()`
+  still read the connection's current request, so call them while the exchange is in flight.
+- **Added, at Lir's ask:** `http::Server(executor, options, router, readiness, logger)`. It
+  writes a WARN for each exchange dropped unanswered (the 500) or before its streamed answer ended
+  (the connection closed). The WARN names the method and the decoded path, never the query or a
+  field. The constructor without a logger logs nothing, as before.
+
+Adopting 0.14.1: move a pin from 0.14.0. To have dropped exchanges logged, pass a
+`status::ScopedLogger` to the server.
+
 ## 0.14.0: the stack's Boost 1.92.0, and bulk transfers can no longer starve the control lane
 
 A new minor: the ABI changes (Boost's types are in it, and `MemoryOwner` gains a value), so move a
