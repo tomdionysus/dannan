@@ -40,7 +40,8 @@ unanswered (Lir's ask).
   Manannan; Macha and Dagda don't use dannan::http).
 - Tagged `0.14.1` (tag object 5c0e59f) on 2e06d07; main's run 47694038769 all green, the abi jobs
   included. The deb jobs, rerun after the tag (attempt 3), built 0.14.1 on both architectures;
-  ten packages staged in `../tomcully-apt/incoming/dannan/0.14.1/` for Lir to sign and upload.
+  ten packages, signed and published by the maintainer; the live Packages files for amd64 and
+  arm64 list all ten at 0.14.1 with the staged SHA-256s.
 - Ilmarinen repinned at f0d34a2: 542 passed on build-4, the reproduction included; deployed.
 - Waiting on the tag, then main's merge and its hosted CI.
 
