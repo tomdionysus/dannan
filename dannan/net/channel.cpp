@@ -94,7 +94,7 @@ Bytes concat(std::initializer_list<std::span<const uint8_t>> parts) {
 
 std::span<const uint8_t> text(const char* s) { return {reinterpret_cast<const uint8_t*>(s), std::strlen(s)}; }
 
-std::array<uint8_t, 16> key_cluster(const identity::ClusterKey& key) { return key.cluster_id; }
+std::array<uint8_t, 16> key_cluster(const identity::ClusterKey& key) { return key.cluster_id(); }
 
 // A peer's certificate, checked: this cluster's CA, the receiver's clock,
 // naming `node`, not revoked.
@@ -175,7 +175,7 @@ ClientHandshake::ClientHandshake(Credentials credentials, membership::NodeRecord
     const auto cluster = key_cluster(key);
     envelope.u8(proof_by_key);
     envelope.fixed(cluster);
-    envelope.fixed(identity::hmac_sha256(key.auth, concat({text("dannan/hello/1"), _hello, cluster})));
+    envelope.fixed(identity::hmac_sha256(key.auth().reveal(), concat({text("dannan/hello/1"), _hello, cluster})));
   }
   if (by_certificate) {
     const auto& mine = *_credentials.certificate;
@@ -217,9 +217,9 @@ Established ClientHandshake::finish(std::span<const uint8_t> response) {
       if (!_credentials.key) throw HandshakeRefused("peer chose version 1 without a cluster key here");
       const auto mac = envelope.fixed<32>();
       envelope.finish();
-      if (!identity::constant_time_equal(mac, identity::hmac_sha256(_credentials.key->auth, concat({text("dannan/ack/1"), _hello, ack}))))
+      if (!identity::constant_time_equal(mac, identity::hmac_sha256(_credentials.key->auth().reveal(), concat({text("dannan/ack/1"), _hello, ack}))))
         throw HandshakeRefused("peer auth failed");
-      salt.assign(_credentials.key->auth.begin(), _credentials.key->auth.end());
+      salt.assign(_credentials.key->auth().reveal().begin(), _credentials.key->auth().reveal().end());
     } else {
       if (!_credentials.certificate) throw HandshakeRefused("peer chose version 2 without a certificate here");
       const auto der = envelope.bytes(max_handshake_blob);
@@ -330,7 +330,8 @@ ServerReply server_handshake(const Credentials& credentials, const membership::N
         const auto& key = *credentials.key;
         if (by_key->cluster != key_cluster(key)) {
           refused = "wrong cluster";
-        } else if (!identity::constant_time_equal(by_key->mac, identity::hmac_sha256(key.auth, concat({text("dannan/hello/1"), hello, by_key->cluster})))) {
+        } else if (!identity::constant_time_equal(by_key->mac,
+                                                  identity::hmac_sha256(key.auth().reveal(), concat({text("dannan/hello/1"), hello, by_key->cluster})))) {
           throw HandshakeRefused("client auth failed");
         } else {
           version = 1;
@@ -367,8 +368,8 @@ ServerReply server_handshake(const Credentials& credentials, const membership::N
     response.bytes(ack);
     Bytes salt;
     if (version == 1) {
-      response.fixed(identity::hmac_sha256(credentials.key->auth, concat({text("dannan/ack/1"), hello, ack})));
-      salt.assign(credentials.key->auth.begin(), credentials.key->auth.end());
+      response.fixed(identity::hmac_sha256(credentials.key->auth().reveal(), concat({text("dannan/ack/1"), hello, ack})));
+      salt.assign(credentials.key->auth().reveal().begin(), credentials.key->auth().reveal().end());
     } else {
       const auto& mine = *credentials.certificate;
       response.bytes(mine.own.der());

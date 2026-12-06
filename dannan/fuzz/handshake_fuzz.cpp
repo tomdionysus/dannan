@@ -9,6 +9,11 @@
 // client, and a frame's header and body. Each may throw only its refusal
 // (HandshakeRefused, FrameRefused).
 
+#include <memory>
+#include <vector>
+
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/fuzz/fuzz.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/channel.h"
@@ -17,16 +22,10 @@ namespace dannan::fuzz {
 namespace {
 
 // A fixed key, so seeds made with it authenticate and a mutator gets past
-// the MAC to the parser behind it.
-const identity::ClusterKey& key() {
-  static const identity::ClusterKey value = [] {
-    identity::ClusterKey out;
-    out.master.fill(7);
-    out.auth.fill(8);
-    out.cluster_id.fill(9);
-    return out;
-  }();
-  return value;
+// the MAC to the parser behind it. Made per call, with its own Kdf.
+identity::ClusterKey key() {
+  return identity::ClusterKey(identity::Secret(std::vector<uint8_t>(48, 7)), std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384),
+                              identity::cluster_key_v2);
 }
 
 membership::NodeRecord node(uint8_t n) {

@@ -43,9 +43,10 @@ NodeId load_or_create_node_id(const std::filesystem::path& state);
 // a reconnect. Built while the state lock is held; read-only afterwards.
 struct NodeIdentity {
   // `epoch`: the durability epoch; none, a fresh random one.
-  NodeIdentity(const std::filesystem::path& state, ClusterKey key, std::optional<NodeId> epoch = {});
+  NodeIdentity(const std::filesystem::path& state, std::optional<ClusterKey> key, std::optional<NodeId> epoch = {});
 
-  ClusterKey key;
+  // None: a node known by its certificate alone.
+  std::optional<ClusterKey> key;
   NodeId id;
   NodeId durability_epoch;
 };

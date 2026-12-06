@@ -31,6 +31,7 @@
 
 #include "dannan/node.h"
 #include "dannan/reach/paths.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -143,7 +144,7 @@ TEST(LevelZero, ANodeIsObservedFromAFixedLocalPort) {
   Io io;
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "observe";
-  const auto key = identity::load_cluster_key(dir.path() / "k");
+  const auto key = test::load_cluster_key(dir.path() / "k");
   Node peer(io.context, config(dir.path() / "peer", key, {}, Inbound::yes));
   Node other(io.context, config(dir.path() / "other", key, {}, Inbound::yes));
   peer.start();
@@ -351,9 +352,7 @@ struct Cluster {
 
   Cluster(bool relay, std::optional<PathClass> a_class, std::optional<PathClass> b_class, std::chrono::milliseconds upgrade_every = std::chrono::minutes(1),
           size_t relay_data_circuits = 32, std::chrono::milliseconds dead_after = 3s, const std::function<void(NodeConfig&)>& tune = {})
-      : forced_a(a_class.has_value()), forced_b(b_class.has_value()), hub_relays(relay) {
-    std::ofstream(dir.path() / "k") << "level zero";
-    key = identity::load_cluster_key(dir.path() / "k");
+      : key(test::write_cluster_key(dir.path() / "k", "level zero")), forced_a(a_class.has_value()), forced_b(b_class.has_value()), hub_relays(relay) {
     auto hub_config = config(dir.path() / "hub", key, {}, Inbound::yes);
     hub_config.relay = relay;
     hub_config.relay_data_circuits = relay_data_circuits;

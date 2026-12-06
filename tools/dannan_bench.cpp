@@ -49,8 +49,11 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 namespace {
 
@@ -332,11 +335,16 @@ int main(int argc, char** argv) {
     return code;
   };
   const auto root = std::filesystem::current_path() / (".dannan-bench-" + std::to_string(::getpid()));
+  // The root: the cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
+  const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
+  const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
+  auto& files = storage::posix_file_system();
+  const auto load_key = [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); };
   try {
     std::filesystem::create_directories(root);
     if (command == "serve") {
       // The far end on another machine: echoes, until SIGTERM or SIGINT.
-      auto config = base(root / "s", identity::load_cluster_key(key_file), frame);
+      auto config = base(root / "s", load_key(key_file), frame);
       config.listen_host = "0.0.0.0";
       config.advertise_host = advertise;
       config.port = port;
@@ -354,7 +362,7 @@ int main(int argc, char** argv) {
       node.stop();
     } else if (!bootstrap.empty()) {
       const auto colon = bootstrap.rfind(':');
-      auto config = base(root / "a", identity::load_cluster_key(key_file), frame);
+      auto config = base(root / "a", load_key(key_file), frame);
       config.listen_host = "0.0.0.0";
       config.advertise_host = advertise;
       config.port = port;
@@ -379,7 +387,7 @@ int main(int argc, char** argv) {
       node.stop();
     } else {
       std::ofstream(root / "cluster.key") << "bench";
-      const auto key = identity::load_cluster_key(root / "cluster.key");
+      const auto key = load_key(root / "cluster.key");
       Node a(io, base(root / "a", key, frame));
       registered(a);
       a.start();

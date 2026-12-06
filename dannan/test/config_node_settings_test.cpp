@@ -15,6 +15,7 @@
 #include <fstream>
 
 #include "dannan/config/node_settings.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::config {
@@ -396,9 +397,12 @@ TEST(NodeSettings, TheyFillANodeConfig) {
                                      "4000",
                                      "--cluster-reprobe-ms",
                                      "9000"});
-  const auto config = node_config(settings);
+  const auto config = node_config(settings, test::cluster_key_reader());
   EXPECT_EQ(config.state_path, dir.path() / "state");
-  EXPECT_EQ(config.key.auth, identity::load_cluster_key(dir.path() / "k").auth);
+  ASSERT_TRUE(config.key);
+  EXPECT_EQ(config.key->auth(), test::load_cluster_key(dir.path() / "k").auth());
+  // The key is read only through the root's reader: none given, cluster.key is refused.
+  EXPECT_THROW((void)node_config(settings), ConfigError);
   ASSERT_EQ(config.bootstrap.size(), 2u);
   EXPECT_EQ(config.bootstrap[1].host, "192.0.2.11");
   EXPECT_EQ(config.bootstrap[1].port, 7438);
@@ -433,6 +437,7 @@ TEST(NodeSettings, NothingGivenLeavesTheDefaults) {
   EXPECT_EQ(config.dead_after, defaults.dead_after);
   EXPECT_FALSE(config.custody);
   EXPECT_FALSE(config.certificate);
+  EXPECT_FALSE(config.key);
   EXPECT_TRUE(node_revocations(reader.read({})).empty());
 }
 

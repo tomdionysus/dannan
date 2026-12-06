@@ -24,6 +24,7 @@
 #include <set>
 #include <thread>
 
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/recording_sink.h"
@@ -53,10 +54,10 @@ struct Io {
 
 identity::ClusterKey cluster_key(const std::filesystem::path& dir) {
   std::ofstream(dir / "cluster.key") << "node test";
-  return identity::load_cluster_key(dir / "cluster.key");
+  return test::load_cluster_key(dir / "cluster.key");
 }
 
-NodeConfig config(const std::filesystem::path& state, const identity::ClusterKey& key, std::vector<net::Endpoint> bootstrap = {}) {
+NodeConfig config(const std::filesystem::path& state, const std::optional<identity::ClusterKey>& key, std::vector<net::Endpoint> bootstrap = {}) {
   NodeConfig out;
   out.state_path = state;
   out.key = key;
@@ -1496,8 +1497,7 @@ TEST(Node, KeepsNodeLocalCountersBesideCustody) {
 
 // A node configured with a certificate: custody made, its id and key
 // certified by the cluster's CA.
-NodeConfig certified(const std::filesystem::path& state, const identity::CertificateAuthority& ca, std::vector<net::Endpoint> bootstrap,
-                     bool also_key = false) {
+NodeConfig certified(const std::filesystem::path& state, const identity::CertificateAuthority& ca, std::vector<net::Endpoint> bootstrap) {
   const auto source = identity::KeySource::typed_passphrase(
       [] {
         const std::string p = "node";
@@ -1507,11 +1507,10 @@ NodeConfig certified(const std::filesystem::path& state, const identity::Certifi
   if (!identity::KeyCustody::exists(state)) (void)identity::KeyCustody::create(state, source);
   const auto id = identity::load_or_create_node_id(state);
   const auto key = identity::KeyCustody::open(state, source).node_key().public_key();
-  auto out = config(state, identity::ClusterKey{}, std::move(bootstrap));
+  auto out = config(state, std::nullopt, std::move(bootstrap));
   out.custody = source;
   out.ca_certificate = ca.certificate();
   out.certificate = ca.issue(id, key, static_cast<uint64_t>(id.bytes[0]) + 1, out.wall->unix_ms() - 1000);
-  out.use_cluster_key = also_key;
   return out;
 }
 
@@ -1525,6 +1524,8 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   const auto ca = identity::CertificateAuthority::create(
       "cluster", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 60000);
   Node a(io.context, certified(dir.path() / "a", ca, {}));
+  // No cluster key, so no key to derive hosted systems' keys from (until 0.15.0 it was all zeros).
+  EXPECT_THROW((void)a.context().identity().derive_key("lir/1"), std::logic_error);
   a.start();
   const std::vector<net::Endpoint> seed{{"127.0.0.1", a.port()}};
   Node b(io.context, certified(dir.path() / "b", ca, seed));

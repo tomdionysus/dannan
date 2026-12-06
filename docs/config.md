@@ -70,7 +70,11 @@ A setting that two binaries both need is added here, so it is named once for the
 
 Every binary that runs a Dannan node takes the same node settings, read by one piece of code
 (`dannan/config/node_settings.h`, from 0.11.0): `add_node_settings(reader, "LIR")` adds them to
-the binary's reader, and `node_config(settings)` makes the `dannan::NodeConfig`. They live under
+the binary's reader, and `node_config(settings, read_key)` makes the `dannan::NodeConfig`, reading
+`cluster.key` through the root's `ClusterKeyReader` (from 0.15.0: the root's
+`identity::load_cluster_key` over its file system, Hash and Kdf, so the settings name no algorithm;
+`cluster.key` given with no reader is refused). A root that keeps a store from 0.14 loads the same
+file again as v1 (SHA-256 and `cluster_key_v1`) for the store's key. They live under
 `cluster.*`, a section no hosted system uses for its own listener (the maintainer, 2026-11-22),
 so a binary's own `listen.*` or `mqtt.*` never meets them:
 

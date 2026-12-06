@@ -386,7 +386,8 @@ class Identity {
   /// Fresh every process, so peers tell a restart from a reconnect.
   virtual identity::NodeId durability_epoch() const = 0;
   /// A key for the hosted system's own use, the same on every node of the cluster: derived from the
-  /// cluster key under `label`, in secure memory.
+  /// cluster key under `label` (32 bytes, HKDF-SHA384), in secure memory. Throws std::logic_error
+  /// on a node that holds no cluster key (one with only a certificate).
   virtual identity::Secret derive_key(std::string_view label) const = 0;
 
   /// Whether the node has key custody (NodeConfig::custody).

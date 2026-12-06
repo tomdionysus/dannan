@@ -62,9 +62,14 @@ message types before it starts, start it, and call peers.
 ```cpp
 #include <boost/asio/io_context.hpp>
 #include <cstdio>
+#include <memory>
 #include <thread>
 
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 using namespace std::chrono_literals;
 
@@ -75,9 +80,14 @@ int main() {
   auto work = boost::asio::make_work_guard(io);
   std::thread runner([&] { io.run(); });
 
+  // The root makes the crypto adapters and the filesystem; nothing below names them.
+  const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
+  const auto hkdf = std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384);
+
   dannan::NodeConfig config;
   config.state_path = "/var/lib/my-system/node";  // roster, node id, state lock
-  config.key = dannan::identity::load_cluster_key("/etc/my-system/cluster.key");
+  config.key = dannan::identity::load_cluster_key(dannan::storage::posix_file_system(), "/etc/my-system/cluster.key", sha384, hkdf,
+                                                  dannan::identity::cluster_key_v2);
   config.advertise_host = "192.0.2.10";
   config.bootstrap = {{"192.0.2.11", 7437}};  // seeds, not masters
 
