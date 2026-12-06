@@ -166,7 +166,28 @@ over each adapter.
   forces it, for that connection only, and each case is listed here by name. The Suite holds no
   classical fallback, so such a case must be configured in the root.
 
-### External systems that force classical crypto (each configured in its own root, that connection only)
+### Every relaxation is logged WARN, and can be refused by config
+
+The maintainer, 2026-12-06: "Each time external security is relaxed for compatibility, it shall
+be logged WARN, and there shall be config to reject it."
+
+- **A relaxation is named.** Each listed external case is a `crypto::Relaxation` in its root: a
+  name ("aws.route53"), what it allows (an RSA chain, a classical group, a classical signature
+  verified) and `refuse`. By default it is accepted, so an external system keeps working. Set
+  `refuse`, and that case fails like any other refusal (no nanny code: the restriction is the
+  caller's option).
+- **Each use logs WARN.** Every time a relaxation is actually used, one WARN line names the case,
+  the peer and what was accepted. That covers each TLS connection that negotiated a classical
+  group, or verified an RSA or ECDSA chain, and each classical signature verified. A connection
+  that came out hybrid and post-quantum logs nothing.
+- **Where it is checked.** TLS: after the handshake, the negotiated group and the peer's
+  certificate key are read (SSL_get_negotiated_group, the leaf's key type), then logged or
+  refused per the connection's Relaxation, for clients and listeners alike. Signatures: a
+  `crypto::RelaxedVerifier` wraps a classical Verifier in the root with its Relaxation and a
+  logger, so the code that verifies still holds only a Verifier.
+- **Config.** Each Relaxation's `refuse` is a setting, so an operator can reject any case
+  without a rebuild. For Dannan's own, that is `tls.relaxations.<name>.refuse`; a consumer names
+  its own.
 
 Wherever the far end can do X25519MLKEM768, the key exchange stays hybrid-only, and only what
 the far end forces (its certificate's signature) is classical.
