@@ -182,6 +182,35 @@ over each adapter.
 
 Nothing on the wire carries over from v2.
 
+## Additions from the consumers (2026-12-06)
+
+Dagda's and Manannan's replies to the design. Each fills a real gap: an operation they do
+today that the ports could not express.
+
+- **Aead in place (Dagda).** The Aead port adds `seal_into(key, nonce, in, out, aad, tag)` and
+  `bool open_into(key, nonce, tag, in, out, aad) noexcept`. `out` is the size of `in` and
+  either aliases it or is apart from it. A failed open zeroes `out`. This keeps 0.11.0's
+  pooled, in-place extent sealing. The plaintext stays in the caller's memory, not a Secret.
+- **Deterministic keys (Dagda, Manannan).** `Kem::derive(const Secret& seed)` makes a
+  KemKeyPair: 64 bytes (d||z) for ML-KEM, 32 for X25519, and both concatenated for the hybrid.
+  `Signer::derive(const Secret& seed)` makes the private key from its seed: 32 bytes for
+  ML-DSA (xi) and for Ed25519. Both use OpenSSL's own seed import. These keep Dagda's wrap key
+  and Manannan's DNSSEC zone keys derived from custody, not stored.
+- **Signature forms (Manannan).** Each adapter signs and verifies in its algorithm's native
+  form. ES256 and ES384 are raw r||s, as JOSE and DNSSEC write them, hashed with SHA-256 and
+  SHA-384. ML-DSA, SLH-DSA, Ed25519 and Ed448 are their standard bytes. Public keys are SPKI.
+- **More verify-only adapters, forced by external DNS zones (Manannan).** RS512 (DNSSEC
+  algorithm 10, RSA PKCS#1 v1.5 with SHA-512), ES384 (14) and Ed448 (16). Like RS256, they are
+  never selected for anything we run or serve. ES384 and Ed448 also get Signers, being ECC.
+- **PasswordHash port (Manannan).** Argon2id on OpenSSL's ARGON2ID KDF, moving
+  identity/argon2 behind it, so no project keeps libsodium for passwords.
+- **BLAKE2b-512 Hash adapter (Manannan).** It is in OpenSSL, so a store keyed by BLAKE2b
+  keeps its on-disk format with no libsodium. The choice is the consumer's, made in its root.
+- **Self-signed certificates (Manannan).** Certificates issues a self-signed server
+  certificate for any Signer, subject and SAN list, beside the CA's node certificates.
+- **Not Dannan's.** FROST threshold signing stays Manannan's own adapter behind its own port.
+  Plugins' TLS groups reach them through Manannan's plugin ABI.
+
 ## The order of work (feature/crypto-ports, then feature/ioc)
 
 1. The ports, the OpenSSL adapters and the fakes, each test first (known-answer vectors from
