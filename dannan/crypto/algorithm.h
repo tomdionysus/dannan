@@ -55,6 +55,10 @@ inline constexpr AlgorithmId sha512 = 0xF022;
 inline constexpr AlgorithmId sha3_256 = 0xF023;
 inline constexpr AlgorithmId sha3_512 = 0xF024;
 inline constexpr AlgorithmId blake2b_512 = 0xF025;
+// SHA-1, hash and HMAC only, never chosen: forced by external formats (NSEC3, RFC 5155;
+// BitTorrent v1; TOTP, RFC 6238). No HKDF over it. A consumer that uses it records a named
+// Relaxation, WARN-logged with a refuse setting (the maintainer, 2026-12-06).
+inline constexpr AlgorithmId sha1 = 0xF02F;
 inline constexpr AlgorithmId hmac_offset = 0x0100;
 inline constexpr AlgorithmId hkdf_offset = 0x0200;
 

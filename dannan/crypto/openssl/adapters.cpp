@@ -64,6 +64,8 @@ const char* hash_name(AlgorithmId id) {
       return "SHA3-512";
     case algorithm::blake2b_512:
       return "BLAKE2B-512";
+    case algorithm::sha1:
+      return "SHA1";
     default:
       throw std::invalid_argument("not a hash the OpenSSL adapter offers");
   }
@@ -463,8 +465,16 @@ bool EvpHmac::verify(std::span<const uint8_t> key, std::span<const uint8_t> data
   }
 }
 
+namespace {
+// SHA-1 is offered for the formats that fix it, none of which derives keys with HKDF.
+AlgorithmId hkdf_hash(AlgorithmId hash) {
+  if (hash == algorithm::sha1) throw std::invalid_argument("HKDF over SHA-1 is not offered");
+  return hash;
+}
+}  // namespace
+
 EvpHkdf::EvpHkdf(AlgorithmId hash)
-    : _id(hash_under(hash, algorithm::hkdf_offset)), _hash(hash_name(hash)), _size(static_cast<size_t>(EVP_MD_get_size(fetch_digest(hash).get()))) {}
+    : _id(hash_under(hkdf_hash(hash), algorithm::hkdf_offset)), _hash(hash_name(hash)), _size(static_cast<size_t>(EVP_MD_get_size(fetch_digest(hash).get()))) {}
 
 Secret EvpHkdf::derive(std::span<const uint8_t> ikm, std::span<const uint8_t> salt, std::span<const uint8_t> info, size_t length) const {
   if (length == 0 || length > 255 * _size) throw std::invalid_argument("HKDF cannot give that many bytes");
