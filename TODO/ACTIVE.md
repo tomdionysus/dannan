@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-03, 0.14.0 released.
+Last updated: 2026-12-06, 0.15.0 (crypto ports and IoC) started.
 `COMPLETED.md` is the record; move items across as they land, with what shipped and the gate
 counts. The Cluster Stack's items are numbered as in [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md);
 the library's design is the maintainer's, 2026-11-02, in [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md).
@@ -9,7 +9,7 @@ are never read for direction or edited. The history this file carried until 2026
 and 0.13 plans, the documentation order, earlier outcomes) is in `COMPLETED.md`, "Moved here from
 ACTIVE at the 2026-12-02 rationalisation".
 
-## Resume here (2026-12-03: 0.14.0 released, then pause again)
+## Resume here (2026-12-06: building 0.15.0, crypto ports and IoC)
 
 **0.14.0 is cut** (COMPLETED.md, with the gate): the stack's Boost 1.92.0 and the reassembly
 backpressure fix (a bulk data lane pauses its reads on a full ledger instead of ending the session,
@@ -41,8 +41,9 @@ fetch, `ReaderLimits::pieces_in_flight`) until it repins. Dagda 0.6.0 is tagged 
 and moves to 0.14.0 first thing, then cuts its next minor. Ilmarinen's check_openapi test waits for
 0.15.0.
 
-**Paused otherwise (2026-12-03).** The cluster's one focus is an operational Ilmarinen cluster; the
-scheduler's priority is Dagda, Ilmarinen and Manannan, and Dannan's claims yield to them.
+**Sent (2026-12-06):** the design to the coordinating session, Dagda, Ilmarinen and Manannan
+(they consume the ports and move off the deprecated `identity::` crypto by 0.16.0). The
+scheduler's priority stays Dagda, Ilmarinen and Manannan; Dannan's claims yield to them.
 
 **State.**
 - **0.14.0 is the last release**: develop 623c11a, merged to main and tagged.
@@ -56,14 +57,14 @@ scheduler's priority is Dagda, Ilmarinen and Manannan, and Dannan's claims yield
   46872658761 built 0.13.1 from the tag's commit 69d6fdc) and `dannan-boost1.92-dev` 1.92.0-1, on
   both architectures. Checked against the served Packages files: every file in the pool, the
   InRelease signature good.
-- **Worktrees.** Work from `build/wt-fix` (develop). `build/wt-main` is on main. The main checkout
+- **Worktrees.** 0.15.0 work is in `build/wt-crypto` (`feature/crypto-ports`); `build/wt-fix` is develop. `build/wt-main` is on main. The main checkout
   is on `feature/stream-carrier`, a leftover from 2026-11-20 whose work shipped; basemind indexes
   that checkout, so for develop's code use `basemind -q code ...` from `build/wt-fix` or Read.
 - **The Pis.** build-3 and build-1 have `dannan-boost1.92-dev` installed. A 0.14 build on another Pi installs it
   first (one core claimed, a board note, `apt-get install ./<deb>` from
   `../dannan-boost/build-deb/`). The 0.13.x line still builds on Debian's 1.83.
 
-**After the pause, in order (0.15.0):**
+**After the crypto ports and IoC, in order (0.15.0):**
 1. Atomic commit (item 26): `feature/atomic-commit` has four commits (b586a63 to 56c5b07,
    2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
    continue from the design ([`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its
