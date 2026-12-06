@@ -118,8 +118,8 @@ and Kdf ports, a cluster-key subkey; two users, Aonbharr and Macha, so Dannan ke
 (`listen::CertificateSet` by SNI, after step (3) gives the listener its TLS from the Suite); D6
 (the pooled, streamed client behind `http::Requester`); D10 (strict reads from a non-voter,
 registers' item 3, already owed); D9 (an observer role outside AgreedRoster's majority: an
-agreement change, its proof first). D8 (HTTP/2 by nghttp2) is a new dependency: it waits on the
-maintainer's own word in this session, since CLAUDE.md names the dependencies, and comes last.
+agreement change, its proof first). D8 (HTTP/2 by nghttp2) comes last; the dependency is approved
+(Decisions).
 Found on the way: Macha's `parse_range` answers 416 to a satisfiable multi-range, where RFC 9110
 allows 200 whole, and to a Range in another unit or of bad syntax, which RFC 9110 says to ignore.
 Told to Macha (2026-12-06): its found-issues 27, the fix the maintainer's to schedule.
@@ -346,6 +346,9 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- **nghttp2 is an approved dependency** for D8, HTTP/2 (the maintainer, in this session,
+  2026-12-06: "I do approve nghttp2"). Its place in the order is unchanged (last of Aonbharr's
+  requests, after 0.15.0); CLAUDE.md's list of dependencies gains it in the commit that adds it.
 - **The v1 store key is a bridge** (the maintainer, 2026-12-06, through the coordinating
   session). The double load is accepted for 0.15.0 only as named, transitional code: each use
   logs WARN once at startup naming the store. Dagda's in-place v20 migration, cut at the 0.15.0
