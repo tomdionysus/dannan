@@ -37,15 +37,18 @@ Manannan consume the ports once they exist.
   in `dannan/test/fixtures/nist_acvp.h` (the full sets in `build/nist-acvp/`). SHA-1 and
   HMAC-SHA1 for the external formats that fix them, no HKDF over SHA-1 (54be95c, the
   maintainer's "Add, with HMAC-SHA1"). `Crypto.*:CryptoOpenssl.*` 41/41 on build-3, no warnings.
-- Next, in order: the fakes (a seeded Entropy, a counting wrapper per port) with
-  `crypto::Relaxation` and `crypto::RelaxedVerifier`; then the `MemoryOwner` range constants in
+- Also landed: `crypto::Relaxation` (`admit()`: WARN per use, INFO and false when refused, false
+  when the WARN cannot be written) and `crypto::RelaxedVerifier` in `dannan/crypto/relaxation.h`,
+  and the fakes in `dannan/test/fixtures/crypto_fakes.h` (`SeededEntropy`, a `Counting*` per
+  port). Crypto tests 57/57 on build-3 (`Crypto.*:CryptoOpenssl.*:CryptoFakes.*:RelaxedVerifierTest.*`),
+  the whole suite 1470 passed and one skipped (root), no warnings.
+- Next, in order: the `MemoryOwner` range constants in
   `dannan/sched/retained_memory.h` (Dagda hosted_first+1..+15, Ilmarinen from +16; Dagda gets
   the commit); then Lir's Boost pin guard (a consumer's earlier `find_package(Boost)` leaves
   Debian's 1.83 Boost::headers in place and defeats the 1.92.0 EXACT pin: refuse at configure
   time naming the culprit, with a CMake test if the tests allow it; Lir gets the commit).
-- Who waits: Manannan (step C on ebd0223; repins to 54be95c for NSEC3, and keeps its
-  `dnssec.nsec3` relaxation in its own config until `crypto::Relaxation` lands, then gets that
-  commit). Macha waits for step (2)'s cluster key v2. Dagda waits for step (4)'s commit (Node
+- Who waits: Manannan (step C on ebd0223; repins to 54be95c for NSEC3, and moves its
+  `dnssec.nsec3` relaxation onto `crypto::Relaxation`, sent). Macha waits for step (2)'s cluster key v2. Dagda waits for step (4)'s commit (Node
   taking Ports from the root): its roots build their own adapters until then, and its Node takes
   a WrapSuite of port references from its root, never through Context.
 
