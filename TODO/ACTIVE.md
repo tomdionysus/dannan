@@ -28,19 +28,17 @@ certificates, and the tools; (3) the TLS policy from the Suite; (4) the IoC fixe
 check test; (5) the docs (the restart-together procedure), and the gate. Dagda, Ilmarinen and
 Manannan consume the ports once they exist.
 
-**Interrupt (2026-12-06): 0.14.1, the stale exchange's 500.** Ilmarinen's report, confirmed in
-the code: `Exchange::~Exchange` posts `Connection::unanswered()`, which checks the connection's
-current exchange, not its own (`dannan/http/server.cpp:536-543`, `619-621`, at 0.14.0 and develop),
-so a late release of an answered exchange answers the next keep-alive request with "500 the request
-was not answered", and any late call on it acts on the next request. Being fixed on
-`fix/exchange-serial-0.14` from main in `build/wt-main`: the test first (Ilmarinen's repro,
-`ilmarinen/test/http_git_service_test.cpp`,
-`AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler`), then a per-exchange serial
-every operation checks, ABI kept, and one WARN (method and path, no values) when an exchange is
-dropped unanswered (Lir's ask). Then the gate, the debs, and the tag asked of the maintainer
-through Lir; carried into develop and `feature/crypto-ports`; Ilmarinen told the commit. The
-crypto step (1) items below wait, uncommitted in `build/wt-crypto`, for a Pi (claim-board wait
-queued).
+**Interrupt (2026-12-06): 0.14.1, the stale exchange's 500: built, waiting on the tag.**
+`fix/exchange-serial-0.14` from main, pushed: ef455c7 the tests, b5ecd00 the fix (a per-exchange
+serial in the private Connection, every operation checks it; ABI kept; an added Server constructor
+takes a ScopedLogger for one WARN, method and path, when an exchange is dropped unanswered),
+16c9458 the release text. Gate in COMPLETED.md. Lir has reviewed it and put the tag to the
+maintainer. Next: once the maintainer tags it, merge to main as for 0.13.1 (hosted CI there: sanitizers, abidiff against 0.14.0,
+the packages to stage), squash onto develop and merge into `feature/crypto-ports` (both merge
+clean, checked), and tell Ilmarinen (it repins and reruns its repro), Lir, and Manannan (consumer).
+Owed to 0.15.0 from it: Exchange keeps its own copy of the head, client and scheme (a stale one
+reads the current request's; no consumer does, checked 2026-12-06), and the Supervisor test that
+needs root to skip gets a fake filesystem with step (4).
 
 **In progress, step (1)**, every commit pushed on `feature/crypto-ports`:
 - Landed: the port interfaces (9b0e0bf): `dannan/crypto/{algorithm,ports,certificates,suite}.h`,
