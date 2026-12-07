@@ -15,20 +15,34 @@ Last updated: 2026-12-07 (resumed after compaction). 0.15.0 is being built.
 
 ## Resume here
 
-**Resumed 2026-12-07** on the maintainer's word: "Everyone may continue. a private project keeps 2 cores per
-node, everyone else deals." Every step runs at -j2, or waits in the queue.
+**The cluster (the maintainer, 2026-12-07, relayed by the coordinating session):** priority is
+Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
+waits in the queue.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
-pushed to origin and forge. The last step is (c5); its gate on build-1: 1514 ran, 1513 passed and 1 was
-skipped (root).
-- Step (c) is done: (c1) to (c4) and the interim's end (COMPLETED.md). Next: the two fixes owed
-  from 0.14.1, then the TLS policy (3).
-- (c5) is done: `cluster_id_of` through the Suite's hash; green 1514 ran, 1513 passed, 1 skipped.
-- Sync to a Pi without keeping file times (`rsync -rlp`, not `-a`), or ninja may rebuild nothing.
-- Dagda, Ilmarinen and Manannan have priority on the cluster; claim only what a step needs.
-- Lugh may send its 0.15.0 needs (an ML-DSA-65 JWS Signer and Verifier beside ES256 and EdDSA; the
-  Suite's Entropy, Aead, Kdf, Mac and Hash; custody v2 and the derive() re-seal path). They are
-  checked against what (2) already offers and go into the plan when they arrive.
+pushed to origin and forge.
+- Steps (c1) to (c5) and step 2 are done (COMPLETED.md). The last gate, step 2's on build-4: 1516
+  ran, 1515 passed, 1 skipped (root), no warnings.
+- **Current: step 3, the TLS policy.** `listen_tls_policy_test.cpp` and the `ClassicalTls` types in
+  `listen/certificates.h` are written, uncommitted and not yet compiling. Sync only named files to
+  a Pi until it builds.
+- Sync to a Pi without keeping file times (`rsync -rlpc`, not `-a`), or ninja may rebuild nothing.
+- **Lugh's 0.15.0 needs** (resent 2026-12-07; answered with the step for each):
+  - already on the branch, from step (c): `EvpSigner` and `EvpVerifier` for es256 (raw r||s, 64
+    bytes, tested at `crypto_openssl_pq_test.cpp:307`), ed25519 and ml_dsa_65; `EvpHash(sha256)`;
+    `EvpHmac(sha256)` and `EvpHmac(sha1)` (sha1 under the consumer's own `Relaxation::admit`);
+    `EvpAead` and `EvpHkdf` as ports; `Argon2id` with `verify` over stored PHC strings;
+    `SystemEntropy` as the Entropy port; `dannan-custody upgrade` with `kdf_v1` through 0.15.x;
+    ML-DSA-65 node identity and the hybrid handshake v3. The JOSE "alg" map is Lugh's own.
+  - step 3: the TLS group list per listener, hybrid by default, classical under a named
+    Relaxation per listener.
+  - the free `identity::random_bytes` and the identity free functions stay (the kept code); a
+    consumer's IoC check may forbid them. Dannan's own use (`identity/node_id.cpp`) goes in step 4.
+  - the sanitized -dev packages: the release after 0.15.0, arm64 only.
+- **Lir** (answered 2026-12-07): atomic commit across names is in 0.15.0 (item 26 below); DTLS and
+  UDP for `dannan::listen` stay after 0.15.0, unscheduled, until a consumer needs them first; a
+  retire command in the node-program helper is after 0.15.0 (the helper's `before_start` and
+  `commands` hooks carry `lir-node --retire` until then).
 
 **Next, in order. Each step is test first.**
 2. **Two fixes owed from 0.14.1.**
@@ -37,10 +51,23 @@ skipped (root).
      head.
    - `continue_then()` in `dannan/http/server.cpp` calls `done(nullopt, reason)` after `abort()`
      on a failed 100 Continue write. The test: done is called exactly once.
-3. **(3) The TLS policy, taken from the Suite.**
-   - A listener has an ordered list of groups.
-   - A classical group is allowed only under a named Relaxation.
-   - The negotiated group is exposed for each connection.
+3. **(3) The TLS policy, taken from the Suite** (design section "TLS (listen/)"), both ends:
+   - `TlsTuning::groups` is required, the root passing the Suite's `tls.groups`; empty is refused
+     at the context's build, naming it.
+   - `TlsTuning::classical`, one set for each end: a logger and three optional Relaxations:
+     - `groups`: a group without ML-KEM in the list needs it, or the build is refused; each
+       connection that negotiates one WARNs, naming the group and the peer;
+     - `certificate`: this end's own classical certificate (a listener's operator certificate,
+       a client's own), WARNed per handshake (the maintainer, 2026-12-07);
+     - `peer`: a peer's classical certificate accepted (a server's WebPKI chain, a client's
+       certificate), WARNed per handshake; without it, the handshake is refused.
+     A Relaxation set to refuse makes the build fail with its INFO line; a WARN that cannot be
+     written refuses that connection. `ClientTls::allow_rsa` stays and needs `peer`.
+   - The default signature algorithms put ML-DSA first (`refuse_rsa` lists only ECDSA, Ed25519 and
+     Ed448 today, so a server with an ML-DSA certificate cannot be met).
+   - `Stream::group()`: the negotiated group's name.
+   - A setting helper beside `add_listener_settings`, reading a Relaxation's `refuse`.
+   - The tests' PKI issues ML-DSA-65 by default; the classical cases issue ES256 on purpose.
 4. **(4) The IoC fixes from the audit, and the IoC check test.**
    - The check allows `crypto/openssl/standard.h`.
    - Supervisor.ADirectoryThatCannotBeListedIsWarnedOf gets a fake filesystem. Dagda waits for
@@ -50,15 +77,16 @@ skipped (root).
      2026-12-07). Remove those overloads so every caller hands in its clock from the root, and
      tell the consumers when they go: Ilmarinen's ilmarinend uses them
      (tools/ilmarinend.cpp:220-230).
+   - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
+     both in.
+   - `identity/node_id.cpp` draws from the Entropy port, not the free `identity::random_bytes`.
+   - Several nodes in one process, each with its own root (Ath's ask).
+   - The IoC check test itself.
 5. **Hidden symbol visibility.**
    - Export macros.
    - Drop the abi suppressions this makes unneeded.
    - A build check that fails on any symbol exported outside the export list.
-6. **G1: `http::Client` streaming.** Aonbharr's pull-through needs it.
-   - The request body is written in pieces, chunked, and each write completes when it is sent.
-   - The answer's head comes first, then its body, read in pieces on demand.
-   - A no-progress deadline replaces a total deadline.
-7. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
+6. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
    `ilmarinen TODO/2026-12-07-ssh.md`. If the Stream's shape changes, tell Ilmarinen before it
    lands.
    - **Server: `Exchange::upgrade(protocol, done(Stream))`.**
@@ -74,7 +102,7 @@ skipped (root).
      - A non-101 answer comes back with its head and a bounded body.
      - TLS is verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-8. **(5) The docs, the restart-together procedure, and the gate.** The gate includes coverage of
+7. **(5) The docs, the restart-together procedure, and the gate.** The gate includes coverage of
     the malformed-DER branches of `X509Certificates`.
 
 **Then, still in 0.15.0:**
@@ -82,7 +110,8 @@ skipped (root).
   - `feature/atomic-commit` has four commits, b586a63 to 56c5b07. Bring it onto develop, then
     continue from [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its proof section
     first.
-  - The customers are Mimir, Kvasir and Ath.
+  - The customers are Mimir, Kvasir, Ath and Lir (Lir's guarded publish, asked 2026-12-07; it
+    sends its register count and guard on request).
   - Ath's ask is a one-shot `transact()` over 2 to 4 registers, with the slot named, sometimes
     across slots. It also wants several nodes per process, which step (4) gives.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.**
@@ -92,9 +121,13 @@ skipped (root).
   - A `{name...}` tail is one segment.
   - No servers prefix is applied, and GET does not imply HEAD.
   - Ilmarinen's item 10 test waits for it.
-- **D11 constants**, if they are ready: Aonbharr's MemoryOwner range from 512.
+- **D11 constants**, if they are ready: Aonbharr's `MemoryOwner` range (beside Dagda's 257-271
+  and Ilmarinen's from 272) and its block of message types from 512, in the registry header.
 
 **Who waits on what**
+- **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
+- **Lir**: atomic commit with its guarded publish (0.15.0); the helper's retire command and
+  DTLS/UDP after it.
 - **Macha**: starts its PQC step 4 from the 0.15.0 tag.
 - **Dagda**:
   - its step 4;
@@ -103,7 +136,7 @@ skipped (root).
 - **Ilmarinen**: check_openapi, and U1.
 - **Manannan**: moves `dnssec.nsec3` onto `crypto::Relaxation` (on 54be95c).
 - **Aonbharr**:
-  - G1;
+  - D11 in 0.15.0 if ready;
   - after 0.15.0, the D-list below. Its `rfc9110_cases.h` are the acceptance cases for D1 to D3.
 
 **Owed to others**
@@ -137,7 +170,10 @@ skipped (root).
 
 ## After 0.15.0
 
-1. **0.16.0: `dannan::ssh`. On hold, with no consumer.**
+0. **0.16.0 is the first minor after 0.15.0** (2026-12-07, the audit): the packaging below
+   first, then Aonbharr's D-list, then Kvasir's four asks behind it. `dannan::ssh`, on hold, takes
+   no number until it is taken up.
+1. **`dannan::ssh`. On hold, with no consumer.**
    - What it would be:
      - RFC 4253 transport;
      - RFC 4252 publickey authentication, with the decision left to the host;
@@ -161,16 +197,28 @@ skipped (root).
      `contract::Outcome<Bytes>`, and empty means the end.
    - **D2**: RFC 9110 13.2.2 and `evaluate()`.
    - **D1**: ranges, multipart and If-Range. It follows Macha 0.97.2's rules, with the range bound
-     a caller option (64 by default).
+     a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
    - **D5**: Accept-Encoding.
    - **D7**: `UrlSigner` on the Mac and Kdf ports.
    - **D4**: `listen::CertificateSet` by SNI.
-   - **D6**: the pooled, streamed client.
+   - **D6**: the pooled, streamed client behind `http::Requester`, with `BodySource` request
+     bodies. It absorbs the old step "G1: `http::Client` streaming", which was mislabelled: G1 is
+     Dagda's large objects, and Aonbharr's pull-through needs D6, not a separate client stream.
    - **D10**: strict reads from a non-voter.
    - **D9**: an observer role, with its proof first.
    - **D8**: HTTP/2 by nghttp2.
 3. **Selective channel interest** (31, for Lir), and the stack plan's third minor (3, 4, 5, 22).
-4. **Unless a waiting project says one of these blocks it:**
+   Also for Lir: a retire command in the node-program helper (`<name> retire NODE_ID` over a
+   stopped node's state, refused while it runs), asked 2026-11-25. It retires membership only.
+   Dagda's node retirement (its plan, 2026-12-07) removes canonical hosting and leaves membership
+   alone, so a node that hosted runs Dagda's retirement first, then this.
+4. **Kvasir's four asks** (2026-12-07), behind the D-list:
+   - named subcommands in `run_node_program` (`kvasir serve`, `kvasir check-config`);
+   - a default listener port declared in a hosted system's spec, overridable by config;
+   - what a drain past its deadline does, documented and tested: which connections are cut, which
+     completions are called with what status, in what order;
+   - PTR lookup with forward confirmation in `dns::Resolver`.
+5. **Unless a waiting project says one of these blocks it:**
    - DTLS and UDP for `dannan::listen`;
    - the peer-witnessed high-water mark;
    - loader promotion at the peer, with its design going to Macha first;
@@ -185,7 +233,7 @@ once they are on apt.
 ## State
 
 - **Releases:**
-  - 0.14.1 is the last release. It is on apt for both architectures.
+  - 0.14.1 is the last release. It is on apt for both architectures; amd64 stays at 0.14.1.
   - 0.13.x stays on Debian's Boost 1.83. A patch would be cut from the `0.13.1` tag.
 - **Worktrees:**
   - `build/wt-crypto` is on `feature/crypto-ports`;
@@ -197,6 +245,19 @@ once they are on apt.
   the token file. After each origin push, push the same named branches and `--tags` to forge.
 
 ## Decisions
+
+- **Tags without asking** (the maintainer, 2026-12-07, relayed): a minor or patch is tagged as soon
+  as its full gate passes; a major bump is still his. Each tag is reported to the coordinating
+  session and its debs staged to tomcully-apt/incoming; he is told what to sign. Every consumer is
+  told when 0.15.0 is on apt.
+- **A listener's classical certificate is a Relaxation, WARNed per connection** (the maintainer,
+  2026-12-07, step 3; he first chose a WARN at load, then: "Actually no, WARN per connection").
+  WebPKI issues no ML-DSA certificate, so a browser-facing listener serves the operator's ECDSA or
+  Ed25519 one. Its policy names a Relaxation for it: each handshake that served it logs one WARN
+  naming the case and the peer. Set to refuse, the listener will not start or reload with a
+  classical certificate. A classical group is the same, per connection.
+- **arm64 only** (the same ruling): no amd64 packages and no hosted CI for now; amd64 stays at its
+  last version, and release steps leave it out. The sanitized -dev packages are arm64 only.
 
 These are not reopened without asking. Each has its reason.
 
@@ -340,7 +401,8 @@ These are not reopened without asking. Each has its reason.
 - **No patch release** until a downstream project needs one.
 - **Gates** (the maintainer, 2026-12-01):
   - a branch or patch gets a release build and the suite on the cluster;
-  - its sanitizers run on hosted CI;
+  - its sanitizers ran on hosted CI; with no hosted CI (2026-12-07) they run with the minor's
+    full matrix on the cluster;
   - the full matrix (ASan, UBSan, TSan, fuzz) runs once per minor;
   - no test is run more than 10 times;
   - a flake is made deterministic by reading the code.
@@ -349,12 +411,11 @@ These are not reopened without asking. Each has its reason.
     the tree and build cold.
   - No builds or tests on the Mac without asking.
   - Docker on build-1 needs `--userns=host` for a bind-mounted tree.
-- **Hosted CI** runs on develop and main.
-  - To run it on a feature branch, add a temporary commit to `on.push.branches`, and drop it before
-    the merge.
-  - Logs come down into `build/ci/`.
+- **Hosted CI** is off for now (the maintainer, 2026-12-07: arm64 only, no hosted CI). The
+  workflow files stay; nothing waits on a hosted run.
 - **Releases:**
-  - Tags, `main` and the apt upload need the maintainer's word.
+  - A minor or patch is tagged, and `main` moved, when its full gate passes (2026-12-07); a major
+    needs the maintainer's word. The debs are staged to tomcully-apt/incoming and he signs them.
   - A patch is `fix/<name>-<minor>` off main, merged as "Merge fix/... for x.y.z", tagged, then
     squashed onto develop.
   - After pushing a tag, rerun main's run and take that attempt's debs into `debs-<version>/ci/`.

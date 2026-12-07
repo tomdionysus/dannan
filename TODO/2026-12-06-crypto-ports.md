@@ -250,7 +250,9 @@ Dagda (its X25519 domain-key wrap becomes X25519MLKEM768 only, at wrap/2) or fro
 
 1. Stop every node of the cluster. A v3 node and a v2 node cannot talk.
 2. Install 0.15.0 everywhere.
-3. On the CA host: `dannan-ca init` makes a new ML-DSA-65 CA for the same cluster id.
+3. On the CA host: `dannan-ca init` makes a new ML-DSA-65 CA. The cluster id changes with it:
+   it is the Suite's hash of the CA's key (decided 2026-12-07), derived, never configured, so
+   anything a hosted system keyed by the old id moves to the one `dannan-ca init` prints.
 4. On each node: `dannan-custody upgrade` turns the custody into v2 and makes the ML-DSA-65
    node key. Then `dannan-ca issue` signs its certificate under the new CA.
 5. Start every node.

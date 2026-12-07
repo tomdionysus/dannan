@@ -24,12 +24,23 @@
   DER, in place of SHA-256; `dannan-ca show` prints it so.
 - Breaking: `identity::cluster_id_of(ca, hash)` takes the Suite's hash: the first 16 bytes of
   SHA-384 over the CA's key, the id handshake v3 proves. `dannan-ca` printed a SHA-256 id before.
+- Breaking: the cluster key is version 2. `ClusterKey(master, kdf, labels)` and
+  `load_cluster_key(files, path, hash, kdf, labels)` take the root's Hash and Kdf (SHA-384 and
+  HKDF-SHA384 in the stack's Suite) and `identity::cluster_key_v2`'s labels, "dannan/auth/2" and
+  "dannan/cluster-id/2": the auth key and the key's cluster id change with it. `cluster_key_v1`,
+  given the SHA-256 adapters, opens a store's v1 data for 0.15.0 only, logging WARN once at
+  startup; the release after deletes it. A `ClusterKey` keeps its Kdf alive.
 - `identity::free_of_rsa`, and so TLS's chain check, accepts ML-DSA and SLH-DSA keys and
   signatures (the pure parameter sets) beside ECDSA, Ed25519 and Ed448.
 - `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and
   node keys are ML-DSA-65.
 - Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it
   (HKDF-SHA256), for re-sealing once; `crypto::Suite::kdf_v1` supplies it. Both go in 0.16.0.
+- Fixed: an `http::Exchange` keeps its own head, client and scheme, taken when its head was read,
+  so they stay right after its answer while the connection serves the next request. `client()` and
+  `scheme()` now return references; the constructor, made only by the server, takes them.
+- Fixed: a read whose `Expect: 100-continue` answer cannot be written fails, once, saying why; it
+  was left waiting.
 
 ## 0.14.1: an HTTP exchange released after its answer no longer answers the next request
 
