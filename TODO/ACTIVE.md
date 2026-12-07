@@ -373,6 +373,12 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- **Node-local keys move to HKDF-SHA384; consumers re-seal** (the maintainer, 2026-12-07, on the
+  question of custody v2's derivations): "SHA-384, consumers re-seal". Custody v2 keeps the seal
+  root and derives through the Suite's Kdf; the hosted Identity offers `derive_local_v1(label)`
+  (HKDF-SHA256, the v1 derivation) for 0.15.x only, so Dagda, Lugh, Manannan and Lir open their
+  sealed state under the old key and re-seal it at their 0.15.0 adoption; it goes in 0.16.0.
+  Dannan's own sealed counters are re-sealed by `dannan-custody upgrade`.
 - **Custody v2 before handshake v3** (2026-12-07): the v3 certificate proof signs with the node's
   ML-DSA-65 key, which only custody v2 holds; a v1 custody is upgraded (`dannan-custody upgrade`),
   keeping its seal root and making a new ML-DSA-65 node key, never opened as v1 by a 0.15.0 node.
