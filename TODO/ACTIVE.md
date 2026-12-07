@@ -59,6 +59,19 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
   Aead frames), versions [3] only, the larger hello and ack limits (`max_handshake_blob`, the 512-byte
   signature bound). (d) Custody v2 and `dannan-custody upgrade`, `dannan-ca` on the adapter.
+  **Order changed (2026-12-07): (d) before (c)**, because the v3 certificate proof signs with the
+  node's ML-DSA-65 key, which only custody v2 holds. (d) in pieces, each test first:
+  (d1) `KeyCustody` v2: "DNNKEY02", the node key a PKCS#8 Secret made by the Suite's Signer
+  (ML-DSA-65; `KeySource::node_key_algorithm` goes), its algorithm id in the body and checked at
+  open, the KEK and `derive(label, size)` through the Suite's Kdf (HKDF-SHA384, "dannan/custody/2"),
+  sealing through its Aead, passphrases through its PasswordHash, randomness from its Entropy;
+  the seal root kept. A v1 file is refused by open with "upgrade it"; `upgrade(state, source,
+  v1 Kdf)` opens v1 (the root names the SHA-256 adapter), keeps the seal root, makes a new node
+  key and rewrites v2 durably; `under(kdf)` gives the same custody deriving through another Kdf,
+  so a host (Dagda's node-local keys) re-derives its v1 keys at its restart. Node takes the Suite
+  (`Node(io, const crypto::Suite&, NodeConfig)`), and the hosted Identity signs through it. Files
+  and the environment stay on std::filesystem and getenv until (4) moves every caller together.
+  (d2) `dannan-custody upgrade`, `dannan-ca` on `X509Certificates`; then (c).
 - Then (3) the TLS policy from the Suite (a listener's ordered groups, classical only under a
   named Relaxation, the negotiated group per connection); (4) the IoC fixes and the IoC check
   test, with a fake filesystem for Supervisor.ADirectoryThatCannotBeListedIsWarnedOf (Dagda waits
