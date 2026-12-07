@@ -179,7 +179,7 @@ skipped (root).
 **After the mission (0.15.0), first:** link, don't copy (Decisions). Package sha1dc as
 `libsha1dc-dev` (its own stack repository) and link it. Rewrite test/package/boost-first to use an
 installed prefix, and remove FetchContent from docs/building.md and docs/packaging.md. Ship
-`libdannan-asan-dev` and `libdannan-tsan-dev`. Tell Dagda, Macha and Aonbharr the package names
+`libdannan-asan-dev` and `libdannan-tsan-dev`. Tell Dagda, Macha, Aonbharr and Ath the package names
 once they are on apt.
 
 ## State
