@@ -15,32 +15,15 @@ Last updated: 2026-12-07 (resumed after compaction). 0.15.0 is being built.
 
 ## Resume here
 
-**Paused 2026-12-07** on the maintainer's word, relayed by the coordinating session: "Ask everything
-except the a private project session to pause." Resume only on the maintainer's word.
-
-**Where it stopped: 0.15.0, "crypto and IoC first" (P0), step (c1), written and unbuilt.**
+**In progress: 0.15.0, "crypto and IoC first" (P0).** Resumed 2026-12-07 on the maintainer's word.
 - Branch: `feature/crypto-ports`, in `build/wt-crypto`. Every commit is pushed to origin and to
-  forge. The last committed code step is (2) (d2); its gate on build-3: 1505 ran, 1504 passed and
-  1 was skipped (root).
-- Uncommitted in the worktree, all of (c1): `net/channel.h` and `channel.cpp` for wire 3 (the
-  Suite in `Credentials` and `Established`, the node key a shared PKCS#8 `Secret`, a 64 KiB
-  handshake blob); `net_channel_test.cpp` (a `ChannelTest` fixture owning a StandardSuite, a
-  `Cluster` helper issuing ML-DSA-65 certificates, the v1/v2 version tests restated for version 3,
-  four new tests: every primitive from the Suite, another KEM refused, a Suite required and fit
-  for the frames, an ack proving by what the client cannot check); the callers: `node.cpp` (the
-  Suite set on the credentials, the key a shared Secret), `fuzz/handshake_fuzz.cpp` (a root-scope
-  StandardSuite beside the registrations, no function-static), the session, client, server and
-  reach-paths tests (their Io owns a StandardSuite and builds Credentials from it).
-- The build was started on build-4 and stopped at the pause after a few objects; no result. The
-  copy on build-4 is `/root/dannan-crypto` (rsync of the worktree, no `.git`).
-- Next on resume: re-sync to a claimed Pi, `cmake -S . -B build -G Ninja
-  -DCMAKE_BUILD_TYPE=Release -DDANNAN_BUILD_TESTING=ON`, build at the claim's -j, fix the compile,
-  run `build/dannan_tests`, gate, record in COMPLETED.md, commit (c1), push. Unverified until it
-  builds: an in-memory ML-DSA Revocation in the channel test, and the lifetimes of temporaries
-  passed as Credentials.
-- Then (c2) DNNREV02, (c3) free_of_rsa and SHA-384 fingerprints, (c4) the custody upgrade.
-- Owed, not answered: Lugh's note (no RelaxedMac needed; it wraps its TOTP SHA-1 in
-  `Relaxation::admit` and waits on step (3) for TLS) needs no reply.
+  forge. The last step is (c1), handshake v3 through the Suite; its gate on build-4: 1509 ran, 1508
+  passed and 1 was skipped (root) (COMPLETED.md).
+- Next: (c2) DNNREV02, then (c3) free_of_rsa and SHA-384 fingerprints, then (c4) the custody
+  upgrade. Dagda, Ilmarinen and Manannan have priority on the cluster; claim only what a step needs.
+- Lugh may send its 0.15.0 needs (an ML-DSA-65 JWS Signer and Verifier beside ES256 and EdDSA; the
+  Suite's Entropy, Aead, Kdf, Mac and Hash; custody v2 and the derive() re-seal path). They are
+  checked against what (2) already offers and go into the plan when they arrive.
 
 **The interim, until (c).** The CA, the node certificate credential
 (`SigningKey::from_pkcs8`), handshake v2 and DNNREV01 revocations handle ES256 and Ed25519 only.

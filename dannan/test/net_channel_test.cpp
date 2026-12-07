@@ -8,9 +8,10 @@
 // The authenticated channel, sans I/O: the inventory's transport rows "frame
 // size negotiated at the handshake, bounded by config", "authenticated
 // encrypted channel: AEAD per fragment with counters, a session id", and
-// wire v1's handshake (section 2): a version range from 1, the highest
-// common version chosen and none refused, the observed address in the ack,
-// and the path token of a punched or relayed connection inside the hello.
+// the handshake, now wire 3 through the Suite (TODO/2026-12-06-crypto-ports.md,
+// "The wire: handshake v3"): a version range, the highest common version
+// chosen, the observed address in the ack, and the path token of a punched or
+// relayed connection inside the hello.
 
 #include <gtest/gtest.h>
 
@@ -19,8 +20,11 @@
 #include <functional>
 #include <tuple>
 
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/channel.h"
 #include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -28,12 +32,6 @@ namespace dannan::net {
 namespace {
 
 using sched::FrameType;
-
-identity::ClusterKey key(const std::string& secret) {
-  test::TempDir dir;
-  std::ofstream(dir.path() / "k") << secret;
-  return test::load_cluster_key(dir.path() / "k");
-}
 
 membership::NodeRecord node(const std::string& host) {
   membership::NodeRecord record;
@@ -52,17 +50,108 @@ struct Pair {
   Established server;
 };
 
-Pair handshake(const identity::ClusterKey& client_key, size_t client_frame, const identity::ClusterKey& server_key, size_t server_frame,
-               Lane lane = Lane::control, const std::string& client_host = "10.0.0.1") {
-  const auto a = node(client_host);
-  const auto b = node("10.0.0.2");
-  ClientHandshake client(client_key, a, client_frame, lane);
-  auto reply = server_handshake(server_key, b, server_frame, body(client.hello_blob()), {"192.0.2.7", 50123});
-  auto established = client.finish(body(reply.response_blob));
-  return {std::move(established), std::move(reply.session)};
-}
+constexpr uint64_t now_ms = 1'800'000'000'000;
 
-TEST(Channel, BothEndsAgreeOnPeersLaneAndSessionId) {
+// A cluster's CA and its nodes' certificate credentials, made through the Suite: ML-DSA-65 with
+// the stack's own.
+struct Cluster {
+  explicit Cluster(const crypto::Suite& crypto)
+      : suite(crypto),
+        ca_key(crypto.identity.generate()),
+        ca(crypto.certificates.make_ca(crypto.identity, ca_key, "test", {now_ms, std::chrono::hours(24 * 365 * 10)})) {}
+
+  const crypto::Suite& suite;
+  crypto::Secret ca_key;
+  identity::Certificate ca;
+  test::SteppedWall wall{now_ms};
+  std::vector<identity::Revocation> revoked;
+  uint64_t serial = 1;
+
+  CertificateCredential credential(const membership::NodeRecord& node) {
+    auto key = std::make_shared<const crypto::Secret>(suite.identity.generate());
+    auto own =
+        suite.certificates.issue_node(suite.identity, ca_key, ca, node.id, suite.identity.public_key(*key), serial++, {now_ms, std::chrono::hours(24 * 365)});
+    CertificateCredential out{ca, std::move(own), std::move(key), {}, &wall};
+    out.revoked = [this](const identity::Certificate& c) {
+      return std::any_of(revoked.begin(), revoked.end(), [&](const identity::Revocation& r) { return r.covers(c); });
+    };
+    return out;
+  }
+  identity::Revocation revoke(const identity::NodeId& node, uint64_t number, std::string reason) {
+    return suite.certificates.revoke(suite.identity, ca_key, node, number, now_ms, std::move(reason));
+  }
+};
+
+// Every test makes its handshakes with the stack's own Suite, made for the test.
+class ChannelTest : public ::testing::Test {
+ protected:
+  const crypto::Suite& suite() const { return _crypto.suite(); }
+
+  // A cluster key's credentials, the key loaded as a node's root loads it.
+  Credentials key(const std::string& secret) const {
+    test::TempDir dir;
+    std::ofstream(dir.path() / "k") << secret;
+    return Credentials(suite(), test::load_cluster_key(dir.path() / "k"));
+  }
+
+  Pair handshake(const Credentials& client_credentials, size_t client_frame, const Credentials& server_credentials, size_t server_frame,
+                 Lane lane = Lane::control, const std::string& client_host = "10.0.0.1") const {
+    const auto a = node(client_host);
+    const auto b = node("10.0.0.2");
+    ClientHandshake client(client_credentials, a, client_frame, lane);
+    auto reply = server_handshake(server_credentials, b, server_frame, body(client.hello_blob()), {"192.0.2.7", 50123});
+    auto established = client.finish(body(reply.response_blob));
+    return {std::move(established), std::move(reply.session)};
+  }
+
+  Pair handshake(const Credentials& client, const membership::NodeRecord& a, const Credentials& server, const membership::NodeRecord& b) const {
+    ClientHandshake hello(client, a, 65536, Lane::control);
+    auto reply = server_handshake(server, b, 65536, body(hello.hello_blob()), {"192.0.2.7", 1});
+    auto established = hello.finish(body(reply.response_blob));
+    return {std::move(established), std::move(reply.session)};
+  }
+
+  Pair established() const {
+    const auto k = key("cluster");
+    return handshake(k, 65536, k, 65536);
+  }
+
+  // An ack correctly authenticated by a key holder but saying what no honest
+  // server would: `edit` changes it, and the MAC is made afresh.
+  std::string forged_ack_refusal(const std::function<void(Bytes&)>& edit, size_t client_frame = 65536) const {
+    const auto k = key("cluster");
+    ClientHandshake client(k, node("10.0.0.1"), client_frame, Lane::control);
+    const auto reply = server_handshake(k, node("10.0.0.2"), 65536, body(client.hello_blob()), {"192.0.2.7", 1});
+    Reader hello_envelope(body(client.hello_blob()));
+    const auto hello = hello_envelope.bytes(max_handshake_blob);
+    Reader envelope(body(reply.response_blob));
+    auto ack = envelope.bytes(max_handshake_blob);
+    edit(ack);
+    Bytes material;
+    const std::string label = "dannan/ack/3";
+    material.insert(material.end(), label.begin(), label.end());
+    material.insert(material.end(), hello.begin(), hello.end());
+    material.insert(material.end(), ack.begin(), ack.end());
+    Writer forged;
+    forged.bytes(ack);
+    forged.bytes(suite().mac.compute(k.key->auth().reveal(), material));
+    const auto bytes = forged.take();
+    try {
+      (void)client.finish(bytes);
+    } catch (const HandshakeRefused& refused) {
+      return refused.what();
+    }
+    return {};
+  }
+
+ private:
+  crypto::openssl::StandardSuite _crypto;
+};
+
+class Channel : public ChannelTest {};
+class Frames : public ChannelTest {};
+
+TEST_F(Channel, BothEndsAgreeOnPeersLaneAndSessionId) {
   const auto k = key("cluster");
   const auto pair = handshake(k, 65536, k, 65536, Lane::data);
   EXPECT_EQ(pair.client.lane, Lane::data);
@@ -75,7 +164,7 @@ TEST(Channel, BothEndsAgreeOnPeersLaneAndSessionId) {
   EXPECT_EQ(pair.server.peer.host, "10.0.0.1");
 }
 
-TEST(Channel, NoTwoSessionsShareAnIdOrKeys) {
+TEST_F(Channel, NoTwoSessionsShareAnIdOrKeys) {
   const auto k = key("cluster");
   const auto a = handshake(k, 65536, k, 65536);
   const auto b = handshake(k, 65536, k, 65536);
@@ -84,12 +173,12 @@ TEST(Channel, NoTwoSessionsShareAnIdOrKeys) {
 }
 
 // A peer that advertises no address is known by the address it came from.
-TEST(Channel, AWildcardOrEmptyHostIsTheRemoteAddress) {
+TEST_F(Channel, AWildcardOrEmptyHostIsTheRemoteAddress) {
   const auto k = key("cluster");
   for (const auto* host : {"", "0.0.0.0", "::"}) EXPECT_EQ(handshake(k, 65536, k, 65536, Lane::control, host).server.peer.host, "192.0.2.7") << host;
 }
 
-TEST(Channel, BothEndsAgreeOnTheSmallerFrameLimit) {
+TEST_F(Channel, BothEndsAgreeOnTheSmallerFrameLimit) {
   const auto k = key("cluster");
   for (const auto& [c, s] : {std::pair<size_t, size_t>{4096, 65536}, {65536, 4096}}) {
     const auto pair = handshake(k, c, k, s);
@@ -98,14 +187,14 @@ TEST(Channel, BothEndsAgreeOnTheSmallerFrameLimit) {
   }
 }
 
-TEST(Channel, AFrameLimitOutsideFourKToFourMIsRefused) {
+TEST_F(Channel, AFrameLimitOutsideFourKToFourMIsRefused) {
   const auto k = key("cluster");
   EXPECT_THROW(ClientHandshake(k, node("a"), 4095, Lane::control), std::invalid_argument);
   EXPECT_THROW(ClientHandshake(k, node("a"), 4 * 1024 * 1024 + 1, Lane::control), std::invalid_argument);
   EXPECT_THROW(server_handshake(k, node("b"), 1024, body(ClientHandshake(k, node("a"), 4096, Lane::control).hello_blob()), {"h", 1}), std::invalid_argument);
 }
 
-TEST(Channel, AnotherClustersKeyFailsBothWays) {
+TEST_F(Channel, AnotherClustersKeyFailsBothWays) {
   const auto ours = key("ours");
   const auto theirs = key("theirs");
   ClientHandshake client(theirs, node("a"), 65536, Lane::control);
@@ -118,7 +207,7 @@ TEST(Channel, AnotherClustersKeyFailsBothWays) {
 
 // A peer that authenticates but whose record the node will not admit (a slot table that
 // differs, say) is refused at the handshake, naming why, both ways.
-TEST(Channel, APeerNotAdmittedByItsRecordIsRefusedBothWays) {
+TEST_F(Channel, APeerNotAdmittedByItsRecordIsRefusedBothWays) {
   const auto k = key("cluster");
   Credentials picky(k);
   picky.admit = [](const membership::NodeRecord& peer) { return peer.advert("table") ? std::string() : std::string("no table here"); };
@@ -140,7 +229,7 @@ TEST(Channel, APeerNotAdmittedByItsRecordIsRefusedBothWays) {
   EXPECT_THROW(picky_client.finish(body(reply.response_blob)), HandshakeRefused);
 }
 
-TEST(Channel, AlteredHandshakeBytesAreRefused) {
+TEST_F(Channel, AlteredHandshakeBytesAreRefused) {
   const auto k = key("cluster");
   ClientHandshake client(k, node("a"), 65536, Lane::control);
   auto hello = client.hello_blob();
@@ -151,19 +240,25 @@ TEST(Channel, AlteredHandshakeBytesAreRefused) {
   EXPECT_THROW(client.finish(body(reply.response_blob)), HandshakeRefused);
 }
 
-// Dannan's wire starts at version 1: a cluster key proves version 1, a
-// certificate version 2 (TODO/2026-11-04-identity.md).
-TEST(Channel, TheWireVersionStartsAtOne) {
-  EXPECT_EQ(min_wire_version, 1);
-  EXPECT_EQ(max_wire_version, 2);
+// The wire is version 3 only: every cluster restarts onto it together, and a cluster key and a
+// certificate prove the same version (TODO/2026-12-06-crypto-ports.md). A range without 3 is
+// refused as it is built.
+TEST_F(Channel, TheWireIsVersionThreeOnly) {
+  EXPECT_EQ(min_wire_version, 3);
+  EXPECT_EQ(max_wire_version, 3);
   const auto k = key("cluster");
   const auto pair = handshake(k, 65536, k, 65536);
-  EXPECT_EQ(pair.client.version, 1);
-  EXPECT_EQ(pair.server.version, 1);
+  EXPECT_EQ(pair.client.version, 3);
+  EXPECT_EQ(pair.server.version, 3);
   EXPECT_FALSE(pair.client.peer_certificate);
+  EXPECT_EQ(pair.client.suite, &suite());
+  EXPECT_EQ(pair.server.suite, &suite());
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 2}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{4, 9}), std::invalid_argument);
+  EXPECT_FALSE(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 9}).hello_blob().empty());
 }
 
-TEST(Channel, AHelloWithNoCommonVersionIsRefused) {
+TEST_F(Channel, AHelloWithNoCommonVersionIsRefused) {
   const auto k = key("cluster");
   ClientHandshake client(k, node("10.0.0.1"), 65536, Lane::control);
   try {
@@ -174,35 +269,175 @@ TEST(Channel, AHelloWithNoCommonVersionIsRefused) {
   }
 }
 
-// An ack correctly authenticated by a key holder but saying what no honest
-// server would: `edit` changes it, and the MAC is made afresh.
-std::string forged_ack_refusal(const std::function<void(Bytes&)>& edit, size_t client_frame = 65536) {
-  const auto k = key("cluster");
-  ClientHandshake client(k, node("10.0.0.1"), client_frame, Lane::control);
-  const auto reply = server_handshake(k, node("10.0.0.2"), 65536, body(client.hello_blob()), {"192.0.2.7", 1});
-  Reader hello_envelope(body(client.hello_blob()));
-  const auto hello = hello_envelope.bytes(max_handshake_blob);
-  Reader envelope(body(reply.response_blob));
-  auto ack = envelope.bytes(max_handshake_blob);
-  edit(ack);
-  Bytes material;
-  const std::string label = "dannan/ack/1";
-  material.insert(material.end(), label.begin(), label.end());
-  material.insert(material.end(), hello.begin(), hello.end());
-  material.insert(material.end(), ack.begin(), ack.end());
-  Writer forged;
-  forged.bytes(ack);
-  forged.fixed(identity::hmac_sha256(k.auth().reveal(), material));
-  const auto bytes = forged.take();
-  try {
-    (void)client.finish(bytes);
-  } catch (const HandshakeRefused& refused) {
-    return refused.what();
-  }
-  return {};
+// Every primitive comes from the credentials' Suite: the key exchange, the MAC, the KDF, the hash,
+// the entropy, the signer and verifier and the frames' Aead are each used.
+TEST_F(Channel, TheHandshakeAndFramesUseOnlyTheSuite) {
+  const auto& base = suite();
+  test::CountingEntropy entropy(base.entropy);
+  test::CountingKem exchange(base.exchange);
+  test::CountingSigner identity(base.identity);
+  test::CountingVerifier verifier(base.verifier);
+  test::CountingAead frames(base.frames);
+  test::CountingKdf kdf(base.kdf);
+  test::CountingMac mac(base.mac);
+  test::CountingHash hash(base.hash);
+  const crypto::Suite counted{entropy, exchange, identity, verifier, frames, kdf, mac, hash, base.certificates, base.passwords, base.tls, base.kdf_v1};
+  Cluster cluster(counted);
+  const auto a = node("10.0.0.1");
+  const auto b = node("10.0.0.2");
+  auto client = cluster.credential(a);
+  auto server = cluster.credential(b);
+  const auto signs_before = identity.calls();
+  const auto pair = handshake(Credentials(counted, std::move(client)), a, Credentials(counted, std::move(server)), b);
+  EXPECT_EQ(identity.calls() - signs_before, 2u);  // the hello and the ack
+  EXPECT_GT(verifier.calls(), 0u);
+  EXPECT_EQ(exchange.calls(), 3u);  // generate, encapsulate, decapsulate
+  EXPECT_EQ(kdf.calls(), 4u);       // two keys on each side
+  EXPECT_GT(hash.calls(), 0u);
+  EXPECT_GT(entropy.calls(), 0u);
+  EXPECT_EQ(pair.client.suite, &counted);
+  const auto keyed = key("cluster");
+  const Credentials by_key(counted, *keyed.key);
+  const auto keyed_pair = handshake(by_key, 65536, by_key, 65536);
+  EXPECT_EQ(mac.calls(), 4u);  // the hello and the ack, made and checked
+  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
+  FrameSealer sealer(keyed_pair.client, routes);
+  FrameOpener opener(keyed_pair.server, routes);
+  const auto wire = sealer.seal(1, FrameType::control, message::ping, true, true, Bytes{1, 2});
+  opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
+  EXPECT_EQ(opener.open(std::span(wire).subspan(frame_header_size)).payload, Bytes({1, 2}));
+  EXPECT_EQ(frames.calls(), 2u);
 }
 
-TEST(Channel, AnAckOutsideTheRangeIsRefused) {
+// A Kem standing in for the Suite's, answering nothing where told to.
+class RefusingKem final : public crypto::Kem {
+ public:
+  RefusingKem(const crypto::Kem& inner, bool encapsulates, bool decapsulates) : _inner(inner), _encapsulates(encapsulates), _decapsulates(decapsulates) {}
+  crypto::AlgorithmId id() const noexcept override { return _inner.id(); }
+  size_t seed_size() const noexcept override { return _inner.seed_size(); }
+  crypto::KemKeyPair generate() const override { return _inner.generate(); }
+  crypto::KemKeyPair derive(const crypto::Secret& seed) const override { return _inner.derive(seed); }
+  std::optional<crypto::Encapsulated> encapsulate(std::span<const uint8_t> public_key) const override {
+    if (!_encapsulates) return std::nullopt;
+    return _inner.encapsulate(public_key);
+  }
+  std::optional<crypto::Secret> decapsulate(const crypto::Secret& private_key, std::span<const uint8_t> ciphertext) const override {
+    if (!_decapsulates) return std::nullopt;
+    return _inner.decapsulate(private_key, ciphertext);
+  }
+
+ private:
+  const crypto::Kem& _inner;
+  bool _encapsulates;
+  bool _decapsulates;
+};
+
+crypto::Suite with_exchange(const crypto::Suite& s, const crypto::Kem& exchange) {
+  return {s.entropy, exchange, s.identity, s.verifier, s.frames, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+}
+
+// A hello offering another key exchange than the server's Suite is refused, as are a key and a
+// ciphertext the Kem says are not one.
+TEST_F(Channel, AnotherKeyExchangeIsRefused) {
+  const auto k = key("cluster");
+  const crypto::openssl::EvpKem classical(crypto::algorithm::x25519, suite().entropy);
+  const auto other = with_exchange(suite(), classical);
+  ClientHandshake classical_hello(Credentials(other, *k.key), node("a"), 65536, Lane::control);
+  try {
+    (void)server_handshake(k, node("b"), 65536, body(classical_hello.hello_blob()), {"h", 1});
+    ADD_FAILURE() << "another key exchange was answered";
+  } catch (const HandshakeRefused& refused) {
+    EXPECT_NE(std::string(refused.what()).find("key exchange is not this cluster's"), std::string::npos) << refused.what();
+  }
+  const RefusingKem no_encapsulation(suite().exchange, false, true);
+  const auto server_suite = with_exchange(suite(), no_encapsulation);
+  ClientHandshake hello(k, node("a"), 65536, Lane::control);
+  EXPECT_THROW(server_handshake(Credentials(server_suite, *k.key), node("b"), 65536, body(hello.hello_blob()), {"h", 1}), HandshakeRefused);
+  const RefusingKem no_decapsulation(suite().exchange, true, false);
+  const auto client_suite = with_exchange(suite(), no_decapsulation);
+  ClientHandshake refusing(Credentials(client_suite, *k.key), node("a"), 65536, Lane::control);
+  const auto reply = server_handshake(k, node("b"), 65536, body(refusing.hello_blob()), {"h", 1});
+  EXPECT_THROW(refusing.finish(body(reply.response_blob)), HandshakeRefused);
+}
+
+// An Aead standing in for the Suite's, with a 16-byte key.
+class ShortKeyAead final : public crypto::Aead {
+ public:
+  explicit ShortKeyAead(const crypto::Aead& inner) : _inner(inner) {}
+  crypto::AlgorithmId id() const noexcept override { return _inner.id(); }
+  size_t key_size() const noexcept override { return 16; }
+  size_t nonce_size() const noexcept override { return _inner.nonce_size(); }
+  size_t tag_size() const noexcept override { return _inner.tag_size(); }
+  crypto::Bytes seal(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> plaintext,
+                     std::span<const uint8_t> aad) const override {
+    return _inner.seal(key, nonce, plaintext, aad);
+  }
+  std::optional<crypto::Secret> open(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> sealed,
+                                     std::span<const uint8_t> aad) const override {
+    return _inner.open(key, nonce, sealed, aad);
+  }
+  void seal_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> in, std::span<uint8_t> out,
+                 std::span<const uint8_t> aad, std::span<uint8_t> tag) const override {
+    _inner.seal_into(key, nonce, in, out, aad, tag);
+  }
+  bool open_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> tag, std::span<const uint8_t> in,
+                 std::span<uint8_t> out, std::span<const uint8_t> aad) const noexcept override {
+    return _inner.open_into(key, nonce, tag, in, out, aad);
+  }
+
+ private:
+  const crypto::Aead& _inner;
+};
+
+// Credentials without a Suite, or with one whose frames this wire cannot carry, are a programming
+// error on both sides; a session without one makes no sealer or opener.
+TEST_F(Channel, ASuiteIsRequiredAndMustFitTheFrames) {
+  const auto k = key("cluster");
+  Credentials bare = k;
+  bare.suite = nullptr;
+  EXPECT_THROW(ClientHandshake(bare, node("a"), 65536, Lane::control), std::logic_error);
+  ClientHandshake hello(k, node("a"), 65536, Lane::control);
+  EXPECT_THROW(server_handshake(bare, node("b"), 65536, body(hello.hello_blob()), {"h", 1}), std::logic_error);
+  const ShortKeyAead short_key(suite().frames);
+  const crypto::Suite& s = suite();
+  const crypto::Suite unfit{s.entropy, s.exchange, s.identity, s.verifier, short_key, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+  EXPECT_THROW(ClientHandshake(Credentials(unfit, *k.key), node("a"), 65536, Lane::control), std::logic_error);
+  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
+  const Established none;
+  EXPECT_THROW(FrameSealer(none, routes), std::invalid_argument);
+  EXPECT_THROW(FrameOpener(none, routes), std::invalid_argument);
+}
+
+// The ack says how the server proved itself, inside what it proves: an unknown kind, or one the
+// client holds no credential to check, is refused.
+TEST_F(Channel, AnAckProvingByWhatTheClientCannotCheckIsRefused) {
+  const auto unknown = forged_ack_refusal([](Bytes& ack) { ack.back() = 9; });
+  EXPECT_NE(unknown.find("unknown proof"), std::string::npos) << unknown;
+  const auto certificate = forged_ack_refusal([](Bytes& ack) { ack.back() = 2; });
+  EXPECT_NE(certificate.find("does not hold"), std::string::npos) << certificate;
+  // A certificate-only client answered as by a cluster key.
+  Cluster cluster{suite()};
+  const auto a = node("10.0.0.1");
+  const auto b = node("10.0.0.2");
+  Credentials both = key("cluster");
+  both.certificate = cluster.credential(b);
+  ClientHandshake client(Credentials(suite(), cluster.credential(a)), a, 65536, Lane::control);
+  const auto reply = server_handshake(both, b, 65536, body(client.hello_blob()), {"h", 1});
+  Reader envelope(body(reply.response_blob));
+  auto ack = envelope.bytes(max_handshake_blob);
+  ack.back() = 1;
+  Writer forged;
+  forged.bytes(ack);
+  forged.bytes(Bytes(48, 0));
+  try {
+    (void)client.finish(forged.take());
+    ADD_FAILURE() << "a key proof was taken by a node without a key";
+  } catch (const HandshakeRefused& refused) {
+    EXPECT_NE(std::string(refused.what()).find("does not hold"), std::string::npos) << refused.what();
+  }
+}
+
+TEST_F(Channel, AnAckOutsideTheRangeIsRefused) {
   const auto why = forged_ack_refusal([](Bytes& ack) {
     ack[0] = 0;
     ack[1] = 9;
@@ -215,7 +450,7 @@ TEST(Channel, AnAckOutsideTheRangeIsRefused) {
   EXPECT_NE(zero.find("outside our range"), std::string::npos) << zero;
 }
 
-TEST(Channel, ANegotiatedFrameAboveTheLimitIsRefused) {
+TEST_F(Channel, ANegotiatedFrameAboveTheLimitIsRefused) {
   // The client offered 16 KiB; the forged ack "negotiates" 32 KiB.
   const auto why = forged_ack_refusal(
       [](Bytes& ack) {
@@ -228,42 +463,15 @@ TEST(Channel, ANegotiatedFrameAboveTheLimitIsRefused) {
   EXPECT_NE(why.find("invalid frame size"), std::string::npos) << why;
 }
 
-constexpr uint64_t now_ms = 1'800'000'000'000;
-
-// A cluster's CA and a node's certificate credential under it.
-struct Cluster {
-  identity::CertificateAuthority ca = identity::CertificateAuthority::create("test", now_ms);
-  test::SteppedWall wall{now_ms};
-  std::vector<identity::Revocation> revoked;
-  uint64_t serial = 1;
-
-  CertificateCredential credential(const membership::NodeRecord& node) {
-    auto key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
-    auto own = ca.issue(node.id, key.public_key(), serial++, now_ms);
-    CertificateCredential out{ca.certificate(), std::move(own), std::move(key), {}, &wall};
-    out.revoked = [this](const identity::Certificate& c) {
-      return std::any_of(revoked.begin(), revoked.end(), [&](const identity::Revocation& r) { return r.covers(c); });
-    };
-    return out;
-  }
-};
-
-Pair handshake(const Credentials& client, const membership::NodeRecord& a, const Credentials& server, const membership::NodeRecord& b) {
-  ClientHandshake hello(client, a, 65536, Lane::control);
-  auto reply = server_handshake(server, b, 65536, body(hello.hello_blob()), {"192.0.2.7", 1});
-  auto established = hello.finish(body(reply.response_blob));
-  return {std::move(established), std::move(reply.session)};
-}
-
-// Two nodes of one CA meet on version 2: each checks the other's
-// certificate and keeps it; the session works.
-TEST(Channel, CertificatesProveVersionTwo) {
-  Cluster cluster;
+// Two nodes of one CA meet by certificate (ML-DSA-65): each checks the
+// other's certificate and keeps it; the session works.
+TEST_F(Channel, CertificatesProveTheHandshake) {
+  Cluster cluster{suite()};
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
-  const auto pair = handshake(Credentials(cluster.credential(a)), a, Credentials(cluster.credential(b)), b);
-  EXPECT_EQ(pair.client.version, 2);
-  EXPECT_EQ(pair.server.version, 2);
+  const auto pair = handshake(Credentials(suite(), cluster.credential(a)), a, Credentials(suite(), cluster.credential(b)), b);
+  EXPECT_EQ(pair.client.version, 3);
+  EXPECT_EQ(pair.server.version, 3);
   ASSERT_TRUE(pair.client.peer_certificate && pair.server.peer_certificate);
   EXPECT_EQ(pair.client.peer_certificate->node_id(), b.id);
   EXPECT_EQ(pair.server.peer_certificate->node_id(), a.id);
@@ -272,10 +480,10 @@ TEST(Channel, CertificatesProveVersionTwo) {
 }
 
 // A cluster moving node by node: a node with both a key and a certificate
-// meets one with either; two with both use version 2; a node with only a
-// certificate and one with only a key share nothing.
-TEST(Channel, ANodeWithBothMeetsEither) {
-  Cluster cluster;
+// meets one with either; two with both use the certificates; a node with only
+// a certificate and one with only a key share nothing.
+TEST_F(Channel, ANodeWithBothMeetsEither) {
+  Cluster cluster{suite()};
   const auto k = key("cluster");
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
@@ -284,44 +492,43 @@ TEST(Channel, ANodeWithBothMeetsEither) {
     out.certificate = cluster.credential(n);
     return out;
   };
-  EXPECT_EQ(handshake(both(a), a, both(b), b).client.version, 2);
-  EXPECT_EQ(handshake(both(a), a, Credentials(k), b).client.version, 1);
-  EXPECT_EQ(handshake(Credentials(k), a, both(b), b).client.version, 1);
-  EXPECT_EQ(handshake(both(a), a, Credentials(cluster.credential(b)), b).client.version, 2);
-  ClientHandshake certificate_only(Credentials(cluster.credential(a)), a, 65536, Lane::control);
+  const auto by_certificate = [](const Pair& pair) { return pair.client.peer_certificate.has_value() && pair.server.peer_certificate.has_value(); };
+  EXPECT_TRUE(by_certificate(handshake(both(a), a, both(b), b)));
+  EXPECT_FALSE(by_certificate(handshake(both(a), a, Credentials(k), b)));
+  EXPECT_FALSE(by_certificate(handshake(Credentials(k), a, both(b), b)));
+  EXPECT_TRUE(by_certificate(handshake(both(a), a, Credentials(suite(), cluster.credential(b)), b)));
+  ClientHandshake certificate_only(Credentials(suite(), cluster.credential(a)), a, 65536, Lane::control);
   EXPECT_THROW(server_handshake(Credentials(k), b, 65536, body(certificate_only.hello_blob()), {"h", 1}), HandshakeRefused);
-  EXPECT_THROW(ClientHandshake(Credentials(k), a, 65536, Lane::control, Purpose::ordinary, {}, WireVersions{2, 2}), std::invalid_argument);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{2, 1}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{3, 2}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{0, 3}), std::invalid_argument);
   EXPECT_THROW(Credentials().versions(), std::logic_error);
 }
 
-// The versions a node speaks ride in its credentials (0.13.0, the audit): a node holding both a key
-// and a certificate may speak certificates only, and then never meets a key-only node. A range its
-// credentials cannot prove is refused on either side.
-TEST(Channel, ANodeMaySpeakCertificatesOnly) {
-  Cluster cluster;
+// A node speaks certificates only by holding no cluster key, and then never meets a key-only node
+// (0.13.0, the audit; on wire 3 the proof, not the version, says how). The versions a node
+// speaks ride in its credentials: a range this build does not speak is refused on either side.
+TEST_F(Channel, ANodeMaySpeakCertificatesOnly) {
+  Cluster cluster{suite()};
   const auto k = key("cluster");
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
-  Credentials strict(k);
-  strict.certificate = cluster.credential(b);
-  strict.speak = WireVersions{2, 2};
-  EXPECT_EQ(strict.versions().min, 2);
+  const Credentials strict(suite(), cluster.credential(b));
+  EXPECT_EQ(strict.versions().min, 3);
   Credentials both(k);
   both.certificate = cluster.credential(a);
-  EXPECT_EQ(handshake(both, a, strict, b).server.version, 2);
+  EXPECT_TRUE(handshake(both, a, strict, b).server.peer_certificate);
   ClientHandshake key_only(Credentials(k), a, 65536, Lane::control);
   EXPECT_THROW(server_handshake(strict, b, 65536, body(key_only.hello_blob()), {"h", 1}), HandshakeRefused);
-  Credentials unprovable(k);
-  unprovable.speak = WireVersions{2, 2};
-  EXPECT_THROW(ClientHandshake(unprovable, a, 65536, Lane::control), std::invalid_argument);
-  // A server speaking only what it cannot prove shares nothing with any hello.
-  EXPECT_THROW(server_handshake(unprovable, b, 65536, body(key_only.hello_blob()), {"h", 1}), HandshakeRefused);
+  Credentials unspeakable(k);
+  unspeakable.speak = WireVersions{2, 2};
+  EXPECT_THROW(ClientHandshake(unspeakable, a, 65536, Lane::control), std::invalid_argument);
+  // A server speaking only what this build does not shares nothing with any hello.
+  EXPECT_THROW(server_handshake(unspeakable, b, 65536, body(key_only.hello_blob()), {"h", 1}), HandshakeRefused);
 }
 
 // A peer's record in the handshake is held to the credentials' record limits, which are the
 // cluster's to set (0.13.0, the audit).
-TEST(Channel, APeersRecordIsHeldToTheRecordLimits) {
+TEST_F(Channel, APeersRecordIsHeldToTheRecordLimits) {
   const auto k = key("cluster");
   auto a = node("10.0.0.1");
   a.adverts["big"] = Bytes(4096, 1);
@@ -337,46 +544,46 @@ TEST(Channel, APeersRecordIsHeldToTheRecordLimits) {
 // What a certificate must be, checked inside the handshake both ways:
 // this cluster's CA, the receiver's clock, the node the hello names, not
 // revoked.
-TEST(Channel, ACertificateIsCheckedBothWays) {
-  Cluster cluster;
-  Cluster other;
+TEST_F(Channel, ACertificateIsCheckedBothWays) {
+  Cluster cluster{suite()};
+  Cluster other{suite()};
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
-  const Credentials server(cluster.credential(b));
+  const Credentials server(suite(), cluster.credential(b));
   // Another cluster's node.
-  EXPECT_THROW(handshake(Credentials(other.credential(a)), a, server, b), HandshakeRefused);
+  EXPECT_THROW(handshake(Credentials(suite(), other.credential(a)), a, server, b), HandshakeRefused);
   // A certificate naming another node than the hello's.
   auto stolen = cluster.credential(node("10.0.0.9"));
-  EXPECT_THROW(handshake(Credentials(stolen), a, server, b), HandshakeRefused);
+  EXPECT_THROW(handshake(Credentials(suite(), stolen), a, server, b), HandshakeRefused);
   // Revoked, by serial or for the whole node.
   auto credential = cluster.credential(a);
   const auto serial = credential.own.serial();
-  cluster.revoked.push_back(cluster.ca.revoke(a.id, serial, now_ms, "lost"));
-  EXPECT_THROW(handshake(Credentials(credential), a, server, b), HandshakeRefused);
+  cluster.revoked.push_back(cluster.revoke(a.id, serial, "lost"));
+  EXPECT_THROW(handshake(Credentials(suite(), credential), a, server, b), HandshakeRefused);
   cluster.revoked.clear();
-  EXPECT_NO_THROW(handshake(Credentials(credential), a, server, b));
+  EXPECT_NO_THROW(handshake(Credentials(suite(), credential), a, server, b));
   // Expired at the receiver's clock.
   cluster.wall.advance(std::chrono::hours(24 * 365 * 3));
-  EXPECT_THROW(handshake(Credentials(cluster.credential(a)), a, server, b), HandshakeRefused);
+  EXPECT_THROW(handshake(Credentials(suite(), cluster.credential(a)), a, server, b), HandshakeRefused);
   cluster.wall.advance(-std::chrono::hours(24 * 365 * 3));
   // And the client checks the server's the same way.
-  EXPECT_THROW(handshake(Credentials(cluster.credential(a)), a, Credentials(other.credential(b)), b), HandshakeRefused);
+  EXPECT_THROW(handshake(Credentials(suite(), cluster.credential(a)), a, Credentials(suite(), other.credential(b)), b), HandshakeRefused);
 }
 
 // The signature binds the hello: an altered byte is refused.
-TEST(Channel, ACertificateHelloCannotBeAltered) {
-  Cluster cluster;
+TEST_F(Channel, ACertificateHelloCannotBeAltered) {
+  Cluster cluster{suite()};
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
-  ClientHandshake hello(Credentials(cluster.credential(a)), a, 65536, Lane::control);
+  ClientHandshake hello(Credentials(suite(), cluster.credential(a)), a, 65536, Lane::control);
   auto bent = hello.hello_blob();
   bent[30] ^= 1;
-  EXPECT_THROW(server_handshake(Credentials(cluster.credential(b)), b, 65536, body(bent), {"h", 1}), HandshakeRefused);
+  EXPECT_THROW(server_handshake(Credentials(suite(), cluster.credential(b)), b, 65536, body(bent), {"h", 1}), HandshakeRefused);
 }
 
 // The ack tells the client where the server's socket saw it come from:
 // how a node learns its candidate addresses without a STUN server.
-TEST(Channel, TheAckCarriesTheObservedAddress) {
+TEST_F(Channel, TheAckCarriesTheObservedAddress) {
   const auto k = key("cluster");
   const auto pair = handshake(k, 65536, k, 65536);
   EXPECT_EQ(pair.client.observed, (Endpoint{"192.0.2.7", 50123}));
@@ -386,7 +593,7 @@ TEST(Channel, TheAckCarriesTheObservedAddress) {
 // A punched or relayed connection proves itself inside the hello: the
 // acceptor expecting one accepts only that purpose, that token and that
 // peer, and a listening server refuses any such hello outright.
-TEST(Channel, APathTokenIsCheckedInsideTheHandshake) {
+TEST_F(Channel, APathTokenIsCheckedInsideTheHandshake) {
   const auto k = key("cluster");
   const auto a = node("10.0.0.1");
   const PathToken token{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -413,11 +620,6 @@ TEST(Channel, APathTokenIsCheckedInsideTheHandshake) {
   EXPECT_THROW(ClientHandshake(k, a, 65536, Lane::control, Purpose::ordinary, token), std::invalid_argument);
 }
 
-Pair established() {
-  const auto k = key("cluster");
-  return handshake(k, 65536, k, 65536);
-}
-
 WireFragment roundtrip(FrameSealer& sealer, FrameOpener& opener, uint64_t id, FrameType type, MessageType message, Bytes payload) {
   const auto wire = sealer.seal(id, type, message, true, true, payload);
   const auto rest = opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
@@ -425,7 +627,7 @@ WireFragment roundtrip(FrameSealer& sealer, FrameOpener& opener, uint64_t id, Fr
   return opener.open(std::span(wire).subspan(frame_header_size));
 }
 
-TEST(Frames, CarryTheirHeaderAndPayloadAcross) {
+TEST_F(Frames, CarryTheirHeaderAndPayloadAcross) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
@@ -443,7 +645,7 @@ TEST(Frames, CarryTheirHeaderAndPayloadAcross) {
 // one size that always fits the next, so frames go round the pool rather than through malloc
 // (Dagda's heaptrack: 1643 takes averaging 68 KiB, under the floor, never kept). A small one
 // (a ping) is a plain allocation.
-TEST(Frames, WithAPoolFramesOpenIntoBuffersOfTheLargestFrame) {
+TEST_F(Frames, WithAPoolFramesOpenIntoBuffersOfTheLargestFrame) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   auto pool = std::make_shared<sched::BufferPool>(16 * 1024 * 1024, 1024);
@@ -463,7 +665,7 @@ TEST(Frames, WithAPoolFramesOpenIntoBuffersOfTheLargestFrame) {
 
 // A 28-byte header, a 12-byte nonce and a 16-byte tag around the payload;
 // the header opens with Dannan's magic, "DN" and the wire's number.
-TEST(Frames, OpenWithDannansMagic) {
+TEST_F(Frames, OpenWithDannansMagic) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
@@ -472,7 +674,7 @@ TEST(Frames, OpenWithDannansMagic) {
 }
 
 // The overhead: header, nonce and tag.
-TEST(Frames, CostFiftySixBytesOfOverhead) {
+TEST_F(Frames, CostFiftySixBytesOfOverhead) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
@@ -480,7 +682,7 @@ TEST(Frames, CostFiftySixBytesOfOverhead) {
   EXPECT_EQ(frame_overhead, 56u);
 }
 
-TEST(Frames, NothingLargerThanTheNegotiatedLimitIsSent) {
+TEST_F(Frames, NothingLargerThanTheNegotiatedLimitIsSent) {
   const auto k = key("cluster");
   const auto pair = handshake(k, 4096, k, 4096);
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
@@ -489,7 +691,7 @@ TEST(Frames, NothingLargerThanTheNegotiatedLimitIsSent) {
   EXPECT_NO_THROW(sealer.seal(1, FrameType::control, message::ping, true, true, Bytes(4096, 0)));
 }
 
-TEST(Frames, ATamperedFragmentIsRefused) {
+TEST_F(Frames, ATamperedFragmentIsRefused) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   for (const size_t at : {size_t{27}, size_t{60}}) {
@@ -507,7 +709,7 @@ TEST(Frames, ATamperedFragmentIsRefused) {
   }
 }
 
-TEST(Frames, AReplayedFragmentIsRefused) {
+TEST_F(Frames, AReplayedFragmentIsRefused) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
@@ -520,10 +722,10 @@ TEST(Frames, AReplayedFragmentIsRefused) {
 
 // The receiver, not the sender's lane choice, keeps object traffic off the
 // control lane: the opener refuses on the header.
-TEST(Frames, AMessageOffItsLaneOrClassIsRefusedOnItsHeader) {
+TEST_F(Frames, AMessageOffItsLaneOrClassIsRefusedOnItsHeader) {
   const auto pair = established();
   auto table = RouteTable::with_dannan_types();
-  table.add(MessageType{1028}, {"get_object", Lanes::data, Frames::not_control, false});
+  table.add(MessageType{1028}, {"get_object", Lanes::data, net::Frames::not_control, false});
   const auto routes = std::make_shared<const RouteTable>(std::move(table));
   // The sender's table has never heard of the rule; the receiver's has.
   FrameSealer sealer(pair.client, std::make_shared<const RouteTable>(RouteTable::with_dannan_types()));
@@ -532,14 +734,14 @@ TEST(Frames, AMessageOffItsLaneOrClassIsRefusedOnItsHeader) {
   EXPECT_THROW(opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size)), FrameRefused);
 }
 
-TEST(Frames, TheSenderRefusesWhatItsOwnTableForbids) {
+TEST_F(Frames, TheSenderRefusesWhatItsOwnTableForbids) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);
   EXPECT_THROW(sealer.seal(1, FrameType::loader, message::members, true, true, Bytes{1}), std::invalid_argument);
 }
 
-TEST(Frames, CountersAdvanceOnEachSide) {
+TEST_F(Frames, CountersAdvanceOnEachSide) {
   const auto pair = established();
   const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
   FrameSealer sealer(pair.client, routes);

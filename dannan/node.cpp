@@ -665,8 +665,9 @@ Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
     (void)_agreed.join(known);
     _agreed.flush();
   }
-  // How this node proves itself: a certificate (version 2), the cluster key
-  // (version 1), or both while a cluster moves.
+  // How this node proves itself: a certificate, the cluster key, or both while a cluster moves;
+  // every handshake and frame is made with the node's Suite.
+  _credentials.suite = &_suite;
   if (_config.certificate) {
     if (!_config.ca_certificate) throw std::invalid_argument("a node certificate needs the cluster's CA certificate (NodeConfig::ca_certificate)");
     if (!_custody) throw std::invalid_argument("a node certificate needs the node's key custody (NodeConfig::custody)");
@@ -679,8 +680,9 @@ Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
       throw std::invalid_argument("this node's certificate: " + why);
     _revocations.emplace(_suite.certificates, _suite.verifier, *_config.ca_certificate, _config.state_path / "identity" / "revocations");
     if (_revocations->revoked(cert)) throw std::invalid_argument("this node's certificate is revoked");
-    // Until handshake v3 signs through the Suite, the proof signs with the classical key custody holds.
-    net::CertificateCredential credential{*_config.ca_certificate, cert, identity::SigningKey::from_pkcs8(_custody->node_key().reveal()), {}, _config.wall};
+    // The proof signs through the Suite's identity signer, with the key custody holds.
+    net::CertificateCredential credential{
+        *_config.ca_certificate, cert, std::make_shared<const identity::Secret>(_custody->node_key().reveal()), {}, _config.wall};
     credential.revoked = [this](const identity::Certificate& peer) { return _revocations->revoked(peer); };
     _credentials.certificate = std::move(credential);
   }

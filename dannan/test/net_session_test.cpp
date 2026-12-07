@@ -24,6 +24,7 @@
 #include <future>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/session.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
@@ -37,8 +38,9 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
-// An io context running on its own threads for the test's life.
+// An io context running on its own threads for the test's life, and the Suite its sessions use.
 struct Io {
+  crypto::openssl::StandardSuite crypto;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -52,10 +54,10 @@ struct Io {
   }
 };
 
-identity::ClusterKey test_key() {
+Credentials test_key(const crypto::Suite& suite) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "session test";
-  return test::load_cluster_key(dir.path() / "k");
+  return Credentials(suite, test::load_cluster_key(dir.path() / "k"));
 }
 
 membership::NodeRecord record(const std::string& host) {
@@ -101,7 +103,7 @@ struct Pair {
     acceptor_end = ::dup(b.native_handle());
     Session::Socket sa(io.context, Session::Socket::protocol_type(AF_UNIX, SOCK_STREAM), a.release());
     Session::Socket sb(io.context, Session::Socket::protocol_type(AF_UNIX, SOCK_STREAM), b.release());
-    const auto key = test_key();
+    const auto key = test_key(io.crypto.suite());
     std::promise<Established> dialled, accepted;
     async_dial_handshake(sa, key, record("10.0.0.1"), max_frame, lane, [&](std::exception_ptr error, Established done) {
       if (error)

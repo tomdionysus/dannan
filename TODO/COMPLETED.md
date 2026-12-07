@@ -3,6 +3,28 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step (c1), 2026-12-07: handshake v3 through the Suite (`feature/crypto-ports`)
+
+- The wire is version 3 only (`min_wire_version` = `max_wire_version` = 3); a range without 3 is
+  refused as it is built. `net::Credentials` carries the Suite (constructors from a ClusterKey or
+  a CertificateCredential); `Established` keeps it for the frames. The handshake uses only the
+  Suite: its Kem (X25519MLKEM768), Signer and Verifier (ML-DSA-65), Mac, Kdf ("dannan/keys/3"),
+  Hash, Entropy and the frames' Aead. A hello offering another key exchange is refused; a Suite
+  missing, or one whose Aead the frames cannot carry, is a logic_error. The node key is a shared
+  PKCS#8 `Secret`; the handshake blob limit is 64 KiB. Certificates-only means no cluster key.
+- Callers: node.cpp sets the Suite on its credentials; the handshake fuzzer holds a root-scope
+  StandardSuite beside its registrations; the session, client, server and reach-paths tests build
+  Credentials from their Io's Suite.
+- Tests (net_channel_test.cpp, now a fixture owning a StandardSuite and a `Cluster` issuing
+  ML-DSA-65 certificates): the v1/v2 version tests restated for version 3, not deleted; new:
+  TheHandshakeAndFramesUseOnlyTheSuite, AnotherKeyExchangeIsRefused,
+  ASuiteIsRequiredAndMustFitTheFrames, AnAckProvingByWhatTheClientCannotCheckIsRefused.
+- Gate on build-4, Release, `-DDANNAN_BUILD_TESTING=ON`: dannan_tests 1509, 1508 passed and 1
+  skipped (root). No warnings, after a separate commit renamed a shadowing parameter in
+  node_test.cpp left by (d2).
+- Not done: a red run of the new tests against the v2 channel (they were written with the code).
+  Still on es256 until (c2): node_test's certificates, the four tools and custody_tool_test.
+
 ## 2026-12-07: the laws pointer and the forge's stray HEAD
 
 - The local CLAUDE.md cites Dannan's own `docs/principles-and-laws.md`, not Macha's, on the
