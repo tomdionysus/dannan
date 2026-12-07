@@ -9,7 +9,7 @@ are never read for direction or edited. The history this file carried until 2026
 and 0.13 plans, the documentation order, earlier outcomes) is in `COMPLETED.md`, "Moved here from
 ACTIVE at the 2026-12-02 rationalisation".
 
-## Resume here (2026-12-06: building 0.15.0, crypto ports and IoC)
+## Resume here (2026-12-07: building 0.15.0, crypto ports and IoC)
 
 **0.14.0 is cut** (COMPLETED.md): the stack's Boost 1.92.0 and the reassembly backpressure fix.
 Its debs are on apt (the maintainer's upload, checked in the live Packages files).
@@ -49,7 +49,9 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   its v2 store-key pin comes with v20. (b) **Done** (COMPLETED.md): `crypto::openssl::X509Certificates`, 1491 passed
   and 1 skipped on build-3. Found for (c): `identity::free_of_rsa` passes only EC and EdDSA keys,
   so it must learn ML-DSA and SLH-DSA; the DNNREV01 set caps a signature at 512 bytes, so
-  revocations need DNNREV02 (cap about 32 KiB). (c) `net/channel` v3: `Credentials` and the handshake
+  revocations need DNNREV02 (cap about 32 KiB). **In hand:** (b') `identity::Certificate::alt_names()`
+  (ruled 2026-12-07, Decisions), test first in `crypto_openssl_certificates_test.cpp`; then tell
+  Manannan the commit. (c) `net/channel` v3: `Credentials` and the handshake
   take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
   Aead frames), versions [3] only, the larger hello and ack limits (`max_handshake_blob`, the 512-byte
   signature bound). (d) Custody v2 and `dannan-custody upgrade`, `dannan-ca` on the adapter.
@@ -76,7 +78,7 @@ in `identity::` is removed). The relaxation rules went to every session on the m
 scheduler's priority stays Dagda, Ilmarinen and Manannan; Dannan's claims yield to them.
 
 **State.**
-- **0.14.0 is the last release**: develop 623c11a, merged to main and tagged.
+- **0.14.1 is the last release** (above).
 - **0.13.x** stays on Debian's Boost 1.83; a 0.13.x patch is cut from the `0.13.1` tag if one is
   ever needed.
 - **The laws** (the maintainer's ask, 2026-12-02): `docs/principles-and-laws.md` restated in full
