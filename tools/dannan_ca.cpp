@@ -139,9 +139,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string command = argv[1];
-  // The CA key is ECDSA P-256 until handshake v3 (0.15.0, step (2) (c)), when a cluster moves to
-  // ML-DSA-65 whole.
-  const crypto::openssl::StandardSuite crypto(crypto::algorithm::es256);
+  // The stack's Suite: the CA and node keys are ML-DSA-65.
+  const crypto::openssl::StandardSuite crypto;
   const auto& suite = crypto.suite();
   try {
     if (command == "show") {

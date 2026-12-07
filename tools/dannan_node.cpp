@@ -257,9 +257,8 @@ std::string status_json(Node& node, EchoResults& results) {
 
 int main(int argc, char** argv) {
   // The root: the cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
-  // Node keys are ECDSA P-256 until the CA issues over ML-DSA and handshake v3 signs through the
-  // Suite (0.15.0, steps (2) (d2) and (c)); dannan-ca, dannan-node and dannan-custody move together.
-  const crypto::openssl::StandardSuite crypto(crypto::algorithm::es256);
+  // Node keys are ML-DSA-65, as the CA's.
+  const crypto::openssl::StandardSuite crypto;
   const auto& suite = crypto.suite();
   Options options;
   try {
