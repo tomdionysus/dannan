@@ -32,7 +32,7 @@ using X509Pointer = std::unique_ptr<X509, decltype(&X509_free)>;
 using Pkey = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 using Bio = std::unique_ptr<BIO, decltype(&BIO_free)>;
 
-constexpr std::array<uint8_t, 8> revocation_magic{'D', 'N', 'N', 'R', 'E', 'V', '0', '1'};
+constexpr std::array<uint8_t, 8> revocation_magic{'D', 'N', 'N', 'R', 'E', 'V', '0', '2'};
 constexpr std::string_view revocation_label = "dannan/revocation/1";
 constexpr std::string_view node_uri_prefix = "dannan:node:";
 constexpr uint32_t max_revocations = 65536;
@@ -277,7 +277,7 @@ std::vector<Revocation> decode_revocations(std::span<const uint8_t> bytes) {
     revocation.serial = reader.u64();
     revocation.revoked_unix_ms = reader.u64();
     revocation.reason = reader.string(4096);
-    revocation.signature = reader.bytes(512);
+    revocation.signature = reader.bytes(max_revocation_signature);
     out.push_back(std::move(revocation));
   }
   reader.finish();

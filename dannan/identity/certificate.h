@@ -123,7 +123,10 @@ struct Revocation {
 
 // Whether `ca` signed it, unaltered.
 bool verify_revocation(const Revocation& revocation, const Certificate& ca) noexcept;
-// A set as gossiped and persisted (DNNREV01). Decoding throws
+// The largest revocation signature a set carries: room for every signer the crypto ports offer
+// (SLH-DSA-SHA2-256s, 29792 bytes).
+inline constexpr size_t max_revocation_signature = 32 * 1024;
+// A set as gossiped and persisted (DNNREV02). Decoding throws
 // net::DecodeError; it does not check signatures.
 Bytes encode_revocations(const std::vector<Revocation>& revocations);
 std::vector<Revocation> decode_revocations(std::span<const uint8_t> bytes);
