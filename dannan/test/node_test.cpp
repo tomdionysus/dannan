@@ -1513,10 +1513,10 @@ struct SuiteCa {
   const crypto::Suite& suite;
   crypto::Secret key;
   identity::Certificate cert;
-  SuiteCa(const crypto::Suite& suite, uint64_t not_before_unix_ms)
-      : suite(suite),
-        key(suite.identity.generate()),
-        cert(suite.certificates.make_ca(suite.identity, key, "cluster", {not_before_unix_ms, identity::default_ca_validity})) {}
+  SuiteCa(const crypto::Suite& of, uint64_t not_before_unix_ms)
+      : suite(of),
+        key(of.identity.generate()),
+        cert(of.certificates.make_ca(of.identity, key, "cluster", {not_before_unix_ms, identity::default_ca_validity})) {}
   const identity::Certificate& certificate() const { return cert; }
   identity::Certificate issue(const identity::NodeId& node, std::span<const uint8_t> public_key, uint64_t serial, uint64_t now_unix_ms) const {
     return suite.certificates.issue_node(suite.identity, key, cert, node, public_key, serial, {now_unix_ms, identity::default_node_validity});
