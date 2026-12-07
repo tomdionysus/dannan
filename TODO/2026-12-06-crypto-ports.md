@@ -290,8 +290,9 @@ today that the ports could not express.
 
 1. The ports, the OpenSSL adapters and the fakes, each test first (known-answer vectors from
    FIPS 203 and 204 and the RFCs).
-2. identity/ and net/channel moved onto the Suite: handshake v3, custody v2, ML-DSA
-   certificates, and the tools.
+2. identity/ and net/channel moved onto the Suite: the cluster key v2, ML-DSA certificates,
+   custody v2 (before the handshake, whose certificate proof signs with custody's ML-DSA-65 key),
+   then handshake v3, and the tools.
 3. listen/ TLS policy from the Suite.
 4. The IoC fixes from the audit (build/ioc-audit/report.md), and the IoC check test.
 5. The docs, the restart procedure, CHANGELOG, and the gate.
