@@ -48,9 +48,6 @@ TEST(Certificate, TheCaIsSelfSignedAndNamesTheCluster) {
   EXPECT_LE(cert.not_before_unix_ms(), now);
   EXPECT_GT(cert.not_after_unix_ms(), now + 365 * day);
   EXPECT_EQ(cert.public_key(), ca.key().public_key());
-  // One CA, one cluster: the id is the CA's, and another CA's differs.
-  EXPECT_EQ(cluster_id_of(cert), cluster_id_of(cert));
-  EXPECT_NE(cluster_id_of(cert), cluster_id_of(CertificateAuthority::create("test cluster", now).certificate()));
 }
 
 TEST(Certificate, ANodeCertificateNamesItsNodeAndKey) {
@@ -304,6 +301,25 @@ TEST(Certificate, TheFingerprintIsTheSuitesDigestOfTheDer) {
   EXPECT_NE(print, ca.issue(node(1), 1).fingerprint(sha384));
   const crypto::openssl::EvpHash sha256(crypto::algorithm::sha256);
   EXPECT_THROW((void)ca.certificate.fingerprint(sha256), std::invalid_argument);
+}
+
+// The cluster's id is the first 16 bytes of the Suite's hash (SHA-384) of the CA's key: what
+// dannan-ca prints is what the handshake proves (the maintainer, 2026-12-07).
+TEST(Certificate, TheClusterIdIsTheSuitesHashOfTheCasKey) {
+  const crypto::openssl::EvpHash sha384(crypto::algorithm::sha384);
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  const auto digest = sha384.digest(ca.certificate.public_key());
+  const auto id = cluster_id_of(ca.certificate, sha384);
+  EXPECT_TRUE(std::equal(id.begin(), id.end(), digest.begin(), digest.begin() + 16));
+  EXPECT_NE(id, cluster_id_of(PortCa(crypto::algorithm::ml_dsa_65).certificate, sha384));
+  // A digest shorter than the id makes none.
+  struct Short final : crypto::Hash {
+    crypto::AlgorithmId id() const noexcept override { return crypto::algorithm::sha256; }
+    size_t size() const noexcept override { return 8; }
+    crypto::Bytes digest(std::span<const uint8_t>) const override { return crypto::Bytes(8); }
+    std::unique_ptr<crypto::HashState> begin() const override { return nullptr; }
+  } short_hash;
+  EXPECT_THROW((void)cluster_id_of(ca.certificate, short_hash), std::invalid_argument);
 }
 
 }  // namespace

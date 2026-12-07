@@ -3,6 +3,22 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step (c5), 2026-12-07: the cluster id through the Suite's hash (`feature/crypto-ports`)
+
+- `identity::cluster_id_of(ca, hash)` takes the first 16 bytes of the Suite's hash (SHA-384) of the
+  CA's key, and refuses a digest shorter than 16 bytes. The handshake's `certificate_cluster` now
+  calls it. `dannan-ca` printed a SHA-256 id that no handshake proved; it now prints the id the
+  handshake proves. The maintainer chose this ("Suite's hash"); it is under Decisions.
+- New test: `Certificate.TheClusterIdIsTheSuitesHashOfTheCasKey` (the short-digest case included).
+  The two SHA-256 checks in `TheCaIsSelfSignedAndNamesTheCluster` went with the old API.
+- Gates, on build-1 at -j2:
+  - red (the new test on the old API): failed at the equality, as it should;
+  - green: 1514 ran, 1513 passed, 1 skipped (root), no warnings.
+- The same day: Lir relayed the maintainer's link-don't-copy order and rulings, and Dannan's audit
+  was sent back to Lir (only sha1dc is copied in). The answers are under Decisions; the work comes
+  after the mission. a private project, Aonbharr, Dagda and Macha were told what to install and when the
+  sanitized packages come.
+
 ## 0.15.0 steps (c3) and (c4), and the interim's end, 2026-12-07 (`feature/crypto-ports`)
 
 - **The interim's end** (01385f4): `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench`
