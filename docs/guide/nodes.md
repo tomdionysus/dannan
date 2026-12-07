@@ -39,6 +39,14 @@ the node and run `dannan-custody upgrade` once with the same credential or passp
 node's id and seal root, makes a new ML-DSA-65 node key, and re-seals the node-local counters. A
 certified node then needs a certificate over its new key.
 
+`dannan-ca` signs through the Suite too: the CA's key is the Suite's identity algorithm, and
+certificates and revocations are made by its Certificates. A node checks its own certificate and
+every revocation through the same port, and a cluster is one algorithm: a CA or node key of another
+is refused. Revocations are signed under a new label from 0.15.0, so one made by an earlier
+`dannan-ca` is refused; revoke again with the new one. A hosted system that sealed data under a
+node-local key re-seals it once: `derive_local_v1(label)` gives the key 0.14 derived (HKDF-SHA256),
+`derive_local(label)` the new one. `derive_local_v1` goes in 0.16.0.
+
 Why both: the cluster key is one file to copy and nothing to run, right for a small cluster of
 machines one person owns. Certificates let one node be removed without changing every other node's
 secret.

@@ -22,7 +22,7 @@ class StandardSuite {
   explicit StandardSuite(AlgorithmId identity = algorithm::ml_dsa_65)
       : _signer(identity, _entropy),
         _verifier(identity),
-        _suite{_entropy, _exchange, _signer, _verifier, _frames, _kdf, _mac, _hash, _certificates, _passwords, {"X25519MLKEM768", "mldsa65"}} {}
+        _suite{_entropy, _exchange, _signer, _verifier, _frames, _kdf, _mac, _hash, _certificates, _passwords, {"X25519MLKEM768", "mldsa65"}, _kdf_v1} {}
   StandardSuite(const StandardSuite&) = delete;
   StandardSuite& operator=(const StandardSuite&) = delete;
 
@@ -35,6 +35,7 @@ class StandardSuite {
   EvpVerifier _verifier;
   EvpAead _frames{algorithm::aes_256_gcm};
   EvpHkdf _kdf{algorithm::sha384};
+  EvpHkdf _kdf_v1{algorithm::sha256};
   EvpHmac _mac{algorithm::sha384};
   EvpHash _hash{algorithm::sha384};
   X509Certificates _certificates;

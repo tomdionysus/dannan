@@ -386,7 +386,8 @@ class Node::IdentityNoun final : public Identity {
   std::optional<identity::Certificate> ca_certificate() const override { return _node._config.ca_certificate; }
   void revoke(const identity::Revocation& revocation) override {
     if (!_node._revocations) throw std::logic_error("this node holds no certificates");
-    if (!identity::verify_revocation(revocation, *_node._config.ca_certificate)) throw std::invalid_argument("the revocation is not this cluster's CA's");
+    if (!_node._suite.certificates.verify_revocation(_node._suite.verifier, revocation, *_node._config.ca_certificate))
+      throw std::invalid_argument("the revocation is not this cluster's CA's");
     (void)_node.apply_revocations({revocation});
     for (const auto& peer : _node._members.active())
       if (peer.id != _node._identity.id) _node.exchange_revocations(peer, {peer.host, peer.port}, _node._config.connect_timeout);
@@ -426,6 +427,7 @@ class Node::IdentityNoun final : public Identity {
   identity::Bytes node_public_key() const override { return _node._custody ? _node._custody->public_key() : identity::Bytes{}; }
   identity::Bytes sign(std::span<const uint8_t> message) const override { return custody().sign(message); }
   identity::Secret derive_local(std::string_view label) const override { return custody().derive(label); }
+  identity::Secret derive_local_v1(std::string_view label) const override { return custody().derive(_node._suite.kdf_v1, label); }
   uint64_t counter(std::string_view label) const override { return counters().read(label); }
   void advance_counter(std::string_view label, uint64_t value) override { counters().advance(label, value); }
   void advance_counters(const std::map<std::string, uint64_t>& values) override { counters().advance(values); }
@@ -673,9 +675,9 @@ Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
       throw std::invalid_argument("the certificate names node " + (cert.node_id() ? identity::to_string(*cert.node_id()) : std::string("none")) +
                                   ", and this node is " + identity::to_string(_identity.id));
     if (cert.public_key() != _custody->public_key()) throw std::invalid_argument("the certificate is not over this node's custody key");
-    if (const auto why = identity::check_node_certificate(cert, *_config.ca_certificate, _config.wall->unix_ms()); !why.empty())
+    if (const auto why = _suite.certificates.check_node(_suite.verifier, cert, *_config.ca_certificate, _config.wall->unix_ms()); !why.empty())
       throw std::invalid_argument("this node's certificate: " + why);
-    _revocations.emplace(*_config.ca_certificate, _config.state_path / "identity" / "revocations");
+    _revocations.emplace(_suite.certificates, _suite.verifier, *_config.ca_certificate, _config.state_path / "identity" / "revocations");
     if (_revocations->revoked(cert)) throw std::invalid_argument("this node's certificate is revoked");
     // Until handshake v3 signs through the Suite, the proof signs with the classical key custody holds.
     net::CertificateCredential credential{*_config.ca_certificate, cert, identity::SigningKey::from_pkcs8(_custody->node_key().reveal()), {}, _config.wall};

@@ -40,6 +40,10 @@ struct Suite {
   const Certificates& certificates;
   const PasswordHash& passwords;
   TlsAlgorithms tls;
+  /// HKDF-SHA256, what a version 1 custody derived node-local keys with: for a hosted system
+  /// re-sealing under the new derivation (Context's derive_local_v1()), and nothing else. 0.15.x
+  /// only; it goes in 0.16.0.
+  const Kdf& kdf_v1;
 };
 
 }  // namespace dannan::crypto
