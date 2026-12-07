@@ -7,6 +7,7 @@
 
 #include "dannan/identity/certificate.h"
 
+#include <arpa/inet.h>
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
 #include <openssl/err.h>
@@ -17,6 +18,7 @@
 #include <openssl/x509.h>
 #include <openssl/x509_vfy.h>
 #include <openssl/x509v3.h>
+#include <sys/socket.h>
 
 #include <ctime>
 #include <stdexcept>
@@ -132,6 +134,28 @@ std::optional<NodeId> Certificate::node_id() const {
     const auto* uri = name->d.uniformResourceIdentifier;
     const std::string text(reinterpret_cast<const char*>(ASN1_STRING_get0_data(uri)), static_cast<size_t>(ASN1_STRING_length(uri)));
     if (text.rfind(node_uri_prefix, 0) == 0) out = NodeId::parse(text.substr(node_uri_prefix.size()));
+  }
+  GENERAL_NAMES_free(names);
+  return out;
+}
+
+std::vector<AltName> Certificate::alt_names() const {
+  auto* names = static_cast<GENERAL_NAMES*>(X509_get_ext_d2i(_x509.get(), NID_subject_alt_name, nullptr, nullptr));
+  if (!names) return {};
+  std::vector<AltName> out;
+  for (int i = 0; i < sk_GENERAL_NAME_num(names); ++i) {
+    const GENERAL_NAME* name = sk_GENERAL_NAME_value(names, i);
+    if (name->type == GEN_DNS || name->type == GEN_URI) {
+      const ASN1_IA5STRING* text = name->type == GEN_DNS ? name->d.dNSName : name->d.uniformResourceIdentifier;
+      out.push_back({name->type == GEN_DNS ? AltName::Kind::dns : AltName::Kind::uri,
+                     std::string(reinterpret_cast<const char*>(ASN1_STRING_get0_data(text)), static_cast<size_t>(ASN1_STRING_length(text)))});
+    } else if (name->type == GEN_IPADD) {
+      const int size = ASN1_STRING_length(name->d.iPAddress);
+      if (size != 4 && size != 16) continue;
+      std::array<char, INET6_ADDRSTRLEN> text{};
+      inet_ntop(size == 4 ? AF_INET : AF_INET6, ASN1_STRING_get0_data(name->d.iPAddress), text.data(), text.size());
+      out.push_back({AltName::Kind::ip, text.data()});
+    }
   }
   GENERAL_NAMES_free(names);
   return out;

@@ -27,11 +27,7 @@ struct Validity {
 };
 
 /// A subjectAltName: a DNS name, an IP address (text) or a URI.
-struct AltName {
-  enum class Kind : uint8_t { dns, ip, uri };
-  Kind kind = Kind::dns;
-  std::string value;
-};
+using AltName = identity::AltName;
 
 class Certificates {
  public:
