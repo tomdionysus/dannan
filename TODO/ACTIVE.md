@@ -110,8 +110,13 @@ pushed to origin and forge.
   - `feature/atomic-commit` has four commits, b586a63 to 56c5b07. Bring it onto develop, then
     continue from [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its proof section
     first.
-  - The customers are Mimir, Kvasir, Ath and Lir (Lir's guarded publish, asked 2026-12-07; it
-    sends its register count and guard on request).
+  - The customers are Mimir, Kvasir, Ath and Lir.
+  - Lir's need (2026-12-07; its design was withdrawn by the maintainer, so this is the
+    requirement, not a design): write or clear one register only if nothing under a name prefix
+    changed since revision R, absent names and phantoms included. transact() guards a fixed,
+    named list of names in each part, with no prefix or range guard, so it does not cover this.
+    Lir takes that to the maintainer as an open question before redrawing; Dannan adds nothing
+    until it is ruled.
   - Ath's ask is a one-shot `transact()` over 2 to 4 registers, with the slot named, sometimes
     across slots. It also wants several nodes per process, which step (4) gives.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.**
@@ -126,8 +131,8 @@ pushed to origin and forge.
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
-- **Lir**: atomic commit with its guarded publish (0.15.0); the helper's retire command and
-  DTLS/UDP after it.
+- **Lir**: the maintainer's ruling on a prefix guard (transact() guards named lists only); the
+  helper's retire command (0.16.0) and DTLS/UDP after it.
 - **Macha**: starts its PQC step 4 from the 0.15.0 tag.
 - **Dagda**:
   - its step 4;
