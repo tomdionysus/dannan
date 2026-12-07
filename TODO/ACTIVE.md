@@ -15,10 +15,10 @@ Last updated: 2026-12-07 (resumed after compaction). 0.15.0 is being built.
 
 ## Resume here
 
-**Paused 2026-12-07 (second time)** on the maintainer's word, relayed by the coordinating session:
-"Pause everything except a private project." Resume only on the maintainer's word.
+**Resumed 2026-12-07** on the maintainer's word: "Everyone may continue. a private project keeps 2 cores per
+node, everyone else deals." Every step runs at -j2, or waits in the queue.
 
-**Where it stopped: 0.15.0 (P0), step (c2) DNNREV02, written, red run not yet seen.**
+**In progress: 0.15.0 (P0), step (c2) DNNREV02, written, red run not yet seen.**
 - Branch: `feature/crypto-ports`, in `build/wt-crypto`; every commit pushed to origin and forge.
   The last committed step is (c1), handshake v3 through the Suite (d268c57); its gate on build-4:
   1509 ran, 1508 passed and 1 was skipped (root) (COMPLETED.md).

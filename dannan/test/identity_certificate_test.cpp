@@ -193,6 +193,30 @@ TEST(Revocation, IsSignedByTheCaAndCoversWhatItNames) {
   EXPECT_THROW(decode_revocations(bad), net::DecodeError);
 }
 
+// The set is DNNREV02 (0.15.0): its signatures run to 32 KiB, room for every signer the ports
+// offer (SLH-DSA-SHA2-256s signs in 29792 bytes); DNNREV01, whose 512 bytes held no ML-DSA
+// signature, is not read.
+TEST(Revocation, TheSetIsVersionTwoAndHoldsEverySignerTheSuiteOffers) {
+  Revocation largest;
+  largest.node = node(5);
+  largest.serial = 10;
+  largest.revoked_unix_ms = now;
+  largest.reason = "lost";
+  largest.signature.assign(max_revocation_signature, 0x5a);
+  const auto encoded = encode_revocations({largest});
+  ASSERT_GE(encoded.size(), 8u);
+  EXPECT_EQ(std::string(encoded.begin(), encoded.begin() + 8), "DNNREV02");
+  const auto decoded = decode_revocations(encoded);
+  ASSERT_EQ(decoded.size(), 1u);
+  EXPECT_EQ(decoded[0], largest);
+  auto over = largest;
+  over.signature.push_back(0x5a);
+  EXPECT_THROW(decode_revocations(encode_revocations({over})), net::DecodeError);
+  auto version1 = encode_revocations({});
+  version1[7] = '1';
+  EXPECT_THROW(decode_revocations(version1), net::DecodeError);
+}
+
 // A node's revocations, checked through the Certificates and Verifier ports: only the CA's are
 // kept, each once; they survive a restart; a file holding a forged one is refused rather than
 // half read.
@@ -216,10 +240,9 @@ struct PortCa {
 
 TEST(RevocationStore, KeepsTheCasOnlyAndPersists) {
   test::TempDir dir;
-  // ES256 until DNNREV02 (0.15.0, step (2) (c)): an ML-DSA-65 signature is past DNNREV01's
-  // 512-byte cap, so the file would not read back. At (c) this test moves to ML-DSA-65.
-  const PortCa ca(crypto::algorithm::es256);
-  const PortCa other(crypto::algorithm::es256);
+  // ML-DSA-65, the cluster's CA: its 3309-byte signatures persist in DNNREV02.
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  const PortCa other(crypto::algorithm::ml_dsa_65);
   const auto cert = ca.issue(node(8), 3);
   const auto path = dir.path() / "identity" / "revocations";
   {

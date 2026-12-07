@@ -19,7 +19,7 @@ namespace dannan::identity {
 // The revocations a node holds (TODO/2026-11-04-identity.md, section 3):
 // grow-only, each signed by the cluster's CA and checked before it is kept
 // (through the Certificates and Verifier ports, which must outlive the store),
-// persisted under the state path (DNNREV01) so a restart forgets none.
+// persisted under the state path (DNNREV02) so a restart forgets none.
 // Thread-safe; add() waits on the file. Lock order: _persist_mutex before
 // _mutex; revoked() and all() take only _mutex, so a check never waits on
 // the file.
