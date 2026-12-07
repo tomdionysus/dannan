@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
                     cert.is_ca() ? "a CA" : ("node " + (cert.node_id() ? identity::to_string(*cert.node_id()) : std::string("none"))).c_str(),
                     static_cast<unsigned long long>(cert.serial()), date(cert.not_before_unix_ms()).c_str(), date(cert.not_after_unix_ms()).c_str(),
                     identity::hex(cert.fingerprint(suite.hash)).c_str());
-        if (cert.is_ca()) std::printf("  cluster %s\n", identity::hex(identity::cluster_id_of(cert)).c_str());
+        if (cert.is_ca()) std::printf("  cluster %s\n", identity::hex(identity::cluster_id_of(cert, suite.hash)).c_str());
         return 0;
       }
       const auto revocations = identity::decode_revocations(std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
       const auto ca = suite.certificates.make_ca(suite.identity, custody.node_key(), name, {now_ms(), days(options, identity::default_ca_validity)});
       identity::durable_create_file(dir / "ca.pem", ca.pem());
       std::fprintf(stderr, "dannan-ca: CA \"%s\" made in %s, cluster %s\n", name.c_str(), dir.string().c_str(),
-                   identity::hex(identity::cluster_id_of(ca)).c_str());
+                   identity::hex(identity::cluster_id_of(ca, suite.hash)).c_str());
       // The root goes to stdout, for `systemd-creds encrypt`, and nowhere
       // else.
       if (root) std::printf("%s\n", identity::hex(root->reveal()).c_str());
