@@ -67,6 +67,7 @@ message types before it starts, start it, and call peers.
 
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
 #include "dannan/storage/file_system.h"
@@ -80,7 +81,9 @@ int main() {
   auto work = boost::asio::make_work_guard(io);
   std::thread runner([&] { io.run(); });
 
-  // The root makes the crypto adapters and the filesystem; nothing below names them.
+  // The root makes the crypto and the filesystem; nothing below names them. StandardSuite is the
+  // stack's choice of algorithms, made once and lent to the node as a Suite.
+  const dannan::crypto::openssl::StandardSuite crypto;
   const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
   const auto hkdf = std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384);
 
@@ -91,7 +94,7 @@ int main() {
   config.advertise_host = "192.0.2.10";
   config.bootstrap = {{"192.0.2.11", 7437}};  // seeds, not masters
 
-  dannan::Node node(io, config);
+  dannan::Node node(io, crypto.suite(), config);
   auto& context = node.context();
 
   // Answer greet on the CONTROL lane with the request's own payload.

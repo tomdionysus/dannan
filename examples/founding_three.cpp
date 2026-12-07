@@ -25,6 +25,7 @@
 #include "dannan/agree/memory_store.h"
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/node.h"
@@ -89,10 +90,11 @@ int main(int argc, char** argv) {
 
   // The first node starts alone; the others take it as their seed.
   std::vector<std::unique_ptr<dannan::Node>> nodes;
+  const dannan::crypto::openssl::StandardSuite crypto;
   for (int i = 0; i < 3; ++i) {
     std::vector<dannan::net::Endpoint> seeds;
     if (i > 0) seeds.push_back({"127.0.0.1", nodes[0]->port()});
-    nodes.push_back(std::make_unique<dannan::Node>(io, settings(root / ("node" + std::to_string(i)), key, seeds, genesis)));
+    nodes.push_back(std::make_unique<dannan::Node>(io, crypto.suite(), settings(root / ("node" + std::to_string(i)), key, seeds, genesis)));
     auto& context = nodes.back()->context();
     // Each node serves the space's acceptors, here from memory, and says so with an advert, so the
     // others count it towards a majority.

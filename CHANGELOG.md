@@ -1,5 +1,19 @@
 # Current release
 
+## 0.15.0 (in progress): crypto behind ports, post-quantum by default
+
+- Breaking: `Node(io, suite, config)` and `run_node_program(argc, argv, suite, spec, host)` take a
+  `crypto::Suite`, the composition root's choice of algorithms. `crypto::openssl::StandardSuite` is
+  the stack's: ML-DSA-65, X25519MLKEM768, AES-256-GCM, HKDF, HMAC and SHA-384, Argon2id.
+- Breaking: key custody is version 2 (`DNNKEY02`), sealed and signed through the Suite, its node key
+  ML-DSA-65. `KeyCustody::create`, `adopt`, `open` and `create_and_open` take the Suite;
+  `public_key()` and `sign()` are on the custody, `node_key()` is the PKCS#8.
+- Version 1 custody is refused at open, saying to run `dannan-custody upgrade` once with the node
+  stopped: the seal root and id are kept, a new node key is made, and the sealed counters are
+  re-sealed. A hosted system that sealed its own data under `derive()` re-seals it: `derive(kdf,
+  label)` gives the version 1 derivation through an HKDF-SHA256 Kdf.
+- `identity::counters_label` names the sealed counters' derivation.
+
 ## 0.14.1: an HTTP exchange released after its answer no longer answers the next request
 
 A patch: the ABI is 0.14.0's, with one constructor added (`http::Server`'s with a logger).

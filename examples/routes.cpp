@@ -25,6 +25,7 @@
 
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
 #include "dannan/storage/file_system.h"
@@ -80,7 +81,8 @@ int main(int argc, char** argv) {
                                                       dannan::identity::cluster_key_v2);
 
   // The answering node: the type and its handler, registered before it starts.
-  dannan::Node answering(io, settings(root / "answering", key, {}));
+  const dannan::crypto::openssl::StandardSuite crypto;
+  dannan::Node answering(io, crypto.suite(), settings(root / "answering", key, {}));
   answering.context().routes().add(greet, greet_rules,
                                    [](const dannan::membership::NodeRecord&, dannan::sched::FrameType, const dannan::net::Message& request) {
                                      const std::string name(request.payload.begin(), request.payload.end());
@@ -90,7 +92,7 @@ int main(int argc, char** argv) {
   answering.start();
 
   // The calling node: the type's rules too, with no handler, so it knows the type's lane.
-  dannan::Node calling(io, settings(root / "calling", key, {{"127.0.0.1", answering.port()}}));
+  dannan::Node calling(io, crypto.suite(), settings(root / "calling", key, {{"127.0.0.1", answering.port()}}));
   calling.context().routes().add(greet, greet_rules);
   calling.start();
 

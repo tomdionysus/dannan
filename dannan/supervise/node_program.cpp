@@ -288,7 +288,7 @@ void add_program_settings(config::Reader& reader, const std::string& prefix) {
   add_setting(reader, prefix, "help", Kind::toggle, "list every setting, and exit", false);
 }
 
-int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void(Program&)> host) {
+int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramSpec spec, std::function<void(Program&)> host) {
   config::Reader reader;
   add_program_settings(reader, spec.prefix);
   if (spec.settings) spec.settings(reader);
@@ -363,14 +363,14 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
     try {
       if (init_custody) {
         // The root of a new credential goes to stdout and nowhere else.
-        auto [custody, root] = identity::KeyCustody::create_and_open(config.state_path, *config.custody);
+        auto [custody, root] = identity::KeyCustody::create_and_open(config.state_path, *config.custody, suite);
         (void)custody;
         if (root) std::printf("%s\n", identity::hex(root->reveal()).c_str());
         return 0;
       }
-      const auto custody = identity::KeyCustody::open(config.state_path, *config.custody);
+      const auto custody = identity::KeyCustody::open(config.state_path, *config.custody, suite);
       std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(config.state_path)).c_str(),
-                  identity::hex(custody.node_key().public_key()).c_str());
+                  identity::hex(custody.public_key()).c_str());
       return 0;
     } catch (const std::exception& error) {
       return refuse(spec.name, error.what(), 1);
@@ -403,7 +403,7 @@ int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void
 
   int code = 0;
   try {
-    Node node(io, config);
+    Node node(io, suite, config);
     if (spec.prepare) spec.prepare(node);
     node.start();
     for (const auto& revocation : config::node_revocations(settings)) node.context().identity().revoke(revocation);
