@@ -3,6 +3,12 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 2026-12-07: the laws pointer and the forge's stray HEAD
+
+- The local CLAUDE.md cites Dannan's own `docs/principles-and-laws.md`, not Macha's, on the
+  maintainer's direct word. It is not committed: the global gitignore ignores CLAUDE.md.
+- The coordinating session deletes the forge's stray `refs/heads/HEAD` itself.
+
 ## 0.15.0 step (2) (d2), 2026-12-07: dannan-ca and revocations through the ports
 
 - `dannan-ca` makes, issues and revokes through `suite.certificates` with `suite.identity`; its
