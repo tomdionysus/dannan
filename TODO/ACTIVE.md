@@ -23,6 +23,11 @@ client and scheme, taken in headed() on the strand; today a read after the answe
 the next request's parser (a race and a use-after-free; the coordinating session, 2026-12-07). No
 0.14.2: no consumer reads an exchange after answering it (Ilmarinen's audit, Manannan). Test first:
 answer an exchange, let a second request with other fields arrive, read the old head().
+Also owed to 0.15.0 (the coordinating session, 2026-12-07): `continue_then()` in
+`dannan/http/server.cpp` aborts on a failed 100 Continue write without calling `then()`, so
+read_body's done is never called; on that error call done(nullopt, reason) after abort(), as the
+read's error path does. Test first: Expect: 100-continue, the write failed, read_body, done
+exactly once with nullopt and a reason.
 
 **Waiting: the forge mirror** (the maintainer, 2026-12-06, Decisions). Ilmarinen says when
 `/Users/tom/.claude/git.tomcully.com/dannan.token` exists. Then, in dannan and dannan-boost, the
@@ -355,6 +360,10 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- **No Unix-domain listener in Dannan** (the maintainer, 2026-12-07, on Ilmarinen's SSH push
+  reaching ilmarinend): "No. That's weirdo design, brittle and needlessly complex. Rethink." The
+  forced command reaches the daemon over what Dannan already has (its TCP listener on loopback,
+  with the daemon's own authentication), not over a new listener family.
 - **identity::Certificate lists its subjectAltNames** (the maintainer, 2026-12-07, on Manannan's
   ask for its P0 step C.5): `std::vector<AltName> alt_names() const` giving DNS, IP as text and
   URI; AltName moves into `identity`, `crypto::AltName` becomes an alias. Matching stays the
