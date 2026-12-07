@@ -49,9 +49,8 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   its v2 store-key pin comes with v20. (b) **Done** (COMPLETED.md): `crypto::openssl::X509Certificates`, 1491 passed
   and 1 skipped on build-3. Found for (c): `identity::free_of_rsa` passes only EC and EdDSA keys,
   so it must learn ML-DSA and SLH-DSA; the DNNREV01 set caps a signature at 512 bytes, so
-  revocations need DNNREV02 (cap about 32 KiB). **In hand:** (b') `identity::Certificate::alt_names()`
-  (ruled 2026-12-07, Decisions), test first in `crypto_openssl_certificates_test.cpp`; then tell
-  Manannan the commit. (c) `net/channel` v3: `Credentials` and the handshake
+  revocations need DNNREV02 (cap about 32 KiB). (b') **Done** (COMPLETED.md): `identity::Certificate::alt_names()`
+  (ruled 2026-12-07), 1493 passed and 1 skipped on build-1; Manannan told. (c) `net/channel` v3: `Credentials` and the handshake
   take the Suite (Kem X25519MLKEM768, Signer/Verifier ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384,
   Aead frames), versions [3] only, the larger hello and ack limits (`max_handshake_blob`, the 512-byte
   signature bound). (d) Custody v2 and `dannan-custody upgrade`, `dannan-ca` on the adapter.

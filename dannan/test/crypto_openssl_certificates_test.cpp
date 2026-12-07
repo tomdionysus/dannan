@@ -292,6 +292,86 @@ TEST(CryptoOpensslCertificates, MakesASelfSignedServerCertificate) {
   EXPECT_EQ(X509_get_ext_by_NID(bare.native_handle(), NID_subject_alt_name, -1), -1);
 }
 
+TEST(CryptoOpensslCertificates, ACertificateListsItsAltNames) {
+  Scheme scheme(alg::ml_dsa_65);
+  X509Certificates certificates;
+  const auto key = scheme.signer.generate();
+  const std::vector<AltName> names{{AltName::Kind::dns, "node.example.net"},
+                                   {AltName::Kind::ip, "192.0.2.7"},
+                                   {AltName::Kind::uri, "https://node.example.net/"},
+                                   {AltName::Kind::ip, "2001:0DB8:0:0:0:0:0:7"},
+                                   {AltName::Kind::dns, "*.example.net"}};
+  const auto certificate = certificates.self_signed(scheme.signer, key, "node server", names, 99, year);
+  // The certificate's order; an IPv6 address in RFC 5952's form.
+  const std::vector<AltName> listed{{AltName::Kind::dns, "node.example.net"},
+                                    {AltName::Kind::ip, "192.0.2.7"},
+                                    {AltName::Kind::uri, "https://node.example.net/"},
+                                    {AltName::Kind::ip, "2001:db8::7"},
+                                    {AltName::Kind::dns, "*.example.net"}};
+  EXPECT_EQ(certificate.alt_names(), listed);
+  // Read back from DER, the same.
+  EXPECT_EQ(Certificate::from_der(certificate.der()).alt_names(), listed);
+  // None, and a CA's: an empty list.
+  EXPECT_TRUE(certificates.self_signed(scheme.signer, key, "bare", {}, 1, year).alt_names().empty());
+  const Cluster cluster(alg::ml_dsa_65);
+  EXPECT_TRUE(cluster.ca.alt_names().empty());
+  // A node's: its node URI.
+  const std::vector<AltName> node{{AltName::Kind::uri, "dannan:node:" + identity::to_string(cluster.node)}};
+  EXPECT_EQ(cluster.issue().alt_names(), node);
+}
+
+// A certificate made by OpenSSL alone, carrying `names`, signed by a P-256 key of its own.
+Certificate made_by_openssl(GENERAL_NAMES* names) {
+  Key key(EVP_EC_gen("P-256"), EVP_PKEY_free);
+  std::unique_ptr<X509, decltype(&X509_free)> x509(X509_new(), X509_free);
+  EXPECT_TRUE(key && x509);
+  X509_set_version(x509.get(), 2);
+  ASN1_INTEGER_set(X509_get_serialNumber(x509.get()), 1);
+  X509_gmtime_adj(X509_getm_notBefore(x509.get()), 0);
+  X509_gmtime_adj(X509_getm_notAfter(x509.get()), 3600);
+  X509_set_pubkey(x509.get(), key.get());
+  EXPECT_EQ(X509_add1_ext_i2d(x509.get(), NID_subject_alt_name, names, 0, X509V3_ADD_DEFAULT), 1);
+  GENERAL_NAMES_free(names);
+  EXPECT_GT(X509_sign(x509.get(), key.get(), EVP_sha256()), 0);
+  unsigned char* der = nullptr;
+  const int size = i2d_X509(x509.get(), &der);
+  EXPECT_GT(size, 0);
+  const Bytes out(der, der + size);
+  OPENSSL_free(der);
+  return Certificate::from_der(out);
+}
+
+GENERAL_NAME* text_name(int type, const char* text) {
+  auto* string = ASN1_IA5STRING_new();
+  ASN1_STRING_set(string, text, -1);
+  auto* name = GENERAL_NAME_new();
+  GENERAL_NAME_set0_value(name, type, string);
+  return name;
+}
+
+GENERAL_NAME* ip_name(Bytes octets) {
+  auto* string = ASN1_OCTET_STRING_new();
+  ASN1_OCTET_STRING_set(string, octets.data(), static_cast<int>(octets.size()));
+  auto* name = GENERAL_NAME_new();
+  GENERAL_NAME_set0_value(name, GEN_IPADD, string);
+  return name;
+}
+
+TEST(CryptoOpensslCertificates, AltNamesLeaveOutWhatIsNoNameToCover) {
+  auto* names = sk_GENERAL_NAME_new_null();
+  sk_GENERAL_NAME_push(names, text_name(GEN_EMAIL, "admin@example.net"));
+  sk_GENERAL_NAME_push(names, text_name(GEN_DNS, "kept.example.net"));
+  sk_GENERAL_NAME_push(names, ip_name({192, 0, 2, 7, 1}));
+  sk_GENERAL_NAME_push(names, ip_name({10, 0, 0, 1}));
+  sk_GENERAL_NAME_push(names, ip_name(Bytes(16, 0)));
+  sk_GENERAL_NAME_push(names, ip_name({}));
+  sk_GENERAL_NAME_push(names, text_name(GEN_URI, "urn:kept"));
+  const auto certificate = made_by_openssl(names);
+  const std::vector<AltName> listed{
+      {AltName::Kind::dns, "kept.example.net"}, {AltName::Kind::ip, "10.0.0.1"}, {AltName::Kind::ip, "::"}, {AltName::Kind::uri, "urn:kept"}};
+  EXPECT_EQ(certificate.alt_names(), listed);
+}
+
 // A Signer whose algorithm X.509 has no identifier for in this adapter.
 class UnknownSigner final : public Signer {
  public:
