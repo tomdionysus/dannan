@@ -1624,9 +1624,10 @@ TEST(Node, APeersCertificateAndTheCaAreGiven) {
   b.start();
   const auto b_id = b.context().identity().id();
   ASSERT_TRUE(eventually([&] { return a.context().nodes().certificate(b_id).has_value(); }));
-  EXPECT_EQ(a.context().nodes().certificate(b_id)->fingerprint(), b.context().identity().certificate()->fingerprint());
+  const auto& hash = io.crypto.suite().hash;
+  EXPECT_EQ(a.context().nodes().certificate(b_id)->fingerprint(hash), b.context().identity().certificate()->fingerprint(hash));
   ASSERT_TRUE(a.context().identity().ca_certificate());
-  EXPECT_EQ(a.context().identity().ca_certificate()->fingerprint(), ca.certificate().fingerprint());
+  EXPECT_EQ(a.context().identity().ca_certificate()->fingerprint(hash), ca.certificate().fingerprint(hash));
   // Its key verifies what B signed.
   const net::Bytes message{4, 5, 6};
   const auto key = a.context().nodes().certificate(b_id)->public_key();

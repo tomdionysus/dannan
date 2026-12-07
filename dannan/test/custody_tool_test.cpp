@@ -277,6 +277,35 @@ TEST(CustodyTool, UpgradesAVersion1CustodyOnce) {
   EXPECT_EQ(command("show").out, upgraded.out);
 }
 
+// An upgrade moves a 0.14 revocation set (DNNREV01: the node reads it no more and would not start
+// on it) aside to revocations.v1, and says so; a set already version 2 is left where it is.
+TEST(CustodyTool, UpgradeMovesAVersion1RevocationSetAside) {
+  for (const std::string magic : {"DNNREV01", "DNNREV02"}) {
+    SCOPED_TRACE(magic);
+    test::TempDir dir;
+    const auto state = dir.path() / "state";
+    (void)identity::load_or_create_node_id(state);
+    const auto root = identity::Secret::random(32);
+    const auto seal_root = identity::Secret::random(32);
+    test::write_v1(state, seal_root, &root, nullptr, {1024, 1, 1}, "dannan-root");
+    const auto credentials = dir.path() / "credentials";
+    place_credential(credentials, "dannan-root", encoding::hex(root.reveal()) + "\n");
+    const auto revocations = state / "identity" / "revocations";
+    const auto aside = state / "identity" / "revocations.v1";
+    const std::string held = magic + std::string(4, '\0');
+    std::ofstream(revocations, std::ios::binary) << held;
+
+    const auto upgraded = run(dir, {"upgrade", "--state", state.string(), "--credential", "dannan-root", "--credentials-dir", credentials.string()});
+    ASSERT_EQ(upgraded.status, 0) << upgraded.err;
+    const bool old = magic == "DNNREV01";
+    EXPECT_EQ(std::filesystem::exists(revocations), !old);
+    EXPECT_EQ(std::filesystem::exists(aside), old);
+    std::ifstream kept(old ? aside : revocations, std::ios::binary);
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(kept), {}), held);
+    EXPECT_EQ(upgraded.err.find("revocations.v1") != std::string::npos, old) << upgraded.err;
+  }
+}
+
 // A usage error is 2 and changes nothing.
 TEST(CustodyTool, AUsageErrorIsTwo) {
   test::TempDir dir;

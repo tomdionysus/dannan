@@ -153,7 +153,7 @@ int main(int argc, char** argv) {
         std::printf("certificate\n  subject %s\n  %s\n  serial %llu\n  valid %s to %s\n  fingerprint %s\n", cert.subject().c_str(),
                     cert.is_ca() ? "a CA" : ("node " + (cert.node_id() ? identity::to_string(*cert.node_id()) : std::string("none"))).c_str(),
                     static_cast<unsigned long long>(cert.serial()), date(cert.not_before_unix_ms()).c_str(), date(cert.not_after_unix_ms()).c_str(),
-                    identity::hex(cert.fingerprint()).c_str());
+                    identity::hex(cert.fingerprint(suite.hash)).c_str());
         if (cert.is_ca()) std::printf("  cluster %s\n", identity::hex(identity::cluster_id_of(cert)).c_str());
         return 0;
       }
