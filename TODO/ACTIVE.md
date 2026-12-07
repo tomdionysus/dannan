@@ -45,9 +45,9 @@ They all move to ML-DSA-65 together at (c).
    - Revocations move to DNNREV02, with a signature cap of about 32 KiB. Proof: return
      RevocationStore.KeepsTheCasOnlyAndPersists to ML-DSA-65. On DNNREV01 it fails every time
      ("blob too large" reading back a 3309-byte signature); it was seen on 2026-12-07.
-   - A node's `<state>/identity/revocations` from 0.14 (the old CA, the v1 label) makes the store
-     refuse to start. Settle it: `dannan-custody upgrade` moves it aside, or the new CA's store
-     ignores another format. Ask the maintainer with a recommendation (move it aside).
+   - `dannan-custody upgrade` moves a 0.14 `<state>/identity/revocations` aside to
+     `revocations.v1` and says so (Decisions). The store stays strict. Test first: an upgraded
+     node with an old file starts, and the file is kept as revocations.v1.
    - Fingerprints become SHA-384.
    - The tools, node certificates and tests leave es256 together.
 4. **Two fixes owed from 0.14.1.**
@@ -271,6 +271,10 @@ These are not reopened without asking. Each has its reason.
 - **Node-local keys move to HKDF-SHA384, and consumers re-seal** (the maintainer, 2026-12-07:
   "SHA-384, consumers re-seal").
   - The hosted Identity offers `derive_local_v1(label)` for 0.15.x only. It goes in 0.16.0.
+  - **The custody upgrade moves 0.14 revocations aside** (the maintainer, 2026-12-07). It renames
+    `<state>/identity/revocations` to `revocations.v1`. Why: the old CA's revocations cover no
+    certificate that survives (c), and the store stays strict, so a file it cannot verify still
+    stops a node.
   - Its HKDF-SHA256 is `crypto::Suite::kdf_v1`, built in StandardSuite. Why: the node names no
     adapter, and every root gets it with no change; it goes with derive_local_v1.
   - Dannan's own sealed counters are re-sealed by the upgrade.
