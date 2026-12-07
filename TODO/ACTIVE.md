@@ -19,12 +19,11 @@ Last updated: 2026-12-07 (resumed after compaction). 0.15.0 is being built.
 node, everyone else deals." Every step runs at -j2, or waits in the queue.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
-pushed to origin and forge. The last steps are (c3) and (c4); their gate on build-1: 1513 ran, 1512
-passed and 1 was skipped (root).
+pushed to origin and forge. The last step is (c5); its gate on build-1: 1514 ran, 1513 passed and 1 was
+skipped (root).
 - Step (c) is done: (c1) to (c4) and the interim's end (COMPLETED.md). Next: the two fixes owed
   from 0.14.1, then the TLS policy (3).
-- Open: `identity::cluster_id_of` is still the first 16 bytes of SHA-256 over the CA's key; the
-  design does not say whether it moves to the Suite's hash.
+- (c5) is done: `cluster_id_of` through the Suite's hash; green 1514 ran, 1513 passed, 1 skipped.
 - Sync to a Pi without keeping file times (`rsync -rlp`, not `-a`), or ninja may rebuild nothing.
 - Dagda, Ilmarinen and Manannan have priority on the cluster; claim only what a step needs.
 - Lugh may send its 0.15.0 needs (an ML-DSA-65 JWS Signer and Verifier beside ES256 and EdDSA; the
@@ -177,6 +176,12 @@ passed and 1 was skipped (root).
    - loader promotion at the peer, with its design going to Macha first;
    - Kvasir's sync-free current read, after its simulator run.
 
+**After the mission (0.15.0), first:** link, don't copy (Decisions). Package sha1dc as
+`libsha1dc-dev` (its own stack repository) and link it. Rewrite test/package/boost-first to use an
+installed prefix, and remove FetchContent from docs/building.md and docs/packaging.md. Ship
+`libdannan-asan-dev` and `libdannan-tsan-dev`. Tell Dagda, Macha and Aonbharr the package names
+once they are on apt.
+
 ## State
 
 - **Releases:**
@@ -195,7 +200,30 @@ passed and 1 was skipped (root).
 
 These are not reopened without asking. Each has its reason.
 
+**Dependencies (the maintainer, 2026-12-07)**
+- **Link dependencies, never copy their sources in** ("You should be linking dependecies, NOT
+  copying in their sources", relayed by Lir). Audit: one copied-in library, `third_party/sha1dc`;
+  zlib, OpenSSL, yaml-cpp, Boost and GoogleTest are already `find_package`.
+- **sha1dc is packaged** (asked: "Package it"): a stack deb, `libsha1dc-dev`, built from the
+  upstream tag in its own repository like dannan-boost; Dannan finds it and drops `third_party/`.
+  Plain SHA-1 would lose collision detection for Ilmarinen.
+- **The FetchContent route for consumers goes** (asked: "Remove it"): the docs name the apt
+  packages and `find_package(dannan x.y.z)`, or a sibling's install prefix in development;
+  `test/package/boost-first` is rewritten to install Dannan into a prefix and `find_package` it
+  (not deleted).
+- **After the mission** (the maintainer's rulings, relayed by Lir): sha1dc and the sanitized
+  packages come after 0.15.0, in the release after it. Consumers' sanitizer steps build Dannan from
+  source until those packages are on apt. Macha asked for asan backports to 0.12.4 and 0.13.1 (the
+  maintainer said yes), then withdrew the request: it moves to 0.15.0. So there are no backports.
+- **Dannan ships sanitized -dev packages** (the maintainer's choice, relayed by Dagda):
+  `libdannan-asan-dev` (GCC, ASan with UBSan) and `libdannan-tsan-dev` (clang), in
+  `/opt/dannan/asan` and `/opt/dannan/tsan`, each with its CMake config and
+  `tsan-suppressions.txt`, so a consumer's sanitizer build links a matching libdannan.
+
 **Crypto (0.15.0)**
+- **The cluster id under a CA is the Suite's hash of the CA's key** (the maintainer, 2026-12-07,
+  asked: "Suite's hash"). `identity::cluster_id_of(ca, hash)` takes the first 16 bytes of SHA-384,
+  as handshake v3 already proved it; `dannan-ca` had printed a SHA-256 id that no handshake used.
 - **All cryptography moves to post-quantum algorithms behind IoC ports.** (the maintainer,
   2026-12-06, P0)
   - The algorithms:

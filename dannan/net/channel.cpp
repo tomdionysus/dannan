@@ -109,13 +109,8 @@ Bytes concat(std::initializer_list<std::span<const uint8_t>> parts) {
 
 std::span<const uint8_t> text(const char* s) { return {reinterpret_cast<const uint8_t*>(s), std::strlen(s)}; }
 
-// A cluster's id under its CA: the first 16 bytes of the Suite's Hash of the CA's key.
-std::array<uint8_t, 16> certificate_cluster(const crypto::Suite& suite, const identity::Certificate& ca) {
-  const auto digest = suite.hash.digest(ca.public_key());
-  std::array<uint8_t, 16> out{};
-  std::copy_n(digest.begin(), out.size(), out.begin());
-  return out;
-}
+// A cluster's id under its CA, through the Suite's Hash.
+std::array<uint8_t, 16> certificate_cluster(const crypto::Suite& suite, const identity::Certificate& ca) { return identity::cluster_id_of(ca, suite.hash); }
 
 // A peer's certificate, checked: this cluster's CA, the receiver's clock,
 // naming `node`, not revoked.

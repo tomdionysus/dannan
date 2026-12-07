@@ -189,10 +189,11 @@ Digest48 Certificate::fingerprint(const crypto::Hash& hash) const {
   return out;
 }
 
-std::array<uint8_t, 16> cluster_id_of(const Certificate& ca) {
-  const auto hash = sha256(ca.public_key());
+std::array<uint8_t, 16> cluster_id_of(const Certificate& ca, const crypto::Hash& hash) {
+  const auto digest = hash.digest(ca.public_key());
   std::array<uint8_t, 16> out{};
-  std::copy_n(hash.bytes.begin(), out.size(), out.begin());
+  if (digest.size() < out.size()) throw std::invalid_argument("a cluster id is 16 bytes of a longer digest");
+  std::copy_n(digest.begin(), out.size(), out.begin());
   return out;
 }
 

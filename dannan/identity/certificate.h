@@ -84,9 +84,9 @@ class Certificate {
   std::shared_ptr<x509_st> _x509;
 };
 
-// The cluster's id: the first 16 bytes of SHA-256 over the CA's
-// SubjectPublicKeyInfo. Every node of one CA is one cluster.
-std::array<uint8_t, 16> cluster_id_of(const Certificate& ca);
+// The cluster's id: the first 16 bytes of `hash` (the Suite's: SHA-384) over the CA's
+// SubjectPublicKeyInfo, as the handshake proves it. Every node of one CA is one cluster.
+std::array<uint8_t, 16> cluster_id_of(const Certificate& ca, const crypto::Hash& hash);
 
 // Why `node` is not a certificate this cluster accepts at `now_unix_ms`
 // (the receiver's clock): not issued by `ca`, out of its validity, a CA, or
