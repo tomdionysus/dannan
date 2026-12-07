@@ -119,6 +119,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.clock_probe_ms` | the longest a clock probe waits (2000, or the heartbeat when shorter) |
 | `cluster.certificate_warning_ms` | how long before its certificate expires the node says degraded (seven days) |
 | `cluster.external_ip.enabled`, `.host`, `.family`, `.timeout_ms` | look up the address the internet sees (no), from this service (icanhazip.com, held to the same no-RSA rule), over `any`, `v4` or `v6`, waiting at most this long (3000) |
+| `cluster.tls.relaxations.reach.external_ip.refuse` | refuse the lookup service's classical (WebPKI ECDSA) certificate (no): otherwise taken under the Relaxation `reach.external_ip` with a WARN at each lookup; the key exchange is the Suite's hybrid either way. A program's own Relaxations are `tls.relaxations.<name>.refuse`, through `supervise::add_relaxation_setting` |
 | `cluster.upnp.enabled`, `.external_port`, `.discovery_timeout_ms`, `.lease_seconds` | map the listen port on the gateway by UPnP (no); the gateway's port (0: the listen port); how long discovery waits (2000); how long the gateway keeps the mapping (0: until it is removed) |
 | `cluster.connectivity_check.enabled`, `.timeout_ms` | dial this node's own external address to check it is reachable (no), waiting at most this long (3000) |
 | `cluster.punch.attempt_ms`, `.pause_ms`, `.attempts` | one punch connect's wait (700); the pause between connects (100); punches tried through one broker while they cross (3) |

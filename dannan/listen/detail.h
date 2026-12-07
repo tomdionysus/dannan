@@ -58,12 +58,30 @@ struct ServerTls {
   bool partial_wildcards = false;
   // ClientTls::allow_rsa: this connection may meet an RSA server.
   bool allow_rsa = false;
+  // What the context may use that is not post-quantum, judged after each handshake, and whether
+  // its own certificate is classical.
+  ClassicalTls classical;
+  bool own_classical = false;
 };
 
 // The versions and the tuning on a context, either end, without RSA unless `allow_rsa` (a
 // connector's, for one connection; never a listener's). Throws std::runtime_error naming
 // `who`, never a value.
 void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, const std::string& who, bool allow_rsa = false);
+
+// Whether `key` is post-quantum: ML-DSA or SLH-DSA.
+bool post_quantum_key(const EVP_PKEY* key) noexcept;
+
+// Takes `classical` onto `tls`, and judges the certificate its context now holds: a classical one
+// needs the certificate Relaxation, and one refused fails with its INFO line. Throws
+// std::runtime_error naming `who`.
+void own_certificate(ServerTls& tls, const ClassicalTls& classical, const std::string& who);
+
+// What a finished handshake on `session` used that is not post-quantum (a classical group, this
+// end's classical certificate, the peer's classical leaf), each admitted under its Relaxation in
+// `tls.classical`: one WARN per use, naming `peer`. Empty: the connection may go on; otherwise
+// why it is refused (no Relaxation, one refused, or a WARN that could not be written).
+std::string admit_classical(const ServerTls& tls, SSL* session, const std::string& peer);
 
 // Throws std::runtime_error naming the listener, never a value.
 std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, const TlsPolicy& policy, const std::string& listener);

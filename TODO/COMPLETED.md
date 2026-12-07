@@ -3,6 +3,29 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step 3, 2026-12-07: the TLS policy at both ends (`feature/crypto-ports`)
+
+- `listen::TlsTuning` carries the Suite's `groups` and `signature_algorithms`, required; anything
+  classical is under a named `crypto::Relaxation` in `ClassicalTls` (`groups`, `certificate`,
+  `peer`, and the logger), checked when the context is built (`detail::apply_tuning`; a
+  `StreamListener` throws at `start()`) and at every handshake at both ends (`admit_classical`,
+  WARN per connection with the peer's address; `Stream::group()`). `allow_rsa` needs `peer` and the
+  RSA signatures named in the tuning. ML-DSA comes first in `refuse_rsa`'s sigalgs.
+- Found and closed: Dannan's own external IP lookup (`reach/external_ip.cpp`) took icanhazip's
+  ECDSA chain unannounced. It now offers the Suite's groups alone, refuses a non-ML-KEM group, and
+  takes a classical leaf under `reach.external_ip` (WARN per lookup;
+  `cluster.tls.relaxations.reach.external_ip.refuse`). Its row is in the design's table.
+- `supervise::add_relaxation_setting` and `relaxation_setting`: a program's
+  `tls.relaxations.<name>.refuse`.
+- Tests: `listen_tls_policy_test.cpp` (the post-quantum path, the ML-DSA PKI made with OpenSSL);
+  `test/fixtures/tls_tuning.h`; listen_test keeps the kept ES256 PKI under test Relaxations; the
+  settings cases in config_node_settings_test and supervise_node_program_test. Two expectations
+  were corrected on the first run: OpenSSL names the classical group `x25519`, and the RSA-allowed
+  connection needs RSA signatures in its tuning.
+- Gate, build-4 (arm64, Release, -j2): 1524 ran, 1523 passed, 1 skipped (root). Dagda's suite is
+  its own repository's. The new tests were written to the design and run once green; no separate
+  red build was made of this feature step.
+
 ## 0.15.0 step 2, 2026-12-07: the two HTTP fixes owed from 0.14.1 (`feature/crypto-ports`)
 
 - `http::Exchange` keeps its own head, client and scheme, taken in `headed()` on the strand, so

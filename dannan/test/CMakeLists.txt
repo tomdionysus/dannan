@@ -57,6 +57,7 @@ add_executable(dannan_tests
   listen_proxy_test.cpp
   listen_rate_limiter_test.cpp
   listen_test.cpp
+  listen_tls_policy_test.cpp
   membership_agreed_test.cpp
   membership_clock_offsets_test.cpp
   membership_stamp_test.cpp

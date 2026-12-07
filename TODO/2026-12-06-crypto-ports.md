@@ -202,14 +202,16 @@ be logged WARN, and there shall be config to reject it."
   `crypto::RelaxedVerifier` wraps a classical Verifier in the root with its Relaxation and a
   logger, so the code that verifies still holds only a Verifier.
 - **Config.** Each Relaxation's `refuse` is a setting, so an operator can reject any case
-  without a rebuild. For Dannan's own, that is `tls.relaxations.<name>.refuse`; a consumer names
-  its own.
+  without a rebuild. A program's own, through `supervise::add_relaxation_setting`, is
+  `tls.relaxations.<name>.refuse`; the node's own are under `cluster.` like every node setting
+  (`cluster.tls.relaxations.reach.external_ip.refuse`); a consumer may name its own.
 
 Wherever the far end can do X25519MLKEM768, the key exchange stays hybrid-only, and only what
 the far end forces (its certificate's signature) is classical.
 
 | Project | External system | Classical part, and why it is forced | Key exchange |
 |---|---|---|---|
+| Dannan | icanhazip.com (`reach::checkip_external_ip`, `cluster.external_ip`), outgoing HTTPS | ECDSA WebPKI chain; RSA stays refused; relaxation `reach.external_ip`, WARN per lookup; refuse = no lookup (found in step 3) | hybrid only (icanhazip is Cloudflare's, which offers X25519MLKEM768); a configured host without it fails the lookup |
 | Manannan | checkip.amazonaws.com (amazon_check_ip), outgoing HTTPS | RSA certificate chain: AWS serves only RSA (`allow_rsa` on that ClientTls alone) | hybrid first; classical accepted for this connection |
 | Manannan | Route 53 API (aws_route53), outgoing HTTPS | RSA certificate chain, as above; SigV4 is HMAC-SHA256 (symmetric, AWS's scheme) | hybrid first; classical accepted for this connection |
 | Manannan | Cloudflare trace (1.1.1.1, 2606:4700:4700::1111), outgoing HTTPS | ECDSA WebPKI chain; RSA stays refused | hybrid only (Cloudflare offers X25519MLKEM768) |
