@@ -42,38 +42,30 @@ pushed to origin and forge.
   - the free `identity::random_bytes` and the identity free functions stay (the kept code); a
     consumer's IoC check may forbid them. Dannan's own use (`identity/node_id.cpp`) goes in step 4.
   - the sanitized -dev packages: 0.16.0, arm64 only.
-- **Lir** (answered 2026-12-07): atomic commit across names is in 0.15.0 (item 26 below); DTLS and
+- **Lir** (answered 2026-12-07): atomic commit across names moved to 0.16.0 (the coordinating
+  session's scope ruling, 2026-12-07); DTLS and
   UDP for `dannan::listen` stay after 0.15.0, unscheduled, until a consumer needs them first; a
   retire command in the node-program helper is after 0.15.0 (the helper's `before_start` and
   `commands` hooks carry `lir-node --retire` until then).
 
 **Next, in order. Each step is test first.**
-3. **(3) The TLS policy, taken from the Suite** (design section "TLS (listen/)"), both ends:
-   - `TlsTuning::groups` is required, the root passing the Suite's `tls.groups`; empty is refused
-     at the context's build, naming it.
-   - `TlsTuning::classical`, one set for each end: a logger and three optional Relaxations:
-     - `groups`: a group without ML-KEM in the list needs it, or the build is refused; each
-       connection that negotiates one WARNs, naming the group and the peer;
-     - `certificate`: this end's own classical certificate (a listener's operator certificate,
-       a client's own), WARNed per handshake (the maintainer, 2026-12-07);
-     - `peer`: a peer's classical certificate accepted (a server's WebPKI chain, a client's
-       certificate), WARNed per handshake; without it, the handshake is refused.
-     A Relaxation set to refuse makes the build fail with its INFO line; a WARN that cannot be
-     written refuses that connection. `ClientTls::allow_rsa` stays and needs `peer`.
-   - The default signature algorithms put ML-DSA first (`refuse_rsa` lists only ECDSA, Ed25519 and
-     Ed448 today, so a server with an ML-DSA certificate cannot be met).
-   - `Stream::group()`: the negotiated group's name.
-   - A setting helper beside `add_listener_settings`, reading a Relaxation's `refuse`.
-   - The tests' PKI issues ML-DSA-65 by default; the classical cases issue ES256 on purpose.
 4. **(4) The IoC fixes from the audit, and the IoC check test.**
    - The check allows `crypto/openssl/standard.h`.
-   - Supervisor.ADirectoryThatCannotBeListedIsWarnedOf gets a fake filesystem. Dagda waits for
-     this Ports commit.
+   - **The Ports commit** (Dagda waits for it; its shape agreed with Dagda 2026-12-07):
+     `storage::PosixFileSystem` a public class the root constructs, `posix_file_system()` and every
+     `FileSystem&` default argument gone (durable_file.h, StateLock); a public, installed
+     `storage::FaultingFileSystem(FileSystem& inner)` that fails chosen operations under a path
+     prefix (the subtree) with a chosen errno, reported as the real adapter reports it, armed and
+     cleared while in use; `storage::MemoryFileSystem` arming faults with the same type; `Ports`
+     final; the Supervisor lists plugins through `FileSystem&`, so
+     Supervisor.ADirectoryThatCannotBeListedIsWarnedOf runs as root. `load_cluster_key` keeps
+     `FileSystem&`. Dagda moves its three chmod cases onto the decorator in Dagda 0.9.0.
    - `contract::steady_time_source()` (contract/time_source.h:81) is a function-static default
      clock that the listener and server overloads without a TimeSource fall back to (Lir,
      2026-12-07). Remove those overloads so every caller hands in its clock from the root, and
      tell the consumers when they go: Ilmarinen's ilmarinend uses them
-     (tools/ilmarinend.cpp:220-230).
+     (tools/ilmarinend.cpp:220-230); Dagda uses them as default arguments in eight headers and wants
+     the commit named.
    - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
      both in.
    - `identity/node_id.cpp` draws from the Entropy port, not the free `identity::random_bytes`.
