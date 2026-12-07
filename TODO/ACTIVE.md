@@ -351,6 +351,10 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- **identity::Certificate lists its subjectAltNames** (the maintainer, 2026-12-07, on Manannan's
+  ask for its P0 step C.5): `std::vector<AltName> alt_names() const` giving DNS, IP as text and
+  URI; AltName moves into `identity`, `crypto::AltName` becomes an alias. Matching stays the
+  caller's. On `feature/crypto-ports`, test first, in 0.15.0; Manannan repins to its commit.
 - **nghttp2 is an approved dependency** for D8, HTTP/2 (the maintainer, in this session,
   2026-12-06: "I do approve nghttp2"). Its place in the order is unchanged (last of Aonbharr's
   requests, after 0.15.0); CLAUDE.md's list of dependencies gains it in the commit that adds it.
