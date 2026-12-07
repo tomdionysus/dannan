@@ -19,7 +19,10 @@ Its debs are on apt (the maintainer's upload, checked in the live Packages files
 debs (run 47694038769 attempt 3, artifacts 16008281874 and 16007539876, all 0.14.1) are signed and
 published by the maintainer; the live Packages files serve all ten at 0.14.1 with the staged
 SHA-256s (checked 2026-12-06). Ilmarinen repinned (f0d34a2); Manannan told. Owed to 0.15.0 from it: Exchange keeps its own copy of the head,
-client and scheme.
+client and scheme, taken in headed() on the strand; today a read after the answer is written sees
+the next request's parser (a race and a use-after-free; the coordinating session, 2026-12-07). No
+0.14.2: no consumer reads an exchange after answering it (Ilmarinen's audit, Manannan). Test first:
+answer an exchange, let a second request with other fields arrive, read the old head().
 
 **Waiting: the forge mirror** (the maintainer, 2026-12-06, Decisions). Ilmarinen says when
 `/Users/tom/.claude/git.tomcully.com/dannan.token` exists. Then, in dannan and dannan-boost, the
