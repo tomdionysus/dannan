@@ -3,6 +3,26 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step (2) (d2), 2026-12-07: dannan-ca and revocations through the ports
+
+- `dannan-ca` makes, issues and revokes through `suite.certificates` with `suite.identity`; its
+  serials come from `suite.entropy` (tools/dannan_ca.cpp).
+- `identity::RevocationStore(certificates, verifier, ca, path)` checks through the ports
+  (dannan/identity/revocations.h). The node checks its own certificate and each revocation through
+  `suite.certificates` and `suite.verifier` (dannan/node.cpp, IdentityNoun::revoke and the
+  constructor).
+- `Context::identity().derive_local_v1(label)` (dannan/context.h), through `crypto::Suite::kdf_v1`,
+  which is HKDF-SHA256 in StandardSuite.
+- Tests:
+  - RevocationStore.KeepsTheCasOnlyAndPersists, now on the ports;
+  - RevocationStore.RefusesARevocationSignedUnderTheVersion1Label, new;
+  - the node certificate tests on a Suite-built CA;
+  - TwoProcess: a node takes dannan-ca's revocation;
+  - Node.OpensItsKeyCustody checks derive_local_v1.
+- Gate on build-3, Release: 1505 ran, 1504 passed and 1 was skipped (root), up from 1504. The
+  store test failed on ML-DSA-65 ("blob too large", DNNREV01's 512-byte cap). It runs on es256
+  until DNNREV02 at (c). After that change, the 33 touched tests passed.
+
 ## 2026-12-07: the forge mirror
 
 The maintainer's order (2026-12-06): every push also goes to git.tomcully.com. In dannan and
