@@ -6,7 +6,7 @@ Build-Depends:
  debhelper-compat (= 13),
  cmake,
  dannan-boost1.92-dev (>= 1.92.0-1),
- libssl-dev,
+ libssl-dev (>= 3.5),
  libyaml-cpp-dev,
  zlib1g-dev,
  libgtest-dev <!nocheck>,
@@ -39,7 +39,7 @@ Section: libdevel
 Depends:
  libdannan0.14 (= ${binary:Version}),
  dannan-boost1.92-dev (>= 1.92.0-1),
- libssl-dev,
+ libssl-dev (>= 3.5),
  libyaml-cpp-dev (>= 0.7),
  ${misc:Depends},
 Description: network layer for a cluster of trusted machines (development files)

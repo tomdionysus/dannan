@@ -65,7 +65,8 @@ dannan_boost_headers_problem(Boost::headers ${DANNAN_BOOST_VERSION} DANNAN_BOOST
 if(DANNAN_BOOST_PROBLEM)
   message(FATAL_ERROR "Dannan: ${DANNAN_BOOST_PROBLEM}")
 endif()
-find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
+# 3.5: ML-KEM, ML-DSA and SLH-DSA (0.15.0); an older one fails here, not at a handshake.
+find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 # The configuration file reader's YAML (dannan/config; the maintainer, 2026-11-04).
 find_package(yaml-cpp 0.7 CONFIG REQUIRED)

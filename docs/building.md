@@ -3,7 +3,7 @@
 ## From source
 
 Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.92.0 exactly (headers
-only: Asio, Beast and Boost.JSON's source), OpenSSL 3, yaml-cpp and zlib; GoogleTest
+only: Asio, Beast and Boost.JSON's source), OpenSSL 3.5 or later, yaml-cpp and zlib; GoogleTest
 for the tests. The stack's Boost is the package `dannan-boost1.92-dev`
 ([dannan-boost](https://github.com/tomdionysus/dannan-boost)), which installs it under
 `/opt/dannan/boost-1.92.0`, beside Debian's own Boost; the build and Dannan's installed
