@@ -17,6 +17,8 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
+#include <algorithm>
+
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/durable_file.h"
@@ -277,6 +279,31 @@ TEST(RevocationStore, RefusesARevocationSignedUnderTheVersion1Label) {
   const auto encoded = encode_revocations({v1});
   durable_create_file(path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
   EXPECT_THROW(RevocationStore(ca.certificates, ca.verifier, ca.certificate, path), std::runtime_error);
+}
+
+// Every signer the ports offer is free of RSA (0.15.0): a CA and a node certificate over ML-DSA or
+// SLH-DSA pass as TLS checks them.
+TEST(Certificate, PostQuantumCertificatesAreFreeOfRsa) {
+  namespace alg = crypto::algorithm;
+  for (const auto id : {alg::ml_dsa_44, alg::ml_dsa_65, alg::ml_dsa_87, alg::slh_dsa_sha2_128s, alg::slh_dsa_sha2_256s}) {
+    SCOPED_TRACE(id);
+    const PortCa ca(id);
+    EXPECT_TRUE(free_of_rsa(ca.certificate.native_handle()));
+    EXPECT_TRUE(free_of_rsa(ca.issue(node(1), 1).native_handle()));
+  }
+}
+
+// A fingerprint is the Suite's 48-byte digest of the DER (SHA-384 in the stack's Suite); a hash
+// of another size makes none.
+TEST(Certificate, TheFingerprintIsTheSuitesDigestOfTheDer) {
+  const crypto::openssl::EvpHash sha384(crypto::algorithm::sha384);
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  const auto print = ca.certificate.fingerprint(sha384);
+  const auto expected = sha384.digest(ca.certificate.der());
+  EXPECT_TRUE(std::equal(print.bytes.begin(), print.bytes.end(), expected.begin(), expected.end()));
+  EXPECT_NE(print, ca.issue(node(1), 1).fingerprint(sha384));
+  const crypto::openssl::EvpHash sha256(crypto::algorithm::sha256);
+  EXPECT_THROW((void)ca.certificate.fingerprint(sha256), std::invalid_argument);
 }
 
 }  // namespace

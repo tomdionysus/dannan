@@ -37,7 +37,9 @@ another algorithm is refused at open.
 Custody written before 0.15.0 (version 1: an ES256 or Ed25519 key, HKDF-SHA256) is not opened. Stop
 the node and run `dannan-custody upgrade` once with the same credential or passphrase: it keeps the
 node's id and seal root, makes a new ML-DSA-65 node key, and re-seals the node-local counters. A
-certified node then needs a certificate over its new key.
+0.14 revocation set (`identity/revocations`, DNNREV01) was signed under the CA the restart replaces
+and is no longer read: the upgrade moves it to `identity/revocations.v1` and says so, and the node
+starts with none. A certified node then needs a certificate over its new key, from the new CA.
 
 `dannan-ca` signs through the Suite too: the CA's key is the Suite's identity algorithm, and
 certificates and revocations are made by its Certificates. A node checks its own certificate and

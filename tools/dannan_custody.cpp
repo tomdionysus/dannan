@@ -19,7 +19,8 @@
 //   dannan-custody upgrade --state DIR --credential NAME [--credentials-dir DIR]
 //       rewrites a version 1 custody (0.14 and before) as version 2 under the same root, once:
 //       a new ML-DSA-65 node key, the seal root kept, the sealed counters re-sealed; prints
-//       {"id":...,"public_key":...} as show does
+//       {"id":...,"public_key":...} as show does. A 0.14 revocation set (DNNREV01) is moved
+//       aside to identity/revocations.v1 first, and that is said on stderr
 //
 // Either takes --passphrase-env VAR in place of --credential (0.13.0, the audit): custody sealed
 // under the passphrase that variable holds, as cluster.custody.passphrase_env; init then prints
@@ -34,9 +35,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <string>
+#include <string_view>
 
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/crypto.h"
@@ -170,6 +173,20 @@ int main(int argc, char** argv) {
         return 1;
       }
       return 0;
+    }
+    if (command == "upgrade") {
+      // A 0.14 revocation set was signed under the CA the restart replaces, and a node refuses to
+      // start on one: it is kept aside, before the custody changes, so a move that fails leaves
+      // the custody to upgrade again.
+      const auto revocations = state / "identity" / "revocations";
+      std::ifstream input(revocations, std::ios::binary);
+      char magic[8] = {};
+      if (input.read(magic, sizeof(magic)) && std::string_view(magic, sizeof(magic)) == "DNNREV01") {
+        input.close();
+        const auto aside = state / "identity" / "revocations.v1";
+        std::filesystem::rename(revocations, aside);
+        std::cerr << "dannan-custody: the 0.14 revocation set is kept as " << aside.string() << "; the node starts with none\n";
+      }
     }
     const auto custody = [&] {
       if (command == "show") return identity::KeyCustody::open(state, source, suite);
