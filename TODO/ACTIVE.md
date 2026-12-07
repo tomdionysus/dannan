@@ -65,19 +65,54 @@ every commit pushed. Design and order of work: `TODO/2026-12-06-crypto-ports.md`
   (ML-DSA-65; `KeySource::node_key_algorithm` goes), its algorithm id in the body and checked at
   open, the KEK and `derive(label, size)` through the Suite's Kdf (HKDF-SHA384, "dannan/custody/2"),
   sealing through its Aead, passphrases through its PasswordHash, randomness from its Entropy;
-  the seal root kept. A v1 file is refused by open with "upgrade it"; `upgrade(state, source,
-  v1 Kdf)` opens v1 (the root names the SHA-256 adapter), keeps the seal root, makes a new node
-  key and rewrites v2 durably; `under(kdf)` gives the same custody deriving through another Kdf,
-  so a host (Dagda's node-local keys) re-derives its v1 keys at its restart. Node takes the Suite
-  (`Node(io, const crypto::Suite&, NodeConfig)`), and the hosted Identity signs through it. Files
-  and the environment stay on std::filesystem and getenv until (4) moves every caller together.
-  (d2) `dannan-custody upgrade`, `dannan-ca` on `X509Certificates`; then (c).
+  the seal root kept. A v1 file is refused by open with "run `dannan-custody upgrade`";
+  `upgrade(state, source, suite, CustodyV1{kdf, seal})` opens v1 (the root names HKDF-SHA256 and
+  AES-256-GCM), keeps the seal root, re-seals `identity/counters` first (`SealedCounters::rekey`;
+  a rerun after a crash finds them re-sealed), makes a new node key and rewrites v2 durably;
+  `derive(kdf, label)` derives through another Kdf, so a host (Dagda's node-local keys)
+  re-derives its v1 keys and re-seals (ruled 2026-12-07). The crypto root helper is
+  `crypto::openssl::StandardSuite` (the stack's choice written once; the IoC check allows it).
+  **(d1) done (COMPLETED.md).** Interim until (d2) and (c): the CA, the node certificate credential
+  (`SigningKey::from_pkcs8`) and handshake v2 are ES256 or Ed25519 only, so `dannan-ca`,
+  `dannan-node`, `dannan-custody` and `dannan-bench` build `StandardSuite(es256)`, and node tests
+  with certificates use `Io(es256)`; all move to ML-DSA-65 together at (c).
+  (d2) next: `dannan-ca` on `X509Certificates` (ML-DSA-65 CA); then (c). Tell Dagda, Lugh, Manannan
+  and Lir of the Node and run_node_program signature changes and the custody re-seal step.
 - Then (3) the TLS policy from the Suite (a listener's ordered groups, classical only under a
   named Relaxation, the negotiated group per connection); (4) the IoC fixes and the IoC check
   test, with a fake filesystem for Supervisor.ADirectoryThatCannotBeListedIsWarnedOf (Dagda waits
   for its Ports commit); (5) the docs, the restart-together procedure, and the gate. Also hidden
   symbol visibility with export macros (ruled), then drop the suppressions it makes unneeded, and a
   build check that fails on any symbol exported outside the export list.
+- **Also in 0.15.0, after the crypto steps (the maintainer, relayed by the coordinating session,
+  2026-12-07): G1, `http::Client` streaming**, test first: a request body written in pieces,
+  chunked, each write completed when sent; the answer's head, then its body read in pieces on
+  demand; a no-progress deadline in place of a total. Aonbharr's pull-through needs it.
+- **U1 in 0.15.0, after G1** (the maintainer's yes, 2026-12-07; Ilmarinen's ask, its plan
+  ilmarinen TODO/2026-12-07-ssh.md at 1a1b030): an HTTP/1.1 Upgrade (RFC 9110 7.8, 101 in 15.2.2).
+  Server: `Exchange::upgrade(protocol, done(Stream))` writes the 101 (Upgrade, Connection: Upgrade)
+  and hands over the connection, its TLS session and any bytes read past the head; it leaves
+  keep-alive, stays under the carrier's limits, `client()` (after PROXY) still readable. Stream:
+  `read(max, deadline, done(bytes | eof))`, `write(bytes, deadline, done)`, completions posted to
+  the caller's executor, nothing read unasked. Client: `Client::upgrade(request, deadline,
+  done(head, Stream | refusal))`, a non-101 with its head and a bounded body, TLS verified as
+  ClientOptions.tls says. Dannan authenticates nothing (the handler does, before upgrade). Tests
+  first: 7.8 and 15.2.2, bytes past the head, a refused upgrade as normal HTTP, each operation's
+  deadline, fuzz-safe head parse.
+- **On hold, no consumer: `dannan::ssh`** (the coordinating session's ruling, 2026-12-07, after the
+  maintainer refused a forced-command thin client): RFC 4253 transport, RFC 4252 publickey
+  authentication with the decision the host's, RFC 4254 session channels (exec, env, windows,
+  bounds), kex `mlkem768x25519-sha256` only, AEAD ciphers, no RSA, an Ed25519 host key as a named
+  WARN relaxation with a refuse setting. Ilmarinen hosts git on the channel streams; one plan with
+  tests from the RFC sections comes before any code. Boundary answered to Ilmarinen (2026-12-07,
+  its plan ilmarinen TODO/2026-12-07-ssh.md at cfe2deb): the split holds; release 0.16.0, the SSH
+  algorithms as adapters behind the crypto ports with it; no RSA, parsing included. Asked of the
+  interface: Ed25519 and P-256 client keys are relaxations too (WARN per sign-in, refuse setting);
+  the host key is the hosted system's, passed in; bounds for auth deadline and attempts, rekey by
+  bytes and time, channels per connection, packet and window sizes, keepalive; authorize takes a
+  Deadline; Channel adds exit_signal and the peer's address. On hold: the maintainer chose sshd's
+  AuthorizedKeysCommand plus a forced command piping to ilmarinend (2026-12-07), so it has no
+  consumer; U1 above serves that shape.
 - Who waits: Manannan (on 54be95c; moves `dnssec.nsec3` onto `crypto::Relaxation`), Macha (starts its PQC step 4 from the 0.15.0 tag, told of 60a5928),
   Dagda (step 4), Ilmarinen (check_openapi waits for 0.15.0).
 
@@ -171,8 +206,8 @@ coordinator's survey (2026-11-23) of who waits on what, with the maintainer's re
      maintainer's yes, 2026-11-29): ML-KEM-768 for the mlkem768x25519-sha256 hybrid key exchange,
      SHA-512 and HMAC-SHA-512, OpenSSH's chacha20-poly1305 (its two-key construction, not RFC
      8439), and SSH key-format helpers (Ed25519 and P-256 public keys and signatures to and from
-     SSH's wire forms; RSA only where an external client forces it, per the no-RSA rule).
-     Kept with no consumer (see 0.15.0 below).
+     SSH's wire forms; no RSA at all, Ilmarinen 2026-12-07). They land with `dannan::ssh` in
+     0.16.0.
    - As additions, OpenAPI against the route table (stack plan item 24's notes; Ilmarinen, the
      maintainer's yes, 2026-12-02): a documented read-only route table on `http::Router` (method
      and pattern per route; `Router::routes` stays internal), and
@@ -188,10 +223,8 @@ coordinator's survey (2026-11-23) of who waits on what, with the maintainer's re
    status); the carrier's limits and RateLimiter and Backoff for failed sign-ins. Ilmarinen keeps
    what is git's. No libssh (its own event loop breaks the executor rule). The interface goes to
    Ilmarinen to read against its design before any of it is written.
-   Ilmarinen no longer needs it or 0.14.0's SSH crypto (2026-12-02): SSH is shared on every host
-   and the hosts' own must keep working, so Ilmarinen serves git over each node's own OpenSSH
-   (a git user, an AuthorizedKeysCommand asking ilmarinend, a forced command). No other project
-   has asked for either. The maintainer keeps both in the plan (2026-12-02), for a later consumer.
+   Superseded by `dannan::ssh` (0.15.0 section above, 0.16.0): the maintainer refused SSH through
+   the hosts' sshd, so Ilmarinen is the consumer again.
 3. **Then:** selective channel interest (31: Lir), and the stack plan's third minor (3, 4, 5, 22).
    After those, unless a waiting project says one blocks it: DTLS and UDP for `dannan::listen`;
    the peer-witnessed high-water mark (it also covers the hybrid clock's restore without custody);

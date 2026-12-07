@@ -60,7 +60,8 @@ system needs in its own shape stays in that system.
   by the CA cuts a node off at once and reaches every node within one
   gossip round. Each node's private key is held in key custody, sealed
   under a systemd credential or an Argon2id passphrase, and kept in locked
-  memory.
+  memory. Every algorithm is the composition root's choice, through the
+  crypto Suite; the stack's is post-quantum (ML-DSA-65 keys).
 - **Placement.** Pure functions over the roster: given a key, the ordered
   nodes that should hold it, spread across failure domains, under each
   hosted system's own salts.

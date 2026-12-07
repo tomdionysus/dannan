@@ -26,6 +26,19 @@ its own key, naming its id. The node's private key never leaves its **key custod
 refused everywhere once the revocation has spread. A cluster can move from the key to
 certificates while running, with both accepted meanwhile (`use_cluster_key`).
 
+## Crypto is the root's choice
+
+A node does no cryptography of its own choosing. Its composition root makes a dannan::crypto::Suite
+(dannan::crypto::openssl::StandardSuite is the stack's: ML-DSA-65 node keys, X25519MLKEM768, AES-256-GCM,
+HKDF, HMAC and SHA-384) and hands it to the node, `Node(io, suite, config)`, or to
+run_node_program. Key custody makes, seals and signs with the Suite's algorithms; a node key of
+another algorithm is refused at open.
+
+Custody written before 0.15.0 (version 1: an ES256 or Ed25519 key, HKDF-SHA256) is not opened. Stop
+the node and run `dannan-custody upgrade` once with the same credential or passphrase: it keeps the
+node's id and seal root, makes a new ML-DSA-65 node key, and re-seals the node-local counters. A
+certified node then needs a certificate over its new key.
+
 Why both: the cluster key is one file to copy and nothing to run, right for a small cluster of
 machines one person owns. Certificates let one node be removed without changing every other node's
 secret.

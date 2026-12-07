@@ -114,6 +114,12 @@ bool SealedCounters::flush() {
   return true;
 }
 
+void SealedCounters::rekey(Secret key) {
+  contract::Lock lock(_mutex);
+  _key = std::move(key);
+  write();
+}
+
 void SealedCounters::write() {
   net::Writer body;
   body.u32(static_cast<uint32_t>(_values.size()));

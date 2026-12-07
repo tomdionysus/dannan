@@ -1,0 +1,45 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/suite.h"
+
+namespace dannan::crypto::openssl {
+
+/// The stack's own choice (TODO/2026-12-06-crypto-ports.md), for a composition root to make once and
+/// keep while anything holds its Suite: X25519MLKEM768, ML-DSA-65, AES-256-GCM, HKDF, HMAC and
+/// SHA-384, Argon2id, and TLS with no classical fallback. It owns the adapters and lends them as
+/// a Suite; the choice is written here once, so the stack's roots cannot drift apart.
+/// `identity` replaces the signature algorithm, for a root bound to an existing cluster's keys.
+class StandardSuite {
+ public:
+  explicit StandardSuite(AlgorithmId identity = algorithm::ml_dsa_65)
+      : _signer(identity, _entropy),
+        _verifier(identity),
+        _suite{_entropy, _exchange, _signer, _verifier, _frames, _kdf, _mac, _hash, _certificates, _passwords, {"X25519MLKEM768", "mldsa65"}} {}
+  StandardSuite(const StandardSuite&) = delete;
+  StandardSuite& operator=(const StandardSuite&) = delete;
+
+  const Suite& suite() const noexcept { return _suite; }
+
+ private:
+  SystemEntropy _entropy;
+  EvpKem _exchange{algorithm::x25519_ml_kem_768, _entropy};
+  EvpSigner _signer;
+  EvpVerifier _verifier;
+  EvpAead _frames{algorithm::aes_256_gcm};
+  EvpHkdf _kdf{algorithm::sha384};
+  EvpHmac _mac{algorithm::sha384};
+  EvpHash _hash{algorithm::sha384};
+  X509Certificates _certificates;
+  Argon2id _passwords{_entropy};
+  Suite _suite;
+};
+
+}  // namespace dannan::crypto::openssl

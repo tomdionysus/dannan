@@ -51,6 +51,7 @@
 
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/node.h"
 #include "dannan/storage/file_system.h"
@@ -266,6 +267,9 @@ std::optional<membership::NodeRecord> find_peer(Node& node, const std::string& n
 }  // namespace
 
 int main(int argc, char** argv) {
+  // Node keys are ECDSA P-256 until the CA issues over ML-DSA and handshake v3 signs through the
+  // Suite (0.15.0, steps (2) (d2) and (c)); dannan-ca, dannan-node and dannan-custody move together.
+  const crypto::openssl::StandardSuite crypto(crypto::algorithm::es256);
   uint64_t megabytes = 32;
   int rounds = 3;
   size_t frame = 256 * 1024;
@@ -351,7 +355,7 @@ int main(int argc, char** argv) {
       config.node_name = name;
       config.heartbeat = 500ms;
       config.telemetry_interval = 1000ms;
-      Node node(io, config);
+      Node node(io, crypto.suite(), config);
       registered(node);
       node.start();
       std::printf("{\"event\":\"listening\",\"port\":%u,\"io_threads\":%u}\n", static_cast<unsigned>(node.port()), io_threads);
@@ -371,7 +375,7 @@ int main(int argc, char** argv) {
       config.telemetry_interval = 1000ms;
       config.node_name = "bench";
       config.bootstrap.push_back({bootstrap.substr(0, colon), static_cast<uint16_t>(std::stoi(bootstrap.substr(colon + 1)))});
-      Node node(io, config);
+      Node node(io, crypto.suite(), config);
       registered(node);
       node.start();
       std::optional<membership::NodeRecord> peer;
@@ -388,12 +392,12 @@ int main(int argc, char** argv) {
     } else {
       std::ofstream(root / "cluster.key") << "bench";
       const auto key = load_key(root / "cluster.key");
-      Node a(io, base(root / "a", key, frame));
+      Node a(io, crypto.suite(), base(root / "a", key, frame));
       registered(a);
       a.start();
       auto b_config = base(root / "b", key, frame);
       b_config.bootstrap.push_back({"127.0.0.1", a.port()});
-      Node b(io, b_config);
+      Node b(io, crypto.suite(), b_config);
       registered(b);
       b.start();
       const auto a_id = a.context().identity().id();

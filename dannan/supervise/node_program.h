@@ -21,6 +21,7 @@
 
 #include "dannan/config/config.h"
 #include "dannan/contract/completion.h"
+#include "dannan/crypto/suite.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/node.h"
@@ -147,15 +148,17 @@ void add_program_settings(config::Reader& reader, const std::string& prefix);
 ///   spec.settings = [](dannan::config::Reader& reader) {
 ///     dannan::supervise::add_listener_settings(reader, "LUGH", "https", 443);
 ///   };
-///   return dannan::supervise::run_node_program(argc, argv, spec, [](dannan::supervise::Program& program) {
+///   const dannan::crypto::openssl::StandardSuite crypto;
+///   return dannan::supervise::run_node_program(argc, argv, crypto.suite(), spec, [](dannan::supervise::Program& program) {
 ///     auto https = dannan::supervise::listener_settings(program.settings(), "https", 443);
 ///     // build the hosted root on program.context() and its listener on program.io()
 ///     program.on_drain([](auto deadline, auto done) { /* finish open sessions */ done(); });
 ///   });
 /// }
 /// @endcode
+/// The node signs, seals and derives through `suite` (the binary's root makes it).
 /// @return the process's exit code.
-int run_node_program(int argc, char** argv, ProgramSpec spec, std::function<void(Program&)> host);
+int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramSpec spec, std::function<void(Program&)> host);
 
 /// Adds a listener's settings under `name`, so each program names its listeners alike:
 /// name.listen.address, name.listen.port, name.tls.certificate, name.tls.key and name.tls.ca, with

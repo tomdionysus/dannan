@@ -25,6 +25,7 @@
 #include "dannan/agree/wire.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/identity/durable_file.h"
+#include "dannan/identity/signing.h"
 #include "dannan/reach/external_ip.h"
 
 namespace dannan {
@@ -422,8 +423,8 @@ class Node::IdentityNoun final : public Identity {
     contract::Lock lock(_node._revocation_watch_mutex);
     _node._revocation_watchers.erase(id);
   }
-  identity::Bytes node_public_key() const override { return _node._custody ? _node._custody->node_key().public_key() : identity::Bytes{}; }
-  identity::Bytes sign(std::span<const uint8_t> message) const override { return custody().node_key().sign(message); }
+  identity::Bytes node_public_key() const override { return _node._custody ? _node._custody->public_key() : identity::Bytes{}; }
+  identity::Bytes sign(std::span<const uint8_t> message) const override { return custody().sign(message); }
   identity::Secret derive_local(std::string_view label) const override { return custody().derive(label); }
   uint64_t counter(std::string_view label) const override { return counters().read(label); }
   void advance_counter(std::string_view label, uint64_t value) override { counters().advance(label, value); }
@@ -613,13 +614,15 @@ void Node::IoCpu::tick() {
 
 // --- The node ---------------------------------------------------------------
 
-Node::Node(asio::io_context& io, NodeConfig config)
+Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
     : _io(io),
+      _suite(suite),
       _config(prepared(std::move(config))),
       _lock(_config.state_path),
       _identity(_config.state_path, _config.key, _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt),
-      _custody(_config.custody ? std::optional<identity::KeyCustody>(identity::KeyCustody::open(_config.state_path, *_config.custody)) : std::nullopt),
-      _counters(_custody ? std::optional<identity::SealedCounters>(std::in_place, _config.state_path, _custody->derive("dannan/counter/1")) : std::nullopt),
+      _custody(_config.custody ? std::optional<identity::KeyCustody>(identity::KeyCustody::open(_config.state_path, *_config.custody, _suite)) : std::nullopt),
+      _counters(_custody ? std::optional<identity::SealedCounters>(std::in_place, _config.state_path, _custody->derive(identity::counters_label))
+                         : std::nullopt),
       _hlc_ceiling(std::make_unique<NodeCeiling>(_counters ? &*_counters : nullptr, _config.state_path / "clock" / "hlc-ceiling")),
       _hlc(std::make_unique<contract::HybridClock>(*_config.wall, *_hlc_ceiling, _config.hlc_max_ahead)),
       _inbound(_config.inbound, _config.state_path, _config.wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
@@ -669,12 +672,13 @@ Node::Node(asio::io_context& io, NodeConfig config)
     if (cert.node_id() != _identity.id)
       throw std::invalid_argument("the certificate names node " + (cert.node_id() ? identity::to_string(*cert.node_id()) : std::string("none")) +
                                   ", and this node is " + identity::to_string(_identity.id));
-    if (cert.public_key() != _custody->node_key().public_key()) throw std::invalid_argument("the certificate is not over this node's custody key");
+    if (cert.public_key() != _custody->public_key()) throw std::invalid_argument("the certificate is not over this node's custody key");
     if (const auto why = identity::check_node_certificate(cert, *_config.ca_certificate, _config.wall->unix_ms()); !why.empty())
       throw std::invalid_argument("this node's certificate: " + why);
     _revocations.emplace(*_config.ca_certificate, _config.state_path / "identity" / "revocations");
     if (_revocations->revoked(cert)) throw std::invalid_argument("this node's certificate is revoked");
-    net::CertificateCredential credential{*_config.ca_certificate, cert, _custody->node_key(), {}, _config.wall};
+    // Until handshake v3 signs through the Suite, the proof signs with the classical key custody holds.
+    net::CertificateCredential credential{*_config.ca_certificate, cert, identity::SigningKey::from_pkcs8(_custody->node_key().reveal()), {}, _config.wall};
     credential.revoked = [this](const identity::Certificate& peer) { return _revocations->revoked(peer); };
     _credentials.certificate = std::move(credential);
   }

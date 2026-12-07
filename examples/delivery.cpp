@@ -29,6 +29,7 @@
 
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
 #include "dannan/storage/file_system.h"
@@ -77,9 +78,10 @@ int main(int argc, char** argv) {
                                                       std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384),
                                                       dannan::identity::cluster_key_v2);
 
-  dannan::Node publisher(io, settings(root / "publisher", key, {}));
+  const dannan::crypto::openssl::StandardSuite crypto;
+  dannan::Node publisher(io, crypto.suite(), settings(root / "publisher", key, {}));
   publisher.start();
-  dannan::Node subscriber(io, settings(root / "subscriber", key, {{"127.0.0.1", publisher.port()}}));
+  dannan::Node subscriber(io, crypto.suite(), settings(root / "subscriber", key, {{"127.0.0.1", publisher.port()}}));
   subscriber.start();
 
   // Every node that publishes or subscribes opens the channel alike, with its delivery kind.

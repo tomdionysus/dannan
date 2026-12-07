@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "dannan/context.h"
+#include "dannan/crypto/suite.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/identity/sealed_counters.h"
 #include "dannan/membership/agreed_roster.h"
@@ -352,7 +353,8 @@ void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPart>& hosted
 /// config.state_path = state_directory;
 /// config.key = dannan::identity::load_cluster_key(files, key_file, hash, kdf, dannan::identity::cluster_key_v2);
 /// config.bootstrap = {{"127.0.0.1", 7437}};
-/// dannan::Node node(io, config);
+/// dannan::crypto::openssl::StandardSuite crypto;  // the root's, kept while the node lives
+/// dannan::Node node(io, crypto.suite(), config);
 /// node.context().routes().add(my_type, my_registration, my_handler);  // before start
 /// node.start();
 /// // ... run io on its threads; at the end:
@@ -364,7 +366,8 @@ class Node final : public Context {
   /// @throws std::runtime_error if the path is in use or a state file is corrupt.
   /// @throws std::invalid_argument for a configuration that cannot run (a certificate without its CA
   ///   or custody, one not over this node's key, or revoked).
-  Node(boost::asio::io_context& io, NodeConfig config);
+  /// Signs, seals and derives through `suite`, which must outlive the node.
+  Node(boost::asio::io_context& io, const crypto::Suite& suite, NodeConfig config);
   /// Stops, if not stopped.
   ~Node() override;
   /// Not copyable.
@@ -589,6 +592,7 @@ class Node final : public Context {
   void sleep_until(std::stop_token stop, contract::TimePoint due);
 
   boost::asio::io_context& _io;
+  const crypto::Suite& _suite;
   NodeConfig _config;
   identity::StateLock _lock;
   identity::NodeIdentity _identity;

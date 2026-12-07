@@ -100,5 +100,20 @@ TEST(SealedCounters, OpensOnlyUnderItsKeyAndRefusesAnAlteredFile) {
   EXPECT_THROW(SealedCounters(dir.path(), key_of(1)), std::runtime_error);
 }
 
+// Re-sealed under another key, every value (a noted one too) opens under that key and no longer
+// under the old.
+TEST(SealedCounters, RekeyedOpensOnlyUnderTheNewKey) {
+  test::TempDir dir;
+  {
+    SealedCounters counters(dir.path(), key_of(1));
+    counters.advance("a", 3);
+    counters.note("b", 4);
+    counters.rekey(key_of(2));
+  }
+  EXPECT_EQ(reopened(dir.path(), "a", 2), 3u);
+  EXPECT_EQ(reopened(dir.path(), "b", 2), 4u);
+  EXPECT_THROW(SealedCounters(dir.path(), key_of(1)), std::runtime_error);
+}
+
 }  // namespace
 }  // namespace dannan::identity
