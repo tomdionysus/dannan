@@ -267,9 +267,8 @@ std::optional<membership::NodeRecord> find_peer(Node& node, const std::string& n
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Node keys are ECDSA P-256 until the CA issues over ML-DSA and handshake v3 signs through the
-  // Suite (0.15.0, steps (2) (d2) and (c)); dannan-ca, dannan-node and dannan-custody move together.
-  const crypto::openssl::StandardSuite crypto(crypto::algorithm::es256);
+  // The stack's Suite: the CA and node keys are ML-DSA-65.
+  const crypto::openssl::StandardSuite crypto;
   uint64_t megabytes = 32;
   int rounds = 3;
   size_t frame = 256 * 1024;

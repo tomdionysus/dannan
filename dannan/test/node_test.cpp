@@ -39,14 +39,13 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
-// The io and the crypto a test's nodes share. Nodes with certificates run on ECDSA P-256 until
-// handshake v3 signs through the Suite (0.15.0, step (2) (c)).
+// The io and the crypto a test's nodes share: the stack's Suite (ML-DSA-65).
 struct Io {
   crypto::openssl::StandardSuite crypto;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
-  explicit Io(crypto::AlgorithmId identity = crypto::algorithm::ml_dsa_65) : crypto(identity) {
+  Io() {
     for (int i = 0; i < 4; ++i) threads.emplace_back([this] { context.run(); });
   }
   ~Io() {
@@ -1549,12 +1548,12 @@ NodeConfig certified(const crypto::Suite& suite, const std::filesystem::path& st
   return out;
 }
 
-// Wire version 2 end to end: nodes holding only certificates form a
+// Certificates end to end: nodes holding only certificates form a
 // cluster; a node of another CA is never let in; a revocation given to one
 // node closes the revoked node out everywhere within a heartbeat, and it
 // cannot come back.
 TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
-  Io io(crypto::algorithm::es256);
+  Io io;
   test::TempDir dir;
   const SuiteCa ca(io.crypto.suite(), a_minute_ago());
   Node a(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "a", ca, {}));
@@ -1616,7 +1615,7 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
 // hosted system: what verifies a peer's signature (Dagda asked,
 // 2026-11-04). None for a node never met by certificate, or one revoked.
 TEST(Node, APeersCertificateAndTheCaAreGiven) {
-  Io io(crypto::algorithm::es256);
+  Io io;
   test::TempDir dir;
   const SuiteCa ca(io.crypto.suite(), a_minute_ago());
   Node a(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "a", ca, {}));
@@ -1631,7 +1630,7 @@ TEST(Node, APeersCertificateAndTheCaAreGiven) {
   // Its key verifies what B signed.
   const net::Bytes message{4, 5, 6};
   const auto key = a.context().nodes().certificate(b_id)->public_key();
-  EXPECT_TRUE(identity::verify(*identity::algorithm_of_public_key(key), key, message, b.context().identity().sign(message)));
+  EXPECT_TRUE(io.crypto.suite().verifier.verify(key, message, b.context().identity().sign(message)));
   EXPECT_FALSE(a.context().nodes().certificate(identity::NodeId{}));
   a.context().identity().revoke(ca.revoke(b_id, 0, a.context().time().unix_ms(), "retired"));
   EXPECT_FALSE(a.context().nodes().certificate(b_id));
@@ -1648,7 +1647,7 @@ TEST(Node, APeersCertificateAndTheCaAreGiven) {
 // A node refuses to start on a certificate that is not its own: another
 // node's id, another key, or none of the CA's.
 TEST(Node, RefusesACertificateThatIsNotItsOwn) {
-  Io io(crypto::algorithm::es256);
+  Io io;
   test::TempDir dir;
   const auto now_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
   const SuiteCa ca(io.crypto.suite(), now_ms - 60000);
@@ -1659,7 +1658,7 @@ TEST(Node, RefusesACertificateThatIsNotItsOwn) {
   EXPECT_THROW(Node(io.context, io.crypto.suite(), wrong_node), std::invalid_argument);
   auto wrong_key = mine;
   wrong_key.certificate = ca.issue(identity::load_or_create_node_id(dir.path() / "a"),
-                                   identity::SigningKey::generate(identity::SigningAlgorithm::es256).public_key(), 99, now_ms - 1000);
+                                   io.crypto.suite().identity.public_key(io.crypto.suite().identity.generate()), 99, now_ms - 1000);
   EXPECT_THROW(Node(io.context, io.crypto.suite(), wrong_key), std::invalid_argument);
   auto no_ca = mine;
   no_ca.ca_certificate.reset();

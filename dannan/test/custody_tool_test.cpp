@@ -82,7 +82,7 @@ TEST(CustodyTool, MakesCustodyUnderACredentialAndShowsTheIdentity) {
   std::smatch match;
   ASSERT_TRUE(std::regex_match(shown.out, match, std::regex(R"re(\{"id":"([0-9a-f]{32})","public_key":"([0-9a-f]+)"\}\n)re"))) << shown.out;
   EXPECT_EQ(match[1].str(), identity::to_string(identity::load_or_create_node_id(state)));
-  const crypto::openssl::StandardSuite suite(crypto::algorithm::es256);  // the tool's, until 0.15.0 step (c)
+  const crypto::openssl::StandardSuite suite;  // the tool's
   const auto opened = identity::KeyCustody::open(state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
   EXPECT_EQ(match[2].str(), identity::hex(opened.public_key()));
 
@@ -265,7 +265,7 @@ TEST(CustodyTool, UpgradesAVersion1CustodyOnce) {
   std::smatch match;
   ASSERT_TRUE(std::regex_match(upgraded.out, match, std::regex(R"re(\{"id":"([0-9a-f]{32})","public_key":"([0-9a-f]+)"\}\n)re"))) << upgraded.out;
   EXPECT_EQ(match[1].str(), identity::to_string(id));
-  const crypto::openssl::StandardSuite suite(crypto::algorithm::es256);  // the tool's, until 0.15.0 step (c)
+  const crypto::openssl::StandardSuite suite;  // the tool's
   const auto opened = identity::KeyCustody::open(state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
   EXPECT_EQ(match[2].str(), identity::hex(opened.public_key()));
   EXPECT_EQ(command("show").out, upgraded.out);
