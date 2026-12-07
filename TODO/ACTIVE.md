@@ -21,22 +21,18 @@ Last updated: 2026-12-07. 0.15.0 is being built.
 - The last step is (2) (d2). Its gate on build-3: 1505 ran, 1504 passed and 1 was skipped
   (root).
 
-**The interim, until (d2) and (c).** The CA, the node certificate credential
-(`SigningKey::from_pkcs8`) and handshake v2 handle ES256 and Ed25519 only. Until those steps:
+**The interim, until (c).** The CA, the node certificate credential
+(`SigningKey::from_pkcs8`), handshake v2 and DNNREV01 revocations handle ES256 and Ed25519 only.
+Until then:
 - `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` build `StandardSuite(es256)`;
 - node tests that use certificates build `Io(es256)`;
-- custody_tool_test opens custody with an es256 suite.
+- custody_tool_test opens custody with an es256 suite;
+- RevocationStore.KeepsTheCasOnlyAndPersists uses an es256 CA.
 
 They all move to ML-DSA-65 together at (c).
 
 **Next, in order. Each step is test first.**
-1. **The consumers were told about (d1) on 2026-12-07.** Dagda and Manannan were told directly;
-   Lugh and Lir hear through the coordinating session. They were told:
-   - the new Node and run_node_program signatures;
-   - custody v2 and its upgrade;
-   - the re-seal of node-local keys.
-2. **(d2) is done** (COMPLETED.md): dannan-ca, revocations and derive_local_v1 through the ports.
-3. **(c): handshake v3 in `net/channel`.**
+1. **(c): handshake v3 in `net/channel`.**
    - `Credentials` and the handshake take the Suite: Kem X25519MLKEM768, Signer and Verifier
      ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384 ("dannan/keys/3"), Aead frames.
    - Versions [3] only.
@@ -50,29 +46,29 @@ They all move to ML-DSA-65 together at (c).
      node with an old file starts, and the file is kept as revocations.v1.
    - Fingerprints become SHA-384.
    - The tools, node certificates and tests leave es256 together.
-4. **Two fixes owed from 0.14.1.**
+2. **Two fixes owed from 0.14.1.**
    - Exchange keeps its own copy of the head, client and scheme, taken in `headed()` on the
      strand. The test: answer, let a second request with other fields arrive, then read the old
      head.
    - `continue_then()` in `dannan/http/server.cpp` calls `done(nullopt, reason)` after `abort()`
      on a failed 100 Continue write. The test: done is called exactly once.
-5. **(3) The TLS policy, taken from the Suite.**
+3. **(3) The TLS policy, taken from the Suite.**
    - A listener has an ordered list of groups.
    - A classical group is allowed only under a named Relaxation.
    - The negotiated group is exposed for each connection.
-6. **(4) The IoC fixes from the audit, and the IoC check test.**
+4. **(4) The IoC fixes from the audit, and the IoC check test.**
    - The check allows `crypto/openssl/standard.h`.
    - Supervisor.ADirectoryThatCannotBeListedIsWarnedOf gets a fake filesystem. Dagda waits for
      this Ports commit.
-7. **Hidden symbol visibility.**
+5. **Hidden symbol visibility.**
    - Export macros.
    - Drop the abi suppressions this makes unneeded.
    - A build check that fails on any symbol exported outside the export list.
-8. **G1: `http::Client` streaming.** Aonbharr's pull-through needs it.
+6. **G1: `http::Client` streaming.** Aonbharr's pull-through needs it.
    - The request body is written in pieces, chunked, and each write completes when it is sent.
    - The answer's head comes first, then its body, read in pieces on demand.
    - A no-progress deadline replaces a total deadline.
-9. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
+7. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
    `ilmarinen TODO/2026-12-07-ssh.md`. If the Stream's shape changes, tell Ilmarinen before it
    lands.
    - **Server: `Exchange::upgrade(protocol, done(Stream))`.**
@@ -88,7 +84,7 @@ They all move to ML-DSA-65 together at (c).
      - A non-101 answer comes back with its head and a bounded body.
      - TLS is verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-10. **(5) The docs, the restart-together procedure, and the gate.** The gate includes coverage of
+8. **(5) The docs, the restart-together procedure, and the gate.** The gate includes coverage of
     the malformed-DER branches of `X509Certificates`.
 
 **Then, still in 0.15.0:**

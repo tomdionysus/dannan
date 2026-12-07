@@ -9,6 +9,13 @@ left green. `ACTIVE.md` is the plan and this is the record.
   maintainer's direct word. It is not committed: the global gitignore ignores CLAUDE.md.
 - The coordinating session deletes the forge's stray `refs/heads/HEAD` itself.
 
+## 2026-12-07: the consumers told of (d1)
+
+Dagda and Manannan were told directly; Ilmarinen and Macha through the coordinating session; Lugh
+when the maintainer starts it; Lir, Kvasir, Louhi and Mimir are queued with the coordinating
+session. They were told the new Node and run_node_program signatures, custody v2 and its upgrade,
+and the re-seal of node-local keys (`derive_local_v1`).
+
 ## 0.15.0 step (2) (d2), 2026-12-07: dannan-ca and revocations through the ports
 
 - `dannan-ca` makes, issues and revokes through `suite.certificates` with `suite.identity`; its
