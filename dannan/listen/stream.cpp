@@ -109,6 +109,7 @@ void Stream::handshake(std::function<void(std::string)> done) {
       return;
     }
     SSL* session = self->_tls->native_handle();
+    if (self->refuse_classical(session, done)) return;
     self->_client_certificate = presented(session, self->_context->client_bundle);
     const unsigned char* protocol = nullptr;
     unsigned int length = 0;
@@ -116,6 +117,19 @@ void Stream::handshake(std::function<void(std::string)> done) {
     if (protocol) self->_alpn.assign(reinterpret_cast<const char*>(protocol), length);
     done({});
   });
+}
+
+bool Stream::refuse_classical(SSL* session, const std::function<void(std::string)>& done) {
+  if (const char* group = SSL_get0_group_name(session)) _group = group;
+  const auto why = detail::admit_classical(*_context, session, _peer.address().to_string());
+  if (why.empty()) return false;
+  {
+    contract::Lock lock(_shared->mutex);
+    ++_shared->counters.handshakes_failed;
+  }
+  finish(false);
+  done(why);
+  return true;
 }
 
 void Stream::client_handshake(std::shared_ptr<detail::ServerTls> context, const std::string& name, std::function<void(std::string)> done) {
@@ -196,6 +210,7 @@ void Stream::client_handshake(std::shared_ptr<detail::ServerTls> context, const 
       done("the server's certificate is not one of those pinned");
       return;
     }
+    if (self->refuse_classical(established, done)) return;
     const unsigned char* protocol = nullptr;
     unsigned int length = 0;
     SSL_get0_alpn_selected(established, &protocol, &length);

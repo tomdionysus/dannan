@@ -170,6 +170,9 @@ class Stream : public std::enable_shared_from_this<Stream> {
   const std::optional<ClientCertificate>& peer_certificate() const noexcept { return _client_certificate; }
   // The protocol ALPN chose; empty for none.
   const std::string& alpn() const noexcept { return _alpn; }
+  // The key exchange group the handshake negotiated ("X25519MLKEM768"), as OpenSSL names it;
+  // empty before TLS, or when OpenSSL names none.
+  const std::string& group() const noexcept { return _group; }
   // "tls", or the carrier's: "tcp", or "memory" for one inside a test.
   const char* transport() const noexcept { return _tls ? "tls" : _carrier->transport(); }
   // The TLS session, for what the hosted system reads of it; null before TLS.
@@ -194,6 +197,9 @@ class Stream : public std::enable_shared_from_this<Stream> {
   // against `name` (a DNS name, or an IP literal with no SNI). On the stream's executor;
   // the connector holds its deadline.
   void client_handshake(std::shared_ptr<detail::ServerTls> context, const std::string& name, std::function<void(std::string)> done);
+  // After either end's handshake: records the group, and admits what was classical under its
+  // Relaxation (detail::admit_classical). True: refused, counted, finished and `done` told why.
+  bool refuse_classical(SSL* session, const std::function<void(std::string)>& done);
   void note_read();
   void arm_idle();
   void write_next();
@@ -242,6 +248,7 @@ class Stream : public std::enable_shared_from_this<Stream> {
   std::shared_ptr<detail::ServerTls> _context;
   std::optional<ClientCertificate> _client_certificate;
   std::string _alpn;
+  std::string _group;
   bool _tls_started = false;
 
   // On the stream's executor.

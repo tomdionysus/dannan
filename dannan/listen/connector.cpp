@@ -136,6 +136,9 @@ std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, 
     out->context.use_certificate_chain(asio::buffer(material->chain), error);
     if (!error) out->context.use_private_key(asio::buffer(material->key), ssl::context::pem, error);
     if (error) throw std::runtime_error(connector + ": cannot use its client certificate");
+    own_certificate(*out, tls.tuning.classical, connector);
+  } else {
+    out->classical = tls.tuning.classical;
   }
   if (!alpn.empty()) {
     for (const auto& protocol : alpn) {

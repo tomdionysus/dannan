@@ -108,6 +108,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.external_ip.host",
                           "cluster.external_ip.family",
                           "cluster.external_ip.timeout_ms",
+                          "cluster.tls.relaxations.reach.external_ip.refuse",
                           "cluster.upnp.enabled",
                           "cluster.upnp.external_port",
                           "cluster.upnp.discovery_timeout_ms",
@@ -120,7 +121,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.paths.workers",
                           "cluster.paths.observers"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 84u);
+  EXPECT_EQ(reader.settings.size(), 85u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -203,9 +204,11 @@ TEST(NodeSettings, ConnectivityIsSetAndBounded) {
   EXPECT_FALSE(defaults.check.enabled);
   EXPECT_EQ(defaults.check.timeout, std::chrono::milliseconds(3000));
   EXPECT_EQ(defaults.external_ip.timeout, std::chrono::milliseconds(3000));
+  EXPECT_FALSE(defaults.external_ip.refuse_classical);
   const auto set = node_config(reader.read({"--cluster-upnp-enabled=yes", "--cluster-upnp-external-port", "65535", "--cluster-upnp-discovery-timeout-ms", "750",
                                             "--cluster-upnp-lease-seconds", "4294967295", "--cluster-connectivity-check-enabled=yes",
-                                            "--cluster-connectivity-check-timeout-ms", "1500", "--cluster-external-ip-timeout-ms", "9000"}))
+                                            "--cluster-connectivity-check-timeout-ms", "1500", "--cluster-external-ip-timeout-ms", "9000",
+                                            "--cluster-tls-relaxations-reach-external-ip-refuse=yes"}))
                        .connectivity;
   EXPECT_TRUE(set.upnp.enabled);
   EXPECT_EQ(set.upnp.external_port, 65535u);
@@ -214,6 +217,7 @@ TEST(NodeSettings, ConnectivityIsSetAndBounded) {
   EXPECT_TRUE(set.check.enabled);
   EXPECT_EQ(set.check.timeout, std::chrono::milliseconds(1500));
   EXPECT_EQ(set.external_ip.timeout, std::chrono::milliseconds(9000));
+  EXPECT_TRUE(set.external_ip.refuse_classical);
   for (const auto& bad : std::vector<std::vector<std::string>>{{"--cluster-upnp-external-port", "65536"},
                                                                {"--cluster-upnp-discovery-timeout-ms", "0"},
                                                                {"--cluster-upnp-lease-seconds", "4294967296"},

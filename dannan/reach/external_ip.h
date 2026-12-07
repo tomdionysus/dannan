@@ -12,6 +12,9 @@
 #include <string>
 #include <string_view>
 
+#include "dannan/crypto/relaxation.h"
+#include "dannan/status/log.h"
+
 namespace dannan::reach {
 
 // Which address family a lookup uses and takes.
@@ -21,14 +24,28 @@ enum class AddressFamily : uint8_t { any, v4, v6 };
 // surrounding space trimmed. Throws std::runtime_error for anything else.
 std::string external_ip_from_body(std::string_view body, AddressFamily family = AddressFamily::any);
 
+// The Relaxation the built-in lookup's service is taken under: a WebPKI chain is classical
+// (icanhazip.com's is ECDSA), so each lookup that verifies one WARNs, and the setting
+// cluster.tls.relaxations.reach.external_ip.refuse refuses it (0.15.0; the maintainer, 2026-12-06).
+inline constexpr const char* external_ip_relaxation = "reach.external_ip";
+
+// What the root hands the built-in lookup's TLS (0.15.0): the Suite's groups, offered alone, and
+// the Relaxation for the service's classical certificate, WARNed through `logger`.
+struct LookupTls {
+  std::string groups;
+  status::ScopedLogger logger;
+  crypto::Relaxation peer;
+};
+
 // This node's address as the internet sees it, from https://icanhazip.com/ over
 // `family` (either, by default: whichever connects first; ipv4. or ipv6.icanhazip.com
 // for one), the certificate verified against the system's roots and the host name,
 // with no RSA in the handshake or the chain (identity::refuse_rsa; 0.12.3:
 // checkip.amazonaws.com before, which is RSA from end to end). Throws with the
-// reason. Waits on the network, within `timeout`.
+// reason. Waits on the network, within `timeout`. A group negotiated without ML-KEM, or a
+// classical certificate that `tls.peer` refuses or whose WARN cannot be written, fails the lookup.
 // @param host another service answering GET / with the address alone (0.13.0, the audit: the
 //   caller's); empty: icanhazip.com as above. Its certificate is held to the same rules.
-std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family = AddressFamily::any, const std::string& host = {});
+std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family, const std::string& host, const LookupTls& tls);
 
 }  // namespace dannan::reach

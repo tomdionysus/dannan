@@ -39,6 +39,21 @@
   node keys are ML-DSA-65.
 - Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it
   (HKDF-SHA256), for re-sealing once; `crypto::Suite::kdf_v1` supplies it. Both go in 0.16.0.
+- Breaking: TLS takes the Suite's lists at both ends. `listen::TlsTuning::groups` and
+  `signature_algorithms` are required (the root sets them from `suite.tls`); an empty one is
+  refused when the context is built, which for `StreamListener` is `start()`. Anything classical
+  is under a named `crypto::Relaxation` in `TlsTuning::classical` (`ClassicalTls`: `groups`,
+  `certificate`, `peer`, and the logger they WARN through): a classical group, an own ECDSA or
+  Ed25519 certificate, or a classical peer leaf is refused unless its Relaxation admits it, and an
+  admitted one is WARNed at each handshake with the peer's address. `allow_rsa` needs `peer`,
+  and the tuning's `signature_algorithms` name the RSA ones that system signs with.
+  `Stream::group()` names the negotiated group.
+- Breaking: the built-in external IP lookup offers the Suite's hybrid group alone and takes the
+  service's classical (WebPKI ECDSA) certificate under the Relaxation `reach.external_ip`, WARNed
+  at each lookup; `cluster.tls.relaxations.reach.external_ip.refuse` refuses it.
+  `reach::checkip_external_ip` takes a `LookupTls`.
+- Added: `supervise::add_relaxation_setting` and `relaxation_setting`, a program's
+  `tls.relaxations.<name>.refuse` toggle and the `crypto::Relaxation` it reads as.
 - Fixed: an `http::Exchange` keeps its own head, client and scheme, taken when its head was read,
   so they stay right after its answer while the connection serves the next request. `client()` and
   `scheme()` now return references; the constructor, made only by the server, takes them.

@@ -273,6 +273,15 @@ ListenerSettings listener_settings(const config::Settings& settings, const std::
   return out;
 }
 
+void add_relaxation_setting(config::Reader& reader, const std::string& prefix, const std::string& name, const std::string& allows) {
+  add_setting(reader, prefix, "tls.relaxations." + name + ".refuse", config::Setting::Kind::toggle,
+              "refuse " + allows + " (" + name + "), otherwise taken with a WARN at each use (no)");
+}
+
+crypto::Relaxation relaxation_setting(const config::Settings& settings, const std::string& name, const std::string& allows) {
+  return crypto::Relaxation{name, allows, settings.toggle("tls.relaxations." + name + ".refuse").value_or(false)};
+}
+
 void add_program_settings(config::Reader& reader, const std::string& prefix) {
   using Kind = config::Setting::Kind;
   config::add_node_settings(reader, prefix);
