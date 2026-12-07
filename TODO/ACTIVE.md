@@ -19,42 +19,19 @@ Last updated: 2026-12-07 (resumed after compaction). 0.15.0 is being built.
 node, everyone else deals." Every step runs at -j2, or waits in the queue.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
-pushed to origin and forge. The last step is (c2), revocations in DNNREV02; its gate on build-4: 1510
-ran, 1509 passed and 1 was skipped (root) (COMPLETED.md).
-- Next: node_test, the four tools (dannan-ca, dannan-node, dannan-custody, dannan-bench) and
-  custody_tool_test leave es256 for ML-DSA-65 (the interim below); then (c3) free_of_rsa and
-  SHA-384 fingerprints; then (c4) the custody upgrade.
+pushed to origin and forge. The last steps are (c3) and (c4); their gate on build-1: 1513 ran, 1512
+passed and 1 was skipped (root).
+- Step (c) is done: (c1) to (c4) and the interim's end (COMPLETED.md). Next: the two fixes owed
+  from 0.14.1, then the TLS policy (3).
+- Open: `identity::cluster_id_of` is still the first 16 bytes of SHA-256 over the CA's key; the
+  design does not say whether it moves to the Suite's hash.
 - Sync to a Pi without keeping file times (`rsync -rlp`, not `-a`), or ninja may rebuild nothing.
 - Dagda, Ilmarinen and Manannan have priority on the cluster; claim only what a step needs.
 - Lugh may send its 0.15.0 needs (an ML-DSA-65 JWS Signer and Verifier beside ES256 and EdDSA; the
   Suite's Entropy, Aead, Kdf, Mac and Hash; custody v2 and the derive() re-seal path). They are
   checked against what (2) already offers and go into the plan when they arrive.
 
-**The interim, until (c).** The CA, the node certificate credential
-(`SigningKey::from_pkcs8`), handshake v2 and DNNREV01 revocations handle ES256 and Ed25519 only.
-Until then:
-- `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` build `StandardSuite(es256)`;
-- node tests that use certificates build `Io(es256)`;
-- custody_tool_test opens custody with an es256 suite;
-- RevocationStore.KeepsTheCasOnlyAndPersists uses an es256 CA.
-
-They all move to ML-DSA-65 together at (c).
-
 **Next, in order. Each step is test first.**
-1. **(c): handshake v3 in `net/channel`.**
-   - `Credentials` and the handshake take the Suite: Kem X25519MLKEM768, Signer and Verifier
-     ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384 ("dannan/keys/3"), Aead frames.
-   - Versions [3] only.
-   - Larger hello and ack limits (`max_handshake_blob`), replacing the 512-byte signature bound.
-   - `identity::free_of_rsa` learns ML-DSA and SLH-DSA.
-   - Revocations move to DNNREV02, with a signature cap of about 32 KiB. Proof: return
-     RevocationStore.KeepsTheCasOnlyAndPersists to ML-DSA-65. On DNNREV01 it fails every time
-     ("blob too large" reading back a 3309-byte signature); it was seen on 2026-12-07.
-   - `dannan-custody upgrade` moves a 0.14 `<state>/identity/revocations` aside to
-     `revocations.v1` and says so (Decisions). The store stays strict. Test first: an upgraded
-     node with an old file starts, and the file is kept as revocations.v1.
-   - Fingerprints become SHA-384.
-   - The tools, node certificates and tests leave es256 together.
 2. **Two fixes owed from 0.14.1.**
    - Exchange keeps its own copy of the head, client and scheme, taken in `headed()` on the
      strand. The test: answer, let a second request with other fields arrive, then read the old
@@ -69,6 +46,11 @@ They all move to ML-DSA-65 together at (c).
    - The check allows `crypto/openssl/standard.h`.
    - Supervisor.ADirectoryThatCannotBeListedIsWarnedOf gets a fake filesystem. Dagda waits for
      this Ports commit.
+   - `contract::steady_time_source()` (contract/time_source.h:81) is a function-static default
+     clock that the listener and server overloads without a TimeSource fall back to (Lir,
+     2026-12-07). Remove those overloads so every caller hands in its clock from the root, and
+     tell the consumers when they go: Ilmarinen's ilmarinend uses them
+     (tools/ilmarinend.cpp:220-230).
 5. **Hidden symbol visibility.**
    - Export macros.
    - Drop the abi suppressions this makes unneeded.

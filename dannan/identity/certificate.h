@@ -17,6 +17,8 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/crypto/ports.h"
+#include "dannan/identity/crypto.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/identity/signing.h"
 #include "dannan/net/codec.h"
@@ -64,8 +66,9 @@ class Certificate {
   bool is_ca() const;
   // As "CN=name".
   std::string subject() const;
-  // SHA-256 of the DER.
-  Hash256 fingerprint() const;
+  // `hash` (the Suite's: SHA-384) over the DER. A hash of other than 48 bytes makes none
+  // (std::invalid_argument).
+  Digest48 fingerprint(const crypto::Hash& hash) const;
   // The subjectAltNames it carries that are DNS names, IP addresses or URIs, in its order: an
   // address as text (dotted IPv4, RFC 5952 IPv6), the others as written. Other kinds, and an
   // address of neither 4 nor 16 octets, are not listed. Matching a name against them is the
@@ -93,8 +96,9 @@ std::array<uint8_t, 16> cluster_id_of(const Certificate& ca);
 std::string check_node_certificate(const Certificate& node, const Certificate& ca, uint64_t now_unix_ms);
 
 // The stack takes no RSA (0.12.3, the maintainer: RSA-2048 may have been broken). Whether an
-// X.509 certificate is free of it: its key EC, Ed25519 or Ed448, and its own signature ECDSA,
-// Ed25519 or Ed448. False for a null certificate.
+// X.509 certificate is free of it: its key EC, Ed25519, Ed448, ML-DSA or SLH-DSA, and its own
+// signature ECDSA, Ed25519, Ed448, ML-DSA or SLH-DSA (0.15.0: the pure parameter sets, not the
+// prehashed ones). False for a null certificate.
 bool free_of_rsa(const x509_st* certificate) noexcept;
 
 // What every TLS context of this library is given, either end: no static RSA key exchange

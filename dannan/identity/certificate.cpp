@@ -20,6 +20,8 @@
 #include <openssl/x509v3.h>
 #include <sys/socket.h>
 
+#include <algorithm>
+#include <array>
 #include <ctime>
 #include <stdexcept>
 
@@ -179,7 +181,13 @@ std::string Certificate::subject() const {
   return std::string(data, static_cast<size_t>(size));
 }
 
-Hash256 Certificate::fingerprint() const { return sha256(der()); }
+Digest48 Certificate::fingerprint(const crypto::Hash& hash) const {
+  Digest48 out;
+  if (hash.size() != out.bytes.size()) throw std::invalid_argument("a fingerprint is a 48-byte digest");
+  const auto digest = hash.digest(der());
+  std::copy_n(digest.begin(), out.bytes.size(), out.bytes.begin());
+  return out;
+}
 
 std::array<uint8_t, 16> cluster_id_of(const Certificate& ca) {
   const auto hash = sha256(ca.public_key());
@@ -210,10 +218,26 @@ std::string check_node_certificate(const Certificate& node, const Certificate& c
   return {};
 }
 
+namespace {
+
+// ML-DSA and SLH-DSA, pure: a key of one and a signature by one share the parameter set's id.
+constexpr std::array<int, 15> post_quantum_signers{NID_ML_DSA_44,          NID_ML_DSA_65,          NID_ML_DSA_87,          NID_SLH_DSA_SHA2_128s,
+                                                   NID_SLH_DSA_SHA2_128f,  NID_SLH_DSA_SHA2_192s,  NID_SLH_DSA_SHA2_192f,  NID_SLH_DSA_SHA2_256s,
+                                                   NID_SLH_DSA_SHA2_256f,  NID_SLH_DSA_SHAKE_128s, NID_SLH_DSA_SHAKE_128f, NID_SLH_DSA_SHAKE_192s,
+                                                   NID_SLH_DSA_SHAKE_192f, NID_SLH_DSA_SHAKE_256s, NID_SLH_DSA_SHAKE_256f};
+
+bool post_quantum_key(const EVP_PKEY* key) noexcept {
+  return std::any_of(post_quantum_signers.begin(), post_quantum_signers.end(), [key](int nid) { return EVP_PKEY_is_a(key, OBJ_nid2sn(nid)) == 1; });
+}
+
+}  // namespace
+
 bool free_of_rsa(const X509* certificate) noexcept {
   if (!certificate) return false;
   const EVP_PKEY* key = X509_get0_pubkey(certificate);
-  if (!key || !(EVP_PKEY_is_a(key, "EC") || EVP_PKEY_is_a(key, "ED25519") || EVP_PKEY_is_a(key, "ED448"))) return false;
+  if (!key || !(EVP_PKEY_is_a(key, "EC") || EVP_PKEY_is_a(key, "ED25519") || EVP_PKEY_is_a(key, "ED448") || post_quantum_key(key))) return false;
+  const int signature = X509_get_signature_nid(certificate);
+  if (std::find(post_quantum_signers.begin(), post_quantum_signers.end(), signature) != post_quantum_signers.end()) return true;
   int digest = NID_undef;
   int signer = NID_undef;
   if (OBJ_find_sigid_algs(X509_get_signature_nid(certificate), &digest, &signer) != 1) return false;

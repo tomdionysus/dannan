@@ -3,6 +3,27 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 steps (c3) and (c4), and the interim's end, 2026-12-07 (`feature/crypto-ports`)
+
+- **The interim's end** (01385f4): `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench`
+  build the default `StandardSuite` (ML-DSA-65); node_test's `Io` takes no algorithm, its wrong-key
+  case uses a key of the cluster's algorithm, and a peer's key is verified through the Suite's
+  Verifier; custody_tool_test opens custody with the default suite. Gate on build-1 (-j2): 1510
+  ran, 1508 passed, 1 skipped (root), 1 failed (that verify line, still on `identity::verify`);
+  fixed in the same unpushed commit, then Node.* and CustodyTool.*: 94 of 94; no warnings.
+- **(c3)**: `identity::free_of_rsa` accepts the pure ML-DSA and SLH-DSA keys and signatures
+  (Certificate.PostQuantumCertificatesAreFreeOfRsa); `Certificate::fingerprint(hash)` is a
+  `Digest48`, the Suite's SHA-384 over the DER, and a hash of another size is refused
+  (Certificate.TheFingerprintIsTheSuitesDigestOfTheDer); `dannan-ca show` prints it so.
+- **(c4)**: `dannan-custody upgrade` moves a DNNREV01 `identity/revocations` to
+  `revocations.v1` before the custody changes, and says so on stderr; a DNNREV02 set stays
+  (CustodyTool.UpgradeMovesAVersion1RevocationSetAside).
+- Red on build-1, the new tests against the old code: both failed (free_of_rsa false on every
+  post-quantum certificate; the set left in place). The fingerprint test does not compile on the
+  old API. Green: 1513 ran, 1512 passed, 1 skipped (root), no warnings.
+- Docs: CHANGELOG (DNNREV02, the fingerprint, free_of_rsa, the tools), docs/guide/nodes.md (the
+  upgrade's revocation set).
+
 ## 0.15.0 step (c2), 2026-12-07: revocations in DNNREV02 (`feature/crypto-ports`)
 
 - The revocation set is DNNREV02: its signatures run to `identity::max_revocation_signature`,

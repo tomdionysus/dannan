@@ -17,6 +17,15 @@
   Revocations are signed under "dannan/revocation/2"; one from an earlier `dannan-ca` is refused.
   `identity::RevocationStore` takes the Suite's `Certificates` and `Verifier`, and a node checks its
   own certificate and every revocation through them.
+- Breaking: a node's revocation set is version 2 (`DNNREV02`), its signatures up to 32 KiB, room for
+  every signer the Suite offers (SLH-DSA-SHA2-256s's are 29,792 bytes). A 0.14 set (`DNNREV01`) is
+  not read; `dannan-custody upgrade` moves it to `identity/revocations.v1` and says so.
+- Breaking: `Certificate::fingerprint(hash)` is a `Digest48`, the Suite's hash (SHA-384) over the
+  DER, in place of SHA-256; `dannan-ca show` prints it so.
+- `identity::free_of_rsa`, and so TLS's chain check, accepts ML-DSA and SLH-DSA keys and
+  signatures (the pure parameter sets) beside ECDSA, Ed25519 and Ed448.
+- `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and
+  node keys are ML-DSA-65.
 - Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it
   (HKDF-SHA256), for re-sealing once; `crypto::Suite::kdf_v1` supplies it. Both go in 0.16.0.
 
