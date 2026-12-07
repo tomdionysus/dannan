@@ -356,6 +356,36 @@ TEST(HttpServer, OneHundredContinueComesWithTheFirstReadOnly) {
   EXPECT_TRUE(refused.ended());
 }
 
+// A failed 100 Continue write fails the read that asked for it, once: the handler is told, not left
+// waiting (0.14.1's review). The link is severed before the read, so the write fails every time.
+TEST(HttpServer, AFailedOneHundredContinueFailsTheReadOnce) {
+  // Held weakly: the link must go with the server's io context, not outlive it.
+  auto link = std::make_shared<std::weak_ptr<listen::MemoryLink>>();
+  auto calls = std::make_shared<std::atomic<int>>(0);
+  auto told = std::make_shared<std::promise<bool>>();
+  Router router;
+  router.add(Verb::post, "/push", [link, calls, told](std::shared_ptr<Exchange> exchange) {
+    if (auto held = link->lock()) held->sever();
+    exchange->read_body(16, [calls, told, exchange](std::optional<std::string> piece, std::string) {
+      if (calls->fetch_add(1) == 0) told->set_value(piece.has_value());
+    });
+  });
+  {
+    Served served(std::move(router));
+    auto injected = served.listener.inject(served.io.context.get_executor());
+    *link = injected.link;
+    static const std::string request = "POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n";
+    std::promise<void> sent;
+    asio::async_write(*injected.client, asio::buffer(request), [&sent](boost::system::error_code, size_t) { sent.set_value(); });
+    sent.get_future().wait();
+    auto future = told->get_future();
+    ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
+    EXPECT_FALSE(future.get());
+  }
+  // The server has stopped: nothing more can call it.
+  EXPECT_EQ(calls->load(), 1);
+}
+
 TEST(HttpServer, AnAnswerIsStreamedInPieces) {
   Router router;
   router.add(Verb::get, "/stream", [](std::shared_ptr<Exchange> exchange) {
@@ -439,6 +469,31 @@ TEST(HttpServer, AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHan
   EXPECT_EQ(client.answer().result(), Status::ok);
   client.send(get("/next"));
   EXPECT_EQ(client.answer().result(), Status::accepted);
+}
+
+// An exchange keeps its own request's head, client and scheme: read after its answer, while the
+// connection's next request is in flight, it still names its own (0.14.1's review). The read is made
+// in the next request's handler, so the order is fixed.
+TEST(HttpServer, AnExchangeKeepsItsOwnHeadAfterItsAnswer) {
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  Router router;
+  router.add(Verb::get, "/held", [held](std::shared_ptr<Exchange> exchange) {
+    exchange->respond({});
+    *held = std::move(exchange);
+  });
+  router.add(Verb::get, "/next", [held](std::shared_ptr<Exchange> exchange) {
+    const auto& stale = **held;
+    Response seen;
+    seen.body = std::string(stale.head().target()) + " " + std::string(stale.head()["X-Mark"]) + " " + stale.scheme() + " " + stale.client().to_string();
+    held->reset();
+    exchange->respond(std::move(seen));
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/held", "X-Mark: one\r\n"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  client.send(get("/next", "X-Mark: two\r\n"));
+  EXPECT_EQ(client.answer().body(), "/held one http 127.0.0.1");
 }
 
 TEST(HttpServer, AnExchangeCalledAfterItsAnswerTouchesNothingOfTheNextRequest) {
