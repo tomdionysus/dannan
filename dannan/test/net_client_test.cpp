@@ -24,6 +24,7 @@
 #include <mutex>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/client.h"
 #include "dannan/net/server.h"
 #include "dannan/test/fixtures/cluster_key.h"
@@ -47,7 +48,9 @@ constexpr MessageType sluggish_throw{1203};
 constexpr MessageType hurried{1204};
 constexpr MessageType noticed{4242};
 
+// An io context on its own threads, and the Suite its nodes use.
 struct Io {
+  crypto::openssl::StandardSuite crypto;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -61,10 +64,10 @@ struct Io {
   }
 };
 
-identity::ClusterKey cluster_key() {
+Credentials cluster_key(const crypto::Suite& suite) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "client test";
-  return test::load_cluster_key(dir.path() / "k");
+  return Credentials(suite, test::load_cluster_key(dir.path() / "k"));
 }
 
 std::shared_ptr<const RouteTable> table() {
@@ -123,7 +126,7 @@ struct Node {
     self.id = identity::NodeId::random();
     self.host = "127.0.0.1";
     self.capabilities = capabilities;
-    const auto key = cluster_key();
+    const auto key = cluster_key(io.crypto.suite());
     ServerOptions server_options;
     server_options.credentials = key;
     server_options.local = [this] { return self; };
@@ -1063,7 +1066,8 @@ TEST(Broadcast, ABackedUpPeerIsSkippedWithoutWaiting) {
   std::promise<void> shaken;
   listener.async_accept([&, held](const boost::system::error_code&, asio::ip::tcp::socket tcp) {
     *held = Session::Socket(io.context, Session::Socket::protocol_type(AF_INET, SOCK_STREAM), tcp.release());
-    async_accept_handshake(*held, cluster_key(), silent, 256 * 1024, {"127.0.0.1", 1}, [&](std::exception_ptr, Established) { shaken.set_value(); });
+    async_accept_handshake(*held, cluster_key(io.crypto.suite()), silent, 256 * 1024, {"127.0.0.1", 1},
+                           [&](std::exception_ptr, Established) { shaken.set_value(); });
   });
   // 32 MiB to a peer that reads nothing: more than the socket's buffers hold.
   (void)a.client->call(silent, slow, Bytes(32 * 1024 * 1024, 1), FrameType::control, io.context.get_executor(), [](CallOutcome) {});

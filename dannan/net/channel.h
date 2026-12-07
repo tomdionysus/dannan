@@ -18,6 +18,7 @@
 #include <string>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/suite.h"
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/identity/crypto.h"
@@ -30,42 +31,52 @@
 // The authenticated channel, without I/O: the handshake and its sealed
 // frames as functions over bytes. The transport moves the bytes; everything
 // that decides whether they are right is here, where it can be tested alone.
+// Every primitive is the credentials' Suite's (TODO/2026-12-06-crypto-ports.md,
+// "The wire: handshake v3"); nothing here names an algorithm.
 //
-// Handshake. The client's hello says the wire versions it speaks, its frame
-// limit, the lane, its node id, a fresh nonce, an ephemeral X25519 key, why
-// it connects (with the path token of a punched or relayed connection) and
-// its node record; then one proof per version it can prove, each naming the
-// cluster it proves membership of:
+// Handshake, wire version 3 only (every cluster restarts onto it together).
+// The client's hello says the wire versions it speaks, its frame limit, the
+// lane, its node id, a fresh nonce, the Suite's key exchange (its id and an
+// ephemeral public key), why it connects (with the path token of a punched or
+// relayed connection) and its node record; then one proof per credential it
+// holds, each naming the cluster it proves membership of:
 //
-//   version 1: a cluster key's HMAC under "dannan/hello/1";
-//   version 2: the node's certificate and an ES256 or Ed25519 signature by
-//              its key under "dannan/hello/2" (TODO/2026-11-04-identity.md).
+//   cluster key: the Suite's Mac under the key's auth secret over
+//                "dannan/hello/3", the hello and the cluster id;
+//   certificate: the node's certificate and its key's signature (the Suite's
+//                identity algorithm) over the same.
 //
-// The server picks the highest version both speak that the hello proves for
-// the server's own cluster (none: refused) and answers with an ack (the
-// version, the smaller frame limit, the lane, its id, nonce, key and record,
-// and the address the connection came from) proved the same way over hello
-// and ack. A certificate is checked against the cluster's CA at the
-// receiver's clock, must name the node the hello or ack names, and must not
-// be revoked. Each side derives its send and receive keys by HKDF over the
-// X25519 secret, salted with the proof's secret (v1) or the cluster id (v2),
-// bound to the transcript, both node ids and both nonces. The session id is
-// the client's nonce.
+// The server takes the certificate proof if both ends hold certificates of
+// one cluster, else the cluster key's (neither: refused), and answers with an
+// ack (the version, the smaller frame limit, the lane, its id, nonce, the key
+// exchange's ciphertext and record, and the address the connection came from)
+// proved the same way over hello and ack under "dannan/ack/3", the proof's
+// kind first. A certificate is checked against the cluster's CA at the
+// receiver's clock, must name the node the hello or ack names, and must not be
+// revoked. Each side derives its send and receive keys by the Suite's Kdf over
+// the exchange's shared secret, salted with the key's auth secret or the
+// cluster id, under "dannan/keys/3" with the direction, the Suite's Hash of the
+// transcript, both node ids and both nonces. The session id is the client's
+// nonce.
 //
 // Frames. A 28-byte header (magic, frame type, flags, message type, payload
 // size, counter, request id), a 12-byte nonce, a 16-byte tag, then the
-// payload under AES-256-GCM with the header as associated data. Each
-// direction counts its frames from 1; a frame out of sequence is refused.
+// payload under the Suite's frames Aead (a 32-byte key) with the header as
+// associated data. Each direction counts its frames from 1; a frame out of
+// sequence is refused.
 namespace dannan::net {
 
 // The wire versions this build speaks. Rolling upgrades: a node speaks a
 // range, the server picks the highest common version, and nothing is
 // negotiated below a node's own minimum.
-inline constexpr uint16_t min_wire_version = 1;
-inline constexpr uint16_t max_wire_version = 2;
+inline constexpr uint16_t min_wire_version = 3;
+inline constexpr uint16_t max_wire_version = 3;
 inline constexpr size_t min_frame_size = 4 * 1024;
 inline constexpr size_t max_frame_size = 4 * 1024 * 1024;
-inline constexpr size_t max_handshake_blob = 16384;
+// A hello or an ack: a post-quantum certificate (about 5.6 KB for ML-DSA-65), its signature (3309
+// bytes), the key exchange's key or ciphertext and the node record, with room for a larger
+// signature algorithm (SLH-DSA).
+inline constexpr size_t max_handshake_blob = 64 * 1024;
 inline constexpr size_t frame_header_size = 28;
 inline constexpr size_t frame_overhead = frame_header_size + 12 + 16;
 
@@ -96,38 +107,42 @@ struct Expected {
   identity::NodeId peer;
 };
 
-// A node certificate and what it is checked against (wire version 2).
+// A node certificate and what it is checked against.
 struct CertificateCredential {
   identity::Certificate ca;
   identity::Certificate own;
-  identity::SigningKey key;
+  // The node key, PKCS#8 for the Suite's identity signer (key custody's), shared by copies.
+  std::shared_ptr<const identity::Secret> key;
   // Whether a peer's certificate is revoked; null: none is.
   std::function<bool(const identity::Certificate&)> revoked;
   const contract::WallClock* wall = &contract::system_wall_clock();
 };
 
-// How a node proves itself and checks its peers: a cluster key (version 1),
-// a certificate (version 2), or both while a cluster moves from one to the
-// other. A cluster key converts to one.
+// How a node proves itself and checks its peers: a cluster key, a certificate,
+// or both while a cluster moves from one to the other; and the Suite every
+// handshake and frame is made with.
 struct Credentials {
   Credentials() = default;
-  Credentials(identity::ClusterKey cluster_key) : key(std::move(cluster_key)) {}  // NOLINT: a key is a credential
-  explicit Credentials(CertificateCredential certificate_credential) : certificate(std::move(certificate_credential)) {}
+  Credentials(const crypto::Suite& crypto, identity::ClusterKey cluster_key) : suite(&crypto), key(std::move(cluster_key)) {}
+  Credentials(const crypto::Suite& crypto, CertificateCredential certificate_credential) : suite(&crypto), certificate(std::move(certificate_credential)) {}
 
+  // Must outlive every handshake and session made with these; a handshake without one is
+  // std::logic_error.
+  const crypto::Suite* suite = nullptr;
   std::optional<identity::ClusterKey> key;
   std::optional<CertificateCredential> certificate;
   // Whether an authenticated peer, by the record it sent, may join: empty, or why not (a
   // slot table that differs, say). Both sides ask it; null: every peer may.
   std::function<std::string(const membership::NodeRecord& peer)> admit;
-  // The versions to speak (0.13.0, the audit): {2, 2} is "certificates only" for a node that
-  // holds a cluster key too. None: every version these prove.
+  // The versions to speak (0.13.0, the audit). None: every version this build speaks. A node that
+  // holds a cluster key too speaks certificates only by leaving `key` empty.
   std::optional<WireVersions> speak;
   // What a peer's record in a handshake is held to: the same on every node of a cluster
   // (NodeConfig::roster_limits.records).
   membership::RecordLimits record_limits;
 
-  // The versions to speak: `speak`, or those these prove (1 with a key, 2 with a certificate).
-  // Throws std::logic_error with neither.
+  // The versions to speak: `speak`, or every version this build speaks. Throws std::logic_error
+  // with neither a key nor a certificate.
   WireVersions versions() const;
 };
 
@@ -160,9 +175,11 @@ struct Established {
   // The client's side only: its own address as the server's socket saw it,
   // the received/rport idea; how a node learns its candidate addresses.
   Endpoint observed;
-  // Version 2: the peer's certificate, checked.
+  // The peer's certificate, checked, when it proved itself by one.
   std::optional<identity::Certificate> peer_certificate;
   SessionKeys keys;
+  // The Suite the handshake was made with; the frames are sealed and opened under it.
+  const crypto::Suite* suite = nullptr;
 };
 
 // Throws std::invalid_argument unless 4 KiB <= size <= 4 MiB.
@@ -174,8 +191,9 @@ void validate_frame_limit(size_t size);
 class ClientHandshake {
  public:
   // Throws std::invalid_argument for a frame limit outside 4K..4M, a version
-  // range the credentials cannot prove, or a token without a purpose that
-  // takes one. `versions` defaults to what the credentials prove.
+  // range this build does not speak, or a token without a purpose that takes
+  // one; std::logic_error for credentials without a Suite or a proof.
+  // `versions` defaults to the credentials'.
   ClientHandshake(Credentials credentials, membership::NodeRecord local, size_t max_frame, Lane lane, Purpose purpose = Purpose::ordinary, PathToken token = {},
                   std::optional<WireVersions> versions = std::nullopt);
   ~ClientHandshake();
@@ -195,7 +213,7 @@ class ClientHandshake {
   Purpose _purpose;
   WireVersions _versions;
   std::array<uint8_t, 32> _nonce{};
-  identity::X25519KeyPair _ephemeral;
+  crypto::KemKeyPair _ephemeral;
   Bytes _hello;
   Bytes _blob;
 };
@@ -211,9 +229,10 @@ struct ServerReply {
 // none, and both go back as the observed address. A listening server
 // expects ordinary hellos (`expected` null); the acceptor of a punched or
 // relayed connection names what it expects, and anything else is refused.
-// `versions` defaults to what the credentials prove. Throws
-// HandshakeRefused for a hello that does not authenticate or agree,
-// std::invalid_argument for a frame limit outside 4K..4M.
+// `versions` defaults to the credentials'. Throws HandshakeRefused for a
+// hello that does not authenticate or agree, std::invalid_argument for a
+// frame limit outside 4K..4M, std::logic_error for credentials without a
+// Suite.
 ServerReply server_handshake(const Credentials& credentials, const membership::NodeRecord& local, size_t max_frame, std::span<const uint8_t> hello,
                              const Endpoint& remote, const Expected* expected = nullptr, std::optional<WireVersions> versions = std::nullopt);
 
@@ -229,7 +248,8 @@ struct WireFragment {
 // Seals one direction's frames. Single owner: the session's writer.
 class FrameSealer {
  public:
-  // The table is the node's, shared by every session.
+  // The table is the node's, shared by every session. Throws std::invalid_argument for a session
+  // without a Suite or a table.
   FrameSealer(const Established& session, std::shared_ptr<const RouteTable> routes);
   ~FrameSealer();
   // The frame as it goes on the wire. Throws std::invalid_argument for a
@@ -242,6 +262,8 @@ class FrameSealer {
   void use_nonces_for_test(std::function<std::array<uint8_t, 12>()> nonces) { _nonces = std::move(nonces); }
 
  private:
+  const crypto::Aead& _aead;
+  crypto::Entropy& _entropy;
   std::array<uint8_t, 32> _key;
   Lane _lane;
   size_t _max_frame;
@@ -257,7 +279,8 @@ inline constexpr size_t pooled_frame_least = 16 * 1024;
 // refused before its body is read. Single owner: the session's reader.
 class FrameOpener {
  public:
-  // `buffers`, if given, is where an opened frame's bytes come from.
+  // `buffers`, if given, is where an opened frame's bytes come from. Throws std::invalid_argument
+  // for a session without a Suite or a table.
   FrameOpener(const Established& session, std::shared_ptr<const RouteTable> routes, std::shared_ptr<sched::BufferPool> buffers = {});
   ~FrameOpener();
   // Checks a header and returns the bytes that follow it (nonce, tag and
@@ -269,6 +292,7 @@ class FrameOpener {
   uint64_t counter() const noexcept { return _counter; }
 
  private:
+  const crypto::Aead& _aead;
   std::array<uint8_t, 32> _key;
   Lane _lane;
   size_t _max_frame;

@@ -27,6 +27,7 @@
 #include <future>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/server.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -38,7 +39,9 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
+// An io context on its own threads, and the Suite its sessions use.
 struct Io {
+  crypto::openssl::StandardSuite crypto;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -52,10 +55,10 @@ struct Io {
   }
 };
 
-identity::ClusterKey key_from(const std::string& secret) {
+Credentials key_from(const Io& io, const std::string& secret) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << secret;
-  return test::load_cluster_key(dir.path() / "k");
+  return Credentials(io.crypto.suite(), test::load_cluster_key(dir.path() / "k"));
 }
 
 membership::NodeRecord record(const std::string& host) {
@@ -67,7 +70,7 @@ membership::NodeRecord record(const std::string& host) {
 
 std::shared_ptr<const RouteTable> routes() { return std::make_shared<const RouteTable>(RouteTable::with_dannan_types()); }
 
-ServerOptions options(const identity::ClusterKey& key) {
+ServerOptions options(const Credentials& key) {
   ServerOptions out;
   out.credentials = key;
   const auto self = record("127.0.0.1");
@@ -84,7 +87,7 @@ struct Dialled {
   std::string refused;
 };
 
-Dialled dial(Io& io, uint16_t port, const identity::ClusterKey& key, Lane lane = Lane::control) {
+Dialled dial(Io& io, uint16_t port, const Credentials& key, Lane lane = Lane::control) {
   asio::ip::tcp::socket tcp(io.context);
   tcp.connect({asio::ip::address_v4::loopback(), port});
   auto socket = std::make_shared<Session::Socket>(io.context, Session::Socket::protocol_type(AF_INET, SOCK_STREAM), tcp.release());
@@ -130,7 +133,7 @@ bool eventually(const std::function<bool()>& condition) {
 
 TEST(Server, AnswersADialledSessionsCalls) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   auto dialled = dial(io, server.bound_port(), key);
@@ -146,7 +149,7 @@ TEST(Server, AnswersADialledSessionsCalls) {
 // Finished sessions are reaped: the count follows them down.
 TEST(Server, ReapsSessionsThatEnd) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   std::vector<std::shared_ptr<Session>> sessions;
@@ -167,7 +170,7 @@ TEST(Server, ReapsSessionsThatEnd) {
 // A probe authenticates and is closed: it never becomes a session.
 TEST(Server, AProbeAuthenticatesAndIsNeverASession) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   auto probe = dial(io, server.bound_port(), key, Lane::probe);
@@ -179,9 +182,9 @@ TEST(Server, AProbeAuthenticatesAndIsNeverASession) {
 
 TEST(Server, RefusesAnotherClustersKey) {
   Io io;
-  Server server(io.context, "127.0.0.1", 0, options(key_from("ours")), members_reply());
+  Server server(io.context, "127.0.0.1", 0, options(key_from(io, "ours")), members_reply());
   server.start();
-  const auto dialled = dial(io, server.bound_port(), key_from("theirs"));
+  const auto dialled = dial(io, server.bound_port(), key_from(io, "theirs"));
   EXPECT_FALSE(dialled.session);
   EXPECT_EQ(server.sessions(), 0u);
   server.stop();
@@ -191,7 +194,7 @@ TEST(Server, RefusesAnotherClustersKey) {
 // idle one is closed at once; the bound frees as they go.
 TEST(Server, BoundsUnauthenticatedConnections) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   auto opts = options(key);
   opts.max_pre_auth = 8;
   Server server(io.context, "127.0.0.1", 0, opts, members_reply());
@@ -228,7 +231,7 @@ TEST(Server, BoundsUnauthenticatedConnections) {
 // A connection that never completes its handshake is closed at the timeout.
 TEST(Server, ClosesAHandshakeThatNeverCompletes) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   auto opts = options(key);
   opts.handshake_timeout = 200ms;
   Server server(io.context, "127.0.0.1", 0, opts, members_reply());
@@ -314,7 +317,7 @@ TEST(PeerSocket, TheCallersOptionsAreApplied) {
 // a stranger what we speak.
 TEST(Server, ClosesAHelloOfAnotherVersionUnanswered) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), [](const membership::NodeRecord&, FrameType, const Message&) { return Handled::processed(); });
   server.start();
   ClientHandshake hello(key, record("127.0.0.1"), 65536, Lane::control);
@@ -368,7 +371,7 @@ TEST(PeerSocket, ChoosesBbrWhereOffered) {
 // loop catches around each connection's setup, and this must too.
 TEST(Server, ConnectionsResetAsTheyLandDoNotStopTheListener) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   for (int i = 0; i < 200; ++i) {
@@ -393,7 +396,7 @@ TEST(Server, ConnectionsResetAsTheyLandDoNotStopTheListener) {
 // an io thread, and takes connections again once they free.
 TEST(Server, OutOfDescriptorsItPausesAndRecovers) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   const int waiting = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -436,7 +439,7 @@ TEST(Server, OutOfDescriptorsItPausesAndRecovers) {
 // taken, and stop() does not wait on what the throw skipped.
 TEST(Server, AThrowInAdmittingClosesThatConnectionAndTheListenerGoesOn) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   auto opts = options(key);
   std::atomic<int> throws{3};
   opts.admit_hook = [&] {
