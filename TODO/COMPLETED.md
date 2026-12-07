@@ -3,6 +3,22 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step (c2), 2026-12-07: revocations in DNNREV02 (`feature/crypto-ports`)
+
+- The revocation set is DNNREV02: its signatures run to `identity::max_revocation_signature`,
+  32 KiB, room for every signer the ports offer (SLH-DSA-SHA2-256s signs in 29792 bytes; ML-DSA-65
+  in 3309). DNNREV01 is not read (dannan/identity/certificate.{h,cpp}).
+- Tests: new Revocation.TheSetIsVersionTwoAndHoldsEverySignerTheSuiteOffers;
+  RevocationStore.KeepsTheCasOnlyAndPersists back on ML-DSA-65.
+- Red on build-4 against the DNNREV01 codec: both failed (the magic, then "blob too large"; the
+  store's "cannot be read: blob too large").
+- Green on build-4, Release: dannan_tests 1510, 1509 passed and 1 skipped (root). No warnings.
+- The code went into eb9616a, under the plan note "Record the resume": a `git commit -a` took the
+  uncommitted (c2) files with the note. It was pushed before it was seen, and is not rewritten (no
+  force push); the branch lands on develop as one squash commit. Commits name their files from now on.
+- On the first green attempt ninja rebuilt nothing: `rsync -a` kept the sources' older times, so
+  the red build's objects looked current. Sync to a Pi without keeping times.
+
 ## 0.15.0 step (c1), 2026-12-07: handshake v3 through the Suite (`feature/crypto-ports`)
 
 - The wire is version 3 only (`min_wire_version` = `max_wire_version` = 3); a range without 3 is
