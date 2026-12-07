@@ -130,9 +130,6 @@ They all move to ML-DSA-65 together at (c).
 - **Macha**: D1's design note, after 0.15.0.
 
 **Waiting on the maintainer**
-- **The forge:** a stray branch named HEAD, which needs deleting.
-- **The local CLAUDE.md:** its pointer to the laws (Macha's copy, where Dannan now has its own).
-  It changes only on his direct word.
 - **Dependabot:** Dannan's two pull requests (actions/checkout 4 to 7, codecov-action 5 to 7) are
   held.
 - **The open defect:** a retiring session can close "peer closed" instead of "retired".
