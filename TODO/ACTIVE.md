@@ -38,7 +38,7 @@ pushed to origin and forge.
     Relaxation per listener.
   - the free `identity::random_bytes` and the identity free functions stay (the kept code); a
     consumer's IoC check may forbid them. Dannan's own use (`identity/node_id.cpp`) goes in step 4.
-  - the sanitized -dev packages: the release after 0.15.0, arm64 only.
+  - the sanitized -dev packages: 0.16.0, arm64 only.
 - **Lir** (answered 2026-12-07): atomic commit across names is in 0.15.0 (item 26 below); DTLS and
   UDP for `dannan::listen` stay after 0.15.0, unscheduled, until a consumer needs them first; a
   retire command in the node-program helper is after 0.15.0 (the helper's `before_start` and
@@ -115,8 +115,8 @@ pushed to origin and forge.
     requirement, not a design): write or clear one register only if nothing under a name prefix
     changed since revision R, absent names and phantoms included. transact() guards a fixed,
     named list of names in each part, with no prefix or range guard, so it does not cover this.
-    Lir takes that to the maintainer as an open question before redrawing; Dannan adds nothing
-    until it is ruled.
+    Ruled by the maintainer (2026-12-07, relayed by Lir): Dannan adds the prefix guard after
+    transact, in 0.16.0 (below).
   - Ath's ask is a one-shot `transact()` over 2 to 4 registers, with the slot named, sometimes
     across slots. It also wants several nodes per process, which step (4) gives.
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.**
@@ -131,7 +131,7 @@ pushed to origin and forge.
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
-- **Lir**: the maintainer's ruling on a prefix guard (transact() guards named lists only); the
+- **Lir**: the prefix guard (0.16.0, after transact; Lir builds nothing until it ships); the
   helper's retire command (0.16.0) and DTLS/UDP after it.
 - **Macha**: starts its PQC step 4 from the 0.15.0 tag.
 - **Dagda**:
@@ -176,7 +176,10 @@ pushed to origin and forge.
 ## After 0.15.0
 
 0. **0.16.0 is the first minor after 0.15.0** (2026-12-07, the audit): the packaging below
-   first, then Aonbharr's D-list, then Kvasir's four asks behind it. `dannan::ssh`, on hold, takes
+   first, then the prefix guard (Lir's, ruled by the maintainer 2026-12-07: write or clear one
+   register only if nothing under a name prefix was written or cleared since revision R, phantoms
+   and clears included; refused with the current revision, checked where the write applies),
+   then Aonbharr's D-list, then Kvasir's four asks behind it. `dannan::ssh`, on hold, takes
    no number until it is taken up.
 1. **`dannan::ssh`. On hold, with no consumer.**
    - What it would be:
@@ -251,6 +254,10 @@ once they are on apt.
 
 ## Decisions
 
+- **A prefix guard after transact** (the maintainer, 2026-12-07, relayed by Lir): one register
+  written or cleared only if nothing under a name prefix changed since revision R, phantoms and
+  clears included, refused with the current revision. Placed in 0.16.0 after the packaging (0.15.0
+  is the crypto mission, and Lir builds nothing until it ships, so nothing waits in 0.15.0).
 - **Tags without asking** (the maintainer, 2026-12-07, relayed): a minor or patch is tagged as soon
   as its full gate passes; a major bump is still his. Each tag is reported to the coordinating
   session and its debs staged to tomcully-apt/incoming; he is told what to sign. Every consumer is
