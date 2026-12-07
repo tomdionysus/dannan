@@ -116,8 +116,10 @@ class KeyCustody {
   // under `label` (its own: "dagda/node-local/1") through the Suite's Kdf. Throws
   // std::invalid_argument for an empty label.
   Secret derive(std::string_view label, size_t size = 32) const { return derive(_kdf, label, size); }
-  // The same through another Kdf: for a host re-sealing what it sealed under a version 1
-  // custody's derivation (HKDF-SHA256; for 0.15.x, the maintainer's ruling of 2026-12-07).
+  // The same through another Kdf. Two uses:
+  // - a host re-sealing what it sealed under a version 1 custody's derivation (HKDF-SHA256), as
+  //   the maintainer ruled on 2026-12-07;
+  // - a host keeping a key it has already published under that derivation.
   Secret derive(const crypto::Kdf& kdf, std::string_view label, size_t size = 32) const;
 
  private:

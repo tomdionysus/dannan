@@ -35,8 +35,12 @@ They all move to ML-DSA-65 together at (c).
    - the new Node and run_node_program signatures;
    - custody v2 and its upgrade;
    - the re-seal of node-local keys.
-2. **(d2): `dannan-ca` on `X509Certificates`, with an ML-DSA-65 CA.** Add the hosted Identity's
-   `derive_local_v1(label)` (Decisions).
+2. **(d2), written, waiting for a Pi to build and gate.** `dannan-ca` makes, issues and revokes
+   through `suite.certificates`; `RevocationStore` and the node's own-certificate and revocation
+   checks go through the Certificates and Verifier ports; `derive_local_v1(label)` on the hosted
+   Identity through `Suite::kdf_v1`. Tests: RevocationStore on the ports and refusing a v1-label
+   revocation; the node tests on a Suite-built CA; two-process: a node takes dannan-ca's
+   revocation; OpensItsKeyCustody checks derive_local_v1. The CA stays es256 until (c).
 3. **(c): handshake v3 in `net/channel`.**
    - `Credentials` and the handshake take the Suite: Kem X25519MLKEM768, Signer and Verifier
      ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384 ("dannan/keys/3"), Aead frames.
@@ -44,6 +48,9 @@ They all move to ML-DSA-65 together at (c).
    - Larger hello and ack limits (`max_handshake_blob`), replacing the 512-byte signature bound.
    - `identity::free_of_rsa` learns ML-DSA and SLH-DSA.
    - Revocations move to DNNREV02, with a signature cap of about 32 KiB.
+   - A node's `<state>/identity/revocations` from 0.14 (the old CA, the v1 label) makes the store
+     refuse to start. Settle it: `dannan-custody upgrade` moves it aside, or the new CA's store
+     ignores another format. Ask the maintainer with a recommendation (move it aside).
    - Fingerprints become SHA-384.
    - The tools, node certificates and tests leave es256 together.
 4. **Two fixes owed from 0.14.1.**
@@ -267,6 +274,8 @@ These are not reopened without asking. Each has its reason.
 - **Node-local keys move to HKDF-SHA384, and consumers re-seal** (the maintainer, 2026-12-07:
   "SHA-384, consumers re-seal").
   - The hosted Identity offers `derive_local_v1(label)` for 0.15.x only. It goes in 0.16.0.
+  - Its HKDF-SHA256 is `crypto::Suite::kdf_v1`, built in StandardSuite. Why: the node names no
+    adapter, and every root gets it with no change; it goes with derive_local_v1.
   - Dannan's own sealed counters are re-sealed by the upgrade.
 - **The crypto root helper is `crypto::openssl::StandardSuite`.** It is made once per
   composition root, and the IoC check allows it. Why: the stack's choice of algorithms is written

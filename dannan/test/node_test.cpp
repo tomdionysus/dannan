@@ -1445,10 +1445,17 @@ TEST(Node, OpensItsKeyCustody) {
   const net::Bytes message{1, 2, 3};
   EXPECT_TRUE(io.crypto.suite().verifier.verify(identity.node_public_key(), message, identity.sign(message)));
   EXPECT_EQ(identity.derive_local("dagda/node-local/1").size(), 32u);
+  // The version 1 derivation, from the same seal root, for a host re-sealing what it sealed under
+  // 0.14: HKDF-SHA256 where derive_local() is HKDF-SHA384.
+  const crypto::openssl::EvpHkdf sha256(crypto::algorithm::sha256);
+  const auto opened = identity::KeyCustody::open(dir.path() / "a", source, io.crypto.suite());
+  EXPECT_TRUE(identity.derive_local_v1("dagda/node-local/1") == opened.derive(sha256, "dagda/node-local/1"));
+  EXPECT_FALSE(identity.derive_local_v1("dagda/node-local/1") == identity.derive_local("dagda/node-local/1"));
   EXPECT_FALSE(b.context().identity().has_custody());
   EXPECT_TRUE(b.context().identity().node_public_key().empty());
   EXPECT_THROW(b.context().identity().sign(message), std::logic_error);
   EXPECT_THROW(b.context().identity().derive_local("x"), std::logic_error);
+  EXPECT_THROW(b.context().identity().derive_local_v1("x"), std::logic_error);
   EXPECT_TRUE(a.context().identity().derive_key("lir/1") == b.context().identity().derive_key("lir/1"));
   // Custody named but never made: the node refuses to start, saying so.
   auto missing = config(dir.path() / "c", key);
@@ -1500,10 +1507,32 @@ TEST(Node, KeepsNodeLocalCountersBesideCustody) {
   EXPECT_THROW(b.context().identity().note_counter("x", 1), std::logic_error);
 }
 
+// The cluster's CA as dannan-ca keeps it: a key from the Suite's Signer, certificates and
+// revocations through the Suite's Certificates.
+struct SuiteCa {
+  const crypto::Suite& suite;
+  crypto::Secret key;
+  identity::Certificate cert;
+  SuiteCa(const crypto::Suite& suite, uint64_t not_before_unix_ms)
+      : suite(suite),
+        key(suite.identity.generate()),
+        cert(suite.certificates.make_ca(suite.identity, key, "cluster", {not_before_unix_ms, identity::default_ca_validity})) {}
+  const identity::Certificate& certificate() const { return cert; }
+  identity::Certificate issue(const identity::NodeId& node, std::span<const uint8_t> public_key, uint64_t serial, uint64_t now_unix_ms) const {
+    return suite.certificates.issue_node(suite.identity, key, cert, node, public_key, serial, {now_unix_ms, identity::default_node_validity});
+  }
+  identity::Revocation revoke(const identity::NodeId& node, uint64_t serial, uint64_t now_unix_ms, std::string reason) const {
+    return suite.certificates.revoke(suite.identity, key, node, serial, now_unix_ms, std::move(reason));
+  }
+};
+
+uint64_t a_minute_ago() {
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()) - 60000;
+}
+
 // A node configured with a certificate: custody made, its id and key
 // certified by the cluster's CA.
-NodeConfig certified(const crypto::Suite& suite, const std::filesystem::path& state, const identity::CertificateAuthority& ca,
-                     std::vector<net::Endpoint> bootstrap) {
+NodeConfig certified(const crypto::Suite& suite, const std::filesystem::path& state, const SuiteCa& ca, std::vector<net::Endpoint> bootstrap) {
   const auto source = identity::KeySource::typed_passphrase(
       [] {
         const std::string p = "node";
@@ -1527,8 +1556,7 @@ NodeConfig certified(const crypto::Suite& suite, const std::filesystem::path& st
 TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   Io io(crypto::algorithm::es256);
   test::TempDir dir;
-  const auto ca = identity::CertificateAuthority::create(
-      "cluster", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 60000);
+  const SuiteCa ca(io.crypto.suite(), a_minute_ago());
   Node a(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "a", ca, {}));
   // No cluster key, so no key to derive hosted systems' keys from (until 0.15.0 it was all zeros).
   EXPECT_THROW((void)a.context().identity().derive_key("lir/1"), std::logic_error);
@@ -1551,7 +1579,7 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   EXPECT_TRUE(eventually([&] { return knows(a, b_id) && knows(a, c_id) && knows(b, c_id) && knows(c, b_id); }));
   EXPECT_TRUE(b.context().identity().certificate());
   // Another CA's node never gets in.
-  const auto stranger_ca = identity::CertificateAuthority::create("cluster", ca.certificate().not_before_unix_ms());
+  const SuiteCa stranger_ca(io.crypto.suite(), ca.certificate().not_before_unix_ms());
   Node stranger(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "s", stranger_ca, seed));
   stranger.start();
   std::this_thread::sleep_for(500ms);
@@ -1590,8 +1618,7 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
 TEST(Node, APeersCertificateAndTheCaAreGiven) {
   Io io(crypto::algorithm::es256);
   test::TempDir dir;
-  const auto ca = identity::CertificateAuthority::create(
-      "cluster", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 60000);
+  const SuiteCa ca(io.crypto.suite(), a_minute_ago());
   Node a(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "a", ca, {}));
   a.start();
   Node b(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "b", ca, {{"127.0.0.1", a.port()}}));
@@ -1624,7 +1651,7 @@ TEST(Node, RefusesACertificateThatIsNotItsOwn) {
   Io io(crypto::algorithm::es256);
   test::TempDir dir;
   const auto now_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
-  const auto ca = identity::CertificateAuthority::create("cluster", now_ms - 60000);
+  const SuiteCa ca(io.crypto.suite(), now_ms - 60000);
   auto mine = certified(io.crypto.suite(), dir.path() / "a", ca, {});
   auto theirs = certified(io.crypto.suite(), dir.path() / "b", ca, {});
   auto wrong_node = mine;
