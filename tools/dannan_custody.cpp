@@ -111,9 +111,8 @@ int main(int argc, char** argv) {
     std::cerr << "dannan-custody: standard output is closed; nothing was made or read\n";
     return 1;
   }
-  // Node keys are ECDSA P-256 until the CA issues over ML-DSA and handshake v3 signs through the
-  // Suite (0.15.0, steps (2) (d2) and (c)); dannan-ca, dannan-node and dannan-custody move together.
-  const crypto::openssl::StandardSuite crypto(crypto::algorithm::es256);
+  // The stack's Suite: the CA and node keys are ML-DSA-65.
+  const crypto::openssl::StandardSuite crypto;
   const auto& suite = crypto.suite();
   try {
     // show reads and never writes (Macha's review): a mistyped or fresh
