@@ -30,6 +30,9 @@
   "dannan/cluster-id/2": the auth key and the key's cluster id change with it. `cluster_key_v1`,
   given the SHA-256 adapters, opens a store's v1 data for 0.15.0 only, logging WARN once at
   startup; the release after deletes it. A `ClusterKey` keeps its Kdf alive.
+- **Breaking:** Dannan needs OpenSSL 3.5 or later (ML-KEM, ML-DSA and SLH-DSA). CMake and
+  the consumer's `find_package(dannan)` refuse an older one, and the packages depend on
+  `libssl-dev (>= 3.5)` (Ilmarinen's audit).
 - `identity::free_of_rsa`, and so TLS's chain check, accepts ML-DSA and SLH-DSA keys and
   signatures (the pure parameter sets) beside ECDSA, Ed25519 and Ed448.
 - `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and

@@ -200,7 +200,7 @@ dannan-node ... --cluster-identity-revocations revocation.bin
 ## Build from source
 
 Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.92.0 exactly (headers
-only), OpenSSL 3, yaml-cpp and zlib; GoogleTest for the tests. The stack's Boost is
+only), OpenSSL 3.5 or later, yaml-cpp and zlib; GoogleTest for the tests. The stack's Boost is
 the package `dannan-boost1.92-dev`
 ([dannan-boost](https://github.com/tomdionysus/dannan-boost)), installed under
 `/opt/dannan/boost-1.92.0`, where the build finds it.
