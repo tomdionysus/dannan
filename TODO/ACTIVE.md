@@ -373,6 +373,9 @@ Dated, from the design documents unless marked here, and not reopened
 without asking. A superseded decision stays listed, struck through in
 words, so a session does not re-derive it.
 
+- **Custody v2 before handshake v3** (2026-12-07): the v3 certificate proof signs with the node's
+  ML-DSA-65 key, which only custody v2 holds; a v1 custody is upgraded (`dannan-custody upgrade`),
+  keeping its seal root and making a new ML-DSA-65 node key, never opened as v1 by a 0.15.0 node.
 - **No Unix-domain listener in Dannan** (the maintainer, 2026-12-07, on Ilmarinen's SSH push
   reaching ilmarinend): "No. That's weirdo design, brittle and needlessly complex. Rethink." The
   forced command reaches the daemon over what Dannan already has (its TCP listener on loopback,
