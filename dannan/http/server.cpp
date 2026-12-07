@@ -388,8 +388,13 @@ struct Connection : std::enable_shared_from_this<Connection> {
       total_wait = contract::TimeWait::start(executor(), time, time.now() + *options.total, [self = shared_from_this()] {
         if (self->exchanging) self->abort();
       });
-    auto exchange =
-        std::make_shared<Exchange>(shared_from_this(), std::move(target.path), std::move(matched.parameters), std::move(target.query), options.body_limit);
+    // The exchange's own copy of its head, client and scheme: the parser is the next request's once
+    // this one is answered.
+    const auto peer = stream->peer().address();
+    auto client = detail::forwarded_client(request, peer, shared->options.trusted_proxies);
+    auto scheme = detail::forwarded_scheme(request, peer, shared->options.trusted_proxies, stream->is_tls() ? "https" : "http");
+    auto exchange = std::make_shared<Exchange>(shared_from_this(), request, std::move(client), std::move(scheme), std::move(target.path),
+                                               std::move(matched.parameters), std::move(target.query), options.body_limit);
     {
       contract::Lock lock(serials_mutex);
       serials[exchange.get()] = serial;
@@ -583,24 +588,29 @@ struct Connection : std::enable_shared_from_this<Connection> {
 
   // --- Bodies --------------------------------------------------------------
 
-  // `Expect: 100-continue` is answered by the first read.
-  void continue_then(std::function<void()> then) {
+  // `Expect: 100-continue` is answered by the first read. `then` is told once: empty, or why the
+  // interim answer could not be written (the connection is then aborted).
+  void continue_then(std::function<void(std::string why)> then) {
     if (continued || !parser || lowered(std::string(head()[bhttp::field::expect])) != "100-continue") {
       continued = true;
-      return then();
+      return then({});
     }
     continued = true;
     static const std::string interim = "HTTP/1.1 100 Continue\r\n\r\n";
     asio::async_write(*stream, asio::buffer(interim), [self = shared_from_this(), then = std::move(then)](boost::system::error_code error, size_t) {
-      if (error) return self->abort();
-      then();
+      if (error) {
+        self->abort();
+        return then("the 100 Continue could not be written: " + error.message());
+      }
+      then({});
     });
   }
 
   void read_body(uint64_t of, size_t room, uint64_t limit, std::function<void(std::optional<std::string>, std::string)> done) {
     if (!current(of) || closing || answered) return asio::post(executor(), [done = std::move(done)] { done(std::nullopt, "the exchange is over"); });
     if (parser->is_done()) return asio::post(executor(), [done = std::move(done)] { done(std::string(), {}); });
-    continue_then([self = shared_from_this(), room = std::max<size_t>(room, 1), limit, done = std::move(done)]() mutable {
+    continue_then([self = shared_from_this(), room = std::max<size_t>(room, 1), limit, done = std::move(done)](std::string why) mutable {
+      if (!why.empty()) return done(std::nullopt, std::move(why));
       auto piece = std::make_shared<std::string>(room, '\0');
       self->parser->get().body().data = piece->data();
       self->parser->get().body().size = piece->size();
@@ -651,23 +661,19 @@ void Server::Shared::finish_stop_locked(std::unique_lock<std::mutex>& lock) {
 
 // --- The exchange -----------------------------------------------------------
 
-Exchange::Exchange(std::shared_ptr<detail::Connection> connection, std::string path, std::map<std::string, std::string> parameters,
-                   std::multimap<std::string, std::string> query, uint64_t body_limit)
-    : _connection(std::move(connection)), _path(std::move(path)), _parameters(std::move(parameters)), _query(std::move(query)), _body_limit(body_limit) {}
+Exchange::Exchange(std::shared_ptr<detail::Connection> connection, Request head, asio::ip::address client, std::string scheme, std::string path,
+                   std::map<std::string, std::string> parameters, std::multimap<std::string, std::string> query, uint64_t body_limit)
+    : _connection(std::move(connection)),
+      _head(std::move(head)),
+      _client(std::move(client)),
+      _scheme(std::move(scheme)),
+      _path(std::move(path)),
+      _parameters(std::move(parameters)),
+      _query(std::move(query)),
+      _body_limit(body_limit) {}
 
 Exchange::~Exchange() {
   asio::post(_connection->executor(), [connection = _connection, of = _connection->forget(this), path = _path] { connection->unanswered(of, path); });
-}
-
-const Request& Exchange::head() const noexcept { return _connection->head(); }
-
-asio::ip::address Exchange::client() const {
-  return detail::forwarded_client(head(), _connection->stream->peer().address(), _connection->shared->options.trusted_proxies);
-}
-
-std::string Exchange::scheme() const {
-  return detail::forwarded_scheme(head(), _connection->stream->peer().address(), _connection->shared->options.trusted_proxies,
-                                  _connection->stream->is_tls() ? "https" : "http");
 }
 
 const std::optional<listen::ClientCertificate>& Exchange::peer_certificate() const noexcept { return _connection->stream->peer_certificate(); }

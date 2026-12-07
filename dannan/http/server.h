@@ -74,8 +74,8 @@ struct Connection;
 ///
 /// Once answered, an exchange touches nothing of the connection's next request (0.14.1): a later
 /// respond() or begin() does nothing, write() is told false, a read fails, and its release does
-/// nothing. head(), client() and scheme() read the connection's request: call them while the
-/// exchange is in flight.
+/// nothing. head(), client() and scheme() are the exchange's own, taken when its head was read: they
+/// stay readable after the answer, while the connection serves the next request (0.15.0).
 ///
 /// While an answer is streamed nothing is read from the connection, so a client that closes it is
 /// not told to the handler as it happens: a later write() is told false (the first after the
@@ -84,8 +84,8 @@ struct Connection;
 class Exchange : public std::enable_shared_from_this<Exchange> {
  public:
   /// Made by the server.
-  Exchange(std::shared_ptr<detail::Connection> connection, std::string path, std::map<std::string, std::string> parameters,
-           std::multimap<std::string, std::string> query, uint64_t body_limit);
+  Exchange(std::shared_ptr<detail::Connection> connection, Request head, boost::asio::ip::address client, std::string scheme, std::string path,
+           std::map<std::string, std::string> parameters, std::multimap<std::string, std::string> query, uint64_t body_limit);
   /// Answers 500, or closes the connection, when it was never answered.
   ~Exchange();
   /// Not copyable.
@@ -94,7 +94,7 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
   Exchange& operator=(const Exchange&) = delete;
 
   /// The request's head.
-  const Request& head() const noexcept;
+  const Request& head() const noexcept { return _head; }
   /// The path, its segments decoded, without the query.
   const std::string& path() const noexcept { return _path; }
   /// The route's {name} and {name...} captures, decoded.
@@ -103,10 +103,10 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
   const std::multimap<std::string, std::string>& query() const noexcept { return _query; }
   /// The client: the peer, or, when the peer is a trusted proxy (ServerOptions::trusted_proxies),
   /// the address the forwarded fields name (RFC 7239 Forwarded, then X-Forwarded-For).
-  boost::asio::ip::address client() const;
+  const boost::asio::ip::address& client() const noexcept { return _client; }
   /// "https" or "http": the forwarded protocol from a trusted proxy (Forwarded proto=, then
   /// X-Forwarded-Proto), or the listener's own.
-  std::string scheme() const;
+  const std::string& scheme() const noexcept { return _scheme; }
   /// The certificate the client presented, on a listener that asks for one.
   const std::optional<listen::ClientCertificate>& peer_certificate() const noexcept;
   /// The name of the listener it arrived on.
@@ -136,6 +136,9 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
  private:
   friend struct detail::Connection;
   const std::shared_ptr<detail::Connection> _connection;
+  const Request _head;
+  const boost::asio::ip::address _client;
+  const std::string _scheme;
   const std::string _path;
   const std::map<std::string, std::string> _parameters;
   const std::multimap<std::string, std::string> _query;
