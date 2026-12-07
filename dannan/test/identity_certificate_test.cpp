@@ -17,7 +17,9 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/certificate.h"
+#include "dannan/identity/durable_file.h"
 #include "dannan/identity/revocations.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -191,29 +193,65 @@ TEST(Revocation, IsSignedByTheCaAndCoversWhatItNames) {
   EXPECT_THROW(decode_revocations(bad), net::DecodeError);
 }
 
-// A node's revocations: only the CA's are kept, each once; they survive a
-// restart; a file holding a forged one is refused rather than half read.
+// A node's revocations, checked through the Certificates and Verifier ports: only the CA's are
+// kept, each once; they survive a restart; a file holding a forged one is refused rather than
+// half read.
+struct PortCa {
+  crypto::openssl::SystemEntropy entropy;
+  crypto::openssl::EvpSigner signer;
+  crypto::openssl::EvpVerifier verifier;
+  crypto::openssl::X509Certificates certificates;
+  crypto::Secret key;
+  Certificate certificate;
+  explicit PortCa(crypto::AlgorithmId id)
+      : signer(id, entropy), verifier(id), key(signer.generate()), certificate(certificates.make_ca(signer, key, "c", {now, std::chrono::hours(24 * 365)})) {}
+  Revocation revoke(const NodeId& node, uint64_t serial, std::string reason) const {
+    return certificates.revoke(signer, key, node, serial, now, std::move(reason));
+  }
+  Certificate issue(const NodeId& node, uint64_t serial) const {
+    const auto node_key = signer.generate();
+    return certificates.issue_node(signer, key, certificate, node, signer.public_key(node_key), serial, {now, std::chrono::hours(24)});
+  }
+};
+
 TEST(RevocationStore, KeepsTheCasOnlyAndPersists) {
   test::TempDir dir;
-  const auto ca = CertificateAuthority::create("c", now);
-  const auto other = CertificateAuthority::create("c", now);
-  const auto key = SigningKey::generate(SigningAlgorithm::es256).public_key();
-  const auto cert = ca.issue(node(8), key, 3, now);
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  const PortCa other(crypto::algorithm::ml_dsa_65);
+  const auto cert = ca.issue(node(8), 3);
   const auto path = dir.path() / "identity" / "revocations";
   {
-    RevocationStore store(ca.certificate(), path);
+    RevocationStore store(ca.certificates, ca.verifier, ca.certificate, path);
     EXPECT_FALSE(store.revoked(cert));
-    const auto revocation = ca.revoke(node(8), 3, now, "lost");
-    const auto kept = store.add({revocation, other.revoke(node(9), 0, now, "forged"), revocation});
+    const auto revocation = ca.revoke(node(8), 3, "lost");
+    const auto kept = store.add({revocation, other.revoke(node(9), 0, "forged"), revocation});
     ASSERT_EQ(kept.size(), 1u);
     EXPECT_TRUE(store.revoked(cert));
     EXPECT_TRUE(store.add({revocation}).empty());
   }
-  RevocationStore reloaded(ca.certificate(), path);
+  RevocationStore reloaded(ca.certificates, ca.verifier, ca.certificate, path);
   EXPECT_TRUE(reloaded.revoked(cert));
   EXPECT_EQ(reloaded.all().size(), 1u);
   // Another cluster's store refuses this file outright.
-  EXPECT_THROW(RevocationStore(other.certificate(), path), std::runtime_error);
+  EXPECT_THROW(RevocationStore(other.certificates, other.verifier, other.certificate, path), std::runtime_error);
+}
+
+// A revocation the kept identity code signed (its version 1 label), under the very same CA key,
+// is not one the ports accept: the store checks through the port, and a file holding one is
+// refused.
+TEST(RevocationStore, RefusesARevocationSignedUnderTheVersion1Label) {
+  test::TempDir dir;
+  const PortCa ca(crypto::algorithm::es256);
+  const CertificateAuthority classical(SigningKey::from_pkcs8(ca.key.reveal()), ca.certificate);
+  const auto v1 = classical.revoke(node(8), 3, now, "lost");
+  ASSERT_TRUE(verify_revocation(v1, ca.certificate));
+  const auto path = dir.path() / "revocations";
+  RevocationStore store(ca.certificates, ca.verifier, ca.certificate, path);
+  EXPECT_TRUE(store.add({v1}).empty());
+  EXPECT_FALSE(store.revoked(ca.issue(node(8), 3)));
+  const auto encoded = encode_revocations({v1});
+  durable_create_file(path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
+  EXPECT_THROW(RevocationStore(ca.certificates, ca.verifier, ca.certificate, path), std::runtime_error);
 }
 
 }  // namespace

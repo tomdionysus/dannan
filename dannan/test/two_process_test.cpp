@@ -154,7 +154,7 @@ TEST(TwoProcess, ANodeProcessAndANodeHereFormOneCluster) {
 // section 4), by the binaries alone: dannan-ca makes a CA; each node makes
 // its custody and shows its identity; the CA certifies each; the two meet
 // on certificates alone and answer each other on both lanes. A revocation
-// is written and reads back.
+// is written, reads back, and a node takes it.
 // dannan-node takes its settings from a file, secrets.yaml beside it and
 // the environment as well as flags, through the stack's one reader: the
 // file's port 1 (privileged, so binding it would fail) is overridden by
@@ -296,6 +296,20 @@ TEST(TwoProcess, AnOperatorCertifiesTwoNodesThatMeetOnCertificatesAlone) {
   const auto shown = run({DANNAN_CA_BINARY, "show", revocation}, "show-revocation.log");
   EXPECT_NE(shown.second.find(ids[1]), std::string::npos) << shown.second;
   EXPECT_NE(shown.second.find("every certificate"), std::string::npos) << shown.second;
+  // A node takes what dannan-ca signed: node one, restarted with the revocation, starts and
+  // holds it (one the node refused would stop it before it listened).
+  one.terminate();
+  ASSERT_TRUE(one.wait(deadline()));
+  test::ChildProcess again(node_args(0, "0", {"--cluster-identity-revocations", revocation}), dir.path() / "one-again.log", running);
+  bool listening = false;
+  const auto starting = deadline();
+  while (auto line = again.line(starting)) {
+    if (line->find("\"event\":\"listening\"") != std::string::npos) {
+      listening = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(listening) << "see " << (dir.path() / "one-again.log");
 }
 
 }  // namespace

@@ -13,6 +13,12 @@
   re-sealed. A hosted system that sealed its own data under `derive()` re-seals it: `derive(kdf,
   label)` gives the version 1 derivation through an HKDF-SHA256 Kdf.
 - `identity::counters_label` names the sealed counters' derivation.
+- Breaking: `dannan-ca` makes the CA, issues and revokes through the Suite's `Certificates`.
+  Revocations are signed under "dannan/revocation/2"; one from an earlier `dannan-ca` is refused.
+  `identity::RevocationStore` takes the Suite's `Certificates` and `Verifier`, and a node checks its
+  own certificate and every revocation through them.
+- Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it
+  (HKDF-SHA256), for re-sealing once; `crypto::Suite::kdf_v1` supplies it. Both go in 0.16.0.
 
 ## 0.14.1: an HTTP exchange released after its answer no longer answers the next request
 

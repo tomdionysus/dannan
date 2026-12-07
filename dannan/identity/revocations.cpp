@@ -16,7 +16,8 @@
 
 namespace dannan::identity {
 
-RevocationStore::RevocationStore(Certificate ca, std::filesystem::path path) : _ca(std::move(ca)), _path(std::move(path)) {
+RevocationStore::RevocationStore(const crypto::Certificates& certificates, const crypto::Verifier& verifier, Certificate ca, std::filesystem::path path)
+    : _certificates(certificates), _verifier(verifier), _ca(std::move(ca)), _path(std::move(path)) {
   if (_path.empty() || !std::filesystem::exists(_path)) return;
   std::ifstream input(_path, std::ios::binary);
   const Bytes bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
@@ -27,7 +28,7 @@ RevocationStore::RevocationStore(Certificate ca, std::filesystem::path path) : _
     throw std::runtime_error("the revocations at " + _path.string() + " cannot be read: " + error.what());
   }
   for (const auto& revocation : loaded)
-    if (!verify_revocation(revocation, _ca)) throw std::runtime_error("the revocations at " + _path.string() + " hold one this cluster's CA did not sign");
+    if (!signed_by_ca(revocation)) throw std::runtime_error("the revocations at " + _path.string() + " hold one this cluster's CA did not sign");
   contract::Lock lock(_mutex);
   _held = std::move(loaded);
 }
@@ -40,7 +41,7 @@ std::vector<Revocation> RevocationStore::add(const std::vector<Revocation>& revo
     contract::Lock lock(_mutex);
     for (const auto& revocation : revocations) {
       if (std::find(_held.begin(), _held.end(), revocation) != _held.end()) continue;
-      if (!verify_revocation(revocation, _ca)) continue;
+      if (!signed_by_ca(revocation)) continue;
       _held.push_back(revocation);
       kept.push_back(revocation);
     }
