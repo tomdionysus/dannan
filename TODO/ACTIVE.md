@@ -15,12 +15,29 @@ Last updated: 2026-12-07 (resumed after compaction). 0.15.0 is being built.
 
 ## Resume here
 
-**In progress: 0.15.0, "crypto and IoC first" (P0).** Resumed 2026-12-07 on the maintainer's word.
-- Branch: `feature/crypto-ports`, in `build/wt-crypto`. Every commit is pushed to origin and to
-  forge. The last step is (c1), handshake v3 through the Suite; its gate on build-4: 1509 ran, 1508
-  passed and 1 was skipped (root) (COMPLETED.md).
-- Next: (c2) DNNREV02, then (c3) free_of_rsa and SHA-384 fingerprints, then (c4) the custody
-  upgrade. Dagda, Ilmarinen and Manannan have priority on the cluster; claim only what a step needs.
+**Paused 2026-12-07 (second time)** on the maintainer's word, relayed by the coordinating session:
+"Pause everything except a private project." Resume only on the maintainer's word.
+
+**Where it stopped: 0.15.0 (P0), step (c2) DNNREV02, written, red run not yet seen.**
+- Branch: `feature/crypto-ports`, in `build/wt-crypto`; every commit pushed to origin and forge.
+  The last committed step is (c1), handshake v3 through the Suite (d268c57); its gate on build-4:
+  1509 ran, 1508 passed and 1 was skipped (root) (COMPLETED.md).
+- Uncommitted in the worktree, all of (c2) so far:
+  - tests (identity_certificate_test.cpp): new Revocation.TheSetIsVersionTwoAndHoldsEverySignerTheSuiteOffers
+    (DNNREV02 magic, a 32 KiB signature round-trips, one byte more and a DNNREV01 set are refused);
+    RevocationStore.KeepsTheCasOnlyAndPersists back on ML-DSA-65;
+  - `identity::max_revocation_signature` = 32 KiB in certificate.h (SLH-DSA-SHA2-256s, the largest
+    signer the ports offer, signs in 29792 bytes);
+  - the codec (certificate.cpp: magic DNNREV02, the signature read to the cap) and the
+    revocations.h comment. These were NOT synced to build-4: `/root/dannan-crypto` there holds the
+    tests and the header only, the red state.
+- The red build on build-4 was stopped at the pause, part way; no result.
+- Next on resume: claim 2 cores; on build-4 build `dannan_tests` and run
+  `--gtest_filter=Revocation*:RevocationStore*`, expecting both tests to fail (the store's with
+  "blob too large"); then sync the codec change, rebuild, run the full suite, record, commit (c2)
+  and push. Then node_test, the four tools and custody_tool_test leave es256 for ML-DSA-65 (the
+  interim below), then (c3) free_of_rsa and SHA-384 fingerprints, then (c4) the custody upgrade.
+- Dagda, Ilmarinen and Manannan have priority on the cluster; claim only what a step needs.
 - Lugh may send its 0.15.0 needs (an ML-DSA-65 JWS Signer and Verifier beside ES256 and EdDSA; the
   Suite's Entropy, Aead, Kdf, Mac and Hash; custody v2 and the derive() re-seal path). They are
   checked against what (2) already offers and go into the plan when they arrive.
