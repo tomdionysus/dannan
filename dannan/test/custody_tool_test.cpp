@@ -20,10 +20,13 @@
 #include <string>
 #include <vector>
 
+#include "dannan/crypto/openssl/standard.h"
+#include "dannan/encoding/base.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/key_custody.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/test/fixtures/child_process.h"
+#include "dannan/test/fixtures/custody_v1.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan {
@@ -79,8 +82,9 @@ TEST(CustodyTool, MakesCustodyUnderACredentialAndShowsTheIdentity) {
   std::smatch match;
   ASSERT_TRUE(std::regex_match(shown.out, match, std::regex(R"re(\{"id":"([0-9a-f]{32})","public_key":"([0-9a-f]+)"\}\n)re"))) << shown.out;
   EXPECT_EQ(match[1].str(), identity::to_string(identity::load_or_create_node_id(state)));
-  const auto opened = identity::KeyCustody::open(state, identity::KeySource::systemd_credential("dannan-root", credentials));
-  EXPECT_EQ(match[2].str(), identity::hex(opened.node_key().public_key()));
+  const crypto::openssl::StandardSuite suite(crypto::algorithm::es256);  // the tool's, until 0.15.0 step (c)
+  const auto opened = identity::KeyCustody::open(state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
+  EXPECT_EQ(match[2].str(), identity::hex(opened.public_key()));
 
   const auto again = run(dir, {"init", "--state", state, "--credential", "dannan-root"});
   EXPECT_EQ(again.status, 1);
@@ -233,6 +237,46 @@ TEST(CustodyTool, RefusesWhileTheStateIsLocked) {
   EXPECT_EQ(run(dir, {"init", "--state", state.string(), "--credential", "dannan-root"}).status, 0);
 }
 
+// A version 1 custody (0.14) is upgraded once, offline: show refuses it and says to run upgrade;
+// upgrade keeps the node's id and seal root, names the new key as show does, and a second
+// upgrade is refused and changes nothing.
+TEST(CustodyTool, UpgradesAVersion1CustodyOnce) {
+  test::TempDir dir;
+  const auto state = dir.path() / "state";
+  const auto id = identity::load_or_create_node_id(state);
+  const auto root = identity::Secret::random(32);
+  const auto seal_root = identity::Secret::random(32);
+  test::write_v1(state, seal_root, &root, nullptr, {1024, 1, 1}, "dannan-root");
+  const auto credentials = dir.path() / "credentials";
+  place_credential(credentials, "dannan-root", encoding::hex(root.reveal()) + "\n");
+  const std::vector<std::string> with{"--state", state.string(), "--credential", "dannan-root", "--credentials-dir", credentials.string()};
+  const auto command = [&](std::string name) {
+    std::vector<std::string> argv{std::move(name)};
+    argv.insert(argv.end(), with.begin(), with.end());
+    return run(dir, argv);
+  };
+
+  const auto refused = command("show");
+  EXPECT_EQ(refused.status, 1);
+  EXPECT_NE(refused.err.find("dannan-custody upgrade"), std::string::npos) << refused.err;
+
+  const auto upgraded = command("upgrade");
+  ASSERT_EQ(upgraded.status, 0) << upgraded.err;
+  std::smatch match;
+  ASSERT_TRUE(std::regex_match(upgraded.out, match, std::regex(R"re(\{"id":"([0-9a-f]{32})","public_key":"([0-9a-f]+)"\}\n)re"))) << upgraded.out;
+  EXPECT_EQ(match[1].str(), identity::to_string(id));
+  const crypto::openssl::StandardSuite suite(crypto::algorithm::es256);  // the tool's, until 0.15.0 step (c)
+  const auto opened = identity::KeyCustody::open(state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
+  EXPECT_EQ(match[2].str(), identity::hex(opened.public_key()));
+  EXPECT_EQ(command("show").out, upgraded.out);
+
+  const auto again = command("upgrade");
+  EXPECT_EQ(again.status, 1);
+  EXPECT_TRUE(again.out.empty()) << again.out;
+  EXPECT_NE(again.err.find("version 2 already"), std::string::npos) << again.err;
+  EXPECT_EQ(command("show").out, upgraded.out);
+}
+
 // A usage error is 2 and changes nothing.
 TEST(CustodyTool, AUsageErrorIsTwo) {
   test::TempDir dir;
@@ -243,6 +287,7 @@ TEST(CustodyTool, AUsageErrorIsTwo) {
   EXPECT_EQ(run(dir, {"init", "--credential", "x"}).status, 2);
   EXPECT_EQ(run(dir, {"init", "--state", state, "--credential", "x", "--passphrase-env", "P"}).status, 2);
   EXPECT_EQ(run(dir, {"init", "--state", state, "--credential", "x", "--credentials-dir", state}).status, 2);
+  EXPECT_EQ(run(dir, {"upgrade", "--state", state}).status, 2);
   EXPECT_FALSE(identity::KeyCustody::exists(state));
 }
 

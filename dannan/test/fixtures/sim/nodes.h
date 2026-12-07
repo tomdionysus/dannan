@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/transport.h"
 #include "dannan/node.h"
@@ -439,7 +440,7 @@ class SimNodes {
       std::filesystem::create_directories(settings.state_path);
       std::ofstream(settings.state_path / "node-id") << identity::to_string(_ids.at(i)) << "\n";
     }
-    auto node = std::make_unique<Node>(_world.io, std::move(settings));
+    auto node = std::make_unique<Node>(_world.io, _crypto.suite(), std::move(settings));
     if (prepare) prepare(i, *node);
     node->start();
     _nodes.at(i) = std::move(node);
@@ -485,6 +486,7 @@ class SimNodes {
   }
 
   World& _world;
+  crypto::openssl::StandardSuite _crypto;
   SimNetwork _network;
   TempDir _dir;
   identity::ClusterKey _key;

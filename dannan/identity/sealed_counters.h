@@ -18,6 +18,9 @@
 
 namespace dannan::identity {
 
+// The label custody derives the counters' key under (KeyCustody::derive).
+inline constexpr std::string_view counters_label = "dannan/counter/1";
+
 // Counters that only go up, beside custody (the maintainer, 2026-11-14: node-local rollback,
 // the first layer): for a hosted system's node-local state to refuse a copy of
 // itself restored from before what it has seen. Every label's value is in one file,
@@ -51,6 +54,9 @@ class SealedCounters {
   void note(std::string_view label, uint64_t value);
   // Writes what was noted; false when there was nothing to write.
   bool flush();
+  // Re-seals every value, the noted ones included, under `key`, durably: afterwards only `key`
+  // opens the file (custody's upgrade, when the key's derivation changes).
+  void rekey(Secret key);
 
   const std::filesystem::path& path() const noexcept { return _path; }
 
@@ -59,8 +65,8 @@ class SealedCounters {
   void write() DANNAN_REQUIRES(_mutex);
 
   const std::filesystem::path _path;
-  const Secret _key;
   mutable contract::Mutex _mutex;
+  Secret _key DANNAN_GUARDED_BY(_mutex);
   std::map<std::string, uint64_t, std::less<>> _values DANNAN_GUARDED_BY(_mutex);
   bool _dirty DANNAN_GUARDED_BY(_mutex) = false;
 };

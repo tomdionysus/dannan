@@ -16,10 +16,14 @@
 //       opens custody with the sealed credential as the unit will
 //       ($CREDENTIALS_DIRECTORY unless a directory is given) and prints
 //       {"id":...,"public_key":...}
+//   dannan-custody upgrade --state DIR --credential NAME [--credentials-dir DIR]
+//       rewrites a version 1 custody (0.14 and before) as version 2 under the same root, once:
+//       a new ML-DSA-65 node key, the seal root kept, the sealed counters re-sealed; prints
+//       {"id":...,"public_key":...} as show does
 //
 // Either takes --passphrase-env VAR in place of --credential (0.13.0, the audit): custody sealed
 // under the passphrase that variable holds, as cluster.custody.passphrase_env; init then prints
-// nothing. Both refuse while a node holds the state directory's lock.
+// nothing. Each refuses while a node holds the state directory's lock.
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -34,6 +38,7 @@
 #include <map>
 #include <string>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/key_custody.h"
 #include "dannan/identity/node_identity.h"
@@ -67,7 +72,8 @@ std::string need(const std::map<std::string, std::string>& options, const std::s
 int main(int argc, char** argv) {
   const char* usage =
       "usage: dannan-custody init --state DIR (--credential NAME | --passphrase-env VAR)\n"
-      "       dannan-custody show --state DIR (--credential NAME [--credentials-dir DIR] | --passphrase-env VAR)\n";
+      "       dannan-custody show --state DIR (--credential NAME [--credentials-dir DIR] | --passphrase-env VAR)\n"
+      "       dannan-custody upgrade --state DIR (--credential NAME [--credentials-dir DIR] | --passphrase-env VAR)\n";
   if (argc < 2) {
     std::cerr << usage;
     return 2;
@@ -77,7 +83,7 @@ int main(int argc, char** argv) {
   std::filesystem::path state;
   identity::KeySource source;
   try {
-    if (command != "init" && command != "show") throw std::invalid_argument("unknown command " + command);
+    if (command != "init" && command != "show" && command != "upgrade") throw std::invalid_argument("unknown command " + command);
     options = parse(argc, argv, 2);
     if (command == "init" && options.contains("credentials-dir")) throw std::invalid_argument("init reads no credential: --credentials-dir is for show");
     state = need(options, "state");
@@ -105,11 +111,15 @@ int main(int argc, char** argv) {
     std::cerr << "dannan-custody: standard output is closed; nothing was made or read\n";
     return 1;
   }
+  // Node keys are ECDSA P-256 until the CA issues over ML-DSA and handshake v3 signs through the
+  // Suite (0.15.0, steps (2) (d2) and (c)); dannan-ca, dannan-node and dannan-custody move together.
+  const crypto::openssl::StandardSuite crypto(crypto::algorithm::es256);
+  const auto& suite = crypto.suite();
   try {
     // show reads and never writes (Macha's review): a mistyped or fresh
     // directory must not gain an id it would print as the node's, nor a lock
     // file, so this is asked before the lock is taken.
-    if (command == "show" && !std::filesystem::exists(state / "node-id")) throw std::runtime_error("no node identity in " + state.string());
+    if (command != "init" && !std::filesystem::exists(state / "node-id")) throw std::runtime_error("no node identity in " + state.string());
     // A running node holds this lock for its whole life: custody is never made
     // or read beside one.
     const identity::StateLock lock(state);
@@ -120,7 +130,7 @@ int main(int argc, char** argv) {
       // node's id is made before the custody, as a node makes it at its first
       // start (one there already, Macha's, is kept).
       (void)identity::load_or_create_node_id(state);
-      const auto root = identity::KeyCustody::create(state, source);
+      const auto root = identity::KeyCustody::create(state, source, suite);
       // Under a passphrase there is no root to print.
       if (source.kind == identity::KeySource::Kind::passphrase) return 0;
       if (!root) throw std::runtime_error("no root was made");
@@ -162,9 +172,15 @@ int main(int argc, char** argv) {
       }
       return 0;
     }
-    const auto custody = identity::KeyCustody::open(state, source);
+    const auto custody = [&] {
+      if (command == "show") return identity::KeyCustody::open(state, source, suite);
+      // What version 1 was sealed and derived with, named here and nowhere else.
+      const crypto::openssl::EvpHkdf sha256(crypto::algorithm::sha256);
+      const crypto::openssl::EvpAead aes(crypto::algorithm::aes_256_gcm);
+      return identity::KeyCustody::upgrade(state, source, suite, identity::CustodyV1{sha256, aes});
+    }();
     std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state)).c_str(),
-                identity::hex(custody.node_key().public_key()).c_str());
+                identity::hex(custody.public_key()).c_str());
     return 0;
   } catch (const std::exception& error) {
     std::cerr << "dannan-custody: " << error.what() << "\n";

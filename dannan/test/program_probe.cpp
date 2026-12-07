@@ -22,6 +22,7 @@
 #include <string>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/supervise/node_program.h"
 
 namespace {
@@ -66,7 +67,8 @@ int main(int argc, char** argv) {
     std::printf("{\"event\":\"probe.prepared\"}\n");
     std::fflush(stdout);
   };
-  const int code = supervise::run_node_program(argc, argv, spec, [](supervise::Program& program) {
+  const dannan::crypto::openssl::StandardSuite crypto;
+  const int code = supervise::run_node_program(argc, argv, crypto.suite(), spec, [](supervise::Program& program) {
     const auto drain = program.settings().text("probe.drain_ms").value_or("0");
     const auto said = [&program](const char* event) {
       json::object line;

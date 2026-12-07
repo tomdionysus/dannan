@@ -66,6 +66,7 @@
 #include "dannan/config/node_settings.h"
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
 #include "dannan/storage/file_system.h"
@@ -256,6 +257,10 @@ std::string status_json(Node& node, EchoResults& results) {
 
 int main(int argc, char** argv) {
   // The root: the cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
+  // Node keys are ECDSA P-256 until the CA issues over ML-DSA and handshake v3 signs through the
+  // Suite (0.15.0, steps (2) (d2) and (c)); dannan-ca, dannan-node and dannan-custody move together.
+  const crypto::openssl::StandardSuite crypto(crypto::algorithm::es256);
+  const auto& suite = crypto.suite();
   Options options;
   try {
     const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
@@ -272,14 +277,14 @@ int main(int argc, char** argv) {
       const auto& state = options.node.state_path;
       if (options.init_custody) {
         // The root of a new credential goes to stdout and nowhere else.
-        auto [custody, root] = identity::KeyCustody::create_and_open(state, *options.node.custody);
+        auto [custody, root] = identity::KeyCustody::create_and_open(state, *options.node.custody, suite);
         (void)custody;
         if (root) std::printf("%s\n", identity::hex(root->reveal()).c_str());
         return 0;
       }
-      const auto custody = identity::KeyCustody::open(state, *options.node.custody);
+      const auto custody = identity::KeyCustody::open(state, *options.node.custody, suite);
       std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state)).c_str(),
-                  identity::hex(custody.node_key().public_key()).c_str());
+                  identity::hex(custody.public_key()).c_str());
       return 0;
     } catch (const std::exception& error) {
       std::cerr << "dannan-node: " << error.what() << "\n";
@@ -299,7 +304,7 @@ int main(int argc, char** argv) {
   try {
     auto config = options.node;
     config.version = "dannan-node";
-    Node node(io, config);
+    Node node(io, suite, config);
     const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
       return net::Handled::processed({net::message::ok, request.payload, {}});
     };

@@ -24,6 +24,7 @@
 
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/storage/file_system.h"
 #include "dannan/supervise/node_program.h"
@@ -101,7 +102,8 @@ int main(int argc, char** argv) {
   spec.prepare = [](dannan::Node& node) { node.context().routes().add(greet, {"greet", dannan::net::Lanes::control, dannan::net::Frames::any, false}); };
 
   std::unique_ptr<Greeter> greeter;
-  return dannan::supervise::run_node_program(argc, argv, spec, [&](dannan::supervise::Program& program) {
+  const dannan::crypto::openssl::StandardSuite crypto;
+  return dannan::supervise::run_node_program(argc, argv, crypto.suite(), spec, [&](dannan::supervise::Program& program) {
     greeter = std::make_unique<Greeter>(program.context(), program.settings().text("greeting").value_or("hello"));
     greeter->start();
     program.on_drain([&](dannan::contract::Deadline, std::function<void()> done) { greeter->drain(std::move(done)); });

@@ -24,6 +24,7 @@
 #include <set>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/ports.h"
@@ -38,11 +39,14 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
+// The io and the crypto a test's nodes share. Nodes with certificates run on ECDSA P-256 until
+// handshake v3 signs through the Suite (0.15.0, step (2) (c)).
 struct Io {
+  crypto::openssl::StandardSuite crypto;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
-  Io() {
+  explicit Io(crypto::AlgorithmId identity = crypto::algorithm::ml_dsa_65) : crypto(identity) {
     for (int i = 0; i < 4; ++i) threads.emplace_back([this] { context.run(); });
   }
   ~Io() {
@@ -100,15 +104,15 @@ struct Pair {
     auto a_config = config(dir.path() / "a", key);
     if (genesis_on_a) {
       // A's id is made with its state; a node built and dropped unstarted leaves it there.
-      a_config.agreement_genesis = {Node(io.context, a_config).context().identity().id()};
+      a_config.agreement_genesis = {Node(io.context, io.crypto.suite(), a_config).context().identity().id()};
     }
-    a = std::make_unique<Node>(io.context, a_config);
+    a = std::make_unique<Node>(io.context, io.crypto.suite(), a_config);
     if (setup_a) setup_a(*a);
     a->start();
     auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a->port()}});
     b_config.agreement_genesis = a_config.agreement_genesis;
     if (tune_b) tune_b(b_config);
-    b = std::make_unique<Node>(io.context, b_config);
+    b = std::make_unique<Node>(io.context, io.crypto.suite(), b_config);
   }
   ~Pair() {
     if (b) b->stop();
@@ -130,13 +134,13 @@ TEST(Node, AnUnreachableNodeIsWarnedOfAndStartsUnlessToldToRefuse) {
   EXPECT_TRUE(lonely.relay);
   EXPECT_FALSE(lonely.refuse_unreachable_cluster);
   {
-    Node node(io.context, lonely);
+    Node node(io.context, io.crypto.suite(), lonely);
     EXPECT_NO_THROW(node.start());
     EXPECT_GE(log->count(status::LogLevel::warn, "starting anyway"), 1u);
     node.stop();
   }
   lonely.refuse_unreachable_cluster = true;
-  Node strict(io.context, lonely);
+  Node strict(io.context, io.crypto.suite(), lonely);
   EXPECT_THROW(strict.start(), std::runtime_error);
 }
 
@@ -149,7 +153,7 @@ TEST(Node, TrueTimeIsTheWallWidenedByTheBoundAndNothingOutOfBounds) {
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
   settings.wall = &wall;
   settings.clock_offset_bound = 2s;
-  Node node(io.context, settings);
+  Node node(io.context, io.crypto.suite(), settings);
   const auto interval = node.context().time().true_time();
   ASSERT_TRUE(interval);
   EXPECT_EQ(interval->earliest_unix_ms, 1793700000000ull - 2000);
@@ -168,10 +172,10 @@ TEST(Node, PathsWithNoWorkerOrObserverAreRefused) {
   const auto key = cluster_key(dir.path());
   auto idle = config(dir.path() / "idle", key);
   idle.path_workers = 0;
-  EXPECT_THROW(Node(io.context, idle), std::invalid_argument);
+  EXPECT_THROW(Node(io.context, io.crypto.suite(), idle), std::invalid_argument);
   auto blind = config(dir.path() / "blind", key);
   blind.path_observers = 0;
-  EXPECT_THROW(Node(io.context, blind), std::invalid_argument);
+  EXPECT_THROW(Node(io.context, io.crypto.suite(), blind), std::invalid_argument);
 }
 
 // A founding node and one that bootstraps from it: each lists the other,
@@ -238,11 +242,11 @@ TEST(Node, ANodeWithAnotherSlotTableIsRefusedAtJoin) {
     auto log = std::make_shared<test::RecordingSink>();
     auto a_config = config(dir.path() / "a", key);
     a_config.log = log;
-    Node a(io.context, a_config);
+    Node a(io.context, io.crypto.suite(), a_config);
     a.start();
     auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a.port()}});
     other(b_config);
-    Node b(io.context, b_config);
+    Node b(io.context, io.crypto.suite(), b_config);
     b.start();
     // B's dial is refused by A, which says why; B sees only the session end.
     const auto refused = b.context().routes().call_and_wait(net::Endpoint{"127.0.0.1", a.port()}, net::message::telemetry, {}, sched::FrameType::control, 5s);
@@ -263,7 +267,7 @@ TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.crypto.suite(), config(dir.path() / "a", key));
   a.start();
   std::atomic<bool> churning{true};
   // The node joining this round, held under the mutex while the churn uses it.
@@ -284,7 +288,7 @@ TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
     }
   });
   for (int round = 0; round < 12; ++round) {
-    auto b = std::make_unique<Node>(io.context, config(dir.path() / ("b" + std::to_string(round)), key, {{"127.0.0.1", a.port()}}));
+    auto b = std::make_unique<Node>(io.context, io.crypto.suite(), config(dir.path() / ("b" + std::to_string(round)), key, {{"127.0.0.1", a.port()}}));
     b->start();
     {
       std::lock_guard lock(joining_mutex);
@@ -315,12 +319,12 @@ struct SlowGossip {
     auto a_config = config(dir.path() / "a", key);
     a_config.heartbeat = 30s;
     a_config.dead_after = 90s;
-    a = std::make_unique<Node>(io.context, a_config);
+    a = std::make_unique<Node>(io.context, io.crypto.suite(), a_config);
     a->start();
     auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a->port()}});
     b_config.heartbeat = 30s;
     b_config.dead_after = 90s;
-    b = std::make_unique<Node>(io.context, b_config);
+    b = std::make_unique<Node>(io.context, io.crypto.suite(), b_config);
     b->start();
   }
   ~SlowGossip() {
@@ -406,7 +410,8 @@ TEST(Node, ANodeStoppedThenDestroyedAfterItsIoStopsDoesNotHang) {
   auto work = asio::make_work_guard(context);
   std::vector<std::thread> threads;
   for (int i = 0; i < 2; ++i) threads.emplace_back([&] { context.run(); });
-  auto node = std::make_unique<Node>(context, config(dir.path() / "a", key));
+  const crypto::openssl::StandardSuite crypto;
+  auto node = std::make_unique<Node>(context, crypto.suite(), config(dir.path() / "a", key));
   node->start();
   node->stop();
   work.reset();
@@ -462,7 +467,7 @@ TEST(Node, TheMemoryLimitShrinksEveryPartAndWarnsOnce) {
   EXPECT_EQ(hosted[0].bytes, 100ull << 20);
   EXPECT_EQ(settings.memory_bytes, 300ull << 20);
   EXPECT_EQ(settings.control_reserve_bytes, 30ull << 20);
-  Node node(io.context, settings);
+  Node node(io.context, io.crypto.suite(), settings);
   EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY OVER LIMIT: the configured parts total 800M, over runtime.memory_bytes 400M"), 1u);
   EXPECT_EQ(log->count(status::LogLevel::warn, "cache 200M to 100M"), 1u);
 }
@@ -475,12 +480,12 @@ TEST(Node, ANodeWithNoHostedPartsFitsItselfAndUnderTheLimitNothingShrinks) {
   settings.log = log;
   settings.memory_limit_bytes = 1ull << 40;
   {
-    Node roomy(io.context, settings);
+    Node roomy(io.context, io.crypto.suite(), settings);
   }
   EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY OVER LIMIT"), 0u);
   settings.memory_limit_bytes = 100ull << 20;
   settings.state_path = dir.path() / "b";
-  Node tight(io.context, settings);
+  Node tight(io.context, io.crypto.suite(), settings);
   EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY OVER LIMIT"), 1u);
 }
 
@@ -491,7 +496,7 @@ TEST(Node, TheWaitGuardIsTheNodesOwn) {
   Io io;
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
   settings.log = log;
-  Node node(io.context, settings);
+  Node node(io.context, io.crypto.suite(), settings);
   const sched::WorkContext context(sched::FrameType::control, {}, nullptr, "a test", sched::Waits::none);
   EXPECT_FALSE(node.context().wait_guard().enter(context, sched::Waits::network, "a blocking thing"));
   EXPECT_EQ(node.context().wait_guard().violations(), 1u);
@@ -504,7 +509,7 @@ TEST(Node, ObservationsAreWrittenFromTheStart) {
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
   settings.observation_interval = 10ms;
   settings.observation_gauges = [] { return std::map<std::string, uint64_t>{{"parked", 7}}; };
-  Node node(io.context, settings);
+  Node node(io.context, io.crypto.suite(), settings);
   node.start();
   const auto path = dir.path() / "a" / "observation" / "observations.jsonl";
   const auto contents = [&] {
@@ -523,7 +528,7 @@ TEST(Node, ObservationsCanBeTurnedOff) {
   Io io;
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
   settings.observation_interval = 0ms;
-  Node node(io.context, settings);
+  Node node(io.context, io.crypto.suite(), settings);
   node.start();
   node.stop();
   EXPECT_FALSE(std::filesystem::exists(dir.path() / "a" / "observation" / "observations.jsonl"));
@@ -542,7 +547,7 @@ TEST(Node, APublicConnectivityRefreshRunsWhenAskedAndAnswersOnTheExecutor) {
     ++probes;
     return true;
   };
-  Node node(io.context, settings);
+  Node node(io.context, io.crypto.suite(), settings);
   const auto ask = [&] {
     std::promise<std::optional<reach::PublicConnectivityStatus>> answer;
     auto future = answer.get_future();
@@ -933,7 +938,7 @@ TEST(Node, MutualSeedsSettleOnOneSessionAndStopDialling) {
   a_config.port = first_port;
   auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", first_port}});
   b_config.port = second_port;
-  Node a(io.context, a_config), b(io.context, b_config);
+  Node a(io.context, io.crypto.suite(), a_config), b(io.context, io.crypto.suite(), b_config);
   a.start();
   b.start();
   const auto a_id = a.context().identity().id();
@@ -979,7 +984,7 @@ TEST(Node, TrafficAgreesAcrossTwoNodesByClass) {
 TEST(Node, ARetiredMessageNumberIsRefused) {
   test::TempDir dir;
   Io io;
-  Node node(io.context, config(dir.path() / "a", cluster_key(dir.path())));
+  Node node(io.context, io.crypto.suite(), config(dir.path() / "a", cluster_key(dir.path())));
   node.context().routes().retire(net::MessageType{549});
   EXPECT_THROW(node.context().routes().add(net::MessageType{549}, {"taken", net::Lanes::control, net::Frames::control_only, false}), std::invalid_argument);
   EXPECT_THROW(node.context().routes().retire(net::MessageType{1}), std::invalid_argument);
@@ -996,7 +1001,7 @@ TEST(Node, AnUnreachableAutomaticNodeGoesIncapableAndPeersStopDialling) {
   const auto key = cluster_key(dir.path());
   auto hub_config = config(dir.path() / "hub", key);
   hub_config.dial_back_min_interval = 10ms;
-  Node hub(io.context, hub_config);
+  Node hub(io.context, io.crypto.suite(), hub_config);
   hub.start();
   const uint16_t site_port = test::free_port();
   const auto site_settings = [&](const std::string& advertised) {
@@ -1010,7 +1015,7 @@ TEST(Node, AnUnreachableAutomaticNodeGoesIncapableAndPeersStopDialling) {
   };
   identity::NodeId site_id;
   {
-    Node site(io.context, site_settings("192.0.2.1"));
+    Node site(io.context, io.crypto.suite(), site_settings("192.0.2.1"));
     site_id = site.context().identity().id();
     site.start();
     EXPECT_TRUE(eventually([&] { return !site.context().nodes().inbound_capable(site_id); }, 30s));
@@ -1018,7 +1023,7 @@ TEST(Node, AnUnreachableAutomaticNodeGoesIncapableAndPeersStopDialling) {
     site.stop();
   }
   {
-    Node site(io.context, site_settings("127.0.0.1"));
+    Node site(io.context, io.crypto.suite(), site_settings("127.0.0.1"));
     EXPECT_FALSE(site.context().nodes().inbound_capable(site_id));
     site.start();
     EXPECT_TRUE(eventually([&] { return site.context().nodes().inbound_capable(site_id); }, 30s));
@@ -1058,7 +1063,7 @@ TEST(Node, ACorruptPersistedFileIsSaidAndSurvived) {
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
   settings.log = log;
   settings.inbound = reach::Inbound::automatic;
-  Node node(io.context, settings);
+  Node node(io.context, io.crypto.suite(), settings);
   EXPECT_EQ(log->count(status::LogLevel::warn, "inbound resolution ignored: "), 1u);
   EXPECT_EQ(log->count(status::LogLevel::warn, "persisted telemetry ignored: "), 1u);
 }
@@ -1408,7 +1413,7 @@ TEST(Node, AHostedSystemLogsThroughTheNodesSink) {
   test::TempDir dir;
   auto node_config = config(dir.path() / "a", cluster_key(dir.path()));
   node_config.log = sink;
-  Node node(io.context, node_config);
+  Node node(io.context, io.crypto.suite(), node_config);
   const auto logger = node.context().logger("lugh");
   logger.info("signed in");
   logger.child("oauth").warn("token refused");
@@ -1430,15 +1435,15 @@ TEST(Node, OpensItsKeyCustody) {
         return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
       },
       identity::Argon2Costs{1024, 1, 1});
-  (void)identity::KeyCustody::create(dir.path() / "a", source);
+  (void)identity::KeyCustody::create(dir.path() / "a", source, io.crypto.suite());
   auto with = config(dir.path() / "a", key);
   with.custody = source;
-  Node a(io.context, with);
-  Node b(io.context, config(dir.path() / "b", key));
+  Node a(io.context, io.crypto.suite(), with);
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key));
   const auto& identity = a.context().identity();
   ASSERT_TRUE(identity.has_custody());
   const net::Bytes message{1, 2, 3};
-  EXPECT_TRUE(identity::verify(identity::SigningAlgorithm::es256, identity.node_public_key(), message, identity.sign(message)));
+  EXPECT_TRUE(io.crypto.suite().verifier.verify(identity.node_public_key(), message, identity.sign(message)));
   EXPECT_EQ(identity.derive_local("dagda/node-local/1").size(), 32u);
   EXPECT_FALSE(b.context().identity().has_custody());
   EXPECT_TRUE(b.context().identity().node_public_key().empty());
@@ -1448,7 +1453,7 @@ TEST(Node, OpensItsKeyCustody) {
   // Custody named but never made: the node refuses to start, saying so.
   auto missing = config(dir.path() / "c", key);
   missing.custody = source;
-  EXPECT_THROW(Node(io.context, missing), std::runtime_error);
+  EXPECT_THROW(Node(io.context, io.crypto.suite(), missing), std::runtime_error);
 }
 
 // Node-local counters beside custody (the maintainer, 2026-11-14): through the Context, an
@@ -1464,14 +1469,14 @@ TEST(Node, KeepsNodeLocalCountersBesideCustody) {
         return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
       },
       identity::Argon2Costs{1024, 1, 1});
-  (void)identity::KeyCustody::create(dir.path() / "a", source);
+  (void)identity::KeyCustody::create(dir.path() / "a", source, io.crypto.suite());
   auto with = config(dir.path() / "a", key);
   with.custody = source;
   // What is on disk, read as a restart would: from another handle on the file.
-  identity::KeyCustody custody = identity::KeyCustody::open(dir.path() / "a", source);
-  const auto on_disk = [&](std::string_view label) { return identity::SealedCounters(dir.path() / "a", custody.derive("dannan/counter/1")).read(label); };
+  identity::KeyCustody custody = identity::KeyCustody::open(dir.path() / "a", source, io.crypto.suite());
+  const auto on_disk = [&](std::string_view label) { return identity::SealedCounters(dir.path() / "a", custody.derive(identity::counters_label)).read(label); };
   {
-    Node a(io.context, with);
+    Node a(io.context, io.crypto.suite(), with);
     a.start();
     auto& identity = a.context().identity();
     EXPECT_EQ(identity.counter("dagda/heads/01/1"), 0u);
@@ -1490,23 +1495,24 @@ TEST(Node, KeepsNodeLocalCountersBesideCustody) {
   EXPECT_EQ(on_disk("dagda/heads/01/1"), 6u);
   EXPECT_EQ(on_disk("lugh/grants/1"), 9u);
 
-  Node b(io.context, config(dir.path() / "b", key));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key));
   EXPECT_THROW((void)b.context().identity().counter("x"), std::logic_error);
   EXPECT_THROW(b.context().identity().note_counter("x", 1), std::logic_error);
 }
 
 // A node configured with a certificate: custody made, its id and key
 // certified by the cluster's CA.
-NodeConfig certified(const std::filesystem::path& state, const identity::CertificateAuthority& ca, std::vector<net::Endpoint> bootstrap) {
+NodeConfig certified(const crypto::Suite& suite, const std::filesystem::path& state, const identity::CertificateAuthority& ca,
+                     std::vector<net::Endpoint> bootstrap) {
   const auto source = identity::KeySource::typed_passphrase(
       [] {
         const std::string p = "node";
         return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
       },
       identity::Argon2Costs{1024, 1, 1});
-  if (!identity::KeyCustody::exists(state)) (void)identity::KeyCustody::create(state, source);
+  if (!identity::KeyCustody::exists(state)) (void)identity::KeyCustody::create(state, source, suite);
   const auto id = identity::load_or_create_node_id(state);
-  const auto key = identity::KeyCustody::open(state, source).node_key().public_key();
+  const auto key = identity::KeyCustody::open(state, source, suite).public_key();
   auto out = config(state, std::nullopt, std::move(bootstrap));
   out.custody = source;
   out.ca_certificate = ca.certificate();
@@ -1519,17 +1525,17 @@ NodeConfig certified(const std::filesystem::path& state, const identity::Certifi
 // node closes the revoked node out everywhere within a heartbeat, and it
 // cannot come back.
 TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
-  Io io;
+  Io io(crypto::algorithm::es256);
   test::TempDir dir;
   const auto ca = identity::CertificateAuthority::create(
       "cluster", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 60000);
-  Node a(io.context, certified(dir.path() / "a", ca, {}));
+  Node a(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "a", ca, {}));
   // No cluster key, so no key to derive hosted systems' keys from (until 0.15.0 it was all zeros).
   EXPECT_THROW((void)a.context().identity().derive_key("lir/1"), std::logic_error);
   a.start();
   const std::vector<net::Endpoint> seed{{"127.0.0.1", a.port()}};
-  Node b(io.context, certified(dir.path() / "b", ca, seed));
-  Node c(io.context, certified(dir.path() / "c", ca, seed));
+  Node b(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "b", ca, seed));
+  Node c(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "c", ca, seed));
   b.start();
   c.start();
   const auto b_id = b.context().identity().id();
@@ -1546,7 +1552,7 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   EXPECT_TRUE(b.context().identity().certificate());
   // Another CA's node never gets in.
   const auto stranger_ca = identity::CertificateAuthority::create("cluster", ca.certificate().not_before_unix_ms());
-  Node stranger(io.context, certified(dir.path() / "s", stranger_ca, seed));
+  Node stranger(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "s", stranger_ca, seed));
   stranger.start();
   std::this_thread::sleep_for(500ms);
   EXPECT_FALSE(knows(a, stranger.context().identity().id()));
@@ -1582,13 +1588,13 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
 // hosted system: what verifies a peer's signature (Dagda asked,
 // 2026-11-04). None for a node never met by certificate, or one revoked.
 TEST(Node, APeersCertificateAndTheCaAreGiven) {
-  Io io;
+  Io io(crypto::algorithm::es256);
   test::TempDir dir;
   const auto ca = identity::CertificateAuthority::create(
       "cluster", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 60000);
-  Node a(io.context, certified(dir.path() / "a", ca, {}));
+  Node a(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "a", ca, {}));
   a.start();
-  Node b(io.context, certified(dir.path() / "b", ca, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.crypto.suite(), certified(io.crypto.suite(), dir.path() / "b", ca, {{"127.0.0.1", a.port()}}));
   b.start();
   const auto b_id = b.context().identity().id();
   ASSERT_TRUE(eventually([&] { return a.context().nodes().certificate(b_id).has_value(); }));
@@ -1615,23 +1621,23 @@ TEST(Node, APeersCertificateAndTheCaAreGiven) {
 // A node refuses to start on a certificate that is not its own: another
 // node's id, another key, or none of the CA's.
 TEST(Node, RefusesACertificateThatIsNotItsOwn) {
-  Io io;
+  Io io(crypto::algorithm::es256);
   test::TempDir dir;
   const auto now_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
   const auto ca = identity::CertificateAuthority::create("cluster", now_ms - 60000);
-  auto mine = certified(dir.path() / "a", ca, {});
-  auto theirs = certified(dir.path() / "b", ca, {});
+  auto mine = certified(io.crypto.suite(), dir.path() / "a", ca, {});
+  auto theirs = certified(io.crypto.suite(), dir.path() / "b", ca, {});
   auto wrong_node = mine;
   wrong_node.certificate = theirs.certificate;
-  EXPECT_THROW(Node(io.context, wrong_node), std::invalid_argument);
+  EXPECT_THROW(Node(io.context, io.crypto.suite(), wrong_node), std::invalid_argument);
   auto wrong_key = mine;
   wrong_key.certificate = ca.issue(identity::load_or_create_node_id(dir.path() / "a"),
                                    identity::SigningKey::generate(identity::SigningAlgorithm::es256).public_key(), 99, now_ms - 1000);
-  EXPECT_THROW(Node(io.context, wrong_key), std::invalid_argument);
+  EXPECT_THROW(Node(io.context, io.crypto.suite(), wrong_key), std::invalid_argument);
   auto no_ca = mine;
   no_ca.ca_certificate.reset();
-  EXPECT_THROW(Node(io.context, no_ca), std::invalid_argument);
-  EXPECT_NO_THROW(Node(io.context, mine));
+  EXPECT_THROW(Node(io.context, io.crypto.suite(), no_ca), std::invalid_argument);
+  EXPECT_NO_THROW(Node(io.context, io.crypto.suite(), mine));
 }
 
 // Scope: without a source only the cluster's nodes may write; the source
@@ -2044,13 +2050,13 @@ TEST(Journal, AnInboundChangeAndItsProbesAreSaid) {
   const auto key = cluster_key(dir.path());
   auto hub_config = config(dir.path() / "a", key);
   hub_config.log = hub_log;
-  Node hub(io.context, hub_config);
+  Node hub(io.context, io.crypto.suite(), hub_config);
   hub.start();
   auto settings = config(dir.path() / "b", key, {{"127.0.0.1", hub.port()}});
   settings.log = log;
   settings.inbound = reach::Inbound::automatic;
   settings.inbound_journal_fields = [](bool capable) { return std::string(" hosts_extents=") + (capable ? "true" : "false"); };
-  Node site(io.context, settings);
+  Node site(io.context, io.crypto.suite(), settings);
   site.start();
   EXPECT_TRUE(eventually([&] {
     return log->count(status::LogLevel::info, "node inbound resolution changed inbound_capable=true hosts_extents=true previous_inbound_capable=") >= 1;
@@ -2069,14 +2075,14 @@ TEST(Journal, AnInboundFileThatCannotBeWrittenIsWarnedOf) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node hub(io.context, config(dir.path() / "a", key));
+  Node hub(io.context, io.crypto.suite(), config(dir.path() / "a", key));
   hub.start();
   // A directory where the file belongs.
   std::filesystem::create_directories(dir.path() / "b" / "connectivity" / "inbound.bin" / "held");
   auto settings = config(dir.path() / "b", key, {{"127.0.0.1", hub.port()}});
   settings.log = log;
   settings.inbound = reach::Inbound::automatic;
-  Node site(io.context, settings);
+  Node site(io.context, io.crypto.suite(), settings);
   site.start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::warn, "inbound resolution not persisted: ") >= 1; }));
   site.stop();
@@ -2091,7 +2097,7 @@ TEST(Journal, ADialBackNobodyAnswersIsSaid) {
   const auto key = cluster_key(dir.path());
   auto hub_config = config(dir.path() / "a", key);
   hub_config.dial_back_min_interval = std::chrono::hours(1);
-  Node hub(io.context, hub_config);
+  Node hub(io.context, io.crypto.suite(), hub_config);
   hub.start();
   auto settings = config(dir.path() / "b", key, {{"127.0.0.1", hub.port()}});
   settings.log = log;
@@ -2099,7 +2105,7 @@ TEST(Journal, ADialBackNobodyAnswersIsSaid) {
   // Asks again at once: the first is answered, the next is past the limit.
   settings.reprobe_while_capable = 100ms;
   settings.reprobe_while_incapable = 100ms;
-  Node site(io.context, settings);
+  Node site(io.context, io.crypto.suite(), settings);
   site.start();
   const auto hub_id = identity::to_string(hub.context().identity().id()).substr(0, 12);
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "dial-back probe not answered peer=" + hub_id + " error=") >= 1; }));
@@ -2132,9 +2138,9 @@ TEST(Journal, AnIdentityResetThatCannotReachAPeerIsSaid) {
   const auto key = cluster_key(dir.path());
   auto a_config = config(dir.path() / "a", key);
   a_config.log = log;
-  Node a(io.context, a_config);
+  Node a(io.context, io.crypto.suite(), a_config);
   a.start();
-  Node b(io.context, config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   b.start();
   ASSERT_TRUE(eventually([&] { return knows(a, b.context().identity().id()); }));
   const auto host = a.membership().active().front().host;
@@ -2171,9 +2177,9 @@ TEST(Journal, ANodeForgottenAtTheHorizonIsSaid) {
   a_config.log = log;
   a_config.dead_after = 200ms;
   a_config.forget_after = 300ms;
-  Node a(io.context, a_config);
+  Node a(io.context, io.crypto.suite(), a_config);
   a.start();
-  Node b(io.context, config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   b.start();
   ASSERT_TRUE(eventually([&] { return knows(a, b.context().identity().id()); }));
   b.stop();
@@ -2208,11 +2214,11 @@ TEST(Node, TheOthersCarryOnWithoutTheSeed) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  auto seed = std::make_unique<Node>(io.context, config(dir.path() / "s", key));
+  auto seed = std::make_unique<Node>(io.context, io.crypto.suite(), config(dir.path() / "s", key));
   seed->start();
   const std::vector<net::Endpoint> bootstrap{{"127.0.0.1", seed->port()}};
-  Node b(io.context, config(dir.path() / "b", key, bootstrap));
-  Node c(io.context, config(dir.path() / "c", key, bootstrap));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key, bootstrap));
+  Node c(io.context, io.crypto.suite(), config(dir.path() / "c", key, bootstrap));
   b.start();
   c.start();
   const auto b_id = b.context().identity().id();
@@ -2244,7 +2250,7 @@ TEST(Node, ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack) {
     Io io;
     auto settings = config(dir.path() / "a", key);
     settings.wall = &wall;
-    Node node(io.context, settings);
+    Node node(io.context, io.crypto.suite(), settings);
     for (int i = 0; i < 100; ++i) before = node.context().hlc().now();
     const auto far = node.context().hlc().receive(contract::HlcStamp::of(wall.unix_ms() + 120'000, 0), "far peer");
     EXPECT_FALSE(far.merged);
@@ -2256,7 +2262,7 @@ TEST(Node, ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack) {
   Io io;
   auto settings = config(dir.path() / "a", key);
   settings.wall = &wall;
-  Node node(io.context, settings);
+  Node node(io.context, io.crypto.suite(), settings);
   EXPECT_GT(node.context().hlc().now(), before);
 }
 
@@ -2271,10 +2277,10 @@ TEST(Node, ItsHybridClocksCeilingIsASealedCounterWithCustody) {
         return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
       },
       identity::Argon2Costs{1024, 1, 1});
-  (void)identity::KeyCustody::create(dir.path() / "a", source);
+  (void)identity::KeyCustody::create(dir.path() / "a", source, io.crypto.suite());
   auto with = config(dir.path() / "a", key);
   with.custody = source;
-  Node node(io.context, with);
+  Node node(io.context, io.crypto.suite(), with);
   const auto stamp = node.context().hlc().now();
   EXPECT_GT(node.context().identity().counter("dannan/hlc"), stamp.unix_ms());
   EXPECT_FALSE(std::filesystem::exists(dir.path() / "a" / "clock" / "hlc-ceiling"));
@@ -2310,10 +2316,10 @@ TEST(Node, ItsDialledAndAcceptedSessionsCountInOneInstance) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.crypto.suite(), config(dir.path() / "a", key));
   a.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
   a.start();
-  Node b(io.context, config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   b.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
   b.start();
   const auto b_id = b.context().identity().id();
@@ -2338,14 +2344,14 @@ TEST(StateLock, ASecondNodeOnOneStatePathIsRefused) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node first(io.context, config(dir.path() / "a", key));
+  Node first(io.context, io.crypto.suite(), config(dir.path() / "a", key));
   // A file a second node would read and complain of, had it got that far.
   std::filesystem::create_directories(dir.path() / "a" / "telemetry");
   std::ofstream(dir.path() / "a" / "telemetry" / "last-known.bin") << "not this";
   auto settings = config(dir.path() / "a", key);
   auto log = std::make_shared<test::RecordingSink>();
   settings.log = log;
-  EXPECT_THROW(Node second(io.context, settings), std::exception);
+  EXPECT_THROW(Node second(io.context, io.crypto.suite(), settings), std::exception);
   EXPECT_EQ(log->count(status::LogLevel::warn, "persisted telemetry ignored"), 0u);
 }
 
@@ -2361,9 +2367,9 @@ TEST(Time, AfterAndACallsDeadlineFollowTheInjectedTime) {
   const auto key = cluster_key(dir.path());
   auto a_config = config(dir.path() / "a", key);
   a_config.time = &time;
-  Node a(io.context, a_config);
+  Node a(io.context, io.crypto.suite(), a_config);
   a.start();
-  Node b(io.context, config(dir.path() / "b", key));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key));
   b.context().routes().add(held, {"held", net::Lanes::control, net::Frames::control_only, false},
                            [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
                              gate.enter_and_wait();
@@ -2419,12 +2425,12 @@ TEST(Node, ARosterThatCannotBeWrittenIsAFaultAndTheNodeGoesOn) {
   test::TempDir dir;
   Io io;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.crypto.suite(), config(dir.path() / "a", key));
   a.start();
   const auto path = dir.path() / "a" / "membership" / "known-nodes.bin";
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path / "in-the-way");
-  Node b(io.context, config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   b.start();
   const auto b_id = b.context().identity().id();
   EXPECT_TRUE(eventually([&] { return knows(a, b_id); }));
@@ -2447,7 +2453,7 @@ TEST(Node, APeersFirstRequestFindsItOnTheRoster) {
   const auto key = cluster_key(dir.path());
   std::atomic<int> refused{0};
   std::atomic<int> allowed{0};
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.crypto.suite(), config(dir.path() / "a", key));
   a.context().routes().add(ask, {"ask", net::Lanes::control, net::Frames::any, false},
                            [&](const membership::NodeRecord& peer, sched::FrameType, const net::Message&) {
                              contract::Principal principal;
@@ -2458,7 +2464,7 @@ TEST(Node, APeersFirstRequestFindsItOnTheRoster) {
                            });
   a.start();
   // Knows no seed, so nothing has told A of it but its own connection.
-  Node b(io.context, config(dir.path() / "b", key));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key));
   b.start();
   const auto outcome = b.context().routes().call_and_wait(net::Endpoint{"127.0.0.1", a.port()}, ask, {}, sched::FrameType::control, 5s);
   ASSERT_TRUE(outcome.reply) << outcome.failure;
@@ -2476,12 +2482,12 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node b(io.context, config(dir.path() / "b", key));
+  Node b(io.context, io.crypto.suite(), config(dir.path() / "b", key));
   b.context().routes().add(news, {"news", net::Lanes::control, net::Frames::any, true},
                            [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed(); });
   b.start();
   for (int round = 0; round < 3; ++round) {
-    auto a = std::make_unique<Node>(io.context, config(dir.path() / "a", key, {{"127.0.0.1", b.port()}}));
+    auto a = std::make_unique<Node>(io.context, io.crypto.suite(), config(dir.path() / "a", key, {{"127.0.0.1", b.port()}}));
     a->context().routes().add(news, {"news", net::Lanes::control, net::Frames::any, true},
                               [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed(); });
     a->start();
@@ -2750,12 +2756,12 @@ TEST(Node, WithAScheduleItsLoopsAndTimersRunWhenTheScheduleRunsThem) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.crypto.suite(), config(dir.path() / "a", key));
   a.start();
   HandSchedule schedule;
   auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a.port()}});
   b_config.schedule = schedule.hook();
-  Node b(io.context, b_config);
+  Node b(io.context, io.crypto.suite(), b_config);
   b.start();
   // The first membership pass ran at start: B learned A from its seed.
   ASSERT_TRUE(eventually([&] { return knows(b, a.context().identity().id()); }));
@@ -2786,7 +2792,7 @@ TEST(Node, AStopWaitsForAScheduledStepAlreadyRunning) {
   HandSchedule schedule;
   auto b_config = config(dir.path() / "b", key);
   b_config.schedule = schedule.hook();
-  Node b(io.context, b_config);
+  Node b(io.context, io.crypto.suite(), b_config);
   b.start();
   std::promise<void> running;
   std::promise<void> release;

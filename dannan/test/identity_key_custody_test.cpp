@@ -10,18 +10,27 @@
 // hosted systems derive node-local keys from, sealed on disk under a root
 // that is never there in clear: a systemd credential, or a typed
 // passphrase stretched with Argon2id. A wrong root and an altered file are
-// refused alike; custody is never replaced.
+// refused alike; custody is never replaced. Version 2 (0.15.0) works through
+// the crypto Suite; version 1 is upgraded, never opened.
 
 #include <gtest/gtest.h>
 
 #include <fstream>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/argon2.h"
+#include "dannan/identity/crypto.h"
 #include "dannan/identity/key_custody.h"
+#include "dannan/identity/sealed_counters.h"
+#include "dannan/identity/signing.h"
 #include "dannan/net/codec.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
+#include "dannan/test/fixtures/custody_v1.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::identity {
+using test::write_v1;
+
 namespace {
 
 // Light costs: the tests prove the shape, not the hardness.
@@ -29,10 +38,19 @@ const Argon2Costs light{1024, 1, 1};
 
 Secret phrase(const std::string& text) { return Secret(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
 
+std::span<const uint8_t> text(std::string_view s) { return {reinterpret_cast<const uint8_t*>(s.data()), s.size()}; }
+
 void put_credential(const std::filesystem::path& directory, const std::string& name, const Secret& root) {
   std::filesystem::create_directories(directory);
   std::ofstream(directory / name, std::ios::binary).write(reinterpret_cast<const char*>(root.reveal().data()), static_cast<std::streamsize>(root.size()));
 }
+
+std::string file_bytes(const std::filesystem::path& path) {
+  std::ifstream input(path, std::ios::binary);
+  return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+}
+
+std::filesystem::path custody_file(const std::filesystem::path& state) { return state / "identity" / "custody"; }
 
 TEST(Argon2id, IsDeterministicPerSaltAndCosts) {
   const std::array<uint8_t, 16> salt{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -96,60 +114,65 @@ TEST(Argon2id, RefusesCostsBeyondTheCeiling) {
 }
 
 // An empty passphrase is a passphrase (0.13.0, the audit; RFC 9106 allows it), and custody's
-// node key is the algorithm asked for.
-TEST(KeyCustody, AnEmptyPassphraseAndAnEd25519NodeKey) {
+// node key is the Suite's identity algorithm, ML-DSA-65 in the stack's.
+TEST(KeyCustody, AnEmptyPassphraseAndTheSuitesNodeKey) {
   test::TempDir dir;
-  auto source = KeySource::typed_passphrase([] { return phrase(""); }, light);
-  source.node_key_algorithm = SigningAlgorithm::ed25519;
-  ASSERT_NO_THROW(KeyCustody::create(dir.path(), source));
-  const auto custody = KeyCustody::open(dir.path(), source);
-  EXPECT_EQ(custody.node_key().algorithm(), SigningAlgorithm::ed25519);
-  EXPECT_THROW(KeyCustody::open(dir.path(), KeySource::typed_passphrase([] { return phrase("x"); }, light)), std::runtime_error);
+  const crypto::openssl::StandardSuite crypto;
+  const auto& suite = crypto.suite();
+  const auto source = KeySource::typed_passphrase([] { return phrase(""); }, light);
+  ASSERT_NO_THROW(KeyCustody::create(dir.path(), source, suite));
+  const auto custody = KeyCustody::open(dir.path(), source, suite);
+  EXPECT_EQ(custody.algorithm(), crypto::algorithm::ml_dsa_65);
+  EXPECT_EQ(custody.public_key(), suite.identity.public_key(custody.node_key()));
+  const auto message = std::vector<uint8_t>{1, 2, 3};
+  EXPECT_TRUE(suite.verifier.verify(custody.public_key(), message, custody.sign(message)));
+  EXPECT_THROW(KeyCustody::open(dir.path(), KeySource::typed_passphrase([] { return phrase("x"); }, light), suite), std::runtime_error);
 }
 
 // Custody's costs are held to the limits it is opened with: create refuses costs those limits
 // would not admit, since nothing could open what it made.
 TEST(KeyCustody, CostsPastItsOwnLimitsAreRefusedAtCreate) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   auto source = KeySource::typed_passphrase([] { return phrase("p"); }, Argon2Costs{1024, Argon2Costs::max_iterations + 1, 1});
-  EXPECT_THROW(KeyCustody::create(dir.path(), source), std::invalid_argument);
+  EXPECT_THROW(KeyCustody::create(dir.path(), source, crypto.suite()), std::invalid_argument);
   EXPECT_FALSE(KeyCustody::exists(dir.path()));
   source.limits.max_iterations = 128;
-  ASSERT_NO_THROW(KeyCustody::create(dir.path(), source));
-  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source));
+  ASSERT_NO_THROW(KeyCustody::create(dir.path(), source, crypto.suite()));
+  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source, crypto.suite()));
 }
 
 TEST(KeyCustody, MadeUnderACredentialOpensUnderIt) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
+  const auto& suite = crypto.suite();
   const auto credentials = dir.path() / "credentials";
   const auto source = KeySource::systemd_credential("dannan-node-key", credentials);
   EXPECT_FALSE(KeyCustody::exists(dir.path()));
-  const auto root = KeyCustody::create(dir.path(), source);
+  const auto root = KeyCustody::create(dir.path(), source, suite);
   ASSERT_TRUE(root);
   EXPECT_EQ(root->size(), 32u);
   EXPECT_TRUE(KeyCustody::exists(dir.path()));
   put_credential(credentials, "dannan-node-key", *root);
-  const auto custody = KeyCustody::open(dir.path(), source);
-  EXPECT_EQ(custody.node_key().algorithm(), SigningAlgorithm::es256);
+  const auto custody = KeyCustody::open(dir.path(), source, suite);
   // The same key every start.
-  EXPECT_EQ(KeyCustody::open(dir.path(), source).node_key().public_key(), custody.node_key().public_key());
+  EXPECT_EQ(KeyCustody::open(dir.path(), source, suite).public_key(), custody.public_key());
   const auto message = std::vector<uint8_t>{1, 2, 3};
-  EXPECT_TRUE(verify(SigningAlgorithm::es256, custody.node_key().public_key(), message, custody.node_key().sign(message)));
+  EXPECT_TRUE(suite.verifier.verify(custody.public_key(), message, custody.sign(message)));
 }
 
 // The root is never on disk in clear, and neither is anything under it.
 TEST(KeyCustody, NothingIsOnDiskInClear) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto source = KeySource::systemd_credential("k", dir.path() / "credentials");
-  const auto root = KeyCustody::create(dir.path(), source);
+  const auto root = KeyCustody::create(dir.path(), source, crypto.suite());
   put_credential(dir.path() / "credentials", "k", *root);
-  const auto custody = KeyCustody::open(dir.path(), source);
-  std::ifstream input(dir.path() / "identity" / "custody", std::ios::binary);
-  const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+  const auto custody = KeyCustody::open(dir.path(), source, crypto.suite());
+  const auto bytes = file_bytes(custody_file(dir.path()));
   ASSERT_FALSE(bytes.empty());
-  EXPECT_EQ(bytes.substr(0, 8), "DNNKEY01");
-  const auto pkcs8 = custody.node_key().to_pkcs8();
-  const std::string key(reinterpret_cast<const char*>(pkcs8.reveal().data()), pkcs8.size());
+  EXPECT_EQ(bytes.substr(0, 8), "DNNKEY02");
+  const std::string key(reinterpret_cast<const char*>(custody.node_key().reveal().data()), custody.node_key().size());
   const std::string raw(reinterpret_cast<const char*>(root->reveal().data()), root->size());
   EXPECT_EQ(bytes.find(key), std::string::npos);
   EXPECT_EQ(bytes.find(raw), std::string::npos);
@@ -157,24 +180,38 @@ TEST(KeyCustody, NothingIsOnDiskInClear) {
 
 TEST(KeyCustody, AWrongRootOrAnAlteredFileIsRefused) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto credentials = dir.path() / "credentials";
   const auto source = KeySource::systemd_credential("k", credentials);
-  const auto root = KeyCustody::create(dir.path(), source);
+  const auto root = KeyCustody::create(dir.path(), source, crypto.suite());
   put_credential(credentials, "k", Secret::random(32));
-  EXPECT_THROW(KeyCustody::open(dir.path(), source), std::runtime_error);
+  EXPECT_THROW(KeyCustody::open(dir.path(), source, crypto.suite()), std::runtime_error);
   put_credential(credentials, "k", *root);
-  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source));
-  const auto path = dir.path() / "identity" / "custody";
-  std::string bytes;
-  {
-    std::ifstream input(path, std::ios::binary);
-    bytes.assign((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-  }
+  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source, crypto.suite()));
+  const auto path = custody_file(dir.path());
+  const auto bytes = file_bytes(path);
   for (const size_t at : {size_t{12}, bytes.size() - 1}) {
     auto altered = bytes;
     altered[at] = static_cast<char>(altered[at] ^ 1);
     std::ofstream(path, std::ios::binary) << altered;
-    EXPECT_THROW(KeyCustody::open(dir.path(), source), std::runtime_error) << at;
+    EXPECT_THROW(KeyCustody::open(dir.path(), source, crypto.suite()), std::runtime_error) << at;
+  }
+}
+
+// A cluster is one algorithm: custody holding another's node key says so rather than signing
+// with a key no peer will take.
+TEST(KeyCustody, ANodeKeyOfAnotherAlgorithmIsRefused) {
+  test::TempDir dir;
+  const crypto::openssl::StandardSuite ecdsa(crypto::algorithm::es256);
+  const crypto::openssl::StandardSuite crypto;
+  const auto source = KeySource::typed_passphrase([] { return phrase("p"); }, light);
+  (void)KeyCustody::create(dir.path(), source, ecdsa.suite());
+  EXPECT_EQ(KeyCustody::open(dir.path(), source, ecdsa.suite()).algorithm(), crypto::algorithm::es256);
+  try {
+    (void)KeyCustody::open(dir.path(), source, crypto.suite());
+    FAIL();
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find("algorithm"), std::string::npos) << error.what();
   }
 }
 
@@ -182,16 +219,17 @@ TEST(KeyCustody, AWrongRootOrAnAlteredFileIsRefused) {
 // operator's terms (discipline 3).
 TEST(KeyCustody, SaysWhatIsMissing) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto source = KeySource::systemd_credential("absent", dir.path() / "credentials");
   try {
-    (void)KeyCustody::open(dir.path(), source);
+    (void)KeyCustody::open(dir.path(), source, crypto.suite());
     FAIL();
   } catch (const std::runtime_error& error) {
     EXPECT_NE(std::string(error.what()).find("no key custody"), std::string::npos) << error.what();
   }
-  (void)KeyCustody::create(dir.path(), source);
+  (void)KeyCustody::create(dir.path(), source, crypto.suite());
   try {
-    (void)KeyCustody::open(dir.path(), source);
+    (void)KeyCustody::open(dir.path(), source, crypto.suite());
     FAIL();
   } catch (const std::runtime_error& error) {
     EXPECT_NE(std::string(error.what()).find("absent"), std::string::npos) << error.what();
@@ -200,15 +238,17 @@ TEST(KeyCustody, SaysWhatIsMissing) {
 
 TEST(KeyCustody, IsNeverReplaced) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto source = KeySource::systemd_credential("k", dir.path() / "credentials");
-  (void)KeyCustody::create(dir.path(), source);
-  EXPECT_THROW(KeyCustody::create(dir.path(), source), std::runtime_error);
+  (void)KeyCustody::create(dir.path(), source, crypto.suite());
+  EXPECT_THROW(KeyCustody::create(dir.path(), source, crypto.suite()), std::runtime_error);
 }
 
 // Without systemd credentials: a passphrase typed at each start,
 // stretched with Argon2id under the salt and costs the file records.
 TEST(KeyCustody, MadeUnderAPassphraseOpensUnderIt) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   int asked = 0;
   const auto source = KeySource::typed_passphrase(
       [&] {
@@ -216,13 +256,13 @@ TEST(KeyCustody, MadeUnderAPassphraseOpensUnderIt) {
         return phrase("a long passphrase");
       },
       light);
-  EXPECT_FALSE(KeyCustody::create(dir.path(), source));
-  const auto custody = KeyCustody::open(dir.path(), source);
+  EXPECT_FALSE(KeyCustody::create(dir.path(), source, crypto.suite()));
+  const auto custody = KeyCustody::open(dir.path(), source, crypto.suite());
   EXPECT_EQ(asked, 2);
   const auto wrong = KeySource::typed_passphrase([] { return phrase("a long passphrasf"); }, light);
-  EXPECT_THROW(KeyCustody::open(dir.path(), wrong), std::runtime_error);
+  EXPECT_THROW(KeyCustody::open(dir.path(), wrong, crypto.suite()), std::runtime_error);
   // Each source opens only what it made.
-  EXPECT_THROW(KeyCustody::open(dir.path(), KeySource::systemd_credential("k", dir.path() / "credentials")), std::runtime_error);
+  EXPECT_THROW(KeyCustody::open(dir.path(), KeySource::systemd_credential("k", dir.path() / "credentials"), crypto.suite()), std::runtime_error);
   (void)custody;
 }
 
@@ -230,8 +270,9 @@ TEST(KeyCustody, MadeUnderAPassphraseOpensUnderIt) {
 // asked for or a byte spent.
 TEST(KeyCustody, RefusesCraftedCostsBeforeSpendingAnything) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   net::Writer header;
-  for (const char c : std::string("DNNKEY01")) header.u8(static_cast<uint8_t>(c));
+  header.raw(text("DNNKEY02"));
   header.u8(static_cast<uint8_t>(KeySource::Kind::passphrase));
   header.u32(0xffffffffu);
   header.u32(1);
@@ -239,33 +280,69 @@ TEST(KeyCustody, RefusesCraftedCostsBeforeSpendingAnything) {
   header.fixed(std::array<uint8_t, 16>{});
   header.fixed(std::array<uint8_t, 16>{});
   header.fixed(std::array<uint8_t, 12>{});
-  header.fixed(std::array<uint8_t, 16>{});
-  header.bytes(net::Bytes(8, 0));
+  header.bytes(net::Bytes(24, 0));
   std::filesystem::create_directories(dir.path() / "identity");
-  std::ofstream(dir.path() / "identity" / "custody", std::ios::binary)
+  std::ofstream(custody_file(dir.path()), std::ios::binary)
       .write(reinterpret_cast<const char*>(header.data().data()), static_cast<std::streamsize>(header.data().size()));
   bool asked = false;
   const auto source = KeySource::typed_passphrase([&] {
     asked = true;
     return phrase("p");
   });
-  EXPECT_THROW(KeyCustody::open(dir.path(), source), std::runtime_error);
+  EXPECT_THROW(KeyCustody::open(dir.path(), source, crypto.suite()), std::runtime_error);
   EXPECT_FALSE(asked);
 }
 
 // Keys for hosted systems' node-local use (Dagda seals its node-local
-// domain keys under one): one per label, the same every start, in secure
-// memory, and never the node key.
+// domain keys under one): one per label and size, the same every start, in secure
+// memory, through the Suite's Kdf, and never the node key.
 TEST(KeyCustody, DerivesNodeLocalKeysByLabel) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto source = KeySource::typed_passphrase([] { return phrase("p"); }, light);
-  (void)KeyCustody::create(dir.path(), source);
-  const auto custody = KeyCustody::open(dir.path(), source);
+  (void)KeyCustody::create(dir.path(), source, crypto.suite());
+  const auto custody = KeyCustody::open(dir.path(), source, crypto.suite());
   const auto a = custody.derive("dagda/node-local/1");
   EXPECT_EQ(a.size(), 32u);
-  EXPECT_TRUE(a == KeyCustody::open(dir.path(), source).derive("dagda/node-local/1"));
+  EXPECT_EQ(custody.derive("dagda/node-local/1", 48).size(), 48u);
+  EXPECT_TRUE(a == KeyCustody::open(dir.path(), source, crypto.suite()).derive("dagda/node-local/1"));
   EXPECT_FALSE(a == custody.derive("lugh/keyring/1"));
+  const crypto::openssl::EvpHkdf sha256(crypto::algorithm::sha256);
+  EXPECT_FALSE(a == custody.derive(sha256, "dagda/node-local/1"));
   EXPECT_THROW(custody.derive(""), std::invalid_argument);
+  EXPECT_THROW(custody.derive(sha256, ""), std::invalid_argument);
+}
+
+// Every primitive is the Suite's: the key made by its Signer, sealed by its Aead under its Kdf,
+// the passphrase stretched by its password hash, the randomness from its Entropy.
+TEST(KeyCustody, WorksThroughTheSuite) {
+  test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
+  const auto& s = crypto.suite();
+  test::CountingEntropy entropy(s.entropy);
+  test::CountingSigner signer(s.identity);
+  test::CountingKdf kdf(s.kdf);
+  test::CountingAead aead(s.frames);
+  test::CountingPasswordHash passwords(s.passwords);
+  const crypto::Suite counted{entropy, s.exchange, signer, s.verifier, aead, kdf, s.mac, s.hash, s.certificates, passwords, s.tls};
+  const auto source = KeySource::typed_passphrase([] { return phrase("p"); }, light);
+  (void)KeyCustody::create(dir.path(), source, counted);
+  EXPECT_GE(signer.calls(), 1u);
+  EXPECT_GE(aead.calls(), 1u);
+  EXPECT_GE(kdf.calls(), 1u);
+  EXPECT_GE(passwords.calls(), 1u);
+  EXPECT_GE(entropy.calls(), 1u);
+  const auto sealed = aead.calls();
+  const auto stretched = passwords.calls();
+  const auto custody = KeyCustody::open(dir.path(), source, counted);
+  EXPECT_GT(aead.calls(), sealed);
+  EXPECT_GT(passwords.calls(), stretched);
+  const auto derived = kdf.calls();
+  (void)custody.derive("x/1");
+  EXPECT_EQ(kdf.calls(), derived + 1);
+  const auto signed_before = signer.calls();
+  (void)custody.sign(std::vector<uint8_t>{1});
+  EXPECT_EQ(signer.calls(), signed_before + 1);
 }
 
 // Adopting (0.13.0, Lugh's P8.1): custody made under a root the operator already holds, a
@@ -273,45 +350,47 @@ TEST(KeyCustody, DerivesNodeLocalKeysByLabel) {
 // ever in clear or handed back to seal.
 TEST(KeyCustody, AdoptedUnderALoadedCredentialOpensUnderIt) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto credentials = dir.path() / "credentials";
   const auto source = KeySource::systemd_credential("lugh-master-key", credentials);
   const auto existing = Secret::random(32);
   put_credential(credentials, "lugh-master-key", existing);
-  KeyCustody::adopt(dir.path(), source);
+  KeyCustody::adopt(dir.path(), source, crypto.suite());
   EXPECT_TRUE(KeyCustody::exists(dir.path()));
-  const auto custody = KeyCustody::open(dir.path(), source);
-  EXPECT_EQ(custody.node_key().algorithm(), SigningAlgorithm::es256);
-  EXPECT_EQ(KeyCustody::open(dir.path(), source).node_key().public_key(), custody.node_key().public_key());
-  EXPECT_TRUE(custody.derive("lugh/keyring/1") == KeyCustody::open(dir.path(), source).derive("lugh/keyring/1"));
+  const auto custody = KeyCustody::open(dir.path(), source, crypto.suite());
+  EXPECT_EQ(custody.algorithm(), crypto::algorithm::ml_dsa_65);
+  EXPECT_EQ(KeyCustody::open(dir.path(), source, crypto.suite()).public_key(), custody.public_key());
+  EXPECT_TRUE(custody.derive("lugh/keyring/1") == KeyCustody::open(dir.path(), source, crypto.suite()).derive("lugh/keyring/1"));
   // Under that root and no other.
   put_credential(credentials, "lugh-master-key", Secret::random(32));
-  EXPECT_THROW(KeyCustody::open(dir.path(), source), std::runtime_error);
+  EXPECT_THROW(KeyCustody::open(dir.path(), source, crypto.suite()), std::runtime_error);
 }
 
 // The root as an operator may have typed it, 64 hex digits and a line end, is the same root.
 TEST(KeyCustody, AdoptsACredentialWrittenInHex) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto credentials = dir.path() / "credentials";
   const auto source = KeySource::systemd_credential("k", credentials);
   const auto existing = Secret::random(32);
   const auto digits = hex(existing.reveal()) + "\n";
   std::filesystem::create_directories(credentials);
   std::ofstream(credentials / "k", std::ios::binary) << digits;
-  KeyCustody::adopt(dir.path(), source);
+  KeyCustody::adopt(dir.path(), source, crypto.suite());
   put_credential(credentials, "k", existing);
-  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source));
+  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source, crypto.suite()));
 }
 
 TEST(KeyCustody, AdoptedNothingIsOnDiskInClear) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto source = KeySource::systemd_credential("k", dir.path() / "credentials");
   const auto existing = Secret::random(32);
   put_credential(dir.path() / "credentials", "k", existing);
-  KeyCustody::adopt(dir.path(), source);
-  const auto custody = KeyCustody::open(dir.path(), source);
-  std::ifstream input(dir.path() / "identity" / "custody", std::ios::binary);
-  const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-  const auto pkcs8 = custody.node_key().to_pkcs8();
+  KeyCustody::adopt(dir.path(), source, crypto.suite());
+  const auto custody = KeyCustody::open(dir.path(), source, crypto.suite());
+  const auto bytes = file_bytes(custody_file(dir.path()));
+  const auto& pkcs8 = custody.node_key();
   EXPECT_EQ(bytes.find(std::string(reinterpret_cast<const char*>(pkcs8.reveal().data()), pkcs8.size())), std::string::npos);
   EXPECT_EQ(bytes.find(std::string(reinterpret_cast<const char*>(existing.reveal().data()), existing.size())), std::string::npos);
 }
@@ -319,37 +398,156 @@ TEST(KeyCustody, AdoptedNothingIsOnDiskInClear) {
 // Never replaced, as create: adopting over custody that exists throws and leaves it as it was.
 TEST(KeyCustody, AdoptNeverReplacesCustody) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto credentials = dir.path() / "credentials";
   const auto source = KeySource::systemd_credential("k", credentials);
   const auto existing = Secret::random(32);
   put_credential(credentials, "k", existing);
-  KeyCustody::adopt(dir.path(), source);
-  const auto key = KeyCustody::open(dir.path(), source).node_key().public_key();
-  EXPECT_THROW(KeyCustody::adopt(dir.path(), source), std::runtime_error);
-  EXPECT_EQ(KeyCustody::open(dir.path(), source).node_key().public_key(), key);
+  KeyCustody::adopt(dir.path(), source, crypto.suite());
+  const auto key = KeyCustody::open(dir.path(), source, crypto.suite()).public_key();
+  EXPECT_THROW(KeyCustody::adopt(dir.path(), source, crypto.suite()), std::runtime_error);
+  EXPECT_EQ(KeyCustody::open(dir.path(), source, crypto.suite()).public_key(), key);
 }
 
 // A credential not loaded, or not a key, is refused before anything is written: no custody is
 // left that nothing could open.
 TEST(KeyCustody, AdoptRefusesACredentialItCannotReadAndWritesNothing) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto credentials = dir.path() / "credentials";
   const auto source = KeySource::systemd_credential("k", credentials);
-  EXPECT_THROW(KeyCustody::adopt(dir.path(), source), std::runtime_error);
+  EXPECT_THROW(KeyCustody::adopt(dir.path(), source, crypto.suite()), std::runtime_error);
   EXPECT_FALSE(KeyCustody::exists(dir.path()));
   std::filesystem::create_directories(credentials);
   std::ofstream(credentials / "k", std::ios::binary) << "too short";
-  EXPECT_THROW(KeyCustody::adopt(dir.path(), source), std::runtime_error);
+  EXPECT_THROW(KeyCustody::adopt(dir.path(), source, crypto.suite()), std::runtime_error);
   EXPECT_FALSE(KeyCustody::exists(dir.path()));
 }
 
 // A passphrase is the operator's already: adopting under one is creating under it.
 TEST(KeyCustody, AdoptUnderAPassphraseIsCreateUnderIt) {
   test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
   const auto source = KeySource::typed_passphrase([] { return phrase("held already"); }, light);
-  KeyCustody::adopt(dir.path(), source);
-  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source));
-  EXPECT_THROW(KeyCustody::open(dir.path(), KeySource::typed_passphrase([] { return phrase("another"); }, light)), std::runtime_error);
+  KeyCustody::adopt(dir.path(), source, crypto.suite());
+  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source, crypto.suite()));
+  EXPECT_THROW(KeyCustody::open(dir.path(), KeySource::typed_passphrase([] { return phrase("another"); }, light), crypto.suite()), std::runtime_error);
+}
+
+// Version 1 is never opened by a 0.15.0 node: it says to upgrade.
+TEST(KeyCustody, AVersion1CustodyIsRefusedWithUpgradeIt) {
+  test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
+  const auto root = Secret::random(32);
+  write_v1(dir.path(), Secret::random(32), &root);
+  put_credential(dir.path() / "credentials", "k", root);
+  try {
+    (void)KeyCustody::open(dir.path(), KeySource::systemd_credential("k", dir.path() / "credentials"), crypto.suite());
+    FAIL();
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find("dannan-custody upgrade"), std::string::npos) << error.what();
+  }
+}
+
+struct V1Crypto {
+  crypto::openssl::EvpHkdf kdf{crypto::algorithm::sha256};
+  crypto::openssl::EvpAead seal{crypto::algorithm::aes_256_gcm};
+  CustodyV1 v1{kdf, seal};
+};
+
+// The upgrade keeps the seal root (a host re-derives its version 1 keys through the version 1 Kdf
+// and re-seals) and the root it is under, and makes a new node key of the Suite's algorithm.
+TEST(KeyCustody, UpgradeKeepsTheSealRootAndMakesANewNodeKey) {
+  test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
+  const V1Crypto old;
+  const auto root = Secret::random(32);
+  const auto seal_root = Secret::random(32);
+  write_v1(dir.path(), seal_root, &root);
+  const auto credentials = dir.path() / "credentials";
+  put_credential(credentials, "k", root);
+  const auto source = KeySource::systemd_credential("k", credentials);
+  const auto upgraded = KeyCustody::upgrade(dir.path(), source, crypto.suite(), old.v1);
+  EXPECT_EQ(upgraded.algorithm(), crypto::algorithm::ml_dsa_65);
+  EXPECT_EQ(file_bytes(custody_file(dir.path())).substr(0, 8), "DNNKEY02");
+  const auto custody = KeyCustody::open(dir.path(), source, crypto.suite());
+  EXPECT_EQ(custody.public_key(), upgraded.public_key());
+  EXPECT_TRUE(custody.derive(old.kdf, "dagda/node-local/1") == hkdf_sha256_secret(seal_root.reveal(), {}, text("dagda/node-local/1")));
+  EXPECT_TRUE(custody.derive("dagda/node-local/1") == crypto.suite().kdf.derive(seal_root.reveal(), {}, text("dagda/node-local/1"), 32));
+  // Done once: version 2 is not upgraded again.
+  EXPECT_THROW(KeyCustody::upgrade(dir.path(), source, crypto.suite(), old.v1), std::runtime_error);
+}
+
+TEST(KeyCustody, UpgradesUnderAPassphrase) {
+  test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
+  const V1Crypto old;
+  const auto passphrase = phrase("typed");
+  write_v1(dir.path(), Secret::random(32), nullptr, &passphrase);
+  const auto source = KeySource::typed_passphrase([] { return phrase("typed"); }, light);
+  EXPECT_THROW(KeyCustody::upgrade(dir.path(), KeySource::typed_passphrase([] { return phrase("wrong"); }, light), crypto.suite(), old.v1), std::runtime_error);
+  (void)KeyCustody::upgrade(dir.path(), source, crypto.suite(), old.v1);
+  EXPECT_NO_THROW(KeyCustody::open(dir.path(), source, crypto.suite()));
+}
+
+TEST(KeyCustody, UpgradeWithoutCustodyOrUnderAnotherRootIsRefused) {
+  test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
+  const V1Crypto old;
+  const auto credentials = dir.path() / "credentials";
+  const auto source = KeySource::systemd_credential("k", credentials);
+  EXPECT_THROW(KeyCustody::upgrade(dir.path(), source, crypto.suite(), old.v1), std::runtime_error);
+  const auto root = Secret::random(32);
+  write_v1(dir.path(), Secret::random(32), &root);
+  const auto before = file_bytes(custody_file(dir.path()));
+  put_credential(credentials, "k", Secret::random(32));
+  EXPECT_THROW(KeyCustody::upgrade(dir.path(), source, crypto.suite(), old.v1), std::runtime_error);
+  EXPECT_EQ(file_bytes(custody_file(dir.path())), before);
+}
+
+// The counters beside custody are sealed under a key custody derives; the upgrade re-seals them
+// so the node keeps every value, and leaves none where there were none.
+TEST(KeyCustody, UpgradeResealsTheCounters) {
+  test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
+  const V1Crypto old;
+  const auto root = Secret::random(32);
+  const auto seal_root = Secret::random(32);
+  const auto credentials = dir.path() / "credentials";
+  put_credential(credentials, "k", root);
+  const auto source = KeySource::systemd_credential("k", credentials);
+  {
+    test::TempDir bare;
+    write_v1(bare.path(), seal_root, &root);
+    (void)KeyCustody::upgrade(bare.path(), source, crypto.suite(), old.v1);
+    EXPECT_FALSE(std::filesystem::exists(bare.path() / "identity" / "counters"));
+  }
+  write_v1(dir.path(), seal_root, &root);
+  SealedCounters(dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label))).advance("dagda/space", 7);
+  const auto custody = KeyCustody::upgrade(dir.path(), source, crypto.suite(), old.v1);
+  EXPECT_EQ(SealedCounters(dir.path(), custody.derive(counters_label)).read("dagda/space"), 7u);
+}
+
+// A crash after the counters were re-sealed and before custody was rewritten: run again, the
+// upgrade finds them re-sealed already and finishes.
+TEST(KeyCustody, UpgradeRunsAgainAfterACrash) {
+  test::TempDir dir;
+  const crypto::openssl::StandardSuite crypto;
+  const V1Crypto old;
+  const auto root = Secret::random(32);
+  const auto seal_root = Secret::random(32);
+  const auto credentials = dir.path() / "credentials";
+  put_credential(credentials, "k", root);
+  write_v1(dir.path(), seal_root, &root);
+  const auto v2_key = crypto.suite().kdf.derive(seal_root.reveal(), {}, text(counters_label), 32);
+  {
+    SealedCounters counters(dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label)));
+    counters.advance("dagda/space", 9);
+    counters.rekey(crypto.suite().kdf.derive(seal_root.reveal(), {}, text(counters_label), 32));
+  }
+  const auto custody = KeyCustody::upgrade(dir.path(), KeySource::systemd_credential("k", credentials), crypto.suite(), old.v1);
+  EXPECT_EQ(SealedCounters(dir.path(), custody.derive(counters_label)).read("dagda/space"), 9u);
+  EXPECT_TRUE(custody.derive(counters_label) == v2_key);
 }
 
 }  // namespace

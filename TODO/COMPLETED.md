@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0 step (2) (d1), 2026-12-07: key custody v2 through the Suite
+
+`crypto::openssl::StandardSuite` (`dannan/crypto/openssl/standard.h`): the stack's algorithms
+written once (ML-DSA-65, X25519MLKEM768, AES-256-GCM, HKDF/HMAC/SHA-384, Argon2id), made by each
+root and lent as a `crypto::Suite`. `Node(io, suite, config)` and `run_node_program(argc, argv,
+suite, spec, host)` take it (breaking). `KeyCustody` v2 ("DNNKEY02"): every primitive the Suite's,
+the node key a PKCS#8 of the Suite's identity algorithm checked at open, `public_key()`, `sign()`,
+`derive(label)` and `derive(kdf, label)`. A v1 file is refused, saying to run `dannan-custody
+upgrade`; `KeyCustody::upgrade` keeps the seal root, re-seals the counters (`SealedCounters::rekey`),
+makes a new node key, and runs again after a crash. `identity::counters_label`. The v1 writer is a
+fixture (`dannan/test/fixtures/custody_v1.h`). Docs: README, guide nodes and settings, overview,
+CHANGELOG.
+- Green on build-3, Release: 1504 ran, 1502 passed, 1 skipped (the root-only Supervisor test). The
+  one failure of the first run, TwoProcess.AnOperatorCertifiesTwoNodesThatMeetOnCertificatesAlone,
+  was dannan-node making ML-DSA keys the ES256 CA cannot certify yet: the tools stay on ES256 until
+  (c) (ACTIVE.md); that test and the custody, counters and certificate groups then 48/48.
+
 ## 2026-12-07: identity::Certificate::alt_names (0.15.0, step 2b')
 
 On Manannan's ask (its P0 step C.5, admin_certificate.cpp off OpenSSL), ruled by the maintainer:

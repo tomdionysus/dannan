@@ -13,27 +13,30 @@
 #include <string>
 #include <string_view>
 
+#include "dannan/crypto/suite.h"
 #include "dannan/identity/argon2.h"
 #include "dannan/identity/secure_memory.h"
-#include "dannan/identity/signing.h"
 
-// Node key custody, the early slice of step 10: what a node holds that
-// must never be on disk in clear. The node's private key (ES256, the key
-// step 10's certificate will name) and a seal root that hosted systems
-// derive node-local keys from (Dagda seals its node-local domain keys
-// under one), both sealed in `<state>/identity/custody` under a root that
-// is itself never on disk in clear.
+// Node key custody: what a node holds that must never be on disk in clear. The node's private key
+// (the Suite's identity algorithm, ML-DSA-65 in the stack's root; the key the node's certificate
+// names) and a seal root that hosted systems derive node-local keys from (Dagda seals its
+// node-local domain keys under one), both sealed in `<state>/identity/custody` under a root that is
+// itself never on disk in clear.
 //
-// The root comes from one of two places. A systemd credential: made at
-// create, handed to the operator to seal (`systemd-creds encrypt`, bound to
-// the TPM where there is one), and unsealed by the unit at each start into
-// `$CREDENTIALS_DIRECTORY`. Or a passphrase typed at each start, stretched
-// with Argon2id under the salt and costs the file records.
+// The root comes from one of two places. A systemd credential: made at create, handed to the
+// operator to seal (`systemd-creds encrypt`, bound to the TPM where there is one), and unsealed by
+// the unit at each start into `$CREDENTIALS_DIRECTORY`. Or a passphrase typed at each start,
+// stretched by the Suite's password hash (Argon2id) under the salt and costs the file records.
 //
-// The file: "DNNKEY01", the source (the credential's name, or the Argon2id
-// costs and salt), a random file id, then the body sealed with AES-256-GCM
-// under HKDF(root, file id, "dannan/custody/1") with everything before it
-// as associated data. A wrong root and an altered file are refused alike.
+// Version 2, the file: "DNNKEY02", the source (the credential's name, or the costs and salt), a
+// random file id, a nonce, then the body sealed by the Suite's Aead under the Suite's Kdf (root,
+// file id, "dannan/custody/2") with everything before the nonce as associated data. The body: the
+// node key's algorithm id, its PKCS#8, and the seal root. A wrong root and an altered file are
+// refused alike. Every primitive is the Suite's; randomness is its Entropy.
+//
+// Version 1 ("DNNKEY01": an ES256 or Ed25519 key, HKDF-SHA256 and AES-256-GCM) is not opened; it is
+// upgraded once, offline (`dannan-custody upgrade`): the seal root is kept, a new node key is made,
+// and the sealed counters beside it are re-sealed under the new derivation.
 namespace dannan::identity {
 
 struct KeySource {
@@ -54,20 +57,26 @@ struct KeySource {
   // The ceiling the file's costs are held to when opened (0.13.0, the audit): create refuses
   // costs past it, since nothing could open what it made.
   Argon2Limits limits;
-  // The node key's algorithm, at create (0.13.0, the audit); open reads whichever it holds.
-  SigningAlgorithm node_key_algorithm = SigningAlgorithm::es256;
 };
 
-// A node's custody, open. Immutable; thread-safe.
+// What a version 1 custody was sealed and derived with, for upgrade(): HKDF-SHA256 and
+// AES-256-GCM, from the root.
+struct CustodyV1 {
+  const crypto::Kdf& kdf;
+  const crypto::Aead& seal;
+};
+
+// A node's custody, open. Immutable; thread-safe. It signs and derives through the Suite it was
+// opened with, which must outlive it.
 class KeyCustody {
  public:
   static bool exists(const std::filesystem::path& state);
-  // Makes custody: a fresh node key and seal root, sealed under the root
-  // the source names. For a credential the root is new and returned, for
-  // the operator to seal and never to store in clear; for a passphrase
-  // nothing is returned. Throws std::runtime_error if custody exists: it is
-  // never replaced. Waits on the state device (and Argon2id).
-  static std::optional<Secret> create(const std::filesystem::path& state, const KeySource& source);
+  // Makes custody: a fresh node key (the Suite's identity algorithm) and seal root, sealed under
+  // the root the source names. For a credential the root is new and returned, for the operator to
+  // seal and never to store in clear; for a passphrase nothing is returned. Throws
+  // std::runtime_error if custody exists: it is never replaced. Waits on the state device (and
+  // the password hash).
+  static std::optional<Secret> create(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
   // Makes custody as create() does, under the root the source already
   // holds rather than a new one (0.13.0, Lugh's P8.1): for a credential, the
   // loaded credential's bytes (32 raw, or 64 hex digits), so an install
@@ -75,31 +84,51 @@ class KeyCustody {
   // passphrase, the same as create(). The root is read before anything is
   // written, so a credential not loaded or not a key leaves no custody.
   // Throws std::runtime_error if custody exists, or for a credential it
-  // cannot read. Waits on the state device (and Argon2id).
-  static void adopt(const std::filesystem::path& state, const KeySource& source);
+  // cannot read. Waits on the state device (and the password hash).
+  static void adopt(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
   // Throws std::runtime_error, saying what is wrong in the operator's terms:
-  // no custody, the credential missing, or a root that does not open it
-  // (wrong, or the file altered). Waits on the state device (and Argon2id).
-  static KeyCustody open(const std::filesystem::path& state, const KeySource& source);
+  // no custody, a version 1 custody to upgrade, the credential missing, a root that does not open
+  // it (wrong, or the file altered), or a node key of an algorithm the Suite does not sign with.
+  // Waits on the state device (and the password hash).
+  static KeyCustody open(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
 
   // Makes custody and opens it, the new credential root (if any) kept in
   // memory rather than read back from where systemd will put it: for a
   // tool that makes a key and uses it at once (dannan-ca init). The root is
   // returned as create() returns it.
-  static std::pair<KeyCustody, std::optional<Secret>> create_and_open(const std::filesystem::path& state, const KeySource& source);
+  static std::pair<KeyCustody, std::optional<Secret>> create_and_open(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
 
-  const SigningKey& node_key() const noexcept { return _node_key; }
+  // Rewrites a version 1 custody as version 2 under the same root: the seal root kept, a new node
+  // key made, and the sealed counters beside it (identity/sealed_counters.h) re-sealed under the
+  // key the new custody derives for them. Safe to run again after a crash: counters already
+  // re-sealed are left alone. Throws std::runtime_error for no custody, one already version 2, or
+  // one the root does not open. The node is stopped while it runs. Waits on the state device.
+  static KeyCustody upgrade(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, const CustodyV1& v1);
+
+  // The node key, PKCS#8 in secure memory, for the Suite's Signer and Certificates.
+  const Secret& node_key() const noexcept { return _node_key; }
+  crypto::AlgorithmId algorithm() const noexcept { return _signer.id(); }
+  // SubjectPublicKeyInfo.
+  const Bytes& public_key() const noexcept { return _public_key; }
+  Bytes sign(std::span<const uint8_t> message) const { return _signer.sign(_node_key, message); }
+
   // A key for a hosted system's node-local use, derived from the seal root
-  // under `label` (its own: "dagda/node-local/1"). Throws
+  // under `label` (its own: "dagda/node-local/1") through the Suite's Kdf. Throws
   // std::invalid_argument for an empty label.
-  Secret derive(std::string_view label) const;
+  Secret derive(std::string_view label, size_t size = 32) const { return derive(_kdf, label, size); }
+  // The same through another Kdf: for a host re-sealing what it sealed under a version 1
+  // custody's derivation (HKDF-SHA256; for 0.15.x, the maintainer's ruling of 2026-12-07).
+  Secret derive(const crypto::Kdf& kdf, std::string_view label, size_t size = 32) const;
 
  private:
-  KeyCustody(SigningKey node_key, Secret seal_root) : _node_key(std::move(node_key)), _seal_root(std::move(seal_root)) {}
-  static KeyCustody open_with(const std::filesystem::path& state, const KeySource& source, const Secret* root);
-  static std::optional<Secret> make(const std::filesystem::path& state, const KeySource& source, bool adopted);
+  KeyCustody(const crypto::Suite& suite, Secret node_key, Secret seal_root);
+  static KeyCustody open_with(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, const Secret* root);
+  static std::optional<Secret> make(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, bool adopted);
 
-  SigningKey _node_key;
+  const crypto::Signer& _signer;
+  const crypto::Kdf& _kdf;
+  Secret _node_key;
+  Bytes _public_key;
   Secret _seal_root;
 };
 
