@@ -30,10 +30,11 @@ Last updated: 2026-12-07. 0.15.0 is being built.
 They all move to ML-DSA-65 together at (c).
 
 **Next, in order. Each step is test first.**
-1. **Tell the consumers about (d1).** Dagda, Lugh, Manannan and Lir need to know:
-   - `Node(io, suite, config)` and `run_node_program(argc, argv, suite, spec, host)`;
-   - custody v2 and `dannan-custody upgrade`;
-   - node-local keys are re-sealed through `derive(kdf, label)` at their 0.15.0 adoption.
+1. **The consumers were told about (d1) on 2026-12-07.** Dagda and Manannan were told directly;
+   Lugh and Lir hear through the coordinating session. They were told:
+   - the new Node and run_node_program signatures;
+   - custody v2 and its upgrade;
+   - the re-seal of node-local keys.
 2. **(d2): `dannan-ca` on `X509Certificates`, with an ML-DSA-65 CA.** Add the hosted Identity's
    `derive_local_v1(label)` (Decisions).
 3. **(c): handshake v3 in `net/channel`.**
