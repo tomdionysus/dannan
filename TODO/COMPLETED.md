@@ -3,6 +3,16 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+
+## 2026-12-07: identity::Certificate::alt_names (0.15.0, step 2b')
+
+On Manannan's ask (its P0 step C.5, admin_certificate.cpp off OpenSSL), ruled by the maintainer:
+`identity::Certificate::alt_names()` lists the DNS, IP and URI subjectAltNames in the certificate's
+order, an address as text (dotted IPv4, RFC 5952 IPv6); other kinds and an address of neither 4
+nor 16 octets are left out; matching stays the caller's. `AltName` moved into `identity`
+(`crypto::AltName` is an alias) and gained `==`. Tests first: ACertificateListsItsAltNames and
+AltNamesLeaveOutWhatIsNoNameToCover failed against the stub, then passed. Suite on build-1:
+1494 ran, 1493 passed, 1 skipped (the root-only Supervisor test), no warnings.
 ## 0.15.0 step (2b), 2026-12-06: X.509 through the ports
 
 `crypto::openssl::X509Certificates` (`dannan/crypto/openssl/adapters.h`, `adapters.cpp`): the

@@ -37,6 +37,14 @@ namespace dannan::identity {
 inline constexpr std::chrono::hours default_node_validity{24 * 365 * 2};
 inline constexpr std::chrono::hours default_ca_validity{24 * 365 * 10};
 
+// A subjectAltName: a DNS name, an IP address (text) or a URI.
+struct AltName {
+  enum class Kind : uint8_t { dns, ip, uri };
+  Kind kind = Kind::dns;
+  std::string value;
+  bool operator==(const AltName&) const = default;
+};
+
 // An X.509 certificate, parsed. Immutable; cheap to copy.
 class Certificate {
  public:
@@ -58,6 +66,11 @@ class Certificate {
   std::string subject() const;
   // SHA-256 of the DER.
   Hash256 fingerprint() const;
+  // The subjectAltNames it carries that are DNS names, IP addresses or URIs, in its order: an
+  // address as text (dotted IPv4, RFC 5952 IPv6), the others as written. Other kinds, and an
+  // address of neither 4 nor 16 octets, are not listed. Matching a name against them is the
+  // caller's.
+  std::vector<AltName> alt_names() const;
 
   // This library's own checks (signatures) need it; not for hosted systems.
   x509_st* native_handle() const noexcept { return _x509.get(); }
