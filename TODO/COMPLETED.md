@@ -3,6 +3,33 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 2026-12-07: the forge mirror
+
+The maintainer's order (2026-12-06): every push also goes to git.tomcully.com. In dannan and
+dannan-boost, the remote `forge` and a repo-local credential helper (scoped to
+https://git.tomcully.com) read the token file, so the token is never stored in `.git/config`.
+The first push sent every branch and tag, and develop, main and feature/crypto-ports match
+origin. Pushing `refs/remotes/origin/*:refs/heads/*` with `^refs/remotes/origin/HEAD` still made
+a branch named HEAD on the forge (git 2.56.1). It is left for the maintainer to delete, and
+pushes from here now name their branches. Seven non-fast-forwards were left as they are, and
+Ilmarinen was told:
+- five feature branches, where the forge holds the local tip, which is ahead of origin;
+- dependabot checkout-7, where three copies differ.
+
+## 0.15.0 step (1), 2026-12-06: the crypto port interfaces and their OpenSSL adapters
+
+- The ports, in 9b0e0bf.
+- `identity::Digest48`, in 750924f.
+- The OpenSSL adapters, in e8ae015 and ebd0223, checked against the NIST ACVP vectors in
+  `dannan/test/fixtures/nist_acvp.h`.
+- SHA-1 and HMAC-SHA1 for external formats, in 54be95c.
+- `crypto::Relaxation`, `RelaxedVerifier` and the fakes, in 8007e84.
+- Beside them: the `MemoryOwner` ranges for Dagda and Ilmarinen (94716fd), and Lir's Boost pin
+  guard (07ff1f1).
+
+The gate: the crypto tests passed 57/57. The suite on build-3 passed 1470, with one skipped
+(the root-only test).
+
 
 ## 0.15.0 step (2) (d1), 2026-12-07: key custody v2 through the Suite
 
