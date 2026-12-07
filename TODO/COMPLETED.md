@@ -3,6 +3,35 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step 2, 2026-12-07: the two HTTP fixes owed from 0.14.1 (`feature/crypto-ports`)
+
+- `http::Exchange` keeps its own head, client and scheme, taken in `headed()` on the strand, so
+  they stay right after its answer while the connection serves the next request. `client()` and
+  `scheme()` return references.
+- A read whose `Expect: 100-continue` answer cannot be written calls `done(nullopt, why)` once; it
+  was left waiting.
+- New tests: `HttpServer.AFailedOneHundredContinueFailsTheReadOnce` and
+  `HttpServer.AnExchangeKeepsItsOwnHeadAfterItsAnswer`.
+- Gates, on build-4 at -j2:
+  - red (the new tests on the last commit's code): the 100 Continue read timed out waiting
+    (http_server_test.cpp:381), as it should;
+  - the first green segfaulted in that test's teardown. The test held the MemoryLink past the
+    server's io context, so the Pipe's strand outlived it (gdb). This was the test's defect, not
+    the server's: it now holds the link weakly;
+  - green: 1516 ran, 1515 passed, 1 skipped (root), no warnings.
+- The same day: the coordinator's dependency audit. Every consumer's 0.15.0 ask is in the plan,
+  and the external libraries match on Debian 13 (OpenSSL 3.5.10, Boost 1.92.0, yaml-cpp 0.8.0;
+  sha1dc is vendored). Six corrections were made:
+  - Ilmarinen, Manannan and Macha were told the es256 interim is over;
+  - Ilmarinen was told the `steady_time_source()` overloads go in 0.15.0;
+  - ClusterKey v2 was added to the CHANGELOG;
+  - D11 now lists both of its parts;
+  - the mislabelled step "G1: http::Client streaming" was folded into D6;
+  - 0.16.0 is now the first minor after 0.15.0, and ssh is unnumbered.
+  Macha was answered on its deploy: the restart-together steps, and both cluster ids changing.
+  Lir's guarded publish was added to transact's customers, and its retire command was placed.
+  Kvasir's four asks were placed in 0.16.0.
+
 ## 0.15.0 step (c5), 2026-12-07: the cluster id through the Suite's hash (`feature/crypto-ports`)
 
 - `identity::cluster_id_of(ca, hash)` takes the first 16 bytes of the Suite's hash (SHA-384) of the
