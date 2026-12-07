@@ -21,6 +21,7 @@
 
 #include "dannan/config/config.h"
 #include "dannan/contract/completion.h"
+#include "dannan/crypto/relaxation.h"
 #include "dannan/crypto/suite.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/certificates.h"
@@ -147,10 +148,17 @@ void add_program_settings(config::Reader& reader, const std::string& prefix);
 ///   spec.version = "0.7.0";
 ///   spec.settings = [](dannan::config::Reader& reader) {
 ///     dannan::supervise::add_listener_settings(reader, "LUGH", "https", 443);
+///     dannan::supervise::add_relaxation_setting(reader, "LUGH", "browser.certificate", "an ECDSA certificate for browsers");
 ///   };
 ///   const dannan::crypto::openssl::StandardSuite crypto;
 ///   return dannan::supervise::run_node_program(argc, argv, crypto.suite(), spec, [](dannan::supervise::Program& program) {
 ///     auto https = dannan::supervise::listener_settings(program.settings(), "https", 443);
+///     dannan::listen::TlsTuning tuning;  // the Suite's lists are required (0.15.0)
+///     tuning.groups = crypto.suite().tls.groups;
+///     tuning.signature_algorithms = crypto.suite().tls.signature_algorithms;
+///     tuning.classical.logger.emplace(program.logger("tls"));
+///     tuning.classical.certificate = dannan::supervise::relaxation_setting(program.settings(), "browser.certificate",
+///                                                                          "an ECDSA certificate for browsers");
 ///     // build the hosted root on program.context() and its listener on program.io()
 ///     program.on_drain([](auto deadline, auto done) { /* finish open sessions */ done(); });
 ///   });
@@ -180,5 +188,12 @@ struct ListenerSettings {
 /// @throws config::ConfigError for a port out of range, a certificate without its key or a key
 ///   without its certificate, or a ca without either.
 ListenerSettings listener_settings(const config::Settings& settings, const std::string& name, uint16_t default_port);
+
+/// Adds the toggle that refuses one of the program's Relaxations (0.15.0, the maintainer: "there
+/// shall be config to reject it"): tls.relaxations.<name>.refuse, default no, with its flag and
+/// variable under `prefix`. `allows` is what the case lets through, for --help.
+void add_relaxation_setting(config::Reader& reader, const std::string& prefix, const std::string& name, const std::string& allows);
+/// The Relaxation as read: `name` and `allows` as given, refused when its toggle says so.
+crypto::Relaxation relaxation_setting(const config::Settings& settings, const std::string& name, const std::string& allows);
 
 }  // namespace dannan::supervise

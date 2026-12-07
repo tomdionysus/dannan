@@ -53,6 +53,7 @@
 #include "dannan/listen/stream.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
+#include "dannan/test/fixtures/tls_tuning.h"
 
 namespace dannan::listen {
 namespace {
@@ -232,6 +233,9 @@ ListenerConfig plain_config(std::string name = "plain") {
 ListenerConfig tls_config(std::shared_ptr<Certificates> certificates, std::string name = "tls") {
   auto config = plain_config(std::move(name));
   config.certificates = std::move(certificates);
+  // The test PKI is the kept classical code (ES256), so its listeners serve under the test
+  // Relaxations.
+  config.tls.tuning = test::classical_tuning();
   return config;
 }
 
@@ -759,6 +763,7 @@ TEST(StreamConnector, ChecksTheServersChainAndNameOverTls) {
   StreamConnector connector(io.context.get_executor(), settings);
   const auto tls = [&](std::string name = {}) {
     ClientTls out;
+    out.tuning = test::classical_tuning();
     out.trust = trust;
     out.server_name = std::move(name);
     out.alpn = {"mqtt"};
@@ -839,6 +844,7 @@ TEST(StreamConnector, EveryCheckOfTheServerIsTheCallersToChoose) {
   StreamConnector connector(io.context.get_executor(), settings);
   const auto tls = [&](std::shared_ptr<const ClientTrust> by, ServerVerify verify, std::string name = {}) {
     ClientTls out;
+    out.tuning = test::classical_tuning();
     out.trust = std::move(by);
     out.verify = verify;
     out.server_name = std::move(name);
@@ -1074,6 +1080,7 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
   uint64_t refused = 0;
   for (const auto verify : {ServerVerify::chain_and_name, ServerVerify::chain_only, ServerVerify::record_only, ServerVerify::none}) {
     ClientTls tls;
+    tls.tuning = test::classical_tuning();
     tls.trust = trust;
     tls.verify = verify;
     const auto rsa_leaf = connect_now(connector, io, "127.0.0.1", rsa_server.port(), tls);
@@ -1088,6 +1095,9 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
   // An external system that forces RSA (the maintainer's rule): allowed on that connection
   // alone, the chain still checked against the trust; the next connection refuses again.
   ClientTls allowed;
+  allowed.tuning = test::classical_tuning();
+  // The root names what it takes from that system: its RSA signatures too.
+  allowed.tuning.signature_algorithms += ":rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pkcs1_sha256";
   allowed.trust = trust;
   allowed.allow_rsa = true;
   const auto external = connect_now(connector, io, "127.0.0.1", rsa_server.port(), allowed);
@@ -1096,6 +1106,7 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
   const auto external_rooted = connect_now(connector, io, "127.0.0.1", rsa_rooted.port(), allowed);
   EXPECT_TRUE(external_rooted.stream) << external_rooted.why;
   ClientTls again;
+  again.tuning = test::classical_tuning();
   again.trust = trust;
   EXPECT_FALSE(connect_now(connector, io, "127.0.0.1", rsa_server.port(), again).stream);
   connector.close_all();
@@ -1113,6 +1124,7 @@ TEST(StreamConnector, ACallersListCannotBringRsaBack) {
   settings.name = "out";
   StreamConnector connector(io.context.get_executor(), settings);
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   tls.tuning.signature_algorithms = "ECDSA+SHA256:rsa_pss_rsae_sha256";
   const auto refused = connect_now(connector, io, "127.0.0.1", listener.port(), tls);
@@ -1211,6 +1223,7 @@ TEST(StreamConnector, TrustsAHashedDirectory) {
   std::snprintf(hashed, sizeof(hashed), "%08lx.0", X509_subject_name_hash(ca.get()));
   write(directory / hashed, pem);
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(std::filesystem::path{}, directory);
   ConnectorConfig settings;
   settings.name = "client";
@@ -1265,6 +1278,7 @@ TEST(StreamConnector, TellsEachFailureOnceWithinTheDeadline) {
   Pki pki;
   write(pki.dir.path() / "trust.pem", pki.ca.certificate().pem());
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   std::promise<std::string> silence;
   connector.connect(io.context.get_executor(), "127.0.0.1", quiet.local_endpoint().port(), tls, 500ms, [&](std::shared_ptr<Stream> stream, std::string why) {
@@ -1911,6 +1925,7 @@ TEST(StreamListener, AnInjectedConnectionTakesARealTlsHandshake) {
   write(pki.dir.path() / "client.crt", issued.chain);
   write(pki.dir.path() / "client.key", issued.key);
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   tls.server_name = "localhost";
   tls.certificate = std::make_shared<Certificates>(CertificatePaths{pki.dir.path() / "client.crt", pki.dir.path() / "client.key", {}});
@@ -1996,6 +2011,7 @@ TEST(StreamConnector, UpgradesAPlaintextStreamToTlsFromTheClientsSide) {
   });
   write(pki.dir.path() / "trust.pem", pki.ca.certificate().pem());
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   tls.server_name = "localhost";
   StreamConnector connector(io.context.get_executor(), client_config());

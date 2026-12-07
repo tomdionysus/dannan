@@ -247,7 +247,7 @@ bool free_of_rsa(const X509* certificate) noexcept {
 
 void refuse_rsa(SSL_CTX* context, const std::string& who) {
   if (SSL_CTX_set_cipher_list(context, "DEFAULT:!kRSA:!aRSA") != 1 ||
-      SSL_CTX_set1_sigalgs_list(context, "ECDSA+SHA256:ECDSA+SHA384:ECDSA+SHA512:ed25519:ed448") != 1) {
+      SSL_CTX_set1_sigalgs_list(context, "mldsa65:mldsa87:mldsa44:ECDSA+SHA256:ECDSA+SHA384:ECDSA+SHA512:ed25519:ed448") != 1) {
     ERR_clear_error();
     throw std::runtime_error(who + ": cannot refuse RSA");
   }

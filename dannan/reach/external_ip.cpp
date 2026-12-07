@@ -8,7 +8,11 @@
 #include "dannan/reach/external_ip.h"
 
 #include <arpa/inet.h>
+#include <openssl/evp.h>
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
 
+#include <algorithm>
 #include <boost/asio/connect.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -41,7 +45,36 @@ std::string external_ip_from_body(std::string_view body, AddressFamily family) {
                            " literal");
 }
 
-std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family, const std::string& service) {
+namespace {
+
+std::string lowered(std::string text) {
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return text;
+}
+
+// The post-quantum check after the handshake: the group carries ML-KEM, and a classical leaf is
+// taken only under the Relaxation, WARNed. Empty: taken; otherwise why not.
+std::string judged(SSL* session, const LookupTls& tls, const std::string& host) {
+  const char* named = SSL_get0_group_name(session);
+  const std::string group = named ? named : "";
+  if (lowered(group).find("mlkem") == std::string::npos)
+    return "the service negotiated the classical group " + (group.empty() ? std::string("(unnamed)") : group);
+  X509* leaf = SSL_get0_peer_certificate(session);
+  const EVP_PKEY* key = leaf ? X509_get0_pubkey(leaf) : nullptr;
+  const char* type = key ? EVP_PKEY_get0_type_name(key) : nullptr;
+  const std::string name = type ? type : "";
+  if (name.rfind("ML-DSA", 0) == 0 || name.rfind("SLH-DSA", 0) == 0) return {};
+  try {
+    if (!tls.peer.admit(tls.logger, host, "the lookup service's classical certificate")) return "its classical certificate is refused by " + tls.peer.name;
+  } catch (const std::exception&) {
+    return "its classical certificate's WARN could not be written";
+  }
+  return {};
+}
+
+}  // namespace
+
+std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily family, const std::string& service, const LookupTls& lookup_tls) {
   // Served under ECDSA to an ECDSA root (Google Trust Services' R4): the stack takes no RSA.
   // The family's own name answers only over that family.
   const std::string named = !service.empty()              ? service
@@ -54,6 +87,9 @@ std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily
   tls.set_default_verify_paths();
   tls.set_verify_mode(asio::ssl::verify_peer);
   identity::refuse_rsa(tls.native_handle(), "external IP lookup");
+  // The Suite's groups alone: the service is asked for the hybrid, never offered a fallback.
+  if (lookup_tls.groups.empty()) throw std::runtime_error("external IP lookup: has no key exchange groups; the Suite's are required");
+  if (SSL_CTX_set1_groups_list(tls.native_handle(), lookup_tls.groups.c_str()) != 1) throw std::runtime_error("external IP lookup: cannot use its groups");
   asio::ssl::stream<asio::ip::tcp::socket> stream(io, tls);
   if (!SSL_set_tlsext_host_name(stream.native_handle(), host)) throw std::runtime_error("cannot set the TLS server name");
   stream.set_verify_callback(asio::ssl::host_name_verification(host));
@@ -83,6 +119,11 @@ std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily
               done = true;
               return;
             }
+        }
+        if (const auto why = judged(stream.native_handle(), lookup_tls, named); !why.empty()) {
+          failure = "external IP lookup failed (handshake): " + why;
+          done = true;
+          return;
         }
         asio::async_write(stream, asio::buffer(request), [&](const boost::system::error_code& write_error, size_t) {
           if (write_error) return fail("request", write_error);

@@ -22,7 +22,8 @@
 namespace dannan::crypto {
 
 /// One named case: accepted by default, so the external system keeps working; refused when its
-/// setting (the consumer's own, `tls.relaxations.<name>.refuse` for Dannan's) says so. A value,
+/// setting says so (a program's `tls.relaxations.<name>.refuse`, supervise::add_relaxation_setting;
+/// the node's own under `cluster.`; a consumer may name its own). A value,
 /// built in the root.
 struct Relaxation {
   std::string name;    ///< "dnssec.nsec3", "aws.route53"

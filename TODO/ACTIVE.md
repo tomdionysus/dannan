@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-07 (resumed after compaction). 0.15.0 is being built.
+Last updated: 2026-12-07 (step 3 done). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -21,11 +21,14 @@ waits in the queue.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
 pushed to origin and forge.
-- Steps (c1) to (c5) and step 2 are done (COMPLETED.md). The last gate, step 2's on build-4: 1516
-  ran, 1515 passed, 1 skipped (root), no warnings.
-- **Current: step 3, the TLS policy.** `listen_tls_policy_test.cpp` and the `ClassicalTls` types in
-  `listen/certificates.h` are written, uncommitted and not yet compiling. Sync only named files to
-  a Pi until it builds.
+- Steps (c1) to (c5), step 2 and step 3 (the TLS policy) are done (COMPLETED.md). The last gate,
+  step 3's on build-4: 1524 ran, 1523 passed, 1 skipped (root).
+- **Next: step 4, the IoC fixes** (below), in order: the Ports commit (tell Dagda), the
+  `steady_time_source()` default overloads removed (tell Ilmarinen and Dagda), the
+  `CertificateCredential` defaults, node_id through Entropy, several nodes per process (Ath), and
+  the IoC check test.
+- The coordinating session (2026-12-07): everyone updates to Dannan 0.15.0 and Dagda; nothing past
+  0.15.0 starts until it is tagged; answering other sessions continues.
 - Sync to a Pi without keeping file times (`rsync -rlpc`, not `-a`), or ninja may rebuild nothing.
 - **Lugh's 0.15.0 needs** (resent 2026-12-07; answered with the step for each):
   - already on the branch, from step (c): `EvpSigner` and `EvpVerifier` for es256 (raw r||s, 64
@@ -34,8 +37,8 @@ pushed to origin and forge.
     `EvpAead` and `EvpHkdf` as ports; `Argon2id` with `verify` over stored PHC strings;
     `SystemEntropy` as the Entropy port; `dannan-custody upgrade` with `kdf_v1` through 0.15.x;
     ML-DSA-65 node identity and the hybrid handshake v3. The JOSE "alg" map is Lugh's own.
-  - step 3: the TLS group list per listener, hybrid by default, classical under a named
-    Relaxation per listener.
+  - step 3: the TLS group list at both ends (listeners and connectors), hybrid by default,
+    classical under a named Relaxation.
   - the free `identity::random_bytes` and the identity free functions stay (the kept code); a
     consumer's IoC check may forbid them. Dannan's own use (`identity/node_id.cpp`) goes in step 4.
   - the sanitized -dev packages: 0.16.0, arm64 only.
@@ -45,12 +48,6 @@ pushed to origin and forge.
   `commands` hooks carry `lir-node --retire` until then).
 
 **Next, in order. Each step is test first.**
-2. **Two fixes owed from 0.14.1.**
-   - Exchange keeps its own copy of the head, client and scheme, taken in `headed()` on the
-     strand. The test: answer, let a second request with other fields arrive, then read the old
-     head.
-   - `continue_then()` in `dannan/http/server.cpp` calls `done(nullopt, reason)` after `abort()`
-     on a failed 100 Continue write. The test: done is called exactly once.
 3. **(3) The TLS policy, taken from the Suite** (design section "TLS (listen/)"), both ends:
    - `TlsTuning::groups` is required, the root passing the Suite's `tls.groups`; empty is refused
      at the context's build, naming it.
@@ -105,7 +102,11 @@ pushed to origin and forge.
 7. **(5) The docs, the restart-together procedure, and the gate.** The gate includes coverage of
     the malformed-DER branches of `X509Certificates`.
 
-**Then, still in 0.15.0:**
+**Moved to 0.16.0** (the coordinator, 2026-12-07, for the maintainer: 0.15.0 is the
+post-quantum work and what consumers need to adopt it; anything else goes in only if it is
+already done, and none of these is): atomic commit (item 26), `check_openapi`, and D11.
+
+**0.16.0, after the 0.15.0 tag:**
 - **Atomic commit (item 26).**
   - `feature/atomic-commit` has four commits, b586a63 to 56c5b07. Bring it onto develop, then
     continue from [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its proof section
@@ -138,10 +139,10 @@ pushed to origin and forge.
   - its step 4;
   - the Ports commit, from step (4);
   - its v2 store-key pin comes with its v20 migration.
-- **Ilmarinen**: check_openapi, and U1.
+- **Ilmarinen**: U1 in 0.15.0; check_openapi in 0.16.0.
 - **Manannan**: moves `dnssec.nsec3` onto `crypto::Relaxation` (on 54be95c).
 - **Aonbharr**:
-  - D11 in 0.15.0 if ready;
+  - D11 in 0.16.0;
   - after 0.15.0, the D-list below. Its `rfc9110_cases.h` are the acceptance cases for D1 to D3.
 
 **Owed to others**
@@ -254,6 +255,15 @@ once they are on apt.
 
 ## Decisions
 
+- **0.15.0 is the post-quantum work only** (the coordinator for the maintainer, 2026-12-07): TLS
+  policy, IoC ports, U1, docs and gate. Atomic commit, check_openapi and D11 are not done, so they
+  go to 0.16.0 rather than hold 0.15.0 back.
+- **Dannan's own external IP lookup is a Relaxation** (step 3, 2026-12-07): icanhazip's chain is
+  WebPKI ECDSA, an external system we cannot change, so it is accepted under
+  `reach.external_ip` with a WARN per lookup and a refuse setting, as the maintainer's rule asks;
+  its key exchange is the Suite's hybrid alone.
+- **listen_test keeps the ES256 PKI** (step 3): it tests the kept classical code under test
+  Relaxations; the post-quantum path is the policy test's.
 - **A prefix guard after transact** (the maintainer, 2026-12-07, relayed by Lir): one register
   written or cleared only if nothing under a name prefix changed since revision R, phantoms and
   clears included, refused with the current revision. Placed in 0.16.0 after the packaging (0.15.0
