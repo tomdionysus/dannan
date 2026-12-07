@@ -216,8 +216,10 @@ struct PortCa {
 
 TEST(RevocationStore, KeepsTheCasOnlyAndPersists) {
   test::TempDir dir;
-  const PortCa ca(crypto::algorithm::ml_dsa_65);
-  const PortCa other(crypto::algorithm::ml_dsa_65);
+  // ES256 until DNNREV02 (0.15.0, step (2) (c)): an ML-DSA-65 signature is past DNNREV01's
+  // 512-byte cap, so the file would not read back. At (c) this test moves to ML-DSA-65.
+  const PortCa ca(crypto::algorithm::es256);
+  const PortCa other(crypto::algorithm::es256);
   const auto cert = ca.issue(node(8), 3);
   const auto path = dir.path() / "identity" / "revocations";
   {

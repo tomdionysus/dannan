@@ -324,7 +324,7 @@ TEST(KeyCustody, WorksThroughTheSuite) {
   test::CountingKdf kdf(s.kdf);
   test::CountingAead aead(s.frames);
   test::CountingPasswordHash passwords(s.passwords);
-  const crypto::Suite counted{entropy, s.exchange, signer, s.verifier, aead, kdf, s.mac, s.hash, s.certificates, passwords, s.tls};
+  const crypto::Suite counted{entropy, s.exchange, signer, s.verifier, aead, kdf, s.mac, s.hash, s.certificates, passwords, s.tls, s.kdf_v1};
   const auto source = KeySource::typed_passphrase([] { return phrase("p"); }, light);
   (void)KeyCustody::create(dir.path(), source, counted);
   EXPECT_GE(signer.calls(), 1u);

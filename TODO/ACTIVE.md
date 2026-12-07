@@ -18,8 +18,8 @@ Last updated: 2026-12-07. 0.15.0 is being built.
 **In progress: 0.15.0, "crypto and IoC first" (P0)**
 - Branch: `feature/crypto-ports`, in `build/wt-crypto`. Every commit is pushed to origin and to
   forge.
-- The last commit is 15342e9, step (2) (d1). Its gate on build-3: 1504 ran, 1502 passed and 1
-  was skipped (root). That is up from 1494.
+- The last step is (2) (d2). Its gate on build-3: 1505 ran, 1504 passed and 1 was skipped
+  (root).
 
 **The interim, until (d2) and (c).** The CA, the node certificate credential
 (`SigningKey::from_pkcs8`) and handshake v2 handle ES256 and Ed25519 only. Until those steps:
@@ -35,19 +35,16 @@ They all move to ML-DSA-65 together at (c).
    - the new Node and run_node_program signatures;
    - custody v2 and its upgrade;
    - the re-seal of node-local keys.
-2. **(d2), written, waiting for a Pi to build and gate.** `dannan-ca` makes, issues and revokes
-   through `suite.certificates`; `RevocationStore` and the node's own-certificate and revocation
-   checks go through the Certificates and Verifier ports; `derive_local_v1(label)` on the hosted
-   Identity through `Suite::kdf_v1`. Tests: RevocationStore on the ports and refusing a v1-label
-   revocation; the node tests on a Suite-built CA; two-process: a node takes dannan-ca's
-   revocation; OpensItsKeyCustody checks derive_local_v1. The CA stays es256 until (c).
+2. **(d2) is done** (COMPLETED.md): dannan-ca, revocations and derive_local_v1 through the ports.
 3. **(c): handshake v3 in `net/channel`.**
    - `Credentials` and the handshake take the Suite: Kem X25519MLKEM768, Signer and Verifier
      ML-DSA-65, Mac HMAC-SHA384, Kdf HKDF-SHA384 ("dannan/keys/3"), Aead frames.
    - Versions [3] only.
    - Larger hello and ack limits (`max_handshake_blob`), replacing the 512-byte signature bound.
    - `identity::free_of_rsa` learns ML-DSA and SLH-DSA.
-   - Revocations move to DNNREV02, with a signature cap of about 32 KiB.
+   - Revocations move to DNNREV02, with a signature cap of about 32 KiB. Proof: return
+     RevocationStore.KeepsTheCasOnlyAndPersists to ML-DSA-65. On DNNREV01 it fails every time
+     ("blob too large" reading back a 3309-byte signature); it was seen on 2026-12-07.
    - A node's `<state>/identity/revocations` from 0.14 (the old CA, the v1 label) makes the store
      refuse to start. Settle it: `dannan-custody upgrade` moves it aside, or the new CA's store
      ignores another format. Ask the maintainer with a recommendation (move it aside).
