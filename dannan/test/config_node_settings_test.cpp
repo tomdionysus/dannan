@@ -119,9 +119,11 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.punch.pause_ms",
                           "cluster.punch.attempts",
                           "cluster.paths.workers",
-                          "cluster.paths.observers"})
+                          "cluster.paths.observers",
+                          "cluster.leave_notice_ms",
+                          "cluster.silent_vote_timeout_ms"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 85u);
+  EXPECT_EQ(reader.settings.size(), 87u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -288,8 +290,8 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   const auto set = node_config(
       reader.read({"--cluster-forget-after-ms=11", "--cluster-telemetry-ms=12", "--cluster-connect-timeout-ms=13", "--cluster-exchange-budget-ms=14",
                    "--cluster-dial-back-ms=15", "--cluster-reprobe-capable-ms=16", "--cluster-health-hold-ms=17", "--cluster-hlc-max-ahead-ms=18",
-                   "--cluster-clock-offset-ms=19", "--cluster-observation-ms=0", "--cluster-control-no-progress-ms=21", "--cluster-data-no-progress-ms=22",
-                   "--cluster-max-frame=65536", "--cluster-memory-bytes=1048576", "--cluster-memory-limit-bytes=2097152"}));
+                   "--cluster-clock-offset-ms=19", "--cluster-observation-ms=0", "--cluster-leave-notice-ms=0", "--cluster-control-no-progress-ms=21",
+                   "--cluster-data-no-progress-ms=22", "--cluster-max-frame=65536", "--cluster-memory-bytes=1048576", "--cluster-memory-limit-bytes=2097152"}));
   EXPECT_EQ(set.forget_after, milliseconds(11));
   EXPECT_EQ(set.telemetry_interval, milliseconds(12));
   EXPECT_EQ(set.connect_timeout, milliseconds(13));
@@ -300,6 +302,11 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(set.hlc_max_ahead, milliseconds(18));
   EXPECT_EQ(set.clock_offset_bound, milliseconds(19));
   EXPECT_EQ(set.observation_interval, milliseconds(0));
+  EXPECT_EQ(set.leave_notice, milliseconds(0)) << "0: a stop says nothing";
+  EXPECT_EQ(node_config(reader.read({"--cluster-leave-notice-ms=23"})).leave_notice, milliseconds(23));
+  EXPECT_EQ(set.silent_vote_timeout, std::nullopt) << "none unless set";
+  EXPECT_EQ(node_config(reader.read({"--cluster-silent-vote-timeout-ms=24"})).silent_vote_timeout, milliseconds(24));
+  EXPECT_EQ(node_config(reader.read({"--cluster-silent-vote-timeout-ms=0"})).silent_vote_timeout, std::nullopt) << "0: never";
   EXPECT_EQ(set.control_no_progress, milliseconds(21));
   EXPECT_EQ(set.data_no_progress, milliseconds(22));
   EXPECT_EQ(set.max_frame, 65536u);

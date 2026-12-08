@@ -131,14 +131,19 @@ Tests first, each written from this document and seen to fail before the code.
    `departed`; `unreachable` holds the silent. Tests: a private project's case (two departed, one silent,
    one alone, then all three departed); the five-member example, where no two sides may both
    read majority; an even split of voters, a minority on both sides; this node leaving.
-2. **The roster's marks.** `AgreedRoster` holds, for each member, whether it votes and why not
-   (leaving by its own word, stood down by an operator, silent too long). Persisted in a new
-   file version, DNNAGR02, which still reads DNNAGR01 as every member voting. Tests: the marks
-   survive a restart alone; `retire()` and an identity reset still remove for good; a member
-   seen to join again votes again.
-3. **Giving up the vote.** `Readiness::drain(true)` first makes this node's own reading
-   "leaving", then sets `dannan.leaving` in its record and pushes it. `drain(false)` reverses
-   both. Test: on a stepped clock with the push held back, the node already reads leaving.
+2. **The roster's marks.** `AgreedRoster` holds, for each member, a `Vote`: voting, leaving by
+   its own word, or stood down by an operator. "Silent too long" is not a mark: step 6 computes
+   it in the reading from `absent_since`, so it needs no write and ends the moment the member is
+   seen. Persisted in a new file version, DNNAGR02, which still reads DNNAGR01 as every member
+   voting; this node's own vote is never kept (it is voting on load), and a stand-down is
+   written at once. A stood-down member's old record, still known while it is silent, cannot
+   give the vote back: only a join does. Tests: the marks survive a restart alone; `retire()`
+   and an identity reset still remove for good; a member seen to join again votes again.
+3. **Giving up the vote.** `Readiness::drain(true)` sets the drain check, and the node's reading
+   asks `Readiness::draining()` each time, so it reads "leaving" the moment `drain()` returns.
+   The node's health step then sets `dannan.leaving` in its record (newer, so gossip carries it)
+   and tells the partition watchers. `drain(false)` reverses both. Test: the reading is leaving
+   before any step runs, and the record says so even while the health reads not_ready.
 4. **Hearing it.** A record with the advert marks its member as not voting; a newer record
    without it marks it voting. Tests: a peer told directly; a peer that learns only from
    gossip; a peer that hears nothing still counts the member; a late "leaving" after a return
@@ -151,13 +156,20 @@ Tests first, each written from this document and seen to fail before the code.
    Its doc states the cost: a split longer than the timeout can give both sides a majority, and
    nodes set differently can read differently. Tests: on a stepped clock, before and after the
    timeout; across a restart; the member's return; off by default.
+   Built: the health step re-reads the roster on every pass, so a crash, and a timeout passed,
+   are heard within `dead_after` and one telemetry interval, not when the membership pass ends
+   after its waits on the dead.
 7. **The stood-down command.** `Nodes::stand_down(node)` and the `dannan` command-line verb,
    beside `retire()` and local to the node like it: a silent member is marked departed, kept in
    the roster, and votes again when next seen to join. It returns evidence, and refuses a
    member that is reachable. Its doc states the cost: standing down a member that is really
    across a split is the operator's word, as `retire()` is. Tests: each of those.
+   Built as API only, as `retire()` is: Dannan has no admin command line, so the verb is each
+   hosted system's to give its operators.
 8. **The watch and the clock judge.** `watch_partition` reports a change of reading, of the
    voters, or of who is silent or departed. `judge_clock` is checked against departed members.
+   Built: the watch already compared the whole reading, and now has its test; `judge_clock`
+   leaves departed members out, since their last offsets were never forgotten.
 9. **Docs and consumers.** The contract's text in context.h, `docs/` where partition is
    described, upgrading.md, the CHANGELOG, the laws cited by number, and a note to every
    session whose project reads `partition()` (Lugh, Lir, Macha, a private project).
