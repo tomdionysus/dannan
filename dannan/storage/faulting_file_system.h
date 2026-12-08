@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cerrno>
 /// @file
 /// A FileSystem that refuses chosen operations under chosen paths, over any other (0.15.0, Dagda's
 /// ask): a permission refusal or a full disk injected, so a test needs neither chmod nor root.
@@ -46,11 +47,12 @@ enum Operations : uint32_t {
 };
 
 /// One refusal: each operation in `operations` on a path at or under `under` fails with `code`
-/// (an errno), reported as the POSIX adapter reports it, with its ErrorClass.
+/// (an errno), reported as the POSIX adapter reports it, with its ErrorClass. Without one given,
+/// an I/O error.
 struct Fault {
   Path under;
   uint32_t operations = every_operation;
-  int code = 0;
+  int code = EIO;
 };
 
 /// Passes every call to `inner` unless an armed fault refuses it. Paths are compared lexically,
