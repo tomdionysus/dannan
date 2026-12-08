@@ -19,7 +19,7 @@ Last updated: 2026-12-07 (step 3 done). 0.15.0 is being built.
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
 waits in the queue.
 
-**Paused (the maintainer, via the coordinator, 2026-12-08): resume only when told.**
+**Resumed (the maintainer, 2026-12-08: "You can continue to 0.15.0 release").**
 Relayed by Mimir while paused (2026-12-08): the maintainer answered "Both": a private project works around
 Mimir's multi-key refusal, and Dannan resumes atomic commit (feature/atomic-commit) so that Mimir can
 lift its ruling 35. Put to the maintainer (2026-12-08, asked interactively): see Decisions,
