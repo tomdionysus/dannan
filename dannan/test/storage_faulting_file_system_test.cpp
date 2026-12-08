@@ -171,6 +171,22 @@ TEST(FaultingFileSystem, ReportsTheErrnoWithItsClass) {
   EXPECT_EQ(class_of(EIO), ErrorClass::io);
 }
 
+// A fault armed without an errno fails as an I/O error, never with errno 0 (which would read as
+// no error at all).
+TEST(FaultingFileSystem, AFaultWithoutACodeIsAnIoError) {
+  test::TempDir dir;
+  PosixFileSystem disk;
+  FaultingFileSystem fs(disk);
+  put(disk, dir.path() / "file", "x");
+  Fault fault;
+  fault.under = dir.path();
+  fs.arm(fault);
+  const auto refused = fs.stat(dir.path() / "file");
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().code, EIO);
+  EXPECT_EQ(refused.error().kind, ErrorClass::io);
+}
+
 // Opening to read and opening to write are told apart by the mode: creating or truncating writes.
 TEST(FaultingFileSystem, TellsAnOpenToReadFromOneThatWrites) {
   test::TempDir dir;
