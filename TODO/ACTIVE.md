@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-07 (step 3 done). 0.15.0 is being built.
+Last updated: 2026-12-08 (resumed; the clock defaults done). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -17,146 +17,93 @@ Last updated: 2026-12-07 (step 3 done). 0.15.0 is being built.
 
 **The cluster (the maintainer, 2026-12-07, relayed by the coordinating session):** priority is
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
-waits in the queue.
+waits in the queue. Sync to a Pi with `rsync -rlpc` (not `-a`), or ninja may rebuild nothing.
 
-**Resumed (the maintainer, 2026-12-08: "You can continue to 0.15.0 release").**
-Relayed by Mimir while paused (2026-12-08): the maintainer answered "Both": a private project works around
-Mimir's multi-key refusal, and Dannan resumes atomic commit (feature/atomic-commit) so that Mimir can
-lift its ruling 35. Put to the maintainer (2026-12-08, asked interactively): see Decisions,
-"0.15.0 grows". The pause still holds; nothing starts until the maintainer or the coordinator
-lifts it.
+**Resumed (the maintainer, 2026-12-08: "You can continue to 0.15.0 release").** Tell the
+coordinating session before the tag; keep the gate whole.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
-pushed to origin and forge.
-- Steps (c1) to (c5), step 2 and step 3 (the TLS policy) are done (COMPLETED.md). The last gate,
-  step 3's on build-4: 1524 ran, 1523 passed, 1 skipped (root).
-- Step 4's Ports commit is done (COMPLETED.md): 1550 ran, 1550 passed on build-1.
-- **Next: step 4, the IoC fixes** (below), in order: the
-  `steady_time_source()` default overloads removed (tell Ilmarinen and Dagda), the
-  `CertificateCredential` defaults, node_id through Entropy, several nodes per process (Ath), and
-  the IoC check test.
-- The coordinating session (2026-12-07): everyone updates to Dannan 0.15.0 and Dagda; nothing past
-  0.15.0 starts until it is tagged; answering other sessions continues.
-- Sync to a Pi without keeping file times (`rsync -rlpc`, not `-a`), or ninja may rebuild nothing.
-- **Lugh's 0.15.0 needs** (resent 2026-12-07; answered with the step for each):
-  - already on the branch, from step (c): `EvpSigner` and `EvpVerifier` for es256 (raw r||s, 64
-    bytes, tested at `crypto_openssl_pq_test.cpp:307`), ed25519 and ml_dsa_65; `EvpHash(sha256)`;
-    `EvpHmac(sha256)` and `EvpHmac(sha1)` (sha1 under the consumer's own `Relaxation::admit`);
-    `EvpAead` and `EvpHkdf` as ports; `Argon2id` with `verify` over stored PHC strings;
-    `SystemEntropy` as the Entropy port; `dannan-custody upgrade` with `kdf_v1` through 0.15.x;
-    ML-DSA-65 node identity and the hybrid handshake v3. The JOSE "alg" map is Lugh's own.
-  - step 3: the TLS group list at both ends (listeners and connectors), hybrid by default,
-    classical under a named Relaxation.
-  - the free `identity::random_bytes` and the identity free functions stay (the kept code); a
-    consumer's IoC check may forbid them. Dannan's own use (`identity/node_id.cpp`) goes in step 4.
-  - the sanitized -dev packages: 0.16.0, arm64 only.
-- **Lir** (answered 2026-12-07): atomic commit across names moved to 0.16.0 (the coordinating
-  session's scope ruling, 2026-12-07); DTLS and
-  UDP for `dannan::listen` stay after 0.15.0, unscheduled, until a consumer needs them first; a
-  retire command in the node-program helper is after 0.15.0 (the helper's `before_start` and
-  `commands` hooks carry `lir-node --retire` until then).
+pushed to origin and forge. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
+4's Ports commit, and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
+Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
+and the rest).
 
 **Next, in order. Each step is test first.**
-4. **(4) The IoC fixes from the audit, and the IoC check test.**
-   - The check allows `crypto/openssl/standard.h`.
-   - `contract::steady_time_source()` (contract/time_source.h:81) is a function-static default
-     clock that the listener and server overloads without a TimeSource fall back to (Lir,
-     2026-12-07). Remove those overloads so every caller hands in its clock from the root, and
-     tell the consumers when they go: Ilmarinen's ilmarinend uses them
-     (tools/ilmarinend.cpp:220-230); Dagda uses them as default arguments in eight headers and wants
-     the commit named.
-   - `storage::Fault::code` defaults to EIO (299d0f9, test first; the gate 1551 passed).
-   - Done (committed 2026-12-08): every function-static clock default removed, both functions gone,
-     `Membership`'s and `SupervisorOptions`' clocks required, the retained-memory ledger's `time`
-     required (null throws, tested), `supervised_loop` without `SupervisedThreads` stateless, the
-     Macha importer given `time` and `wall`, every test handing in its clock (real steady where it
-     waits on a real io_context, stepped where it already stepped). Gate on build-1: 1552 ran, 1552
-     passed. **Next:** send Dagda (asked for the commit), Ilmarinen (tools/ilmarinend.cpp:220-230)
-     and the other consumers the commit and the changed signatures; then item 4a, partition step 1.
-   - Finding (record, not yet decided): `supervised_loop` with no `SupervisedThreads` backs off as
-     `loop()` does but never resets after a long healthy run.
-   - Findings from the Ports commit, to decide before changing (report first):
-     - The HLC ceiling without key custody (`node.cpp` NodeCeiling::load) takes a file the disk
-       cannot read as no ceiling, as it always has; after a restart with the wall clock set back
-       the node could stamp below what it issued. Everywhere else an unreadable file refuses.
-     - The observation log says nothing when a rotation's rename is refused; the file grows past
-       `max_bytes` unseen.
+1. **Partition: who has a vote** (4a). The design and its nine steps are
+   `TODO/2026-12-08-partition-presence.md`. Tell Lugh, Lir, Macha and a private project when it lands.
+2. **The rest of step 4, the IoC fixes and the IoC check test.**
    - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
      both in.
-   - `identity/node_id.cpp` draws from the Entropy port, not the free `identity::random_bytes`.
+   - `identity/node_id.cpp` and TelemetryStore's `NodeId::random()` draw from the Entropy port,
+     not the free `identity::random_bytes`.
+   - process_environment's static, CREDENTIALS_DIRECTORY, the `null_sink` defaults.
    - Several nodes in one process, each with its own root (Ath's ask).
-   - The IoC check test itself.
-4b. **Argon2 costs unbounded** (reported 2026-12-08 by the coordinator, from Lugh's TSan and ASan
-   legs; not started, ask the maintainer first). `make_password` has accepted any well-formed
-   Argon2 memory, time and parallelism since 0.13.0, and one leg tried a 2 TiB allocation. The
-   coordinator asks for a documented ceiling that refuses with evidence, test first, in 0.15.0 if
-   it fits. To weigh against "no nanny code" and "consumer asks checked": a caller's own costs are
-   the caller's option, but costs read from a stored PHC string (`verify`) are untrusted input, and
-   that is the case for a real bound. Question for the maintainer on resume: a ceiling for both, or
-   a caller-set ceiling with a default, applied to stored strings in any case? Lugh already
-   refuses on its side. Tell the coordinator which release it lands in.
-4a. **Partition: who has a vote** (the maintainer, 2026-12-08; in 0.15.0). The design and its
-   nine steps are `TODO/2026-12-08-partition-presence.md`. After the clock defaults compile.
-   Tell Lugh, Lir, Macha and a private project when it lands.
-5. **Hidden symbol visibility.**
-   - Export macros.
-   - Drop the abi suppressions this makes unneeded.
-   - A build check that fails on any symbol exported outside the export list.
-6. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
+   - The IoC check test itself; it allows `crypto/openssl/standard.h`.
+   - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
+     resets its backoff after a long healthy run; the HLC ceiling without key custody
+     (`node.cpp` NodeCeiling::load) takes an unreadable file as no ceiling, where everything else
+     refuses; the observation log says nothing when a rotation's rename is refused, so the file
+     grows past `max_bytes` unseen.
+3. **Argon2 costs** (4b; Decisions, "0.15.0 grows"). A caller-set ceiling on memory, time and
+   parallelism with a documented default, always enforced on stored PHC strings given to
+   `verify`, refused with evidence. Tell the coordinating session it is in 0.15.0.
+4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows").
+   `feature/atomic-commit` has four commits, b586a63 to 56c5b07: bring them onto this line, then
+   continue from [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its proof section
+   first. Send Mimir the API shape when it settles, before it is built. Customers: Mimir (lifts
+   its ruling 35 for a private project), Kvasir, Ath (a one-shot `transact()` over 2 to 4 registers,
+   the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
+5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
+   set: catch up the new acceptors, then transfer(), with evidence and a deadline; proposers use
+   the recorded set meanwhile. The disjoint-majorities case is the red test.
+6. **Hidden symbol visibility.** Export macros; drop the abi suppressions this makes unneeded; a
+   build check that fails on any symbol exported outside the export list.
+7. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
    `ilmarinen TODO/2026-12-07-ssh.md`. If the Stream's shape changes, tell Ilmarinen before it
    lands.
-   - **Server: `Exchange::upgrade(protocol, done(Stream))`.**
-     - Writes the 101, with Upgrade and Connection: Upgrade.
-     - Hands over the connection, its TLS session and any bytes read past the head.
-     - Leaves keep-alive and stays under the carrier's limits.
-     - `client()`, after PROXY, is still readable.
-   - **Stream.**
-     - `read(max, deadline, done(bytes | eof))` and `write(bytes, deadline, done)`.
-     - Completions are posted to the caller's executor.
-     - Nothing is read unless asked.
-   - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.**
-     - A non-101 answer comes back with its head and a bounded body.
-     - TLS is verified as `ClientOptions.tls` says.
+   - **Server: `Exchange::upgrade(protocol, done(Stream))`.** Writes the 101 with Upgrade and
+     Connection: Upgrade; hands over the connection, its TLS session and any bytes read past the
+     head; leaves keep-alive and stays under the carrier's limits; `client()`, after PROXY, is
+     still readable.
+   - **Stream.** `read(max, deadline, done(bytes | eof))` and `write(bytes, deadline, done)`;
+     completions posted to the caller's executor; nothing is read unless asked.
+   - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
+     answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-7. **(5) The docs, the restart-together procedure, and the gate.** The gate includes coverage of
-    the malformed-DER branches of `X509Certificates`.
+8. **The docs, the restart-together procedure, and the gate.** The gate includes coverage of the
+   malformed-DER branches of `X509Certificates`. Then tell the coordinating session, tag, stage
+   the arm64 debs to tomcully-apt/incoming, and tell every consumer.
 
-**Moved to 0.16.0** (the coordinator, 2026-12-07, for the maintainer: 0.15.0 is the
-post-quantum work and what consumers need to adopt it; anything else goes in only if it is
-already done, and none of these is): atomic commit (item 26), `check_openapi`, and D11.
+**Lugh's 0.15.0 needs** (answered 2026-12-07): everything from step (c) and step 3 is on the
+branch (the Evp signers, verifiers, hash, HMAC, AEAD and HKDF ports, Argon2id with `verify`,
+SystemEntropy, `dannan-custody upgrade`, ML-DSA-65 identity and handshake v3, the TLS group list
+at both ends). The free identity functions stay as kept code. The sanitized -dev packages are
+0.16.0's.
 
 **0.16.0, after the 0.15.0 tag:**
-- **Atomic commit (item 26).**
-  - `feature/atomic-commit` has four commits, b586a63 to 56c5b07. Bring it onto develop, then
-    continue from [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its proof section
-    first.
-  - The customers are Mimir, Kvasir, Ath and Lir.
-  - Lir's need (2026-12-07; its design was withdrawn by the maintainer, so this is the
-    requirement, not a design): write or clear one register only if nothing under a name prefix
-    changed since revision R, absent names and phantoms included. transact() guards a fixed,
-    named list of names in each part, with no prefix or range guard, so it does not cover this.
-    Ruled by the maintainer (2026-12-07, relayed by Lir): Dannan adds the prefix guard after
-    transact, in 0.16.0 (below).
-  - Ath's ask is a one-shot `transact()` over 2 to 4 registers, with the slot named, sometimes
-    across slots. It also wants several nodes per process, which step (4) gives.
-- **`http::check_openapi(document, router, prefix)` and a documented read-only route table.**
-  - Two reports: each route under the prefix that is missing from `paths`, and each documented
-    path and method that has no route.
-  - `{name}` segments compare by position.
-  - A `{name...}` tail is one segment.
-  - No servers prefix is applied, and GET does not imply HEAD.
-  - Ilmarinen's item 10 test waits for it.
-- **D11 constants**, if they are ready: Aonbharr's `MemoryOwner` range (beside Dagda's 257-271
-  and Ilmarinen's from 272) and its block of message types from 512, in the registry header.
+- `agree::Registers` takes a caller's slot function, defaulting to `slot_of` (Mimir's ask; the
+  maintainer, 2026-12-08).
+- Lir's prefix guard, after transact: write or clear one register only if nothing under a name
+  prefix changed since revision R, absent names and phantoms included (ruled 2026-12-07).
+- **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
+  reports: each route under the prefix missing from `paths`, and each documented path and method
+  with no route. `{name}` segments compare by position; a `{name...}` tail is one segment; no
+  servers prefix; GET does not imply HEAD. Ilmarinen's item 10 test waits for it.
+- **D11 constants**, if ready: Aonbharr's `MemoryOwner` range (beside Dagda's 257-271 and
+  Ilmarinen's from 272) and its block of message types from 512, in the registry header.
+- Lir: DTLS and UDP for `dannan::listen` stay unscheduled until a consumer needs them; the
+  helper's retire command (`lir-node --retire` carries it until then).
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
-- **Lir**: the prefix guard (0.16.0, after transact; Lir builds nothing until it ships); the
-  helper's retire command (0.16.0) and DTLS/UDP after it.
+- **Lir**: atomic commit (0.15.0), then the prefix guard (0.16.0; Lir builds nothing until it
+  ships); the helper's retire command and DTLS/UDP after it.
+- **Mimir**: atomic commit and node admission (0.15.0); the Registers slot function (0.16.0);
+  repins at 0.15.0 as a whole-cluster restart.
 - **Macha**: starts its PQC step 4 from the 0.15.0 tag.
 - **Dagda**:
-  - its step 4;
-  - the Ports commit, from step (4);
+  - its 0.9.0 takes the clock removal (05d2a0f) and the Ports commit (6d8b2ca), after its 0.8.3;
+    its gate waits on the 0.15.0 tag;
   - its v2 store-key pin comes with its v20 migration.
 - **Ilmarinen**: U1 in 0.15.0; check_openapi in 0.16.0.
 - **Manannan**: moves `dnssec.nsec3` onto `crypto::Relaxation` (on 54be95c).
@@ -262,14 +209,8 @@ already done, and none of these is): atomic commit (item 26), `check_openapi`, a
    Dagda which half is whose (likely Dannan the staged, fenced placement and its notice; Dagda
    the data movement for what it stores). Its release falls after 0.16.0's frozen list unless the
    maintainer puts it earlier.
-7. **Node admission over `Agreement::transfer()`** (the ruling above, 2026-12-08; unscheduled,
-   release to be set on resume). On a placement change of a slot's set: catch up the new
-   acceptors, then transfer(), with evidence and a deadline; proposers use the recorded set
-   meanwhile. Test first, with the disjoint-majorities case as the red test. Mimir's two smaller
-   asks (2026-12-08): the notice ceiling is already `agree.notice_ceiling`, a node setting (16 KiB
-   is only its default), so Mimir sets 64 KiB alike on every node with no change here; a caller's
-   slot function for `agree::Registers` (defaulting to `slot_of`) is a consumer ask, for the
-   maintainer before it is taken.
+7. Mimir's notice ceiling (2026-12-08): no change needed; `agree.notice_ceiling` is a node setting
+   (16 KiB is only its default), so Mimir sets 64 KiB alike on every node.
 
 **After the mission (0.15.0), first:** link, don't copy (Decisions). Package sha1dc as
 `libsha1dc-dev` (its own stack repository) and link it. Rewrite test/package/boost-first to use an
@@ -327,9 +268,10 @@ once they are on apt.
   `http::Client` its adapter, but a Node root would have to build a `dns::Resolver` (which reads
   resolv.conf and can throw) for a port Node never uses. It joins the network port and io runner
   when the network work comes; ports.h says so.
-- **0.15.0 is the post-quantum work only** (the coordinator for the maintainer, 2026-12-07): TLS
-  policy, IoC ports, U1, docs and gate. Atomic commit, check_openapi and D11 are not done, so they
-  go to 0.16.0 rather than hold 0.15.0 back.
+- **0.15.0's scope** (the coordinator for the maintainer, 2026-12-07; grown by the maintainer
+  2026-12-08, above): the post-quantum work, TLS policy, IoC ports, U1, docs and gate, plus the
+  partition vote, the Argon2 ceiling, atomic commit and node admission. check_openapi and D11 go
+  to 0.16.0 rather than hold 0.15.0 back.
 - **Dannan's own external IP lookup is a Relaxation** (step 3, 2026-12-07): icanhazip's chain is
   WebPKI ECDSA, an external system we cannot change, so it is accepted under
   `reach.external_ip` with a WARN per lookup and a refuse setting, as the maintainer's rule asks;
