@@ -34,6 +34,7 @@
 #include "dannan/reach/paths.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/ports.h"
+#include "dannan/test/fixtures/root_ports.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::reach {
@@ -45,6 +46,7 @@ using membership::PathClass;
 
 struct Io {
   crypto::openssl::StandardSuite crypto;
+  test::RootPorts root{crypto.suite()};
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -147,8 +149,8 @@ TEST(LevelZero, ANodeIsObservedFromAFixedLocalPort) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "observe";
   const auto key = test::load_cluster_key(dir.path() / "k");
-  Node peer(io.context, io.crypto.suite(), config(dir.path() / "peer", key, {}, Inbound::yes));
-  Node other(io.context, io.crypto.suite(), config(dir.path() / "other", key, {}, Inbound::yes));
+  Node peer(io.context, io.root.ports(), config(dir.path() / "peer", key, {}, Inbound::yes));
+  Node other(io.context, io.root.ports(), config(dir.path() / "other", key, {}, Inbound::yes));
   peer.start();
   other.start();
   membership::NodeRecord self;
@@ -363,7 +365,7 @@ struct Cluster {
     hub_config.relay_data_circuits = relay_data_circuits;
     hub_config.dead_after = dead_after;
     if (tune) tune(hub_config);
-    hub = std::make_unique<Node>(io.context, io.crypto.suite(), hub_config);
+    hub = std::make_unique<Node>(io.context, io.root.ports(), hub_config);
     hub->start();
     const std::vector<net::Endpoint> seed{{"127.0.0.1", hub->port()}};
     auto a_config = config(dir.path() / "a", key, seed, Inbound::no);
@@ -378,8 +380,8 @@ struct Cluster {
       tune(a_config);
       tune(b_config);
     }
-    a = std::make_unique<Node>(io.context, io.crypto.suite(), a_config);
-    b = std::make_unique<Node>(io.context, io.crypto.suite(), b_config);
+    a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
+    b = std::make_unique<Node>(io.context, io.root.ports(), b_config);
     for (auto* node : {a.get(), b.get()}) {
       node->context().routes().add(echo_control, {"echo_control", net::Lanes::control, net::Frames::any, false}, answer);
       node->context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);

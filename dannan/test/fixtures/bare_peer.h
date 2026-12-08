@@ -22,6 +22,7 @@
 
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/node.h"
+#include "dannan/test/fixtures/root_ports.h"
 
 namespace dannan::test {
 
@@ -79,7 +80,7 @@ class BarePeer {
     config.dead_after = options.dead_after;
     config.version = std::move(options.version);
     if (options.tune) options.tune(config);
-    _node = std::make_unique<Node>(_io, _crypto.suite(), std::move(config));
+    _node = std::make_unique<Node>(_io, _root.ports(), std::move(config));
     for (auto& [key_name, value] : options.adverts) _node->context().nodes().advertise(key_name, std::move(value));
     if (options.before_start) options.before_start(*_node);
     for (size_t i = 0; i < options.io_threads; ++i) _threads.emplace_back([this] { _io.run(); });
@@ -118,6 +119,7 @@ class BarePeer {
  private:
   boost::asio::io_context _io;
   crypto::openssl::StandardSuite _crypto;
+  RootPorts _root{_crypto.suite()};
   boost::asio::executor_work_guard<boost::asio::io_context::executor_type> _work{_io.get_executor()};
   std::vector<std::thread> _threads;
   std::unique_ptr<Node> _node;

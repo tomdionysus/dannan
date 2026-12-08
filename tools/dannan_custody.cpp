@@ -46,6 +46,7 @@
 #include "dannan/identity/key_custody.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/identity/secure_memory.h"
+#include "dannan/storage/file_system.h"
 
 namespace {
 
@@ -117,6 +118,7 @@ int main(int argc, char** argv) {
   // The stack's Suite: the CA and node keys are ML-DSA-65.
   const crypto::openssl::StandardSuite crypto;
   const auto& suite = crypto.suite();
+  storage::PosixFileSystem files;
   try {
     // show reads and never writes (Macha's review): a mistyped or fresh
     // directory must not gain an id it would print as the node's, nor a lock
@@ -124,15 +126,15 @@ int main(int argc, char** argv) {
     if (command != "init" && !std::filesystem::exists(state / "node-id")) throw std::runtime_error("no node identity in " + state.string());
     // A running node holds this lock for its whole life: custody is never made
     // or read beside one.
-    const identity::StateLock lock(state);
+    const identity::StateLock lock(state, ".dannan.lock", files);
     if (command == "init") {
       // The root is printed once and custody is never replaced, so a root lost
       // after create() would leave custody nothing opens and an init that will
       // not run again (Macha's review). Whatever can fail comes first: the
       // node's id is made before the custody, as a node makes it at its first
       // start (one there already, Macha's, is kept).
-      (void)identity::load_or_create_node_id(state);
-      const auto root = identity::KeyCustody::create(state, source, suite);
+      (void)identity::load_or_create_node_id(state, files);
+      const auto root = identity::KeyCustody::create(files, state, source, suite);
       // Under a passphrase there is no root to print.
       if (source.kind == identity::KeySource::Kind::passphrase) return 0;
       if (!root) throw std::runtime_error("no root was made");
@@ -189,13 +191,13 @@ int main(int argc, char** argv) {
       }
     }
     const auto custody = [&] {
-      if (command == "show") return identity::KeyCustody::open(state, source, suite);
+      if (command == "show") return identity::KeyCustody::open(files, state, source, suite);
       // What version 1 was sealed and derived with, named here and nowhere else.
       const crypto::openssl::EvpHkdf sha256(crypto::algorithm::sha256);
       const crypto::openssl::EvpAead aes(crypto::algorithm::aes_256_gcm);
-      return identity::KeyCustody::upgrade(state, source, suite, identity::CustodyV1{sha256, aes});
+      return identity::KeyCustody::upgrade(files, state, source, suite, identity::CustodyV1{sha256, aes});
     }();
-    std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state)).c_str(),
+    std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state, files)).c_str(),
                 identity::hex(custody.public_key()).c_str());
     return 0;
   } catch (const std::exception& error) {

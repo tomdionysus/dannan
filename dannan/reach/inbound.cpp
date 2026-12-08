@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <fstream>
 #include <stdexcept>
 
 #include "dannan/identity/durable_file.h"
@@ -21,9 +20,11 @@ constexpr std::array<uint8_t, 8> magic{'D', 'N', 'N', 'I', 'N', 'B', '0', '1'};
 
 }  // namespace
 
-InboundResolver::InboundResolver(Inbound mode, std::filesystem::path state, const contract::WallClock* wall, std::chrono::milliseconds reprobe_while_capable,
-                                 std::chrono::milliseconds reprobe_while_incapable, std::chrono::milliseconds confirm)
-    : _path(state / "connectivity" / "inbound.bin"),
+InboundResolver::InboundResolver(Inbound mode, storage::FileSystem& files, std::filesystem::path state, const contract::WallClock* wall,
+                                 std::chrono::milliseconds reprobe_while_capable, std::chrono::milliseconds reprobe_while_incapable,
+                                 std::chrono::milliseconds confirm)
+    : _files(files),
+      _path(state / "connectivity" / "inbound.bin"),
       _wall(wall),
       _reprobe_capable(reprobe_while_capable),
       _reprobe_incapable(reprobe_while_incapable),
@@ -37,10 +38,10 @@ InboundResolver::InboundResolver(Inbound mode, std::filesystem::path state, cons
   }
   _state.source = "default";
   try {
-    if (!std::filesystem::exists(_path)) return;
-    std::ifstream input(_path, std::ios::binary);
-    const net::Bytes bytes((std::istreambuf_iterator<char>(input)), {});
-    net::Reader reader(bytes);
+    auto held = storage::read_whole(_files, _path);
+    if (!held && held.error().kind == storage::ErrorClass::absent) return;
+    if (!held) throw storage::StorageError(held.error());
+    net::Reader reader(held.value());
     if (reader.fixed<8>() != magic) throw net::DecodeError("bad inbound resolution magic");
     const bool capable = reader.u8() != 0;
     const auto decided = reader.u64();
@@ -106,13 +107,13 @@ ProbeVerdict InboundResolver::observe_probe(const identity::NodeId& peer, bool r
 
 void InboundResolver::persist(const InboundState& state) {
   contract::Lock lock(_persist_mutex);
-  std::filesystem::create_directories(_path.parent_path());
+  identity::durable_create_directories(_path.parent_path(), 0777, _files);
   net::Writer writer;
   writer.raw(magic);
   writer.u8(state.capable ? 1 : 0);
   writer.u64(state.decided_unix_ms);
   writer.string(state.source);
-  identity::durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(writer.data().data()), writer.data().size()));
+  identity::durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(writer.data().data()), writer.data().size()), _files);
 }
 
 std::optional<std::string> impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,

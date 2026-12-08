@@ -24,37 +24,12 @@
 #include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/dns/resolver.h"
+#include "dannan/http/requester.h"
 #include "dannan/http/server.h"
 #include "dannan/listen/connector.h"
 #include "dannan/listen/limits.h"
 
 namespace dannan::http {
-
-/// A request.
-struct ClientRequest {
-  /// The method.
-  Verb method = Verb::get;
-  /// "http://host[:port]/target" or "https://...": an IPv6 literal in brackets, the scheme's port by
-  /// default.
-  std::string url;
-  /// The fields sent. Host is set from the URL, and Content-Length from the body; nothing else is
-  /// added.
-  Headers headers;
-  /// The body; empty: none.
-  std::string body;
-};
-
-/// An answer.
-struct ClientResponse {
-  /// The status code.
-  unsigned status = 0;
-  /// Its fields.
-  Headers headers;
-  /// Its body.
-  std::string body;
-  /// The URL it came from, after any redirects followed.
-  std::string url;
-};
 
 /// What the client does beyond one plain exchange; each off or unbounded by default.
 struct ClientOptions {
@@ -84,13 +59,13 @@ struct ClientOptions {
 ///   if (out.ok()) use(out.value.status, out.value.body);
 /// });
 /// @endcode
-class Client {
+class Client final : public Requester {
  public:
   /// @param resolver looks hosts up; it must outlive the client.
   Client(boost::asio::any_io_executor executor, dns::Resolver& resolver, ClientOptions options = {},
          const contract::TimeSource* time = &contract::steady_time_source());
   /// Exchanges still in flight end as the connector's connections close.
-  ~Client();
+  ~Client() override;
   /// Not copyable.
   Client(const Client&) = delete;
   /// Not copyable.
@@ -101,7 +76,7 @@ class Client {
   /// parse), not_found (no such name), refused (every address refused by the filter), unavailable
   /// (nothing answered: no address connected, or the handshake failed), timed_out.
   void send(ClientRequest request, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-            std::function<void(contract::Outcome<ClientResponse>)> done);
+            std::function<void(contract::Outcome<ClientResponse>)> done) override;
 
   /// @cond internal
   struct Core;

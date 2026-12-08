@@ -13,6 +13,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/crypto/certificates.h"
 #include "dannan/identity/certificate.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::identity {
 
@@ -25,10 +26,10 @@ namespace dannan::identity {
 // the file.
 class RevocationStore {
  public:
-  // `path` empty: nothing persisted. A file that cannot be read, or holds a
-  // revocation the CA did not sign, is refused (std::runtime_error): a
+  // Persisted at `at` (its file system outlives the store); empty, nothing persisted. A file that
+  // cannot be read, or holds a revocation the CA did not sign, is refused (std::runtime_error): a
   // revocation silently lost is a node silently let back in.
-  RevocationStore(const crypto::Certificates& certificates, const crypto::Verifier& verifier, Certificate ca, std::filesystem::path path = {});
+  RevocationStore(const crypto::Certificates& certificates, const crypto::Verifier& verifier, Certificate ca, storage::Location at = {});
 
   // Keeps those the CA signed and this store did not hold; the ones kept,
   // for the caller to act on (close the revoked node's sessions) and pass
@@ -43,7 +44,7 @@ class RevocationStore {
   const crypto::Certificates& _certificates;
   const crypto::Verifier& _verifier;
   const Certificate _ca;
-  const std::filesystem::path _path;
+  const storage::Location _at;
   // Orders whole adds, file write included.
   contract::IoMutex _persist_mutex;
   mutable contract::Mutex _mutex;

@@ -250,7 +250,6 @@ NodeConfig base(const std::filesystem::path& state, const identity::ClusterKey& 
   config.inbound = reach::Inbound::yes;
   config.max_frame = frame;
   config.version = "bench";
-  config.log = status::console_sink(status::LogFormat::text, status::LogLevel::warn);
   config.observation_interval = 0ms;
   return config;
 }
@@ -341,7 +340,12 @@ int main(int argc, char** argv) {
   // The root: the cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
   const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
   const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
-  auto& files = storage::posix_file_system();
+  // The root's adapters.
+  const contract::SteadyTimeSource steady;
+  const contract::SystemWallClock wall;
+  storage::PosixFileSystem files;
+  const auto log = status::console_sink(status::LogFormat::text, status::LogLevel::warn);
+  const Ports ports{steady, wall, config::process_environment(), files, *log, crypto.suite()};
   const auto load_key = [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); };
   try {
     std::filesystem::create_directories(root);
@@ -354,7 +358,7 @@ int main(int argc, char** argv) {
       config.node_name = name;
       config.heartbeat = 500ms;
       config.telemetry_interval = 1000ms;
-      Node node(io, crypto.suite(), config);
+      Node node(io, ports, config);
       registered(node);
       node.start();
       std::printf("{\"event\":\"listening\",\"port\":%u,\"io_threads\":%u}\n", static_cast<unsigned>(node.port()), io_threads);
@@ -374,7 +378,7 @@ int main(int argc, char** argv) {
       config.telemetry_interval = 1000ms;
       config.node_name = "bench";
       config.bootstrap.push_back({bootstrap.substr(0, colon), static_cast<uint16_t>(std::stoi(bootstrap.substr(colon + 1)))});
-      Node node(io, crypto.suite(), config);
+      Node node(io, ports, config);
       registered(node);
       node.start();
       std::optional<membership::NodeRecord> peer;
@@ -391,12 +395,12 @@ int main(int argc, char** argv) {
     } else {
       std::ofstream(root / "cluster.key") << "bench";
       const auto key = load_key(root / "cluster.key");
-      Node a(io, crypto.suite(), base(root / "a", key, frame));
+      Node a(io, ports, base(root / "a", key, frame));
       registered(a);
       a.start();
       auto b_config = base(root / "b", key, frame);
       b_config.bootstrap.push_back({"127.0.0.1", a.port()});
-      Node b(io, crypto.suite(), b_config);
+      Node b(io, ports, b_config);
       registered(b);
       b.start();
       const auto a_id = a.context().identity().id();

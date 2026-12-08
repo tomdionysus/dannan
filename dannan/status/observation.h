@@ -24,6 +24,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/status/log.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/supervise/supervised.h"
 
 // Measurement probes, written only to a local file (one JSON line per
@@ -161,18 +162,19 @@ std::string render_window(uint64_t start_unix_ms, uint64_t end_unix_ms, std::str
                           const std::map<std::string, uint64_t>& gauges);
 std::string render_event(const ObservationEvent& event);
 
-// Appends lines to one file, rotated to <path>.1 when a line would take it
-// past max_bytes. Best effort: a failed write loses the line. Thread-safe;
+// Appends lines to one file, through `files` (which outlives the log), rotated to <path>.1 when a
+// line would take it past max_bytes. Best effort: a failed write loses the line. Thread-safe;
 // waits on the file.
 class ObservationLog {
  public:
-  ObservationLog(std::filesystem::path path, uint64_t max_bytes, std::shared_ptr<LogSink> journal = nullptr)
-      : _path(std::move(path)), _max_bytes(max_bytes), _journal(journal ? std::move(journal) : null_sink(), "observation") {}
+  ObservationLog(storage::FileSystem& files, std::filesystem::path path, uint64_t max_bytes, std::shared_ptr<LogSink> journal = nullptr)
+      : _files(files), _path(std::move(path)), _max_bytes(max_bytes), _journal(journal ? std::move(journal) : null_sink(), "observation") {}
   const std::filesystem::path& path() const noexcept { return _path; }
   const ScopedLogger& journal() const noexcept { return _journal; }
   void append(const std::string& line);
 
  private:
+  storage::FileSystem& _files;
   const std::filesystem::path _path;
   const uint64_t _max_bytes;
   const ScopedLogger _journal;

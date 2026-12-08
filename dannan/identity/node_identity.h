@@ -21,10 +21,10 @@ namespace dannan::identity {
 // An exclusive lock on a state path, held for the process's life: taken
 // before any state file is read, so two processes never share one. Throws
 // std::runtime_error if the path is already in use. Taken through `fs` (the simulated disk in the
-// harness).
+// harness). A node's is named ".dannan.lock".
 class StateLock {
  public:
-  explicit StateLock(const std::filesystem::path& root, std::string_view name = ".dannan.lock", storage::FileSystem& fs = storage::posix_file_system());
+  StateLock(const std::filesystem::path& root, std::string_view name, storage::FileSystem& fs);
   ~StateLock();
   StateLock(const StateLock&) = delete;
   StateLock& operator=(const StateLock&) = delete;
@@ -34,16 +34,16 @@ class StateLock {
 };
 
 // The node's durable id, from `state`/node-id (thirty-two hex digits),
-// created with a random id, owner-only and durably, on first start. Throws
-// std::runtime_error for a file that is not an id.
-NodeId load_or_create_node_id(const std::filesystem::path& state);
+// created with a random id, owner-only and durably, on first start, through `fs`. Throws
+// std::runtime_error for a file that is not an id, or one that cannot be read.
+NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs);
 
 // Who this node is: the cluster key, its durable id, and this process's
 // durability epoch, fresh on every start, so peers can tell a restart from
 // a reconnect. Built while the state lock is held; read-only afterwards.
 struct NodeIdentity {
   // `epoch`: the durability epoch; none, a fresh random one.
-  NodeIdentity(const std::filesystem::path& state, std::optional<ClusterKey> key, std::optional<NodeId> epoch = {});
+  NodeIdentity(const std::filesystem::path& state, storage::FileSystem& fs, std::optional<ClusterKey> key, std::optional<NodeId> epoch = {});
 
   // None: a node known by its certificate alone.
   std::optional<ClusterKey> key;

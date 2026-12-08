@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <fstream>
 #include <mutex>
 #include <utility>
 
@@ -288,20 +287,26 @@ std::string render_event(const ObservationEvent& event) {
 
 void ObservationLog::append(const std::string& line) {
   contract::Lock lock(_mutex);
-  std::error_code ignored;
-  std::filesystem::create_directories(_path.parent_path(), ignored);
-  std::error_code missing;
-  const auto size = std::filesystem::file_size(_path, missing);
-  if (!missing && size > 0 && size + line.size() + 1 > _max_bytes) {
+  // Best effort throughout: a failure here shows as the write's failure below.
+  if (_path.has_parent_path()) (void)_files.make_directories(_path.parent_path(), 0777);
+  const auto held = _files.stat(_path);
+  // Only the log file rotates: whatever else holds the path stays, and the write below fails on it.
+  if (held && held.value().type == storage::EntryType::file && held.value().size > 0 && held.value().size + line.size() + 1 > _max_bytes) {
     auto rotated = _path;
     rotated += ".1";
-    std::filesystem::rename(_path, rotated, ignored);
+    (void)_files.rename(_path, rotated);
   }
-  std::ofstream out(_path, std::ios::app | std::ios::binary);
-  out << line << '\n';
-  out.flush();
-  if (!out && !_failing) _journal.debug("observation: cannot write " + _path.string());
-  _failing = !out;
+  const auto written = [&]() -> storage::Result<void> {
+    auto opened = _files.open(_path, storage::OpenMode{false, true, true, false, false, 0644});
+    if (!opened) return opened.error();
+    std::string text = line;
+    text += '\n';
+    const auto appended = opened.value()->append(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+    if (!appended) return appended.error();
+    return opened.value()->close();
+  }();
+  if (!written && !_failing) _journal.debug("observation: cannot write " + _path.string() + ": " + storage::describe(written.error()));
+  _failing = !written;
 }
 
 ObservationRecorder::ObservationRecorder(Observations& registry, std::shared_ptr<ObservationLog> log, std::string version, std::chrono::milliseconds interval,

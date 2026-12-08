@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "dannan/sched/retry.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/supervise/subsystem.h"
 #include "dannan/supervise/supervised.h"
 
@@ -33,8 +34,9 @@ struct SupervisorOptions {
   SupervisedThreads* threads = nullptr;
   // Where the plugins and their faults are journalled; none, nowhere.
   std::shared_ptr<status::LogSink> log;
-  // Where plugins (.so, .dylib) are found; a missing directory loads none.
-  std::filesystem::path plugin_dir;
+  // Where plugins (.so, .dylib) are found, listed through its file system; empty, or a missing
+  // directory, loads none.
+  storage::Location plugins;
   // The hosted system's names: the entry symbol its plugins export, and the
   // build identity they must carry.
   std::string entry_symbol = "dannan_subsystem_entry";

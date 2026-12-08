@@ -94,6 +94,7 @@ add_executable(dannan_tests
   sim_isolation_test.cpp
   sim_nodes_test.cpp
   sim_streams_test.cpp
+  storage_faulting_file_system_test.cpp
   storage_file_system_test.cpp
   status_log_injection_test.cpp
   status_log_test.cpp

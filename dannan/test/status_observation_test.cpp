@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
 #include <fstream>
 #include <limits>
 #include <thread>
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "dannan/status/observation.h"
+#include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -107,8 +109,9 @@ TEST(Observation, AWindowRendersAsOneJsonLine) {
 // The log rotates to <path>.1 once a line would take it past its bound.
 TEST(Observation, TheLogRotates) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "observation" / "observations.jsonl";
-  ObservationLog log(path, 10);
+  ObservationLog log(files, path, 10);
   log.append("12345");
   log.append("67890");
   EXPECT_TRUE(std::filesystem::exists(path.string() + ".1"));
@@ -122,12 +125,13 @@ TEST(Observation, TheLogRotates) {
 // with the gauges sampled now.
 TEST(Observation, TheRecorderWritesEventsThenTheWindow) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "observations.jsonl";
   Observations registry;
   test::SteppedWall wall(1000);
   ObservationRecorder recorder(
-      registry, std::make_shared<ObservationLog>(path, 1 << 20), "0.1.0", std::chrono::hours(1), [] { return std::map<std::string, uint64_t>{{"g", 1}}; },
-      &wall);
+      registry, std::make_shared<ObservationLog>(files, path, 1 << 20), "0.1.0", std::chrono::hours(1),
+      [] { return std::map<std::string, uint64_t>{{"g", 1}}; }, &wall);
   recorder.start();
   registry.add("n", 3);
   registry.event({1500, "something", {}, {}});
@@ -326,10 +330,11 @@ std::vector<std::string> lines_of(const std::filesystem::path& path) {
 
 TEST(Observation, RotationEdges) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "nested" / "observations.jsonl";
   auto rotated = path;
   rotated += ".1";
-  ObservationLog log(path, 10);
+  ObservationLog log(files, path, 10);
   log.append("12345");
   log.append("abc");
   log.append("more");
@@ -342,7 +347,7 @@ TEST(Observation, RotationEdges) {
   {
     std::ofstream touch(empty);
   }
-  ObservationLog empty_log(empty, 1);
+  ObservationLog empty_log(files, empty, 1);
   empty_log.append("first");
   EXPECT_EQ(lines_of(empty), std::vector<std::string>{"first"});
   auto empty_rotated = empty;
@@ -350,7 +355,7 @@ TEST(Observation, RotationEdges) {
   EXPECT_FALSE(std::filesystem::exists(empty_rotated));
   // The newline counts.
   const auto edge = dir.path() / "edge.jsonl";
-  ObservationLog edge_log(edge, 10);
+  ObservationLog edge_log(files, edge, 10);
   edge_log.append("12345");
   edge_log.append("abcd");
   EXPECT_EQ(lines_of(edge), std::vector<std::string>{"abcd"});
@@ -358,10 +363,11 @@ TEST(Observation, RotationEdges) {
 
 TEST(Observation, AnUnwritablePathIsSaidOncePerRunOfFailures) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "observations.jsonl";
   auto journal = std::make_shared<test::RecordingSink>();
   std::filesystem::create_directories(path);
-  ObservationLog log(path, 1024, journal);
+  ObservationLog log(files, path, 1024, journal);
   log.append("lost");
   log.append("lost again");
   EXPECT_EQ(journal->count(LogLevel::debug, "observation: cannot write"), 1u);
@@ -374,14 +380,48 @@ TEST(Observation, AnUnwritablePathIsSaidOncePerRunOfFailures) {
   EXPECT_EQ(journal->count(LogLevel::debug, "observation: cannot write"), 2u);
 }
 
+// A write the disk refuses loses its line and is said once, at debug, for the run of failures; the
+// next that lands ends the run. A rotation the disk refuses loses nothing: the line goes on the
+// current file.
+TEST(Observation, AWriteTheDiskRefusesIsSaidOncePerRun) {
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  const auto path = dir.path() / "observations.jsonl";
+  auto journal = std::make_shared<test::RecordingSink>();
+  ObservationLog log(files, path, 1024, journal);
+  const auto refused = files.arm({path, storage::opening_to_write, EIO});
+  log.append("lost");
+  log.append("lost again");
+  EXPECT_EQ(journal->count(LogLevel::debug, "observation: cannot write " + path.string()), 1u);
+  EXPECT_FALSE(std::filesystem::exists(path));
+  files.clear(refused);
+  log.append("kept");
+  EXPECT_EQ(lines_of(path), std::vector<std::string>{"kept"});
+  files.arm({path, storage::opening_to_write, ENOSPC});
+  log.append("lost after a success");
+  EXPECT_EQ(journal->count(LogLevel::debug, "observation: cannot write " + path.string()), 2u);
+  EXPECT_EQ(journal->count(LogLevel::warn, "observation"), 0u);
+  files.clear_all();
+
+  const auto small = dir.path() / "small.jsonl";
+  ObservationLog bounded(files, small, 10, journal);
+  bounded.append("12345");
+  files.arm({small, storage::renaming, EACCES});
+  bounded.append("67890");
+  EXPECT_EQ(lines_of(small), (std::vector<std::string>{"12345", "67890"}));
+  EXPECT_EQ(journal->count(LogLevel::debug, "observation: cannot write " + small.string()), 0u);
+}
+
 // A sampler's std::exception costs the gauges, not the window, and is said; anything
 // else leaves tick() for the supervised loop to record.
 TEST(Observation, ASamplerFailureLosesOnlyTheGauges) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "observations.jsonl";
   auto journal = std::make_shared<test::RecordingSink>();
   Observations registry;
-  auto log = std::make_shared<ObservationLog>(path, 1 << 20, journal);
+  auto log = std::make_shared<ObservationLog>(files, path, 1 << 20, journal);
   int samples = 0;
   ObservationRecorder recorder(registry, log, "v", std::chrono::hours(1), [&] {
     if (++samples == 2) throw std::runtime_error("sampler failed");
@@ -401,9 +441,10 @@ TEST(Observation, ASamplerFailureLosesOnlyTheGauges) {
 
 TEST(Observation, TheRecorderWritesAFinalWindowAndASecondStopNothing) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "observations.jsonl";
   Observations registry;
-  auto log = std::make_shared<ObservationLog>(path, 1 << 20);
+  auto log = std::make_shared<ObservationLog>(files, path, 1 << 20);
   {
     ObservationRecorder never(registry, log, "v", std::chrono::milliseconds(1), {});
     never.stop();

@@ -8,7 +8,6 @@
 #include "dannan/identity/key_custody.h"
 
 #include <cstdlib>
-#include <fstream>
 #include <stdexcept>
 
 #include "dannan/identity/durable_file.h"
@@ -99,7 +98,7 @@ std::array<uint8_t, N> random_array(crypto::Entropy& entropy) {
 
 // The root a credential holds: 32 raw bytes, or 64 hex digits with an
 // optional line end, as an operator may have typed it.
-Secret read_credential(const KeySource& source) {
+Secret read_credential(storage::FileSystem& files, const KeySource& source) {
   auto directory = source.credentials_directory;
   if (directory.empty()) {
     const char* from_systemd = std::getenv("CREDENTIALS_DIRECTORY");
@@ -108,11 +107,22 @@ Secret read_credential(const KeySource& source) {
     directory = from_systemd;
   }
   const auto path = directory / source.credential;
-  std::ifstream input(path, std::ios::binary);
-  if (!input) throw std::runtime_error("the systemd credential " + source.credential + " is not loaded: no " + path.string());
+  auto opened = files.open(path, storage::OpenMode::reading());
+  if (!opened && opened.error().kind == storage::ErrorClass::absent)
+    throw std::runtime_error("the systemd credential " + source.credential + " is not loaded: no " + path.string());
+  if (!opened) throw std::runtime_error("the systemd credential " + source.credential + " cannot be read: " + storage::describe(opened.error()));
+  // Read straight into secure memory: the root never passes through an ordinary buffer.
   SecureBytes buffer(129);
-  input.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
-  auto got = static_cast<size_t>(input.gcount());
+  size_t got = 0;
+  for (;;) {
+    const auto read = opened.value()->read_at(got, std::span(buffer.data() + got, buffer.size() - got));
+    if (!read) throw std::runtime_error("the systemd credential " + source.credential + " cannot be read: " + storage::describe(read.error()));
+    if (read.value() == 0 || got + read.value() == buffer.size()) {
+      got += read.value();
+      break;
+    }
+    got += read.value();
+  }
   if (got == 32) return Secret(buffer.span().first(32));
   while (got && (buffer.data()[got - 1] == '\n' || buffer.data()[got - 1] == '\r')) --got;
   if (got == 64) {
@@ -155,16 +165,17 @@ std::runtime_error refused(const std::filesystem::path& path, const std::string&
   return std::runtime_error("key custody at " + path.string() + " " + why);
 }
 
-Read read_file(const std::filesystem::path& state, const KeySource& source) {
+Read read_file(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source) {
   Read out;
   out.path = custody_path(state);
-  if (!std::filesystem::exists(out.path)) throw std::runtime_error("no key custody at " + out.path.string() + ": make it once, with the node's init");
-  const auto size = std::filesystem::file_size(out.path);
-  if (size > max_file) throw refused(out.path, "is not a custody file");
-  out.bytes.resize(static_cast<size_t>(size));
-  std::ifstream input(out.path, std::ios::binary);
-  if (!input.read(reinterpret_cast<char*>(out.bytes.data()), static_cast<std::streamsize>(size)))
-    throw std::runtime_error("cannot read key custody at " + out.path.string());
+  const auto stat = files.stat(out.path);
+  if (!stat && stat.error().kind == storage::ErrorClass::absent)
+    throw std::runtime_error("no key custody at " + out.path.string() + ": make it once, with the node's init");
+  if (!stat) throw std::runtime_error("cannot read key custody at " + out.path.string() + ": " + storage::describe(stat.error()));
+  if (stat.value().size > max_file) throw refused(out.path, "is not a custody file");
+  auto held = storage::read_whole(files, out.path);
+  if (!held) throw std::runtime_error("cannot read key custody at " + out.path.string() + ": " + storage::describe(held.error()));
+  out.bytes.assign(held.value().begin(), held.value().end());
   try {
     net::Reader reader(out.bytes);
     out.header = decode_header(reader, source.limits);
@@ -180,8 +191,8 @@ Read read_file(const std::filesystem::path& state, const KeySource& source) {
   return out;
 }
 
-Secret root_for(const Read& file, const KeySource& source, const crypto::PasswordHash& passwords) {
-  if (file.header.kind == KeySource::Kind::credential) return read_credential(source);
+Secret root_for(storage::FileSystem& files, const Read& file, const KeySource& source, const crypto::PasswordHash& passwords) {
+  if (file.header.kind == KeySource::Kind::credential) return read_credential(files, source);
   return stretch(passwords, source, file.header);
 }
 
@@ -287,16 +298,24 @@ KeySource KeySource::typed_passphrase(std::function<Secret()> ask, Argon2Costs c
 KeyCustody::KeyCustody(const crypto::Suite& suite, Secret node_key, Secret seal_root)
     : _signer(suite.identity), _kdf(suite.kdf), _node_key(std::move(node_key)), _public_key(_signer.public_key(_node_key)), _seal_root(std::move(seal_root)) {}
 
-bool KeyCustody::exists(const std::filesystem::path& state) { return std::filesystem::exists(custody_path(state)); }
-
-std::optional<Secret> KeyCustody::create(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite) {
-  return make(state, source, suite, false);
+bool KeyCustody::exists(storage::FileSystem& files, const std::filesystem::path& state) {
+  const auto stat = files.stat(custody_path(state));
+  if (stat) return true;
+  if (stat.error().kind == storage::ErrorClass::absent) return false;
+  throw std::runtime_error("cannot read key custody at " + custody_path(state).string() + ": " + storage::describe(stat.error()));
 }
 
-void KeyCustody::adopt(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite) { (void)make(state, source, suite, true); }
+std::optional<Secret> KeyCustody::create(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite) {
+  return make(files, state, source, suite, false);
+}
 
-std::optional<Secret> KeyCustody::make(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, bool adopted) {
-  if (exists(state)) throw std::runtime_error("key custody already exists at " + custody_path(state).string() + ": it is never replaced");
+void KeyCustody::adopt(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite) {
+  (void)make(files, state, source, suite, true);
+}
+
+std::optional<Secret> KeyCustody::make(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
+                                       bool adopted) {
+  if (exists(files, state)) throw std::runtime_error("key custody already exists at " + custody_path(state).string() + ": it is never replaced");
   Header header;
   header.kind = source.kind;
   header.credential = source.credential;
@@ -307,7 +326,7 @@ std::optional<Secret> KeyCustody::make(const std::filesystem::path& state, const
   std::optional<Secret> stretched;
   if (source.kind == KeySource::Kind::credential) {
     // Adopted, the operator's own root, read before anything is written; made, a new one.
-    root = adopted ? read_credential(source) : random_secret(suite.entropy, 32);
+    root = adopted ? read_credential(files, source) : random_secret(suite.entropy, 32);
   } else {
     if (!source.ask) throw std::invalid_argument("a passphrase source needs a way to ask");
     if (!source.limits.admit(source.costs)) throw std::invalid_argument("custody's costs are past the limits it would be opened with: raise the limits");
@@ -316,7 +335,7 @@ std::optional<Secret> KeyCustody::make(const std::filesystem::path& state, const
   const auto contents = seal_v2(header, root ? *root : *stretched, suite.identity.generate(), random_secret(suite.entropy, 32), suite);
   // Created, never replaced: two inits racing cannot both make custody.
   try {
-    durable_create_file(custody_path(state), contents);
+    durable_create_file(custody_path(state), contents, files);
   } catch (const std::filesystem::filesystem_error& error) {
     if (error.code() == std::errc::file_exists)
       throw std::runtime_error("key custody already exists at " + custody_path(state).string() + ": it is never replaced");
@@ -327,22 +346,23 @@ std::optional<Secret> KeyCustody::make(const std::filesystem::path& state, const
   return root;
 }
 
-KeyCustody KeyCustody::open(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite) {
-  return open_with(state, source, suite, nullptr);
+KeyCustody KeyCustody::open(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite) {
+  return open_with(files, state, source, suite, nullptr);
 }
 
-std::pair<KeyCustody, std::optional<Secret>> KeyCustody::create_and_open(const std::filesystem::path& state, const KeySource& source,
-                                                                         const crypto::Suite& suite) {
-  auto root = create(state, source, suite);
-  auto custody = open_with(state, source, suite, root ? &*root : nullptr);
+std::pair<KeyCustody, std::optional<Secret>> KeyCustody::create_and_open(storage::FileSystem& files, const std::filesystem::path& state,
+                                                                         const KeySource& source, const crypto::Suite& suite) {
+  auto root = create(files, state, source, suite);
+  auto custody = open_with(files, state, source, suite, root ? &*root : nullptr);
   return {std::move(custody), std::move(root)};
 }
 
-KeyCustody KeyCustody::open_with(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, const Secret* given) {
-  const auto file = read_file(state, source);
+KeyCustody KeyCustody::open_with(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
+                                 const Secret* given) {
+  const auto file = read_file(files, state, source);
   if (file.header.version == 1) throw refused(file.path, "is version 1: stop the node and run `dannan-custody upgrade` once");
   std::optional<Secret> computed;
-  const Secret& root = given ? *given : computed.emplace(root_for(file, source, suite.passwords));
+  const Secret& root = given ? *given : computed.emplace(root_for(files, file, source, suite.passwords));
   auto body = open_v2(file, root, suite);
   if (body.algorithm != suite.identity.id())
     throw refused(file.path, "holds a node key of algorithm " + std::to_string(body.algorithm) + ", and this node signs with algorithm " +
@@ -354,25 +374,29 @@ KeyCustody KeyCustody::open_with(const std::filesystem::path& state, const KeySo
   }
 }
 
-KeyCustody KeyCustody::upgrade(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, const CustodyV1& v1) {
-  const auto file = read_file(state, source);
+KeyCustody KeyCustody::upgrade(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
+                               const CustodyV1& v1) {
+  const auto file = read_file(files, state, source);
   if (file.header.version != 1) throw refused(file.path, "is version 2 already");
-  const auto root = root_for(file, source, suite.passwords);
+  const auto root = root_for(files, file, source, suite.passwords);
   auto seal_root = open_v1(file, root, v1);
   // The counters first: a crash before custody is rewritten leaves them under the new key, which
   // the run after finds, since the seal root and so the key are the same.
   const auto key = [&](const crypto::Kdf& kdf) { return kdf.derive(seal_root.reveal(), {}, text(counters_label), 32); };
-  if (std::filesystem::exists(state / "identity" / "counters")) {
+  const auto counters = files.stat(state / "identity" / "counters");
+  if (counters) {
     try {
-      SealedCounters(state, key(v1.kdf)).rekey(key(suite.kdf));
+      SealedCounters(files, state, key(v1.kdf)).rekey(key(suite.kdf));
     } catch (const std::runtime_error&) {
-      (void)SealedCounters(state, key(suite.kdf));
+      (void)SealedCounters(files, state, key(suite.kdf));
     }
+  } else if (counters.error().kind != storage::ErrorClass::absent) {
+    throw std::runtime_error("cannot read the node-local counters under " + state.string() + ": " + storage::describe(counters.error()));
   }
   Header header = file.header;
   header.version = 2;
   const auto node_key = suite.identity.generate();
-  durable_replace_file(file.path, seal_v2(header, root, node_key, seal_root, suite));
+  durable_replace_file(file.path, seal_v2(header, root, node_key, seal_root, suite), files);
   return KeyCustody(suite, Secret(node_key.reveal()), std::move(seal_root));
 }
 

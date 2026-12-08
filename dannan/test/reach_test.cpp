@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <boost/asio/ip/tcp.hpp>
+#include <cerrno>
 #include <fstream>
 #include <future>
 #include <thread>
@@ -23,6 +24,7 @@
 #include "dannan/reach/connectivity.h"
 #include "dannan/reach/dial_back.h"
 #include "dannan/reach/inbound.h"
+#include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/stepped_time.h"
@@ -44,9 +46,10 @@ identity::NodeId id(uint8_t n) {
 // A full disk costs the record, not the answer: Macha warns and carries on.
 TEST(InboundResolution, AnAnswerThatCannotBePersistedStillHolds) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   test::SteppedWall wall;
   std::ofstream(dir.path() / "connectivity") << "a file where the directory goes";
-  InboundResolver resolver(Inbound::automatic, dir.path(), &wall);
+  InboundResolver resolver(Inbound::automatic, files, dir.path(), &wall);
   EXPECT_TRUE(resolver.observe_probe(id(2), false, "refused").persist_error.empty());
   const auto verdict = resolver.observe_probe(id(2), false, "refused");
   EXPECT_FALSE(verdict.persist_error.empty());
@@ -56,31 +59,61 @@ TEST(InboundResolution, AnAnswerThatCannotBePersistedStillHolds) {
 
 TEST(InboundResolution, ConfiguredIsFinalAndAutoStartsFromWhatWasPersisted) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   test::SteppedWall wall;
-  EXPECT_FALSE(InboundResolver(Inbound::no, dir.path(), &wall).capable());
-  EXPECT_EQ(InboundResolver(Inbound::yes, dir.path(), &wall).state().source, "configured");
+  EXPECT_FALSE(InboundResolver(Inbound::no, files, dir.path(), &wall).capable());
+  EXPECT_EQ(InboundResolver(Inbound::yes, files, dir.path(), &wall).state().source, "configured");
   {
-    InboundResolver resolver(Inbound::automatic, dir.path(), &wall);
+    InboundResolver resolver(Inbound::automatic, files, dir.path(), &wall);
     EXPECT_TRUE(resolver.capable());
     EXPECT_EQ(resolver.state().source, "default");
     resolver.observe_probe(id(2), false, "refused");
     resolver.observe_probe(id(2), false, "refused");
     EXPECT_FALSE(resolver.capable());
   }
-  InboundResolver reloaded(Inbound::automatic, dir.path(), &wall);
+  InboundResolver reloaded(Inbound::automatic, files, dir.path(), &wall);
   EXPECT_FALSE(reloaded.capable());
   EXPECT_EQ(reloaded.state().source, "persisted");
   std::ofstream(dir.path() / "connectivity" / "inbound.bin", std::ios::binary) << "junk";
-  InboundResolver corrupt(Inbound::automatic, dir.path(), &wall);
+  InboundResolver corrupt(Inbound::automatic, files, dir.path(), &wall);
   EXPECT_TRUE(corrupt.capable());
   EXPECT_EQ(corrupt.state().source, "default");
+}
+
+// A file there that the disk cannot read (not absent: a permission, a disk error) starts from the
+// default, as a corrupt one does, and says why in load_error; an absent one says nothing.
+TEST(InboundResolution, AFileTheDiskCannotReadStartsFromTheDefaultAndSaysWhy) {
+  test::TempDir dir;
+  test::SteppedWall wall;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  const auto path = dir.path() / "connectivity" / "inbound.bin";
+  {
+    InboundResolver absent(Inbound::automatic, files, dir.path(), &wall);
+    EXPECT_TRUE(absent.load_error().empty()) << absent.load_error();
+    absent.observe_probe(id(2), false, "refused");
+    absent.observe_probe(id(2), false, "refused");
+  }
+  files.arm({path, storage::opening_to_read, EACCES});
+  InboundResolver refused(Inbound::automatic, files, dir.path(), &wall);
+  EXPECT_TRUE(refused.capable());
+  EXPECT_EQ(refused.state().source, "default");
+  EXPECT_NE(refused.load_error().find(path.string()), std::string::npos) << refused.load_error();
+  // A configured mode reads nothing, so has nothing to fail.
+  EXPECT_TRUE(InboundResolver(Inbound::no, files, dir.path(), &wall).load_error().empty());
+  files.clear_all();
+  InboundResolver read(Inbound::automatic, files, dir.path(), &wall);
+  EXPECT_TRUE(read.load_error().empty()) << read.load_error();
+  EXPECT_FALSE(read.capable());
+  EXPECT_EQ(read.state().source, "persisted");
 }
 
 // The persisted file: DNNINB01, the answer, when it was decided, by whom.
 TEST(InboundResolution, PersistsItsFile) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   test::SteppedWall wall;
-  InboundResolver resolver(Inbound::automatic, dir.path(), &wall);
+  InboundResolver resolver(Inbound::automatic, files, dir.path(), &wall);
   resolver.observe_probe(id(2), true, {});
   std::ifstream input(dir.path() / "connectivity" / "inbound.bin", std::ios::binary);
   const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(input)), {});
@@ -96,8 +129,9 @@ TEST(InboundResolution, PersistsItsFile) {
 // success; the next probe follows the answer's cadence.
 TEST(InboundResolution, IsStickyAndFollowsTheCadence) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   test::SteppedWall wall;
-  InboundResolver resolver(Inbound::automatic, dir.path(), &wall);
+  InboundResolver resolver(Inbound::automatic, files, dir.path(), &wall);
   const auto first = resolver.observe_probe(id(2), false, "timeout");
   EXPECT_FALSE(first.changed);
   EXPECT_TRUE(resolver.capable());

@@ -187,7 +187,35 @@ class FileSystem {
   virtual Result<std::unique_ptr<Lock>> lock(const Path& path) = 0;
 };
 
-// The device: POSIX, as the stack writes today.
-FileSystem& posix_file_system();
+// The whole of the file at `path`, read through `fs` (an absent file is an `absent` error).
+Result<std::vector<uint8_t>> read_whole(FileSystem& fs, const Path& path);
+
+// A path on a file system, or nowhere: what a component persists to when persisting is its
+// caller's choice. Empty (the default), nothing is read or written.
+struct Location {
+  FileSystem* files = nullptr;
+  Path path;
+
+  Location() = default;
+  Location(FileSystem& on, Path at) : files(&on), path(std::move(at)) {}
+  explicit operator bool() const noexcept { return files != nullptr; }
+};
+
+// The device: POSIX. A program's root makes one and hands it to whatever writes (0.15.0, the IoC
+// step: no process-wide instance). Holds no state of its own, so one serves every component.
+class PosixFileSystem final : public FileSystem {
+ public:
+  Result<std::unique_ptr<File>> open(const Path& path, OpenMode mode) override;
+  Result<void> rename(const Path& from, const Path& to) override;
+  Result<void> link(const Path& from, const Path& to) override;
+  Result<void> remove(const Path& path) override;
+  Result<std::vector<Entry>> list(const Path& directory) override;
+  Result<Entry> stat(const Path& path) override;
+  Result<void> make_directories(const Path& path, unsigned permissions = 0700) override;
+  Result<void> sync_directory(const Path& directory) override;
+  Result<void> sync_all(const Path& any_on_it) override;
+  Result<Space> space(const Path& any_on_it) override;
+  Result<std::unique_ptr<Lock>> lock(const Path& path) override;
+};
 
 }  // namespace dannan::storage
