@@ -22,6 +22,11 @@
 #include "dannan/http/client.h"
 #include "dannan/http/server.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
 namespace dannan::http {
 namespace {
 
@@ -105,12 +110,14 @@ struct LoopbackDns {
 // Dannan's own server, with a few routes, on loopback.
 struct Site {
   Io io;
-  listen::StreamListener listener{io.context, [] {
+  listen::StreamListener listener{io.context,
+                                  [] {
                                     listen::ListenerConfig config;
                                     config.name = "site";
                                     config.host = "127.0.0.1";
                                     return config;
-                                  }()};
+                                  }(),
+                                  &real_time};
   std::unique_ptr<Server> server;
   // Exchanges never answered, let go before the server stops.
   std::mutex mutex;
@@ -156,7 +163,9 @@ struct Site {
       std::lock_guard lock(mutex);
       held.push_back(exchange);
     });
-    server = std::make_unique<Server>(io.context.get_executor(), ServerOptions{}, std::move(router));
+    ServerOptions options;
+    options.time = &real_time;
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router));
     server->serve(listener);
   }
   ~Site() {
@@ -178,13 +187,14 @@ struct Calling {
   std::unique_ptr<dns::Resolver> resolver;
   explicit Calling() {
     dns::ResolverOptions options;
+    options.time = &real_time;
     options.servers = {dns.socket.local_endpoint()};
     options.resolv_conf = "/nonexistent";
     options.try_timeout = 500ms;
     resolver = std::make_unique<dns::Resolver>(io.context.get_executor(), options);
   }
   contract::Outcome<ClientResponse> send(ClientOptions options, ClientRequest request, std::chrono::milliseconds deadline = 5s) {
-    Client client(io.context.get_executor(), *resolver, std::move(options));
+    Client client(io.context.get_executor(), *resolver, &real_time, std::move(options));
     std::promise<contract::Outcome<ClientResponse>> promise;
     client.send(std::move(request), deadline, io.context.get_executor(), [&](contract::Outcome<ClientResponse> out) { promise.set_value(std::move(out)); });
     auto future = promise.get_future();

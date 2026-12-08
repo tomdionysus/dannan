@@ -18,6 +18,11 @@
 
 #include "dannan/net/outbound.h"
 
+namespace {
+// The ledgers here wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource ledger_clock;
+}  // namespace
+
 namespace dannan::net {
 namespace {
 
@@ -344,7 +349,7 @@ TEST(Outbound, CountsItsQueuedBytes) {
 }
 
 TEST(Outbound, ChargesQueuedMessagesToTheMemoryLedger) {
-  sched::RetainedMemoryLedger memory(4096, 512, 1024, 512, 512);
+  sched::RetainedMemoryLedger memory(4096, 512, 1024, 512, 512, &ledger_clock);
   OutboundQueue queue(&memory);
   queue.push(1, FrameType::loader, msg(1000), false);
   EXPECT_GE(memory.stats().used_bytes, 1000u);

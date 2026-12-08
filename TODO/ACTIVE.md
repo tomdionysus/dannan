@@ -19,6 +19,8 @@ Last updated: 2026-12-07 (step 3 done). 0.15.0 is being built.
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
 waits in the queue.
 
+**Paused (the maintainer, via the coordinator, 2026-12-08): resume only when told.**
+
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
 pushed to origin and forge.
 - Steps (c1) to (c5), step 2 and step 3 (the TLS policy) are done (COMPLETED.md). The last gate,
@@ -59,9 +61,15 @@ pushed to origin and forge.
      (tools/ilmarinend.cpp:220-230); Dagda uses them as default arguments in eight headers and wants
      the commit named.
    - `storage::Fault::code` defaults to EIO (299d0f9, test first; the gate 1551 passed).
-   - In progress (a fork, uncommitted): every function-static clock default removed, both functions
-     gone; the same audit, from the Ports commit's tests: `Membership`'s `time` and `wall` defaults and
-     `SupervisorOptions::time` are function-static clocks; they go with the overloads above.
+   - Done (committed 2026-12-08): every function-static clock default removed, both functions gone,
+     `Membership`'s and `SupervisorOptions`' clocks required, the retained-memory ledger's `time`
+     required (null throws, tested), `supervised_loop` without `SupervisedThreads` stateless, the
+     Macha importer given `time` and `wall`, every test handing in its clock (real steady where it
+     waits on a real io_context, stepped where it already stepped). Gate on build-1: 1552 ran, 1552
+     passed. **Next:** send Dagda (asked for the commit), Ilmarinen (tools/ilmarinend.cpp:220-230)
+     and the other consumers the commit and the changed signatures; then item 4a, partition step 1.
+   - Finding (record, not yet decided): `supervised_loop` with no `SupervisedThreads` backs off as
+     `loop()` does but never resets after a long healthy run.
    - Findings from the Ports commit, to decide before changing (report first):
      - The HLC ceiling without key custody (`node.cpp` NodeCeiling::load) takes a file the disk
        cannot read as no ceiling, as it always has; after a restart with the wall clock set back

@@ -1741,11 +1741,12 @@ TEST(Simulation, NoFastPathWithNoEntries) {
 TEST(Simulation, AnUnusableTuningIsRefused) {
   World world(5);
   const auto self = identity::NodeId{};
+  const contract::SteadyTimeSource time;
   const auto build = [&](agree::Agreement::Tuning tuning) {
     agree::Agreement(
         world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
         [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::function<void(std::optional<net::Bytes>, std::string)>) {},
-        [](const identity::NodeId&, const std::string&) { return true; }, &contract::steady_time_source(), {}, {}, {}, tuning);
+        [](const identity::NodeId&, const std::string&) { return true; }, &time, {}, {}, {}, tuning);
   };
   EXPECT_NO_THROW(build({}));
   const std::vector<std::function<void(agree::Agreement::Tuning&)>> bad{[](auto& t) { t.first_round = std::chrono::milliseconds(0); },

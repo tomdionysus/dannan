@@ -59,12 +59,14 @@ RetainedMemoryLedger::~RetainedMemoryLedger() {
 }
 
 RetainedMemoryLedger::RetainedMemoryLedger(uint64_t capacity_bytes, uint64_t control_reserve_bytes, uint64_t foreground_reserve_bytes,
-                                           uint64_t loader_reserve_bytes, uint64_t reassembly_reserve_bytes)
+                                           uint64_t loader_reserve_bytes, uint64_t reassembly_reserve_bytes, const contract::TimeSource* time)
     : _capacity(capacity_bytes),
       _control_reserve(control_reserve_bytes),
       _foreground_reserve(foreground_reserve_bytes),
       _loader_reserve(loader_reserve_bytes),
-      _reassembly_reserve(reassembly_reserve_bytes) {
+      _reassembly_reserve(reassembly_reserve_bytes),
+      _classes(time) {
+  if (!time) throw std::invalid_argument("a retained-memory ledger needs a time source");
   // Control's and reassembly's reserves stay nonzero: without them a node could not answer its
   // own control traffic or finish reading a message once full. Foreground's and loader's may be
   // 0 (0.13.0, the audit): no share kept back from the classes below.

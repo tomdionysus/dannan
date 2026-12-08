@@ -123,17 +123,15 @@ void Answer::abandon() noexcept {
   }
 }
 
-RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, sched::RetainedMemoryLedger* memory,
-                                   const contract::TimeSource* time, supervise::SupervisedThreads* threads, std::shared_ptr<status::LogSink> log)
+RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads, std::shared_ptr<status::LogSink> log)
     : RequestScheduler(
           std::move(routes), limits,
           [handler = std::move(handler)](const membership::NodeRecord& peer, sched::FrameType frame, Message request, Answer&) {
             return handler(peer, frame, request);
           },
-          memory, time, threads, std::move(log)) {}
+          time, memory, threads, std::move(log)) {}
 
-RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, sched::RetainedMemoryLedger* memory,
-                                   const contract::TimeSource* time, supervise::SupervisedThreads* threads, std::shared_ptr<status::LogSink> log)
+RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads, std::shared_ptr<status::LogSink> log)
     : _routes(std::move(routes)),
       _limits(limits),
       _handler(std::move(handler)),

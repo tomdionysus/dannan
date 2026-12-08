@@ -8,14 +8,24 @@
 #include "dannan/supervise/startup.h"
 
 #include <cstdlib>
+#include <stdexcept>
 #include <utility>
 
 namespace dannan::supervise {
 
+namespace {
+
+StartupWatch::Options checked(StartupWatch::Options options) {
+  if (!options.time) throw std::invalid_argument("a startup watch needs a time source (Options::time)");
+  return options;
+}
+
+}  // namespace
+
 StartupWatch::StartupWatch(const StartupProgress& progress, status::ScopedLogger log, Options options)
     : _progress(progress),
       _log(std::move(log)),
-      _options(std::move(options)),
+      _options(checked(std::move(options))),
       _thread([this](std::stop_token stop) { supervised_loop(_options.threads, "startup-watch", stop, [this, stop] { watch(stop); }); }) {}
 
 StartupWatch::~StartupWatch() { finish(); }

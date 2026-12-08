@@ -15,6 +15,11 @@
 #include "dannan/net/assembler.h"
 #include "dannan/net/message.h"
 
+namespace {
+// The ledgers here wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource ledger_clock;
+}  // namespace
+
 namespace dannan::net {
 namespace {
 
@@ -132,7 +137,7 @@ TEST(Assembler, ANotificationMustFitOneFrame) {
 // The bytes are charged as reassembly from the first fragment until the
 // last copy of the finished message goes.
 TEST(Assembler, ChargesItsBytesUntilTheMessageIsGone) {
-  sched::RetainedMemoryLedger memory(4096, 512, 1024, 512, 512);
+  sched::RetainedMemoryLedger memory(4096, 512, 1024, 512, 512, &ledger_clock);
   const auto held = [&] {
     const auto stats = memory.stats();
     const auto found = stats.owner_bytes.find(sched::MemoryOwner::rpc_frame);
@@ -152,7 +157,7 @@ TEST(Assembler, ChargesItsBytesUntilTheMessageIsGone) {
 }
 
 TEST(Assembler, RefusesWhatTheMemoryLedgerCannotHold) {
-  sched::RetainedMemoryLedger memory(4096, 512, 1024, 512, 512);
+  sched::RetainedMemoryLedger memory(4096, 512, 1024, 512, 512, &ledger_clock);
   MessageAssembler assembler(4, 4096, 4096, &memory);
   EXPECT_FALSE(assembler.push(fragment(2, true, false, 2000)));
   EXPECT_THROW(assembler.push(fragment(3, true, false, 1800)), FrameRefused);
@@ -162,7 +167,7 @@ TEST(Assembler, RefusesWhatTheMemoryLedgerCannotHold) {
 // 2026-12-03): what the ledger cannot hold now is not a refusal, the reader waits to be told
 // memory was released, and the fragment it held back then goes in, charged as it would have been.
 TEST(Assembler, AFragmentTheLedgerCannotHoldNowWaitsForARelease) {
-  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512);
+  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512, &ledger_clock);
   MessageAssembler data(4, 4096, 4096, &memory, {}, sched::MemoryOwner::bulk_frame);
   auto first = fragment(1, true, false, 2000);
   ASSERT_TRUE(data.reserve(first, [] {}));
@@ -185,7 +190,7 @@ TEST(Assembler, AFragmentTheLedgerCannotHoldNowWaitsForARelease) {
 
 // With the data lane's share full, the control lane's reassembly still has its reserve.
 TEST(Assembler, AFullDataLaneLeavesTheControlLaneRoom) {
-  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512);
+  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512, &ledger_clock);
   MessageAssembler data(4, 4096, 4096, &memory, {}, sched::MemoryOwner::bulk_frame);
   MessageAssembler control(4, 4096, 4096, &memory);
   auto bulk = fragment(1, true, false, 3000);
@@ -200,7 +205,7 @@ TEST(Assembler, AFullDataLaneLeavesTheControlLaneRoom) {
 // What the ledger could never hold for the lane, and a fragment that breaks a rule, are still
 // refusals.
 TEST(Assembler, AFragmentTheLedgerCouldNeverHoldIsRefused) {
-  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512);
+  sched::RetainedMemoryLedger memory(4096, 512, 0, 0, 512, &ledger_clock);
   MessageAssembler data(4, 8192, 8192, &memory, {}, sched::MemoryOwner::bulk_frame);
   EXPECT_THROW((void)data.reserve(fragment(1, true, false, 3100), [] {}), FrameRefused);
   memory.stop();

@@ -1072,7 +1072,9 @@ TEST(Node, TheNodesPoolRunsWithItAndAHostedPoolBesideIt) {
   own.threads = 1;
   own.name = "hash";
   own.reserve = {0, 0, 0, 0};
-  sched::WorkerPool hashing(own, pair.a->context().gates(), &pair.a->context().threads());
+  // The node runs on real time here, so the hosted pool does too.
+  const contract::SteadyTimeSource steady;
+  sched::WorkerPool hashing(own, pair.a->context().gates(), &steady, &pair.a->context().threads());
   hashing.start();
   ASSERT_TRUE(hashing.submit(sched::WorkContext(FrameType::foreground), [&](sched::WorkerPool::Turn&) { ++ran; }).accepted);
   EXPECT_TRUE(eventually([&] { return ran.load() == 2; }));
@@ -2461,7 +2463,9 @@ TEST(Node, TheRosterIsWrittenOffTheIoThreadsAndAtStop) {
   EXPECT_TRUE(eventually([&] { return names().contains("cluster-roster"); }));
   pair.b->stop();
   pair.a->stop();
-  membership::Membership reloaded(membership::NodeRecord{}, 2s, storage::Location(pair.io.root.files(), path));
+  const contract::SteadyTimeSource steady;
+  const contract::SystemWallClock wall;
+  membership::Membership reloaded(membership::NodeRecord{}, 2s, &steady, &wall, storage::Location(pair.io.root.files(), path));
   const auto all = reloaded.all();
   EXPECT_TRUE(std::any_of(all.begin(), all.end(), [&](const membership::NodeRecord& node) { return node.id == b_id; }));
 }

@@ -25,6 +25,11 @@
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/stepped_time.h"
 
+namespace {
+// The ledgers here wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource ledger_clock;
+}  // namespace
+
 namespace dannan::net {
 namespace {
 
@@ -92,12 +97,15 @@ TEST(Scheduler, ADeferredRequestHoldsNoWorker) {
   limits.data_workers = 2;
   limits.foreground_data_reserve = 1;
   Kept kept;
-  RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message& request, Answer& answer) {
-    if (request.type != put_object) return Handled::processed({message::ok, {}, {}});
-    std::lock_guard lock(kept.mutex);
-    kept.answers.push_back(std::move(answer));
-    return Handled::deferred();
-  });
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message& request, Answer& answer) {
+        if (request.type != put_object) return Handled::processed({message::ok, {}, {}});
+        std::lock_guard lock(kept.mutex);
+        kept.answers.push_back(std::move(answer));
+        return Handled::deferred();
+      },
+      &ledger_clock);
   std::vector<std::future<Message>> waiting;
   for (uint64_t i = 0; i < 50; ++i) waiting.push_back(ask(scheduler, peer(1), 2 * i + 1, put_object, FrameType::loader, Bytes{static_cast<uint8_t>(i)}));
   ASSERT_TRUE(waits_for([&] { return kept.size() == 50; }, 2s)) << kept.size() << " of 50 reached the handler";
@@ -141,11 +149,14 @@ TEST(Scheduler, DeferredWorkIsBoundedPerClass) {
     }
     answer(Message{message::ok, {}, {}});
   };
-  RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message& request, Answer& answer) {
-    std::lock_guard lock(mutex);
-    kept.emplace(request.payload.at(0), std::move(answer));
-    return Handled::deferred();
-  });
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message& request, Answer& answer) {
+        std::lock_guard lock(mutex);
+        kept.emplace(request.payload.at(0), std::move(answer));
+        return Handled::deferred();
+      },
+      &ledger_clock);
   std::vector<std::future<Message>> held;
   for (uint8_t i = 0; i < 4; ++i) held.push_back(ask(scheduler, peer(1), 2 * i + 1, put_object, FrameType::loader, Bytes{i}));
   ASSERT_TRUE(waits_for([&] { return count() == 4; }, 2s));
@@ -171,11 +182,14 @@ TEST(Scheduler, APeerHoldsAtMostItsShareOfAClass) {
   ServerLimits limits;
   limits.max_deferred = 8;
   Kept kept;
-  RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message&, Answer& answer) {
-    std::lock_guard lock(kept.mutex);
-    kept.answers.push_back(std::move(answer));
-    return Handled::deferred();
-  });
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message&, Answer& answer) {
+        std::lock_guard lock(kept.mutex);
+        kept.answers.push_back(std::move(answer));
+        return Handled::deferred();
+      },
+      &ledger_clock);
   std::vector<std::future<Message>> held;
   for (uint8_t i = 0; i < 2; ++i) held.push_back(ask(scheduler, peer(1), 2 * i + 1, put_object, FrameType::loader, Bytes{i}));
   ASSERT_TRUE(waits_for([&] { return kept.size() == 2; }, 2s));
@@ -197,7 +211,7 @@ TEST(Scheduler, APeerHoldsAtMostItsShareOfAClass) {
 // 0.12.0 (Macha): what a deferring handler holds for its answer is charged to the ledger, under
 // its own owner, until the answer goes; a hold the ledger refuses answers 503 at once.
 TEST(Scheduler, WhatADeferredAnswerHoldsIsChargedUntilItIsGiven) {
-  sched::RetainedMemoryLedger memory(1 << 20, 64 << 10, 256 << 10, 64 << 10, 64 << 10);
+  sched::RetainedMemoryLedger memory(1 << 20, 64 << 10, 256 << 10, 64 << 10, 64 << 10, &ledger_clock);
   Kept kept;
   std::atomic<int> refusals{0};
   RequestScheduler scheduler(
@@ -211,7 +225,7 @@ TEST(Scheduler, WhatADeferredAnswerHoldsIsChargedUntilItIsGiven) {
         kept.answers.push_back(std::move(answer));
         return Handled::deferred();
       },
-      &memory);
+      &ledger_clock, &memory);
   const auto held = [&] {
     const auto stats = memory.stats();
     const auto found = stats.owner_bytes.find(sched::MemoryOwner::deferred_reply);
@@ -240,10 +254,13 @@ TEST(Scheduler, WhatADeferredAnswerHoldsIsChargedUntilItIsGiven) {
 TEST(Scheduler, AnAnswerDroppedUnansweredRefusesTheCall) {
   ServerLimits limits;
   limits.max_deferred = 1;
-  RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message&, Answer& answer) {
-    std::thread([dropped = std::move(answer)]() mutable { (void)dropped; }).join();
-    return Handled::deferred();
-  });
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message&, Answer& answer) {
+        std::thread([dropped = std::move(answer)]() mutable { (void)dropped; }).join();
+        return Handled::deferred();
+      },
+      &ledger_clock);
   auto first = ask(scheduler, peer(1), 1, put_object, FrameType::loader);
   ASSERT_TRUE(answered_within(first, 2s));
   const auto refusal = first.get();
@@ -258,7 +275,7 @@ TEST(Scheduler, AnAnswerDroppedUnansweredRefusesTheCall) {
 // A deferred request's bytes stay charged until it is answered, not until its
 // handler returns.
 TEST(Scheduler, ADeferredRequestIsChargedUntilAnswered) {
-  sched::RetainedMemoryLedger memory(1 << 20, 64 << 10, 256 << 10, 64 << 10, 64 << 10);
+  sched::RetainedMemoryLedger memory(1 << 20, 64 << 10, 256 << 10, 64 << 10, 64 << 10, &ledger_clock);
   Kept kept;
   RequestScheduler scheduler(
       routes(), ServerLimits{},
@@ -267,7 +284,7 @@ TEST(Scheduler, ADeferredRequestIsChargedUntilAnswered) {
         kept.answers.push_back(std::move(answer));
         return Handled::deferred();
       },
-      &memory);
+      &ledger_clock, &memory);
   auto answer = ask(scheduler, peer(1), 1, put_object, FrameType::loader, Bytes(64 << 10, 1));
   ASSERT_TRUE(waits_for([&] { return kept.size() == 1; }, 2s));
   std::this_thread::sleep_for(20ms);
@@ -282,11 +299,14 @@ TEST(Scheduler, ADeferredRequestIsChargedUntilAnswered) {
 // type).
 TEST(Scheduler, AHandlerTakesTheRequestWithoutACopy) {
   std::promise<const uint8_t*> taken;
-  RequestScheduler scheduler(routes(), ServerLimits{}, [&](const membership::NodeRecord&, FrameType, Message request, Answer&) {
-    const Bytes payload = std::move(request.payload);
-    taken.set_value(payload.data());
-    return Handled::processed({message::ok, {}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), ServerLimits{},
+      [&](const membership::NodeRecord&, FrameType, Message request, Answer&) {
+        const Bytes payload = std::move(request.payload);
+        taken.set_value(payload.data());
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock);
   Bytes payload(4096, 7);
   const auto* sent = payload.data();
   auto answer = ask(scheduler, peer(1), 1, put_object, FrameType::loader, std::move(payload));
@@ -322,10 +342,13 @@ TEST(Scheduler, HeldWorkersOfOneClassNeverDelayAnother) {
   for (const auto& c : cases) {
     test::Gate gate;
     test::GateOpener opener(gate);
-    RequestScheduler scheduler(routes(), ServerLimits{}, [&](const membership::NodeRecord&, FrameType frame, const Message& request) {
-      if (request.type == c.held && frame == c.frame) gate.enter_and_wait();
-      return Handled::processed({message::ok, {}, {}});
-    });
+    RequestScheduler scheduler(
+        routes(), ServerLimits{},
+        [&](const membership::NodeRecord&, FrameType frame, const Message& request) {
+          if (request.type == c.held && frame == c.frame) gate.enter_and_wait();
+          return Handled::processed({message::ok, {}, {}});
+        },
+        &ledger_clock);
     std::vector<std::future<Message>> held;
     for (size_t i = 0; i < c.count; ++i) held.push_back(ask(scheduler, peer(1), 2 * i + 1, c.held, c.frame));
     ASSERT_TRUE(gate.wait_for_entries(c.entries)) << c.name;
@@ -349,19 +372,22 @@ TEST(Scheduler, OrderedWorkKeepsEachPeersOrderAndRunsPeersSideBySide) {
   std::atomic_bool first_peer_second_ran{false};
   ServerLimits limits;
   limits.ordered_workers = 2;
-  RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord& from, FrameType, const Message& request) {
-    if (from.id.bytes[0] == 1) {
-      {
-        std::lock_guard lock(mutex);
-        first_peer.push_back(request.payload.front());
-      }
-      if (request.payload.front() == 1) first.enter_and_wait();
-      if (request.payload.front() == 2) first_peer_second_ran = true;
-    } else {
-      second_peer_ran = true;
-    }
-    return Handled::processed({message::ok, Bytes{1}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord& from, FrameType, const Message& request) {
+        if (from.id.bytes[0] == 1) {
+          {
+            std::lock_guard lock(mutex);
+            first_peer.push_back(request.payload.front());
+          }
+          if (request.payload.front() == 1) first.enter_and_wait();
+          if (request.payload.front() == 2) first_peer_second_ran = true;
+        } else {
+          second_peer_ran = true;
+        }
+        return Handled::processed({message::ok, Bytes{1}, {}});
+      },
+      &ledger_clock);
   auto a1 = ask(scheduler, peer(1), 1, put_commit, FrameType::control, Bytes{1});
   ASSERT_TRUE(first.wait_for_entries(1));
   auto a2 = ask(scheduler, peer(1), 3, put_commit, FrameType::control, Bytes{2});
@@ -387,13 +413,16 @@ TEST(Scheduler, ControlClassOrderedWorkGoesFirstAndKeepsAQuarterOfTheQueue) {
   limits.ordered_workers = 1;
   limits.ordered_pending_jobs = 4;
   limits.ordered_pending_bytes = 64;
-  RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message& request) {
-    const auto tag = request.payload.front();
-    if (tag == 1) first.enter_and_wait();
-    std::lock_guard lock(mutex);
-    order.push_back(tag);
-    return Handled::processed({message::ok, Bytes{1}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message& request) {
+        const auto tag = request.payload.front();
+        if (tag == 1) first.enter_and_wait();
+        std::lock_guard lock(mutex);
+        order.push_back(tag);
+        return Handled::processed({message::ok, Bytes{1}, {}});
+      },
+      &ledger_clock);
   auto running = ask(scheduler, peer(1), 1, put_commit, FrameType::speculative, Bytes{1});
   ASSERT_TRUE(first.wait_for_entries(1));
   auto b2 = ask(scheduler, peer(2), 1, put_commit, FrameType::speculative, Bytes{2});
@@ -422,10 +451,13 @@ TEST(Scheduler, TheOrderedControlShareIsTheCallers) {
     limits.ordered_pending_jobs = 4;
     limits.ordered_pending_bytes = 64;
     limits.ordered_control_share = share;
-    RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message& request) {
-      if (request.payload.front() == 1) first.enter_and_wait();
-      return Handled::processed({message::ok, Bytes{1}, {}});
-    });
+    RequestScheduler scheduler(
+        routes(), limits,
+        [&](const membership::NodeRecord&, FrameType, const Message& request) {
+          if (request.payload.front() == 1) first.enter_and_wait();
+          return Handled::processed({message::ok, Bytes{1}, {}});
+        },
+        &ledger_clock);
     auto running = ask(scheduler, peer(1), 1, put_commit, FrameType::speculative, Bytes{1});
     ASSERT_TRUE(first.wait_for_entries(1));
     std::vector<std::future<Message>> queued;
@@ -452,10 +484,13 @@ TEST(Scheduler, AQueueOverItsByteBoundRefusesAndCounts) {
   limits.data_pending_bytes = 1;
   limits.ordered_pending_bytes = 8;
   std::atomic<int> calls{0};
-  RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message&) {
-    ++calls;
-    return Handled::processed({message::ok, {}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message&) {
+        ++calls;
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock);
   auto fast = ask(scheduler, peer(1), 1, message::ping, FrameType::control, Bytes(2, 0));
   auto control = ask(scheduler, peer(1), 3, have_object, FrameType::control, Bytes(2, 0));
   auto data = ask(scheduler, peer(1), 5, get_object, FrameType::foreground, Bytes(2, 0));
@@ -475,8 +510,9 @@ TEST(Scheduler, AQueueOverItsByteBoundRefusesAndCounts) {
 }
 
 TEST(Scheduler, RecordsTimingsPerTypeAndPerFrameClass) {
-  RequestScheduler scheduler(routes(), ServerLimits{},
-                             [](const membership::NodeRecord&, FrameType, const Message&) { return Handled::processed({message::ok, {}, {}}); });
+  RequestScheduler scheduler(
+      routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message&) { return Handled::processed({message::ok, {}, {}}); },
+      &ledger_clock);
   auto a = ask(scheduler, peer(1), 1, message::ping, FrameType::control);
   auto b = ask(scheduler, peer(1), 3, get_object, FrameType::foreground);
   ASSERT_TRUE(answered_within(a, 2s));
@@ -495,11 +531,14 @@ TEST(Scheduler, APromotedQueuedRequestRunsAtItsNewClass) {
   test::Gate loaders;
   test::GateOpener opener(loaders);
   std::promise<FrameType> ran_as;
-  RequestScheduler scheduler(routes(), ServerLimits{}, [&](const membership::NodeRecord&, FrameType frame, const Message& request) {
-    if (request.type == put_object) loaders.enter_and_wait();
-    if (request.type == get_object) ran_as.set_value(frame);
-    return Handled::processed({message::ok, {}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), ServerLimits{},
+      [&](const membership::NodeRecord&, FrameType frame, const Message& request) {
+        if (request.type == put_object) loaders.enter_and_wait();
+        if (request.type == get_object) ran_as.set_value(frame);
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock);
   std::vector<std::future<Message>> held;
   for (uint64_t i = 0; i < 8; ++i) held.push_back(ask(scheduler, peer(1), 2 * i + 1, put_object, FrameType::loader, Bytes{1}));
   ASSERT_TRUE(loaders.wait_for_entries(6));
@@ -517,11 +556,14 @@ TEST(Scheduler, ACancelledQueuedRequestNeverRuns) {
   std::atomic<int> ran{0};
   ServerLimits limits;
   limits.ordered_workers = 1;
-  RequestScheduler scheduler(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message& request) {
-    ++ran;
-    if (request.payload.front() == 1) gate.enter_and_wait();
-    return Handled::processed({message::ok, Bytes{1}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message& request) {
+        ++ran;
+        if (request.payload.front() == 1) gate.enter_and_wait();
+        return Handled::processed({message::ok, Bytes{1}, {}});
+      },
+      &ledger_clock);
   auto running = ask(scheduler, peer(1), 1, put_commit, FrameType::control, Bytes{1});
   ASSERT_TRUE(gate.wait_for_entries(1));
   auto queued = ask(scheduler, peer(1), 3, put_commit, FrameType::control, Bytes{2});
@@ -534,10 +576,13 @@ TEST(Scheduler, ACancelledQueuedRequestNeverRuns) {
 
 // A handler that throws answers 500; the worker goes on.
 TEST(Scheduler, AThrowingHandlerAnswersAndTheWorkerGoesOn) {
-  RequestScheduler scheduler(routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message& request) -> Handled {
-    if (request.payload.empty()) throw std::runtime_error("broken");
-    return Handled::processed({message::ok, {}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), ServerLimits{},
+      [](const membership::NodeRecord&, FrameType, const Message& request) -> Handled {
+        if (request.payload.empty()) throw std::runtime_error("broken");
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock);
   auto broken = ask(scheduler, peer(1), 1, have_object, FrameType::control);
   ASSERT_TRUE(answered_within(broken, 2s));
   EXPECT_EQ(refusal_of(broken.get())->status, 500);
@@ -548,7 +593,7 @@ TEST(Scheduler, AThrowingHandlerAnswersAndTheWorkerGoesOn) {
 
 // A request's bytes stay charged until its handler is done with it.
 TEST(Scheduler, ARequestIsChargedUntilItsHandlerReturns) {
-  sched::RetainedMemoryLedger memory(1 << 20, 64 << 10, 256 << 10, 64 << 10, 64 << 10);
+  sched::RetainedMemoryLedger memory(1 << 20, 64 << 10, 256 << 10, 64 << 10, 64 << 10, &ledger_clock);
   test::Gate gate;
   test::GateOpener opener(gate);
   RequestScheduler scheduler(
@@ -557,7 +602,7 @@ TEST(Scheduler, ARequestIsChargedUntilItsHandlerReturns) {
         gate.enter_and_wait();
         return Handled::processed({message::ok, {}, {}});
       },
-      &memory);
+      &ledger_clock, &memory);
   auto answer = ask(scheduler, peer(1), 1, put_object, FrameType::loader, Bytes(64 << 10, 1));
   ASSERT_TRUE(gate.wait_for_entries(1));
   EXPECT_GE(memory.stats().used_bytes, 64u << 10);
@@ -575,11 +620,14 @@ TEST(Scheduler, StoppingFinishesRunningWorkAndDropsTheQueue) {
   std::atomic<int> ran{0};
   ServerLimits limits;
   limits.ordered_workers = 1;
-  auto scheduler = std::make_unique<RequestScheduler>(routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message&) {
-    ++ran;
-    gate.enter_and_wait();
-    return Handled::processed({message::ok, Bytes{1}, {}});
-  });
+  auto scheduler = std::make_unique<RequestScheduler>(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message&) {
+        ++ran;
+        gate.enter_and_wait();
+        return Handled::processed({message::ok, Bytes{1}, {}});
+      },
+      &ledger_clock);
   auto running = ask(*scheduler, peer(1), 1, put_commit, FrameType::control, Bytes{1});
   ASSERT_TRUE(gate.wait_for_entries(1));
   auto dropped = ask(*scheduler, peer(1), 3, put_commit, FrameType::control, Bytes{2});
@@ -601,11 +649,14 @@ TEST(Scheduler, StoppingFinishesRunningWorkAndDropsTheQueue) {
 // shows in its stats without every handler building the refusal.
 TEST(Scheduler, AHandlerSaysWhetherItProcessedFailedOrDidNotRecognise) {
   constexpr MessageType foreign{1999};
-  RequestScheduler scheduler(routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message& request) {
-    if (request.type == foreign) return Handled::unrecognised();
-    if (request.payload == Bytes{2}) return Handled::failed(409, "conflict", "already there");
-    return Handled::processed({message::ok, Bytes{1}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), ServerLimits{},
+      [](const membership::NodeRecord&, FrameType, const Message& request) {
+        if (request.type == foreign) return Handled::unrecognised();
+        if (request.payload == Bytes{2}) return Handled::failed(409, "conflict", "already there");
+        return Handled::processed({message::ok, Bytes{1}, {}});
+      },
+      &ledger_clock);
   auto done = ask(scheduler, peer(1), 1, have_object, FrameType::control, Bytes{1});
   auto failed = ask(scheduler, peer(1), 3, have_object, FrameType::control, Bytes{2});
   auto unknown = ask(scheduler, peer(1), 5, foreign, FrameType::control);
@@ -632,10 +683,13 @@ TEST(Scheduler, AHandlerSaysWhetherItProcessedFailedOrDidNotRecognise) {
 // counted.
 TEST(Scheduler, AnUnrecognisedNotificationIsCountedAndAnswersNothing) {
   std::promise<void> ran;
-  RequestScheduler scheduler(routes(), ServerLimits{}, [&](const membership::NodeRecord&, FrameType, const Message&) {
-    ran.set_value();
-    return Handled::unrecognised();
-  });
+  RequestScheduler scheduler(
+      routes(), ServerLimits{},
+      [&](const membership::NodeRecord&, FrameType, const Message&) {
+        ran.set_value();
+        return Handled::unrecognised();
+      },
+      &ledger_clock);
   scheduler.submit(peer(1), Frame{0, FrameType::speculative, {MessageType{1998}, {}, {}}}, Reply{});
   ASSERT_EQ(ran.get_future().wait_for(2s), std::future_status::ready);
   for (int spin = 0; spin < 200 && scheduler.stats().message_timings.empty(); ++spin) std::this_thread::sleep_for(5ms);
@@ -644,8 +698,8 @@ TEST(Scheduler, AnUnrecognisedNotificationIsCountedAndAnswersNothing) {
 
 // A throw is a failure: answered 500 and counted as one.
 TEST(Scheduler, AThrowIsCountedAsAFailure) {
-  RequestScheduler scheduler(routes(), ServerLimits{},
-                             [](const membership::NodeRecord&, FrameType, const Message&) -> Handled { throw std::runtime_error("broken"); });
+  RequestScheduler scheduler(
+      routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message&) -> Handled { throw std::runtime_error("broken"); }, &ledger_clock);
   auto broken = ask(scheduler, peer(1), 1, have_object, FrameType::control);
   ASSERT_TRUE(answered_within(broken, 2s));
   EXPECT_EQ(refusal_of(broken.get())->status, 500);
@@ -656,10 +710,13 @@ TEST(Scheduler, AThrowIsCountedAsAFailure) {
 // Held ordered work delays no other class.
 TEST(Scheduler, HeldOrderedWorkDelaysNoOtherClass) {
   test::Gate gate;
-  RequestScheduler scheduler(routes(), {}, [&](const membership::NodeRecord&, FrameType, const Message& request) {
-    if (request.type == put_commit) gate.enter_and_wait();
-    return Handled::processed({message::ok, {}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), {},
+      [&](const membership::NodeRecord&, FrameType, const Message& request) {
+        if (request.type == put_commit) gate.enter_and_wait();
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock);
   auto held = ask(scheduler, peer(1), 1, put_commit, FrameType::control);
   ASSERT_TRUE(gate.wait_for_entries(1));
   auto ping = ask(scheduler, peer(1), 2, message::ping, FrameType::control);
@@ -678,14 +735,17 @@ TEST(Scheduler, AControlMutationOvertakesItsOwnPeersBackgroundWork) {
   test::Gate gate;
   std::mutex mutex;
   std::vector<uint8_t> order;
-  RequestScheduler scheduler(routes(), {}, [&](const membership::NodeRecord&, FrameType, const Message& request) {
-    {
-      std::lock_guard lock(mutex);
-      order.push_back(request.payload.at(0));
-    }
-    if (request.payload.at(0) == 1) gate.enter_and_wait();
-    return Handled::processed({message::ok, {}, {}});
-  });
+  RequestScheduler scheduler(
+      routes(), {},
+      [&](const membership::NodeRecord&, FrameType, const Message& request) {
+        {
+          std::lock_guard lock(mutex);
+          order.push_back(request.payload.at(0));
+        }
+        if (request.payload.at(0) == 1) gate.enter_and_wait();
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock);
   std::vector<std::future<Message>> answers;
   answers.push_back(ask(scheduler, peer(1), 1, put_commit, FrameType::loader, {1}));
   ASSERT_TRUE(gate.wait_for_entries(1));
@@ -706,7 +766,7 @@ TEST(Scheduler, ATimingRecordsItsWaitAndHandlerTime) {
         time.advance(7ms);
         return Handled::processed({message::ok, {}, {}});
       },
-      nullptr, &time);
+      &time, nullptr);
   auto answer = ask(scheduler, peer(1), 1, have_object, FrameType::control);
   ASSERT_TRUE(answered_within(answer, 5s));
   ASSERT_TRUE([&] {
@@ -750,17 +810,20 @@ TEST(Scheduler, AnOnSessionNotificationIsNeverQueuedOrRefused) {
   std::vector<std::thread::id> threads;
   ServerLimits limits;
   limits.ordered_pending_jobs = 2;
-  RequestScheduler scheduler(shared, limits, [&](const membership::NodeRecord&, FrameType, const Message& message) {
-    if (message.type != immediate) {
-      gate.enter_and_wait();
-      return Handled::processed();
-    }
-    if (message.payload.at(0) == 99) throw std::runtime_error("this handler fails");
-    std::lock_guard lock(mutex);
-    seen.push_back(message.payload.at(0));
-    threads.push_back(std::this_thread::get_id());
-    return Handled::processed();
-  });
+  RequestScheduler scheduler(
+      shared, limits,
+      [&](const membership::NodeRecord&, FrameType, const Message& message) {
+        if (message.type != immediate) {
+          gate.enter_and_wait();
+          return Handled::processed();
+        }
+        if (message.payload.at(0) == 99) throw std::runtime_error("this handler fails");
+        std::lock_guard lock(mutex);
+        seen.push_back(message.payload.at(0));
+        threads.push_back(std::this_thread::get_id());
+        return Handled::processed();
+      },
+      &ledger_clock);
   std::vector<std::future<Message>> held;
   for (uint64_t i = 1; i <= 6; ++i) held.push_back(ask(scheduler, peer(1), i * 2, put_commit, FrameType::control));
   ASSERT_TRUE(gate.wait_for_entries(1));
@@ -824,8 +887,9 @@ Reply throwing() {
 }
 
 TEST(Scheduler, AReplyThatThrowsLeavesThePeersOrderedFlowFree) {
-  RequestScheduler scheduler(routes(), ServerLimits{},
-                             [](const membership::NodeRecord&, FrameType, const Message&, Answer&) { return Handled::processed({message::ok, {}, {}}); });
+  RequestScheduler scheduler(
+      routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message&, Answer&) { return Handled::processed({message::ok, {}, {}}); },
+      &ledger_clock);
   scheduler.submit(peer(1), Frame{1, FrameType::control, {put_commit, {}, {}}}, throwing());
   auto next = ask(scheduler, peer(1), 3, put_commit, FrameType::control);
   ASSERT_TRUE(answered_within(next, 5s)) << "the peer's next ordered request was held";
@@ -837,8 +901,9 @@ TEST(Scheduler, AReplyThatThrowsLeavesTheBackgroundShareFree) {
   limits.data_workers = 2;
   // One worker for background classes: a leaked mark would hold all of them.
   limits.foreground_data_reserve = 1;
-  RequestScheduler scheduler(routes(), limits,
-                             [](const membership::NodeRecord&, FrameType, const Message&, Answer&) { return Handled::processed({message::ok, {}, {}}); });
+  RequestScheduler scheduler(
+      routes(), limits, [](const membership::NodeRecord&, FrameType, const Message&, Answer&) { return Handled::processed({message::ok, {}, {}}); },
+      &ledger_clock);
   scheduler.submit(peer(1), Frame{1, FrameType::loader, {put_object, {}, {}}}, throwing());
   auto next = ask(scheduler, peer(2), 1, put_object, FrameType::loader);
   ASSERT_TRUE(answered_within(next, 5s)) << "a background request was held";

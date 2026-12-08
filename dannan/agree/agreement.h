@@ -297,7 +297,7 @@ class Agreement {
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-            const contract::TimeSource* time = &contract::steady_time_source(), Schedule schedule = {}, Publish publish = {}, Adverts adverts = {},
+            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {},
             Tuning tuning = {});
   /// Ends every call in flight.
   ~Agreement();

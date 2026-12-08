@@ -103,7 +103,7 @@ TEST(TimeWait, ACancelledWaitNeverRuns) {
 // The real clock says nothing: one timer, exact.
 TEST(TimeWait, OnTheRealClockOneTimerWaits) {
   boost::asio::io_context io;
-  const auto& time = steady_time_source();
+  const SteadyTimeSource time;
   int fired = 0;
   const auto due = time.now() + 30ms;
   (void)TimeWait::start(io.get_executor(), time, due, [&] { ++fired; });

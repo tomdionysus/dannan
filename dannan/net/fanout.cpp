@@ -85,7 +85,9 @@ std::vector<std::string> decode_interest(std::span<const uint8_t> advert) {
   return out;
 }
 
-Fanout::Fanout(Hooks hooks) : _hooks(std::move(hooks)) {}
+Fanout::Fanout(Hooks hooks) : _hooks(std::move(hooks)) {
+  if (!_hooks.time) throw std::invalid_argument("a fanout needs a time source (Hooks::time)");
+}
 
 void Fanout::open(std::string name, Delivery delivery, size_t replay_bytes) {
   if (name.empty() || name.size() > max_channel_name) throw std::invalid_argument("a channel name is 1 to 64 bytes");

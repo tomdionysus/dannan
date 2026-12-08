@@ -233,9 +233,20 @@ struct Client::Dialling {
   }
 };
 
+namespace {
+
+ClientOptions checked(ClientOptions options) {
+  if (!options.time) throw std::invalid_argument("a client needs a time source (ClientOptions::time)");
+  if (options.credentials.certificate && !options.credentials.certificate->wall)
+    throw std::invalid_argument("a certificate credential needs a wall clock (CertificateCredential::wall)");
+  return options;
+}
+
+}  // namespace
+
 Client::Client(asio::io_context& io, ClientOptions options)
     : _io(io),
-      _options(std::move(options)),
+      _options(checked(std::move(options))),
       _log(_options.log ? _options.log : status::null_sink(), "net"),
       _self(_options.local().id),
       _health_strand(asio::make_strand(io)),

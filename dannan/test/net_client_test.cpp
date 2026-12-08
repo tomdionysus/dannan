@@ -33,6 +33,11 @@
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
 namespace dannan::net {
 namespace {
 
@@ -128,6 +133,7 @@ struct Node {
     self.capabilities = capabilities;
     const auto key = cluster_key(io.crypto.suite());
     ServerOptions server_options;
+    server_options.time = &real_time;
     server_options.credentials = key;
     server_options.local = [this] { return self; };
     server_options.routes = table();
@@ -159,6 +165,8 @@ struct Node {
           }
         });
     ClientOptions options = std::move(tuning);
+    // A test that steps time sets it in the tuning; the rest run on real time.
+    if (!options.time) options.time = &real_time;
     options.credentials = key;
     options.local = [this] { return self; };
     options.routes = table();
@@ -598,9 +606,10 @@ TEST(Health, TheHeartbeatFollowsTheInjectedTime) {
 TEST(Health, LivenessIsJudgedOnItsOwnTimeWhenGivenOne) {
   Io io;
   test::SteppedTime time;
+  const contract::SteadyTimeSource liveness;
   ClientOptions tuning;
   tuning.time = &time;
-  tuning.liveness_time = &contract::steady_time_source();
+  tuning.liveness_time = &liveness;
   tuning.heartbeat = 100ms;
   tuning.dead_after = 600ms;
   Node a(io, tuning), b(io);

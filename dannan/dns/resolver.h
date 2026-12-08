@@ -82,7 +82,7 @@ struct ResolverOptions {
   /// A positive one for its records' least TTL, at most this.
   std::chrono::seconds positive_ceiling{86400};
   /// The time deadlines and TTLs are kept on.
-  const contract::TimeSource* time = &contract::steady_time_source();
+  const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
 };
 
 /// The servers and rules a resolv.conf names: nameserver, search, domain, and options ndots,

@@ -32,6 +32,11 @@
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
 namespace dannan::net {
 namespace {
 
@@ -72,6 +77,7 @@ std::shared_ptr<const RouteTable> routes() { return std::make_shared<const Route
 
 ServerOptions options(const Credentials& key) {
   ServerOptions out;
+  out.time = &real_time;
   out.credentials = key;
   const auto self = record("127.0.0.1");
   out.local = [self] { return self; };
@@ -102,7 +108,10 @@ Dialled dial(Io& io, uint16_t port, const Credentials& key, Lane lane = Lane::co
       return {nullptr, e.what()};
     }
   }
-  auto session = Session::create(std::move(*socket), std::move(established), Role::dialler, routes(), {});
+  SessionHandlers handlers;
+  SessionOptions options;
+  options.time = &real_time;
+  auto session = Session::create(std::move(*socket), std::move(established), Role::dialler, routes(), std::move(handlers), options);
   session->start();
   return {session, {}};
 }

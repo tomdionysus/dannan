@@ -68,6 +68,7 @@ Session::Session(Socket socket, Established established, Role role, std::shared_
       _queue(options.memory, options.buffers, options.outbound,
              _established.lane == Lane::data ? sched::MemoryOwner::bulk_frame : sched::MemoryOwner::rpc_frame),
       _next_request(role == Role::dialler ? 1 : 2) {
+  if (!_options.time) throw std::invalid_argument("a session needs a time source (SessionOptions::time)");
 #ifdef SO_NOSIGPIPE
   // A peer that goes away must never end the process: whatever socket the
   // session was given, a write to a closed one fails instead of signalling.

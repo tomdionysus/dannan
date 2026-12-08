@@ -31,6 +31,12 @@
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
+namespace {
+// These wait on real time and read the real wall clock, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+const dannan::contract::SystemWallClock real_wall;
+}  // namespace
+
 namespace dannan::supervise {
 namespace {
 
@@ -38,12 +44,20 @@ using namespace std::chrono_literals;
 
 SupervisorOptions options(storage::Location plugins = {}) {
   SupervisorOptions out;
+  out.time = &real_time;
   out.plugins = std::move(plugins);
   out.entry_symbol = "dannan_test_subsystem_entry";
   out.build_identity = "dannan test build";
   out.policy.initial_backoff = 10ms;
   out.policy.max_backoff = 20ms;
   out.policy.max_failures_in_window = 3;
+  return out;
+}
+
+// What a supervisor hands its subsystems: real time, as it always was.
+SubsystemContext started() {
+  SubsystemContext out;
+  out.time = &real_time;
   return out;
 }
 
@@ -80,7 +94,7 @@ TEST(Supervisor, RunsABuiltinAndStopsIt) {
   std::atomic<int> stops{0};
   Supervisor supervisor(options());
   supervisor.add_builtin("fuse", [&](const SubsystemContext&) { return std::make_unique<Builtin>("fuse", &stops, nullptr); });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "fuse")->state == SubsystemState::running; }));
   supervisor.stop();
   EXPECT_EQ(stops.load(), 1);
@@ -94,7 +108,7 @@ TEST(Supervisor, ADeclinedSubsystemIsUnavailable) {
     ++created;
     return nullptr;
   });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "torrent")->state == SubsystemState::unavailable; }));
   std::this_thread::sleep_for(50ms);
   EXPECT_EQ(created.load(), 1);
@@ -109,7 +123,7 @@ TEST(Supervisor, AFailingSubsystemIsRetriedThenDisabled) {
     ++created;
     throw std::runtime_error("no catalogue");
   });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "scanner")->state == SubsystemState::disabled; }));
   const auto status = *status_of(supervisor, "scanner");
   EXPECT_EQ(status.last_fault, "no catalogue");
@@ -132,7 +146,7 @@ TEST(Supervisor, AFaultAfterStartRebuildsTheInstance) {
       }
     });
   });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return built.load() == 2 && status_of(supervisor, "fuse")->state == SubsystemState::running; }));
   const auto status = *status_of(supervisor, "fuse");
   EXPECT_EQ(status.last_fault, "mount went away");
@@ -153,7 +167,7 @@ TEST(Supervisor, StopCancelsABlockingConstruction) {
     never.wait(lock, context.startup_stop, [] { return false; });
     return nullptr;
   });
-  supervisor.start({});
+  supervisor.start(started());
   entered.get_future().wait();
   const auto started = std::chrono::steady_clock::now();
   supervisor.stop();
@@ -165,7 +179,7 @@ TEST(Supervisor, StopCancelsABlockingConstruction) {
 TEST(Supervisor, LoadsPluginsAndRefusesAnotherBuild) {
   storage::PosixFileSystem files;
   Supervisor supervisor(options(storage::Location(files, DANNAN_TEST_PLUGIN_DIR)));
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "running") && status_of(supervisor, "running")->state == SubsystemState::running; }));
   EXPECT_EQ(status_of(supervisor, "mismatched")->state, SubsystemState::disabled);
   EXPECT_FALSE(status_of(supervisor, "no_entry"));
@@ -181,7 +195,7 @@ TEST(Supervisor, APluginsStopMayWrite) {
   test::TempDir dir;
   const auto marker = (dir.path() / "stopped").string();
   Supervisor supervisor(options(storage::Location(files, DANNAN_TEST_PLUGIN_DIR)));
-  SubsystemContext context;
+  SubsystemContext context = started();
   context.host = marker;
   supervisor.start(context);
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "writes_on_stop")->state == SubsystemState::running; }));
@@ -195,7 +209,7 @@ TEST(Supervisor, APluginsStopMayWrite) {
 TEST(Supervisor, AMissingPluginDirectoryLoadsNone) {
   storage::PosixFileSystem files;
   Supervisor supervisor(options(storage::Location(files, "/nonexistent/plugins")));
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(supervisor.statuses().empty());
 }
 
@@ -249,7 +263,9 @@ TEST(StartupWatch, AFinishedStartupEndsTheWatchWithoutAWord) {
 // The journal, in Macha's words at Macha's levels.
 TEST(SupervisedThreads, AFaultIsJournalledWithWhatHappensNext) {
   auto log = std::make_shared<test::RecordingSink>();
-  SupervisedThreads threads(5ms, 20ms, &contract::system_wall_clock(), &contract::steady_time_source(), log);
+  const contract::SystemWallClock wall;
+  const contract::SteadyTimeSource time;
+  SupervisedThreads threads(&wall, &time, 5ms, 20ms, log);
   threads.once("scan", [] { throw std::runtime_error("bad file"); });
   EXPECT_EQ(log->count(status::LogLevel::error, "thread 'scan' faulted (exception): bad file; thread ended"), 1u);
   threads.escalating("fuse-io", [] { throw 7; }, nullptr);
@@ -279,7 +295,7 @@ TEST(Supervisor, TheSubsystemsAreJournalled) {
     supervisor.add_builtin("fuse", [&](const SubsystemContext&) { return std::make_unique<Builtin>("fuse", &stops, nullptr); });
     supervisor.add_builtin("torrent", [&](const SubsystemContext&) -> std::unique_ptr<Subsystem> { return nullptr; });
     supervisor.add_builtin("scanner", [&](const SubsystemContext&) -> std::unique_ptr<Subsystem> { throw std::runtime_error("no catalogue"); });
-    supervisor.start({});
+    supervisor.start(started());
     EXPECT_TRUE(eventually([&] { return status_of(supervisor, "scanner")->state == SubsystemState::disabled; }));
     EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::info, "subsystem plugin 'fuse' loaded and running path=built in") == 1; }));
     EXPECT_TRUE(eventually([&] {
@@ -303,7 +319,7 @@ TEST(Supervisor, AStopThatThrowsIsJournalled) {
   settings.log = log;
   Supervisor supervisor(settings);
   supervisor.add_builtin("bad", [](const SubsystemContext&) { return std::make_unique<Throwing>(); });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "bad")->state == SubsystemState::running; }));
   supervisor.stop();
   EXPECT_EQ(log->count(status::LogLevel::warn, "subsystem 'bad' stop() threw: stuck"), 1u);
@@ -313,7 +329,7 @@ TEST(Supervisor, AnEmptyDirectoryLoadsNone) {
   storage::PosixFileSystem files;
   test::TempDir empty;
   Supervisor supervisor(options(storage::Location(files, empty.path())));
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(supervisor.statuses().empty());
   supervisor.stop();
 }
@@ -322,7 +338,7 @@ TEST(Supervisor, StatusesAreEmptyAfterStop) {
   std::atomic<int> stops{0};
   Supervisor supervisor(options());
   supervisor.add_builtin("fuse", [&](const SubsystemContext&) { return std::make_unique<Builtin>("fuse", &stops, nullptr); });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return !supervisor.statuses().empty() && supervisor.statuses().front().state == SubsystemState::running; }));
   supervisor.stop();
   EXPECT_TRUE(supervisor.statuses().empty());
@@ -352,7 +368,7 @@ TEST(Supervisor, AFaultedInstanceGoesBeforeItsReplacement) {
     most_alive_when_built = std::max(most_alive_when_built.load(), alive.load());
     return std::make_unique<Counted>(alive, ++built == 1);
   });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(
       eventually([&] { return built.load() == 2 && status_of(supervisor, "fuse") && status_of(supervisor, "fuse")->state == SubsystemState::running; }));
   EXPECT_EQ(most_alive_when_built.load(), 0);
@@ -365,11 +381,12 @@ TEST(Supervisor, AFaultedInstanceGoesBeforeItsReplacement) {
 TEST(SupervisedThreads, ANonStandardThrowFromTheRecorderIsRecorded) {
   storage::PosixFileSystem files;
   test::TempDir dir;
-  SupervisedThreads threads(1ms, 5ms);
+  const contract::SystemWallClock wall;
+  const contract::SteadyTimeSource time;
+  SupervisedThreads threads(&wall, &time, 1ms, 5ms);
   status::Observations registry;
   auto log = std::make_shared<status::ObservationLog>(files, dir.path() / "observations.jsonl", 1 << 20);
-  status::ObservationRecorder recorder(
-      registry, log, "v", 1ms, []() -> std::map<std::string, uint64_t> { throw 42; }, &contract::system_wall_clock(), &threads);
+  status::ObservationRecorder recorder(registry, log, "v", 1ms, []() -> std::map<std::string, uint64_t> { throw 42; }, &wall, &threads);
   recorder.start();
   EXPECT_TRUE(eventually([&] {
     for (const auto& status : threads.statuses())
@@ -414,7 +431,7 @@ TEST(SupervisedThreads, EveryThreadIsStartedSupervised) {
 // A loop waiting out its backoff stops when asked, and a throw that is no
 // std::exception is recorded too.
 TEST(SupervisedThreads, ALoopInBackoffStopsWhenAsked) {
-  SupervisedThreads threads(1h, 2h);
+  SupervisedThreads threads(&real_wall, &real_time, 1h, 2h);
   std::stop_source stop;
   std::atomic<int> runs{0};
   std::thread loop([&] {
@@ -435,7 +452,8 @@ TEST(SupervisedThreads, ALoopInBackoffStopsWhenAsked) {
 // Doubling instead, twenty faults would wait for hours.
 TEST(SupervisedThreads, ALongRunInTheInjectedTimeEarnsAFreshBackoff) {
   test::SteppedTime time;
-  SupervisedThreads threads(1ms, 1h, &contract::system_wall_clock(), &time);
+  const contract::SystemWallClock wall;
+  SupervisedThreads threads(&wall, &time, 1ms, 1h);
   std::atomic<int> runs{0};
   std::stop_source stop;
   std::thread loop([&] {
@@ -453,7 +471,7 @@ TEST(SupervisedThreads, ALongRunInTheInjectedTimeEarnsAFreshBackoff) {
 // A service loop reruns after a fault with backoff; a task runs once; an
 // escalating thread hands its fault up. Every fault is recorded by name.
 TEST(SupervisedThreads, RecordAndRestartAsTheirKindSays) {
-  SupervisedThreads threads(5ms, 20ms);
+  SupervisedThreads threads(&real_wall, &real_time, 5ms, 20ms);
   std::atomic<int> runs{0};
   std::stop_source stop;
   std::thread loop([&] {
@@ -531,7 +549,7 @@ TEST(Supervisor, ThePluginsThatCannotRunAreJournalled) {
   settings.system_name = "macha";
   {
     Supervisor supervisor(settings);
-    supervisor.start({});
+    supervisor.start(started());
     EXPECT_TRUE(eventually([&] { return status_of(supervisor, "running") && status_of(supervisor, "running")->state == SubsystemState::running; }));
     supervisor.stop();
   }
@@ -559,7 +577,7 @@ TEST(Supervisor, ADirectoryThatCannotBeListedIsWarnedOf) {
   settings.log = log;
   {
     Supervisor supervisor(settings);
-    supervisor.start({});
+    supervisor.start(started());
     EXPECT_TRUE(supervisor.statuses().empty());
     supervisor.stop();
   }
@@ -573,7 +591,7 @@ TEST(Supervisor, ALinkToAPluginLoadsUnderItsOwnName) {
   test::TempDir dir;
   std::filesystem::create_symlink(std::filesystem::path(DANNAN_TEST_PLUGIN_DIR) / "running.so", dir.path() / "linked.so");
   Supervisor supervisor(options(storage::Location(files, dir.path())));
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "linked") && status_of(supervisor, "linked")->state == SubsystemState::running; }));
   supervisor.stop();
 }
@@ -594,7 +612,7 @@ TEST(Supervisor, ALinkThatNamesNoFileIsPassedOver) {
   settings.log = log;
   {
     Supervisor supervisor(settings);
-    supervisor.start({});
+    supervisor.start(started());
     EXPECT_TRUE(supervisor.statuses().empty());
     supervisor.stop();
   }
@@ -614,7 +632,7 @@ TEST(Supervisor, AStopThatThrowsAnythingElseIsJournalled) {
   settings.log = log;
   Supervisor supervisor(settings);
   supervisor.add_builtin("bad", [](const SubsystemContext&) { return std::make_unique<Throwing>(); });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "bad")->state == SubsystemState::running; }));
   supervisor.stop();
   EXPECT_EQ(log->count(status::LogLevel::warn, "subsystem 'bad' stop() threw an unknown exception"), 1u);
@@ -633,7 +651,7 @@ TEST(Supervisor, AFaultWhileRunningIsJournalled) {
       if (n == 1) sink("mount went away");
     });
   });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return built.load() == 2 && status_of(supervisor, "fuse")->state == SubsystemState::running; }));
   EXPECT_EQ(log->count(status::LogLevel::error, "subsystem 'fuse' faulted while running: mount went away"), 1u);
   supervisor.stop();
@@ -653,7 +671,7 @@ TEST(Supervisor, AFaultAfterStoppingIsIgnored) {
     ++built;
     return std::make_unique<Builtin>("fuse", &stops, [&kept](Subsystem::FaultSink& sink) { kept = sink; });
   });
-  supervisor.start({});
+  supervisor.start(started());
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "fuse") && status_of(supervisor, "fuse")->state == SubsystemState::running; }));
   supervisor.stop();
   kept("too late");
@@ -663,7 +681,7 @@ TEST(Supervisor, AFaultAfterStoppingIsIgnored) {
 
 // When it faulted, for `threads` in Status.
 TEST(SupervisedThreads, AFaultSaysWhenItHappened) {
-  SupervisedThreads threads(5ms, 20ms);
+  SupervisedThreads threads(&real_wall, &real_time, 5ms, 20ms);
   threads.once("scan", [] { throw std::runtime_error("bad file"); });
   const auto now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
   const auto statuses = threads.statuses();

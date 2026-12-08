@@ -115,7 +115,7 @@ struct CertificateCredential {
   std::shared_ptr<const identity::Secret> key;
   // Whether a peer's certificate is revoked; null: none is.
   std::function<bool(const identity::Certificate&)> revoked;
-  const contract::WallClock* wall = &contract::system_wall_clock();
+  const contract::WallClock* wall = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
 };
 
 // How a node proves itself and checks its peers: a cluster key, a certificate,
