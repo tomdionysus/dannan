@@ -58,14 +58,14 @@ pushed to origin and forge.
      tell the consumers when they go: Ilmarinen's ilmarinend uses them
      (tools/ilmarinend.cpp:220-230); Dagda uses them as default arguments in eight headers and wants
      the commit named.
-   - The same audit, from the Ports commit's tests: `Membership`'s `time` and `wall` defaults and
+   - `storage::Fault::code` defaults to EIO (299d0f9, test first; the gate 1551 passed).
+   - In progress (a fork, uncommitted): every function-static clock default removed, both functions
+     gone; the same audit, from the Ports commit's tests: `Membership`'s `time` and `wall` defaults and
      `SupervisorOptions::time` are function-static clocks; they go with the overloads above.
    - Findings from the Ports commit, to decide before changing (report first):
      - The HLC ceiling without key custody (`node.cpp` NodeCeiling::load) takes a file the disk
        cannot read as no ceiling, as it always has; after a restart with the wall clock set back
        the node could stamp below what it issued. Everywhere else an unreadable file refuses.
-     - `storage::Fault::code` defaults to 0, so a fault armed without a code fails with errno 0;
-       default it to EIO.
      - The observation log says nothing when a rotation's rename is refused; the file grows past
        `max_bytes` unseen.
    - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
@@ -149,6 +149,11 @@ already done, and none of these is): atomic commit (item 26), `check_openapi`, a
 - **Macha**: D1's design note, after 0.15.0.
 
 **Waiting on the maintainer**
+- **Partition and a drained node** (a private project, 2026-12-08): build-3 ran alone for 5.5 hours with
+  build-2 and build-4 drained on purpose and build-1 stopped, and read minority, as P2 means (absence
+  never shrinks the agreed roster). a private project dropped the gate from its trainer. The question: should a
+  member that announced a drain stop counting? Recommendation: no. A drained node can return
+  during a split and give both sides a majority; `retire()` is the tool for a node gone for good.
 - **Dependabot:** Dannan's two pull requests (actions/checkout 4 to 7, codecov-action 5 to 7) are
   held.
 - **The open defect:** a retiring session can close "peer closed" instead of "retired".
