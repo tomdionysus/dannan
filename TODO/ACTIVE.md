@@ -22,8 +22,9 @@ waits in the queue.
 **Paused (the maintainer, via the coordinator, 2026-12-08): resume only when told.**
 Relayed by Mimir while paused (2026-12-08): the maintainer answered "Both": a private project works around
 Mimir's multi-key refusal, and Dannan resumes atomic commit (feature/atomic-commit) so that Mimir can
-lift its ruling 35. That conflicts with the pause and with the 2026-12-07 scope ruling (atomic
-commit in 0.16.0, nothing past 0.15.0 until it is tagged): put to the maintainer, not started.
+lift its ruling 35. Put to the maintainer (2026-12-08, asked interactively): see Decisions,
+"0.15.0 grows". The pause still holds; nothing starts until the maintainer or the coordinator
+lifts it.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
 pushed to origin and forge.
@@ -292,6 +293,16 @@ once they are on apt.
 
 ## Decisions
 
+- **0.15.0 grows** (the maintainer, 2026-12-08, asked interactively): this replaces the 2026-12-07
+  scope ruling for these items.
+  - **Atomic commit across replica sets goes into 0.15.0**, after the partition work (4a). It
+    resumes `feature/atomic-commit`, so Mimir can lift its ruling 35 and a private project's multi-key
+    MULTI stops being refused. Mimir is told the API shape when it is settled.
+  - **Node admission over `Agreement::transfer()` (item 7) goes into 0.15.0.**
+  - **Argon2 costs: a caller-set ceiling with a documented default** on memory, time and
+    parallelism, always enforced on stored PHC strings given to verify, refused with evidence,
+    test first (item 4b). In 0.15.0.
+  - **`agree::Registers` takes a caller's slot function**, defaulting to `slot_of`, in 0.16.0.
 - **Admitting a node is Dannan's, a thin policy over `Agreement::transfer()`** (the maintainer,
   2026-12-08, relayed by Mimir). When placement changes a slot's replica set, Dannan catches up the
   new acceptors and then calls transfer() for that slot; proposers keep the slot's recorded set
