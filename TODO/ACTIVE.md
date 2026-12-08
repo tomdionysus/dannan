@@ -32,6 +32,14 @@ and the rest).
 1. **Partition: who has a vote** (4a). Done: a4ef1b9, build-4 1574 of 1574 (COMPLETED.md). Lir
    and a private project told 2026-12-08. Owed: the same note to Lugh and Macha, whose sessions are not
    running (the text is in COMPLETED.md's entry).
+   - Lir asks, to be answered in the gate report (not before): (1) does a given-up vote change
+     only the reading, or also Agreement's and Registers' quorums (three nodes, two stopped
+     cleanly: can the last commit alone, and what stops a returning node with older state from
+     disagreeing)? From the design's code check: only the reading; CASPaxos counts its own replica
+     sets. Prove it with a test citation at the gate. (2) Which test shows a node that gave notice,
+     then returned during a split unseen, cannot vote on either side? By the design it can on its
+     own side: that is the documented return limit. Cite the sim test that records it, or write
+     it, before the gate.
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
    - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
      both in.
