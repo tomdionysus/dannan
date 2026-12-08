@@ -66,7 +66,8 @@ class TimeSource {
   virtual void unwatch(uint64_t id) const noexcept { (void)id; }
 };
 
-/// The process's steady clock: exact, so each wait on it is one timer. Stateless.
+/// The process's steady clock: exact, so each wait on it is one timer. Stateless. A root makes
+/// one and hands it to what it builds; there is no shared instance.
 class SteadyTimeSource final : public TimeSource {
  public:
   /// The steady clock's reading.
@@ -74,14 +75,6 @@ class SteadyTimeSource final : public TimeSource {
   /// Exactly `remaining`: the real clock's time passes on its own.
   std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return remaining; }
 };
-
-/// The one SteadyTimeSource every component may share for the life of the process. Never
-/// destroyed, so a thread still running at exit (one owned by a static) never reads a clock
-/// already gone.
-inline const TimeSource& steady_time_source() noexcept {
-  static const SteadyTimeSource* const source = new SteadyTimeSource();
-  return *source;
-}
 
 /// Wall-clock time since the Unix epoch, for what is recorded or gossiped as a date: when a node
 /// was last heard of, when a reset was made, a stored row's timestamp. Never used to decide a
@@ -98,7 +91,7 @@ class WallClock {
   virtual uint64_t unix_us() const noexcept { return unix_ms() * 1000; }
 };
 
-/// The system's wall clock.
+/// The system's wall clock. A root makes one and hands it to what it builds.
 class SystemWallClock final : public WallClock {
  public:
   /// The system clock in milliseconds.
@@ -110,11 +103,5 @@ class SystemWallClock final : public WallClock {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
   }
 };
-
-/// The one SystemWallClock every component may share. Never destroyed, as steady_time_source().
-inline const WallClock& system_wall_clock() noexcept {
-  static const SystemWallClock* const clock = new SystemWallClock();
-  return *clock;
-}
 
 }  // namespace dannan::contract

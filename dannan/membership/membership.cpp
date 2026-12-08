@@ -33,8 +33,7 @@ constexpr uint64_t heard_persist_step_ms = 60ull * 60 * 1000;
 
 }  // namespace
 
-Membership::Membership(NodeRecord self, std::chrono::milliseconds dead_after, storage::Location known, std::chrono::milliseconds forget_after,
-                       const contract::TimeSource* time, const contract::WallClock* wall, RosterLimits limits)
+Membership::Membership(NodeRecord self, std::chrono::milliseconds dead_after, const contract::TimeSource* time, const contract::WallClock* wall, storage::Location known, std::chrono::milliseconds forget_after, RosterLimits limits)
     : _dead_after(dead_after), _forget_after(forget_after), _known(std::move(known)), _time(time), _wall(wall), _limits(limits) {
   contract::Lock lock(_mutex);
   _self = std::move(self);

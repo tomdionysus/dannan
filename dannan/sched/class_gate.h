@@ -58,7 +58,7 @@ class ClassGate {
  public:
   // Throws std::invalid_argument for control or foreground, which are never paced,
   // and for a config DutyShare refuses or a negative or non-finite target.
-  ClassGate(WorkClass work, GateConfig config = {}, const contract::TimeSource* time = &contract::steady_time_source(),
+  ClassGate(WorkClass work, const contract::TimeSource* time, GateConfig config = {},
             ProcessCpu process_cpu = process_cpu_seconds);
 
   WorkClass work() const noexcept { return _work; }
@@ -123,7 +123,7 @@ class ClassGate {
 // A node's gates: one for loader work, one for speculative.
 class ClassGates {
  public:
-  explicit ClassGates(GateConfig loader = {}, GateConfig speculative = {}, const contract::TimeSource* time = &contract::steady_time_source(),
+  explicit ClassGates(const contract::TimeSource* time, GateConfig loader = {}, GateConfig speculative = {},
                       ProcessCpu process_cpu = process_cpu_seconds);
   // Throws std::invalid_argument for control or foreground.
   ClassGate& gate(WorkClass work);

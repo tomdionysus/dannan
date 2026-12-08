@@ -148,6 +148,8 @@ class SimNetwork {
   SimNetwork& operator=(const SimNetwork&) = delete;
 
   World& world() noexcept { return _world; }
+  // The world's time, for what the network builds (a call's handle).
+  const contract::TimeSource* time() const noexcept { return &_time; }
   NetworkFaults& faults() noexcept { return _faults; }
   // How often each transport pings its routes: the nodes' heartbeat.
   uint64_t ping_every_ms = 100;
@@ -208,6 +210,7 @@ class SimNetwork {
 
  private:
   World& _world;
+  Time _time{_world};
   NetworkFaults _faults;
   std::vector<std::weak_ptr<SimTransport>> _transports;
   std::set<std::pair<size_t, size_t>> _blocked;
@@ -247,7 +250,7 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
 
 inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t> to, net::MessageType type, net::Bytes payload, sched::FrameType frame,
                                                             boost::asio::any_io_executor executor, net::Client::Done done) {
-  auto handle = std::make_shared<net::CallHandle>();
+  auto handle = std::make_shared<net::CallHandle>(_network.time());
   if (!_calling) {
     boost::asio::post(executor, [done = std::move(done)] { done({std::nullopt, "the transport has stopped", {}}); });
     return handle;

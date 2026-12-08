@@ -31,6 +31,16 @@
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
+namespace {
+// The ledgers here wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource ledger_clock;
+}  // namespace
+
 namespace dannan::net {
 namespace {
 
@@ -128,6 +138,7 @@ struct Pair {
       acceptor_closing.set_value(why);
     };
     SessionOptions options;
+    options.time = &real_time;
     options.memory = memory;
     options.traffic = traffic;
     options.log = log;
@@ -827,7 +838,7 @@ TEST(Session, BytesLeavingCountAsProgressOnACall) {
 TEST(Session, AFullLedgerPausesADataLaneRatherThanEndingIt) {
   Io io;
   // 8 MiB: control's 1 MiB and the reassembly reserve's 1 MiB leave a data lane 6 MiB.
-  sched::RetainedMemoryLedger memory(8u << 20, 1u << 20, 0, 0, 1u << 20);
+  sched::RetainedMemoryLedger memory(8u << 20, 1u << 20, 0, 0, 1u << 20, &ledger_clock);
   Pair pair(io, echo(), echo(), Lane::data, 65536, &memory);
   // 3 MiB held elsewhere, and the call's own 2 MiB queued to send: 1 MiB left to reassemble it in.
   auto hog = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 3u << 20);

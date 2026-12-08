@@ -20,7 +20,7 @@ namespace {
 using namespace std::chrono_literals;
 
 TEST(WallClock, TheSystemClockGivesMicrosecondsAgreeingWithItsMilliseconds) {
-  const auto& wall = system_wall_clock();
+  const SystemWallClock wall;
   const auto before_ms = wall.unix_ms();
   const auto us = wall.unix_us();
   const auto after_ms = wall.unix_ms();

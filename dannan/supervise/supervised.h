@@ -41,9 +41,8 @@ struct SupervisedThreadStatus {
 // node, injected; names stay listed once seen. Thread-safe.
 class SupervisedThreads {
  public:
-  explicit SupervisedThreads(std::chrono::milliseconds initial = std::chrono::seconds(1), std::chrono::milliseconds ceiling = std::chrono::seconds(60),
-                             const contract::WallClock* wall = &contract::system_wall_clock(),
-                             const contract::TimeSource* time = &contract::steady_time_source(), std::shared_ptr<status::LogSink> log = nullptr)
+  explicit SupervisedThreads(const contract::WallClock* wall, const contract::TimeSource* time, std::chrono::milliseconds initial = std::chrono::seconds(1),
+                             std::chrono::milliseconds ceiling = std::chrono::seconds(60), std::shared_ptr<status::LogSink> log = nullptr)
       : _initial(initial), _ceiling(ceiling), _wall(wall), _time(time), _log(log ? std::move(log) : status::null_sink(), "supervise") {}
 
   // A service loop: `body` runs until `stop`; if it throws it runs again
@@ -78,7 +77,8 @@ class SupervisedThreads {
 };
 
 // A service loop under `threads`, or, for a component given none (a test's,
-// usually), under a record nobody reads: either way nothing escapes the thread.
+// usually), unrecorded: either way nothing escapes the thread. Unrecorded, a
+// fault backs off as loop() does but never resets after a long healthy run.
 void supervised_loop(SupervisedThreads* threads, std::string_view name, std::stop_token stop, const std::function<void()>& body) noexcept;
 
 }  // namespace dannan::supervise

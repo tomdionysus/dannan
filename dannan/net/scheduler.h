@@ -237,12 +237,10 @@ class RequestScheduler {
   /// @param time when a request was queued and ran, for the timings.
   /// @param threads where the workers are recorded; none: they are not.
   /// @param log where the workers log; none: nowhere.
-  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, sched::RetainedMemoryLedger* memory = nullptr,
-                   const contract::TimeSource* time = &contract::steady_time_source(), supervise::SupervisedThreads* threads = nullptr,
+  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr,
                    std::shared_ptr<status::LogSink> log = nullptr);
   /// The same, for a handler that always answers by returning.
-  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, sched::RetainedMemoryLedger* memory = nullptr,
-                   const contract::TimeSource* time = &contract::steady_time_source(), supervise::SupervisedThreads* threads = nullptr,
+  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr,
                    std::shared_ptr<status::LogSink> log = nullptr);
   /// Stops.
   ~RequestScheduler();

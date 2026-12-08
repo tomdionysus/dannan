@@ -33,6 +33,12 @@
 #include "dannan/status/readiness.h"
 #include "dannan/test/fixtures/recording_sink.h"
 
+namespace {
+// These wait on real time and read the real wall clock, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+const dannan::contract::SystemWallClock real_wall;
+}  // namespace
+
 namespace dannan::http {
 namespace {
 
@@ -65,14 +71,18 @@ listen::ListenerConfig plain() {
 // A server on a plain listener of its own.
 struct Served {
   Io io;
-  listen::StreamListener listener{io.context, plain()};
+  listen::StreamListener listener{io.context, plain(), &real_time};
   std::unique_ptr<Server> server;
   Served(Router router, ServerOptions options = {}, status::Readiness* readiness = nullptr) {
+    // A test that steps time sets it; the rest run on real time.
+    if (!options.time) options.time = &real_time;
     server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), readiness);
     server->serve(listener);
   }
   Served(Router router, status::ScopedLogger logger) {
-    server = std::make_unique<Server>(io.context.get_executor(), ServerOptions{}, std::move(router), nullptr, std::move(logger));
+    ServerOptions options;
+    options.time = &real_time;
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), nullptr, std::move(logger));
     server->serve(listener);
   }
   ~Served() {
@@ -641,7 +651,7 @@ TEST(HttpServer, AnExchangeIsClosedAtItsTotalDeadlineThoughItProgresses) {
 // --- Health ------------------------------------------------------------------
 
 TEST(HttpServer, TheHealthRouteFollowsReadiness) {
-  status::Readiness readiness;
+  status::Readiness readiness(&real_wall);
   readiness.close_declarations();
   readiness.control_plane(true);
   Served served(Router{}, {}, &readiness);
@@ -691,8 +701,10 @@ TEST(HttpServer, StopClosesIdleConnectionsAndTellsWhenAllHaveGone) {
   Router router;
   router.add(Verb::get, "/", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
   Io io;
-  listen::StreamListener listener(io.context, plain());
-  Server server(io.context.get_executor(), {}, std::move(router));
+  listen::StreamListener listener(io.context, plain(), &real_time);
+  ServerOptions options;
+  options.time = &real_time;
+  Server server(io.context.get_executor(), std::move(options), std::move(router));
   server.serve(listener);
   Client client(listener.port());
   client.send(get("/"));

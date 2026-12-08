@@ -62,8 +62,7 @@ struct ClientOptions {
 class Client final : public Requester {
  public:
   /// @param resolver looks hosts up; it must outlive the client.
-  Client(boost::asio::any_io_executor executor, dns::Resolver& resolver, ClientOptions options = {},
-         const contract::TimeSource* time = &contract::steady_time_source());
+  Client(boost::asio::any_io_executor executor, dns::Resolver& resolver, const contract::TimeSource* time, ClientOptions options = {});
   /// Exchanges still in flight end as the connector's connections close.
   ~Client() override;
   /// Not copyable.

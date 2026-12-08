@@ -145,7 +145,7 @@ bool within(const std::vector<Prefix>& prefixes, const boost::asio::ip::address&
   return std::any_of(prefixes.begin(), prefixes.end(), [&](const Prefix& prefix) { return prefix.contains(address); });
 }
 
-Limits::Limits(LimitsConfig config, const contract::TimeSource* time) : _config(std::move(config)), _time(time) {
+Limits::Limits(const contract::TimeSource* time, LimitsConfig config) : _config(std::move(config)), _time(time) {
   if (_config.max_tracked == 0) throw std::invalid_argument("listen limits keep at least one entry (max_tracked)");
 }
 

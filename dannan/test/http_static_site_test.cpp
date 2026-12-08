@@ -24,6 +24,11 @@
 #include "dannan/http/static_site.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
 namespace dannan::http {
 namespace {
 
@@ -57,8 +62,10 @@ struct Site {
     listen::ListenerConfig config;
     config.name = "site";
     config.host = "127.0.0.1";
-    listener = std::make_unique<listen::StreamListener>(io, config);
-    server = std::make_unique<Server>(io.get_executor(), ServerOptions{}, std::move(router));
+    listener = std::make_unique<listen::StreamListener>(io, config, &real_time);
+    ServerOptions server_options;
+    server_options.time = &real_time;
+    server = std::make_unique<Server>(io.get_executor(), std::move(server_options), std::move(router));
     server->serve(*listener);
     thread = std::thread([this] { io.run(); });
   }

@@ -30,6 +30,11 @@
 #include "dannan/dns/resolver.h"
 #include "dannan/dns/wire.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
 namespace dannan::dns {
 namespace {
 
@@ -226,6 +231,7 @@ struct Io {
 
 ResolverOptions to(const FakeServer& server) {
   ResolverOptions options;
+  options.time = &real_time;
   options.servers = {server.endpoint()};
   options.resolv_conf = "/nonexistent";
   options.try_timeout = 300ms;
@@ -511,6 +517,7 @@ TEST(DnsResolver, AReverseLookupIsConfirmedForward) {
 TEST(DnsResolver, WithoutServersItRefusesToBeMade) {
   Io io;
   ResolverOptions none;
+  none.time = &real_time;
   none.resolv_conf = "/nonexistent";
   EXPECT_THROW(Resolver(io.context.get_executor(), none), std::runtime_error);
 }

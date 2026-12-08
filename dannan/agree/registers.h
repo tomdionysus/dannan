@@ -62,7 +62,7 @@ class Registers {
 
   /// `space`'s registers over `agreement`. Cheap; make one per space and keep it.
   /// @param time the time the deadlines are measured on (a retry has what is left of its call's).
-  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time = &contract::steady_time_source());
+  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time);
 
   /// Changes `name` by `fn` (Agreement::change), on the set that serves its slot.
   void change(Name name, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);

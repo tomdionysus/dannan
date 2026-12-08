@@ -178,8 +178,7 @@ class TelemetryStore {
   // be read is ignored: telemetry is observational, never a reason not to
   // start.
   // `boot`: this start's boot id; none, a fresh random one.
-  TelemetryStore(identity::NodeId self, storage::Location persisted = {}, const contract::TimeSource* time = &contract::steady_time_source(),
-                 const contract::WallClock* wall = &contract::system_wall_clock(), std::vector<uint16_t> layout = {}, std::optional<identity::NodeId> boot = {},
+  TelemetryStore(identity::NodeId self, const contract::TimeSource* time, const contract::WallClock* wall, storage::Location persisted = {}, std::vector<uint16_t> layout = {}, std::optional<identity::NodeId> boot = {},
                  TelemetryPersistence limits = {});
   TelemetryStore(const TelemetryStore&) = delete;
   // Why the persisted records could not be read; empty if they could.

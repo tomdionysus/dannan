@@ -25,7 +25,7 @@ namespace dannan::status {
 // node idle. Lock-free; never waits; safe from any thread.
 class ActivityClocks {
  public:
-  explicit ActivityClocks(const contract::TimeSource* time = &contract::steady_time_source()) : _time(time) {}
+  explicit ActivityClocks(const contract::TimeSource* time) : _time(time) {}
 
   void note(sched::FrameType frame, uint64_t bytes = 0);
   void note(sched::WorkClass work);

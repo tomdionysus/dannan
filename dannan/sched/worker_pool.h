@@ -117,8 +117,7 @@ class WorkerPool {
 
   // `threads` supervises its threads (none: an unrecorded supervisor). Throws
   // std::invalid_argument for no threads or reserves that leave none.
-  WorkerPool(WorkerPoolConfig config, ClassGates& gates, supervise::SupervisedThreads* threads = nullptr,
-             const contract::TimeSource* time = &contract::steady_time_source(), ThreadCpu thread_cpu = thread_cpu_seconds);
+  WorkerPool(WorkerPoolConfig config, ClassGates& gates, const contract::TimeSource* time, supervise::SupervisedThreads* threads = nullptr, ThreadCpu thread_cpu = thread_cpu_seconds);
   ~WorkerPool();
   WorkerPool(const WorkerPool&) = delete;
   WorkerPool& operator=(const WorkerPool&) = delete;

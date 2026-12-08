@@ -637,23 +637,23 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _hlc_ceiling(std::make_unique<NodeCeiling>(_counters ? &*_counters : nullptr, _files, _config.state_path / "clock" / "hlc-ceiling")),
       _hlc(std::make_unique<contract::HybridClock>(*_wall, *_hlc_ceiling, _config.hlc_max_ahead)),
       _inbound(_config.inbound, _files, _config.state_path, _wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
-      _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after,
-               storage::Location(_files, _config.state_path / "membership" / "known-nodes.bin"), _config.forget_after, _steady, _wall, _config.roster_limits),
+      _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after, _steady, _wall,
+               storage::Location(_files, _config.state_path / "membership" / "known-nodes.bin"), _config.forget_after, _config.roster_limits),
       _agreed(_identity.id, storage::Location(_files, _config.state_path / "membership" / "agreed-nodes.bin")),
-      _telemetry(_identity.id, storage::Location(_files, _config.state_path / "telemetry" / "last-known.bin"), _steady, _wall, _config.telemetry_layout,
+      _telemetry(_identity.id, _steady, _wall, storage::Location(_files, _config.state_path / "telemetry" / "last-known.bin"), _config.telemetry_layout,
                  _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt, _config.telemetry_persistence),
       _events(_config.event_kinds),
-      _readiness(_config.planes, _wall),
+      _readiness(_wall, _config.planes),
       _activity(_steady),
-      _threads(_config.thread_restart_backoff, _config.thread_restart_backoff_max, _wall, _steady, _log),
-      _gates(_config.loader_gate, _config.speculative_gate, _config.gate_time ? _config.gate_time : _steady, _config.gate_process_cpu),
-      _workers(workers_of(_config), _gates, &_threads, _steady,
+      _threads(_wall, _steady, _config.thread_restart_backoff, _config.thread_restart_backoff_max, _log),
+      _gates(_config.gate_time ? _config.gate_time : _steady, _config.loader_gate, _config.speculative_gate, _config.gate_process_cpu),
+      _workers(workers_of(_config), _gates, _steady, &_threads,
                // On the schedule, no CPU is charged: a reading of real CPU would make a seed's run
                // its own each time.
                _config.schedule ? sched::ThreadCpu([] { return 0.0; }) : sched::ThreadCpu{}),
       _wait_guard(status::ScopedLogger(_log, "wait")),
       _memory(_config.memory_bytes, _config.control_reserve_bytes, _config.foreground_reserve_bytes, _config.loader_reserve_bytes,
-              _config.reassembly_reserve_bytes),
+              _config.reassembly_reserve_bytes, _steady),
       _nodes(std::make_unique<NodesNoun>(*this)),
       _routes_noun(std::make_unique<RoutesNoun>(*this)),
       _channels(std::make_unique<ChannelsNoun>(*this)),
@@ -1472,7 +1472,7 @@ std::shared_ptr<net::CallHandle> Node::place_call(std::optional<NodeRecord> peer
     asio::post(executor, [done = std::move(done), why = std::string(_started ? "node is stopping; outbound calls are cancelled" : "node is not started")] {
       done(net::CallOutcome{std::nullopt, why, {}});
     });
-    return std::make_shared<net::CallHandle>();
+    return std::make_shared<net::CallHandle>(_steady);
   }
   // Whichever comes first, the answer or the deadline, is the one told. At
   // the deadline the call is cancelled, so it holds no reply slot past it;

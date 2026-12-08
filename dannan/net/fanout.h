@@ -130,7 +130,7 @@ class Fanout : public std::enable_shared_from_this<Fanout> {
     /// A peer's measured round trip, for a PeerBound; empty: none is known.
     std::function<std::optional<std::chrono::milliseconds>(const identity::NodeId& peer)> latency;
     /// The time a PeerBound is kept on.
-    const contract::TimeSource* time = &contract::steady_time_source();
+    const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
     /// A call to a peer whose outcome is posted to `executor`.
     std::function<void(const membership::NodeRecord& peer, MessageType type, Bytes payload, sched::FrameType frame, std::chrono::milliseconds deadline,
                        boost::asio::any_io_executor executor, Client::Done done)>

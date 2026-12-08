@@ -272,7 +272,7 @@ struct Exchanging : std::enable_shared_from_this<Exchanging> {
 
 }  // namespace
 
-Client::Client(asio::any_io_executor executor, dns::Resolver& resolver, ClientOptions options, const contract::TimeSource* time)
+Client::Client(asio::any_io_executor executor, dns::Resolver& resolver, const contract::TimeSource* time, ClientOptions options)
     : _core(std::make_shared<Core>(executor, resolver, std::move(options), time)) {
   listen::ConnectorConfig config;
   config.name = "http-client";
