@@ -3,6 +3,32 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0, the partition reading counts votes, 2026-12-08 (`feature/crypto-ports`, a4ef1b9)
+
+From a private project's report (build-3 read minority for 5.5 hours with no split); the design and its
+steps are `2026-12-08-partition-presence.md`.
+
+- `membership::Partition` gains `reading` (whole, majority, minority, leaving), `voting`,
+  `departed` and `draining`; `majority` stays, true for whole and majority.
+- The agreed roster keeps each member's `Vote` (voting, leaving, stood_down) in DNNAGR02, which
+  reads DNNAGR01 as every member voting. `drain(true)` gives up this node's vote first, then the
+  `dannan.leaving` advert says so; a newer record without it, or a join, gives it back.
+- `Node::stop()` gives up the vote and pushes the record, bounded by `NodeConfig::leave_notice`
+  (1 s).
+- `NodeConfig::silent_vote_timeout` (`cluster.silent_vote_timeout_ms`, 0 never), off by default.
+- `Nodes::stand_down(node)`, API only beside `retire()`, refuses a reachable member and answers
+  with evidence; the member votes again when seen to join.
+- Fixed: the health step re-reads the roster on every pass, so a crash is read within dead_after
+  and one telemetry interval (the membership pass had waited 30 s per dead peer).
+- Fixed: `judge_clock` leaves departed members out, so a node alone among departed members
+  issues (`SimClock.ANodeAloneAmongDepartedMembersIssues`, seen to fail without it).
+- Docs: docs/guide/membership.md ("Votes", "Partitions"), docs/config.md, the CHANGELOG.
+- Gate: build-4, release, 1574 tests ran, 1574 passed (225 s).
+- Told: Lir and a private project. Owed to Lugh and Macha, when their sessions run: the reading's new
+  fields with `majority` kept, a member that left on purpose on no side, `stand_down`, the
+  timeout and its cost, the clean stop's notice, the crash fix, DNNAGR02, and that a test of
+  "minority after a peer stops" now reads whole.
+
 ## 0.15.0 step 4, the Ports commit, 2026-12-08 (`feature/crypto-ports`)
 
 - `Ports` is `{time, wall, environment, files, log, crypto}`, built by the root;
