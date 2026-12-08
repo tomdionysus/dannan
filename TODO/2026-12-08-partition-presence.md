@@ -82,12 +82,31 @@ they see that. During a split only one side sees it, so it can give both sides a
 This is the limit the maintainer accepted for joins on 2026-11-14, and the same rule covers it:
 join nodes, and return nodes, to a whole cluster. The document does not try to close it.
 
-## Ordering
+## How a vote is said and heard (checked in the code, 2026-12-08)
 
-A leave and a later return must not be confused by gossip that arrives late. Each change of a
-member's vote carries a per-member version, and a roster keeps only the newest. A stale "left"
-arriving after a return is dropped. Which existing counter can serve (the advert's version, the
-node's boot stamp) is to be checked before building.
+- **The agreed roster is not gossiped.** Each node keeps its own, grown from the joins it sees
+  (node.cpp:1256-1267) and seeded from the records it knows (node.cpp:669-676). `retire()` acts
+  on the one node it is called on (node.cpp:273). So each node's view of the votes is its own.
+- **The node record is gossiped**, and the newer record wins by the node's own `seen_unix_ms`
+  (membership.h:102-106, node_record.h:66-79). That is the ordering: a vote is said in the
+  node's own record, so a late "leaving" after a return is already dropped. No new counter.
+- **The health advert cannot carry it.** Health is the worst of the drain and every check, so a
+  node that is draining and not_ready advertises not_ready, and the drain is hidden
+  (readiness.h:74-79). The vote gets its own advert, `dannan.leaving`: one byte, absent while
+  the node votes, so a voting node's record is unchanged.
+- **What gives up the vote** is the operator's drain, `Readiness::drain(true)`
+  (readiness.h:157-161), whatever the node's other checks say. `drain(false)` takes it back.
+- **A start is a return.** The drain is not persisted, so a node that starts always votes, and
+  its first record is newer than its last and carries no advert.
+- **A new node** seeds its roster from the records it is given, each with its advert, so it
+  learns who is leaving the same way.
+- **The helper already drains on a stop signal** (node_program.h:60-75). `Node::stop()` does
+  not: a host that uses the library directly stops without a word.
+- **Silence is already measured**: `Membership::absent_since` (membership.h:119-122), on the
+  steady clock and rebuilt across a restart from the wall time persisted with the roster.
+- **Dannan's own readers.** Nothing inside Dannan reads `partition()`; CASPaxos counts its own
+  replica sets. `Node::judge_clock` reads the roster's members (node.cpp:1796-1799) and is the
+  one internal reader to check: a node alone among departed members must still issue.
 
 ## What the reading says
 
@@ -107,28 +126,45 @@ the corrected answer without a change.
 
 Tests first, each written from this document and seen to fail before the code.
 
-1. **The pure reading.** `read_partition` takes each member's vote as well as who is reachable,
-   and returns the four-way reading. Tests: a private project's case (two departed, one silent, one
-   alone, then all three departed); the five-member example, where no two sides may both read
-   majority; an even split of voters, which is a minority on both sides.
-2. **The roster.** `AgreedRoster` holds each member's vote and its version, persisted in a new
-   file version that still reads DNNAGR01 (every member voting). Tests: the marks survive a
-   restart alone; a stale "left" after a return is dropped; `retire()` still removes for good.
-3. **Giving up the vote.** A node that starts draining gives up its vote, then announces it. Its
-   own reading is "leaving". Cancelling the drain is a return. Test: the order, on a stepped
-   clock, with the announcement held back.
-4. **Hearing it.** A roster marks a member as not voting when it hears the drain, from the
-   health advert or from another roster's gossip. Test: a peer that missed the advert learns
-   it from gossip; a peer that hears nothing still counts the member.
-5. **A clean stop.** `Node::stop()` drains first, within its deadline, so a planned stop always
-   says it is going. A stop that cannot announce in time leaves the node silent, which is safe.
-6. **The watch.** `watch_partition` reports a change of reading, of the voters, or of who is
-   silent or departed.
-7. **Docs and consumers.** The contract's text in context.h, upgrading.md, and a note to every
+1. **The pure reading.** `read_partition` takes the voting members as well as who is
+   reachable, and returns the four-way reading. `Partition` gains `reading`, `voting` and
+   `departed`; `unreachable` holds the silent. Tests: a private project's case (two departed, one silent,
+   one alone, then all three departed); the five-member example, where no two sides may both
+   read majority; an even split of voters, a minority on both sides; this node leaving.
+2. **The roster's marks.** `AgreedRoster` holds, for each member, whether it votes and why not
+   (leaving by its own word, stood down by an operator, silent too long). Persisted in a new
+   file version, DNNAGR02, which still reads DNNAGR01 as every member voting. Tests: the marks
+   survive a restart alone; `retire()` and an identity reset still remove for good; a member
+   seen to join again votes again.
+3. **Giving up the vote.** `Readiness::drain(true)` first makes this node's own reading
+   "leaving", then sets `dannan.leaving` in its record and pushes it. `drain(false)` reverses
+   both. Test: on a stepped clock with the push held back, the node already reads leaving.
+4. **Hearing it.** A record with the advert marks its member as not voting; a newer record
+   without it marks it voting. Tests: a peer told directly; a peer that learns only from
+   gossip; a peer that hears nothing still counts the member; a late "leaving" after a return
+   is dropped; a draining node that is also not_ready is still heard as leaving.
+5. **A clean stop.** `Node::stop()` gives up the vote and pushes the record, bounded by a
+   deadline, before it closes. A stop that cannot say so in time leaves the node silent, which
+   is safe. Test: a bare peer stopped, and its peer reads whole.
+6. **The silence timeout.** `NodeConfig::silent_vote_timeout`, none by default. A member silent
+   for longer, by `absent_since`, loses its vote in this node's reading until it is seen again.
+   Its doc states the cost: a split longer than the timeout can give both sides a majority, and
+   nodes set differently can read differently. Tests: on a stepped clock, before and after the
+   timeout; across a restart; the member's return; off by default.
+7. **The stood-down command.** `Nodes::stand_down(node)` and the `dannan` command-line verb,
+   beside `retire()` and local to the node like it: a silent member is marked departed, kept in
+   the roster, and votes again when next seen to join. It returns evidence, and refuses a
+   member that is reachable. Its doc states the cost: standing down a member that is really
+   across a split is the operator's word, as `retire()` is. Tests: each of those.
+8. **The watch and the clock judge.** `watch_partition` reports a change of reading, of the
+   voters, or of who is silent or departed. `judge_clock` is checked against departed members.
+9. **Docs and consumers.** The contract's text in context.h, `docs/` where partition is
+   described, upgrading.md, the CHANGELOG, the laws cited by number, and a note to every
    session whose project reads `partition()` (Lugh, Lir, Macha, a private project).
 
-Simulation tests cover the three split cases end to end: drain then split, a drain cancelled
-during a split (recorded as the known limit, not fixed), and build-3's night.
+Simulation tests cover the split cases end to end: drain then split, a drain cancelled during a
+split (recorded as the known limit, not fixed), a long split with the timeout set (recorded as
+its stated cost), and build-3's night.
 
 ## Decided (the maintainer, 2026-12-08, asked interactively)
 
@@ -141,5 +177,8 @@ during a split (recorded as the known limit, not fixed), and build-3's night.
     it. The member gets its vote back when it returns.
 - **The return limit is documented only.** No refusal, no option. A simulation test records it.
 
-These add two steps to the plan, after step 5: the silence timeout, and the stood-down command
-(the context call and the `dannan` command-line verb).
+Settled from the code and the precedents, without a new question:
+
+- The vote is ordered by the node record's own stamp; no new counter.
+- The vote has its own advert, because health hides a drain under a worse check.
+- Stood down is local to the node it is called on, as `retire()` is.
