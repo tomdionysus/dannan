@@ -73,6 +73,9 @@ pushed to origin and forge.
    - `identity/node_id.cpp` draws from the Entropy port, not the free `identity::random_bytes`.
    - Several nodes in one process, each with its own root (Ath's ask).
    - The IoC check test itself.
+4a. **Partition: who has a vote** (the maintainer, 2026-12-08; in 0.15.0). The design and its
+   nine steps are `TODO/2026-12-08-partition-presence.md`. After the clock defaults compile.
+   Tell Lugh, Lir, Macha and a private project when it lands.
 5. **Hidden symbol visibility.**
    - Export macros.
    - Drop the abi suppressions this makes unneeded.
@@ -149,11 +152,6 @@ already done, and none of these is): atomic commit (item 26), `check_openapi`, a
 - **Macha**: D1's design note, after 0.15.0.
 
 **Waiting on the maintainer**
-- **Partition and a drained node** (a private project, 2026-12-08): build-3 ran alone for 5.5 hours with
-  build-2 and build-4 drained on purpose and build-1 stopped, and read minority, as P2 means (absence
-  never shrinks the agreed roster). a private project dropped the gate from its trainer. The question: should a
-  member that announced a drain stop counting? Recommendation: no. A drained node can return
-  during a split and give both sides a majority; `retire()` is the tool for a node gone for good.
 - **Dependabot:** Dannan's two pull requests (actions/checkout 4 to 7, codecov-action 5 to 7) are
   held.
 - **The open defect:** a retiring session can close "peer closed" instead of "retired".
@@ -305,6 +303,15 @@ These are not reopened without asking. Each has its reason.
   `libdannan-asan-dev` (GCC, ASan with UBSan) and `libdannan-tsan-dev` (clang), in
   `/opt/dannan/asan` and `/opt/dannan/tsan`, each with its CMake config and
   `tsan-suppressions.txt`, so a consumer's sanitizer build links a matching libdannan.
+
+**Partition (the maintainer, 2026-12-08, from a private project's report)**
+- With no split there is no minority. A member that left on purpose is on no side. The reading
+  counts voting members only; a drain gives up the vote before it is announced. The reason and
+  the counterexample are in `TODO/2026-12-08-partition-presence.md`.
+- The reading is whole, majority, minority or leaving. `majority` stays as a field.
+- It ships in 0.15.0, which already restarts every cluster together.
+- A silent member: `retire()`, an optional silence timeout (off by default), and a stood-down
+  command. A return during a split is the join limit of 2026-11-14, documented only.
 
 **Crypto (0.15.0)**
 - **The cluster id under a CA is the Suite's hash of the CA's key** (the maintainer, 2026-12-07,
