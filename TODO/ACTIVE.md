@@ -257,6 +257,14 @@ already done, and none of these is): atomic commit (item 26), `check_openapi`, a
    Dagda which half is whose (likely Dannan the staged, fenced placement and its notice; Dagda
    the data movement for what it stores). Its release falls after 0.16.0's frozen list unless the
    maintainer puts it earlier.
+7. **Node admission over `Agreement::transfer()`** (the ruling above, 2026-12-08; unscheduled,
+   release to be set on resume). On a placement change of a slot's set: catch up the new
+   acceptors, then transfer(), with evidence and a deadline; proposers use the recorded set
+   meanwhile. Test first, with the disjoint-majorities case as the red test. Mimir's two smaller
+   asks (2026-12-08): the notice ceiling is already `agree.notice_ceiling`, a node setting (16 KiB
+   is only its default), so Mimir sets 64 KiB alike on every node with no change here; a caller's
+   slot function for `agree::Registers` (defaulting to `slot_of`) is a consumer ask, for the
+   maintainer before it is taken.
 
 **After the mission (0.15.0), first:** link, don't copy (Decisions). Package sha1dc as
 `libsha1dc-dev` (its own stack repository) and link it. Rewrite test/package/boost-first to use an
@@ -280,6 +288,14 @@ once they are on apt.
 
 ## Decisions
 
+- **Admitting a node is Dannan's, a thin policy over `Agreement::transfer()`** (the maintainer,
+  2026-12-08, relayed by Mimir). When placement changes a slot's replica set, Dannan catches up the
+  new acceptors and then calls transfer() for that slot; proposers keep the slot's recorded set
+  until then. Without it, following placement's live answer lets two disjoint majorities decide
+  one key. This is not item 6's staged placement; it is item 7 under "After 0.15.0". Mimir drops
+  its own copies (operation ids, the applied list for AppliedWindow, commit notices for
+  on_committed, recover(), run_node_program, add_node_settings) when it moves to 0.15.0, and takes
+  the repin as a whole-cluster restart with ML-DSA-65 certificates.
 - **The cluster wire's hybrid is already 0.15.0's** (answered to the coordinator, 2026-12-08, after
   Mimir's audit of 0.14.1 found it classical): step (c1) made the wire version 3 only, with
   X25519MLKEM768 and ML-DSA-65 through the Suite, and refuses any other key exchange. No classical
