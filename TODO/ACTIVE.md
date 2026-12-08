@@ -250,7 +250,10 @@ already done, and none of these is): atomic commit (item 26), `check_openapi`, a
    Placement today is computed: rendezvous hashing over the roster, so a join changes the replica
    set it names for a slot at once, and nothing moves the slot's state first. Needed: a placement
    change that is staged, so the new replicas get the state, the old set is fenced, and only
-   then is the new set named, with evidence and a deadline. Design note first, and settle with
+   then is the new set named, with evidence and a deadline. Mimir's requirement (confirmed
+   2026-12-08): the new replicas hold the slot's state before they are named, and no write commits
+   on both sets. Mimir is auditing what Dannan and Dagda already do so that it can drop its own
+   copies; any gap it finds comes through the coordinator. Design note first, and settle with
    Dagda which half is whose (likely Dannan the staged, fenced placement and its notice; Dagda
    the data movement for what it stores). Its release falls after 0.16.0's frozen list unless the
    maintainer puts it earlier.
