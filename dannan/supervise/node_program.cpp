@@ -298,6 +298,10 @@ void add_program_settings(config::Reader& reader, const std::string& prefix) {
 }
 
 int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramSpec spec, std::function<void(Program&)> host) {
+  // The program's adapters: this is its root.
+  const contract::SteadyTimeSource steady;
+  const contract::SystemWallClock wall;
+  storage::PosixFileSystem files;
   config::Reader reader;
   add_program_settings(reader, spec.prefix);
   if (spec.settings) spec.settings(reader);
@@ -343,13 +347,11 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
     // The cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
     const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
     const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
-    auto& files = storage::posix_file_system();
     config = config::node_config(
         settings, [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
     const auto level = status::parse_log_level(settings.text("log.level").value_or("info"));
     const auto format = status::parse_log_format(settings.text("log.format").value_or("text"));
     log = status::console_sink(format, level);
-    config.log = log;
     config.version = spec.version;
     // Bounded only by what a timer can hold (0.13.0, the audit): the steady clock's range, halved
     // so a deadline from now cannot overflow.
@@ -372,13 +374,13 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
     try {
       if (init_custody) {
         // The root of a new credential goes to stdout and nowhere else.
-        auto [custody, root] = identity::KeyCustody::create_and_open(config.state_path, *config.custody, suite);
+        auto [custody, root] = identity::KeyCustody::create_and_open(files, config.state_path, *config.custody, suite);
         (void)custody;
         if (root) std::printf("%s\n", identity::hex(root->reveal()).c_str());
         return 0;
       }
-      const auto custody = identity::KeyCustody::open(config.state_path, *config.custody, suite);
-      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(config.state_path)).c_str(),
+      const auto custody = identity::KeyCustody::open(files, config.state_path, *config.custody, suite);
+      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(config.state_path, files)).c_str(),
                   identity::hex(custody.public_key()).c_str());
       return 0;
     } catch (const std::exception& error) {
@@ -412,7 +414,8 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
 
   int code = 0;
   try {
-    Node node(io, suite, config);
+    const Ports ports{steady, wall, config::process_environment(), files, *log, suite};
+    Node node(io, ports, config);
     if (spec.prepare) spec.prepare(node);
     node.start();
     for (const auto& revocation : config::node_revocations(settings)) node.context().identity().revoke(revocation);

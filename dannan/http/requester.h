@@ -15,11 +15,38 @@
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <functional>
+#include <string>
 
 #include "dannan/contract/completion.h"
-#include "dannan/http/client.h"
+#include "dannan/http/server.h"
 
 namespace dannan::http {
+
+/// A request.
+struct ClientRequest {
+  /// The method.
+  Verb method = Verb::get;
+  /// "http://host[:port]/target" or "https://...": an IPv6 literal in brackets, the scheme's port by
+  /// default.
+  std::string url;
+  /// The fields sent. Host is set from the URL, and Content-Length from the body; nothing else is
+  /// added.
+  Headers headers;
+  /// The body; empty: none.
+  std::string body;
+};
+
+/// An answer.
+struct ClientResponse {
+  /// The status code.
+  unsigned status = 0;
+  /// Its fields.
+  Headers headers;
+  /// Its body.
+  std::string body;
+  /// The URL it came from, after any redirects followed.
+  std::string url;
+};
 
 class Requester {
  public:

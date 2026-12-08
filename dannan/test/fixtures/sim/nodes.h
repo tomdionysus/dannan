@@ -26,6 +26,7 @@
 #include "dannan/node.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/root_ports.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 #include "dannan/test/fixtures/sim/world.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -404,9 +405,6 @@ class SimNodes {
     out.telemetry_interval = std::chrono::milliseconds(500);
     out.connect_timeout = std::chrono::milliseconds(1000);
     out.version = "0.9.0-sim";
-    out.log = log;
-    out.time = _clocks.at(i).get();
-    out.wall = _clocks.at(i).get();
     out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); };
     out.transport = _network.transport_for(i);
     // The gates' CPU fixed, as the worker pool's is on a schedule: a real reading would make
@@ -440,7 +438,9 @@ class SimNodes {
       std::filesystem::create_directories(settings.state_path);
       std::ofstream(settings.state_path / "node-id") << identity::to_string(_ids.at(i)) << "\n";
     }
-    auto node = std::make_unique<Node>(_world.io, _crypto.suite(), std::move(settings));
+    // Its own clocks, the world's sink, the root's disk and the cluster's Suite.
+    const auto* clock = _clocks.at(i).get();
+    auto node = std::make_unique<Node>(_world.io, _root.ports({.time = clock, .wall = clock, .log = log.get()}), std::move(settings));
     if (prepare) prepare(i, *node);
     node->start();
     _nodes.at(i) = std::move(node);
@@ -487,6 +487,7 @@ class SimNodes {
 
   World& _world;
   crypto::openssl::StandardSuite _crypto;
+  RootPorts _root{_crypto.suite()};
   SimNetwork _network;
   TempDir _dir;
   identity::ClusterKey _key;

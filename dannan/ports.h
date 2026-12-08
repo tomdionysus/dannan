@@ -13,12 +13,12 @@
 /// default: the root names every adapter, and a test names every fake. The root owns them and
 /// keeps them alive past everything it hands them to.
 ///
-/// Draft for 0.15.0: the network port and the io-context runner join it with the IoC step.
+/// 0.15.0: the network port (with http::Requester) and the io-context runner join it with the
+/// IoC step's network work; until then a component that speaks HTTP takes a Requester itself.
 
 #include "dannan/config/config.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/suite.h"
-#include "dannan/http/requester.h"
 #include "dannan/status/log.h"
 #include "dannan/storage/file_system.h"
 
@@ -30,7 +30,6 @@ struct Ports {
   const config::Environment& environment;
   storage::FileSystem& files;
   status::LogSink& log;
-  http::Requester& http;
   const crypto::Suite& crypto;
 };
 

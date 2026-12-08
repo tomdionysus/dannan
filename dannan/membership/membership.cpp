@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <fstream>
 #include <stdexcept>
 
 #include "dannan/identity/durable_file.h"
@@ -34,22 +33,23 @@ constexpr uint64_t heard_persist_step_ms = 60ull * 60 * 1000;
 
 }  // namespace
 
-Membership::Membership(NodeRecord self, std::chrono::milliseconds dead_after, std::filesystem::path known_path, std::chrono::milliseconds forget_after,
+Membership::Membership(NodeRecord self, std::chrono::milliseconds dead_after, storage::Location known, std::chrono::milliseconds forget_after,
                        const contract::TimeSource* time, const contract::WallClock* wall, RosterLimits limits)
-    : _dead_after(dead_after), _forget_after(forget_after), _path(std::move(known_path)), _time(time), _wall(wall), _limits(limits) {
+    : _dead_after(dead_after), _forget_after(forget_after), _known(std::move(known)), _time(time), _wall(wall), _limits(limits) {
   contract::Lock lock(_mutex);
   _self = std::move(self);
   load();
 }
 
 void Membership::load() {
-  if (_path.empty() || !std::filesystem::exists(_path)) return;
-  const auto size = std::filesystem::file_size(_path);
-  if (size > _limits.max_bytes) throw std::runtime_error("known-node roster is too large");
-  std::ifstream input(_path, std::ios::binary);
-  net::Bytes bytes(static_cast<size_t>(size));
-  if (!input || (size && !input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))))
-    throw std::runtime_error("cannot read known-node roster " + _path.string());
+  if (!_known) return;
+  const auto stat = _known.files->stat(_known.path);
+  if (!stat && stat.error().kind == storage::ErrorClass::absent) return;
+  if (!stat) throw std::runtime_error("cannot read known-node roster " + _known.path.string() + ": " + storage::describe(stat.error()));
+  if (stat.value().size > _limits.max_bytes) throw std::runtime_error("known-node roster is too large");
+  auto held = storage::read_whole(*_known.files, _known.path);
+  if (!held) throw std::runtime_error("cannot read known-node roster " + _known.path.string() + ": " + storage::describe(held.error()));
+  const auto& bytes = held.value();
   net::Reader reader(bytes);
   if (reader.fixed<8>() != magic) throw net::DecodeError("bad known-node roster magic");
   const auto count = reader.u32();
@@ -94,7 +94,7 @@ void Membership::load() {
 }
 
 Membership::Encoded Membership::encode_locked() {
-  if (_path.empty()) return {};
+  if (!_known) return {};
   if (_nodes.size() > _limits.max_nodes) throw std::runtime_error("too many known nodes");
   if (_resets.size() > _limits.max_resets) throw std::runtime_error("too many identity association resets");
   std::vector<const Known*> ordered;
@@ -130,11 +130,11 @@ Membership::Encoded Membership::encode_locked() {
 }
 
 void SequencedFile::write(uint64_t sequence, const std::string& bytes) {
-  if (_path.empty()) return;
+  if (!_at) return;
   contract::Lock lock(_mutex);
   // Encoded later, written already: this one is older.
   if (sequence <= _written) return;
-  identity::durable_replace_file(_path, bytes);
+  identity::durable_replace_file(_at.path, bytes, *_at.files);
   _written = sequence;
 }
 

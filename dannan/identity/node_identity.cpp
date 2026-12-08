@@ -7,8 +7,8 @@
 
 #include "dannan/identity/node_identity.h"
 
+#include <cctype>
 #include <cstring>
-#include <fstream>
 #include <stdexcept>
 #include <string>
 
@@ -31,23 +31,25 @@ StateLock::StateLock(const std::filesystem::path& root, std::string_view name, s
 
 StateLock::~StateLock() = default;
 
-NodeId load_or_create_node_id(const std::filesystem::path& state) {
-  std::filesystem::create_directories(state);
+NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs) {
+  durable_create_directories(state, 0777, fs);
   const auto file = state / "node-id";
-  if (std::filesystem::exists(file)) {
-    std::ifstream input(file);
-    std::string text;
-    input >> text;
+  auto held = storage::read_whole(fs, file);
+  if (held) {
+    std::string text(held.value().begin(), held.value().end());
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.pop_back();
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) text.erase(text.begin());
     const auto id = NodeId::parse(text);
     if (!id) throw std::runtime_error("invalid node id in " + file.string());
     return *id;
   }
+  if (held.error().kind != storage::ErrorClass::absent) throw std::runtime_error("cannot read the node id: " + storage::describe(held.error()));
   const auto id = NodeId::random();
-  durable_replace_file(file, to_string(id) + "\n");
+  durable_replace_file(file, to_string(id) + "\n", fs);
   return id;
 }
 
-NodeIdentity::NodeIdentity(const std::filesystem::path& state, std::optional<ClusterKey> cluster_key, std::optional<NodeId> epoch)
-    : key(std::move(cluster_key)), id(load_or_create_node_id(state)), durability_epoch(epoch ? *epoch : NodeId::random()) {}
+NodeIdentity::NodeIdentity(const std::filesystem::path& state, storage::FileSystem& fs, std::optional<ClusterKey> cluster_key, std::optional<NodeId> epoch)
+    : key(std::move(cluster_key)), id(load_or_create_node_id(state, fs)), durability_epoch(epoch ? *epoch : NodeId::random()) {}
 
 }  // namespace dannan::identity

@@ -82,8 +82,9 @@ int main(int argc, char** argv) {
     // HKDF-SHA384), so the settings name no algorithm.
     const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
     const auto hkdf384 = std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384);
+    dannan::storage::PosixFileSystem files;
     const auto read_key = [&](const fs::path& path) {
-      return dannan::identity::load_cluster_key(dannan::storage::posix_file_system(), path, sha384, hkdf384, dannan::identity::cluster_key_v2);
+      return dannan::identity::load_cluster_key(files, path, sha384, hkdf384, dannan::identity::cluster_key_v2);
     };
     const auto config = dannan::config::node_config(settings, read_key);
     std::printf("NodeConfig: state %s, port %u\n", config.state_path.string().c_str(), config.port);

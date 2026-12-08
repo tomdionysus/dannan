@@ -16,6 +16,7 @@
 #include "dannan/crypto/suite.h"
 #include "dannan/identity/argon2.h"
 #include "dannan/identity/secure_memory.h"
+#include "dannan/storage/file_system.h"
 
 // Node key custody: what a node holds that must never be on disk in clear. The node's private key
 // (the Suite's identity algorithm, ML-DSA-65 in the stack's root; the key the node's certificate
@@ -67,16 +68,17 @@ struct CustodyV1 {
 };
 
 // A node's custody, open. Immutable; thread-safe. It signs and derives through the Suite it was
-// opened with, which must outlive it.
+// opened with, which must outlive it. Every file it reads or writes, the credential included, goes
+// through the FileSystem each call is given.
 class KeyCustody {
  public:
-  static bool exists(const std::filesystem::path& state);
+  static bool exists(storage::FileSystem& files, const std::filesystem::path& state);
   // Makes custody: a fresh node key (the Suite's identity algorithm) and seal root, sealed under
   // the root the source names. For a credential the root is new and returned, for the operator to
   // seal and never to store in clear; for a passphrase nothing is returned. Throws
   // std::runtime_error if custody exists: it is never replaced. Waits on the state device (and
   // the password hash).
-  static std::optional<Secret> create(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
+  static std::optional<Secret> create(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
   // Makes custody as create() does, under the root the source already
   // holds rather than a new one (0.13.0, Lugh's P8.1): for a credential, the
   // loaded credential's bytes (32 raw, or 64 hex digits), so an install
@@ -85,25 +87,27 @@ class KeyCustody {
   // written, so a credential not loaded or not a key leaves no custody.
   // Throws std::runtime_error if custody exists, or for a credential it
   // cannot read. Waits on the state device (and the password hash).
-  static void adopt(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
+  static void adopt(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
   // Throws std::runtime_error, saying what is wrong in the operator's terms:
   // no custody, a version 1 custody to upgrade, the credential missing, a root that does not open
   // it (wrong, or the file altered), or a node key of an algorithm the Suite does not sign with.
   // Waits on the state device (and the password hash).
-  static KeyCustody open(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
+  static KeyCustody open(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
 
   // Makes custody and opens it, the new credential root (if any) kept in
   // memory rather than read back from where systemd will put it: for a
   // tool that makes a key and uses it at once (dannan-ca init). The root is
   // returned as create() returns it.
-  static std::pair<KeyCustody, std::optional<Secret>> create_and_open(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite);
+  static std::pair<KeyCustody, std::optional<Secret>> create_and_open(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source,
+                                                                      const crypto::Suite& suite);
 
   // Rewrites a version 1 custody as version 2 under the same root: the seal root kept, a new node
   // key made, and the sealed counters beside it (identity/sealed_counters.h) re-sealed under the
   // key the new custody derives for them. Safe to run again after a crash: counters already
   // re-sealed are left alone. Throws std::runtime_error for no custody, one already version 2, or
   // one the root does not open. The node is stopped while it runs. Waits on the state device.
-  static KeyCustody upgrade(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, const CustodyV1& v1);
+  static KeyCustody upgrade(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
+                            const CustodyV1& v1);
 
   // The node key, PKCS#8 in secure memory, for the Suite's Signer and Certificates.
   const Secret& node_key() const noexcept { return _node_key; }
@@ -124,8 +128,10 @@ class KeyCustody {
 
  private:
   KeyCustody(const crypto::Suite& suite, Secret node_key, Secret seal_root);
-  static KeyCustody open_with(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, const Secret* root);
-  static std::optional<Secret> make(const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite, bool adopted);
+  static KeyCustody open_with(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
+                              const Secret* root);
+  static std::optional<Secret> make(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
+                                    bool adopted);
 
   const crypto::Signer& _signer;
   const crypto::Kdf& _kdf;

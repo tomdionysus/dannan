@@ -9,8 +9,6 @@
 
 #include <array>
 #include <chrono>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -46,10 +44,12 @@ void put_magic(net::Writer& writer, std::string_view magic) { writer.raw(std::sp
 
 std::string text_of(std::span<const uint8_t> bytes) { return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; }
 
-std::optional<Bytes> read_file(const std::filesystem::path& path) {
-  std::ifstream input(path, std::ios::binary);
-  if (!input) return std::nullopt;
-  return Bytes((std::istreambuf_iterator<char>(input)), {});
+// None when absent; a file there that cannot be read refuses the import, before anything changes.
+std::optional<Bytes> read_file(storage::FileSystem& files, const std::filesystem::path& path) {
+  auto read = storage::read_whole(files, path);
+  if (read) return Bytes(std::move(read).value());
+  if (read.error().kind == storage::ErrorClass::absent) return std::nullopt;
+  throw ImportRefused(storage::describe(read.error()));
 }
 
 bool starts_with(const Bytes& bytes, std::string_view prefix) {
@@ -223,19 +223,20 @@ struct Change {
 
 }  // namespace
 
-ImportReport import_macha_state(const std::filesystem::path& state, const ImportOptions& options) {
-  if (!std::filesystem::is_directory(state)) throw ImportRefused("no state directory at " + state.string());
+ImportReport import_macha_state(storage::FileSystem& files, const std::filesystem::path& state, const ImportOptions& options) {
+  if (const auto found = files.stat(state); !found || found.value().type != storage::EntryType::directory)
+    throw ImportRefused("no state directory at " + state.string());
   std::optional<identity::StateLock> macha_lock, dannan_lock;
   try {
-    macha_lock.emplace(state, ".macha.lock");
-    dannan_lock.emplace(state, ".dannan.lock");
+    macha_lock.emplace(state, ".macha.lock", files);
+    dannan_lock.emplace(state, ".dannan.lock", files);
   } catch (const std::runtime_error& error) {
     throw ImportRefused(std::string("a node is running on this state: ") + error.what());
   }
-  if (!std::filesystem::exists(state / "node-id")) throw ImportRefused("no node-id in " + state.string() + ": not a node's state");
+  if (!files.stat(state / "node-id")) throw ImportRefused("no node-id in " + state.string() + ": not a node's state");
   identity::NodeId self;
   try {
-    self = identity::load_or_create_node_id(state);
+    self = identity::load_or_create_node_id(state, files);
   } catch (const std::exception& error) {
     throw ImportRefused(error.what());
   }
@@ -249,7 +250,7 @@ ImportReport import_macha_state(const std::filesystem::path& state, const Import
   const auto consider = [&](const char* relative, const char* ours, bool must_read, const std::function<Bytes(const Bytes&, std::string&)>& convert) {
     const auto path = state / relative;
     ImportedFile file{relative, {}, {}};
-    const auto bytes = read_file(path);
+    const auto bytes = read_file(files, path);
     if (!bytes) {
       file.outcome = "absent";
     } else if (starts_with(*bytes, ours)) {
@@ -271,17 +272,17 @@ ImportReport import_macha_state(const std::filesystem::path& state, const Import
     auto converted = convert_roster(bytes, self, now);
     // Dannan's own loader has the last word, before anything changes.
     const auto check = state / ".known-nodes.import-check";
-    identity::durable_replace_file(check, text_of(converted));
+    identity::durable_replace_file(check, text_of(converted), files);
     try {
       membership::NodeRecord local;
       local.id = self;
-      const membership::Membership loaded(local, std::chrono::seconds(30), check);
+      const membership::Membership loaded(local, std::chrono::seconds(30), storage::Location(files, check));
       detail = std::to_string(loaded.all().size() - 1) + " node(s), " + std::to_string(loaded.identity_resets().size()) + " reset(s)";
     } catch (...) {
-      std::filesystem::remove(check);
+      (void)files.remove(check);
       throw;
     }
-    std::filesystem::remove(check);
+    (void)files.remove(check);
     return converted;
   });
   consider("connectivity/inbound.bin", "DNNINB01", false, [](const Bytes& bytes, std::string&) { return convert_inbound(bytes); });
@@ -290,8 +291,8 @@ ImportReport import_macha_state(const std::filesystem::path& state, const Import
   for (const auto& change : changes) {
     auto kept = change.path;
     kept += ".macha";
-    identity::durable_replace_file(kept, text_of(change.original));
-    identity::durable_replace_file(change.path, text_of(change.replacement));
+    identity::durable_replace_file(kept, text_of(change.original), files);
+    identity::durable_replace_file(change.path, text_of(change.replacement), files);
   }
   return report;
 }

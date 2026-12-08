@@ -13,8 +13,8 @@
 // startup stall gate; a blocking construction cancelled by the stop token.
 
 #include <gtest/gtest.h>
-#include <unistd.h>
 
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -22,6 +22,7 @@
 #include <thread>
 
 #include "dannan/status/observation.h"
+#include "dannan/storage/faulting_file_system.h"
 #include "dannan/supervise/registry.h"
 #include "dannan/supervise/startup.h"
 #include "dannan/supervise/supervised.h"
@@ -35,9 +36,9 @@ namespace {
 
 using namespace std::chrono_literals;
 
-SupervisorOptions options(const std::filesystem::path& dir = {}) {
+SupervisorOptions options(storage::Location plugins = {}) {
   SupervisorOptions out;
-  out.plugin_dir = dir;
+  out.plugins = std::move(plugins);
   out.entry_symbol = "dannan_test_subsystem_entry";
   out.build_identity = "dannan test build";
   out.policy.initial_backoff = 10ms;
@@ -162,7 +163,8 @@ TEST(Supervisor, StopCancelsABlockingConstruction) {
 // Plugins come from the directory, each checked against this build before
 // any of its code is called.
 TEST(Supervisor, LoadsPluginsAndRefusesAnotherBuild) {
-  Supervisor supervisor(options(DANNAN_TEST_PLUGIN_DIR));
+  storage::PosixFileSystem files;
+  Supervisor supervisor(options(storage::Location(files, DANNAN_TEST_PLUGIN_DIR)));
   supervisor.start({});
   EXPECT_TRUE(eventually([&] { return status_of(supervisor, "running") && status_of(supervisor, "running")->state == SubsystemState::running; }));
   EXPECT_EQ(status_of(supervisor, "mismatched")->state, SubsystemState::disabled);
@@ -175,9 +177,10 @@ TEST(Supervisor, LoadsPluginsAndRefusesAnotherBuild) {
 }
 
 TEST(Supervisor, APluginsStopMayWrite) {
+  storage::PosixFileSystem files;
   test::TempDir dir;
   const auto marker = (dir.path() / "stopped").string();
-  Supervisor supervisor(options(DANNAN_TEST_PLUGIN_DIR));
+  Supervisor supervisor(options(storage::Location(files, DANNAN_TEST_PLUGIN_DIR)));
   SubsystemContext context;
   context.host = marker;
   supervisor.start(context);
@@ -190,7 +193,8 @@ TEST(Supervisor, APluginsStopMayWrite) {
 }
 
 TEST(Supervisor, AMissingPluginDirectoryLoadsNone) {
-  Supervisor supervisor(options("/nonexistent/plugins"));
+  storage::PosixFileSystem files;
+  Supervisor supervisor(options(storage::Location(files, "/nonexistent/plugins")));
   supervisor.start({});
   EXPECT_TRUE(supervisor.statuses().empty());
 }
@@ -306,8 +310,9 @@ TEST(Supervisor, AStopThatThrowsIsJournalled) {
 }
 
 TEST(Supervisor, AnEmptyDirectoryLoadsNone) {
+  storage::PosixFileSystem files;
   test::TempDir empty;
-  Supervisor supervisor(options(empty.path()));
+  Supervisor supervisor(options(storage::Location(files, empty.path())));
   supervisor.start({});
   EXPECT_TRUE(supervisor.statuses().empty());
   supervisor.stop();
@@ -358,10 +363,11 @@ TEST(Supervisor, AFaultedInstanceGoesBeforeItsReplacement) {
 // A throw that is not a std::exception, out of the recorder's window, is recorded by its
 // supervised loop; it does not end the process.
 TEST(SupervisedThreads, ANonStandardThrowFromTheRecorderIsRecorded) {
+  storage::PosixFileSystem files;
   test::TempDir dir;
   SupervisedThreads threads(1ms, 5ms);
   status::Observations registry;
-  auto log = std::make_shared<status::ObservationLog>(dir.path() / "observations.jsonl", 1 << 20);
+  auto log = std::make_shared<status::ObservationLog>(files, dir.path() / "observations.jsonl", 1 << 20);
   status::ObservationRecorder recorder(
       registry, log, "v", 1ms, []() -> std::map<std::string, uint64_t> { throw 42; }, &contract::system_wall_clock(), &threads);
   recorder.start();
@@ -518,8 +524,9 @@ TEST(StartupStallGate, StallsOnNoProgressNotOnSlowness) {
 
 // The plugin lines, level and words (first cutover, section 5).
 TEST(Supervisor, ThePluginsThatCannotRunAreJournalled) {
+  storage::PosixFileSystem files;
   auto log = std::make_shared<test::RecordingSink>();
-  auto settings = options(DANNAN_TEST_PLUGIN_DIR);
+  auto settings = options(storage::Location(files, DANNAN_TEST_PLUGIN_DIR));
   settings.log = log;
   settings.system_name = "macha";
   {
@@ -538,24 +545,61 @@ TEST(Supervisor, ThePluginsThatCannotRunAreJournalled) {
       1u);
 }
 
+// A listing the disk refuses is warned of, naming the directory; one that is not there is not
+// (AMissingPluginDirectoryLoadsNone). The refusal is the faulting disk's, so it holds as root.
 TEST(Supervisor, ADirectoryThatCannotBeListedIsWarnedOf) {
-  // Permission bits do not stop root listing a directory, so as root there is
-  // nothing this case can lock.
-  if (::geteuid() == 0) GTEST_SKIP() << "running as root, which lists a directory whatever its permissions";
   test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
   const auto locked = dir.path() / "locked";
   std::filesystem::create_directories(locked);
-  std::filesystem::permissions(locked, std::filesystem::perms::none);
+  files.arm({locked, storage::listing, EACCES});
   auto log = std::make_shared<test::RecordingSink>();
-  auto settings = options(locked);
+  auto settings = options(storage::Location(files, locked));
   settings.log = log;
   {
     Supervisor supervisor(settings);
     supervisor.start({});
+    EXPECT_TRUE(supervisor.statuses().empty());
     supervisor.stop();
   }
-  std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
   EXPECT_EQ(log->count(status::LogLevel::warn, "subsystem plugin discovery failed dir=" + locked.string() + " error="), 1u);
+}
+
+// A library's usual name is a link to its versioned file: a link to a plugin loads as the plugin,
+// under the link's name.
+TEST(Supervisor, ALinkToAPluginLoadsUnderItsOwnName) {
+  storage::PosixFileSystem files;
+  test::TempDir dir;
+  std::filesystem::create_symlink(std::filesystem::path(DANNAN_TEST_PLUGIN_DIR) / "running.so", dir.path() / "linked.so");
+  Supervisor supervisor(options(storage::Location(files, dir.path())));
+  supervisor.start({});
+  EXPECT_TRUE(eventually([&] { return status_of(supervisor, "linked") && status_of(supervisor, "linked")->state == SubsystemState::running; }));
+  supervisor.stop();
+}
+
+// A link that names no file (dangling, a directory, or one the disk will not stat) is not a
+// candidate: nothing is loaded or refused for it.
+TEST(Supervisor, ALinkThatNamesNoFileIsPassedOver) {
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  std::filesystem::create_directories(dir.path() / "sub");
+  std::filesystem::create_symlink(dir.path() / "absent.so.1", dir.path() / "dangling.so");
+  std::filesystem::create_symlink(dir.path() / "sub", dir.path() / "directory.so");
+  std::filesystem::create_symlink(std::filesystem::path(DANNAN_TEST_PLUGIN_DIR) / "running.so", dir.path() / "unstatable.so");
+  files.arm({dir.path() / "unstatable.so", storage::stating, EIO});
+  auto log = std::make_shared<test::RecordingSink>();
+  auto settings = options(storage::Location(files, dir.path()));
+  settings.log = log;
+  {
+    Supervisor supervisor(settings);
+    supervisor.start({});
+    EXPECT_TRUE(supervisor.statuses().empty());
+    supervisor.stop();
+  }
+  EXPECT_EQ(log->count(status::LogLevel::warn, ""), 0u);
+  EXPECT_EQ(log->count(status::LogLevel::error, ""), 0u);
 }
 
 TEST(Supervisor, AStopThatThrowsAnythingElseIsJournalled) {

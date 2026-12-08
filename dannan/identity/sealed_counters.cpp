@@ -8,7 +8,6 @@
 #include "dannan/identity/sealed_counters.h"
 
 #include <array>
-#include <fstream>
 #include <stdexcept>
 
 #include "dannan/identity/crypto.h"
@@ -32,15 +31,17 @@ std::span<const uint8_t, 32> key_span(const Secret& key) {
 
 }  // namespace
 
-SealedCounters::SealedCounters(std::filesystem::path state, Secret key) : _path(std::move(state) / "identity" / "counters"), _key(std::move(key)) {
+SealedCounters::SealedCounters(storage::FileSystem& files, std::filesystem::path state, Secret key)
+    : _files(files), _path(std::move(state) / "identity" / "counters"), _key(std::move(key)) {
   (void)key_span(_key);
-  if (!std::filesystem::exists(_path)) return;
   const auto refused = [&](const std::string& why) { return std::runtime_error("node-local counters at " + _path.string() + " " + why); };
-  const auto size = std::filesystem::file_size(_path);
-  if (size > max_file) throw refused("are not a counters file");
-  net::Bytes bytes(static_cast<size_t>(size));
-  std::ifstream input(_path, std::ios::binary);
-  if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) throw refused("cannot be read");
+  auto stat = _files.stat(_path);
+  if (!stat && stat.error().kind == storage::ErrorClass::absent) return;
+  if (!stat) throw refused("cannot be read: " + storage::describe(stat.error()));
+  if (stat.value().size > max_file) throw refused("are not a counters file");
+  auto held = storage::read_whole(_files, _path);
+  if (!held) throw refused("cannot be read: " + storage::describe(held.error()));
+  const auto& bytes = held.value();
   try {
     net::Reader reader(bytes);
     if (reader.fixed<8>() != magic) throw refused("are not a counters file");
@@ -134,7 +135,7 @@ void SealedCounters::write() {
   file.fixed(sealed.nonce);
   file.fixed(sealed.tag);
   file.raw(sealed.ciphertext);
-  durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(file.data().data()), file.data().size()));
+  durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(file.data().data()), file.data().size()), _files);
   _dirty = false;
 }
 
