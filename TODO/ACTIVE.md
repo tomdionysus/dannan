@@ -280,6 +280,12 @@ once they are on apt.
 
 ## Decisions
 
+- **The cluster wire's hybrid is already 0.15.0's** (answered to the coordinator, 2026-12-08, after
+  Mimir's audit of 0.14.1 found it classical): step (c1) made the wire version 3 only, with
+  X25519MLKEM768 and ML-DSA-65 through the Suite, and refuses any other key exchange. No classical
+  path is kept on the cluster wire: it is internal, and the maintainer accepts non-PQC "for
+  external systems only". The classical code stays in the library as adapters. Every cluster
+  (Macha, Mimir, Lir, Dagda's peers) moves to 0.15.0 together, as already decided.
 - **Membership belongs to Dannan and Dagda** (the maintainer, 2026-12-08, relayed by Mimir and the
   coordinator: "membership should be handled by dannan and dagda"). Mimir drops its own slot
   moves and replica picking and follows the replica set Dannan's placement names for a slot. So
