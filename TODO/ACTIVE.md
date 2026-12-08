@@ -246,6 +246,14 @@ already done, and none of these is): atomic commit (item 26), `check_openapi`, a
    - the peer-witnessed high-water mark;
    - loader promotion at the peer, with its design going to Macha first;
    - Kvasir's sync-free current read, after its simulator run.
+6. **Placement with transfer** (the membership ruling, 2026-12-08; unscheduled, not started).
+   Placement today is computed: rendezvous hashing over the roster, so a join changes the replica
+   set it names for a slot at once, and nothing moves the slot's state first. Needed: a placement
+   change that is staged, so the new replicas get the state, the old set is fenced, and only
+   then is the new set named, with evidence and a deadline. Design note first, and settle with
+   Dagda which half is whose (likely Dannan the staged, fenced placement and its notice; Dagda
+   the data movement for what it stores). Its release falls after 0.16.0's frozen list unless the
+   maintainer puts it earlier.
 
 **After the mission (0.15.0), first:** link, don't copy (Decisions). Package sha1dc as
 `libsha1dc-dev` (its own stack repository) and link it. Rewrite test/package/boost-first to use an
@@ -269,6 +277,12 @@ once they are on apt.
 
 ## Decisions
 
+- **Membership belongs to Dannan and Dagda** (the maintainer, 2026-12-08, relayed by Mimir and the
+  coordinator: "membership should be handled by dannan and dagda"). Mimir drops its own slot
+  moves and replica picking and follows the replica set Dannan's placement names for a slot. So
+  a node can join a running Mimir cluster only once placement moves a slot's state to its new
+  replica set before naming that set (item 6 under "After 0.15.0"). Until then a Mimir cluster is
+  its founding nodes.
 - **http is not in Ports** (step 4, 2026-12-07): `http::Requester` is the port and
   `http::Client` its adapter, but a Node root would have to build a `dns::Resolver` (which reads
   resolv.conf and can throw) for a port Node never uses. It joins the network port and io runner
