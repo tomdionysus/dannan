@@ -81,6 +81,15 @@ pushed to origin and forge.
    - `identity/node_id.cpp` draws from the Entropy port, not the free `identity::random_bytes`.
    - Several nodes in one process, each with its own root (Ath's ask).
    - The IoC check test itself.
+4b. **Argon2 costs unbounded** (reported 2026-12-08 by the coordinator, from Lugh's TSan and ASan
+   legs; not started, ask the maintainer first). `make_password` has accepted any well-formed
+   Argon2 memory, time and parallelism since 0.13.0, and one leg tried a 2 TiB allocation. The
+   coordinator asks for a documented ceiling that refuses with evidence, test first, in 0.15.0 if
+   it fits. To weigh against "no nanny code" and "consumer asks checked": a caller's own costs are
+   the caller's option, but costs read from a stored PHC string (`verify`) are untrusted input, and
+   that is the case for a real bound. Question for the maintainer on resume: a ceiling for both, or
+   a caller-set ceiling with a default, applied to stored strings in any case? Lugh already
+   refuses on its side. Tell the coordinator which release it lands in.
 4a. **Partition: who has a vote** (the maintainer, 2026-12-08; in 0.15.0). The design and its
    nine steps are `TODO/2026-12-08-partition-presence.md`. After the clock defaults compile.
    Tell Lugh, Lir, Macha and a private project when it lands.
