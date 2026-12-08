@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-08 (resumed; the clock defaults done). 0.15.0 is being built.
+Last updated: 2026-12-08 (the partition reading landed). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -24,18 +24,14 @@ coordinating session before the tag; keep the gate whole.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
 pushed to origin and forge. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
-4's Ports commit, and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
+4's Ports commit, the partition reading (a4ef1b9), and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
 
 **Next, in order. Each step is test first.**
-1. **Partition: who has a vote** (4a). The design and its nine steps are
-   `TODO/2026-12-08-partition-presence.md`. Tell Lugh, Lir, Macha and a private project when it lands.
-   - Steps 1 to 8 committed; full suite on build-4 1574 of 1574 (225 s). Docs written: docs/guide/membership.md ("Votes", "Partitions"), docs/config.md's two
-     keys, the CHANGELOG's entries. There is no upgrading.md here; the CHANGELOG carries it.
-   - Next: step 9's notes to
-     Lugh, Lir, Macha and a private project (what changed in `Partition`, that `majority` stays, the
-     stand-down and timeout, the clean stop's notice), and the handoff in COMPLETED.md.
+1. **Partition: who has a vote** (4a). Done: a4ef1b9, build-4 1574 of 1574 (COMPLETED.md). Lir
+   and a private project told 2026-12-08. Owed: the same note to Lugh and Macha, whose sessions are not
+   running (the text is in COMPLETED.md's entry).
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
    - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
      both in.

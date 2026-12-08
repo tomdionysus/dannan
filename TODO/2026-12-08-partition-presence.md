@@ -1,6 +1,7 @@
 # Partition: who has a vote
 
-2026-12-08, second version. Decided by the maintainer the same day (see "Decided"); not built yet.
+2026-12-08, second version. Decided by the maintainer the same day (see "Decided"). Built in
+a4ef1b9 for 0.15.0, steps 1 to 9.
 
 The first version of this document said a draining node stops being present the moment it
 announces the drain. That was wrong: it could give both sides of a split a majority (see "Why
@@ -173,6 +174,8 @@ Tests first, each written from this document and seen to fail before the code.
 9. **Docs and consumers.** The contract's text in context.h, `docs/` where partition is
    described, upgrading.md, the CHANGELOG, the laws cited by number, and a note to every
    session whose project reads `partition()` (Lugh, Lir, Macha, a private project).
+   Built: context.h, docs/guide/membership.md, docs/config.md and the CHANGELOG (which carries
+   the upgrade notes; there is no upgrading.md). Lir and a private project told; Lugh and Macha owed.
 
 Simulation tests cover the split cases end to end: drain then split, a drain cancelled during a
 split (recorded as the known limit, not fixed), a long split with the timeout set (recorded as
