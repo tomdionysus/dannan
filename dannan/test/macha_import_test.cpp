@@ -74,6 +74,8 @@ Bytes read(const std::filesystem::path& path) {
 struct State {
   test::TempDir dir;
   storage::PosixFileSystem files;
+  test::SteppedTime time;
+  test::SteppedWall wall;
   std::filesystem::path path = dir.path() / "state";
   explicit State(std::string_view self = node_a) {
     std::filesystem::create_directories(path);
@@ -95,14 +97,14 @@ membership::Membership load(State& state, test::SteppedTime& time, test::Stepped
   self.id = id_of(node_a);
   self.host = "127.0.0.1";
   self.port = 1;
-  return membership::Membership(self, 30s, storage::Location(state.files, state.roster()), std::chrono::milliseconds::max(), &time, &wall);
+  return membership::Membership(self, 30s, &time, &wall, storage::Location(state.files, state.roster()), std::chrono::milliseconds::max());
 }
 
 TEST(MachaImport, ARealRosterKeepsItsNodesAndItsTombstone) {
   State state;
   const auto original = from_hex(tombstone_roster);
   write(state.roster(), original);
-  const auto report = import_macha_state(state.files, state.path);
+  const auto report = import_macha_state(state.files, state.time, state.wall, state.path);
   EXPECT_EQ(outcome(report, "membership/known-nodes.bin").outcome, "imported");
   EXPECT_EQ(read(state.path / "membership" / "known-nodes.bin.macha"), original);
   test::SteppedTime time;
@@ -154,7 +156,7 @@ TEST(MachaImport, OlderRostersAreReadAsMachaReadsThem) {
     write(state.roster(), older_roster(version));
     ImportOptions options;
     options.now_unix_ms = [] { return uint64_t{5000}; };
-    (void)import_macha_state(state.files, state.path, options);
+    (void)import_macha_state(state.files, state.time, state.wall, state.path, options);
     test::SteppedTime time;
     test::SteppedWall wall(6000);
     auto members = load(state, time, wall);
@@ -172,7 +174,7 @@ TEST(MachaImport, ARosterThatCannotBeTrustedRefusesAndChangesNothing) {
     State state;
     write(state.roster(), bytes);
     write(state.inbound(), from_hex("4d414348494e4231010000000000000001000000007"));
-    EXPECT_THROW((void)import_macha_state(state.files, state.path), ImportRefused) << why;
+    EXPECT_THROW((void)import_macha_state(state.files, state.time, state.wall, state.path), ImportRefused) << why;
     EXPECT_EQ(read(state.roster()), bytes) << why;
     EXPECT_FALSE(std::filesystem::exists(state.roster().string() + ".macha")) << why;
   };
@@ -183,7 +185,7 @@ TEST(MachaImport, ARosterThatCannotBeTrustedRefusesAndChangesNothing) {
   // Names this node itself.
   State state(node_b);
   write(state.roster(), from_hex(tombstone_roster));
-  EXPECT_THROW((void)import_macha_state(state.files, state.path), ImportRefused);
+  EXPECT_THROW((void)import_macha_state(state.files, state.time, state.wall, state.path), ImportRefused);
 }
 
 Bytes macha_inbound(bool capable, uint64_t decided, const std::string& source) {
@@ -198,7 +200,7 @@ Bytes macha_inbound(bool capable, uint64_t decided, const std::string& source) {
 TEST(MachaImport, TheInboundAnswerCarriesAcross) {
   State state;
   write(state.inbound(), macha_inbound(false, 1234, std::string("probe:") + node_b));
-  EXPECT_EQ(outcome(import_macha_state(state.files, state.path), "connectivity/inbound.bin").outcome, "imported");
+  EXPECT_EQ(outcome(import_macha_state(state.files, state.time, state.wall, state.path), "connectivity/inbound.bin").outcome, "imported");
   test::SteppedWall wall(5000);
   reach::InboundResolver resolver(reach::Inbound::automatic, state.files, state.path, &wall);
   EXPECT_FALSE(resolver.capable());
@@ -247,7 +249,7 @@ Bytes macha_telemetry() {
 TEST(MachaImport, TelemetryFieldsMoveToTheCoreAndTheHostedTable) {
   State state;
   write(state.telemetry(), macha_telemetry());
-  const auto report = import_macha_state(state.files, state.path);
+  const auto report = import_macha_state(state.files, state.time, state.wall, state.path);
   const auto& file = outcome(report, "telemetry/last-known.bin");
   EXPECT_EQ(file.outcome, "imported");
   EXPECT_NE(file.detail.find("1 unknown field"), std::string::npos) << file.detail;
@@ -273,7 +275,7 @@ TEST(MachaImport, ABadObservationalFileIsIgnoredNotFatal) {
   const Bytes junk{'j', 'u', 'n', 'k'};
   write(state.telemetry(), junk);
   write(state.inbound(), junk);
-  const auto report = import_macha_state(state.files, state.path);
+  const auto report = import_macha_state(state.files, state.time, state.wall, state.path);
   EXPECT_EQ(outcome(report, "telemetry/last-known.bin").outcome, "ignored");
   EXPECT_EQ(outcome(report, "connectivity/inbound.bin").outcome, "ignored");
   EXPECT_EQ(outcome(report, "membership/known-nodes.bin").outcome, "absent");
@@ -286,12 +288,12 @@ TEST(MachaImport, ASecondRunChangesNothingAndADryRunNothingAtAll) {
   write(state.roster(), roster);
   ImportOptions dry;
   dry.dry_run = true;
-  EXPECT_EQ(outcome(import_macha_state(state.files, state.path, dry), "membership/known-nodes.bin").outcome, "imported");
+  EXPECT_EQ(outcome(import_macha_state(state.files, state.time, state.wall, state.path, dry), "membership/known-nodes.bin").outcome, "imported");
   EXPECT_EQ(read(state.roster()), roster);
   EXPECT_FALSE(std::filesystem::exists(state.roster().string() + ".macha"));
-  (void)import_macha_state(state.files, state.path);
+  (void)import_macha_state(state.files, state.time, state.wall, state.path);
   const auto imported = read(state.roster());
-  EXPECT_EQ(outcome(import_macha_state(state.files, state.path), "membership/known-nodes.bin").outcome, "already");
+  EXPECT_EQ(outcome(import_macha_state(state.files, state.time, state.wall, state.path), "membership/known-nodes.bin").outcome, "already");
   EXPECT_EQ(read(state.roster()), imported);
   EXPECT_EQ(read(state.roster().string() + ".macha"), roster);
 }
@@ -301,12 +303,14 @@ TEST(MachaImport, ARunningNodeOrMissingIdRefuses) {
     State state;
     write(state.roster(), from_hex(tombstone_roster));
     identity::StateLock held(state.path, lock, state.files);
-    EXPECT_THROW((void)import_macha_state(state.files, state.path), ImportRefused) << lock;
+    EXPECT_THROW((void)import_macha_state(state.files, state.time, state.wall, state.path), ImportRefused) << lock;
   }
   test::TempDir empty;
   storage::PosixFileSystem files;
-  EXPECT_THROW((void)import_macha_state(files, empty.path()), ImportRefused);
-  EXPECT_THROW((void)import_macha_state(files, empty.path() / "nothing"), ImportRefused);
+  test::SteppedTime time;
+  test::SteppedWall wall;
+  EXPECT_THROW((void)import_macha_state(files, time, wall, empty.path()), ImportRefused);
+  EXPECT_THROW((void)import_macha_state(files, time, wall, empty.path() / "nothing"), ImportRefused);
 }
 
 // A state file there that cannot be read (a permission, a disk error) refuses the import, as an
@@ -323,7 +327,7 @@ TEST(MachaImport, AStateFileThatCannotBeReadRefusesAndChangesNothing) {
     write(state.telemetry(), telemetry);
     storage::FaultingFileSystem files(state.files);
     files.arm({state.path / name, storage::reading, EACCES});
-    EXPECT_THROW((void)import_macha_state(files, state.path), ImportRefused) << name;
+    EXPECT_THROW((void)import_macha_state(files, state.time, state.wall, state.path), ImportRefused) << name;
     EXPECT_EQ(read(state.roster()), roster) << name;
     EXPECT_EQ(read(state.inbound()), inbound) << name;
     EXPECT_EQ(read(state.telemetry()), telemetry) << name;
@@ -369,7 +373,7 @@ TEST(MachaImport, ALargeRosterWithEveryKindOfResetArrives) {
   reset("192.0.2.2", 0, identity::NodeId{}, 2);     // every port, every id
   reset("192.0.2.3", 7437, identity::NodeId{}, 3);  // one endpoint, every id
   write(state.roster(), writer.take());
-  const auto report = import_macha_state(state.files, state.path);
+  const auto report = import_macha_state(state.files, state.time, state.wall, state.path);
   EXPECT_NE(outcome(report, "membership/known-nodes.bin").detail.find("65536 node(s), 3 reset(s)"), std::string::npos)
       << outcome(report, "membership/known-nodes.bin").detail;
   test::SteppedTime time;
@@ -403,7 +407,7 @@ TEST(MachaImport, RollingBackRestoresEveryFileExactly) {
   write(state.roster(), roster);
   write(state.inbound(), inbound);
   write(state.telemetry(), telemetry);
-  (void)import_macha_state(state.files, state.path);
+  (void)import_macha_state(state.files, state.time, state.wall, state.path);
   for (const auto& path : {state.roster(), state.inbound(), state.telemetry()}) {
     EXPECT_NE(read(path), read(path.string() + ".macha"));
     std::filesystem::copy_file(path.string() + ".macha", path, std::filesystem::copy_options::overwrite_existing);

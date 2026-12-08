@@ -293,7 +293,7 @@ std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes, uint
   return out;
 }
 
-TelemetryStore::TelemetryStore(identity::NodeId self, storage::Location persisted, const contract::TimeSource* time, const contract::WallClock* wall,
+TelemetryStore::TelemetryStore(identity::NodeId self, const contract::TimeSource* time, const contract::WallClock* wall, storage::Location persisted,
                                std::vector<uint16_t> layout, std::optional<identity::NodeId> boot, TelemetryPersistence limits)
     : _limits(limits),
       _self(self),

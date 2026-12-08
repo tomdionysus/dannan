@@ -49,7 +49,7 @@ class ClassWaits {
     std::chrono::milliseconds cancellation_poll{0};
   };
 
-  explicit ClassWaits(const contract::TimeSource* time = &contract::steady_time_source()) : _time(time) {}
+  explicit ClassWaits(const contract::TimeSource* time) : _time(time) {}
 
   // Waits until `available()`. A stop, a cancel or a passed deadline is looked at first, so
   // one that has happened gives up even when there is room, as Macha's arbiter does: a

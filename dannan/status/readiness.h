@@ -95,7 +95,7 @@ class Readiness {
  public:
   /// @param planes planes declared from the start.
   /// @param wall the wall clock times and expiries are read on; it must outlive this.
-  explicit Readiness(std::vector<std::string> planes = {}, const contract::WallClock* wall = &contract::system_wall_clock());
+  explicit Readiness(const contract::WallClock* wall, std::vector<std::string> planes = {});
 
   /// Declares a plane, not yet ready, for a hosted system that recovers state of its own. Callable
   /// until the node starts (close_declarations()), so a node is never ready before every plane it

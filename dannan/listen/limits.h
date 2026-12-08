@@ -86,7 +86,7 @@ struct LimitsConfig {
 // backstop above its own. Thread-safe; waits on nothing.
 class Limits {
  public:
-  explicit Limits(LimitsConfig config = {}, const contract::TimeSource* time = &contract::steady_time_source());
+  explicit Limits(const contract::TimeSource* time, LimitsConfig config = {});
 
   enum class Verdict : uint8_t { admitted, address, caller };
   // At accept: whether a connection from `peer` may be served.

@@ -45,7 +45,7 @@ struct ServerOptions {
   // The node's transfer buffers, for its sessions; none, plain allocation.
   std::shared_ptr<sched::BufferPool> buffers;
   std::shared_ptr<TransportTraffic> traffic;
-  const contract::TimeSource* time = &contract::steady_time_source();
+  const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
   // Where the server writes its journal lines; none, nowhere.
   std::shared_ptr<status::LogSink> log;
   // Where the workers' faults are recorded; none, nowhere readable.

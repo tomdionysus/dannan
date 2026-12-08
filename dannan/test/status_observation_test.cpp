@@ -25,6 +25,11 @@
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
+namespace {
+// These read the real wall clock, as they always have.
+const dannan::contract::SystemWallClock real_wall;
+}  // namespace
+
 namespace dannan::status {
 namespace {
 
@@ -423,10 +428,13 @@ TEST(Observation, ASamplerFailureLosesOnlyTheGauges) {
   Observations registry;
   auto log = std::make_shared<ObservationLog>(files, path, 1 << 20, journal);
   int samples = 0;
-  ObservationRecorder recorder(registry, log, "v", std::chrono::hours(1), [&] {
-    if (++samples == 2) throw std::runtime_error("sampler failed");
-    return std::map<std::string, uint64_t>{{"sample", static_cast<uint64_t>(samples)}};
-  });
+  ObservationRecorder recorder(
+      registry, log, "v", std::chrono::hours(1),
+      [&] {
+        if (++samples == 2) throw std::runtime_error("sampler failed");
+        return std::map<std::string, uint64_t>{{"sample", static_cast<uint64_t>(samples)}};
+      },
+      &real_wall);
   recorder.tick(100);
   recorder.tick(200);
   const auto lines = lines_of(path);
@@ -434,7 +442,7 @@ TEST(Observation, ASamplerFailureLosesOnlyTheGauges) {
   EXPECT_NE(lines[0].find("\"sample\":1"), std::string::npos) << lines[0];
   EXPECT_EQ(lines[1].find("sample"), std::string::npos) << lines[1];
   EXPECT_EQ(journal->count(LogLevel::debug, "observation: gauge sampling failed: sampler failed"), 1u);
-  ObservationRecorder strange(registry, log, "v", std::chrono::hours(1), []() -> std::map<std::string, uint64_t> { throw 42; });
+  ObservationRecorder strange(registry, log, "v", std::chrono::hours(1), []() -> std::map<std::string, uint64_t> { throw 42; }, &real_wall);
   EXPECT_ANY_THROW(strange.tick(300));
   EXPECT_EQ(lines_of(path).size(), 2u);
 }
@@ -446,11 +454,11 @@ TEST(Observation, TheRecorderWritesAFinalWindowAndASecondStopNothing) {
   Observations registry;
   auto log = std::make_shared<ObservationLog>(files, path, 1 << 20);
   {
-    ObservationRecorder never(registry, log, "v", std::chrono::milliseconds(1), {});
+    ObservationRecorder never(registry, log, "v", std::chrono::milliseconds(1), {}, &real_wall);
     never.stop();
   }
   EXPECT_FALSE(std::filesystem::exists(path));
-  ObservationRecorder recorder(registry, log, "v", std::chrono::milliseconds(5), {});
+  ObservationRecorder recorder(registry, log, "v", std::chrono::milliseconds(5), {}, &real_wall);
   recorder.start();
   for (int i = 0; i < 2000 && lines_of(path).size() < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   const auto periodic = lines_of(path).size();

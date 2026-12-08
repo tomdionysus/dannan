@@ -168,10 +168,10 @@ class StreamConnector {
  public:
   using Connected = std::function<void(std::shared_ptr<Stream>, std::string)>;
 
-  StreamConnector(boost::asio::io_context& io, ConnectorConfig config, const contract::TimeSource* time = &contract::steady_time_source());
+  StreamConnector(boost::asio::io_context& io, ConnectorConfig config, const contract::TimeSource* time);
   // On an executor of an io context, or a strand of one (Lir's review); any other
   // executor throws std::invalid_argument.
-  StreamConnector(boost::asio::any_io_executor executor, ConnectorConfig config, const contract::TimeSource* time = &contract::steady_time_source());
+  StreamConnector(boost::asio::any_io_executor executor, ConnectorConfig config, const contract::TimeSource* time);
   // Closes what it made, and tells a connection still being made that it failed. Never
   // waits.
   ~StreamConnector();

@@ -223,7 +223,8 @@ struct Change {
 
 }  // namespace
 
-ImportReport import_macha_state(storage::FileSystem& files, const std::filesystem::path& state, const ImportOptions& options) {
+ImportReport import_macha_state(storage::FileSystem& files, const contract::TimeSource& time, const contract::WallClock& wall,
+                                const std::filesystem::path& state, const ImportOptions& options) {
   if (const auto found = files.stat(state); !found || found.value().type != storage::EntryType::directory)
     throw ImportRefused("no state directory at " + state.string());
   std::optional<identity::StateLock> macha_lock, dannan_lock;
@@ -240,10 +241,7 @@ ImportReport import_macha_state(storage::FileSystem& files, const std::filesyste
   } catch (const std::exception& error) {
     throw ImportRefused(error.what());
   }
-  const auto now =
-      options.now_unix_ms
-          ? options.now_unix_ms()
-          : static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+  const auto now = options.now_unix_ms ? options.now_unix_ms() : wall.unix_ms();
 
   ImportReport report;
   std::vector<Change> changes;
@@ -276,7 +274,7 @@ ImportReport import_macha_state(storage::FileSystem& files, const std::filesyste
     try {
       membership::NodeRecord local;
       local.id = self;
-      const membership::Membership loaded(local, std::chrono::seconds(30), storage::Location(files, check));
+      const membership::Membership loaded(local, std::chrono::seconds(30), &time, &wall, storage::Location(files, check));
       detail = std::to_string(loaded.all().size() - 1) + " node(s), " + std::to_string(loaded.identity_resets().size()) + " reset(s)";
     } catch (...) {
       (void)files.remove(check);

@@ -99,7 +99,7 @@ class StreamListener {
  public:
   using Accepted = std::function<void(std::shared_ptr<Stream>)>;
 
-  StreamListener(boost::asio::io_context& io, ListenerConfig config, const contract::TimeSource* time = &contract::steady_time_source());
+  StreamListener(boost::asio::io_context& io, ListenerConfig config, const contract::TimeSource* time);
   ~StreamListener();
   StreamListener(const StreamListener&) = delete;
   StreamListener& operator=(const StreamListener&) = delete;

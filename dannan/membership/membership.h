@@ -67,9 +67,7 @@ class Membership {
   // `known` empty: nothing persisted. `forget_after` is taken as given
   // (0.13.0, the audit: it was raised to twice dead_after). Throws if a roster
   // file exists and cannot be read (DecodeError if corrupt), or is past `limits`.
-  Membership(NodeRecord self, std::chrono::milliseconds dead_after, storage::Location known = {},
-             std::chrono::milliseconds forget_after = std::chrono::milliseconds::max(), const contract::TimeSource* time = &contract::steady_time_source(),
-             const contract::WallClock* wall = &contract::system_wall_clock(), RosterLimits limits = {});
+  Membership(NodeRecord self, std::chrono::milliseconds dead_after, const contract::TimeSource* time, const contract::WallClock* wall, storage::Location known = {}, std::chrono::milliseconds forget_after = std::chrono::milliseconds::max(), RosterLimits limits = {});
   Membership(const Membership&) = delete;
   Membership& operator=(const Membership&) = delete;
 

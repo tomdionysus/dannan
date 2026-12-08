@@ -62,7 +62,9 @@ struct Supervisor::Entry {
   std::jthread lifecycle;
 };
 
-Supervisor::Supervisor(SupervisorOptions options) : _options(std::move(options)), _log(_options.log ? _options.log : status::null_sink(), "subsystem") {}
+Supervisor::Supervisor(SupervisorOptions options) : _options(std::move(options)), _log(_options.log ? _options.log : status::null_sink(), "subsystem") {
+  if (!_options.time) throw std::invalid_argument("a supervisor needs a time source (SupervisorOptions::time)");
+}
 
 Supervisor::~Supervisor() { stop(); }
 
@@ -76,6 +78,7 @@ void Supervisor::add_builtin(std::string name, SubsystemFactory factory) {
 }
 
 void Supervisor::start(SubsystemContext context) {
+  if (!context.time) throw std::invalid_argument("a subsystem context needs a time source (SubsystemContext::time)");
   _context = std::move(context);
   discover();
   for (auto& entry : _entries) {

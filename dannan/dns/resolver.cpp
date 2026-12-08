@@ -481,6 +481,7 @@ std::optional<asio::ip::address> literal(const std::string& host) {
 }  // namespace
 
 Resolver::Resolver(asio::any_io_executor executor, ResolverOptions options) : _core(std::make_shared<Core>()) {
+  if (!options.time) throw std::invalid_argument("a resolver needs a time source (ResolverOptions::time)");
   if (options.servers.empty() || options.search.empty()) {
     std::ifstream file(options.resolv_conf);
     if (file) {

@@ -21,6 +21,7 @@
 #include "dannan/agree/registers.h"
 #include "dannan/agree/wire.h"
 #include "dannan/test/fixtures/sim/agreement.h"
+#include "dannan/test/fixtures/stepped_time.h"
 
 namespace dannan::agree {
 namespace {
@@ -80,8 +81,9 @@ TEST(OperationIds, AreUniqueAndCarryTheNodeAndEpoch) {
   const auto call = [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds,
                        std::function<void(std::optional<net::Bytes>, std::string)>) {};
   const auto advertises = [](const identity::NodeId&, const std::string&) { return true; };
-  Agreement first(io.get_executor(), node(1), node(7), table, call, advertises);
-  Agreement restarted(io.get_executor(), node(1), node(8), table, call, advertises);
+  test::SteppedTime time;
+  Agreement first(io.get_executor(), node(1), node(7), table, call, advertises, &time);
+  Agreement restarted(io.get_executor(), node(1), node(8), table, call, advertises, &time);
   std::set<OperationId> seen;
   for (int i = 0; i < 1000; ++i) EXPECT_TRUE(seen.insert(first.operation_id()).second);
   const auto id = first.operation_id();

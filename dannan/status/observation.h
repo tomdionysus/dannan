@@ -127,7 +127,7 @@ class Observations {
 // and I/O times and the like. Not thread-safe; one span, one owner.
 class ObservedDuration {
  public:
-  ObservedDuration(Observations& observations, std::string_view series, const contract::TimeSource* time = &contract::steady_time_source())
+  ObservedDuration(Observations& observations, std::string_view series, const contract::TimeSource* time)
       : _observations(&observations), _series(series), _time(time), _started(time->now()) {}
   ~ObservedDuration() { stop(); }
   ObservedDuration(const ObservedDuration&) = delete;
@@ -191,7 +191,7 @@ class ObservationRecorder {
   using Gauges = std::function<std::map<std::string, uint64_t>()>;
 
   ObservationRecorder(Observations& registry, std::shared_ptr<ObservationLog> log, std::string version, std::chrono::milliseconds interval, Gauges gauges,
-                      const contract::WallClock* wall = &contract::system_wall_clock(), supervise::SupervisedThreads* threads = nullptr);
+                      const contract::WallClock* wall, supervise::SupervisedThreads* threads = nullptr);
   ~ObservationRecorder();
   ObservationRecorder(const ObservationRecorder&) = delete;
   ObservationRecorder& operator=(const ObservationRecorder&) = delete;

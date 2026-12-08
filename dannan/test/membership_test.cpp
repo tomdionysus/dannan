@@ -83,7 +83,7 @@ struct Clocks {
 };
 
 Membership make(Clocks& clocks, const std::filesystem::path& path = {}, std::chrono::milliseconds forget = std::chrono::milliseconds::max()) {
-  return Membership(node(1, "10.0.0.1"), 30s, path.empty() ? storage::Location() : storage::Location(clocks.files, path), forget, &clocks.steady, &clocks.wall);
+  return Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, path.empty() ? storage::Location() : storage::Location(clocks.files, path), forget);
 }
 
 bool listed(const std::vector<NodeRecord>& nodes, const identity::NodeId& id) {
@@ -147,7 +147,7 @@ TEST(Membership, AbsenceSurvivesARestart) {
   // Heard of only seconds before the restart: still absent, never active
   // before it is heard from again.
   Clocks soon;
-  auto again = Membership(node(1, "10.0.0.1"), 30s, storage::Location(soon.files, path), std::chrono::milliseconds::max(), &soon.steady, &soon.wall);
+  auto again = Membership(node(1, "10.0.0.1"), 30s, &soon.steady, &soon.wall, storage::Location(soon.files, path), std::chrono::milliseconds::max());
   EXPECT_FALSE(listed(again.active(), node(3).id));
   EXPECT_TRUE(again.absent_since(node(3).id));
 }
@@ -160,7 +160,7 @@ TEST(Membership, ARosterTheDiskCannotReadIsRefused) {
   Clocks clocks;
   storage::FaultingFileSystem files(clocks.files);
   {
-    auto members = Membership(node(1, "10.0.0.1"), 30s, storage::Location(files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+    auto members = Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, storage::Location(files, path), std::chrono::milliseconds::max());
     auto peer = node(2, "10.0.0.2");
     peer.seen_unix_ms = clocks.wall.unix_ms();
     members.observe(peer, true);
@@ -170,7 +170,7 @@ TEST(Membership, ARosterTheDiskCannotReadIsRefused) {
   for (const auto& [operations, code] : {std::pair{storage::stating, EACCES}, std::pair{storage::opening_to_read, EIO}}) {
     const auto fault = files.arm({path, operations, code});
     try {
-      Membership refused(node(1, "10.0.0.1"), 30s, storage::Location(files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+      Membership refused(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, storage::Location(files, path), std::chrono::milliseconds::max());
       ADD_FAILURE() << "a roster the disk could not read was taken";
     } catch (const std::runtime_error& error) {
       const std::string what = error.what();
@@ -179,7 +179,7 @@ TEST(Membership, ARosterTheDiskCannotReadIsRefused) {
     files.clear(fault);
   }
   EXPECT_EQ(std::filesystem::file_size(path), size);
-  auto reloaded = Membership(node(1, "10.0.0.1"), 30s, storage::Location(files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+  auto reloaded = Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, storage::Location(files, path), std::chrono::milliseconds::max());
   EXPECT_TRUE(listed(reloaded.all(), node(2).id));
 }
 
@@ -205,7 +205,7 @@ TEST(Membership, TheRosterFilesCapsAreTheCallers) {
   const auto path = dir.path() / "membership" / "known-nodes.bin";
   Clocks clocks;
   {
-    auto members = Membership(node(1, "10.0.0.1"), 30s, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+    auto members = Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, storage::Location(clocks.files, path), std::chrono::milliseconds::max());
     for (uint8_t n = 2; n < 6; ++n) {
       auto peer = node(n, "10.0.0." + std::to_string(n));
       peer.seen_unix_ms = clocks.wall.unix_ms();
@@ -216,18 +216,18 @@ TEST(Membership, TheRosterFilesCapsAreTheCallers) {
   RosterLimits small;
   small.max_nodes = 3;
   EXPECT_THROW(
-      Membership(node(1, "10.0.0.1"), 30s, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, small),
+      Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), small),
       net::DecodeError);
   RosterLimits enough;
   enough.max_nodes = 4;
   auto reloaded =
-      Membership(node(1, "10.0.0.1"), 30s, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, enough);
+      Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), enough);
   // The four peers, and the node itself.
   EXPECT_EQ(reloaded.all().size(), 5u);
   RosterLimits tiny;
   tiny.max_bytes = 16;
   EXPECT_THROW(
-      Membership(node(1, "10.0.0.1"), 30s, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, tiny),
+      Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), tiny),
       std::runtime_error);
 }
 
@@ -237,7 +237,7 @@ TEST(Membership, ItsOwnAdvertsAreHeldToTheLimitsItWasGiven) {
   RosterLimits wide;
   wide.records.max_advert_value = 4096;
   wide.records.max_adverts = 2;
-  auto members = Membership(node(1, "10.0.0.1"), 30s, {}, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, wide);
+  auto members = Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, {}, std::chrono::milliseconds::max(), wide);
   EXPECT_TRUE(members.set_advert("big", net::Bytes(4096, 1)));
   EXPECT_THROW(members.set_advert("bigger", net::Bytes(4097, 1)), std::invalid_argument);
   EXPECT_TRUE(members.set_advert("two", {}));
@@ -321,7 +321,7 @@ TEST(Membership, AnAdvertChangedInTheMillisecondOfASnapshotIsNewerThanIt) {
   Clocks clocks;
   auto members = make(clocks);
   // A peer, holding this node's record.
-  Membership other(node(9, "10.0.0.9"), 30s, {}, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+  Membership other(node(9, "10.0.0.9"), 30s, &clocks.steady, &clocks.wall, {}, std::chrono::milliseconds::max());
   clocks.wall.advance(5ms);
   const auto snapshot = members.all().front();
   other.observe(snapshot, true);
@@ -716,9 +716,12 @@ TEST(SequencedFile, AnOlderWriteIsSkipped) {
 TEST(Membership, ARosterWriteHoldsNoReader) {
   test::TempDir dir;
   storage::PosixFileSystem files;
-  auto members = Membership(node(1, "10.0.0.1"), 30s, storage::Location(files, dir.path() / "membership" / "known-nodes.bin"));
+  // The roster write is held on a real thread, so the clocks are real ones.
+  const contract::SteadyTimeSource steady;
+  const contract::SystemWallClock wall;
+  auto members = Membership(node(1, "10.0.0.1"), 30s, &steady, &wall, storage::Location(files, dir.path() / "membership" / "known-nodes.bin"));
   auto peer = node(2, "10.0.0.2");
-  peer.seen_unix_ms = contract::system_wall_clock().unix_ms();
+  peer.seen_unix_ms = contract::SystemWallClock().unix_ms();
   {
     std::lock_guard lock(fsync_hold.mutex);
     fsync_hold.armed = true;
