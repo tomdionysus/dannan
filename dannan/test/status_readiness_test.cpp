@@ -208,6 +208,20 @@ TEST(Health, AChangeIsPostedNeverCalledInlineAndOncePerChange) {
   EXPECT_EQ(seen.size(), 1u);
 }
 
+// The drain is the node's vote given up (the partition design, 2026-12-08): read at once, whatever
+// else the health says, since a node not_ready that drains changes no health.
+TEST(Health, ADrainIsReadAtOnceWhateverTheHealth) {
+  Started node;
+  auto& readiness = node.readiness;
+  readiness.set("a.docker", Health::not_ready);
+  EXPECT_FALSE(readiness.draining());
+  readiness.drain(true, "retiring");
+  EXPECT_TRUE(readiness.draining());
+  EXPECT_EQ(readiness.health(), Health::not_ready) << "the drain hidden under a worse check";
+  readiness.drain(false);
+  EXPECT_FALSE(readiness.draining());
+}
+
 // An expiry is a change too, found when the node's status step evaluates.
 TEST(Health, AnExpiryIsToldWhenEvaluated) {
   Started node;

@@ -220,6 +220,15 @@ class Nodes {
   /// @return false if it was not a member.
   /// @throws std::invalid_argument for this node.
   virtual bool retire(const identity::NodeId& node) = 0;
+  /// An operator's word that a silent member has gone, for now: it stays in the agreed roster but
+  /// gives up its vote, durably, so the partition reading counts it departed, not silent. It votes
+  /// again when it is next seen to join, a restart included; its own old record cannot give the vote
+  /// back. A member heard of within dead_after is refused: it can say so itself, by draining. The
+  /// cost, as retire()'s: a member really across a split, stood down, lets this side read a majority
+  /// that the other side may read too. Local to this node, like retire(). Waits on the state device.
+  /// @return the outcome, how long the member had been unheard, and the reading after it.
+  /// @throws std::invalid_argument for this node.
+  virtual membership::StandDown stand_down(const identity::NodeId& node) = 0;
 };
 
 /// Message types and calls.

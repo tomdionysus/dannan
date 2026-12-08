@@ -53,6 +53,77 @@ TEST(SimNodes, FiveNodesJoinAndEveryOneKnowsEveryOther) {
   ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
 }
 
+// The partition design (2026-12-08), step 6: with NodeConfig::silent_vote_timeout set, a member
+// unheard for longer than it, counted from when it was last heard, loses its vote in this node's
+// reading until it is seen again; it stays in the roster. Off by default: silent is silent.
+struct SilentPair {
+  World world{11};
+  SimNodes nodes;
+  explicit SilentPair(std::optional<std::chrono::milliseconds> timeout) : nodes(world, 3, {}, 0, 0, false) {
+    nodes.configure = [timeout](size_t, NodeConfig& c) { c.silent_vote_timeout = timeout; };
+    nodes.start_all();
+    EXPECT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes) && reading().voting == 3; }, 2'000'000));
+  }
+  membership::Partition reading() { return nodes.node(0).context().nodes().partition(); }
+  void run_for(uint64_t ms) {
+    const auto until = world.now_ms() + ms;
+    world.run_until([&] { return world.now_ms() >= until; }, 20'000'000);
+  }
+};
+
+TEST(SimNodes, AMemberSilentPastTheTimeoutLosesItsVoteUntilSeen) {
+  SilentPair pair(10s);
+  // Step 8: a watcher hears each change of reading, of the voters, and of who is silent or departed.
+  std::vector<membership::Partition> heard;
+  const auto watching =
+      pair.nodes.node(0).context().nodes().watch_partition(pair.world.io.get_executor(), [&](membership::Partition side) { heard.push_back(std::move(side)); });
+  const auto was_heard = [&](auto&& match) { return std::any_of(heard.begin(), heard.end(), match); };
+  pair.nodes.stop(1);
+  pair.nodes.stop(2);
+  pair.run_for(9'000);
+  EXPECT_TRUE(was_heard([](const auto& side) { return side.reading == membership::Reading::minority && side.unreachable.size() == 2; }));
+  auto silent = pair.reading();
+  EXPECT_EQ(silent.reading, membership::Reading::minority) << "within the timeout, one of three";
+  EXPECT_EQ(silent.unreachable.size(), 2u);
+  pair.run_for(1'500);
+  auto gone = pair.reading();
+  EXPECT_EQ(gone.reading, membership::Reading::whole) << "past it, the two are departed";
+  EXPECT_EQ(gone.voting, 1u);
+  EXPECT_EQ(gone.departed, (std::vector<identity::NodeId>{std::min(pair.nodes.id(1), pair.nodes.id(2)), std::max(pair.nodes.id(1), pair.nodes.id(2))}));
+  EXPECT_EQ(gone.members, 3u) << "still members";
+  EXPECT_TRUE(was_heard([](const auto& side) { return side.reading == membership::Reading::whole && side.departed.size() == 2 && side.voting == 1; }));
+  pair.nodes.start(1);
+  ASSERT_TRUE(pair.world.run_until([&] { return pair.reading().voting == 2; }, 2'000'000)) << "seen again, it votes";
+  EXPECT_EQ(pair.reading().reading, membership::Reading::whole);
+  EXPECT_EQ(pair.reading().departed, (std::vector<identity::NodeId>{pair.nodes.id(2)}));
+  pair.run_for(100);  // the watcher's notice is posted after the reading changes
+  EXPECT_TRUE(was_heard([](const auto& side) { return side.voting == 2 && side.departed.size() == 1; }));
+  pair.nodes.node(0).context().nodes().unwatch_partition(watching);
+}
+
+TEST(SimNodes, TheSilenceTimeoutHoldsAcrossARestart) {
+  SilentPair pair(10s);
+  pair.nodes.stop(2);
+  pair.run_for(11'000);
+  ASSERT_EQ(pair.reading().voting, 2u);
+  pair.nodes.restart(0);
+  ASSERT_TRUE(pair.world.run_until([&] { return knows(pair.nodes.node(0), pair.nodes.id(1)); }, 2'000'000));
+  EXPECT_EQ(pair.reading().departed, (std::vector<identity::NodeId>{pair.nodes.id(2)})) << "last heard is kept with the roster";
+  EXPECT_EQ(pair.reading().reading, membership::Reading::whole);
+}
+
+TEST(SimNodes, WithNoSilenceTimeoutASilentMemberKeepsItsVote) {
+  SilentPair pair(std::nullopt);
+  pair.nodes.stop(1);
+  pair.nodes.stop(2);
+  pair.run_for(3'000);
+  EXPECT_EQ(pair.reading().reading, membership::Reading::minority) << "heard within dead_after and a health step, not after the exchanges' budget";
+  EXPECT_EQ(pair.reading().unreachable.size(), 2u);
+  pair.run_for(60'000);
+  EXPECT_EQ(pair.reading().reading, membership::Reading::minority);
+  EXPECT_EQ(pair.reading().voting, 3u);
+}
+
 // An ordered channel across the world (0.11.1, Lir's MQTT 5.0 ordered QoS 0): what arrives from
 // one origin is strictly in order whatever the network does, at most once. On links that keep
 // their order, as one session does (NetworkFaults::in_order), all of it arrives; on links where

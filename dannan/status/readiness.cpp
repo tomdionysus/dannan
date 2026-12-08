@@ -205,6 +205,11 @@ void Readiness::drain(bool on, std::string reason) {
     changed_locked();
 }
 
+bool Readiness::draining() const {
+  contract::Lock lock(_mutex);
+  return _checks.contains(drain_check);
+}
+
 Health Readiness::health() const {
   contract::Lock lock(_mutex);
   return health_locked(_wall->unix_ms());

@@ -115,6 +115,8 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.dial_back_ms", Kind::value, "milliseconds between two dial-back probes, at least (10000)");
   add("cluster.reprobe_capable_ms", Kind::value, "milliseconds between inbound probes while capable (3600000)");
   add("cluster.health_hold_ms", Kind::value, "milliseconds a worse health holds before it is advertised (10000)");
+  add("cluster.silent_vote_timeout_ms", Kind::value, "milliseconds a voting member may be unheard before it loses its vote, 0: never (0)");
+  add("cluster.leave_notice_ms", Kind::value, "milliseconds a stop waits for peers to hear this node leave, 0: says nothing (1000)");
   add("cluster.hlc_max_ahead_ms", Kind::value, "milliseconds a peer's clock stamp may be ahead (5000)");
   add("cluster.clock_offset_ms", Kind::value, "milliseconds a peer's clock may differ before it counts against this node (2000)");
   add("cluster.observation_ms", Kind::value, "milliseconds between observation windows, 0: none (60000)");
@@ -197,6 +199,8 @@ NodeConfig node_config(const Settings& settings, const ClusterKeyReader& read_ke
   if (const auto value = ms("cluster.dial_back_ms")) out.dial_back_min_interval = *value;
   if (const auto value = ms("cluster.reprobe_capable_ms")) out.reprobe_while_capable = *value;
   if (const auto value = ms("cluster.health_hold_ms")) out.health_hold = *value;
+  if (const auto value = ms_or_zero("cluster.leave_notice_ms")) out.leave_notice = *value;
+  if (const auto value = ms_or_zero("cluster.silent_vote_timeout_ms"); value && value->count() > 0) out.silent_vote_timeout = *value;
   if (const auto value = ms("cluster.hlc_max_ahead_ms")) out.hlc_max_ahead = *value;
   if (const auto value = ms("cluster.clock_offset_ms")) out.clock_offset_bound = *value;
   if (const auto value = ms_or_zero("cluster.observation_ms")) out.observation_interval = *value;

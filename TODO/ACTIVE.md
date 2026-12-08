@@ -31,6 +31,11 @@ and the rest).
 **Next, in order. Each step is test first.**
 1. **Partition: who has a vote** (4a). The design and its nine steps are
    `TODO/2026-12-08-partition-presence.md`. Tell Lugh, Lir, Macha and a private project when it lands.
+   - Steps 1 to 8 committed; full suite on build-4 1574 of 1574 (225 s). Docs written: docs/guide/membership.md ("Votes", "Partitions"), docs/config.md's two
+     keys, the CHANGELOG's entries. There is no upgrading.md here; the CHANGELOG carries it.
+   - Next: step 9's notes to
+     Lugh, Lir, Macha and a private project (what changed in `Partition`, that `majority` stays, the
+     stand-down and timeout, the clean stop's notice), and the handoff in COMPLETED.md.
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
    - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
      both in.
@@ -325,6 +330,23 @@ These are not reopened without asking. Each has its reason.
 - It ships in 0.15.0, which already restarts every cluster together.
 - A silent member: `retire()`, an optional silence timeout (off by default), and a stood-down
   command. A return during a split is the join limit of 2026-11-14, documented only.
+- Settled in building it (2026-12-08): "silent too long" is computed in the reading, not kept
+  as a roster mark, so it needs no write and ends when the member is seen. A stood-down member's
+  old record cannot give its vote back, since that record is still known while it is silent;
+  only a join does. The node reads its own drain synchronously from `Readiness::draining()`; the
+  advert follows on the health step, so Readiness posts nothing that names the node.
+- The hybrid clock is judged against the members not departed (step 8, 2026-12-08): no code
+  forgets a peer's clock offset, so a departed member's last offset kept a node left alone among
+  departed members from ever issuing. A draining member is still reachable and still counts; a
+  silent one counts with its last offset, as before.
+- `Nodes::stand_down` stands beside `retire()` and is API only, like it (found in step 7,
+  2026-12-08): Dannan has no admin command line, so the verb is the hosted system's to give its
+  operators, as `retire()` is. It answers with evidence (`membership::StandDown`: the outcome, how
+  long the member was unheard, the reading after), and refuses a member heard within `dead_after`.
+- The reading follows `dead_after`, not the membership pass (found in step 6, 2026-12-08): the
+  health step re-reads the roster on every pass. The pass alone re-read only when it ended, after
+  waiting up to `exchange_budget` (30 s) on each peer that does not answer, so a crash of two of
+  three read whole for a minute; the sim test with no timeout proves it at 3 s.
 
 **Crypto (0.15.0)**
 - **The cluster id under a CA is the Suite's hash of the CA's key** (the maintainer, 2026-12-07,

@@ -54,6 +54,24 @@
   `reach::checkip_external_ip` takes a `LookupTls`.
 - Added: `supervise::add_relaxation_setting` and `relaxation_setting`, a program's
   `tls.relaxations.<name>.refuse` toggle and the `crypto::Relaxation` it reads as.
+- Breaking: the partition reading counts votes (docs/guide/membership.md, "Votes"). A member
+  drained, stopped cleanly, stood down or past the silence timeout gives up its vote and is on no
+  side; only a silent voting member is evidence of a split. `membership::Partition` gains
+  `reading` (whole, majority, minority, leaving), `voting`, `departed` and `draining`; `majority`
+  stays, true for whole and majority. A cluster whose member left on purpose no longer reads
+  minority.
+- Breaking: the agreed roster file is `DNNAGR02`, the ids and their votes; a `DNNAGR01` reads as
+  every member voting.
+- Breaking: `Node::stop()` gives up the vote and says so before it closes, waiting up to
+  `NodeConfig::leave_notice` (1 s, `cluster.leave_notice_ms`; 0 says nothing).
+- Added: `Nodes::stand_down(node)`, an operator's word that a silent member has gone for now,
+  answered with `membership::StandDown` evidence; a reachable member is refused.
+- Added: `NodeConfig::silent_vote_timeout` (`cluster.silent_vote_timeout_ms`), none by default.
+- Fixed: the partition reading, and the roster's "left" changes, follow `dead_after`: a crash was
+  heard only when the membership pass ended, after waiting `exchange_budget` (30 s) on each peer
+  that did not answer.
+- Fixed: the hybrid clock is judged against the members not departed, so a node alone among
+  departed members still issues stamps.
 - Fixed: an `http::Exchange` keeps its own head, client and scheme, taken when its head was read,
   so they stay right after its answer while the connection serves the next request. `client()` and
   `scheme()` now return references; the constructor, made only by the server, takes them.

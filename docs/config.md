@@ -105,6 +105,8 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.tcp.keepalive_idle_s`, `.keepalive_interval_s`, `.keepalive_count` | the first probe after this many idle seconds (60), then every this many (15), dropped after this many unanswered (4) |
 | `cluster.ping.attempts`, `.floor_ms`, `.pause_ms` | a health ping waits the liveness window over this many attempts (3), at least the floor (100), and the pause between them (50) |
 | `cluster.dead_after_ms`, `.forget_after_ms` | unheard this long, a peer leaves the active roster (six heartbeats unless given); is forgotten (30 days) |
+| `cluster.leave_notice_ms` | how long a clean stop waits for its peers to hear it give up its vote (1000; 0 says nothing) |
+| `cluster.silent_vote_timeout_ms` | unheard this long, a voting member loses its vote in this node's partition reading until seen again (0: never, the default); a split longer than it can give both sides a majority |
 | `cluster.telemetry_ms`, `.observation_ms` | between telemetry samples (10000); between observation windows (60000, 0: none) |
 | `cluster.connect_timeout_ms`, `.exchange_budget_ms` | a dial (2500); a peer's answer to the node's own exchanges (30000) |
 | `cluster.dial_back_ms`, `.reprobe_capable_ms` | between dial-back probes, at least (10000); between inbound probes while capable (one hour) |

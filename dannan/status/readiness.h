@@ -159,6 +159,9 @@ class Readiness {
   /// @param on draining, or not.
   /// @param reason why, for a person.
   void drain(bool on, std::string reason = {});
+  /// Whether the operator's drain is on. It is this node's vote given up (the partition reading
+  /// reads it at once), whatever health() says: a drain under a worse check still counts.
+  bool draining() const;
 
   /// The node's health: not_ready until startup is complete with the control plane up, and after
   /// a failure; otherwise the worst of the drain and every check.
