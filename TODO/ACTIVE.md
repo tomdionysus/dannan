@@ -20,6 +20,10 @@ Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Eve
 waits in the queue.
 
 **Paused (the maintainer, via the coordinator, 2026-12-08): resume only when told.**
+Relayed by Mimir while paused (2026-12-08): the maintainer answered "Both": a private project works around
+Mimir's multi-key refusal, and Dannan resumes atomic commit (feature/atomic-commit) so that Mimir can
+lift its ruling 35. That conflicts with the pause and with the 2026-12-07 scope ruling (atomic
+commit in 0.16.0, nothing past 0.15.0 until it is tagged): put to the maintainer, not started.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
 pushed to origin and forge.
