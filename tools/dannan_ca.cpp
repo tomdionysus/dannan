@@ -43,6 +43,7 @@
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/key_custody.h"
+#include "dannan/storage/file_system.h"
 
 namespace {
 
@@ -96,9 +97,9 @@ struct Ca {
   identity::Certificate certificate;
 };
 
-Ca open_ca(const std::map<std::string, std::string>& options, const crypto::Suite& suite) {
+Ca open_ca(storage::FileSystem& files, const std::map<std::string, std::string>& options, const crypto::Suite& suite) {
   const std::filesystem::path dir = need(options, "dir");
-  return {identity::KeyCustody::open(dir, key_source(options), suite), read_certificate(dir / "ca.pem")};
+  return {identity::KeyCustody::open(files, dir, key_source(options), suite), read_certificate(dir / "ca.pem")};
 }
 
 identity::NodeId node_of(const std::map<std::string, std::string>& options) {
@@ -142,6 +143,7 @@ int main(int argc, char** argv) {
   // The stack's Suite: the CA and node keys are ML-DSA-65.
   const crypto::openssl::StandardSuite crypto;
   const auto& suite = crypto.suite();
+  storage::PosixFileSystem files;
   try {
     if (command == "show") {
       if (argc != 3) throw std::runtime_error("usage: dannan-ca show FILE");
@@ -170,9 +172,9 @@ int main(int argc, char** argv) {
       const auto name = need(options, "name");
       if (std::filesystem::exists(dir / "ca.pem")) throw std::runtime_error("a CA already exists in " + dir.string() + ": it is never replaced");
       // The root of a new credential stays in memory, never on disk in clear.
-      auto [custody, root] = identity::KeyCustody::create_and_open(dir, key_source(options), suite);
+      auto [custody, root] = identity::KeyCustody::create_and_open(files, dir, key_source(options), suite);
       const auto ca = suite.certificates.make_ca(suite.identity, custody.node_key(), name, {now_ms(), days(options, identity::default_ca_validity)});
-      identity::durable_create_file(dir / "ca.pem", ca.pem());
+      identity::durable_create_file(dir / "ca.pem", ca.pem(), files);
       std::fprintf(stderr, "dannan-ca: CA \"%s\" made in %s, cluster %s\n", name.c_str(), dir.string().c_str(),
                    identity::hex(identity::cluster_id_of(ca, suite.hash)).c_str());
       // The root goes to stdout, for `systemd-creds encrypt`, and nowhere
@@ -181,7 +183,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (command == "issue") {
-      const auto ca = open_ca(options, suite);
+      const auto ca = open_ca(files, options, suite);
       const auto key = identity::unhex(need(options, "public-key"));
       if (!key) throw std::runtime_error("--public-key is hex");
       const auto cert = suite.certificates.issue_node(suite.identity, ca.custody.node_key(), ca.certificate, node_of(options), *key,
@@ -190,11 +192,11 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (command == "revoke") {
-      const auto ca = open_ca(options, suite);
+      const auto ca = open_ca(files, options, suite);
       const auto serial = options.contains("serial") ? std::stoull(options.at("serial")) : 0;
       const auto revocation = suite.certificates.revoke(suite.identity, ca.custody.node_key(), node_of(options), serial, now_ms(), need(options, "reason"));
       const auto encoded = identity::encode_revocations({revocation});
-      identity::durable_create_file(need(options, "out"), std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
+      identity::durable_create_file(need(options, "out"), std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()), files);
       return 0;
     }
     throw std::runtime_error("unknown command " + command);

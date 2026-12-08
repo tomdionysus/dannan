@@ -32,6 +32,7 @@
 #include "dannan/net/client.h"
 #include "dannan/net/server.h"
 #include "dannan/net/transport.h"
+#include "dannan/ports.h"
 #include "dannan/reach/connectivity.h"
 #include "dannan/reach/dial_back.h"
 #include "dannan/reach/inbound.h"
@@ -241,7 +242,7 @@ struct NodeConfig {
   /// The gate speculative work runs through.
   sched::GateConfig speculative_gate;
   /// The gates' own time, apart from the node's, so a hosted system's pacing tests step them while
-  /// the node runs on real time (Macha's review). Null: `time` below.
+  /// the node runs on real time (Macha's review). Null: the Ports' time.
   const contract::TimeSource* gate_time = nullptr;
   /// The gates' own process CPU reading. Empty: the process's real CPU.
   sched::ProcessCpu gate_process_cpu;
@@ -282,10 +283,6 @@ struct NodeConfig {
   /// How the node probes itself from outside; default: the built-in probe.
   reach::SelfProbe self_probe;
 
-  /// The node's one log sink, handed to every component and, through the Context, to the hosted
-  /// system.
-  std::shared_ptr<status::LogSink> log = std::make_shared<status::ConsoleSink>();
-
   /// The transfer-buffer pool's bound (Context::buffers()): what it holds at most.
   size_t transfer_buffers_bound = 256ull * 1024 * 1024;
   /// A held buffer answers a take of at least 1 / this of its size (0.13.0, the audit).
@@ -293,15 +290,11 @@ struct NodeConfig {
   /// The smallest buffer it keeps: a 256 KiB frame is kept, so fragments go round too.
   size_t transfer_buffers_floor = 128 * 1024;
 
-  /// The steady time the node decides by; a test hands in a stepped one.
-  const contract::TimeSource* time = &contract::steady_time_source();
-  /// What the node's links judge liveness on (net::ClientOptions::liveness_time); none: `time`. So a
-  /// test stepping `time` past dead_after/3 does not give up its links (Dagda's ask).
+  /// What the node's links judge liveness on (net::ClientOptions::liveness_time); none: the Ports'
+  /// time. So a test stepping that time past dead_after/3 does not give up its links (Dagda's ask).
   const contract::TimeSource* liveness_time = nullptr;
-  /// The wall time the node records by; a test hands in a stepped one.
-  const contract::WallClock* wall = &contract::system_wall_clock();
 
-  /// Runs `task` once `after` has passed on `time` (the simulation harness's schedule). Set, the node
+  /// Runs `task` once `after` has passed on the Ports' time (the simulation harness's schedule). Set, the node
   /// starts no loop threads: each loop's step runs from it on the io context, the next booked when
   /// one ends, and Time::after() and agreement's waits go through it too, so a world run on one
   /// thread orders all of them. Empty: the loops are threads, as always.
@@ -354,7 +347,8 @@ void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPart>& hosted
 /// config.key = dannan::identity::load_cluster_key(files, key_file, hash, kdf, dannan::identity::cluster_key_v2);
 /// config.bootstrap = {{"127.0.0.1", 7437}};
 /// dannan::crypto::openssl::StandardSuite crypto;  // the root's, kept while the node lives
-/// dannan::Node node(io, crypto.suite(), config);
+/// dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};  // the root's adapters
+/// dannan::Node node(io, ports, config);
 /// node.context().routes().add(my_type, my_registration, my_handler);  // before start
 /// node.start();
 /// // ... run io on its threads; at the end:
@@ -366,8 +360,10 @@ class Node final : public Context {
   /// @throws std::runtime_error if the path is in use or a state file is corrupt.
   /// @throws std::invalid_argument for a configuration that cannot run (a certificate without its CA
   ///   or custody, one not over this node's key, or revoked).
-  /// Signs, seals and derives through `suite`, which must outlive the node.
-  Node(boost::asio::io_context& io, const crypto::Suite& suite, NodeConfig config);
+  /// Decides by `ports.time`, records by `ports.wall`, keeps its state through `ports.files`, logs
+  /// to `ports.log` (handed to every component and, through the Context, to the hosted system), and
+  /// signs, seals and derives through `ports.crypto`. Everything `ports` names must outlive the node.
+  Node(boost::asio::io_context& io, const Ports& ports, NodeConfig config);
   /// Stops, if not stopped.
   ~Node() override;
   /// Not copyable.
@@ -456,7 +452,7 @@ class Node final : public Context {
   /// As Context::status().
   status::Surface& status() override { return _surface; }
   /// As Context::logger().
-  status::ScopedLogger logger(std::string scope) const override { return {_config.log, std::move(scope)}; }
+  status::ScopedLogger logger(std::string scope) const override { return {_log, std::move(scope)}; }
   /// As Context::events().
   status::NodeEvents& events() override { return _events; }
   /// As Context::readiness().
@@ -593,6 +589,11 @@ class Node final : public Context {
 
   boost::asio::io_context& _io;
   const crypto::Suite& _suite;
+  storage::FileSystem& _files;
+  const contract::TimeSource* const _steady;
+  const contract::WallClock* const _wall;
+  // The Ports' sink, shared without ownership with the components that keep a shared one.
+  const std::shared_ptr<status::LogSink> _log;
   NodeConfig _config;
   identity::StateLock _lock;
   identity::NodeIdentity _identity;
@@ -728,7 +729,7 @@ class Node final : public Context {
     std::mutex mutex;
     std::map<std::thread::id, status::ThreadCpuReporter> reporters;
   };
-  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_config.log, _config.cpu_report_every, _config.thread_cpu);
+  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_log, _config.cpu_report_every, _config.thread_cpu);
   std::unique_ptr<reach::DialBackResponder> _dial_back;
 
   // Guards nothing: the loops' wait.

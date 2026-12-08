@@ -14,9 +14,14 @@
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
+#include <filesystem>
 #include <fstream>
+#include <string>
 #include <tuple>
+#include <utility>
 
+#include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -72,12 +77,13 @@ NodeRecord node(uint8_t n, const std::string& host = "10.0.0.1", uint16_t port =
 }
 
 struct Clocks {
+  storage::PosixFileSystem files;
   test::SteppedTime steady;
   test::SteppedWall wall;
 };
 
 Membership make(Clocks& clocks, const std::filesystem::path& path = {}, std::chrono::milliseconds forget = std::chrono::milliseconds::max()) {
-  return Membership(node(1, "10.0.0.1"), 30s, path, forget, &clocks.steady, &clocks.wall);
+  return Membership(node(1, "10.0.0.1"), 30s, path.empty() ? storage::Location() : storage::Location(clocks.files, path), forget, &clocks.steady, &clocks.wall);
 }
 
 bool listed(const std::vector<NodeRecord>& nodes, const identity::NodeId& id) {
@@ -141,9 +147,40 @@ TEST(Membership, AbsenceSurvivesARestart) {
   // Heard of only seconds before the restart: still absent, never active
   // before it is heard from again.
   Clocks soon;
-  auto again = Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &soon.steady, &soon.wall);
+  auto again = Membership(node(1, "10.0.0.1"), 30s, storage::Location(soon.files, path), std::chrono::milliseconds::max(), &soon.steady, &soon.wall);
   EXPECT_FALSE(listed(again.active(), node(3).id));
   EXPECT_TRUE(again.absent_since(node(3).id));
+}
+
+// A roster file there that the disk cannot stat or read is refused, as a corrupt one is: taken as
+// absent, the node would start without the nodes it knew. Nothing is written over it.
+TEST(Membership, ARosterTheDiskCannotReadIsRefused) {
+  test::TempDir dir;
+  const auto path = dir.path() / "membership" / "known-nodes.bin";
+  Clocks clocks;
+  storage::FaultingFileSystem files(clocks.files);
+  {
+    auto members = Membership(node(1, "10.0.0.1"), 30s, storage::Location(files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+    auto peer = node(2, "10.0.0.2");
+    peer.seen_unix_ms = clocks.wall.unix_ms();
+    members.observe(peer, true);
+    members.flush();
+  }
+  const auto size = std::filesystem::file_size(path);
+  for (const auto& [operations, code] : {std::pair{storage::stating, EACCES}, std::pair{storage::opening_to_read, EIO}}) {
+    const auto fault = files.arm({path, operations, code});
+    try {
+      Membership refused(node(1, "10.0.0.1"), 30s, storage::Location(files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+      ADD_FAILURE() << "a roster the disk could not read was taken";
+    } catch (const std::runtime_error& error) {
+      const std::string what = error.what();
+      EXPECT_NE(what.find("cannot read known-node roster " + path.string()), std::string::npos) << what;
+    }
+    files.clear(fault);
+  }
+  EXPECT_EQ(std::filesystem::file_size(path), size);
+  auto reloaded = Membership(node(1, "10.0.0.1"), 30s, storage::Location(files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+  EXPECT_TRUE(listed(reloaded.all(), node(2).id));
 }
 
 // forget_after is taken as given, even under dead_after (0.13.0, the audit: it was raised to
@@ -168,7 +205,7 @@ TEST(Membership, TheRosterFilesCapsAreTheCallers) {
   const auto path = dir.path() / "membership" / "known-nodes.bin";
   Clocks clocks;
   {
-    auto members = Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
+    auto members = Membership(node(1, "10.0.0.1"), 30s, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall);
     for (uint8_t n = 2; n < 6; ++n) {
       auto peer = node(n, "10.0.0." + std::to_string(n));
       peer.seen_unix_ms = clocks.wall.unix_ms();
@@ -178,15 +215,20 @@ TEST(Membership, TheRosterFilesCapsAreTheCallers) {
   }
   RosterLimits small;
   small.max_nodes = 3;
-  EXPECT_THROW(Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, small), net::DecodeError);
+  EXPECT_THROW(
+      Membership(node(1, "10.0.0.1"), 30s, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, small),
+      net::DecodeError);
   RosterLimits enough;
   enough.max_nodes = 4;
-  auto reloaded = Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, enough);
+  auto reloaded =
+      Membership(node(1, "10.0.0.1"), 30s, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, enough);
   // The four peers, and the node itself.
   EXPECT_EQ(reloaded.all().size(), 5u);
   RosterLimits tiny;
   tiny.max_bytes = 16;
-  EXPECT_THROW(Membership(node(1, "10.0.0.1"), 30s, path, std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, tiny), std::runtime_error);
+  EXPECT_THROW(
+      Membership(node(1, "10.0.0.1"), 30s, storage::Location(clocks.files, path), std::chrono::milliseconds::max(), &clocks.steady, &clocks.wall, tiny),
+      std::runtime_error);
 }
 
 // The node's own record is held to the roster's record limits (0.13.0, the audit), not fixed ones.
@@ -654,7 +696,8 @@ TEST(Membership, AllAndActiveAreOneReading) {
 // Encoded in one order, reaching the file in another: the older is skipped.
 TEST(SequencedFile, AnOlderWriteIsSkipped) {
   test::TempDir dir;
-  SequencedFile file(dir.path() / "roster");
+  storage::PosixFileSystem files;
+  SequencedFile file(storage::Location(files, dir.path() / "roster"));
   const auto contents = [&] {
     std::ifstream in(dir.path() / "roster");
     return std::string(std::istreambuf_iterator<char>(in), {});
@@ -672,7 +715,8 @@ TEST(SequencedFile, AnOlderWriteIsSkipped) {
 // A roster held at its fsync holds no reader of the roster.
 TEST(Membership, ARosterWriteHoldsNoReader) {
   test::TempDir dir;
-  auto members = Membership(node(1, "10.0.0.1"), 30s, dir.path() / "membership" / "known-nodes.bin");
+  storage::PosixFileSystem files;
+  auto members = Membership(node(1, "10.0.0.1"), 30s, storage::Location(files, dir.path() / "membership" / "known-nodes.bin"));
   auto peer = node(2, "10.0.0.2");
   peer.seen_unix_ms = contract::system_wall_clock().unix_ms();
   {

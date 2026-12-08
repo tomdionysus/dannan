@@ -26,6 +26,7 @@
 #include "dannan/node.h"
 #include "dannan/test/fixtures/child_process.h"
 #include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/root_ports.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan {
@@ -38,6 +39,7 @@ constexpr net::MessageType echo_data{1025};
 
 struct Io {
   crypto::openssl::StandardSuite crypto;
+  test::RootPorts root{crypto.suite()};
   boost::asio::io_context context;
   boost::asio::executor_work_guard<boost::asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -105,7 +107,7 @@ TEST(TwoProcess, ANodeProcessAndANodeHereFormOneCluster) {
   config.heartbeat = 200ms;
   config.telemetry_interval = 200ms;
   config.version = "two-process";
-  Node node(io.context, io.crypto.suite(), config);
+  Node node(io.context, io.root.ports(), config);
   node.context().routes().add(echo_control, {"echo_control", net::Lanes::control, net::Frames::any, false}, answer);
   node.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
   node.start();

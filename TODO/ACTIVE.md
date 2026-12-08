@@ -23,7 +23,8 @@ waits in the queue.
 pushed to origin and forge.
 - Steps (c1) to (c5), step 2 and step 3 (the TLS policy) are done (COMPLETED.md). The last gate,
   step 3's on build-4: 1524 ran, 1523 passed, 1 skipped (root).
-- **Next: step 4, the IoC fixes** (below), in order: the Ports commit (tell Dagda), the
+- Step 4's Ports commit is done (COMPLETED.md): 1550 ran, 1550 passed on build-1.
+- **Next: step 4, the IoC fixes** (below), in order: the
   `steady_time_source()` default overloads removed (tell Ilmarinen and Dagda), the
   `CertificateCredential` defaults, node_id through Entropy, several nodes per process (Ath), and
   the IoC check test.
@@ -51,21 +52,22 @@ pushed to origin and forge.
 **Next, in order. Each step is test first.**
 4. **(4) The IoC fixes from the audit, and the IoC check test.**
    - The check allows `crypto/openssl/standard.h`.
-   - **The Ports commit** (Dagda waits for it; its shape agreed with Dagda 2026-12-07):
-     `storage::PosixFileSystem` a public class the root constructs, `posix_file_system()` and every
-     `FileSystem&` default argument gone (durable_file.h, StateLock); a public, installed
-     `storage::FaultingFileSystem(FileSystem& inner)` that fails chosen operations under a path
-     prefix (the subtree) with a chosen errno, reported as the real adapter reports it, armed and
-     cleared while in use; `storage::MemoryFileSystem` arming faults with the same type; `Ports`
-     final; the Supervisor lists plugins through `FileSystem&`, so
-     Supervisor.ADirectoryThatCannotBeListedIsWarnedOf runs as root. `load_cluster_key` keeps
-     `FileSystem&`. Dagda moves its three chmod cases onto the decorator in Dagda 0.9.0.
    - `contract::steady_time_source()` (contract/time_source.h:81) is a function-static default
      clock that the listener and server overloads without a TimeSource fall back to (Lir,
      2026-12-07). Remove those overloads so every caller hands in its clock from the root, and
      tell the consumers when they go: Ilmarinen's ilmarinend uses them
      (tools/ilmarinend.cpp:220-230); Dagda uses them as default arguments in eight headers and wants
      the commit named.
+   - The same audit, from the Ports commit's tests: `Membership`'s `time` and `wall` defaults and
+     `SupervisorOptions::time` are function-static clocks; they go with the overloads above.
+   - Findings from the Ports commit, to decide before changing (report first):
+     - The HLC ceiling without key custody (`node.cpp` NodeCeiling::load) takes a file the disk
+       cannot read as no ceiling, as it always has; after a restart with the wall clock set back
+       the node could stamp below what it issued. Everywhere else an unreadable file refuses.
+     - `storage::Fault::code` defaults to 0, so a fault armed without a code fails with errno 0;
+       default it to EIO.
+     - The observation log says nothing when a rotation's rename is refused; the file grows past
+       `max_bytes` unseen.
    - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
      both in.
    - `identity/node_id.cpp` draws from the Entropy port, not the free `identity::random_bytes`.
@@ -247,6 +249,10 @@ once they are on apt.
 
 ## Decisions
 
+- **http is not in Ports** (step 4, 2026-12-07): `http::Requester` is the port and
+  `http::Client` its adapter, but a Node root would have to build a `dns::Resolver` (which reads
+  resolv.conf and can throw) for a port Node never uses. It joins the network port and io runner
+  when the network work comes; ports.h says so.
 - **0.15.0 is the post-quantum work only** (the coordinator for the maintainer, 2026-12-07): TLS
   policy, IoC ports, U1, docs and gate. Atomic commit, check_openapi and D11 are not done, so they
   go to 0.16.0 rather than hold 0.15.0 back.

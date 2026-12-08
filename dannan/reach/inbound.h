@@ -18,6 +18,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/client.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::reach {
 
@@ -58,7 +59,8 @@ class InboundResolver {
  public:
   static constexpr std::chrono::milliseconds confirm_after{5000};
 
-  InboundResolver(Inbound mode, std::filesystem::path state, const contract::WallClock* wall = &contract::system_wall_clock(),
+  // `files` outlives the resolver.
+  InboundResolver(Inbound mode, storage::FileSystem& files, std::filesystem::path state, const contract::WallClock* wall = &contract::system_wall_clock(),
                   std::chrono::milliseconds reprobe_while_capable = std::chrono::hours(1),
                   std::chrono::milliseconds reprobe_while_incapable = std::chrono::minutes(10), std::chrono::milliseconds confirm = confirm_after);
 
@@ -73,6 +75,7 @@ class InboundResolver {
  private:
   void persist(const InboundState& state);
 
+  storage::FileSystem& _files;
   const std::filesystem::path _path;
   const contract::WallClock* const _wall;
   const std::chrono::milliseconds _reprobe_capable;

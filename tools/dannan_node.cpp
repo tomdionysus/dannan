@@ -260,11 +260,14 @@ int main(int argc, char** argv) {
   // Node keys are ML-DSA-65, as the CA's.
   const crypto::openssl::StandardSuite crypto;
   const auto& suite = crypto.suite();
+  const contract::SteadyTimeSource steady;
+  const contract::SystemWallClock wall;
+  storage::PosixFileSystem files;
+  status::ConsoleSink log;
   Options options;
   try {
     const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
     const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
-    auto& files = storage::posix_file_system();
     options =
         parse(argc, argv, [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
   } catch (const std::exception& error) {
@@ -276,13 +279,13 @@ int main(int argc, char** argv) {
       const auto& state = options.node.state_path;
       if (options.init_custody) {
         // The root of a new credential goes to stdout and nowhere else.
-        auto [custody, root] = identity::KeyCustody::create_and_open(state, *options.node.custody, suite);
+        auto [custody, root] = identity::KeyCustody::create_and_open(files, state, *options.node.custody, suite);
         (void)custody;
         if (root) std::printf("%s\n", identity::hex(root->reveal()).c_str());
         return 0;
       }
-      const auto custody = identity::KeyCustody::open(state, *options.node.custody, suite);
-      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state)).c_str(),
+      const auto custody = identity::KeyCustody::open(files, state, *options.node.custody, suite);
+      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state, files)).c_str(),
                   identity::hex(custody.public_key()).c_str());
       return 0;
     } catch (const std::exception& error) {
@@ -303,7 +306,8 @@ int main(int argc, char** argv) {
   try {
     auto config = options.node;
     config.version = "dannan-node";
-    Node node(io, suite, config);
+    const Ports ports{steady, wall, config::process_environment(), files, log, suite};
+    Node node(io, ports, config);
     const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
       return net::Handled::processed({net::message::ok, request.payload, {}});
     };

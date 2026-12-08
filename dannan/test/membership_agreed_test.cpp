@@ -11,9 +11,13 @@
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
+#include <filesystem>
 #include <fstream>
+#include <string>
 
 #include "dannan/membership/agreed_roster.h"
+#include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::membership {
@@ -28,16 +32,17 @@ identity::NodeId id(uint8_t n) {
 // Self is always a member; a join adds once; what is held survives a reopen.
 TEST(AgreedRoster, KeepsItsMembersAcrossARestart) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "agreed.bin";
   {
-    AgreedRoster agreed(id(1), path);
+    AgreedRoster agreed(id(1), storage::Location(files, path));
     EXPECT_FALSE(agreed.found());
     EXPECT_EQ(agreed.members(), (std::set<identity::NodeId>{id(1)}));
     EXPECT_TRUE(agreed.join({id(2), id(3)}));
     EXPECT_FALSE(agreed.join({id(2)}));
     agreed.flush();
   }
-  AgreedRoster again(id(1), path);
+  AgreedRoster again(id(1), storage::Location(files, path));
   EXPECT_TRUE(again.found());
   EXPECT_EQ(again.members(), (std::set<identity::NodeId>{id(1), id(2), id(3)}));
 }
@@ -46,13 +51,14 @@ TEST(AgreedRoster, KeepsItsMembersAcrossARestart) {
 // cannot retire itself.
 TEST(AgreedRoster, OnlyARetireTakesANodeOut) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "agreed.bin";
-  AgreedRoster agreed(id(1), path);
+  AgreedRoster agreed(id(1), storage::Location(files, path));
   agreed.join({id(2), id(3)});
   EXPECT_TRUE(agreed.retire(id(3)));
   EXPECT_FALSE(agreed.retire(id(3)));
   EXPECT_THROW(agreed.retire(id(1)), std::invalid_argument);
-  AgreedRoster reopened(id(1), path);
+  AgreedRoster reopened(id(1), storage::Location(files, path));
   EXPECT_EQ(reopened.members(), (std::set<identity::NodeId>{id(1), id(2)}));
 }
 
@@ -60,12 +66,46 @@ TEST(AgreedRoster, OnlyARetireTakesANodeOut) {
 // that would shrink the denominator and could make a minority a majority.
 TEST(AgreedRoster, RefusesAFileItCannotRead) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "agreed.bin";
   {
     std::ofstream out(path, std::ios::binary);
     out << "not an agreed roster";
   }
-  EXPECT_THROW(AgreedRoster(id(1), path), std::runtime_error);
+  EXPECT_THROW(AgreedRoster(id(1), storage::Location(files, path)), std::runtime_error);
+}
+
+// Without a location the roster is held in memory only: nothing is read or written, and nothing
+// was found.
+TEST(AgreedRoster, WithoutALocationPersistsNothing) {
+  test::TempDir dir;
+  AgreedRoster agreed(id(1), {});
+  EXPECT_FALSE(agreed.found());
+  EXPECT_TRUE(agreed.join({id(2)}));
+  EXPECT_TRUE(agreed.retire(id(2)));
+  agreed.flush();
+  EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
+}
+
+// A roster file there but unreadable (a disk error, a permission) is refused as a corrupt one is:
+// taken as absent, the node would start from a smaller roster.
+TEST(AgreedRoster, RefusesAFileTheDiskCannotRead) {
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  const auto path = dir.path() / "agreed.bin";
+  {
+    AgreedRoster agreed(id(1), storage::Location(files, path));
+    agreed.join({id(2)});
+    agreed.flush();
+  }
+  files.arm({path, storage::opening_to_read, EIO});
+  try {
+    AgreedRoster refused(id(1), storage::Location(files, path));
+    ADD_FAILURE() << "a roster it could not read was taken";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find(path.string()), std::string::npos) << error.what();
+  }
 }
 
 // The side: a majority only with more than half the agreed roster reachable,

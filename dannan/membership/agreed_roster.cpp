@@ -8,7 +8,6 @@
 #include "dannan/membership/agreed_roster.h"
 
 #include <algorithm>
-#include <fstream>
 #include <iterator>
 #include <stdexcept>
 
@@ -35,13 +34,14 @@ Partition read_partition(const std::set<identity::NodeId>& members, const std::s
   return out;
 }
 
-AgreedRoster::AgreedRoster(identity::NodeId self, std::filesystem::path path) : _self(self), _path(std::move(path)) {
+AgreedRoster::AgreedRoster(identity::NodeId self, storage::Location at) : _self(self), _at(std::move(at)) {
   contract::Lock lock(_mutex);
   _members.insert(_self);
-  if (_path.empty() || !std::filesystem::exists(_path)) return;
-  std::ifstream file(_path, std::ios::binary);
-  if (!file) throw std::runtime_error("cannot read the agreed roster " + _path.string());
-  const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  if (!_at) return;
+  auto held = storage::read_whole(*_at.files, _at.path);
+  if (!held && held.error().kind == storage::ErrorClass::absent) return;
+  if (!held) throw std::runtime_error("cannot read the agreed roster " + _at.path.string() + ": " + storage::describe(held.error()));
+  const auto& bytes = held.value();
   try {
     net::Reader reader(std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
     const auto head = reader.view(magic.size());
@@ -54,7 +54,7 @@ AgreedRoster::AgreedRoster(identity::NodeId self, std::filesystem::path path) : 
     }
     reader.finish();
   } catch (const net::DecodeError& error) {
-    throw std::runtime_error("the agreed roster " + _path.string() + " cannot be read: " + error.what());
+    throw std::runtime_error("the agreed roster " + _at.path.string() + " cannot be read: " + error.what());
   }
   _found = true;
 }

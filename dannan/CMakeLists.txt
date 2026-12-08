@@ -95,6 +95,7 @@ add_library(dannan SHARED
   status/surface.cpp
   status/telemetry.cpp
   status/thread_cpu.cpp
+  storage/faulting_file_system.cpp
   storage/file_system.cpp
   supervise/command.cpp
   supervise/node_program.cpp

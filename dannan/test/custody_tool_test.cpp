@@ -25,6 +25,7 @@
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/key_custody.h"
 #include "dannan/identity/node_identity.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/child_process.h"
 #include "dannan/test/fixtures/custody_v1.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -67,11 +68,12 @@ void place_credential(const std::filesystem::path& directory, const std::string&
 // names the node and its key; a second init is refused and changes nothing.
 TEST(CustodyTool, MakesCustodyUnderACredentialAndShowsTheIdentity) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto state = (dir.path() / "state").string();
   const auto made = run(dir, {"init", "--state", state, "--credential", "dannan-root"});
   ASSERT_EQ(made.status, 0) << made.err;
   ASSERT_TRUE(std::regex_match(made.out, std::regex("[0-9a-f]{64}\n"))) << made.out;
-  EXPECT_TRUE(identity::KeyCustody::exists(state));
+  EXPECT_TRUE(identity::KeyCustody::exists(files, state));
   // The node's id comes with its custody.
   EXPECT_TRUE(std::filesystem::exists(std::filesystem::path(state) / "node-id"));
 
@@ -81,9 +83,9 @@ TEST(CustodyTool, MakesCustodyUnderACredentialAndShowsTheIdentity) {
   ASSERT_EQ(shown.status, 0) << shown.err;
   std::smatch match;
   ASSERT_TRUE(std::regex_match(shown.out, match, std::regex(R"re(\{"id":"([0-9a-f]{32})","public_key":"([0-9a-f]+)"\}\n)re"))) << shown.out;
-  EXPECT_EQ(match[1].str(), identity::to_string(identity::load_or_create_node_id(state)));
+  EXPECT_EQ(match[1].str(), identity::to_string(identity::load_or_create_node_id(state, files)));
   const crypto::openssl::StandardSuite suite;  // the tool's
-  const auto opened = identity::KeyCustody::open(state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
+  const auto opened = identity::KeyCustody::open(files, state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
   EXPECT_EQ(match[2].str(), identity::hex(opened.public_key()));
 
   const auto again = run(dir, {"init", "--state", state, "--credential", "dannan-root"});
@@ -98,12 +100,13 @@ TEST(CustodyTool, MakesCustodyUnderACredentialAndShowsTheIdentity) {
 // prints nothing, show opens it with the same variable, and with another passphrase it fails.
 TEST(CustodyTool, MakesCustodyUnderAPassphraseFromAVariable) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto state = (dir.path() / "state").string();
   const std::vector<std::string> env{"CUSTODY_PASS=correct horse", "PATH=/usr/bin:/bin"};
   const auto made = run(dir, {"init", "--state", state, "--passphrase-env", "CUSTODY_PASS"}, env);
   ASSERT_EQ(made.status, 0) << made.err;
   EXPECT_TRUE(made.out.empty()) << made.out;
-  EXPECT_TRUE(identity::KeyCustody::exists(state));
+  EXPECT_TRUE(identity::KeyCustody::exists(files, state));
   const auto shown = run(dir, {"show", "--state", state, "--passphrase-env", "CUSTODY_PASS"}, env);
   ASSERT_EQ(shown.status, 0) << shown.err;
   EXPECT_TRUE(std::regex_match(shown.out, std::regex(R"re(\{"id":"[0-9a-f]{32}","public_key":"[0-9a-f]+"\}\n)re"))) << shown.out;
@@ -152,26 +155,28 @@ TEST(CustodyTool, InitRefusesAClosedStdoutBeforeMakingAnything) {
 TEST(CustodyTool, InitTakesCustodyBackWhenTheRootCannotBeWritten) {
   if (!std::filesystem::exists("/dev/full")) GTEST_SKIP() << "no /dev/full here";
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto state = dir.path() / "state";
   const auto full = run_redirected(dir, state, "1>/dev/full");
   EXPECT_EQ(full.status, 1) << full.err;
   EXPECT_NE(full.err.find("could not be written"), std::string::npos) << full.err;
   EXPECT_NE(full.err.find("init may run again"), std::string::npos) << full.err;
-  EXPECT_FALSE(identity::KeyCustody::exists(state));
+  EXPECT_FALSE(identity::KeyCustody::exists(files, state));
 
   const auto made = run(dir, {"init", "--state", state.string(), "--credential", "dannan-root"});
   EXPECT_EQ(made.status, 0) << made.err;
-  EXPECT_TRUE(identity::KeyCustody::exists(state));
+  EXPECT_TRUE(identity::KeyCustody::exists(files, state));
 }
 
 // init keeps an id already there (a Macha node's, written before the cutover).
 TEST(CustodyTool, InitKeepsTheNodesIdAlreadyThere) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto state = dir.path() / "state";
-  const auto id = identity::load_or_create_node_id(state);
+  const auto id = identity::load_or_create_node_id(state, files);
   const auto made = run(dir, {"init", "--state", state.string(), "--credential", "dannan-root"});
   ASSERT_EQ(made.status, 0) << made.err;
-  EXPECT_EQ(identity::load_or_create_node_id(state), id);
+  EXPECT_EQ(identity::load_or_create_node_id(state, files), id);
 }
 
 // show reads and never writes (Macha's review): a directory with no node id,
@@ -221,15 +226,16 @@ TEST(CustodyTool, ShowReadsTheUnitsCredentialsAndRefusesAWrongRoot) {
 // path is in use, and init makes nothing.
 TEST(CustodyTool, RefusesWhileTheStateIsLocked) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto state = dir.path() / "state";
-  (void)identity::load_or_create_node_id(state);
+  (void)identity::load_or_create_node_id(state, files);
   {
-    const identity::StateLock held(state);
+    const identity::StateLock held(state, ".dannan.lock", files);
     const auto made = run(dir, {"init", "--state", state.string(), "--credential", "dannan-root"});
     EXPECT_EQ(made.status, 1);
     EXPECT_TRUE(made.out.empty()) << made.out;
     EXPECT_NE(made.err.find("in use"), std::string::npos) << made.err;
-    EXPECT_FALSE(identity::KeyCustody::exists(state));
+    EXPECT_FALSE(identity::KeyCustody::exists(files, state));
     const auto shown = run(dir, {"show", "--state", state.string(), "--credential", "dannan-root", "--credentials-dir", dir.path().string()});
     EXPECT_EQ(shown.status, 1);
     EXPECT_NE(shown.err.find("in use"), std::string::npos) << shown.err;
@@ -242,8 +248,9 @@ TEST(CustodyTool, RefusesWhileTheStateIsLocked) {
 // upgrade is refused and changes nothing.
 TEST(CustodyTool, UpgradesAVersion1CustodyOnce) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto state = dir.path() / "state";
-  const auto id = identity::load_or_create_node_id(state);
+  const auto id = identity::load_or_create_node_id(state, files);
   const auto root = identity::Secret::random(32);
   const auto seal_root = identity::Secret::random(32);
   test::write_v1(state, seal_root, &root, nullptr, {1024, 1, 1}, "dannan-root");
@@ -266,7 +273,7 @@ TEST(CustodyTool, UpgradesAVersion1CustodyOnce) {
   ASSERT_TRUE(std::regex_match(upgraded.out, match, std::regex(R"re(\{"id":"([0-9a-f]{32})","public_key":"([0-9a-f]+)"\}\n)re"))) << upgraded.out;
   EXPECT_EQ(match[1].str(), identity::to_string(id));
   const crypto::openssl::StandardSuite suite;  // the tool's
-  const auto opened = identity::KeyCustody::open(state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
+  const auto opened = identity::KeyCustody::open(files, state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
   EXPECT_EQ(match[2].str(), identity::hex(opened.public_key()));
   EXPECT_EQ(command("show").out, upgraded.out);
 
@@ -283,8 +290,9 @@ TEST(CustodyTool, UpgradeMovesAVersion1RevocationSetAside) {
   for (const std::string magic : {"DNNREV01", "DNNREV02"}) {
     SCOPED_TRACE(magic);
     test::TempDir dir;
+    storage::PosixFileSystem files;
     const auto state = dir.path() / "state";
-    (void)identity::load_or_create_node_id(state);
+    (void)identity::load_or_create_node_id(state, files);
     const auto root = identity::Secret::random(32);
     const auto seal_root = identity::Secret::random(32);
     test::write_v1(state, seal_root, &root, nullptr, {1024, 1, 1}, "dannan-root");
@@ -309,6 +317,7 @@ TEST(CustodyTool, UpgradeMovesAVersion1RevocationSetAside) {
 // A usage error is 2 and changes nothing.
 TEST(CustodyTool, AUsageErrorIsTwo) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto state = (dir.path() / "state").string();
   EXPECT_EQ(run(dir, {}).status, 2);
   EXPECT_EQ(run(dir, {"make", "--state", state, "--credential", "x"}).status, 2);
@@ -317,7 +326,7 @@ TEST(CustodyTool, AUsageErrorIsTwo) {
   EXPECT_EQ(run(dir, {"init", "--state", state, "--credential", "x", "--passphrase-env", "P"}).status, 2);
   EXPECT_EQ(run(dir, {"init", "--state", state, "--credential", "x", "--credentials-dir", state}).status, 2);
   EXPECT_EQ(run(dir, {"upgrade", "--state", state}).status, 2);
-  EXPECT_FALSE(identity::KeyCustody::exists(state));
+  EXPECT_FALSE(identity::KeyCustody::exists(files, state));
 }
 
 }  // namespace

@@ -65,6 +65,7 @@ message types before it starts, start it, and call peers.
 #include <memory>
 #include <thread>
 
+#include "dannan/config/config.h"
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/crypto/openssl/standard.h"
@@ -81,20 +82,25 @@ int main() {
   auto work = boost::asio::make_work_guard(io);
   std::thread runner([&] { io.run(); });
 
-  // The root makes the crypto and the filesystem; nothing below names them. StandardSuite is the
-  // stack's choice of algorithms, made once and lent to the node as a Suite.
+  // The root makes the ports: the clocks, the disk, the log, the environment and the crypto; nothing
+  // below names them. StandardSuite is the stack's choice of algorithms, lent to the node as a Suite.
   const dannan::crypto::openssl::StandardSuite crypto;
+  const dannan::contract::SteadyTimeSource steady;
+  const dannan::contract::SystemWallClock wall;
+  dannan::storage::PosixFileSystem files;
+  dannan::status::ConsoleSink log;
+  const dannan::Ports ports{steady, wall, dannan::config::process_environment(), files, log, crypto.suite()};
   const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
   const auto hkdf = std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384);
 
   dannan::NodeConfig config;
   config.state_path = "/var/lib/my-system/node";  // roster, node id, state lock
-  config.key = dannan::identity::load_cluster_key(dannan::storage::posix_file_system(), "/etc/my-system/cluster.key", sha384, hkdf,
+  config.key = dannan::identity::load_cluster_key(files, "/etc/my-system/cluster.key", sha384, hkdf,
                                                   dannan::identity::cluster_key_v2);
   config.advertise_host = "192.0.2.10";
   config.bootstrap = {{"192.0.2.11", 7437}};  // seeds, not masters
 
-  dannan::Node node(io, crypto.suite(), config);
+  dannan::Node node(io, ports, config);
   auto& context = node.context();
 
   // Answer greet on the CONTROL lane with the request's own payload.

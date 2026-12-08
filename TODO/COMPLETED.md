@@ -3,6 +3,27 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step 4, the Ports commit, 2026-12-08 (`feature/crypto-ports`)
+
+- `Ports` is `{time, wall, environment, files, log, crypto}`, built by the root;
+  `Node(io, const Ports&, NodeConfig)`, and `NodeConfig` lost `time`, `wall` and `log`
+  (`liveness_time` and `gate_time` stay as overrides). `http` is not in Ports (Decisions).
+- `storage::PosixFileSystem` is a public class the root constructs; `posix_file_system()` and
+  every `FileSystem&` default are gone. `storage::FaultingFileSystem` fails chosen operations under
+  a path prefix with a chosen errno; `storage::Location` and `read_whole` carry the disk to
+  durable_file, StateLock, NodeIdentity, SealedCounters, RevocationStore, KeyCustody, Membership,
+  the agreed roster, Inbound, Telemetry, the HLC ceiling, the observation log, and the
+  Supervisor's plugin listing (links count as what they name).
+- `http::Requester` is the port, `http::Client` its adapter.
+- `import_macha_state(files, state, options)`: a state file present but unreadable refuses the
+  import, nothing changed (it was taken as absent).
+- The tools, examples and README build their ports; tests build theirs with `test::RootPorts`.
+- Supervisor.ADirectoryThatCannotBeListedIsWarnedOf runs as root on the decorator; 26 new tests
+  (FaultingFileSystem's nine and the disk's error paths).
+- A regression caught by the suite on the way: the observation log rotated whatever held its path
+  (a directory, by its size); only a regular file rotates.
+- Gate on build-1, -j2: 1550 ran, 1550 passed, none skipped (step 3's 1524 plus 26).
+
 ## 0.15.0 step 3, 2026-12-07: the TLS policy at both ends (`feature/crypto-ports`)
 
 - `listen::TlsTuning` carries the Suite's `groups` and `signature_algorithms`, required; anything

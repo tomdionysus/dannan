@@ -59,8 +59,8 @@ Partition read_partition(const std::set<identity::NodeId>& members, const std::s
 class AgreedRoster {
  public:
   // Throws std::runtime_error if the file exists and cannot be read. An empty
-  // path persists nothing.
-  AgreedRoster(identity::NodeId self, std::filesystem::path path);
+  // location persists nothing.
+  AgreedRoster(identity::NodeId self, storage::Location at);
   AgreedRoster(const AgreedRoster&) = delete;
   AgreedRoster& operator=(const AgreedRoster&) = delete;
 
@@ -86,7 +86,7 @@ class AgreedRoster {
   void write(const Encoded& encoded) DANNAN_EXCLUDES(_mutex);
 
   const identity::NodeId _self;
-  const std::filesystem::path _path;
+  const storage::Location _at;
   bool _found = false;
   // Never held across the write: encoded under it, written by the sequenced
   // file outside it, so a reader never waits on the disk.
@@ -94,7 +94,7 @@ class AgreedRoster {
   std::set<identity::NodeId> _members DANNAN_GUARDED_BY(_mutex);
   uint64_t _sequence DANNAN_GUARDED_BY(_mutex) = 0;
   bool _unwritten DANNAN_GUARDED_BY(_mutex) = false;
-  SequencedFile _file{_path};
+  SequencedFile _file{_at};
 };
 
 }  // namespace dannan::membership

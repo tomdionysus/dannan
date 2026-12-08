@@ -23,6 +23,7 @@
 #include <string>
 #include <thread>
 
+#include "dannan/config/config.h"
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/crypto/openssl/standard.h"
@@ -73,16 +74,23 @@ int main(int argc, char** argv) {
   auto work = boost::asio::make_work_guard(io);
   std::vector<std::thread> threads;
   for (int i = 0; i < 4; ++i) threads.emplace_back([&io] { io.run(); });
+  dannan::storage::PosixFileSystem files;
+  // The root builds the ports a node runs on: the clocks, the disk, the log, the environment and
+  // the crypto suite.
+  const dannan::crypto::openssl::StandardSuite crypto;
+  const dannan::contract::SteadyTimeSource steady;
+  const dannan::contract::SystemWallClock wall;
+  dannan::status::ConsoleSink log;
+  const dannan::Ports ports{steady, wall, dannan::config::process_environment(), files, log, crypto.suite()};
   std::ofstream(root / "cluster.key") << "an example cluster's key, made for this run";
   // The root makes the crypto adapters: the cluster key v2 under SHA-384 and HKDF-SHA384.
   const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
-  const auto key = dannan::identity::load_cluster_key(dannan::storage::posix_file_system(), root / "cluster.key", sha384,
+  const auto key = dannan::identity::load_cluster_key(files, root / "cluster.key", sha384,
                                                       std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384),
                                                       dannan::identity::cluster_key_v2);
 
   // The answering node: the type and its handler, registered before it starts.
-  const dannan::crypto::openssl::StandardSuite crypto;
-  dannan::Node answering(io, crypto.suite(), settings(root / "answering", key, {}));
+  dannan::Node answering(io, ports, settings(root / "answering", key, {}));
   answering.context().routes().add(greet, greet_rules,
                                    [](const dannan::membership::NodeRecord&, dannan::sched::FrameType, const dannan::net::Message& request) {
                                      const std::string name(request.payload.begin(), request.payload.end());
@@ -92,7 +100,7 @@ int main(int argc, char** argv) {
   answering.start();
 
   // The calling node: the type's rules too, with no handler, so it knows the type's lane.
-  dannan::Node calling(io, crypto.suite(), settings(root / "calling", key, {{"127.0.0.1", answering.port()}}));
+  dannan::Node calling(io, ports, settings(root / "calling", key, {{"127.0.0.1", answering.port()}}));
   calling.context().routes().add(greet, greet_rules);
   calling.start();
 

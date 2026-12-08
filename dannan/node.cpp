@@ -14,7 +14,7 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
-#include <fstream>
+#include <charconv>
 #include <future>
 #include <mutex>
 #include <set>
@@ -83,22 +83,27 @@ namespace {
 // has no counters, and keeps it in a durable file, as safe across a crash and not sealed.
 class NodeCeiling final : public contract::HlcCeiling {
  public:
-  NodeCeiling(identity::SealedCounters* counters, std::filesystem::path file) : _counters(counters), _file(std::move(file)) {}
+  NodeCeiling(identity::SealedCounters* counters, storage::FileSystem& files, std::filesystem::path file)
+      : _counters(counters), _files(files), _file(std::move(file)) {}
   uint64_t load() override {
     if (_counters) return _counters->read(label);
-    std::ifstream input(_file);
+    // Absent, unreadable or not a number: no ceiling yet, as before.
+    const auto held = storage::read_whole(_files, _file);
+    if (!held) return 0;
     uint64_t value = 0;
-    if (input >> value) return value;
-    return 0;
+    const auto* begin = reinterpret_cast<const char*>(held.value().data());
+    const auto [_, error] = std::from_chars(begin, begin + held.value().size(), value);
+    return error == std::errc() ? value : 0;
   }
   void raise(uint64_t unix_ms) override {
     if (_counters) return _counters->advance(label, unix_ms);
-    identity::durable_replace_file(_file, std::to_string(unix_ms) + "\n");
+    identity::durable_replace_file(_file, std::to_string(unix_ms) + "\n", _files);
   }
 
  private:
   static constexpr std::string_view label = "dannan/hlc";
   identity::SealedCounters* const _counters;
+  storage::FileSystem& _files;
   const std::filesystem::path _file;
 };
 
@@ -517,14 +522,14 @@ class Node::FaultsNoun final : public Faults {
 class Node::TimeNoun final : public Time {
  public:
   explicit TimeNoun(Node& node) : _node(node) {}
-  contract::TimePoint now() const override { return _node._config.time->now(); }
-  uint64_t unix_ms() const override { return _node._config.wall->unix_ms(); }
-  const contract::TimeSource& source() const override { return *_node._config.time; }
+  contract::TimePoint now() const override { return _node._steady->now(); }
+  uint64_t unix_ms() const override { return _node._wall->unix_ms(); }
+  const contract::TimeSource& source() const override { return *_node._steady; }
   asio::any_io_executor executor() const override { return _node._io.get_executor(); }
   void after(std::chrono::milliseconds delay, std::function<void()> fn) override { _node.after(delay, std::move(fn)); }
   std::optional<TrueTime> true_time() const override {
     if (!_node._hlc->issuing()) return std::nullopt;
-    const auto wall = _node._config.wall->unix_ms();
+    const auto wall = _node._wall->unix_ms();
     const auto bound = static_cast<uint64_t>(std::max<int64_t>(_node._config.clock_offset_bound.count(), 0));
     return TrueTime{wall > bound ? wall - bound : 0, wall + bound};
   }
@@ -595,7 +600,6 @@ namespace {
 
 // Before any member is built from it.
 NodeConfig prepared(NodeConfig config) {
-  if (!config.log) config.log = std::make_shared<status::ConsoleSink>();
   // Refused before anything is built, rather than when start() builds level 0's paths.
   if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
   if (!config.memory_fitted) {
@@ -616,33 +620,38 @@ void Node::IoCpu::tick() {
 
 // --- The node ---------------------------------------------------------------
 
-Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
+Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     : _io(io),
-      _suite(suite),
+      _suite(ports.crypto),
+      _files(ports.files),
+      _steady(&ports.time),
+      _wall(&ports.wall),
+      _log(std::shared_ptr<void>(), &ports.log),
       _config(prepared(std::move(config))),
-      _lock(_config.state_path),
-      _identity(_config.state_path, _config.key, _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt),
-      _custody(_config.custody ? std::optional<identity::KeyCustody>(identity::KeyCustody::open(_config.state_path, *_config.custody, _suite)) : std::nullopt),
-      _counters(_custody ? std::optional<identity::SealedCounters>(std::in_place, _config.state_path, _custody->derive(identity::counters_label))
+      _lock(_config.state_path, ".dannan.lock", _files),
+      _identity(_config.state_path, _files, _config.key, _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt),
+      _custody(_config.custody ? std::optional<identity::KeyCustody>(identity::KeyCustody::open(_files, _config.state_path, *_config.custody, _suite))
+                               : std::nullopt),
+      _counters(_custody ? std::optional<identity::SealedCounters>(std::in_place, _files, _config.state_path, _custody->derive(identity::counters_label))
                          : std::nullopt),
-      _hlc_ceiling(std::make_unique<NodeCeiling>(_counters ? &*_counters : nullptr, _config.state_path / "clock" / "hlc-ceiling")),
-      _hlc(std::make_unique<contract::HybridClock>(*_config.wall, *_hlc_ceiling, _config.hlc_max_ahead)),
-      _inbound(_config.inbound, _config.state_path, _config.wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
+      _hlc_ceiling(std::make_unique<NodeCeiling>(_counters ? &*_counters : nullptr, _files, _config.state_path / "clock" / "hlc-ceiling")),
+      _hlc(std::make_unique<contract::HybridClock>(*_wall, *_hlc_ceiling, _config.hlc_max_ahead)),
+      _inbound(_config.inbound, _files, _config.state_path, _wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
       _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after,
-               _config.state_path / "membership" / "known-nodes.bin", _config.forget_after, _config.time, _config.wall, _config.roster_limits),
-      _agreed(_identity.id, _config.state_path / "membership" / "agreed-nodes.bin"),
-      _telemetry(_identity.id, _config.state_path / "telemetry" / "last-known.bin", _config.time, _config.wall, _config.telemetry_layout,
+               storage::Location(_files, _config.state_path / "membership" / "known-nodes.bin"), _config.forget_after, _steady, _wall, _config.roster_limits),
+      _agreed(_identity.id, storage::Location(_files, _config.state_path / "membership" / "agreed-nodes.bin")),
+      _telemetry(_identity.id, storage::Location(_files, _config.state_path / "telemetry" / "last-known.bin"), _steady, _wall, _config.telemetry_layout,
                  _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt, _config.telemetry_persistence),
       _events(_config.event_kinds),
-      _readiness(_config.planes, _config.wall),
-      _activity(_config.time),
-      _threads(_config.thread_restart_backoff, _config.thread_restart_backoff_max, _config.wall, _config.time, _config.log),
-      _gates(_config.loader_gate, _config.speculative_gate, _config.gate_time ? _config.gate_time : _config.time, _config.gate_process_cpu),
-      _workers(workers_of(_config), _gates, &_threads, _config.time,
+      _readiness(_config.planes, _wall),
+      _activity(_steady),
+      _threads(_config.thread_restart_backoff, _config.thread_restart_backoff_max, _wall, _steady, _log),
+      _gates(_config.loader_gate, _config.speculative_gate, _config.gate_time ? _config.gate_time : _steady, _config.gate_process_cpu),
+      _workers(workers_of(_config), _gates, &_threads, _steady,
                // On the schedule, no CPU is charged: a reading of real CPU would make a seed's run
                // its own each time.
                _config.schedule ? sched::ThreadCpu([] { return 0.0; }) : sched::ThreadCpu{}),
-      _wait_guard(status::ScopedLogger(_config.log, "wait")),
+      _wait_guard(status::ScopedLogger(_log, "wait")),
       _memory(_config.memory_bytes, _config.control_reserve_bytes, _config.foreground_reserve_bytes, _config.loader_reserve_bytes,
               _config.reassembly_reserve_bytes),
       _nodes(std::make_unique<NodesNoun>(*this)),
@@ -654,9 +663,9 @@ Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
       _time(std::make_unique<TimeNoun>(*this)),
       _telemetry_noun(std::make_unique<TelemetryNoun>(*this)) {
   _scheduled = make_schedule_gate();
-  if (_config.memory_warning) status::ScopedLogger(_config.log, "node").warn(*_config.memory_warning);
-  if (!_inbound.load_error().empty()) status::ScopedLogger(_config.log, "node").warn("inbound resolution ignored: " + _inbound.load_error());
-  if (!_telemetry.load_error().empty()) status::ScopedLogger(_config.log, "node").warn("persisted telemetry ignored: " + _telemetry.load_error());
+  if (_config.memory_warning) status::ScopedLogger(_log, "node").warn(*_config.memory_warning);
+  if (!_inbound.load_error().empty()) status::ScopedLogger(_log, "node").warn("inbound resolution ignored: " + _inbound.load_error());
+  if (!_telemetry.load_error().empty()) status::ScopedLogger(_log, "node").warn("persisted telemetry ignored: " + _telemetry.load_error());
   // A node that has never held an agreed roster starts it from the nodes it
   // knows, so its first partition reading counts them all.
   if (!_agreed.found()) {
@@ -676,13 +685,13 @@ Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
       throw std::invalid_argument("the certificate names node " + (cert.node_id() ? identity::to_string(*cert.node_id()) : std::string("none")) +
                                   ", and this node is " + identity::to_string(_identity.id));
     if (cert.public_key() != _custody->public_key()) throw std::invalid_argument("the certificate is not over this node's custody key");
-    if (const auto why = _suite.certificates.check_node(_suite.verifier, cert, *_config.ca_certificate, _config.wall->unix_ms()); !why.empty())
+    if (const auto why = _suite.certificates.check_node(_suite.verifier, cert, *_config.ca_certificate, _wall->unix_ms()); !why.empty())
       throw std::invalid_argument("this node's certificate: " + why);
-    _revocations.emplace(_suite.certificates, _suite.verifier, *_config.ca_certificate, _config.state_path / "identity" / "revocations");
+    _revocations.emplace(_suite.certificates, _suite.verifier, *_config.ca_certificate,
+                         storage::Location(_files, _config.state_path / "identity" / "revocations"));
     if (_revocations->revoked(cert)) throw std::invalid_argument("this node's certificate is revoked");
     // The proof signs through the Suite's identity signer, with the key custody holds.
-    net::CertificateCredential credential{
-        *_config.ca_certificate, cert, std::make_shared<const identity::Secret>(_custody->node_key().reveal()), {}, _config.wall};
+    net::CertificateCredential credential{*_config.ca_certificate, cert, std::make_shared<const identity::Secret>(_custody->node_key().reveal()), {}, _wall};
     credential.revoked = [this](const identity::Certificate& peer) { return _revocations->revoked(peer); };
     _credentials.certificate = std::move(credential);
   }
@@ -715,7 +724,7 @@ Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
     push_advert(key, std::move(value), deadline, bound, std::move(executor), std::move(done));
   };
   hooks.latency = [this](const identity::NodeId& peer) { return _net ? _net->peer_latency(peer) : std::nullopt; };
-  hooks.time = _config.time;
+  hooks.time = _steady;
   hooks.call = [this](const NodeRecord& peer, net::MessageType type, net::Bytes payload, sched::FrameType frame, std::chrono::milliseconds deadline,
                       asio::any_io_executor executor, net::Client::Done done) {
     if (!_net || _stopping || _calls_cancelled) return asio::post(executor, [done] { done({std::nullopt, "the node is not running", {}}); });
@@ -752,7 +761,7 @@ Node::Node(asio::io_context& io, const crypto::Suite& suite, NodeConfig config)
           if (record.id == node) return record.adverts.contains(capability);
         return false;
       },
-      _config.time, agree::Agreement::Schedule{_config.schedule},
+      _steady, agree::Agreement::Schedule{_config.schedule},
       // The slot advert, through the roster's adverts like any hosted system's.
       [this](const std::string& key, std::optional<net::Bytes> value) {
         if (value)
@@ -783,7 +792,7 @@ void Node::start() {
   // the operator asks.
   if (const auto why = reach::impossible_cluster(_config.inbound, _config.bootstrap, _members.all(), _identity.id)) {
     if (_config.refuse_unreachable_cluster) throw std::runtime_error(*why);
-    status::ScopedLogger(_config.log, "node").warn(*why + "; starting anyway");
+    status::ScopedLogger(_log, "node").warn(*why + "; starting anyway");
   }
   if (_started.exchange(true)) return;
   // Before everything else, so a startup that never finishes still leaves its
@@ -791,9 +800,9 @@ void Node::start() {
   if (_config.observation_interval.count() > 0) {
     _observation_recorder = std::make_unique<status::ObservationRecorder>(
         _observations,
-        std::make_shared<status::ObservationLog>(_config.state_path / "observation" / "observations.jsonl", _config.observation_max_bytes, _config.log),
-        _config.version, _config.observation_interval, _config.observation_gauges, _config.wall, &_threads);
-    _observations.event({_config.wall->unix_ms(), "start", {}, {{"version", _config.version}}});
+        std::make_shared<status::ObservationLog>(_files, _config.state_path / "observation" / "observations.jsonl", _config.observation_max_bytes, _log),
+        _config.version, _config.observation_interval, _config.observation_gauges, _wall, &_threads);
+    _observations.event({_wall->unix_ms(), "start", {}, {{"version", _config.version}}});
     _observation_recorder->start();
   }
   _frozen = std::make_shared<const net::RouteTable>(_table);
@@ -816,8 +825,8 @@ void Node::start() {
     server_options.memory = &_memory;
     server_options.buffers = _buffers;
     server_options.traffic = _traffic;
-    server_options.time = _config.time;
-    server_options.log = _config.log;
+    server_options.time = _steady;
+    server_options.log = _log;
     server_options.threads = &_threads;
     server_options.socket = _config.peer_socket;
     server_options.limits.cpu_report_every = _config.cpu_report_every;
@@ -842,7 +851,7 @@ void Node::start() {
     client_options.memory = &_memory;
     client_options.buffers = _buffers;
     client_options.traffic = _traffic;
-    client_options.time = _config.time;
+    client_options.time = _steady;
     client_options.liveness_time = _config.liveness_time;
     client_options.connect_timeout = _config.connect_timeout;
     client_options.control_no_progress = _config.control_no_progress;
@@ -855,7 +864,7 @@ void Node::start() {
     client_options.ping_retry_pause = _config.ping_retry_pause;
     client_options.max_reroutes = _config.max_reroutes;
     client_options.session_limits = _config.session_limits;
-    client_options.log = _config.log;
+    client_options.log = _log;
     client_options.dial_hook = _config.dial_hook;
     client_options.call_fault = _config.call_fault;
     client_options.heartbeat = _config.heartbeat;
@@ -930,7 +939,7 @@ void Node::start() {
         if (future.wait_for(_config.connect_timeout * 2) != std::future_status::ready) return std::string("dial-back probe timed out");
         return future.get();
       },
-      _config.time, _config.log);
+      _steady, _log);
 
   _net->listen();
   _bound_port = _net->bound_port();
@@ -941,11 +950,11 @@ void Node::start() {
       _config.external_ip ? _config.external_ip
                           : reach::ExternalIpLookup(
                                 [host = _config.connectivity.external_ip.host,
-                                 tls = reach::LookupTls{_suite.tls.groups, status::ScopedLogger(_config.log, "reach"),
+                                 tls = reach::LookupTls{_suite.tls.groups, status::ScopedLogger(_log, "reach"),
                                                         crypto::Relaxation{reach::external_ip_relaxation, "the lookup service's classical (WebPKI) certificate",
                                                                            _config.connectivity.external_ip.refuse_classical}}](
                                     auto timeout, reach::AddressFamily family) { return reach::checkip_external_ip(timeout, family, host, tls); }),
-      _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _config.wall, _config.log);
+      _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _wall, _log);
   {
     contract::Lock lock(_refresh_mutex);
     _refreshes_open = true;
@@ -991,7 +1000,7 @@ void Node::close_route(const identity::NodeId& peer, net::Lane lane, const std::
 void Node::request_stop() {
   {
     contract::Lock lock(_loops_mutex);
-    if (!_loops.empty() && !_said_stopping.exchange(true)) status::ScopedLogger(_config.log, "node").debug("shutdown: node maintenance request_stop");
+    if (!_loops.empty() && !_said_stopping.exchange(true)) status::ScopedLogger(_log, "node").debug("shutdown: node maintenance request_stop");
     for (auto& loop : _loops) loop.request_stop();
   }
   _wake.notify_all();
@@ -1024,7 +1033,7 @@ void Node::stop() {
   try {
     _members.flush();
   } catch (const std::exception& error) {
-    status::ScopedLogger(_config.log, "node").warn(std::string("known-node roster not written at stop: ") + error.what());
+    status::ScopedLogger(_log, "node").warn(std::string("known-node roster not written at stop: ") + error.what());
   }
   std::deque<ConnectivityRefresh> unserved;
   {
@@ -1066,7 +1075,7 @@ void Node::advertise(const reach::PublicConnectivityStatus& status) {
   const auto before = _members.self();
   if (!status.advertised.host.empty() && status.advertised.port && (status.advertised.host != before.host || status.advertised.port != before.port)) {
     _members.set_endpoint(status.advertised.host, status.advertised.port);
-    status::ScopedLogger(_config.log, "node")
+    status::ScopedLogger(_log, "node")
         .info("node advertised endpoint changed from=" + before.host + ":" + std::to_string(before.port) + " to=" + status.advertised.host + ":" +
               std::to_string(status.advertised.port) + " source=" + status.advertised_source);
   }
@@ -1124,7 +1133,7 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
   if (type == m::clock_probe) {
     try {
       const auto sent = membership::decode_probe(request.payload);
-      return net::Handled::processed({m::clock_probe_reply, membership::encode_answer({sent, _config.wall->unix_ms()}), {}});
+      return net::Handled::processed({m::clock_probe_reply, membership::encode_answer({sent, _wall->unix_ms()}), {}});
     } catch (const net::DecodeError& error) {
       return net::Handled::failed(400, "invalid_request", error.what());
     }
@@ -1272,7 +1281,7 @@ void Node::topology_changed(bool quiet) {
 
 void Node::tell_adverts_locked() {
   if (_advert_watchers.empty()) return;
-  const auto now = _config.time->now();
+  const auto now = _steady->now();
   for (auto& [watch_id, watcher] : _advert_watchers) {
     // Every peer with a value now or one told before.
     std::map<identity::NodeId, std::optional<net::Bytes>> current;
@@ -1301,7 +1310,7 @@ void Node::tell_adverts_locked() {
 membership::Partition Node::partition_locked() const {
   std::set<identity::NodeId> active{_identity.id};
   for (const auto& [id, _] : _told) active.insert(id);
-  return membership::read_partition(_agreed.members(), active, _config.wall->unix_ms());
+  return membership::read_partition(_agreed.members(), active, _wall->unix_ms());
 }
 
 void Node::note_certificate(const net::Established& session) {
@@ -1376,7 +1385,7 @@ void Node::push_advert(const std::string& key, std::optional<net::Bytes> value, 
     for (const auto& peer : peers) {
       const auto latency = _net ? _net->peer_latency(peer.id) : std::nullopt;
       const auto wait = bound->for_peer(latency, deadline);
-      (void)contract::TimeWait::start(executor, *_config.time, _config.time->now() + wait, [gathered, id = peer.id] {
+      (void)contract::TimeWait::start(executor, *_steady, _steady->now() + wait, [gathered, id = peer.id] {
         bool last = false;
         {
           std::lock_guard lock(gathered->mutex);
@@ -1500,7 +1509,7 @@ std::shared_ptr<net::CallHandle> Node::place_call(std::optional<NodeRecord> peer
   }
   auto strand = asio::make_strand(_io);
   // On the node's injected time; a stepped clock arms nothing while it stands (0.12.0).
-  const auto wait = contract::TimeWait::start(strand, *_config.time, _config.time->now() + deadline, [state, executor, deadline] {
+  const auto wait = contract::TimeWait::start(strand, *_steady, _steady->now() + deadline, [state, executor, deadline] {
     state->expired = true;
     // The deadline is claimed before the cancel, whose own "cancelled"
     // answer would otherwise race it to the caller.
@@ -1576,7 +1585,7 @@ void Node::after(std::chrono::milliseconds delay, std::function<void()> task) {
       asio::post(executor, [gate, task = std::move(task)] { gate_of(gate).run(task); });
     });
   }
-  (void)contract::TimeWait::start(_io.get_executor(), *_config.time, _config.time->now() + delay, std::move(task));
+  (void)contract::TimeWait::start(_io.get_executor(), *_steady, _steady->now() + delay, std::move(task));
 }
 
 void Node::schedule_loops() {
@@ -1586,7 +1595,7 @@ void Node::schedule_loops() {
   scheduled_roster();
   auto state = std::make_shared<ConnectivityState>();
   state->automatic = _config.inbound == reach::Inbound::automatic;
-  state->next = _config.time->now();
+  state->next = _steady->now();
   state->next_class = state->next;
   scheduled_connectivity(std::move(state));
 }
@@ -1618,7 +1627,7 @@ void Node::scheduled_connectivity(std::shared_ptr<ConnectivityState> state) {
   connectivity_step(state, _io.get_executor(), [this, gate, state] {
     gate_of(gate).run([this, state] {
       // At least every heartbeat, sooner for a probe or a classification due.
-      const auto now = _config.time->now();
+      const auto now = _steady->now();
       auto due = std::min(state->automatic ? std::min(state->next, state->next_class) : state->next_class, now + _config.heartbeat);
       const auto wait = std::max(std::chrono::ceil<std::chrono::milliseconds>(due - now), std::chrono::milliseconds(1));
       after(wait, [this, state] { scheduled_connectivity(state); });
@@ -1628,7 +1637,7 @@ void Node::scheduled_connectivity(std::shared_ptr<ConnectivityState> state) {
 
 void Node::sleep_until(std::stop_token stop, contract::TimePoint due) {
   std::unique_lock lock(_wait_mutex);
-  const auto now = _config.time->now();
+  const auto now = _steady->now();
   if (due > now) _wake.wait_for(lock, stop, due - now, [] { return false; });
 }
 
@@ -1638,12 +1647,12 @@ void Node::flush_counters() {
     _counters->flush();
   } catch (const std::exception& error) {
     // Noted advances stay noted, and the next pass tries again.
-    status::ScopedLogger(_config.log, "node").warn(std::string("node-local counters not written: ") + error.what());
+    status::ScopedLogger(_log, "node").warn(std::string("node-local counters not written: ") + error.what());
   }
 }
 
 void Node::roster_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-roster", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"), _config.thread_cpu);
+  status::ThreadCpuReporter cpu("cluster-roster", _config.cpu_report_every, status::ScopedLogger(_log, "node"), _config.thread_cpu);
   while (!stop.stop_requested()) {
     cpu.tick();
     roster_step();
@@ -1661,19 +1670,19 @@ void Node::roster_step() {
     _hlc->keep_ahead();
   } catch (const std::exception& error) {
     // The write path raises the ceiling itself when it must; the next pass tries again.
-    status::ScopedLogger(_config.log, "node").warn(std::string("the hybrid clock's ceiling not raised: ") + error.what());
+    status::ScopedLogger(_log, "node").warn(std::string("the hybrid clock's ceiling not raised: ") + error.what());
   }
 }
 
 void Node::membership_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-maintenance", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"), _config.thread_cpu);
+  status::ThreadCpuReporter cpu("cluster-maintenance", _config.cpu_report_every, status::ScopedLogger(_log, "node"), _config.thread_cpu);
   while (!stop.stop_requested()) {
     cpu.tick();
     run_step(_membership_io, [this, &stop](asio::any_io_executor on, std::function<void()> done) {
       membership_step([&stop] { return stop.stop_requested(); }, std::move(on), std::move(done));
     });
     if (stop.stop_requested()) return;
-    sleep_until(stop, _config.time->now() + _config.heartbeat);
+    sleep_until(stop, _steady->now() + _config.heartbeat);
   }
 }
 
@@ -1690,7 +1699,7 @@ struct Node::MembershipPass {
 
 void Node::membership_step(std::function<bool()> stopped, asio::any_io_executor on, std::function<void()> done) {
   if (const auto forgotten = _members.forget_unseen()) {
-    status::ScopedLogger(_config.log, "node").info("membership: forgot " + std::to_string(forgotten) + " node(s) not heard of for the absence horizon");
+    status::ScopedLogger(_log, "node").info("membership: forgot " + std::to_string(forgotten) + " node(s) not heard of for the absence horizon");
     topology_changed();
   } else {
     topology_changed(true);
@@ -1715,7 +1724,7 @@ void Node::membership_next(const std::shared_ptr<MembershipPass>& pass) {
       if (failed.empty())
         ++pass->active;
       else
-        status::ScopedLogger(_config.log, "node").debug(what + failed);
+        status::ScopedLogger(_log, "node").debug(what + failed);
       membership_next(pass);
     };
   };
@@ -1768,13 +1777,13 @@ void Node::probe_clocks(asio::any_io_executor on, std::function<void()> done) {
   // misses this round.
   const auto deadline = std::min(_config.heartbeat, _config.clock_probe_deadline);
   for (const auto& peer : peers) {
-    const auto sent = _config.wall->unix_ms();
+    const auto sent = _wall->unix_ms();
     (void)place_call(peer, {peer.host, peer.port}, net::message::clock_probe, membership::encode_probe(sent), sched::FrameType::control, deadline, on,
                      [this, id = peer.id, sent, finish](net::CallOutcome outcome) {
                        if (outcome.reply && outcome.reply->type == net::message::clock_probe_reply) {
                          try {
                            const auto answer = membership::decode_answer(outcome.reply->payload);
-                           if (answer.sent == sent) _clock_offsets.record(id, sent, answer.answered, _config.wall->unix_ms());
+                           if (answer.sent == sent) _clock_offsets.record(id, sent, answer.answered, _wall->unix_ms());
                          } catch (const net::DecodeError&) {
                            // A peer that answers in another form gives no sample.
                          }
@@ -1788,7 +1797,7 @@ void Node::judge_clock() {
   const auto out = _clock_offsets.out_of_bounds(_identity.id, _agreed.members(), _config.clock_offset_bound);
   if (out == !_hlc->issuing()) return;
   _hlc->set_out_of_bounds(out);
-  const status::ScopedLogger log(_config.log, "node");
+  const status::ScopedLogger log(_log, "node");
   if (out)
     log.warn("this node's clock is more than " + std::to_string(_config.clock_offset_bound.count()) +
              " ms off more than half of the agreed roster: it issues no hybrid-clock stamp until it is back");
@@ -1804,7 +1813,7 @@ void Node::health_step() {
   const bool exhausted = memory.capacity_bytes && memory.used_bytes + memory.control_reserve_bytes >= memory.capacity_bytes;
   _readiness.set("dannan.memory", exhausted ? Health::degraded : Health::ready, "the retained-memory ledger's headroom above its control reserve is used up");
   if (_config.certificate) {
-    const auto wall = _config.wall->unix_ms();
+    const auto wall = _wall->unix_ms();
     const auto expires = _config.certificate->not_after_unix_ms();
     const auto warning = static_cast<uint64_t>(std::max<int64_t>(_config.certificate_warning.count(), 0));
     if (wall >= expires)
@@ -1821,13 +1830,13 @@ void Node::health_step() {
     _worse_since.reset();
     return;
   }
-  const auto now = _config.time->now();
+  const auto now = _steady->now();
   if (health > _advertised_health && health != Health::draining) {
     if (!_worse_since) _worse_since = now;
     if (now - *_worse_since < _config.health_hold) return;
   }
   _worse_since.reset();
-  status::ScopedLogger(_config.log, "node")
+  status::ScopedLogger(_log, "node")
       .info(std::string("this node's health is ") + status::health_name(health) + ", was " + status::health_name(_advertised_health));
   _advertised_health = health;
   if (health == Health::ready)
@@ -1861,7 +1870,7 @@ void Node::telemetry_step(contract::TimePoint& last_gossip) {
     figures.node_name = _config.node_name;
     figures.traffic = traffic();
     _telemetry.refresh_local(figures, _config.telemetry_fields);
-    if (const auto now = _config.time->now(); now - last_gossip >= gossip_every) {
+    if (const auto now = _steady->now(); now - last_gossip >= gossip_every) {
       last_gossip = now;
       const auto records = _telemetry.recent(ttl, _config.telemetry_gossip_records);
       // A node stays visible while busy: speculative, never waiting.
@@ -1870,12 +1879,12 @@ void Node::telemetry_step(contract::TimePoint& last_gossip) {
     }
   } catch (const std::exception& error) {
     // The next tick samples again.
-    status::ScopedLogger(_config.log, "node").debug(std::string("telemetry refresh skipped: ") + error.what());
+    status::ScopedLogger(_log, "node").debug(std::string("telemetry refresh skipped: ") + error.what());
   }
 }
 
 void Node::telemetry_loop(std::stop_token stop) {
-  status::ThreadCpuReporter cpu("cluster-telemetry", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"), _config.thread_cpu);
+  status::ThreadCpuReporter cpu("cluster-telemetry", _config.cpu_report_every, status::ScopedLogger(_log, "node"), _config.thread_cpu);
   const auto interval = std::max(_config.telemetry_interval, _config.telemetry_floor);
   contract::TimePoint last_gossip{};
   while (!stop.stop_requested()) {
@@ -1893,7 +1902,7 @@ void Node::apply_inbound(bool capable) {
     topology_changed();
     signal_telemetry();
   }
-  status::ScopedLogger(_config.log, "node")
+  status::ScopedLogger(_log, "node")
       .info(std::string("node inbound resolution changed inbound_capable=") + (capable ? "true" : "false") +
             (_config.inbound_journal_fields ? _config.inbound_journal_fields(capable) : std::string{}) +
             " previous_inbound_capable=" + (before ? "true" : "false") + " source=" + _inbound.state().source);
@@ -1911,7 +1920,7 @@ std::chrono::milliseconds Node::classify() {
     // the dial-back or the operator.
     changed = _members.set_path_class(membership::PathClass::public_path);
     const bool same = self.candidates.size() == 1 && self.candidates[0].host == self.host && self.candidates[0].port == self.port;
-    if (!same) changed = _members.set_candidates({{self.host, self.port, true, _config.wall->unix_ms()}}) || changed;
+    if (!same) changed = _members.set_candidates({{self.host, self.port, true, _wall->unix_ms()}}) || changed;
   } else if (const auto observation = _paths ? _paths->observe() : decltype(_paths->observe()){}) {
     changed = _members.set_path_class(reach::classify(*observation));
     std::vector<membership::Candidate> candidates;
@@ -1933,18 +1942,18 @@ void Node::connectivity_loop(std::stop_token stop) {
   advertise(_connectivity->refresh(_config.connectivity.check.enabled));
   auto state = std::make_shared<ConnectivityState>();
   state->automatic = _config.inbound == reach::Inbound::automatic;
-  state->next = _config.time->now();
+  state->next = _steady->now();
   state->next_class = state->next;
-  status::ThreadCpuReporter cpu("cluster-connectivity", _config.cpu_report_every, status::ScopedLogger(_config.log, "node"), _config.thread_cpu);
+  status::ThreadCpuReporter cpu("cluster-connectivity", _config.cpu_report_every, status::ScopedLogger(_log, "node"), _config.thread_cpu);
   while (!stop.stop_requested()) {
     cpu.tick();
     // At least every heartbeat: the sweep runs on every tick.
-    const auto tick = _config.time->now() + _config.heartbeat;
+    const auto tick = _steady->now() + _config.heartbeat;
     {
       // Unlike sleep_until, a refresh someone asked for ends this wait.
       const auto due = std::min(state->automatic ? std::min(state->next, state->next_class) : state->next_class, tick);
       std::unique_lock lock(_wait_mutex);
-      const auto now = _config.time->now();
+      const auto now = _steady->now();
       if (due > now)
         _wake.wait_for(lock, stop, due - now, [this] {
           contract::Lock refreshes(_refresh_mutex);
@@ -1961,13 +1970,13 @@ void Node::connectivity_step(const std::shared_ptr<ConnectivityState>& state, as
   serve_refreshes();
   // Level 0: this node's path class and candidates, and the circuits
   // through it that have lost an end.
-  if (_config.time->now() >= state->next_class) state->next_class = _config.time->now() + classify();
+  if (_steady->now() >= state->next_class) state->next_class = _steady->now() + classify();
   if (_paths) _paths->sweep();
-  if (!state->automatic || _config.time->now() < state->next) return done();
+  if (!state->automatic || _steady->now() < state->next) return done();
   // Evidence is a peer, reached over CONTROL, reporting whether a fresh
   // connection to the advertised endpoint completed a handshake. An
   // unaskable peer is no evidence.
-  state->next = _config.time->now() + _config.heartbeat;
+  state->next = _steady->now() + _config.heartbeat;
   std::optional<NodeRecord> peer;
   for (const auto& node : _members.active()) {
     if (node.id != _identity.id && node.inbound_capable() && _net->has_route(node.id, net::Lane::control)) {
@@ -1980,7 +1989,7 @@ void Node::connectivity_step(const std::shared_ptr<ConnectivityState>& state, as
   (void)place_call(peer, {peer->host, peer->port}, net::message::dial_back, reach::encode_dial_back_request({self.host, self.port}), sched::FrameType::control,
                    _config.exchange_budget, on, [this, state, peer = *peer, self, done = std::move(done)](net::CallOutcome outcome) {
                      if (!outcome.reply || outcome.reply->type != net::message::dial_back_reply) {
-                       status::ScopedLogger(_config.log, "node")
+                       status::ScopedLogger(_log, "node")
                            .debug("dial-back probe not answered peer=" + identity::to_string(peer.id).substr(0, 12) +
                                   " error=" + (outcome.reply ? std::string("refused") : outcome.failure));
                        return done();
@@ -1988,14 +1997,14 @@ void Node::connectivity_step(const std::shared_ptr<ConnectivityState>& state, as
                      try {
                        const auto [reachable, error] = reach::decode_dial_back_reply(outcome.reply->payload);
                        const auto verdict = _inbound.observe_probe(peer.id, reachable, error);
-                       status::ScopedLogger(_config.log, "node")
+                       status::ScopedLogger(_log, "node")
                            .debug("dial-back probe peer=" + identity::to_string(peer.id).substr(0, 12) + " endpoint=" + self.host + ":" +
                                   std::to_string(self.port) + " reachable=" + (reachable ? "true" : "false") + (error.empty() ? "" : " error=" + error) +
                                   " consecutive_failures=" + std::to_string(_inbound.state().consecutive_failures));
                        if (!verdict.persist_error.empty())
-                         status::ScopedLogger(_config.log, "node").warn("inbound resolution not persisted: " + verdict.persist_error);
+                         status::ScopedLogger(_log, "node").warn("inbound resolution not persisted: " + verdict.persist_error);
                        if (verdict.changed) apply_inbound(_inbound.capable());
-                       state->next = _config.time->now() + verdict.next_probe;
+                       state->next = _steady->now() + verdict.next_probe;
                      } catch (const net::DecodeError&) {
                      }
                      done();
@@ -2008,7 +2017,7 @@ bool Node::apply_identity_reset(const membership::IdentityReset& reset) {
   _telemetry.apply_identity_reset(reset);
   if (_net) _net->invalidate_identity_association(reset);
   if (changed) {
-    status::ScopedLogger(_config.log, "node")
+    status::ScopedLogger(_log, "node")
         .info("node identity association reset scope=" + reset.key() +
               " stale_node_id=" + (reset.stale_node_id == identity::NodeId{} ? std::string("<any>") : identity::to_string(reset.stale_node_id)) +
               " epoch=" + std::to_string(reset.epoch) + " reset_by=" + identity::to_string(reset.reset_by) +
@@ -2075,7 +2084,7 @@ void Node::propagate_identity_reset(const membership::IdentityReset& reset, std:
     if (peer.id == _identity.id) continue;
     const auto outcome = call_wait(peer, {peer.host, peer.port}, net::message::identity_resets, payload, deadline);
     if (!outcome.reply || outcome.reply->type != net::message::identity_resets_reply) {
-      status::ScopedLogger(_config.log, "node").debug("identity reset propagation to " + peer.host + ": " + (outcome.reply ? "refused" : outcome.failure));
+      status::ScopedLogger(_log, "node").debug("identity reset propagation to " + peer.host + ": " + (outcome.reply ? "refused" : outcome.failure));
       continue;
     }
     try {

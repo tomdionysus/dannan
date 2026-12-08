@@ -83,6 +83,7 @@ int main(int argc, char** argv) {
   };
   // No state given: a throwaway cluster of one, its state and key made for the run, removed at exit.
   const fs::path throwaway = fs::temp_directory_path() / "dannan-example-hosted-node";
+  dannan::storage::PosixFileSystem files;
   spec.configure = [&](const dannan::config::Settings& settings, dannan::NodeConfig& config) {
     if (!config.state_path.empty()) return;
     fs::remove_all(throwaway);
@@ -90,7 +91,7 @@ int main(int argc, char** argv) {
     std::ofstream(throwaway / "cluster.key") << "a throwaway cluster's key, made for this run";
     config.state_path = throwaway / "state";
     const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
-    config.key = dannan::identity::load_cluster_key(dannan::storage::posix_file_system(), throwaway / "cluster.key", sha384,
+    config.key = dannan::identity::load_cluster_key(files, throwaway / "cluster.key", sha384,
                                                     std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384),
                                                     dannan::identity::cluster_key_v2);
     config.listen_host = "127.0.0.1";

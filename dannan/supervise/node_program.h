@@ -151,7 +151,7 @@ void add_program_settings(config::Reader& reader, const std::string& prefix);
 ///     dannan::supervise::add_relaxation_setting(reader, "LUGH", "browser.certificate", "an ECDSA certificate for browsers");
 ///   };
 ///   const dannan::crypto::openssl::StandardSuite crypto;
-///   return dannan::supervise::run_node_program(argc, argv, crypto.suite(), spec, [](dannan::supervise::Program& program) {
+///   return dannan::supervise::run_node_program(argc, argv, crypto.suite(), spec, [&](dannan::supervise::Program& program) {
 ///     auto https = dannan::supervise::listener_settings(program.settings(), "https", 443);
 ///     dannan::listen::TlsTuning tuning;  // the Suite's lists are required (0.15.0)
 ///     tuning.groups = crypto.suite().tls.groups;
@@ -164,7 +164,8 @@ void add_program_settings(config::Reader& reader, const std::string& prefix);
 ///   });
 /// }
 /// @endcode
-/// The node signs, seals and derives through `suite` (the binary's root makes it).
+/// The node signs, seals and derives through `suite` (the binary's root makes it); the program
+/// builds the node's other ports (the clocks, the disk, the log sink) and outlives the node.
 /// @return the process's exit code.
 int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramSpec spec, std::function<void(Program&)> host);
 

@@ -18,11 +18,15 @@
 #include <openssl/x509v3.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <filesystem>
+#include <string>
 
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/revocations.h"
+#include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::identity {
@@ -243,9 +247,10 @@ TEST(RevocationStore, KeepsTheCasOnlyAndPersists) {
   const PortCa ca(crypto::algorithm::ml_dsa_65);
   const PortCa other(crypto::algorithm::ml_dsa_65);
   const auto cert = ca.issue(node(8), 3);
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "identity" / "revocations";
   {
-    RevocationStore store(ca.certificates, ca.verifier, ca.certificate, path);
+    RevocationStore store(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
     EXPECT_FALSE(store.revoked(cert));
     const auto revocation = ca.revoke(node(8), 3, "lost");
     const auto kept = store.add({revocation, other.revoke(node(9), 0, "forged"), revocation});
@@ -253,11 +258,42 @@ TEST(RevocationStore, KeepsTheCasOnlyAndPersists) {
     EXPECT_TRUE(store.revoked(cert));
     EXPECT_TRUE(store.add({revocation}).empty());
   }
-  RevocationStore reloaded(ca.certificates, ca.verifier, ca.certificate, path);
+  RevocationStore reloaded(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
   EXPECT_TRUE(reloaded.revoked(cert));
   EXPECT_EQ(reloaded.all().size(), 1u);
   // Another cluster's store refuses this file outright.
-  EXPECT_THROW(RevocationStore(other.certificates, other.verifier, other.certificate, path), std::runtime_error);
+  EXPECT_THROW(RevocationStore(other.certificates, other.verifier, other.certificate, storage::Location(files, path)), std::runtime_error);
+}
+
+// Without a location the store keeps its revocations in memory and writes nothing.
+TEST(RevocationStore, WithoutALocationPersistsNothing) {
+  test::TempDir dir;
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  RevocationStore store(ca.certificates, ca.verifier, ca.certificate);
+  EXPECT_EQ(store.add({ca.revoke(node(8), 3, "lost")}).size(), 1u);
+  EXPECT_TRUE(store.revoked(ca.issue(node(8), 3)));
+  EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
+}
+
+// A file that is there but cannot be read refuses the store, naming the path, rather than being
+// taken as no revocations: a revoked node would be let back in.
+TEST(RevocationStore, AFileThatCannotBeReadIsRefused) {
+  test::TempDir dir;
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  const auto path = dir.path() / "revocations";
+  {
+    RevocationStore store(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
+    ASSERT_EQ(store.add({ca.revoke(node(8), 3, "lost")}).size(), 1u);
+  }
+  files.arm({path, storage::opening_to_read, EIO});
+  try {
+    RevocationStore refused(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
+    ADD_FAILURE() << "a store opened over a file it could not read";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find(path.string()), std::string::npos) << error.what();
+  }
 }
 
 // A revocation the kept identity code signed (its version 1 label), under the very same CA key,
@@ -269,13 +305,14 @@ TEST(RevocationStore, RefusesARevocationSignedUnderTheVersion1Label) {
   const CertificateAuthority classical(SigningKey::from_pkcs8(ca.key.reveal()), ca.certificate);
   const auto v1 = classical.revoke(node(8), 3, now, "lost");
   ASSERT_TRUE(verify_revocation(v1, ca.certificate));
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "revocations";
-  RevocationStore store(ca.certificates, ca.verifier, ca.certificate, path);
+  RevocationStore store(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
   EXPECT_TRUE(store.add({v1}).empty());
   EXPECT_FALSE(store.revoked(ca.issue(node(8), 3)));
   const auto encoded = encode_revocations({v1});
-  durable_create_file(path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
-  EXPECT_THROW(RevocationStore(ca.certificates, ca.verifier, ca.certificate, path), std::runtime_error);
+  durable_create_file(path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()), files);
+  EXPECT_THROW(RevocationStore(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path)), std::runtime_error);
 }
 
 // Every signer the ports offer is free of RSA (0.15.0): a CA and a node certificate over ML-DSA or

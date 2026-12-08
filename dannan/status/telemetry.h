@@ -26,6 +26,7 @@
 #include "dannan/membership/identity_reset.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/codec.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::status {
 
@@ -173,11 +174,11 @@ struct TelemetryView {
 // only in persist(), on the file.
 class TelemetryStore {
  public:
-  // `persisted_path` empty: nothing persisted. A persisted file that cannot
+  // `persisted` empty: nothing persisted. A persisted file that cannot
   // be read is ignored: telemetry is observational, never a reason not to
   // start.
   // `boot`: this start's boot id; none, a fresh random one.
-  TelemetryStore(identity::NodeId self, std::filesystem::path persisted_path = {}, const contract::TimeSource* time = &contract::steady_time_source(),
+  TelemetryStore(identity::NodeId self, storage::Location persisted = {}, const contract::TimeSource* time = &contract::steady_time_source(),
                  const contract::WallClock* wall = &contract::system_wall_clock(), std::vector<uint16_t> layout = {}, std::optional<identity::NodeId> boot = {},
                  TelemetryPersistence limits = {});
   TelemetryStore(const TelemetryStore&) = delete;
@@ -217,7 +218,7 @@ class TelemetryStore {
   const TelemetryPersistence _limits;
   const identity::NodeId _self;
   const identity::NodeId _boot;
-  const std::filesystem::path _path;
+  const storage::Location _at;
   const contract::TimeSource* const _time;
   const contract::WallClock* const _wall;
   const std::vector<uint16_t> _layout;

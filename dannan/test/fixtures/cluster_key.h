@@ -24,8 +24,8 @@ namespace dannan::test {
 
 inline identity::ClusterKey load_cluster_key(const std::filesystem::path& path) {
   const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
-  return identity::load_cluster_key(storage::posix_file_system(), path, hash, std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384),
-                                    identity::cluster_key_v2);
+  storage::PosixFileSystem files;
+  return identity::load_cluster_key(files, path, hash, std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384), identity::cluster_key_v2);
 }
 
 // Writes `secret` to `path` as an operator would, then loads it.
