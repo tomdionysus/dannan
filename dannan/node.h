@@ -313,6 +313,17 @@ struct NodeConfig {
   /// that flaps does not move placement. Draining, and any change back towards ready, is advertised
   /// at once.
   std::chrono::milliseconds health_hold = std::chrono::seconds(10);
+  /// How long a stop waits for the active peers to answer that they heard this node give up its
+  /// vote (the partition design, 2026-12-08). Told, they read it on no side, not as one side of a
+  /// split; a peer not told in time counts it as silent until it hears otherwise, which is safe.
+  /// Zero: a stop says nothing, as a crash does.
+  std::chrono::milliseconds leave_notice = std::chrono::seconds(1);
+  /// A voting member unheard for longer than this, counted from when it was last heard, loses its
+  /// vote in this node's partition reading until it is seen again; it stays in the roster (the
+  /// partition design, 2026-12-08). None by default: a silent member counts until it returns, is
+  /// retired or is stood down. The cost: a split that lasts longer than this can give both sides a
+  /// majority, and nodes set differently can read the same split differently.
+  std::optional<std::chrono::milliseconds> silent_vote_timeout;
   /// The network as the simulation harness gives it: set, the node builds no client, server or
   /// level 0 paths, and calls, sends and serves through what this returns, given the node's hooks.
   /// Empty: sockets, as always.
@@ -377,7 +388,10 @@ class Node final : public Context {
   /// Asks the node's loops to stop and returns: what a signal handler or a stopping system calls
   /// before the work it depends on goes. stop() still joins them.
   void request_stop();
-  /// Stops the loops, the server and the client; pending calls fail at once.
+  /// Gives up this node's vote and tells the active peers, waiting at most
+  /// NodeConfig::leave_notice for their answers (none when it is zero); then stops the loops, the
+  /// server and the client; pending calls fail at once. Waits: at most leave_notice, then for the
+  /// loops and any scheduled step under way to end.
   void stop();
   /// Closes the route to `peer` on `lane`, as a failed link would; the next call makes another. Its
   /// sessions' calls fail at once.
@@ -558,6 +572,8 @@ class Node final : public Context {
   // Wakes the loops' wait. Takes _wait_mutex, so never call it holding a lock
   // the waiters' conditions take (_refresh_mutex).
   void wake_loops();
+  // stop()'s first act: dannan.leaving set and pushed, waited for at most leave_notice.
+  void say_leaving();
   void advertise(const reach::PublicConnectivityStatus& status);
   void refresh_public_connectivity(bool probe, bool force_probe, boost::asio::any_io_executor executor,
                                    std::function<void(std::optional<reach::PublicConnectivityStatus>)> done);
@@ -627,6 +643,8 @@ class Node final : public Context {
   // The health this node's record advertises, and since when a worse one has waited out
   // health_hold: the telemetry step's own, which runs one at a time.
   status::Health _advertised_health = status::Health::ready;
+  // Whether this node's record says it is leaving (dannan.leaving): the same step's own.
+  bool _advertised_leaving = false;
   std::optional<contract::TimePoint> _worse_since;
   status::ActivityClocks _activity;
   status::Observations _observations;
@@ -653,6 +671,8 @@ class Node final : public Context {
   std::condition_variable_any _roster_wake;
   std::atomic<bool> _roster_wanted{false};
   std::atomic<bool> _said_stopping{false};
+  // stop() called (once), and stop() past saying this node leaves: the calls stop from there.
+  std::atomic<bool> _stop_called{false};
   std::atomic<bool> _stopping{false};
   std::atomic<bool> _calls_cancelled{false};
   std::atomic<uint16_t> _bound_port{0};

@@ -276,6 +276,38 @@ class Node::NodesNoun final : public Nodes {
     if (retired) _node.topology_changed(true);
     return retired;
   }
+  membership::StandDown stand_down(const identity::NodeId& node) override {
+    using Outcome = membership::StandDown::Outcome;
+    if (node == _node._identity.id) throw std::invalid_argument("this node gives up its vote by draining, not by a stand-down");
+    membership::StandDown out;
+    const auto reachable = [&] {
+      contract::Lock lock(_node._watch_mutex);
+      return _node._told.contains(node);
+    };
+    const auto votes = _node._agreed.votes();
+    const auto vote = votes.find(node);
+    if (vote == votes.end())
+      out.outcome = Outcome::not_a_member;
+    else if (reachable())
+      out.outcome = Outcome::reachable;
+    else if (vote->second == membership::Vote::stood_down || !_node._agreed.stand_down(node))
+      out.outcome = Outcome::already_stood_down;
+    else if (reachable()) {
+      // Seen to join while it was being written: that join is already past, so give the vote back here.
+      _node._agreed.join({node});
+      out.outcome = Outcome::reachable;
+    } else {
+      out.outcome = Outcome::stood_down;
+      status::ScopedLogger(_node._log, "node").warn("an operator stood down " + identity::to_string(node) + ": it votes again when it is seen to join");
+    }
+    if (out.outcome != Outcome::reachable)
+      if (const auto since = _node._members.absent_since(node))
+        out.silent_for = std::chrono::duration_cast<std::chrono::milliseconds>(_node._steady->now() - *since);
+    if (out.outcome == Outcome::stood_down) _node.topology_changed(true);
+    contract::Lock lock(_node._watch_mutex);
+    out.partition = _node.partition_locked();
+    return out;
+  }
 
  private:
   Node& _node;
@@ -672,6 +704,9 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     std::vector<identity::NodeId> known;
     for (const auto& node : _members.all()) known.push_back(node.id);
     (void)_agreed.join(known);
+    // Each with its own word: a member that said it was leaving is learned so here too.
+    for (const auto& node : _members.all())
+      if (node.id != _identity.id) (void)_agreed.set_leaving(node.id, dannan::membership::leaving_of(node));
     _agreed.flush();
   }
   // How this node proves itself: a certificate, the cluster key, or both while a cluster moves;
@@ -795,6 +830,8 @@ void Node::start() {
     status::ScopedLogger(_log, "node").warn(*why + "; starting anyway");
   }
   if (_started.exchange(true)) return;
+  // A record kept from a clean stop still says this node left; it votes again from here.
+  _members.clear_advert(membership::leaving_advert);
   // Before everything else, so a startup that never finishes still leaves its
   // windows behind.
   if (_config.observation_interval.count() > 0) {
@@ -1007,7 +1044,10 @@ void Node::request_stop() {
 }
 
 void Node::stop() {
-  if (!_started || _stopping.exchange(true)) return;
+  if (!_started || _stop_called.exchange(true)) return;
+  // First, while everything still runs: the vote given up and said (partition step 5).
+  say_leaving();
+  _stopping = true;
   // No scheduled step starts from here.
   _scheduled->store(false);
   request_stop();
@@ -1046,6 +1086,20 @@ void Node::stop() {
   // Last: the mapping this node made.
   _connectivity.reset();
   _observation_recorder.reset();
+}
+
+void Node::say_leaving() {
+  if (_config.leave_notice <= std::chrono::milliseconds::zero()) return;
+  status::ScopedLogger(_log, "node").info("stopping: this node gives up its vote and tells its peers");
+  auto said = std::make_shared<std::promise<void>>();
+  auto future = said->get_future();
+  push_advert(membership::leaving_advert, net::Bytes{1}, _config.leave_notice, std::nullopt, _io.get_executor(),
+              [said](membership::Pushed) { said->set_value(); });
+  topology_changed(true);
+  // A stop that cannot say so in time leaves this node silent to the peers not told, which is safe:
+  // they count it until they hear otherwise.
+  if (future.wait_for(_config.leave_notice) != std::future_status::ready)
+    status::ScopedLogger(_log, "node").info("stopping before every peer answered that it heard this node leave");
 }
 
 void Node::refresh_public_connectivity(bool probe, bool force_probe, asio::any_io_executor executor,
@@ -1260,8 +1314,13 @@ void Node::topology_changed(bool quiet) {
     tell_adverts_locked();
     for (const auto& [_, watcher] : _watchers)
       for (const auto& change : changes) asio::post(watcher.executor, [handler = watcher.handler, change] { handler(change); });
-    // A join adds to the agreed roster in memory; the roster loop writes it.
-    if (_agreed.join(joined)) {
+    // A join adds to the agreed roster in memory, and gives a stood-down member its vote back; then
+    // each known record's own word on its vote, the newest kept by membership (the partition
+    // design, 2026-12-08). The roster loop writes them.
+    bool roster_changed = _agreed.join(joined);
+    for (const auto& node : _members.all())
+      if (node.id != _identity.id) roster_changed = _agreed.set_leaving(node.id, dannan::membership::leaving_of(node)) || roster_changed;
+    if (roster_changed) {
       _roster_wanted.store(true);
       _roster_wake.notify_all();
     }
@@ -1310,7 +1369,22 @@ void Node::tell_adverts_locked() {
 membership::Partition Node::partition_locked() const {
   std::set<identity::NodeId> active{_identity.id};
   for (const auto& [id, _] : _told) active.insert(id);
-  return membership::read_partition(_agreed.members(), active, _wall->unix_ms());
+  std::set<identity::NodeId> members, voting;
+  for (const auto& [id, vote] : _agreed.votes()) {
+    members.insert(members.end(), id);
+    if (vote == membership::Vote::voting) voting.insert(voting.end(), id);
+  }
+  // This node's drain is its vote given up, read here at once, before its record says so.
+  if (_readiness.draining() || _stop_called) voting.erase(_identity.id);
+  // A member silent past the caller's timeout votes no more until it is seen (step 6).
+  if (_config.silent_vote_timeout) {
+    const auto now = _steady->now();
+    std::erase_if(voting, [&](const identity::NodeId& id) {
+      const auto since = id == _identity.id ? std::nullopt : _members.absent_since(id);
+      return since && now - *since > *_config.silent_vote_timeout;
+    });
+  }
+  return membership::read_partition(_identity.id, members, voting, active, _wall->unix_ms());
 }
 
 void Node::note_certificate(const net::Established& session) {
@@ -1794,7 +1868,15 @@ void Node::probe_clocks(asio::any_io_executor on, std::function<void()> done) {
 }
 
 void Node::judge_clock() {
-  const auto out = _clock_offsets.out_of_bounds(_identity.id, _agreed.members(), _config.clock_offset_bound);
+  // Against the members not departed (the partition design, 2026-12-08, step 8): a departed member's
+  // last offset is no evidence, and a node alone among departed members must still issue. A draining
+  // member is still reachable, so its clock still counts; a silent one counts with its last offset.
+  auto judged = _agreed.members();
+  {
+    contract::Lock lock(_watch_mutex);
+    for (const auto& gone : partition_locked().departed) judged.erase(gone);
+  }
+  const auto out = _clock_offsets.out_of_bounds(_identity.id, judged, _config.clock_offset_bound);
   if (out == !_hlc->issuing()) return;
   _hlc->set_out_of_bounds(out);
   const status::ScopedLogger log(_log, "node");
@@ -1807,6 +1889,20 @@ void Node::judge_clock() {
 
 void Node::health_step() {
   using status::Health;
+  // The vote given up is said in the record as soon as the drain is seen, whatever the health
+  // (partition design, 2026-12-08); this node's own reading already counts it.
+  if (const bool leaving = _readiness.draining(); leaving != _advertised_leaving) {
+    _advertised_leaving = leaving;
+    status::ScopedLogger(_log, "node").info(leaving ? "this node gives up its vote: it is leaving" : "this node votes again");
+    if (leaving)
+      _members.set_advert(membership::leaving_advert, net::Bytes{1});
+    else
+      _members.clear_advert(membership::leaving_advert);
+  }
+  // Re-read on every pass, whatever changed: a crashed peer leaves the roster at dead_after, and a
+  // silent member passes its timeout, on time alone. The membership pass re-reads too, but it waits
+  // up to exchange_budget on each peer that does not answer, so a crash would be heard that much late.
+  topology_changed(true);
   _readiness.set("dannan.clock", _hlc->issuing() ? Health::ready : Health::not_ready,
                  "this node's clock is more than the offset bound off more than half of the agreed roster");
   const auto memory = _memory.stats();

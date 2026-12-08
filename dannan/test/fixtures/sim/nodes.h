@@ -416,6 +416,9 @@ class SimNodes {
     // A start's fresh ids (its durability epoch, which seeds agreement's backoff, and telemetry's
     // boot id) from the seed, as the node ids are.
     out.fresh_id = [this] { return draw_id(); };
+    // A stop here is a crash: it says nothing, and so never waits on the world's one io, which
+    // runs only when the test steps it.
+    out.leave_notice = std::chrono::milliseconds(0);
     if (configure) configure(i, out);
     return out;
   }

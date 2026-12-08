@@ -94,6 +94,27 @@ TEST(SimClock, TwoNodesFarApartAreBothWithinByTheSameRule) {
   EXPECT_TRUE(in_bounds(nodes, 1));
 }
 
+// The partition design (2026-12-08), step 8: the clock is judged against the members not departed.
+// Node 2 is far off the other two and stops issuing; once both are departed (crashed, then stood down
+// by an operator) their last offsets are no evidence, and node 2, alone among departed members,
+// issues again.
+TEST(SimClock, ANodeAloneAmongDepartedMembersIssues) {
+  World world(15);
+  SimNodes nodes(world, 3);
+  ASSERT_TRUE(world.run_until([&] { return joined(nodes) && all_measured(nodes); }, 2'000'000));
+  nodes.step_clock(2, 60'000);
+  ASSERT_TRUE(world.run_until([&] { return !in_bounds(nodes, 2); }, 2'000'000));
+  nodes.stop(0);
+  nodes.stop(1);
+  auto& view = nodes.node(2).context().nodes();
+  ASSERT_TRUE(world.run_until([&] { return view.partition().reachable == 1; }, 2'000'000));
+  EXPECT_FALSE(in_bounds(nodes, 2)) << "silent members still count, with their last offsets";
+  ASSERT_EQ(view.stand_down(nodes.id(0)).outcome, membership::StandDown::Outcome::stood_down);
+  ASSERT_EQ(view.stand_down(nodes.id(1)).outcome, membership::StandDown::Outcome::stood_down);
+  ASSERT_TRUE(world.run_until([&] { return in_bounds(nodes, 2); }, 20'000'000));
+  EXPECT_NO_THROW((void)nodes.node(2).context().hlc().now());
+}
+
 TEST(SimClock, OneNodeIsWithinBoundsAlone) {
   World world(14);
   SimNodes nodes(world, 1);

@@ -1272,6 +1272,27 @@ TEST(Node, ItsRecordAdvertisesItsHealthAfterTheHold) {
   EXPECT_FALSE(pair.b->context().nodes().self().adverts.contains(status::health_advert));
 }
 
+// The partition design (2026-12-08), step 3: a drain gives up this node's vote first, so its own
+// reading is leaving the moment drain() returns, before any record is said; then its record carries
+// dannan.leaving, a drain under a worse check included; drain(false) takes both back.
+TEST(Node, ADrainGivesUpTheVoteBeforeTheRecordSaysSo) {
+  Pair pair([](NodeConfig& c) { c.telemetry_interval = 250ms; });
+  pair.b->start();
+  auto& readiness = pair.b->context().readiness();
+  auto& nodes = pair.b->context().nodes();
+  const auto leaving_said = [&](bool said) { return eventually([&] { return membership::leaving_of(nodes.self()) == said; }); };
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reading == membership::Reading::whole; }));
+  readiness.set("test.store", status::Health::not_ready, "not caught up");
+  readiness.drain(true, "retiring");
+  EXPECT_EQ(nodes.partition().reading, membership::Reading::leaving) << "at once";
+  EXPECT_FALSE(nodes.partition().majority);
+  EXPECT_TRUE(leaving_said(true)) << "said though health reads not_ready";
+  readiness.drain(false);
+  EXPECT_NE(nodes.partition().reading, membership::Reading::leaving);
+  EXPECT_TRUE(leaving_said(false));
+  EXPECT_FALSE(nodes.self().adverts.contains(membership::leaving_advert));
+}
+
 // A hosted system declares its own planes through the Context before the
 // node starts, beside those NodeConfig lists; once started, the planes are
 // fixed (Dagda asked, 2026-11-04).
@@ -1919,14 +1940,15 @@ TEST(Node, ChannelsReachSubscribersAcrossTheCluster) {
 }
 
 // Which side of a split this node is on, against the roster as last agreed
-// (P2): a node that leaves stays counted, so one node of two is a minority
+// (P2): a node gone silent stays counted, so one node of two is a minority
 // (an even split); only an operator's retire takes it out of the count. A
-// watcher hears each change.
+// watcher hears each change. B is told to say nothing as it stops (a crash, or
+// a split, looks the same); a clean stop is the test after this one.
 TEST(Node, APartitionIsReadAgainstTheAgreedRoster) {
   // Before the pair: a change posted while the nodes stop still finds them.
   std::mutex mutex;
   std::vector<membership::Partition> heard;
-  Pair pair;
+  Pair pair([](NodeConfig& c) { c.leave_notice = 0ms; });
   const auto strand = asio::make_strand(pair.io.context);
   const auto watching = pair.a->context().nodes().watch_partition(strand, [&](membership::Partition side) {
     std::lock_guard lock(mutex);
@@ -1960,6 +1982,90 @@ TEST(Node, APartitionIsReadAgainstTheAgreedRoster) {
   EXPECT_EQ(retired.members, 1u);
   EXPECT_EQ(nodes.members(), (std::set<identity::NodeId>{a}));
   nodes.unwatch_partition(watching);
+}
+
+// The partition design (2026-12-08), step 7: an operator stands down a silent member. It stays in
+// the roster, departed, so the node left reads whole; a reachable member is refused, and the member
+// votes again when it is next seen to join. Each answer is evidence, not a bare yes or no.
+TEST(Node, AnOperatorStandsDownASilentMember) {
+  Pair pair([](NodeConfig& c) { c.leave_notice = 0ms; });
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  auto& nodes = pair.a->context().nodes();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 2 && nodes.partition().reachable == 2; }));
+  const auto refused = nodes.stand_down(b);
+  EXPECT_EQ(refused.outcome, membership::StandDown::Outcome::reachable);
+  EXPECT_EQ(refused.silent_for, std::nullopt);
+  EXPECT_EQ(refused.partition.voting, 2u) << "nothing changed";
+  EXPECT_THROW((void)nodes.stand_down(a), std::invalid_argument);
+  const auto stranger = nodes.stand_down(identity::NodeId::random());
+  EXPECT_EQ(stranger.outcome, membership::StandDown::Outcome::not_a_member);
+  pair.b->stop();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reachable == 1; }));
+  ASSERT_EQ(nodes.partition().reading, membership::Reading::minority) << "a crash, unheard: silent";
+  const auto done = nodes.stand_down(b);
+  EXPECT_EQ(done.outcome, membership::StandDown::Outcome::stood_down);
+  ASSERT_TRUE(done.silent_for.has_value());
+  EXPECT_GE(done.silent_for->count(), 0);
+  EXPECT_EQ(done.partition.reading, membership::Reading::whole);
+  EXPECT_EQ(done.partition.departed, (std::vector<identity::NodeId>{b}));
+  EXPECT_EQ(done.partition.members, 2u) << "still a member";
+  EXPECT_EQ(nodes.partition().reading, membership::Reading::whole);
+  EXPECT_EQ(nodes.stand_down(b).outcome, membership::StandDown::Outcome::already_stood_down);
+  // Restarted as a node restarts: a new process on the same state, so the same id.
+  pair.b.reset();
+  auto b_config = config(pair.dir.path() / "b", pair.key, {{"127.0.0.1", pair.a->port()}});
+  b_config.leave_notice = 0ms;
+  pair.b = std::make_unique<Node>(pair.io.context, pair.io.root.ports(), b_config);
+  ASSERT_EQ(pair.b->context().identity().id(), b);
+  pair.b->start();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 2; })) << "seen to join, it votes again";
+  EXPECT_EQ(nodes.partition().reading, membership::Reading::whole);
+}
+
+// The partition design (2026-12-08), step 5: a clean stop gives up the vote and says so before it
+// closes, so the peer left behind reads whole, not an even split; once the stopped node is
+// unheard it is departed, on no side. The restarted node votes again.
+TEST(Node, ACleanStopGivesUpTheVoteBeforeItCloses) {
+  Pair pair;
+  pair.b->start();
+  const auto b = pair.b->context().identity().id();
+  auto& nodes = pair.a->context().nodes();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 2; }));
+  pair.b->stop();
+  EXPECT_EQ(nodes.partition().voting, 1u) << "told before stop() returned";
+  EXPECT_EQ(nodes.partition().reading, membership::Reading::whole);
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reachable == 1 && !nodes.partition().departed.empty(); }));
+  const auto alone = nodes.partition();
+  EXPECT_EQ(alone.reading, membership::Reading::whole);
+  EXPECT_TRUE(alone.majority);
+  EXPECT_EQ(alone.departed, (std::vector<identity::NodeId>{b}));
+  EXPECT_TRUE(alone.unreachable.empty());
+  EXPECT_EQ(alone.members, 2u) << "still a member";
+}
+
+// The partition design (2026-12-08), step 4: a peer's record saying dannan.leaving takes its vote
+// out of this node's reading, a drain under a worse health included, and a newer record without it
+// gives the vote back. The member stays in the roster throughout.
+TEST(Node, APeersDrainIsHeardAsItsVoteGivenUp) {
+  Pair pair([](NodeConfig& c) { c.telemetry_interval = 250ms; });
+  pair.b->start();
+  const auto b = pair.b->context().identity().id();
+  auto& nodes = pair.a->context().nodes();
+  auto& drained = pair.b->context().readiness();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reading == membership::Reading::whole && nodes.partition().voting == 2; }));
+  drained.set("test.store", status::Health::not_ready, "not caught up");
+  drained.drain(true, "retiring");
+  ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 1; })) << "heard though its health reads not_ready";
+  const auto heard = nodes.partition();
+  EXPECT_EQ(heard.reading, membership::Reading::whole) << "the one voter left is reachable";
+  EXPECT_TRUE(heard.majority);
+  EXPECT_EQ(heard.members, 2u) << "still a member";
+  EXPECT_EQ(heard.draining, (std::vector<identity::NodeId>{b}));
+  EXPECT_TRUE(heard.unreachable.empty());
+  drained.drain(false);
+  EXPECT_TRUE(eventually([&] { return nodes.partition().voting == 2 && nodes.partition().draining.empty(); })) << "a newer record votes again";
 }
 
 // The roster's changes as a feed: a watcher hears a node join, change (an
