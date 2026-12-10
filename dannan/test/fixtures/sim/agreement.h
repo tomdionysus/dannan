@@ -316,6 +316,17 @@ class Cluster {
   void block(size_t from, size_t to) { _blocked.insert({from, to}); }
   void unblock_all() { _blocked.clear(); }
 
+  // Requests from `from` to `to` wait on the way until released, then arrive in the order sent: a
+  // slow link, where block() is a broken one. Their callers' deadlines run on meanwhile.
+  void hold(size_t from, size_t to) { _held[{from, to}]; }
+  void release(size_t from, size_t to) {
+    const auto found = _held.find({from, to});
+    if (found == _held.end()) return;
+    auto waiting = std::move(found->second);
+    _held.erase(found);
+    for (auto& arrive : waiting) _world.after(0, std::move(arrive));
+  }
+
   // The node stops: its in-flight changes end, and its store keeps only what was durable.
   void crash(size_t i) {
     _nodes.at(i)->agreement.reset();
@@ -403,7 +414,7 @@ class Cluster {
     const int copies = _world.random.one_in(_faults.duplicate_one_in) ? 2 : 1;
     for (int copy = 0; copy < copies; ++copy) {
       if (lost(from, to)) continue;
-      _world.after(delay(), [this, from, to, type, payload, finish] {
+      auto arrive = [this, from, to, type, payload, finish] {
         if (!up(to)) return;
         const auto answer = [this, from, to, type, size = payload.size(), finish](net::Message reply) {
           if (lost(to, from)) return;
@@ -414,7 +425,12 @@ class Cluster {
           });
         };
         if (auto now = agreement(to).serve_request(id(from), net::Message{type, payload, {}}, answer)) answer(std::move(*now));
-      });
+      };
+      const auto after = delay();
+      if (const auto held = _held.find({from, to}); held != _held.end())
+        held->second.push_back(std::move(arrive));
+      else
+        _world.after(after, std::move(arrive));
     }
   }
 
@@ -425,6 +441,8 @@ class Cluster {
   std::map<std::pair<size_t, std::string>, net::Bytes> _adverts;
   std::vector<std::unique_ptr<Node>> _nodes;
   std::set<std::pair<size_t, size_t>> _blocked;
+  // The requests waiting on each held link.
+  std::map<std::pair<size_t, size_t>, std::vector<std::function<void()>>> _held;
 };
 
 }  // namespace dannan::test::sim

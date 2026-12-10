@@ -867,6 +867,54 @@ TEST(Reconfiguration, AnUnfinishedTransferIsNeitherTakenFromItsHintNorLost) {
   EXPECT_EQ(*stale.serving(), next);
 }
 
+// What an attempt learns of a move out of its own set that is not known to be committed: the newest
+// target told, whatever ended the attempt, until a settled record or its own majority says otherwise.
+TEST(Reconfiguration, AnAttemptSaysWhereItsOwnSetIsMoving) {
+  const auto next = ReplicaSet::of({node(4), node(5), node(6)}, 2);
+  const auto newer = ReplicaSet::of({node(5), node(6), node(7)}, 3);
+  const auto refusing = [](const ReplicaSet& to, std::optional<ReplicaSet> from) {
+    PrepareAnswer out;
+    out.refused = Refusal{"moving", std::nullopt, to, std::move(from)};
+    return out;
+  };
+  const auto attempt = [] { return Attempt(three, slot, ballot(5, 1), {bytes("k")}, put("v"), {}, genesis); };
+
+  auto one = attempt();
+  EXPECT_FALSE(one.moving());
+  EXPECT_FALSE(one.on_prepare(node(1), refusing(next, three)));
+  EXPECT_EQ(one.phase(), Attempt::Phase::preparing);
+  EXPECT_EQ(one.moving(), next);
+  // The newest of two, and an older one told later changes nothing.
+  EXPECT_FALSE(one.on_prepare(node(2), refusing(newer, three)));
+  EXPECT_EQ(one.phase(), Attempt::Phase::refused);
+  EXPECT_EQ(one.moving(), newer);
+  auto reversed = attempt();
+  EXPECT_FALSE(reversed.on_prepare(node(1), refusing(newer, three)));
+  EXPECT_FALSE(reversed.on_prepare(node(2), refusing(next, three)));
+  EXPECT_EQ(reversed.moving(), newer);
+
+  // A move between two other sets is not this set's.
+  auto others = attempt();
+  EXPECT_FALSE(others.on_prepare(node(1), refusing(newer, next)));
+  EXPECT_FALSE(others.moving());
+
+  // A settled record of it: the slot is served elsewhere, and there is nothing to finish.
+  auto settled = attempt();
+  EXPECT_FALSE(settled.on_prepare(node(1), refusing(next, three)));
+  EXPECT_FALSE(settled.on_prepare(node(2), refusing(next, std::nullopt)));
+  EXPECT_EQ(settled.phase(), Attempt::Phase::refused);
+  EXPECT_EQ(settled.serving(), next);
+  EXPECT_FALSE(settled.moving());
+
+  // A majority of its own set promised all the same: it goes on.
+  Acceptors acceptors;
+  auto enough = attempt();
+  EXPECT_FALSE(enough.on_prepare(node(1), refusing(next, three)));
+  EXPECT_FALSE(enough.on_prepare(node(2), acceptors.prepare(node(2), node(1), enough.prepare())));
+  EXPECT_TRUE(enough.on_prepare(node(3), acceptors.prepare(node(3), node(1), enough.prepare())));
+  EXPECT_FALSE(enough.moving());
+}
+
 // After a committed transfer, a proposer naming the old set is refused and told the new
 // one; a name never written in the slot is found on the new set, not the old; and every
 // name the old set held is carried.
@@ -1503,6 +1551,22 @@ TEST(AgreementWire, EveryMessageRoundTrips) {
   const auto moved_on = decode_fetch_answer(encode(FetchAnswer{}));
   EXPECT_FALSE(moved_on.held);
   EXPECT_FALSE(moved_on.refused);
+
+  // A page of names, its record settled, pending, or none.
+  for (const bool pending : {false, true}) {
+    const auto page = decode_names_answer(encode(NamesAnswer{std::nullopt, four, pending, {bytes("a"), binary}, {ballot(1, 1), Ballot{}}, {1, 0}, true}));
+    EXPECT_FALSE(page.refused);
+    EXPECT_EQ(page.served, four);
+    EXPECT_EQ(page.pending, pending);
+    EXPECT_EQ(page.names, (std::vector<Name>{bytes("a"), binary}));
+    EXPECT_EQ(page.changed_at, (std::vector<Ballot>{ballot(1, 1), Ballot{}}));
+    EXPECT_EQ(page.has_value, (std::vector<uint8_t>{1, 0}));
+    EXPECT_TRUE(page.more);
+  }
+  const auto unrecorded = decode_names_answer(encode(NamesAnswer{}));
+  EXPECT_FALSE(unrecorded.served);
+  EXPECT_FALSE(unrecorded.pending);
+  EXPECT_FALSE(unrecorded.more);
 }
 
 TEST(AgreementWire, RefusesWhatItCannotTrust) {
@@ -1553,6 +1617,22 @@ TEST(AgreementWire, RefusesWhatItCannotTrust) {
                net::DecodeError);
   // A since over 64 bytes is not a summary.
   EXPECT_THROW(encode(FetchMessage{"mimir", three, slot, bytes("k"), ballot(1, 1), 0, 0, Bytes(max_summary + 1, 1)}), std::invalid_argument);
+  // A names page whose move is pending with no record of it, or whose flag is neither 0 nor 1. The
+  // flag is before the count (4 bytes) and `more` (1), in a page of no names.
+  NamesAnswer nowhere;
+  nowhere.pending = true;
+  EXPECT_THROW(encode(nowhere), std::invalid_argument);
+  auto page = encode(NamesAnswer{});
+  ASSERT_EQ(page[page.size() - 6], 0);
+  page[page.size() - 6] = 1;
+  EXPECT_THROW(decode_names_answer(page), net::DecodeError);
+  NamesAnswer recorded;
+  recorded.served = three;
+  auto flagged = encode(recorded);
+  flagged[flagged.size() - 6] = 1;
+  EXPECT_TRUE(decode_names_answer(flagged).pending);
+  flagged[flagged.size() - 6] = 2;
+  EXPECT_THROW(decode_names_answer(flagged), net::DecodeError);
   // A fetch offset past the largest value.
   EXPECT_THROW(decode_fetch(encode(FetchMessage{"mimir", three, slot, bytes("k"), ballot(1, 1), max_value + 1, 0})), net::DecodeError);
 }

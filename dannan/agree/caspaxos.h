@@ -476,6 +476,9 @@ class Attempt {
   const std::optional<ReplicaSet>& serving() const noexcept { return _serving; }
   // Refused because a transfer to this set from the set named is unfinished.
   const std::optional<ReplicaSet>& unfinished() const noexcept { return _unfinished; }
+  // Refused by an acceptor holding an unfinished transfer from this set: the set it goes to. None
+  // once a settled record names another set.
+  const std::optional<ReplicaSet>& moving() const noexcept { return _moving; }
   // Evidence: who promised or accepted, who refused.
   const std::vector<identity::NodeId>& accepted() const noexcept { return _accepted; }
   const std::vector<identity::NodeId>& refused() const noexcept { return _refusers; }
@@ -563,6 +566,7 @@ class Attempt {
   std::optional<Ballot> _higher;
   std::optional<ReplicaSet> _serving;
   std::optional<ReplicaSet> _unfinished;
+  std::optional<ReplicaSet> _moving;
   std::vector<std::optional<Bytes>> _none;
   std::vector<Ballot> _no_ballots;
 };
