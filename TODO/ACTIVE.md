@@ -305,6 +305,11 @@ once they are on apt.
 
 ## Decisions
 
+- **The CMake version is raised when a minor opens, not at its release** (2026-12-10, asked by the
+  coordinating session after Manannan met it). A branch with 0.15.0's API that calls itself 0.14.1
+  refuses the consumer that asks rightly and accepts the one it cannot serve. `develop` keeps
+  0.14.1 until 0.15.0's API lands on it. The pins in README.md and docs/ name the last release
+  until the docs step.
 - **The IoC check lists its leave by rule and by file, each with its reason, and leave nothing
   needs fails the test** (settled 2026-12-10). A list that can only be too long hides debt; this one
   says what is true. `ThreadCpuReporter` is given its `TimeSource` and its CPU reading, with no
