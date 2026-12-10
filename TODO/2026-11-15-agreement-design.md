@@ -105,7 +105,8 @@ foreground class (a client waits on them). One message carries every name of one
   its store must refuse to answer until it has caught up, by reading each name at a
   majority of the other replicas. Dannan offers the catch-up read; the store's `ready()`
   says when it may vote. A node that votes with lost state can commit two values for one
-  name, so this rule is the store's contract, tested.
+  name, so this rule is the store's contract, tested. Since 0.15.0 it also waits 11 s first, so that
+  no proposer still counts a promise it forgot (`2026-11-29-register-layer.md`, section 5).
 - Ballots carry the durability epoch, so a restart never reuses one even with its
   counter lost.
 
