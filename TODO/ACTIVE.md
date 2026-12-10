@@ -1,9 +1,10 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:50Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
+Last updated: 2026-12-10, 21:55Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
 written, documented and merged with this branch as `feature/transact` (to 6e34e3b, local only), its proof builds running
 on build-3 (step 4 below); and node admission (step 5), begun in the same worktree `build/wt-atomic` on
-`feature/admission` (local only), where two defects in a slot's move were found: fixed, documented, their proof queued.
+`feature/admission` (local only). Its design note is written; three defects in a slot's move were found on the way: two
+fixed, documented and their proof queued, **the third confirmed by reading and not fixed yet** (step 5, next).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -171,16 +172,8 @@ found to call it.
      message carries; `Registers::found_on()` already moves every slot of a space onto one set, following refusals
      to the newer set; `Registers` and `hint()` already send a proposer to the recorded set. So what is missing is the
      driver and the catch-up, not the protocol. Placement itself stays pure.
-   - Proposed, to be written as a design note before any code: a component beside `Registers` (one per space), given its
-     ports by its constructor and the wanted set per slot as a function (the caller's placement over the roster). On a
-     roster change it moves each slot whose recorded set differs from the wanted one; the first member of the recorded
-     set that the roster has live drives it, a starter that races it being safe; the wanted set must hold still for a
-     settle time, so a restart moves nothing; every move has a deadline and its evidence, and Status can read them.
-   - Read since: a transfer's proposer must be in the old set or the new one. Values already held by a joining node at the
-     newest ballot and summary are not sent to it (Kvasir's catch-up, `Simulation.ATransferWhoseNewAcceptorsHold*`); all
-     others go whole in one accept, at most `max_names` names. Nothing in Dannan gives a joining node values beforehand:
-     `catch_up()` and a fetch refuse a sender outside the set, though `serve_names` does not. So admission either
-     leaves the catching up to the store or needs a fetch by a node about to join; the note settles which.
+   - The design: `TODO/2026-12-10-admission.md` on `feature/admission` (f0c54fe): the component `agree::Admission`, one per
+     space; catching up is pushed by the driver from its own acceptor (`agree.seed`); 12 tests; the order of work.
    - **Found on the way, a defect since 0.9.0: a forgotten name comes back with a former member.** A node that left a slot's
      set keeps what it held; the name is forgotten by the set's members; the node returns, and its old value is counted,
      in the move itself or, if it missed the move, in any later read. Admission makes leaving and returning ordinary, so
@@ -189,6 +182,20 @@ found to call it.
      reached only a joining node, then was given up, left the name there with the new set recorded; the old set went on,
      forgot the name, and the move made again took it back from the joining node. Test: `FormerMember.AMoveGivenUp*`
      (604), in 6742951 with unit tests of the first rule. Fix: 5d53cb5, `Attempt::due()`.
+   - **A third way, found writing the note, and NEXT: a finished move made again by a straggler.** A member of the old set that
+     missed the move (node 1 of {1,2,3} to {2,3,4}) still records the old set. The new set settles, and forgets a name. The
+     straggler makes the same move again, which `admitted()` allows, and `Attempt::transfer_accept()` (caspaxos.cpp:839)
+     counts its answer as an old-set member's: the name is carried back to the new set. Admission would do exactly this.
+     Fix: where any promiser has the new set recorded and settled (`served == to`, no `pending_from`), only promisers with
+     `served == to` vouch. Safe: every later write is on a majority of the new set, which every promise quorum meets; and
+     a name is forgotten only once every replica of the new set holds its tombstone, which settles each, so every quorum
+     after a forget has such a witness. Tests first: `Reconfiguration.*` beside agree_caspaxos_test.cpp:972 (node 1
+     missed the move; the name erased from 2, 3 and 4; node 1 moves again; nothing carried), and `FormerMember.*` seed 605
+     in sim_agreement_test.cpp (node 0 blocked from the mover during the move, then node 0 moves, blocked from node 2 so
+     that its own answer is counted). Then say it in the CHANGELOG entry and the agreement design's "Deleting a name".
+   - Then the note's step 1: `agree.seed`, as one more `Request` kind in `Core::serve()` (agreement.cpp:416), with `on_seed` in
+     caspaxos. Refused where the sender is not in the set, this node is in it, or this node's record is another set at
+     the same or a newer version; an older record of its own does not refuse it (the note says otherwise: correct it).
    - Proof, `queue7.sh` on build-3 (pid 259559, after queue6): `t-a2red` (`AMoveGivenUp*` alone red), `t-a2broken` (both
      rules of 9693d7f undone on purpose: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*` and
      `NamesPage.*` red), `t-a2green` (agreement, simulation, registers and transactions, all green).
@@ -491,6 +498,11 @@ once they are on apt.
 
 ## Decisions
 
+- **Admission's catching up is pushed by the driver from its own acceptor, not read from a majority** (2026-12-10). A
+  seeded state is only ever compared by ballot and summary, so a stale one costs a resend and no safety; and a pull
+  would need a fetch by a node outside the set, whose refusal is what keeps a space founded onto some nodes theirs.
+- **The wanted set is placement over the agreed roster, `members()`, not over who is live** (2026-12-10): absence never takes
+  a node out of it, so a restart moves nothing. Who is live only chooses who drives.
 - 2026-12-10, a move's accept goes to the old set first, and to its joining nodes once a majority of the old set has taken it.
   From then on the old set serves no change, so it can forget nothing a joining node holds from that move. It costs one
   more round trip per move that brings nodes in. The other ways need the ballot of the committed move in every slot record
