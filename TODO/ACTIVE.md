@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (the simulated clocks landed, efe1126; the congestion control warning landed, 1602 of 1602; the `null_sink` defaults next). 0.15.0 is being built.
+Last updated: 2026-12-10 (the `null_sink` defaults and the sinks' clock in their gate; the reach paths' clock written). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -44,19 +44,11 @@ and the rest).
      the result is `build/sinks.log` on the Pi. Then, on the Pi's copy only, the mutations that show
      each refusal test fails without its check, and the sinks' tests without the given clock; then
      commit the sinks on their own, push both, and record both in COMPLETED.md.
-   - **Next: reach/paths.cpp's clock** (eleven `steady_clock::now`). Settled by reading, not written:
-     - `PathsConfig::time`, a `const contract::TimeSource*`, null refused first in the constructor's
-       initialiser by a `checked()`; node.cpp:931 gives it the node's.
-     - On it: the pump's and the relay leg's finish bound (607, 646, 660, 1318, 1395, 1532), the
-       move-up interval (1587) and `await_data_lane`'s deadline (1115).
-     - `bound_finishing` and `watch_close` wait by `TimeWait`, held in `Paths` (`_waits`) and
-       cancelled in `stop()`, because a wait must not outlive the root's clock.
-     - Left on Asio timers, as the client's dials are: the waits on real sockets (the observation's
-       timeout, a punch attempt, its pauses, the 5 ms retries of a full queue). The punch window
-       (416, 425) becomes a timer on the open's strand, so a frozen clock cannot hold a worker.
-     - Tests: the two lost-chunk tests (reach_paths_test.cpp:904, 926) on a clock the test moves, a
-       finish wait of an hour and a dead_after of days: nothing expires until the clock is moved;
-       the same for `path_upgrade_every`; and `Paths.NeedTheTime`.
+   - **In progress: reach/paths on the node's clock** (Decisions). The code is written and not yet
+     compiled or committed (`dannan/reach/paths.{h,cpp}`, one line in node.cpp); it stays out of the
+     sinks' commit. Owed, in reach_paths_test.cpp: the two lost-chunk tests on a clock the test
+     moves, with a finish wait of an hour, so nothing expires until it is moved; the move-up
+     interval the same way; `Paths.NeedsTheTime`; and each seen to fail without the change.
    - Several nodes in one process, each with its own root (Ath: one daemon on several clusters).
      Read 2026-12-10: no process-wide state is left in the library; the one `thread_local`
      (node.cpp:157, ScheduleGate::current) is compared by node. What is owed is the proof, a test of
@@ -302,6 +294,12 @@ once they are on apt.
 
 ## Decisions
 
+- **The reach paths' bounds are on the node's clock; their waits on real sockets are not** (settled
+  2026-12-10, under the maintainer's IoC rule). On it: the finish bounds at the relay and the far
+  end, the move-up interval, and the wait for a DATA lane. On real timers, as the client's dials
+  are: the observation's timeout, a punch's attempts, pauses and window, and a full queue's
+  retries, since a clock that stands still would otherwise hold a worker, and `stop()` with it.
+  `Paths` holds its waits and cancels them in `stop()`: a wait must not outlive the root's clock.
 - **Every component requires a log sink; a root that wants none makes a `status::NullSink`**
   (settled 2026-12-10, under the maintainer's IoC rule): the old default was a function-static, and
   a component left without a log was silent with nothing to say so.
