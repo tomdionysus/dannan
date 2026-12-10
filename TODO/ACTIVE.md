@@ -1,12 +1,12 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:35Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. The
+Last updated: 2026-12-10, 21:50Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. The
 `forget()` fix below is written here, uncommitted (agreement.{h,cpp}, agree_registers_test.cpp, CHANGELOG.md). On build-3
 `queue.sh` builds atomic commit's five commits in turn, then `forget-queue.sh` runs the `forget()` test without its fix
 (`/root/dannan-crypto/build/forget-red-run.log`: only `Registers.AForgetTakenBeforeANewerWriteLeavesIt` may fail) and with it
 (`forget-green-run.log`: all pass); commit and push it then, and tell the coordinating session. In hand: the `Registers`
-calls' code in `build/wt-atomic`: their tests, declarations and stubs are written there, uncommitted, with the acceptor's own
-test still to write; committed red first, then the code. None of it is compiled yet.
+calls' code in `build/wt-atomic` (agreement.{h,cpp}, registers.cpp, caspaxos.cpp): their tests, declarations and stubs are
+committed there, red (1f621f7, not yet compiled). Then the stepwise `Transaction`, the same way.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
