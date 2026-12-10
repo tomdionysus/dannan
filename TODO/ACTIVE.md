@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (resumed; item 2 in progress). 0.15.0 is being built.
+Last updated: 2026-12-10 (entropy landed; the environment step in progress). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -34,14 +34,19 @@ and the rest).
 1. **Partition: who has a vote** (4a). Done (COMPLETED.md). Owed: its note to Lugh and Macha,
    whose sessions were not running (the text is in COMPLETED.md's entry).
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
-   - Done, uncommitted: `CertificateCredential::wall` was already required; `use_nonces_for_test`
-     is removed (no test used it; a fake Entropy in the Suite does its work).
-   - In progress: Entropy. Every random draw a component of Dannan's makes takes the root's
-     `crypto::Entropy&` as a required argument: `load_or_create_node_id`, `NodeIdentity`,
-     `TelemetryStore` (a required boot id), `SealedCounters`, `reach::simultaneous_open` (Paths
-     has the Suite already) and `dns::ResolverOptions::entropy`, whose query ids came from a
-     guessable generator (RFC 5452). `NodeId::random` and `RandomId::random` gain overloads.
-   - process_environment's static, CREDENTIALS_DIRECTORY, the `null_sink` defaults.
+   - Done (COMPLETED.md): the entropy (85fd271).
+   - **In progress: the environment.** Nothing but a root's `ProcessEnvironment` names the
+     process environment:
+     - `config::ProcessEnvironment` is a public class the root makes, beside the port in
+       `dannan/config/environment.h`; `process_environment()` and its static go.
+     - `Reader::environment` has no default; `read()` without one is refused.
+     - `node_config(settings, environment, read_key)`; the environment outlives the NodeConfig,
+       since the passphrase is read when the custody is opened.
+     - `KeySource::systemd_credential(name, directory)`: the directory is required.
+     - `inherited_socket(name, environment)`.
+     - `ClientTrust` names its CAs or is made from an environment (SSL_CERT_FILE, SSL_CERT_DIR);
+       a connection that verifies a chain with no trust is refused.
+   - The `null_sink` defaults.
    - Several nodes in one process, each with its own root (Ath's ask).
    - The IoC check test itself; it allows `crypto/openssl/standard.h`.
    - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
@@ -266,7 +271,7 @@ once they are on apt.
   2026-12-08, relayed by Mimir). When placement changes a slot's replica set, Dannan catches up the
   new acceptors and then calls transfer() for that slot; proposers keep the slot's recorded set
   until then. Without it, following placement's live answer lets two disjoint majorities decide
-  one key. This is not item 6's staged placement; it is item 7 under "After 0.15.0". Mimir drops
+  one key. This is not item 6's staged placement; it is item 5 of 0.15.0. Mimir drops
   its own copies (operation ids, the applied list for AppliedWindow, commit notices for
   on_committed, recover(), run_node_program, add_node_settings) when it moves to 0.15.0, and takes
   the repin as a whole-cluster restart with ML-DSA-65 certificates.
