@@ -38,28 +38,27 @@ and the rest).
      simulation's clocks (efe1126, Lir told).
    - `build/step.sh <name> <filter>` on a Pi builds `dannan_tests` and runs the filter, its summary in
      `build/<name>.log` (ends with DONE) and the whole run in `build/<name>-run.log`.
-   - **In progress: the `null_sink` defaults** (2026-12-10: the library is written, uncommitted and
-     never built, by `build/null_sink_lib.py`, already run; left: node.cpp, tests, examples, docs).
-     - `status::null_sink()` (a function-static) goes; `status::NullSink`, a public final class in
-       `status/log.h`, is what a root makes when it wants no log. `ScopedLogger`'s refusal of a null
-       sink names its scope, so a component given none says which.
-     - The log moves up beside the required clock, since a parameter after a defaulted one cannot be
-       required: `RequestScheduler(routes, limits, handler, time, log, memory, threads)`,
-       `SupervisedThreads(wall, time, log, initial, ceiling)`; it stays last, with no default, in
-       `PublicConnectivity`, `DialBackResponder` and `ObservationLog`.
-     - `checked()` in net/client.cpp and net/server.cpp, `Session`'s constructor and `Supervisor`'s
-       refuse a null `log`, naming the option; their "none, nowhere" comments go. `Session::fail`
-       drops its `if (_options.log)`.
-     - `http::Server` keeps only its five-argument constructor; `Server::Shared` takes the logger.
-     - The fallbacks: http/server.cpp:230,744, net/client.cpp:250, net/scheduler.cpp:140,
-       net/server.cpp:112, reach/connectivity.cpp:105, reach/dial_back.h:45, status/observation.h:171,
-       supervise/supervised.h:46, supervise/supervisor.cpp:65.
-     - Test sites: net_scheduler (27), reach (23), supervise (about 30, most through `options()`),
-       status_observation (9), the http server, client and static site tests, net_server's
-       `options()`, net_session, and net_client's one fixture. Then node.cpp, the examples, tools,
-       docs, README and the `http::Server` example in its header.
-     - First a test for each component that a null log is refused, seen to fail. CHANGELOG: Breaking.
-   - Several nodes in one process, each with its own root (Ath's ask).
+   - **Built next: the `null_sink` defaults.** Written whole, with refusal tests and its CHANGELOG
+     entry, as the local commit "Require a log sink of every component; a root that wants none makes
+     a NullSink". Never built, so not pushed. Two cores are asked for in the board's queue (build-4,
+     reserved 19:01Z, 2026-12-10). On the grant: sync that commit, the full suite (about 1,611
+     tests), then the mutations that show each refusal test fails without its check (the old
+     fallback put back on the Pi's copy only); amend, push, record in COMPLETED.md.
+   - **Then the clocks still read directly**, all that is left of the audit's item 3:
+     - The log sinks (status/log.cpp:119,130,167,222). Each takes the root's wall clock first:
+       `ConsoleSink(const contract::WallClock&, level, out)`, `JsonSink` the same,
+       `AsyncSink(inner, wall, capacity, on_full)`, `console_sink(format, level, wall)`. Callers:
+       supervise/node_program.cpp:356, test/fixtures/root_ports.h:57, status_log_test.cpp, the three
+       examples (delivery, founding_three, routes), tools/dannan_node.cpp:268,
+       tools/dannan_bench.cpp:347, README.md:92. Test first: a line carries the given clock's time,
+       and the dropped-records line too. CHANGELOG: Breaking.
+     - reach/paths.cpp, eleven `steady_clock::now` (416-1587): a `TimeSource` in `PathsConfig`,
+       null refused; its steady timers become `contract::TimeWait` where they wait on that time.
+   - Several nodes in one process, each with its own root (Ath: one daemon on several clusters).
+     Read 2026-12-10: no process-wide state is left in the library; the one `thread_local`
+     (node.cpp:157, ScheduleGate::current) is compared by node. What is owed is the proof, a test of
+     two nodes of two clusters in one process, each with its own ports, log, state and suite, where
+     neither's log, roster or stop touches the other; then the docs say it is supported.
    - The IoC check test itself; it allows `crypto/openssl/standard.h`.
    - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
      resets its backoff after a long healthy run; the HLC ceiling without key custody
