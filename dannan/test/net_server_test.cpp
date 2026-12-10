@@ -30,6 +30,7 @@
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/server.h"
 #include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace {
@@ -269,7 +270,7 @@ TEST(PeerSocket, KeepsAliveAtSixtySecondsWithoutNagle) {
   auto accepted = acceptor.accept();
   for (auto* socket : {&dialled, &accepted}) {
     const int fd = socket->native_handle();
-    (void)peer_socket_options(fd, status::ScopedLogger(status::null_sink(), "net"));
+    (void)peer_socket_options(fd);
     int value = 0;
     socklen_t length = sizeof(value);
     ASSERT_EQ(::getsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &value, &length), 0);
@@ -305,7 +306,9 @@ TEST(PeerSocket, TheCallersOptionsAreApplied) {
   tuned.keepalive_count = 9;
   tuned.congestion_control.clear();
   const int fd = dialled.native_handle();
-  EXPECT_FALSE(peer_socket_options(fd, status::ScopedLogger(status::null_sink(), "net"), tuned));
+  const auto untuned = peer_socket_options(fd, tuned);
+  EXPECT_FALSE(untuned.congestion_control);
+  EXPECT_EQ(untuned.error, 0) << "none was asked for";
 #ifdef TCP_KEEPIDLE
   EXPECT_EQ(read(fd, IPPROTO_TCP, TCP_KEEPIDLE), 7);
 #else
@@ -317,7 +320,7 @@ TEST(PeerSocket, TheCallersOptionsAreApplied) {
   off.no_delay = false;
   off.keepalive = false;
   const int other = accepted.native_handle();
-  (void)peer_socket_options(other, status::ScopedLogger(status::null_sink(), "net"), off);
+  (void)peer_socket_options(other, off);
   EXPECT_EQ(read(other, IPPROTO_TCP, TCP_NODELAY), 0);
   EXPECT_EQ(read(other, SOL_SOCKET, SO_KEEPALIVE), 0);
 }
@@ -362,14 +365,57 @@ TEST(PeerSocket, ChoosesBbrWhereOffered) {
   static constexpr char bbr[] = "bbr";
   const bool offered = ::setsockopt(plain, IPPROTO_TCP, TCP_CONGESTION, bbr, sizeof(bbr) - 1) == 0;
   ::close(plain);
-  const status::ScopedLogger quiet(status::null_sink(), "net");
   for (auto* socket : {&dialled, &accepted}) {
-    EXPECT_EQ(peer_socket_options(socket->native_handle(), quiet), offered);
+    const auto applied = peer_socket_options(socket->native_handle());
+    EXPECT_EQ(applied.congestion_control, offered);
+    EXPECT_EQ(applied.error == 0, offered);
     if (!offered) continue;
     char chosen[16] = {};
     socklen_t length = sizeof(chosen);
     ASSERT_EQ(::getsockopt(socket->native_handle(), IPPROTO_TCP, TCP_CONGESTION, chosen, &length), 0);
     EXPECT_STREQ(chosen, "bbr");
+  }
+#else
+  GTEST_SKIP() << "no choice of congestion control here";
+#endif
+}
+
+// One that is not there is named to the caller with its reason, and logged by nobody here.
+TEST(PeerSocket, ACongestionControlItCannotHaveIsToldToTheCaller) {
+#ifdef TCP_CONGESTION
+  asio::io_context io;
+  asio::ip::tcp::socket socket(io, asio::ip::tcp::v4());
+  PeerSocketOptions options;
+  options.congestion_control = "no-such-one";
+  const auto applied = peer_socket_options(socket.native_handle(), options);
+  EXPECT_FALSE(applied.congestion_control);
+  EXPECT_EQ(applied.error, ENOENT);
+#else
+  GTEST_SKIP() << "no choice of congestion control here";
+#endif
+}
+
+// Each server in a process warns in its own log, once, however many peers come: the warning had
+// been one for the process, so a second node never said it.
+TEST(Server, EachWarnsOnceOfACongestionControlItCannotHave) {
+#ifdef TCP_CONGESTION
+  Io io;
+  const auto key = key_from(io, "cluster");
+  for (int node = 0; node < 2; ++node) {
+    SCOPED_TRACE("server " + std::to_string(node));
+    const auto log = std::make_shared<test::RecordingSink>();
+    auto opts = options(key);
+    opts.log = log;
+    opts.socket.congestion_control = "no-such-one";
+    Server server(io.context, "127.0.0.1", 0, opts, members_reply());
+    server.start();
+    for (int peer = 0; peer < 2; ++peer) {
+      const auto dialled = dial(io, server.bound_port(), key);
+      ASSERT_TRUE(dialled.session) << dialled.refused;
+      dialled.session->close("done");
+    }
+    EXPECT_EQ(log->count(status::LogLevel::warn, congestion_control_unavailable(ENOENT, "no-such-one")), 1u);
+    server.stop();
   }
 #else
   GTEST_SKIP() << "no choice of congestion control here";

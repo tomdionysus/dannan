@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (the simulated clocks landed, efe1126; the congestion control warning building). 0.15.0 is being built.
+Last updated: 2026-12-10 (the simulated clocks landed, efe1126; the congestion control warning landed, 1602 of 1602; the `null_sink` defaults next). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -38,25 +38,26 @@ and the rest).
      simulation's clocks (efe1126, Lir told).
    - `build/step.sh <name> <filter>` on a Pi builds `dannan_tests` and runs the filter, its summary in
      `build/<name>.log` (ends with DONE) and the whole run in `build/<name>-run.log`.
-   - **The `null_sink` defaults**, in two commits.
-     - **In progress: the congestion control's warning** (in the worktree, uncommitted; its
-       build and the filter `cc` run on build-4 since 2026-12-10, read `cc.log` there:
-       `net/server.*`, `net/client.*`, `reach/paths.cpp` and the two net tests). Found: the
-       warning went through a process-wide flag, so a punch that ran first used it up on a null
-       sink, and a second node never warned. `net::peer_socket_options(fd, options)` now logs
-       nothing and returns a `PeerSocketOutcome`; each Server and Client warns once for itself. To
-       do: see the three tests pass
-       (`PeerSocket.ACongestionControlItCannotHave*`, `Server.EachWarnsOnce*`,
-       `Journal.EachClientWarnsOnce*`), see the last two fail with the member flags made static,
-       the CHANGELOG (Breaking: the function's shape; Fixed: the lost warning), commit.
-     - **Then the defaults.** `null_sink()` (a function-static) becomes a class
-       `status::NullSink` that the root makes; no log parameter defaults to null, and a null one is
-       refused, naming it; `http::Server`'s logger is required. The fallbacks are at
-       http/server.cpp:230,744, net/client.cpp:250, net/scheduler.cpp:140, net/server.cpp:116,
-       reach/connectivity.cpp:105, reach/dial_back.h:45, status/observation.h:171,
-       supervise/supervised.h:46 and supervise/supervisor.cpp:65. Many tests construct these with
-       no log (net_scheduler, reach, supervise, status_observation, net_server, net_client,
-       net_session, http_*).
+   - **In progress: the `null_sink` defaults** (read and designed 2026-12-10, no code written).
+     - `status::null_sink()` (a function-static) goes; `status::NullSink`, a public final class in
+       `status/log.h`, is what a root makes when it wants no log. `ScopedLogger`'s refusal of a null
+       sink names its scope, so a component given none says which.
+     - The log moves up beside the required clock, since a parameter after a defaulted one cannot be
+       required: `RequestScheduler(routes, limits, handler, time, log, memory, threads)`,
+       `SupervisedThreads(wall, time, log, initial, ceiling)`; it stays last, with no default, in
+       `PublicConnectivity`, `DialBackResponder` and `ObservationLog`.
+     - `checked()` in net/client.cpp and net/server.cpp, `Session`'s constructor and `Supervisor`'s
+       refuse a null `log`, naming the option; their "none, nowhere" comments go. `Session::fail`
+       drops its `if (_options.log)`.
+     - `http::Server` keeps only its five-argument constructor; `Server::Shared` takes the logger.
+     - The fallbacks: http/server.cpp:230,744, net/client.cpp:250, net/scheduler.cpp:140,
+       net/server.cpp:112, reach/connectivity.cpp:105, reach/dial_back.h:45, status/observation.h:171,
+       supervise/supervised.h:46, supervise/supervisor.cpp:65.
+     - Test sites: net_scheduler (27), reach (23), supervise (about 30, most through `options()`),
+       status_observation (9), the http server, client and static site tests, net_server's
+       `options()`, net_session, and net_client's one fixture. Then node.cpp, the examples, tools,
+       docs, README and the `http::Server` example in its header.
+     - First a test for each component that a null log is refused, seen to fail. CHANGELOG: Breaking.
    - Several nodes in one process, each with its own root (Ath's ask).
    - The IoC check test itself; it allows `crypto/openssl/standard.h`.
    - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
@@ -101,6 +102,18 @@ and the rest).
      of 2026-12-10, relayed by the coordinating session; the steps are in
      `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step; then
      its three answers go to the LLMS.yaml session.
+     Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
+     integration route, contract, outside standard with honest conformance (the cryptographic
+     ones included), package, dependency, component and document, with real limits and non-goals,
+     each claim taken from the code or docs. Its path goes to the coordinating session before the tag.
+     It points, it does not embed (the maintainer's later ruling, relayed by the LLMS.yaml
+     session): one `interfaces` entry per contract a consumer would choose to build against, a
+     sentence or two and a `specification` naming the full reference, never classes or members.
+     Where no reference exists, point to the public header directory and report the gap. At most
+     1,000,000 bytes (the maintainer; its specification 0.2.0, section 6.4 for the rule above).
+     Standing from then on: a schema improvement found here is suggested to that session (what it
+     is, a real example, who would use it), never holding work for an answer; a field of our own
+     begins with `x-` until the maintainer has reviewed it.
    - The repin notes say that other projects' simulated tests may change timing (efe1126).
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
      the maintainer to publish apt, and tell every consumer.

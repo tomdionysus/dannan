@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -27,10 +28,15 @@
 
 namespace dannan::net {
 
-// Applies `options` to a peer socket. Returns whether it got the congestion control asked for.
-// Its absence is warned of once per process, through `log`, naming the reason. Where the platform
-// has no choice of congestion control, or none is asked for, nothing is.
-bool peer_socket_options(int fd, const status::ScopedLogger& log, const PeerSocketOptions& options = {});
+// What became of the congestion control a peer socket was asked to use.
+struct PeerSocketOutcome {
+  bool congestion_control = false;  // The socket has the one asked for.
+  // Why it does not, an errno; 0 when none was asked for, or the platform has no choice of one.
+  int error = 0;
+};
+// Applies `options` to a peer socket. It logs nothing: the Server and the Client each warn once of a
+// congestion control they could not have, so every node in a process says so in its own log.
+PeerSocketOutcome peer_socket_options(int fd, const PeerSocketOptions& options = {});
 std::string congestion_control_unavailable(int error, const std::string& name = "bbr");
 
 struct ServerOptions {
@@ -125,6 +131,8 @@ class Server {
   std::map<const Handshaking*, std::shared_ptr<Handshaking>> _handshaking DANNAN_GUARDED_BY(_mutex);
   size_t _operations DANNAN_GUARDED_BY(_mutex) = 0;
   bool _stopped DANNAN_GUARDED_BY(_mutex) = false;
+  // The congestion control's absence is warned of once.
+  std::atomic<bool> _warned_of_congestion_control{false};
 };
 
 }  // namespace dannan::net
