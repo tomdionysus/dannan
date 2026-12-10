@@ -118,7 +118,8 @@ README says so, and asks for no 0.14.x fix.
       build-3 already holds, then build and run these, then commit B alone and tell those waiting on it.
     - The red runs and the undo proof of steps 2 and 3 are one script, `build/proof.sh` in
       `/root/dannan-crypto` on build-3 (third build, undo, each test red alone, restore, green; writes
-      `proof.log`). It starts when the atomic commit's red run there ends.
+      `proof.log`, ending in DONE). Running from 20:00Z; its first start (19:57Z) stopped on a test that
+      did not compile (`Paths.NeedTheNodesTime`, fixed).
   - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
     forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
     slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
@@ -188,17 +189,14 @@ README says so, and asks for no 0.14.x fix.
      One is B's red. The other two were the tests' own and are corrected here, not rebuilt: two leaves
      the IoC check no longer needs (supervise/command.cpp for the environment, status/telemetry.cpp for
      threads), and `Paths.NeedTheNodesTime` made its client without `local`.
-   - **Next on build-3**, when `/root/dannan-txn/build/red.log` ends in DONE (it holds my 2 cores):
-     sync here to `/root/dannan-crypto` (with `build/undo.py` and `build/world-unlocked.h` copied to its
-     `build/`); run `step-all.sh third` with the two corrected tests; then `python3 build/undo.py`, which undoes every fix
-     at once and plants a breach of each IoC rule, and `step-all.sh undone` with the filter of the
-     tests named in a) to g), the transport, the password and the two findings: each must fail (the
-     exceptions: `Node.TwoClustersInOneProcess*`, `SimClock.WaitsMayBe*`, which is TSan's, and
-     `Argon2idSaysWhy*`, whose call is new). A sync then puts the fixes back. Then the commits.
+   - **On build-3 now:** `build/proof.sh` (above) undoes every fix at once, plants a breach of each IoC
+     rule, and runs each test named in a) to g), the transport, the password and the two findings: each
+     must fail (the exceptions: `Node.TwoClustersInOneProcess*`, `SimClock.WaitsMayBe*`, which is TSan's,
+     and `Argon2idSaysWhy*`, whose call is new). It restores the tree itself. Then the commits.
    - Uncommitted, each to be its own commit with its CHANGELOG entry (all written, but for B of f and for g) and its proof (the test seen to
      fail with the change undone on the Pi's copy only), the suite green once over them all:
-     a) the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the `null_sink`
-        defaults, local);
+     a) done, 0c42ee6: the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the
+        `null_sink` defaults, local);
      b) the log sinks on the root's wall clock;
      c) the reach paths on the node's clock (Decisions): `dannan/reach/paths.{h,cpp}`, one line in
         node.cpp, four tests;
@@ -257,7 +255,7 @@ README says so, and asks for no 0.14.x fix.
    its ruling 35 for a private project), Kvasir, Ath (a one-shot `transact()` over 2 to 4 registers,
    the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
    The first slice's four commits are on this line as `feature/transact` (local, not built), in
-   `build/wt-atomic`; work goes on there. Its red build began 19:27Z on build-3.
+   `build/wt-atomic`; work goes on there.
    - The branch has the encodings, `transact()`, `txn_state()` and `txn_abort()`; it has no older-wins,
      no finishing of another's transaction and no stepwise `Transaction`.
    - Reading it (2026-12-10, nothing run) found holes: a reader can take a value older than an answered
@@ -267,12 +265,13 @@ README says so, and asks for no 0.14.x fix.
      the design on that branch ("Corrections for 0.15.0"); each is a failing test first.
    - On the branch (local): the commit "The simulated cluster can hold a link's requests back" is the
      red state, the failing tests with only `TxnRecord::slots` and `TxnState::gone` added. It is copied
-     to `/root/dannan-txn` on build-3, where `build/red.sh` waits for `pair.log`, configures a Release
-     build and runs `Txn*:Intents*:Transact*` into `build/red.log` (ends with DONE). Each new test must
-     fail there for its own reason. The commit after it holds the corrections and the header's text,
-     not compiled: sync `build/wt-atomic` over the same directory and run the same filter.
-   - Next there, tests first; those for the first three are written, uncommitted, not compiled: the
-     bounds (more than 256 parts, a part of more than 4096 names with the record counted, the decided
+     to `/root/dannan-txn` on build-3. Its first build (19:56Z) failed on a) above, so no test has run;
+     `build/red2.sh` waits there for `proof.log`, then runs `Txn*:Intents*:Transact*` into `build/red2.log`
+     (ends with DONE). Each new test must fail there for its own reason. The commit after it holds the
+     corrections and the header's text, not compiled: sync that commit (with a) and without the
+     uncommitted additions) over the same directory and run the same filter.
+   - Next there, tests first; the tests are written, uncommitted, not compiled, with the floor's
+     interface in the code and its behaviour not (`Snapshots.*`): the bounds (more than 256 parts, a part of more than 4096 names with the record counted, the decided
      record over `max_value`); an unreadable marked intent throws from `decode_intent()`, and `lock()`
      then aborts naming its part; no notice for a reserved name (`Core::notify`); then the floor.
    - **A `Change` or a `Reduce` that throws is caught nowhere in `Run`** (by reading, 2026-12-10): it
