@@ -1,11 +1,12 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 22:55Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-10, 23:05Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
-also holds step 4's later fixes: its design note's steps 1 to 4 are written. `queue16.sh` is building that head on a build
-machine, which stands for d1green and g1green, and runs the twelve reds after it. **Next: judge the head, then the reds; then the
-squash of step 4.** Meanwhile step 7 (the HTTP upgrade) is being written.
+also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below).
+`queue16.sh` goes on to the twelve reds; each is judged against the head's eleven. **Next, in order:** the `AppliedWindow` rework
+and the deadline before an accept (step 4), both small and on this branch; the head's eleven failures; the reds; then the squash
+of step 4. Step 7 (the HTTP upgrade) is designed and is written while the machines are busy.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -54,8 +55,6 @@ and the rest).
   0.14.x, and it moves to `recover()` when it repins to 0.15.0.
 - Known limits, documented: a machine suspended clock and all can still count a stale promise; two moves out of
   one set that each hold one acceptor block each other, as they do today.
-- Open: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a suspend where the
-  steady clock does not. A paused virtual machine would remain.
 - **Owed to the gate report (the coordinating session, 2026-12-10): all members restarting together.** The tests are
   written on `feature/admission`, not yet run: `Recovery.MembersThatKeptTheirState*` (two of three commit at once) and
   `Recovery.MembersThatAllLostTheirState*` (each ends at its deadline saying why, none made ready). 0.15.0's upgrade page
@@ -134,6 +133,12 @@ found to call it.
      - a3red: the two straggler tests alone. a2broken: `FormerMember` 601-603, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`,
        `EachHeldLeavesOut*`, `NamesPage.*`. a2red: `FormerMember.AMoveGivenUp*` alone. a1red: `FormerMember.*` 601-603.
      - p5broken: the three `TransactionProof.*`.
+   - **The head's eleven failures (t-head-run.log on the build machine), causes not yet looked at:**
+     `Admission.ASlotMovesOntoANodeThatJoins`, `Admission.TwoSidesThatWant*`, `FormerMember.AMergingStore*IntoAMove` and
+     `*IntoASeed`, `FormerMember.AMoveGivenUp*`, `OlderWins.AnOlderTransactionInTheWayIsWaitedFor`,
+     `Reconfiguration.AnUnfinishedTransferIsNeither*`, `Simulation.AMovedSlotIsFoundFromTheAdverts*`,
+     `Stepwise.AnUnknownOutcomeIsSettled*`, `Stepwise.OneThatOutlivesItsAgreement*`, `TransactionProof.AnOwnerThatDies*`.
+     Two warnings to mend: an unused `bytes()` at agree_stepwise_test.cpp:31, a dangling else at sim_admission_test.cpp:194.
    - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
    - Next: judge; fix; squash it onto this branch, push, and move this step to COMPLETED.md. Then
      `git rebase --onto` puts `feature/admission` on the result.
@@ -147,15 +152,42 @@ found to call it.
      It relies on two things, both promised: `TxnId` begins with the begin stamp, read by `stamp()`
      (say so in the header); and a hosted resolver is called for every part given, one whose lay
      never arrived included, committed or aborted (its own test). Resolver calls may repeat.
-   - **`AppliedWindow` could take one operation twice (Mimir's reading, 2026-12-10): fix and tests written on this branch, not
-     built.** It took a retry of an id it had dropped as new. **Decided:** the window keeps the newest issue time it actually
-     dropped and refuses an unheld id issued no later (`too_old`: told unknown, as it may have been applied). Not "newest noted
-     less the horizon", as one issue time far ahead would then keep every other node off the value (the coordinating session's
-     condition). `note()` also takes the proposing node's stamp and refuses an issue time more than `Bounds::ahead` past it
-     (`ahead`); the change function runs at the proposer only, so replicas cannot differ by it. Format 2; a format 1 window is
-     read, and one whose newest is past now counts it as now. The limit: an id such a window dropped less than a horizon before
-     the upgrade could be taken again. Left: build green; seen red with each rule taken out (the `too_old` refusal, the `ahead`
-     refusal, the bar by newest, the format 1 settling); then tell the coordinating session, Mimir and Kvasir. Seeds 35 and 36.
+   - **`AppliedWindow` could take one operation twice (Mimir's reading, 2026-12-10; in 0.13.0 to 0.14.1): the fix is written on
+     this branch, uncommitted and not built, and is being reworked** after Mimir and the coordinating session found two gaps:
+     - Wall time, not the hybrid stamp (header and source done; the tests still call `stamp_at()`): a node once far ahead stamps
+       far ahead for good, so its stamp proves nothing. `note(id, reply, issued_unix_ms, now_unix_ms)` takes the proposing
+       node's `WallClock`, and issuing and proposing both need `HlcClock::issuing()`, the caller's duty.
+     - Spans of dropped issue times, not one bar (to write): a fast node that drops its own far-ahead id would set the bar an
+       hour on and hold everybody off. An unheld id is refused (`too_old`: told unknown) only when its issue time lies inside a
+       span the window dropped, which is exact, as a retry carries its first issue time. A drop joins the spans within a horizon
+       of it; at most 8 spans, and past that the lowest two are joined. Only an overflow can then hold others off, never a
+       double apply. A window of format 1 gives one span, from 0 to its newest (or now, if that is past now) less the horizon.
+     - Kept: an issue time more than `Bounds::ahead` past `now` is refused; the change runs at the proposer only, so replicas
+       cannot differ. The limit: an id a far-ahead format 1 window dropped less than a horizon before the upgrade.
+     - Tests to add or change: `ADropInTheSameCallCounts` (the same issue time as the one dropped, not an older one); a fast node
+       that drops its own id leaves the others' writes alone; the spans' bound; a node an hour fast, corrected, then proposing
+       (with a real `HybridClock`, its stamp an hour ahead and its wall right). Also the changelog, the register layer design's
+       section 2, and the test of encode and decode with spans.
+     - Left: build green; seen red with each rule taken out (`too_old`, `ahead`, one bar in place of spans, the format 1
+       settling); then tell the coordinating session, Mimir (which must choose the same for its own window) and Kvasir. Seeds 35, 36.
+   - **An accept can go out after its call's deadline (Mimir's reading, 2026-12-10; confirmed in the code).** `prepared()`
+     checks the deadline on this branch; `fetched_piece()`, `send_accept()` (after a slow change function) and the accept sent
+     again whole in `accepted()` do not. **Decided:** 0.15.0 checks in all three, on the injected time; nothing is then sent and the call ends,
+     unknown only if an earlier accept may have been taken. Tests on the `Alone` fixture of agree_registers_test.cpp (as
+     `PromiseLife.APromiseHandledPastTheCallsDeadlineEndsIt`). It narrows the gap and cannot close it: a process may
+     stop between the check and the send.
+     - Read for Mimir, so no longer open: a decline on a later attempt is never told over an accept that may be in the value
+       (caspaxos.cpp `change_bases`): `unknown` instead, unless the change says it is repeatable.
+   - **A clock that counts a suspend: not in 0.15.0.** Asio's timers and many components read the steady clock directly, so
+     changing `SteadyTimeSource` alone would mix two clocks. Proposed for 0.16.0: a `TimeSource` on CLOCK_BOOTTIME given to the
+     agreement alone, which would also close "a suspended machine can still count a stale promise". For the maintainer.
+   - **A node once far ahead stamps far ahead after its clock is corrected, through a restart too (Mimir, 2026-12-10; confirmed
+     by reading, hlc.cpp `now()` and the constructor; every release with `HybridClock`).** Its peers refuse its stamps as
+     `ahead` until real time catches up, while its readiness says its clock is fine; its transactions' records expire that much
+     late, and as a finisher it finds others' expired early (an abort, never a split). To do for 0.15.0 if small: readiness
+     `dannan.clock` says so when the last stamp is more than `max_ahead` past the wall (`Node::health_step`), a test, and the limit in
+     docs/guide/clocks.md. Whether `now()` should refuse to stamp then is a change of contract: the maintainer's. The
+     coordinating session asks for a simulated test, the size of a fix, and which releases have it.
 5. **Node admission over `Agreement::transfer()`** (Decisions). The design, its 12 tests and the order of work:
    `TODO/2026-12-10-admission.md` on `feature/admission`. The disjoint-majorities case is the red test.
    - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
