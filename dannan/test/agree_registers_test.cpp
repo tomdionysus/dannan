@@ -13,7 +13,9 @@
 
 #include <algorithm>
 #include <boost/asio/io_context.hpp>
+#include <functional>
 #include <set>
+#include <utility>
 
 #include "dannan/agree/agreement.h"
 #include "dannan/agree/memory_store.h"
@@ -821,7 +823,7 @@ TEST(Recovery, OneReplicaOfThreeIsNotEnoughToKnowTheNames) {
   cluster.restart(2, true, false);
   cut_off(cluster, 1);
   Recovered into;
-  const auto out = recovered(world, cluster, 2, into, 10000ms);
+  const auto out = recovered(world, cluster, 2, into, 30000ms);
   EXPECT_FALSE(out.committed);
   EXPECT_NE(out.why.find("1 of the 2 replicas needed"), std::string::npos) << out.why;
   EXPECT_FALSE(cluster.store(2).ready());
@@ -837,12 +839,12 @@ TEST(Recovery, AReplicaSilentForAWhileIsAskedAgain) {
   cluster.restart(2, true, false);
   cut_off(cluster, 1);
   // Its first page and several more rounds go unanswered.
-  world.after(5000, [&] { cluster.unblock_all(); });
+  world.after(15000, [&] { cluster.unblock_all(); });
   const auto began = world.now_ms();
   Recovered into;
   const auto out = recovered(world, cluster, 2, into);
   ASSERT_TRUE(out.committed) << out.why;
-  EXPECT_GE(world.now_ms() - began, 5000u);
+  EXPECT_GE(world.now_ms() - began, 15000u);
   EXPECT_EQ((into.registers[{0, numbered(0)}].first), reply("v"));
   EXPECT_TRUE(cluster.store(2).ready());
 }
@@ -859,12 +861,469 @@ TEST(Recovery, AnAgreementDestroyedBetweenRoundsEndsIt) {
   cluster.agreement(2).recover(
       Cluster::space, 600000ms, world.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {},
       [&](Outcome outcome) { out = std::move(outcome); });
-  run_for(world, 5000);
+  run_for(world, 15000);
   ASSERT_FALSE(out);
   cluster.crash(2);
   run_for(world, 5000);
   ASSERT_TRUE(out);
   EXPECT_FALSE(out->committed);
+}
+
+// And one destroyed in the wait before anything is read.
+TEST(Recovery, AnAgreementDestroyedInTheWaitEndsIt) {
+  World world(58);
+  Cluster cluster(world, 3, NetworkFaults{});
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  std::optional<Outcome> out;
+  cluster.agreement(2).recover(
+      Cluster::space, 600000ms, world.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {},
+      [&](Outcome outcome) { out = std::move(outcome); });
+  run_for(world, 5000);
+  ASSERT_FALSE(out);
+  cluster.crash(2);
+  run_for(world, 10000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_NE(out->why.find("the node is stopping"), std::string::npos) << out->why;
+}
+
+// A deadline the wait alone would use up is refused at once, saying how long the wait is.
+TEST(Recovery, ADeadlineWithinTheWaitIsToldAtOnce) {
+  World world(59);
+  Cluster cluster(world, 3, NetworkFaults{});
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  const auto began = world.now_ms();
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into, recovery_wait);
+  EXPECT_FALSE(out.committed);
+  EXPECT_NE(out.why.find("waits 11000 ms"), std::string::npos) << out.why;
+  EXPECT_LT(world.now_ms() - began, 100u);
+  EXPECT_FALSE(cluster.store(2).ready());
+}
+
+// Peers that restarted with it answer nothing for a while: every one is asked again.
+TEST(Recovery, ReplicasAllSilentAtFirstAreAskedAgain) {
+  World world(60);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("v")).committed);
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  cut_off(cluster, 2);
+  world.after(20000, [&] { cluster.unblock_all(); });
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, numbered(0)}].first), reply("v"));
+  EXPECT_TRUE(cluster.store(2).ready());
+}
+
+// One Agreement alone, every call and every wait in the test's hands.
+struct Alone {
+  struct Asked {
+    identity::NodeId to;
+    net::MessageType type{};
+    net::Bytes payload;
+    std::chrono::milliseconds deadline{};
+    std::function<void(std::optional<net::Bytes>, std::string)> done;
+  };
+  struct Waiting {
+    std::chrono::milliseconds after{};
+    std::function<void()> task;
+  };
+  boost::asio::io_context io;
+  test::SteppedTime time;
+  std::vector<Asked> asked;
+  std::vector<Waiting> waiting;
+  std::shared_ptr<MemoryStore> store;
+  Agreement agreement;
+
+  Alone(ReplicaSet genesis, bool ready)
+      : store(std::make_shared<MemoryStore>(io.get_executor(), ready)),
+        agreement(
+            io.get_executor(), node(1), node(9), Agreement::Table{1, std::move(genesis)},
+            [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
+                   std::function<void(std::optional<net::Bytes>, std::string)> done) {
+              asked.push_back({to, type, std::move(payload), deadline, std::move(done)});
+            },
+            [](const identity::NodeId&, const std::string&) { return true; }, &time,
+            [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, {}, {}, patient()) {
+    agreement.serve("alone", "alone", store);
+  }
+  // Whoever is asked is waited for far longer than a promise lives.
+  static Agreement::Tuning patient() {
+    Agreement::Tuning out;
+    out.first_round = 60000ms;
+    return out;
+  }
+  void settle() {
+    io.restart();
+    io.poll();
+  }
+  // The wait asked for last is over.
+  void wake() {
+    ASSERT_FALSE(waiting.empty());
+    const auto task = std::move(waiting.back().task);
+    waiting.pop_back();
+    task();
+    settle();
+  }
+  size_t count(net::MessageType type) const {
+    return static_cast<size_t>(std::count_if(asked.begin(), asked.end(), [type](const Asked& each) { return each.type == type; }));
+  }
+};
+
+// A change by node 1 on three others, each asked to promise and none answered yet.
+struct Proposing : Alone {
+  std::optional<Outcome> out;
+  explicit Proposing(std::chrono::milliseconds deadline) : Alone(ReplicaSet::of({node(2), node(3), node(4)}, 0), true) {
+    agreement.change("alone", 0, {numbered(0)}, {node(2), node(3), node(4)}, 0, set_to(reply("v")), {}, deadline, io.get_executor(),
+                     [this](Outcome outcome) { out = std::move(outcome); });
+    settle();
+  }
+  // Two promises for a name never written, handled now.
+  void promise() {
+    const auto answer = encode(PrepareAnswer{{}, {}, {}, {}, {NameState{}}});
+    for (const size_t i : {0u, 1u}) std::exchange(asked[i].done, {})(answer, {});
+    settle();
+  }
+};
+
+// A promise is counted while it lives, and from then on by nobody: its acceptor may have restarted
+// without it and recovered since. The prepare is made again, above the one dropped.
+TEST(PromiseLife, APromiseJustWithinItIsCounted) {
+  Proposing proposing(300000ms);
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 3u);
+  EXPECT_EQ(proposing.asked[0].deadline, promise_life) << "a prepare waits no longer than its promise may be counted";
+  proposing.time.advance(promise_life - 1ms);
+  proposing.promise();
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 3u);
+}
+
+TEST(PromiseLife, APromiseHandledPastItIsNotCounted) {
+  Proposing proposing(300000ms);
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 3u);
+  const auto first = decode_prepare(proposing.asked[0].payload).prepare.ballot;
+  proposing.time.advance(promise_life);
+  proposing.promise();
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 0u);
+  ASSERT_FALSE(proposing.out);
+  proposing.wake();
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 6u);
+  EXPECT_GT(decode_prepare(proposing.asked.back().payload).prepare.ballot, first);
+}
+
+// The caller has been told, or is about to be, that nothing was committed: no accept follows.
+TEST(PromiseLife, APromiseHandledPastTheCallsDeadlineEndsIt) {
+  Proposing proposing(5000ms);
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 3u);
+  proposing.time.advance(5000ms);
+  proposing.promise();
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 0u);
+  ASSERT_TRUE(proposing.out);
+  EXPECT_FALSE(proposing.out->committed);
+  EXPECT_FALSE(proposing.out->unknown);
+  EXPECT_NE(proposing.out->why.find("not committed within the deadline"), std::string::npos) << proposing.out->why;
+}
+
+// A recovery asks nobody for anything until every promise given before the restart is past counting,
+// however early its timer fires.
+TEST(PromiseLife, ARecoveryReadsNothingUntilItIsPast) {
+  static_assert(recovery_wait > promise_life);
+  Alone alone(ReplicaSet::of({node(1), node(2), node(3)}, 0), false);
+  alone.agreement.recover("alone", 60000ms, alone.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {}, [](Outcome) {});
+  alone.settle();
+  ASSERT_FALSE(alone.waiting.empty());
+  EXPECT_EQ(alone.waiting.back().after, recovery_wait);
+  alone.time.advance(recovery_wait - 1ms);
+  alone.wake();
+  EXPECT_TRUE(alone.asked.empty());
+  ASSERT_FALSE(alone.waiting.empty());
+  EXPECT_EQ(alone.waiting.back().after, 1ms);
+  alone.time.advance(1ms);
+  alone.wake();
+  ASSERT_EQ(alone.asked.size(), 1u);
+  EXPECT_EQ(alone.asked[0].type, net::message::agree_names);
+}
+
+Change appending(std::string_view text) {
+  return [more = reply(text)](std::span<const std::optional<Bytes>> current) {
+    auto value = current[0].value_or(Bytes{});
+    value.insert(value.end(), more.begin(), more.end());
+    return Changed{{value}, {}};
+  };
+}
+
+// A promise lost with its acceptor's state is not counted by a proposer still collecting. The
+// recovery reads a majority that has not heard of that proposer, so its ballot is lower; a change
+// commits between the two, with the recovered node's vote; and one late promise then completes the
+// proposer's majority, the forgotten one in it, with nobody in that majority to say what committed.
+TEST(Recovery, APromiseForgottenInARestartIsNotCounted) {
+  World world(49);
+  NetworkFaults quick;
+  quick.max_delay_ms = 1;
+  Cluster cluster(world, 5, quick);
+  constexpr size_t late = 0, writer = 1, other = 2, lost = 3, slow = 4;
+  const auto name = numbered(0);
+  // The slow proposer waits long for its promises.
+  cluster.tuning_for = [](size_t i) {
+    Agreement::Tuning out;
+    if (i == slow) out.first_round = 30000ms;
+    return out;
+  };
+  cluster.restart(slow);
+  ASSERT_TRUE(changed(world, cluster, writer, name, appending("old")).committed);
+  // Its ballots are far above the others', and nobody else has heard of them: a node has one
+  // ballot counter for every slot, so any it is told of, wherever, raises its own everywhere.
+  cut_off(cluster, slow);
+  for (size_t i = 0; i < 50; ++i) {
+    std::optional<Outcome> alone;
+    cluster.agreement(slow).change(Cluster::space, 1, {numbered(1)}, cluster.genesis().nodes, Cluster::genesis_version, appending("v"), {}, 1ms,
+                                   world.io.get_executor(), [&](Outcome outcome) { alone = std::move(outcome); });
+    world.run_until([&] { return alone.has_value(); }, 100'000);
+    ASSERT_TRUE(alone && !alone->committed);
+  }
+  cluster.unblock_all();
+
+  // Its prepare reaches the node about to be lost, and waits on its way to the rest.
+  for (const auto to : {late, writer, other}) cluster.hold(slow, to);
+  std::optional<Outcome> slow_out;
+  cluster.agreement(slow).change(Cluster::space, 0, {name}, cluster.genesis().nodes, Cluster::genesis_version, appending("+slow"), {}, 300000ms,
+                                 world.io.get_executor(), [&](Outcome outcome) { slow_out = std::move(outcome); });
+  run_for(world, 20);
+  const auto forgotten = held_by(world, cluster, lost, 0, name).promised;
+  ASSERT_EQ(forgotten.node, cluster.id(slow));
+
+  // It restarts without its state and recovers, with nobody telling it of that promise.
+  cut_off(cluster, slow);
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, lost, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  ASSERT_EQ((into.registers[{0, name}].first), reply("old"));
+  ASSERT_LT(held_by(world, cluster, lost, 0, name).promised, forgotten);
+
+  // A change commits on it and two others; the last never hears of it.
+  cluster.block(writer, late);
+  const auto wrote = changed(world, cluster, writer, name, appending("+writer"));
+  ASSERT_TRUE(wrote.committed) << wrote.why;
+  // Between the two: or the recovered node refuses the slow proposer's accept, and nothing is shown.
+  ASSERT_LT(wrote.ballot, forgotten);
+
+  // The slow proposer's prepare arrives at that last one first, then everywhere.
+  cluster.unblock_all();
+  cluster.release(slow, late);
+  run_for(world, 20);
+  for (const auto to : {writer, other}) cluster.release(slow, to);
+  world.run_until([&] { return slow_out.has_value(); }, 20'000'000);
+  ASSERT_TRUE(slow_out && slow_out->committed) << (slow_out ? slow_out->why : "unanswered");
+  const auto read = changed(world, cluster, other, name, declining());
+  ASSERT_EQ(read.values.size(), 1u) << read.why;
+  EXPECT_EQ(read.values[0], reply("old+writer+slow"));
+}
+
+// A transfer whose prepare counted the lost node's promise, its accepts still on their way, in a slot
+// nothing was ever written in. The promise was the slot's, not any name's, so no list of names tells of
+// it. A write under a lower ballot, taken with the recovered node's vote, is not left behind by the
+// move: it is refused, or the move carries it. With the mover in the old set, and only in the new.
+TEST(Recovery, ATransferPreparedBeforeARestartLosesNoWrite) {
+  constexpr size_t writer = 0, lost = 1;
+  for (const size_t mover : {size_t{2}, size_t{3}}) {
+    SCOPED_TRACE("moved by " + std::to_string(mover));
+    World world(55);
+    NetworkFaults quick;
+    quick.max_delay_ms = 1;
+    Cluster cluster(world, 6, quick, true, 3);
+    const auto name = numbered(0);
+    const auto to = cluster.ids({mover, mover + 1, mover + 2 > 5 ? size_t{4} : mover + 2});
+    // The mover waits long for its accepts.
+    cluster.tuning_for = [mover](size_t i) {
+      Agreement::Tuning out;
+      if (i == mover) out.first_round = 60000ms;
+      return out;
+    };
+    cluster.restart(mover);
+    cluster.hold(mover, writer);
+    std::optional<Outcome> moved;
+    cluster.agreement(mover).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, to, 1, 300000ms, world.io.get_executor(),
+                                      [&](Outcome outcome) { moved = std::move(outcome); });
+    const auto promised = [&](size_t at) {
+      const auto slot = cluster.store(at).slot(0);
+      return slot ? slot->promised : Ballot{};
+    };
+    ASSERT_TRUE(world.run_until([&] { return promised(lost) != Ballot{}; }, 100'000));
+    const auto forgotten = promised(lost);
+    cluster.hold(mover, lost);
+    cluster.hold(mover, 2);
+    run_for(world, 50);
+    ASSERT_FALSE(moved);
+
+    cluster.crash(lost);
+    cluster.restart(lost, true, false);
+    Recovered into;
+    const auto out = recovered(world, cluster, lost, into);
+    ASSERT_TRUE(out.committed) << out.why;
+
+    // The writer has heard of no ballot: its first is below the mover's.
+    const auto wrote = changed(world, cluster, writer, name, set_to(reply("written")));
+    if (mover == 3) {
+      ASSERT_TRUE(wrote.committed) << wrote.why;
+      EXPECT_GT(wrote.ballot, forgotten);
+    }
+    cluster.release(mover, writer);
+    cluster.release(mover, lost);
+    cluster.release(mover, 2);
+    ASSERT_TRUE(world.run_until([&] { return moved.has_value(); }, 20'000'000));
+    // Told it is committed, or that the new set serves the slot: the recovery may have finished it.
+    ASSERT_TRUE(moved->committed || (moved->serving && moved->serving->version == 1)) << moved->why;
+    if (!wrote.committed) continue;
+    std::optional<Outcome> read;
+    cluster.agreement(mover).change(Cluster::space, 0, {name}, to, 1, declining(), {}, 10000ms, world.io.get_executor(),
+                                    [&](Outcome outcome) { read = std::move(outcome); });
+    ASSERT_TRUE(world.run_until([&] { return read.has_value(); }, 2'000'000));
+    ASSERT_EQ(read->values.size(), 1u) << read->why;
+    EXPECT_EQ(read->values[0], reply("written"));
+  }
+}
+
+// A slot moved away on the lost node's vote, the one other member of its old set never told. Made ready
+// with no record of the move, the node would serve the old set with that one, beside the new set.
+TEST(Recovery, ASlotMovedOnTheLostNodesVoteStaysMoved) {
+  constexpr size_t untold = 0, lost = 1, mover = 2;
+  World world(56);
+  Cluster cluster(world, 5, NetworkFaults{}, true, 3);
+  cluster.block(mover, untold);
+  std::optional<Outcome> moved;
+  cluster.agreement(mover).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, cluster.ids({2, 3, 4}), 1, 10000ms,
+                                    world.io.get_executor(), [&](Outcome outcome) { moved = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return moved.has_value(); }, 4'000'000));
+  ASSERT_TRUE(moved->committed) << moved->why;
+  run_for(world, 1000);
+  cluster.unblock_all();
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, lost, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  ASSERT_TRUE(cluster.store(lost).ready());
+  cluster.block(untold, mover);
+  const auto wrote = changed(world, cluster, untold, numbered(0), set_to(reply("beside it")));
+  EXPECT_FALSE(wrote.committed);
+  ASSERT_TRUE(wrote.serving) << wrote.why;
+  EXPECT_EQ(wrote.serving->version, 1u);
+}
+
+// A move out of this node's set that one acceptor took and its mover never finished: the slot cannot be
+// caught up under the old set past that acceptor, so the recovery finishes the move, and keeps it.
+TEST(Recovery, AMoveLeftUnfinishedIsFinished) {
+  constexpr size_t took = 0, lost = 1, untold = 2, mover = 3;
+  World world(61);
+  NetworkFaults quick;
+  quick.max_delay_ms = 1;
+  Cluster cluster(world, 6, quick, true, 3);
+  ASSERT_TRUE(changed(world, cluster, took, numbered(0), set_to(reply("v"))).committed);
+  const auto to = cluster.ids({3, 4, 5});
+  cluster.tuning_for = [](size_t i) {
+    Agreement::Tuning out;
+    if (i == mover) out.first_round = 60000ms;
+    return out;
+  };
+  cluster.restart(mover);
+  cluster.hold(mover, took);
+  cluster.hold(mover, untold);
+  cluster.agreement(mover).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, to, 1, 300000ms, world.io.get_executor(),
+                                    [](Outcome) {});
+  const auto before = cluster.store(lost).slot(0);
+  const auto promised = before ? before->promised : Ballot{};
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        const auto slot = cluster.store(lost).slot(0);
+        return slot && slot->promised != promised;
+      },
+      100'000));
+  // Its accept then reaches one node of the old set alone.
+  cluster.hold(mover, lost);
+  cluster.release(mover, took);
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        const auto slot = cluster.store(took).slot(0);
+        return slot && slot->pending_from;
+      },
+      100'000));
+  cluster.crash(mover);
+
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, lost, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(lost).ready());
+  const auto record = cluster.store(lost).slot(0);
+  ASSERT_TRUE(record && record->served);
+  EXPECT_EQ(record->served->version, 1u);
+  EXPECT_FALSE(record->pending_from);
+  // What was written is where the slot went.
+  std::optional<Outcome> read;
+  cluster.agreement(4).change(Cluster::space, 0, {numbered(0)}, to, 1, declining(), {}, 10000ms, world.io.get_executor(),
+                              [&](Outcome outcome) { read = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return read.has_value(); }, 2'000'000));
+  ASSERT_EQ(read->values.size(), 1u) << read->why;
+  EXPECT_EQ(read->values[0], reply("v"));
+}
+
+// An accept sent before the restart under a ballot another proposer has since passed, with the lost
+// node's forgotten promise: it arrives after the recovery, and is refused there as it would have been.
+TEST(Recovery, ALateAcceptIsRefusedAfterARecovery) {
+  constexpr size_t early = 0, lost = 1, later = 2;
+  World world(57);
+  NetworkFaults quick;
+  quick.max_delay_ms = 1;
+  Cluster cluster(world, 3, quick);
+  const auto name = numbered(0);
+  cluster.tuning_for = [](size_t i) {
+    Agreement::Tuning out;
+    if (i == early) out.first_round = 60000ms;
+    return out;
+  };
+  cluster.restart(early);
+  cluster.block(early, later);
+  std::optional<Outcome> early_out;
+  cluster.agreement(early).change(Cluster::space, 0, {name}, cluster.genesis().nodes, Cluster::genesis_version, appending("+early"), {}, 300000ms,
+                                  world.io.get_executor(), [&](Outcome outcome) { early_out = std::move(outcome); });
+  const auto promised = [&] {
+    const auto state = cluster.store(lost).state(0, name);
+    return state ? state->promised : Ballot{};
+  };
+  ASSERT_TRUE(world.run_until([&] { return promised() != Ballot{}; }, 100'000));
+  const auto passed = promised();
+  cluster.hold(early, lost);
+  run_for(world, 20);
+  ASSERT_FALSE(early_out);
+
+  // Passed, and committed on the lost node and the proposer alone.
+  cut_off(cluster, early);
+  const auto wrote = changed(world, cluster, later, name, appending("+later"));
+  ASSERT_TRUE(wrote.committed) << wrote.why;
+  ASSERT_GT(wrote.ballot, passed);
+  cluster.unblock_all();
+  cluster.block(early, later);
+
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, lost, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, name}].first), reply("+later"));
+  ASSERT_FALSE(early_out);
+
+  cluster.release(early, lost);
+  ASSERT_TRUE(world.run_until([&] { return early_out.has_value(); }, 20'000'000));
+  ASSERT_TRUE(early_out->committed) << early_out->why;
+  const auto read = changed(world, cluster, early, name, declining());
+  ASSERT_EQ(read.values.size(), 1u) << read.why;
+  EXPECT_EQ(read.values[0], reply("+later+early"));
 }
 
 // Nobody else to learn from: a cluster of one is recovered at once.
@@ -873,9 +1332,11 @@ TEST(Recovery, AClusterOfOneRecoversAtOnce) {
   Cluster cluster(world, 1, NetworkFaults{});
   cluster.crash(0);
   cluster.restart(0, true, false);
+  const auto began = world.now_ms();
   Recovered into;
   const auto out = recovered(world, cluster, 0, into);
   EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_LT(world.now_ms() - began, 1000u) << "nobody else can have counted its promises";
   EXPECT_TRUE(into.registers.empty());
   EXPECT_TRUE(cluster.store(0).ready());
 }
@@ -913,9 +1374,10 @@ TEST(Recovery, NoReplicaAnsweringEndsItSayingSo) {
       cluster.block(j, 2);
     }
   Recovered into;
-  const auto out = recovered(world, cluster, 2, into, 10000ms);
+  const auto out = recovered(world, cluster, 2, into, 30000ms);
   EXPECT_FALSE(out.committed);
   EXPECT_NE(out.why.find("slot 0"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find("0 of the 2 replicas needed"), std::string::npos) << out.why;
   EXPECT_FALSE(cluster.store(2).ready());
 }
 

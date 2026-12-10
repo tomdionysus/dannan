@@ -206,10 +206,24 @@ struct AntiEntropyStats {
   uint64_t names_repaired = 0;
 };
 
+/// How long a proposer may count the promises of one prepare: a majority of them not complete within
+/// it of the prepare's start is dropped, and the prepare made again under a new ballot (0.15.0). Not
+/// a tuning, as every node relies on every other's: past it, a promise an acceptor forgot in a
+/// restart is counted by nobody.
+///
+/// Measured on each node's own steady clock, which stops while its machine is suspended: a proposer
+/// suspended between a promise and its count, and woken after the promiser recovered, may still count it.
+inline constexpr std::chrono::milliseconds promise_life{10000};
+/// How long Agreement::recover() waits before it reads anything, so that every promise this node gave
+/// before its restart is past promise_life; a tenth more, for clocks that do not run at one rate.
+/// Whoever recovers by catch_up() alone owes the same wait, from the restart.
+inline constexpr std::chrono::milliseconds recovery_wait = promise_life + promise_life / 10;
+
 /// The runtime's pacing and bounds (0.13.0, the audit: the caller's, these defaults as before).
 /// None of it is on the wire, so nodes of one cluster may differ.
 struct AgreementTuning {
-  /// An attempt's first round's wait for each answer (agree::first_round).
+  /// An attempt's first round's wait for each answer (agree::first_round). A prepare's is never
+  /// longer than promise_life.
   std::chrono::milliseconds first_round = agree::first_round;
   /// How many times the round's wait doubles, attempt by attempt; at most 30.
   uint32_t round_doublings = 16;
@@ -394,6 +408,14 @@ class Agreement {
   /// `names` at a majority of the other replicas, installed into this node's store for `space` at the
   /// committing ballot, with the slot recorded as served by `replicas`. The store says ready() once
   /// every name it serves has caught up, by this or by its own transfer.
+  ///
+  /// An unfinished transfer it meets is finished first, to this set or from it; from it, the call then
+  /// ends not committed, with the set that serves the slot in Outcome::serving.
+  ///
+  /// recover() does the whole of a restart. A caller that does it by this call alone owes what
+  /// recover() does besides: recovery_wait between the restart and its first call; the names any of
+  /// enough replicas holds, those holding a promise and no value included; and one call for a slot
+  /// with no names.
   void catch_up(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
                 std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
@@ -407,9 +429,17 @@ class Agreement {
   ///
   /// The names are those any of enough ready replicas holds, promises included: enough that one of
   /// them was in every majority this node voted in (both others of three, three others of five;
-  /// 0.15.0). So it needs that many of the slot's other replicas ready. One that fails, or is silent
-  /// for AgreementTuning::page_wait, is left for the next; while some have answered and too few, the
-  /// rest are asked again until the deadline.
+  /// 0.15.0). So it needs that many of the slot's other replicas ready: a cluster whose every node
+  /// lost its state recovers nothing. One that fails, or is silent for AgreementTuning::page_wait, is
+  /// left for the next; while too few have answered, the rest are asked again until the deadline.
+  ///
+  /// It waits recovery_wait before it reads anything (0.15.0), except where this node is the only one
+  /// there is: a promise given before the restart is forgotten here, and may be counted until then. A
+  /// deadline within that wait fails at once. See promise_life for what it trusts of the clock.
+  ///
+  /// A transfer it finds half done is finished. A slot that has moved to a set without this node is
+  /// recorded here as moved, so the set it left is refused, and hands over no register. A slot that
+  /// moves while it is recovered is begun again, and may hand a register over twice.
   ///
   /// Committed when every such slot is caught up; otherwise `why` names the first that was not. One
   /// deadline for the whole; an Agreement destroyed meanwhile ends it, not committed.
@@ -431,10 +461,11 @@ class Agreement {
   struct Repair;
 
   // The core's own forms of any_change() and catch_up(), for work that must not hold the Agreement
-  // (recover()); and a read's identity change.
+  // (recover()); and a read's identity change. `finish_moves`: an unfinished transfer from the
+  // change's own set is finished too, as one to it always is.
   static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                            std::function<void(Outcome)> done);
+                            std::function<void(Outcome)> done, bool finish_moves = false);
   static void catch_up_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                           uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   static Change identity_change();

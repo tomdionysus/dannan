@@ -505,10 +505,12 @@ NamesMessage decode_names(std::span<const uint8_t> bytes) {
 net::Bytes encode(const NamesAnswer& answer) {
   if (answer.changed_at.size() != answer.names.size() || answer.has_value.size() != answer.names.size())
     throw std::invalid_argument("a names page's lists differ in length");
+  if (answer.pending && !answer.served) throw std::invalid_argument("a names page's pending move has no record");
   Writer out;
   out.u8(message_version);
   put(out, answer.refused);
   put(out, answer.served);
+  out.u8(answer.pending ? 1 : 0);
   out.u32(static_cast<uint32_t>(answer.names.size()));
   for (size_t i = 0; i < answer.names.size(); ++i) {
     out.bytes(answer.names[i]);
@@ -525,6 +527,10 @@ NamesAnswer decode_names_answer(std::span<const uint8_t> bytes) {
   NamesAnswer out;
   out.refused = get_refusal(in);
   out.served = get_optional_set(in, "a slot's record");
+  const auto pending = in.u8();
+  if (pending > 1) throw DecodeError("a names page's pending is 0 or 1");
+  if (pending && !out.served) throw DecodeError("a names page's pending move has no record");
+  out.pending = pending == 1;
   const auto count = in.u32();
   if (count > max_names_page) throw DecodeError("a names page of " + std::to_string(count) + " names");
   for (uint32_t i = 0; i < count; ++i) {

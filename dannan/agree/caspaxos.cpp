@@ -546,12 +546,14 @@ void Attempt::refuse(const identity::NodeId& from, const Refusal& refusal) {
     // committed (the review of 2026-11-17): one acceptor's word, counted as one refusal. Only
     // when every refusal that ends the attempt names that one set is it taken as the set.
     if (refusal.pending_from && *refusal.serving != _prepare.set) {
+      if (*refusal.pending_from == _prepare.set && (!_moving || _moving->version < refusal.serving->version)) _moving = refusal.serving;
       if (!_pending_elsewhere || *_pending_elsewhere == *refusal.serving) {
         _pending_elsewhere = refusal.serving;
         ++_pending_count;
       }
     } else {
       _serving = refusal.serving;
+      _moving.reset();
       // The set this attempt starts from is the target of an unfinished transfer: the
       // runtime finishes it, then tries again.
       if (refusal.pending_from && *refusal.serving == _prepare.set) _unfinished = refusal.pending_from;
@@ -596,6 +598,7 @@ Accept Attempt::accepting(Accept accept) {
   _refusers.clear();
   _pending_elsewhere.reset();
   _pending_count = 0;
+  _moving.reset();
   _why.clear();
   return accept;
 }
