@@ -1605,7 +1605,15 @@ namespace {
 // with the ballot that last altered it and whether it holds a value. Never a whole slot in one
 // message. A replica that fails, refuses or is silent for a second is left for the next, from the
 // first name; a slot that moves while paged is paged again. Holds itself through each step.
+// For a node that lost its state one replica is not enough (Pages::every_name): what committed on
+// the lost node and one other is unknown to the rest. So it pages as many of the set as meet every
+// majority this node can have been in, and answers with every name any of them holds.
+enum class Pages : uint8_t { one, every_name };
+struct NameBefore {
+  bool operator()(const Name& a, const Name& b) const noexcept { return name_before(a, b); }
+};
 struct SlotPage {
+  // The highest any replica paged holds; none: no replica paged holds one.
   std::optional<ReplicaSet> record;
   std::vector<Name> names;
   std::vector<Ballot> changed_at;
@@ -1625,14 +1633,20 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
   size_t peer = 0;
   std::optional<Name> after;
   SlotPage page;
+  Pages pages = Pages::one;
+  // For every_name: what the replicas paged so far hold between them, and who they are.
+  SlotPage held;
+  std::set<Name, NameBefore> known;
+  std::vector<identity::NodeId> paged_from;
 
-  static void run(std::shared_ptr<Core> core, std::string space, Slot slot, contract::TimePoint until, asio::any_io_executor executor,
+  static void run(std::shared_ptr<Core> core, std::string space, Slot slot, contract::TimePoint until, Pages pages, asio::any_io_executor executor,
                   std::function<void(std::optional<SlotPage>, std::string)> done) {
     auto pager = std::make_shared<SlotPager>();
     pager->core = std::move(core);
     pager->space = std::move(space);
     pager->slot = slot;
     pager->until = until;
+    pager->pages = pages;
     pager->executor = std::move(executor);
     pager->done = std::move(done);
     // Where to look first: the nodes whose advert says they serve the slot, then the genesis set.
@@ -1657,14 +1671,35 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
   }
 
   void ask() {
+    // On a later round, those already paged are not asked again.
+    while (peer < peers.size() && std::find(paged_from.begin(), paged_from.end(), peers[peer]) != paged_from.end()) ++peer;
     const auto remaining = left();
-    if (remaining.count() == 0) return done(std::nullopt, "slot " + std::to_string(slot) + " was not paged within the deadline");
-    if (peer >= peers.size()) return done(std::nullopt, "slot " + std::to_string(slot) + ": no replica answered for its names");
+    if (remaining.count() == 0)
+      return done(std::nullopt, paged_from.empty() ? "slot " + std::to_string(slot) + " was not paged within the deadline" : too_few());
+    if (peer >= peers.size()) {
+      if (paged_from.empty()) return done(std::nullopt, "slot " + std::to_string(slot) + ": no replica answered for its names");
+      return again(remaining);
+    }
     NamesMessage request{space, slot, core->fingerprint, after, max_names_page};
     core->send(peers[peer], net::message::agree_names, encode(request), std::min(remaining, core->tuning.page_wait),
                [self = this->shared_from_this()](std::optional<net::Bytes> reply, std::string) {
                  asio::post(self->executor, [self, reply = std::move(reply)]() mutable { self->paged(std::move(reply)); });
                });
+  }
+
+  std::string too_few() const {
+    const auto [have, need] = enough();
+    return "slot " + std::to_string(slot) + ": " + std::to_string(have) + " of the " + std::to_string(need) + " replicas needed answered for its names";
+  }
+
+  // Some were paged and the rest did not answer: those once more, after a pause.
+  void again(std::chrono::milliseconds remaining) {
+    {
+      contract::ReadLock lock(core->lifetime);
+      if (core->closed) return done(std::nullopt, "the node is stopping");
+    }
+    peer = 0;
+    core->schedule(std::min(remaining, core->tuning.page_wait), [self = this->shared_from_this()] { asio::post(self->executor, [self] { self->restart(); }); });
   }
 
   void paged(std::optional<net::Bytes> reply) {
@@ -1693,7 +1728,37 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
       after = answer->names.back();
       return ask();
     }
-    done(std::move(page), {});
+    if (pages == Pages::one) return done(std::move(page), {});
+    gather();
+    if (const auto [have, need] = enough(); have >= need) return done(std::move(held), {});
+    ++peer;
+    restart();
+  }
+
+  // One replica's whole page, added to what the others hold.
+  void gather() {
+    paged_from.push_back(peers[peer]);
+    if (page.record && (!held.record || page.record->version > held.record->version)) held.record = page.record;
+    for (size_t i = 0; i < page.names.size(); ++i) {
+      if (!known.insert(page.names[i]).second) continue;
+      held.names.push_back(page.names[i]);
+      held.changed_at.push_back(page.changed_at[i]);
+      held.has_value.push_back(page.has_value[i]);
+    }
+    for (const auto& node : serving().nodes)
+      if (node != core->self && std::find(peers.begin(), peers.end(), node) == peers.end()) peers.push_back(node);
+  }
+
+  // The set the slot is served by, as far as is known: unrecorded, the genesis set.
+  const ReplicaSet& serving() const { return held.record ? *held.record : core->table.genesis; }
+
+  // How many of the set's other replicas were paged, and how many it takes to share a node with
+  // every majority this node can have been in.
+  std::pair<size_t, size_t> enough() const {
+    const auto& set = serving();
+    const auto others = set.nodes.size() - (set.contains(core->self) ? 1 : 0);
+    const auto have = static_cast<size_t>(std::count_if(paged_from.begin(), paged_from.end(), [&set](const auto& node) { return set.contains(node); }));
+    return {have, std::min(others, set.nodes.size() - set.majority() + 1)};
   }
 };
 
@@ -1722,12 +1787,13 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
 
   void begin_slot() {
     if (slot >= core->table.slots) return finish({});
-    SlotPager<Core>::run(core, space, slot, until, executor, [self = shared_from_this()](std::optional<SlotPage> page, std::string why) {
+    SlotPager<Core>::run(core, space, slot, until, Pages::every_name, executor, [self = shared_from_this()](std::optional<SlotPage> page, std::string why) {
       // No other node to learn from (a cluster of one): nothing to catch up.
       if (!page && why == "nobody") return self->next_slot();
       if (!page) return self->finish("slot " + std::to_string(self->slot) + " was not caught up: " + why);
-      // Not this node's slot: nothing of it to catch up here.
-      if (!page->record || !page->record->contains(self->core->self)) return self->next_slot();
+      // Unrecorded, it is the genesis set's, and may hold promises. Not this node's slot: nothing of it to catch up here.
+      if (!page->record) page->record = self->core->table.genesis;
+      if (!page->record->contains(self->core->self)) return self->next_slot();
       self->record = page->record;
       self->names = std::move(page->names);
       self->at = 0;
@@ -1811,7 +1877,7 @@ struct Agreement::Repair : std::enable_shared_from_this<Repair> {
     slot = (slot + 1) % core->table.slots;
     // This node's own acceptor first: one still catching up compares nothing.
     if (!served->store->ready()) return schedule();
-    SlotPager<Core>::run(core, space, at, core->time->now() + interval, served->executor,
+    SlotPager<Core>::run(core, space, at, core->time->now() + interval, Pages::one, served->executor,
                          [self = shared_from_this(), core, served, at](std::optional<SlotPage> page, std::string) {
                            if (!page || !page->record || !page->record->contains(core->self)) return self->schedule();
                            Entropy::Digest theirs{};
