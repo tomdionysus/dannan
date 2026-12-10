@@ -1,10 +1,10 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 22:30Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit (step 4
+Last updated: 2026-12-10, 22:50Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit (step 4
 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local only), its proof builds
-running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (27716ba,
-local only): its design note's steps 1 to 3 are written, with three older defects in a slot's move fixed on the way, all
-queued on build-3. Next: judge the builds, the missing `seed()` tests, then the note's step 4.
+running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (fbe91d3,
+local only): its design note's steps 1 to 3 are written, all queued on build-3. **Next: the fault p3green showed in
+following a moved slot (step 4), before anything lands**; then judge the builds, then the admission note's step 4.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -119,11 +119,22 @@ found to call it.
        Those steps can reach its 10 s deadline; since 9b18ccc (on `feature/admission`) the test stops at a point in time
        instead. If 7cdf3a2, p3green, p4green, p5green or p6merged shows that one alone red, it is this and not the code;
        the commit goes onto `feature/transact` before the squash.
-     - 7cdf3a2 and p3red: as expected, but **three `Moves.*` red in both** (`APartMovedBeforeItsLockIsFollowed`,
-       `ASlotMovedBetweenTheLockAndTheDecideIsFollowed`, `ASlotMovedBeforeTheResolveIsFollowed`): "the slot is served by another
-       replica set", with no set named. Suspected: a proposer outside the set is not told which set serves, which 2ee960f
-       fixes and `Agreement.ASenderOutsideTheSet*` tests. p3green decides: green there, it is that; red, it is a defect.
-     - To come: p3green, p4green, p5green and p6merged (the merged
+     - 7cdf3a2 and p3red: as expected, but three `Moves.*` red in both (below).
+     - **p3green (done): 93 passed, 7 failed.** One is the old-form `OlderWins.AnOlder*`. The others:
+       - `Moves.APartMovedBeforeItsLockIsFollowed`, `ASlotMovedBetweenTheLockAndTheDecideIsFollowed`,
+         `ASlotMovedBeforeTheResolveIsFollowed`: **a real fault, not yet found.** The guess that 2ee960f mends them is wrong. "part 1 was
+         not locked: the slot is served by another replica set"; the slot went from the genesis set of five to nodes 0, 3 and 4 at
+         version 1, and node 0, in both, was not sent on. The last two end with the intent still at the moved slot and the
+         record uncleared. Where to look: `Agreement::change_followed` (agreement.cpp ~2912; `moved` needs `result.serving` newer
+         and not `unknown`), the proposer's end (~1104, 1116, 1175), and `Attempt`'s reading of refusals (caspaxos.cpp ~599: a refusal
+         with `pending_from` sets `_moving`, not `_serving`, so a move not settled at enough nodes may name no set).
+       - `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot`: the test is wrong, not the rule. `three` is at version 1 already
+         (agree_caspaxos_test.cpp:38), so its `moved` must be at 2.
+       - `RegistersTxn.AChangeGoesOnOnceTheTransactionIsDecided` (:268) and `ACallWaitingWhenTheNodeGoesStillEnds` (:552): most likely
+         bounded by steps, not time, as the old-form test was; mend as 9b18ccc did.
+       - Warnings: `read` shadowed at registers.cpp:258; the dangling else is mended by 9b18ccc.
+       - p4green, p5green and p6merged hold all of this, and will show the same reds.
+     - To come: p4green, p5green and p6merged (the merged
        head, with the simulation and IoC suites), all green; p4red, `Stepwise.*` red; p5broken (broken on purpose), all
        three `TransactionProof.*` red.
    - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
@@ -148,9 +159,12 @@ found to call it.
    - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
      (`SeedSending.*`). Step 3, `Agreement::recorded()` and `Admission`: f96949d and 27716ba, 19 tests (`Admission.*`), the
      note's 12 among them; **not compiled yet**. What building it settled is in the note, "How `Admission` is built".
-     **NEXT: the `seed()` tests below, then step 4**, the guide's page, Status and the CHANGELOG.
-   - Not tested yet in `seed()`: an answer that cannot be decoded or names an index past the page; a store with no value for
-     a name it says holds one; a name forgotten between its header and its load; a space not served.
+     Next: step 4, the guide's page (`docs/guide/`, beside
+     founding.md, named in its index), Status and the CHANGELOG.
+   - fbe91d3: the last `seed()` tests (an answer that makes no sense, a store that gives what cannot go, a name forgotten since
+     its header, a space not served, a slot past the table). `seed()` no longer tells a set whose move is pending as the one that
+     serves: until it is settled the older set may, and every other refusal says so (decided 2026-12-10). `queue12.sh` after
+     `queue11.sh`: s3red (`SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone red), s3green all green.
    - Proof, after step 4's queues: a1red (`FormerMember.*` 601-603 red), a2red (`AMoveGivenUp*` alone), a2broken (9693d7f
      undone: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*`, `NamesPage.*`
      red), a3red (the two straggler tests alone), s1broken (`Seeding.*` red), s2broken (`seed()` without its record check and
