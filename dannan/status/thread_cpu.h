@@ -12,6 +12,7 @@
 #include <functional>
 #include <string>
 
+#include "dannan/contract/time_source.h"
 #include "dannan/status/log.h"
 
 namespace dannan::status {
@@ -36,13 +37,10 @@ struct ThreadCpuThresholds {
 // recovered, so the diagnostic stays quiet. One per thread: not thread-safe.
 class ThreadCpuReporter {
  public:
-  using Clock = std::chrono::steady_clock;
-  ThreadCpuReporter(
-      std::string name, std::chrono::milliseconds interval, ScopedLogger log, bool report_idle = false, std::function<uint64_t()> cpu_ns = thread_cpu_ns,
-      std::function<Clock::time_point()> now = [] { return Clock::now(); }, ThreadCpuThresholds thresholds = {});
-  // This thread's CPU on the steady clock, with `thresholds`.
-  ThreadCpuReporter(std::string name, std::chrono::milliseconds interval, ScopedLogger log, ThreadCpuThresholds thresholds)
-      : ThreadCpuReporter(std::move(name), interval, std::move(log), false, thread_cpu_ns, [] { return Clock::now(); }, thresholds) {}
+  // `time` says when a period has passed, and outlives this; `cpu_ns` is the thread's CPU, in a
+  // node thread_cpu_ns.
+  ThreadCpuReporter(std::string name, std::chrono::milliseconds interval, ScopedLogger log, const contract::TimeSource& time, std::function<uint64_t()> cpu_ns,
+                    ThreadCpuThresholds thresholds = {}, bool report_idle = false);
 
   // A unit of work done, or a wake with none: reports if a period has passed.
   void tick(uint64_t iterations = 1);
@@ -53,13 +51,13 @@ class ThreadCpuReporter {
   const ScopedLogger _log;
   const bool _report_idle;
   const std::function<uint64_t()> _cpu_ns;
-  const std::function<Clock::time_point()> _now;
+  const contract::TimeSource& _time;
   const ThreadCpuThresholds _thresholds;
-  Clock::time_point _wall_started;
+  contract::TimePoint _wall_started;
   uint64_t _cpu_started;
   uint64_t _iterations = 0;
   bool _hot = false;
-  Clock::time_point _last_report{};
+  contract::TimePoint _last_report{};
 };
 
 }  // namespace dannan::status

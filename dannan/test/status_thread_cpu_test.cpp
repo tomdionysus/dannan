@@ -14,6 +14,7 @@
 
 #include "dannan/status/thread_cpu.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/stepped_time.h"
 
 namespace dannan::status {
 namespace {
@@ -38,15 +39,14 @@ class AtLevel final : public LogSink {
 struct Fixture {
   std::shared_ptr<AtLevel> sink;
   uint64_t cpu = 0;
-  ThreadCpuReporter::Clock::time_point now{std::chrono::hours(1)};
+  test::SteppedTime time;
   ThreadCpuReporter reporter;
   explicit Fixture(LogLevel level, ThreadCpuThresholds thresholds = {})
-      : sink(std::make_shared<AtLevel>(level)),
-        reporter("net-io", 5s, ScopedLogger(sink, "net"), false, [this] { return cpu; }, [this] { return now; }, thresholds) {}
+      : sink(std::make_shared<AtLevel>(level)), reporter("net-io", 5s, ScopedLogger(sink, "net"), time, [this] { return cpu; }, thresholds) {}
   // A period at `percent` of a core, with `iterations` ticks' work in it.
   void period(uint64_t percent, uint64_t iterations = 3) {
     cpu += 50'000'000 * percent;
-    now += 5s;
+    time.advance(5s);
     reporter.tick(iterations);
   }
 };
@@ -112,7 +112,7 @@ TEST(ThreadCpu, TheThresholdsAreTheCallers) {
 TEST(ThreadCpu, NothingIsReportedInsideAPeriod) {
   Fixture f(LogLevel::debug);
   f.cpu += 4'000'000'000;
-  f.now += 4s;
+  f.time.advance(4s);
   f.reporter.tick();
   EXPECT_TRUE(f.sink->lines.empty());
 }
