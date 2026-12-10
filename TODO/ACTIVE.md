@@ -122,9 +122,10 @@ Mimir's fix turns out to need a change here.
    - The last whole build on build-3 (18:34Z) found two compile errors in node.cpp (`paths.time`, and
      `IoCpu`'s reporters); both are fixed by reading. The first whole
      build of everything below runs on build-3 since 19:06Z (`first.log`, `first-build.log`,
-     `first-run.log`); do not sync there until it ends in DONE. It cannot link `dannan_tests`: one
-     compile error so far (reach_paths_test.cpp, `Paths.NeedTheNodesTime`, a raw pointer given for
-     `ClientOptions::log`), fixed here. Sync and run `step-all.sh` again with the same filter.
+     `first-run.log`); do not sync there until it ends in DONE. The
+     first build (19:22Z) had one error, in reach_paths_test.cpp, fixed; the second (`second.log`)
+     began 19:23Z with the proof filter, and is followed by B's old test body on 0.14.1
+     (`/root/dannan-0142/build/bold.log`); `pair.log` says DONE when both are.
    - Uncommitted, each to be its own commit with its CHANGELOG entry (all written, but for B of f) and its proof (the test seen to
      fail with the change undone on the Pi's copy only), the suite green once over them all:
      a) the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the `null_sink`
@@ -189,18 +190,20 @@ Mimir's fix turns out to need a change here.
      writes committed; resolving runs on what is left of the caller's deadline; a function answering in
      the wrong shape throws with the locks laid. The corrections and the interface for 0.15.0 are in
      the design on that branch ("Corrections for 0.15.0"); each is a failing test first.
-   - The failing tests for those holes are written there, uncommitted, not compiled: they need
-     `TxnRecord::slots` and `TxnState::gone`, which the branch does not have yet. They are run
-     against the first slice's behaviour with only those two added, and seen to fail, before the fixes.
+   - On the branch: 3b6bb22 is the red state (the failing tests, with only `TxnRecord::slots` and
+     `TxnState::gone` added); the corrections are written over it, uncommitted. Neither is compiled.
+     Run 3b6bb22 first and see each new test fail for its own reason, then the corrections.
    - **The shape is confirmed by Mimir and Kvasir (2026-12-10)**, by reading, with additions, all taken:
      the design's "Confirmed by Mimir and Kvasir" on that branch is what is built. In short: the size
      bound told; an unreadable intent an error; no notice for a record's name; a floor in the record
      for readers at a snapshot; a hosted system's own intents and asynchronous resolver; only the
      record's set must include the node; `txn_revoke()` apart from `txn_finish()`; no `extend()`.
-     Kvasir would not ship transactions across ranges without the floor. It is asked how a range
-     refuses to lay an intent for a transaction it has already resolved.
-   - Order there: (1) add only `TxnRecord::slots` (encoded, checked against max_slots) and
-     `TxnState::gone`, and see the new tests fail; (2) the corrections; (3) the additions, each test
+     Kvasir would not ship transactions across ranges without the floor. Its ranges
+     remember resolved ids and a floor of begin stamps, and refuse a lay at or below either (2026-12-10).
+     It relies on two things, both promised: `TxnId` begins with the begin stamp, read by `stamp()`
+     (say so in the header); and a hosted resolver is called for every part given, one whose lay
+     never arrived included, committed or aborted (its own test). Resolver calls may repeat.
+   - Order there: (1) the new tests seen to fail on 3b6bb22; (2) the corrections; (3) the additions, each test
      first (the tests that an unreadable intent is nothing, `Intents.RoundTrip*`, change to a throw);
      (4) `txn_finish()`, older wins, `Registers::transact()`, the stepwise form; (5) the proof section.
 5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
