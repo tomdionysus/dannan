@@ -22,6 +22,11 @@ cut; every path and link resolving; validated, committed, and said in the releas
 rerun for it. It names another project only when that project's repository is public. Detail: "Before
 every release" in `../private-project/build/llms-yaml-order.md`.
 
+**Standing order, branches (the maintainer, 2026-12-10, relayed by the coordinating session):** every
+commit on GitHub is also on the forge, and a completely merged branch is removed from both servers; part
+of every merge. The first clean-out is in COMPLETED.md. Squashed branches stay until the maintainer
+answers; Dependabot's checkout-7 branch differs on the forge, left alone.
+
 **The cluster (the maintainer, 2026-12-07, relayed by the coordinating session):** priority is
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
 waits in the queue. Sync to a Pi with `rsync -rlpc` (not `-a`), or ninja may rebuild nothing.
@@ -265,13 +270,15 @@ README says so, and asks for no 0.14.x fix.
      the design on that branch ("Corrections for 0.15.0"); each is a failing test first.
    - On the branch (local): the commit "The simulated cluster can hold a link's requests back" is the
      red state, the failing tests with only `TxnRecord::slots` and `TxnState::gone` added. It is copied
-     to `/root/dannan-txn` on build-3. Its first build (19:56Z) failed on a) above, so no test has run;
-     `build/red2.sh` waits there for `proof.log`, then runs `Txn*:Intents*:Transact*` into `build/red2.log`
-     (ends with DONE). Each new test must fail there for its own reason. The commit after it holds the
-     corrections and the header's text, not compiled: sync that commit (with a) and without the
-     uncommitted additions) over the same directory and run the same filter.
-   - Next there, tests first; the tests are written, uncommitted, not compiled, with the floor's
-     interface in the code and its behaviour not (`Snapshots.*`): the bounds (more than 256 parts, a part of more than 4096 names with the record counted, the decided
+     to `/root/dannan-txn` on build-3. **Seen red (19:58Z, `build/red2.log`)**: 5 failed as the corrections
+     say, 9 passed: `Transact.ACommitWhoseRecordIsGoneIsAborted`, `.AFunctionThatFailsAborts`,
+     `.AnIntentsRecordIsReadAndAbortedOnlyWhenItMayBe`, `.NoIntentIsLaidBeforeTheRecord`,
+     `.ResolvesPastTheCallersDeadline`. The corrections (03e30da) are synced there; `build/green.sh`
+     builds and runs them when the proof ends, into `build/green.log`.
+   - Then the additions. c469aa4 is their red state, not compiled: the tests and the floor's interface,
+     without the behaviour. Run it red on `Txn*:Intents*:Transact*:Snapshots*:Changes.AFunction*`,
+     then write the code (the decide takes `now()` on the caller's executor and the floor inside the
+     change): the bounds (more than 256 parts, a part of more than 4096 names with the record counted, the decided
      record over `max_value`); an unreadable marked intent throws from `decode_intent()`, and `lock()`
      then aborts naming its part; no notice for a reserved name (`Core::notify`); then the floor.
    - **A `Change` or a `Reduce` that throws is caught nowhere in `Run`** (by reading, 2026-12-10): it
