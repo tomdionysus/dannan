@@ -188,7 +188,7 @@ found to call it.
      `FormerMember.AStraggler*` (605), commit 949a11d. Fix: ab4157b, in `Attempt::transfer_accept()`: once a promiser says the
      move is settled, only nodes with the new set recorded are counted.
    - The note's step 1, `agree.seed`, is written with its tests (`Seeding.*`, the two `AgreementWire` tests, and
-     `Simulation.AMoveSendsASeededNodeNoValue`, seed 32) and not yet built. To build after queue8: once with `on_seed()` broken on
+     `Simulation.AMoveSendsASeededNodeNoValue`, seed 32) (ab300c9). Queued on build-3 as `queue9.sh`, after queue8: `s1broken`, with `on_seed()` broken on
      purpose (the `counts_for` check, the record check and the raised promise gone), seen red, then green, with the fuzz target.
    - **NEXT: the note's step 2**, the driver's sending: from its own acceptor, only with a settled record; headers a page at a
      time, then what is lacked in batches of about 1 MiB, or one value alone. Then step 3, `Admission`.
