@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <utility>
 
 namespace dannan::contract {
 
@@ -60,7 +61,18 @@ class TimeSource {
     (void)moved;
     return 0;
   }
-  /// Stops a watch. Once it returns, `moved` is not begun again; a call already under way on
+  /// Says when this source's time reaches `at`, for one that knows when that will be though no real
+  /// time passes (a simulation's clock, which puts an event in its world there; 0.15.0, Lir).
+  /// TimeWait asks this. By default it is watch(), which tells of every move.
+  /// @param moved called once the time has reached `at`, and perhaps before: it looks at now()
+  ///   itself. What watch() says of its `moved` holds here too. A point already reached is for the
+  ///   caller to see; `moved` may not be called for it.
+  /// @return as watch() does: an id for unwatch(), or 0 when this source cannot say.
+  virtual uint64_t wake_at(TimePoint at, std::function<void()> moved) const {
+    (void)at;
+    return watch(std::move(moved));
+  }
+  /// Stops a watch, or a wake_at(). Once it returns, `moved` is not begun again; a call already under way on
   /// another thread may finish. May be called from inside a `moved`.
   /// @param id what watch() returned; 0, or an id already unwatched, does nothing.
   virtual void unwatch(uint64_t id) const noexcept { (void)id; }
