@@ -726,6 +726,147 @@ TEST(Recovery, AWipedNodeRecoversEveryRegisterBeforeItVotes) {
   EXPECT_TRUE(changed_in(world, cluster, 1, 0, numbered(0), reply("after")).committed);
 }
 
+void cut_off(Cluster& cluster, size_t at) {
+  for (size_t j = 0; j < cluster.size(); ++j) {
+    cluster.block(at, j);
+    cluster.block(j, at);
+  }
+}
+
+// What one acceptor holds for `name`, whatever its value.
+AcceptorState held_by(World& world, Cluster& cluster, size_t at, Slot slot, const Name& name) {
+  std::optional<Held> held;
+  cluster.store(at).load(slot, std::vector<Name>{name}, false, true, [&](Held found) { held = std::move(found); });
+  world.run_until([&] { return held.has_value(); }, 100'000);
+  EXPECT_TRUE(held && held->states.size() == 1);
+  return held && held->states.size() == 1 ? held->states[0] : AcceptorState{};
+}
+
+// A register committed on the lost node and one other is known to that other alone: whichever
+// replica is asked for the names first, the one it never saw is recovered too. Without it the node
+// votes, with the replica that never saw it, that the register was never written.
+TEST(Recovery, ARegisterOnlyOneSurvivorHoldsIsRecovered) {
+  World world(46);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("everywhere")).committed);
+  cut_off(cluster, 0);
+  ASSERT_TRUE(changed_in(world, cluster, 1, 0, numbered(1), reply("not at 0")).committed);
+  cluster.unblock_all();
+  cut_off(cluster, 1);
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(2), reply("not at 1")).committed);
+  cluster.unblock_all();
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ((into.registers[{0, numbered(0)}].first), reply("everywhere"));
+  EXPECT_EQ((into.registers[{0, numbered(1)}].first), reply("not at 0"));
+  EXPECT_EQ((into.registers[{0, numbered(2)}].first), reply("not at 1"));
+  // And it says so when it votes: each is read with the one other node that never saw it.
+  for (const size_t survivor : {0u, 1u}) {
+    cluster.unblock_all();
+    cut_off(cluster, 1 - survivor);
+    const auto name = numbered(survivor + 1);
+    const auto read = changed(world, cluster, survivor, name, declining());
+    ASSERT_EQ(read.values.size(), 1u) << read.why;
+    EXPECT_EQ(read.values[0], into.registers[std::make_pair(Slot{0}, name)].first);
+  }
+}
+
+// A promise counts as a value does: one given for a name never written, in a slot nothing was ever
+// committed in, is held by the other promiser alone, and the recovered node keeps it. Without it an
+// accept under a ballot since passed could be taken over a later commit.
+TEST(Recovery, APromiseForANameNeverWrittenIsRecovered) {
+  World world(47);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const auto name = numbered(0);
+  for (const size_t lone : {0u, 1u}) {
+    const Slot slot = static_cast<Slot>(1 + lone);
+    const Ballot high{1000, cluster.id(lone), node(9)};
+    PrepareMessage prepare{Cluster::space, {}, table_fingerprint(Cluster::slots, cluster.genesis())};
+    prepare.prepare.set = cluster.genesis();
+    prepare.prepare.slot = slot;
+    prepare.prepare.ballot = high;
+    prepare.prepare.names = {name};
+    for (const size_t to : {lone, size_t{2}}) {
+      std::optional<net::Bytes> answer;
+      cluster.call(lone, to, net::message::agree_prepare, encode(prepare), 1000ms, [&](std::optional<net::Bytes> got, std::string why) {
+        EXPECT_TRUE(got) << why;
+        answer = got.value_or(net::Bytes{});
+      });
+      world.run_until([&] { return answer.has_value(); }, 100'000);
+      ASSERT_TRUE(answer);
+      ASSERT_FALSE(decode_prepare_answer(*answer).refused);
+    }
+    ASSERT_EQ(held_by(world, cluster, 2, slot, name).promised, high);
+  }
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  for (const size_t lone : {0u, 1u}) {
+    const Ballot high{1000, cluster.id(lone), node(9)};
+    EXPECT_GE(held_by(world, cluster, 2, static_cast<Slot>(1 + lone), name).promised, high) << "the promise held by " << lone;
+  }
+}
+
+// Too few replicas answer to know every name: it says how many, and the node is not made ready.
+TEST(Recovery, OneReplicaOfThreeIsNotEnoughToKnowTheNames) {
+  World world(48);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("v")).committed);
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  cut_off(cluster, 1);
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into, 10000ms);
+  EXPECT_FALSE(out.committed);
+  EXPECT_NE(out.why.find("1 of the 2 replicas needed"), std::string::npos) << out.why;
+  EXPECT_FALSE(cluster.store(2).ready());
+}
+
+// A replica silent for a while does not end a recovery that has heard from another: it is asked
+// again, and the recovery ends once it answers.
+TEST(Recovery, AReplicaSilentForAWhileIsAskedAgain) {
+  World world(50);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("v")).committed);
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  cut_off(cluster, 1);
+  // Its first page and several more rounds go unanswered.
+  world.after(5000, [&] { cluster.unblock_all(); });
+  const auto began = world.now_ms();
+  Recovered into;
+  const auto out = recovered(world, cluster, 2, into);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_GE(world.now_ms() - began, 5000u);
+  EXPECT_EQ((into.registers[{0, numbered(0)}].first), reply("v"));
+  EXPECT_TRUE(cluster.store(2).ready());
+}
+
+// An Agreement destroyed while a recovery waits to ask again ends it, long before its deadline.
+TEST(Recovery, AnAgreementDestroyedBetweenRoundsEndsIt) {
+  World world(54);
+  Cluster cluster(world, 3, NetworkFaults{});
+  ASSERT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), reply("v")).committed);
+  cluster.crash(2);
+  cluster.restart(2, true, false);
+  cut_off(cluster, 1);
+  std::optional<Outcome> out;
+  cluster.agreement(2).recover(
+      Cluster::space, 600000ms, world.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {},
+      [&](Outcome outcome) { out = std::move(outcome); });
+  run_for(world, 5000);
+  ASSERT_FALSE(out);
+  cluster.crash(2);
+  run_for(world, 5000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+}
+
 // Nobody else to learn from: a cluster of one is recovered at once.
 TEST(Recovery, AClusterOfOneRecoversAtOnce) {
   World world(42);

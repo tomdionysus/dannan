@@ -297,8 +297,7 @@ class Agreement {
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {},
-            Tuning tuning = {});
+            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {});
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.
@@ -402,12 +401,18 @@ class Agreement {
   using Recovered = std::function<void(Slot slot, const Name& name, const std::optional<Bytes>& value, const Bytes& version)>;
 
   /// Recovers `space` for a store that restarted without its state (0.13.0, Mimir 2a): every slot
-  /// whose set includes this node, learned from a ready replica's record, has its names paged from
-  /// that replica (never a whole slot in one message) and caught up in batches (catch_up()); each
-  /// register goes to `on_register` on `executor`; and the store is told caught_up() at the end. A
-  /// replica that fails or is silent for a second is left for the next. Committed when every such
-  /// slot is caught up; otherwise `why` names the first that was not. One deadline for the whole;
-  /// an Agreement destroyed meanwhile ends it, not committed.
+  /// whose set includes this node has its names paged (never a whole slot in one message) and caught
+  /// up in batches (catch_up()); each register goes to `on_register` on `executor`; and the store is
+  /// told caught_up() at the end.
+  ///
+  /// The names are those any of enough ready replicas holds, promises included: enough that one of
+  /// them was in every majority this node voted in (both others of three, three others of five;
+  /// 0.15.0). So it needs that many of the slot's other replicas ready. One that fails, or is silent
+  /// for AgreementTuning::page_wait, is left for the next; while some have answered and too few, the
+  /// rest are asked again until the deadline.
+  ///
+  /// Committed when every such slot is caught up; otherwise `why` names the first that was not. One
+  /// deadline for the whole; an Agreement destroyed meanwhile ends it, not committed.
   /// @throws std::invalid_argument for a space this node does not serve.
   void recover(std::string space, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Recovered on_register,
                std::function<void(Outcome)> done);

@@ -100,6 +100,10 @@
   `net::RequestScheduler(routes, limits, handler, time, log, memory, threads)` and
   `supervise::SupervisedThreads(wall, time, log, initial, ceiling)`. `http::Server` always takes a
   `status::ScopedLogger`: its constructor without one is gone.
+- Fixed: `Agreement::recover()` took a slot's names from the first replica that answered, so a
+  register, or a promise, that only another replica held was missed and the node then voted as if it
+  had never known it. It asks as many replicas as make every majority meet one of them, takes the
+  union of their names, promises included, and asks a silent replica again until its deadline.
 - Breaking: `net::peer_socket_options(fd, options)` takes no logger and returns a
   `PeerSocketOutcome`: whether the socket has the congestion control asked for, and the errno if not.
 - Fixed: a congestion control a peer socket could not have was warned of once per process, so a
