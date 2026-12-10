@@ -1,6 +1,6 @@
 # Dannan
 
-Dannan is the network layer of the Cluster Stack: the virtual PHY and MAC a set of nodes run on,
+Dannan is the network layer of the Tir stack: the virtual PHY and MAC a set of nodes run on,
 on any mix of home hardware and rented cloud and behind any NAT. It carries frames between nodes
 and knows who the nodes are; it stores nothing. A hosted system (Dagda, the store; Lugh, Mimir,
 Kvasir, Louhi, Lir, Macha) runs on a node through its Context.
