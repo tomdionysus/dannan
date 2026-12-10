@@ -1,11 +1,12 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 23:20Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-10, 23:25Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below).
 `queue16.sh` was stopped after its first red (d1red: its own test red, and the head's two `Admission` failures), as reds are no proof
-until the head is green; the other eleven run after it is, d1red again with them. No cores are held. **Next, in order (agreed with the coordinating
+until the head is green; the other eleven run after it is, d1red again with them. The plain head is being built on another
+machine (`/root/dannan-txn/build/t-base.log` there ends with DONE), so that the three causes reading did not settle can be run alone. **Next, in order (agreed with the coordinating
 session, 2026-12-10):** the head's eleven failures, each cause found before anything is changed and reported in one message,
 grouped (the code's fault, the joining of the branches, a test that states an old rule); the `AppliedWindow` rework, the
 deadline before an accept and the once-fast clock's readiness (step 4); the reds; then the squash of step 4. **0.15.0's scope is closed:**
@@ -163,6 +164,12 @@ found to call it.
        waiting transaction's reads of it, and a plain change that may have been taken is told unknown; an owner's decide is repeatable);
        the record left at 91 steps (thought to be the known limit, an owner that died before laying any intent; allowed only if none was
        laid); `ASlotMovesOnto*`'s failed move (no cause known).
+       `build/why_edits.py` made a copy of the head that prints them (`build/ar/why` in `build/wt-atomic`); it is run, those three
+       tests alone, once the plain head is built.
+     - Decided for the mends: a joining node that answers `need_whole` is sent the value after the commit too, rather than every
+       silent joining node being sent it whole, which would lose the saving for the nodes `seed()` has filled. A node that a move
+       leaves out keeps the old set's version on its states, and an unfinished move asks it by that version, or the value it holds
+       would be missed when the move is made again. The facade and `Transaction` both ask whether the core is closed.
      Two warnings to mend: an unused `bytes()` at agree_stepwise_test.cpp:31, a dangling else at sim_admission_test.cpp:194.
    - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
    - Open, to decide: Mimir's other shape for `AppliedWindow` (one bar and a count of the writes that dropped an id, the proposal
