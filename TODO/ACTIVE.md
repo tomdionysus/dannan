@@ -116,15 +116,15 @@ Mimir's fix turns out to need a change here.
      build-4 has the older `step.sh` (`dannan_tests` alone).
    - The last whole build on build-3 (18:34Z) found two compile errors in node.cpp (`paths.time`, and
      `IoCpu`'s reporters); both are fixed by reading. Nothing written since has compiled or run.
-   - Uncommitted, each to be its own commit with its CHANGELOG entry and its proof (the test seen to
+   - Uncommitted, each to be its own commit with its CHANGELOG entry (all written, but for B of f) and its proof (the test seen to
      fail with the change undone on the Pi's copy only), the suite green once over them all:
      a) the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the `null_sink`
         defaults, local);
-     b) the log sinks on the root's wall clock (its CHANGELOG entry is written);
+     b) the log sinks on the root's wall clock;
      c) the reach paths on the node's clock (Decisions): `dannan/reach/paths.{h,cpp}`, one line in
-        node.cpp, four tests; CHANGELOG: `PathsConfig::time` is required;
+        node.cpp, four tests;
      d) `ThreadCpuReporter`'s clock (Decisions): its files, four calls each in node.cpp and
-        net/scheduler.cpp; CHANGELOG: its constructor changed. With it the IoC check,
+        net/scheduler.cpp. With it the IoC check,
         `dannan/test/ioc_check_test.cpp`: its first run says whether its leave lists are exact; then a
         planted breach of each rule is seen to fail;
      e) several nodes in one process (Ath): `Node.TwoClustersInOneProcessTouchNothingOfEachOther`;
@@ -141,12 +141,11 @@ Mimir's fix turns out to need a change here.
      before the 0.15.0 gate; decided: it is made thread-safe, as the port promises, not refused.
      - Written, not compiled: g) above. Tell Lir, Dagda and the coordinating session when it lands;
        Lir is owed an answer.
-   - **The simulated transport ignores a call's no-progress watch** (Dagda, 2026-12-10;
-     confirmed by reading). `SimTransport::call`, test/fixtures/sim/nodes.h, leaves `net::CallWatch` unnamed,
-     so a call the simulated network loses ends only at its deadline; the real Client ends it at
-     `no_progress`. Asked for 0.15.0 if it fits: apply the call's own and the type's and lane's as
-     `watch_of()` does, on the world's time, with the client's failure text; a failing test first.
-     Dagda carries a wrapper until then, so tell it when this lands.
+   - **The simulated transport ignored a call's no-progress watch** (Dagda, 2026-12-10). Written, not
+     compiled, its own commit: `net::no_progress_of` is the one rule, asked by Client and by
+     `SimTransport`, whose hooks now carry the routes and the lanes' deadlines; tests
+     `SimNodes.ALostCall*`, the first to be seen to fail with the watch undone. Dagda carries a
+     wrapper until then, so tell it when this lands.
    - The audit's items the IoC check does not cover, still open: raw sockets (6), `Session::create`
      (9, needs a ruling), the hosted Context (10, 11, the maintainer's call), `std::mutex` beside
      `contract::Lock` (12), the lifecycle audit (14). The threads components start themselves (5) are
@@ -156,9 +155,18 @@ Mimir's fix turns out to need a change here.
      (`node.cpp` NodeCeiling::load) takes an unreadable file as no ceiling, where everything else
      refuses; the observation log says nothing when a rotation's rename is refused, so the file
      grows past `max_bytes` unseen.
-3. **Argon2 costs** (4b; Decisions, "0.15.0 grows"). A caller-set ceiling on memory, time and
-   parallelism with a documented default, always enforced on stored PHC strings given to
-   `verify`, refused with evidence. Tell the coordinating session it is in 0.15.0.
+3. **Argon2 costs** (4b; Decisions, "0.15.0 grows"). Mostly there already (read 2026-12-10):
+   `identity::Argon2Limits` is the caller's ceiling (default 2 GiB, 64 passes, 64 lanes), and
+   `from_phc`, `verify_password` and `crypto::openssl::Argon2id::verify` hold a stored string's costs
+   to it before spending anything (tested in crypto_openssl_pq_test.cpp, identity_password_test.cpp).
+   Left, test first:
+   - `crypto::openssl::StandardSuite` makes its `Argon2id` with the default and gives the root no way
+     to set the limits: take them in its constructor.
+   - The refusal is a bare false, the same as a wrong password, so a store whose records are past the
+     ceiling looks like bad passwords: `crypto::PasswordHash::verify` is to answer with evidence
+     (matches, does not match, not a stored form, costs past the limits, with the costs and the
+     limits), and so are the identity functions under it. The CHANGELOG and crypto/ports.h say so.
+   Then tell the coordinating session it is in 0.15.0.
 4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows").
    `feature/atomic-commit` has four commits, b586a63 to 56c5b07: bring them onto this line, then
    continue from [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its proof section
