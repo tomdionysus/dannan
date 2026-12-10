@@ -1,9 +1,12 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:05Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. On
-build-3 `queue.sh` builds atomic commit's five commits in turn. Next: (1) the `forget()` hole below, test first, on this
-branch; (2) the `Registers` calls' code in `build/wt-atomic`, whose tests are staged there, uncommitted
-(agree_registers_transaction_test.cpp, not yet in the test CMakeLists.txt).
+Last updated: 2026-12-10, 21:25Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. The
+`forget()` fix below is written here, uncommitted (agreement.{h,cpp}, agree_registers_test.cpp, CHANGELOG.md). On build-3
+`queue.sh` builds atomic commit's five commits in turn, then `forget-queue.sh` runs the `forget()` test without its fix
+(`/root/dannan-crypto/build/forget-red-run.log`: only `Registers.AForgetTakenBeforeANewerWriteLeavesIt` may fail) and with it
+(`forget-green-run.log`: all pass); commit and push it then, and tell the coordinating session. In hand: the `Registers`
+calls' code in `build/wt-atomic`, whose tests are staged there, uncommitted (agree_registers_transaction_test.cpp, not yet in
+the test CMakeLists.txt): tests and declarations committed red first, then the code.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -485,8 +488,10 @@ once they are on apt.
   committed with no values, saying why. Test: `RegistersTxn.AChangeUnderALockLaidSinceIsNotAppliedAgain`, the `forget()`
   test's shape with a live intent in place of "v2".
 - **The refusal of a proposer outside the named set says which set serves the slot** (2026-12-10), so that a facade that
-  learnt a set without its node hears at once that the slot came back. Not written; its own red test, at the acceptor and
-  for a plain `change()`.
+  learnt a set without its node hears at once that the slot came back. In `admitted()` (caspaxos.cpp), only where the
+  request is no transfer, the slot's record is as new as the set named, and it is not the same set still pending: that one
+  keeps the plain refusal, as the move is not settled. Goes in with the `Registers` calls in wt-atomic, with a red test at the
+  acceptor and for a plain `change()`.
 - **The `Registers` calls wait for a lock by one path** (2026-12-10): a change and a forget decline on a lock and a
   read returns it, so one follow-up finishes the transaction and tries again for all three. After a look, a
   deadline's reason says a transaction had the name; its pause never outlasts the deadline.
