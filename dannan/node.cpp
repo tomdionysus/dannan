@@ -929,6 +929,7 @@ void Node::start() {
     _client = std::make_unique<net::Client>(_io, client_options);
     _net = std::make_shared<net::RealTransport>(*_client, *_server);
     reach::PathsConfig paths;
+    paths.time = _steady;
     paths.credentials = _credentials;
     paths.threads = &_threads;
     paths.connect_timeout = _config.connect_timeout;

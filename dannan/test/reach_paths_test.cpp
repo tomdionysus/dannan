@@ -39,6 +39,7 @@
 #include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/root_ports.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::reach {
@@ -401,6 +402,27 @@ net::Handled answer(const membership::NodeRecord&, sched::FrameType, const net::
   return net::Handled::processed({net::message::ok, request.payload, {}});
 }
 
+// A time that runs as the real one does until the test moves it on: what waits on it waits for the
+// test, whatever the machine's speed, and what only needs time to pass goes on.
+class MovedTime {
+ public:
+  ~MovedTime() {
+    _runner.request_stop();
+    _runner.join();
+  }
+  const contract::TimeSource* source() const { return &_time; }
+  void move(std::chrono::milliseconds by) { _time.advance(by); }
+
+ private:
+  test::SteppedTime _time;
+  std::jthread _runner{[this](std::stop_token stop) {
+    while (!stop.stop_requested()) {
+      std::this_thread::sleep_for(5ms);
+      _time.advance(5ms);
+    }
+  }};
+};
+
 // A hub that takes inbound connections (and relays, if asked), and two
 // nodes that take none, both bootstrapped from it.
 struct Cluster {
@@ -413,14 +435,15 @@ struct Cluster {
   std::function<net::Handled(const net::Message&)> held;
 
   Cluster(bool relay, std::optional<PathClass> a_class, std::optional<PathClass> b_class, std::chrono::milliseconds upgrade_every = std::chrono::minutes(1),
-          size_t relay_data_circuits = 32, std::chrono::milliseconds dead_after = 3s, const std::function<void(NodeConfig&)>& tune = {})
+          size_t relay_data_circuits = 32, std::chrono::milliseconds dead_after = 3s, const std::function<void(NodeConfig&)>& tune = {},
+          const contract::TimeSource* time = nullptr)
       : key(test::write_cluster_key(dir.path() / "k", "level zero")), forced_a(a_class.has_value()), forced_b(b_class.has_value()), hub_relays(relay) {
     auto hub_config = config(dir.path() / "hub", key, {}, Inbound::yes);
     hub_config.relay = relay;
     hub_config.relay_data_circuits = relay_data_circuits;
     hub_config.dead_after = dead_after;
     if (tune) tune(hub_config);
-    hub = std::make_unique<Node>(io.context, io.root.ports(), hub_config);
+    hub = std::make_unique<Node>(io.context, io.root.ports({.time = time}), hub_config);
     hub->start();
     const std::vector<net::Endpoint> seed{{"127.0.0.1", hub->port()}};
     auto a_config = config(dir.path() / "a", key, seed, Inbound::no);
@@ -435,8 +458,8 @@ struct Cluster {
       tune(a_config);
       tune(b_config);
     }
-    a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
-    b = std::make_unique<Node>(io.context, io.root.ports(), b_config);
+    a = std::make_unique<Node>(io.context, io.root.ports({.time = time}), a_config);
+    b = std::make_unique<Node>(io.context, io.root.ports({.time = time}), b_config);
     for (auto* node : {a.get(), b.get()}) {
       node->context().routes().add(echo_control, {"echo_control", net::Lanes::control, net::Frames::any, false}, answer);
       node->context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
@@ -888,14 +911,18 @@ std::string counters(Cluster& cluster) {
 struct LostChunk {
   std::shared_ptr<std::atomic<bool>> armed = std::make_shared<std::atomic<bool>>(false);
   Cluster cluster;
-  explicit LostChunk(bool forwarding)
-      : cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 3s, [this, forwarding](NodeConfig& c) {
-          c.relay_finish_wait = 300ms;
-          if (c.relay)
-            c.relay_drop_hook = [armed = armed, forwarding](uint64_t sequence, bool at, bool toward_b) {
-              return at == forwarding && toward_b && sequence >= 64 && armed->exchange(false);
-            };
-        }) {}
+  explicit LostChunk(bool forwarding, std::chrono::milliseconds finish_wait = 300ms, std::chrono::milliseconds dead_after = 3s,
+                     const contract::TimeSource* time = nullptr)
+      : cluster(
+            true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, dead_after,
+            [this, forwarding, finish_wait](NodeConfig& c) {
+              c.relay_finish_wait = finish_wait;
+              if (c.relay)
+                c.relay_drop_hook = [armed = armed, forwarding](uint64_t sequence, bool at, bool toward_b) {
+                  return at == forwarding && toward_b && sequence >= 64 && armed->exchange(false);
+                };
+            },
+            time) {}
 };
 }  // namespace
 
@@ -939,6 +966,88 @@ TEST(LevelZero, AFarEndStopsWaitingForAChunkThatNeverComes) {
   const auto ended = transfer.get();
   EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.finishes_expired == 1; }, 10s)) << counters(cluster) << ended.failure;
   EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= ends_before; }, 10s));
+}
+
+// Both bounds are the node's time, not the machine's: ten minutes of it pass as the test moves it.
+// The nodes are never thought dead, or the circuit would end for that instead.
+void expires_as_the_nodes_time_moves(bool forwarding) {
+  MovedTime time;
+  LostChunk lost(forwarding, 10min, std::chrono::hours(24 * 30), time.source());
+  auto& cluster = lost.cluster;
+  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+  const auto peer = cluster.record(*cluster.b, *cluster.a);
+  ASSERT_TRUE(peer.has_value());
+  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  *lost.armed = true;
+  auto transfer = std::async(std::launch::async, [&] {
+    return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(8 * 1024 * 1024, 7), sched::FrameType::foreground, 30s);
+  });
+  ASSERT_TRUE(eventually([&] { return !lost.armed->load(); }));
+  cluster.a->close_route(cluster.b->context().identity().id(), net::Lane::data, "closed by the test");
+  const auto ended = transfer.get();
+  const auto expired = [&] { return cluster.hub->diagnostics().paths.relay_closes_expired + cluster.b->diagnostics().paths.finishes_expired; };
+  EXPECT_EQ(expired(), 0u) << counters(cluster);
+  // Moved again and again: the close may still be on its way when time first moves.
+  EXPECT_TRUE(eventually([&] {
+    time.move(10min);
+    return expired() == 1;
+  })) << counters(cluster)
+      << ended.failure;
+  EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0 && cluster.b->diagnostics().paths.ends <= ends_before; })) << counters(cluster);
+}
+
+TEST(LevelZero, ARelaysBoundOnACountedCloseIsTheNodesTime) { expires_as_the_nodes_time_moves(false); }
+
+TEST(LevelZero, AFarEndsBoundOnItsLastChunksIsTheNodesTime) { expires_as_the_nodes_time_moves(true); }
+
+// A pair whose move up failed tries again when the interval has passed on the node's time, and
+// not before.
+TEST(LevelZero, TheNextMoveUpWaitsForTheNodesTime) {
+  MovedTime time;
+  std::atomic<bool> blocked{true};
+  const auto tune = [&](NodeConfig& config) {
+    config.punch_window = 300ms;
+    // Its own port: no punch there can be completed.
+    config.punch_target_hook = [&](uint16_t local_port, const net::Endpoint& target) { return blocked ? net::Endpoint{"127.0.0.1", local_port} : target; };
+  };
+  Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, 1h, 32, std::chrono::hours(24 * 30), tune, time.source());
+  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+  // Both lanes relayed first, so each sweep that tries, tries two.
+  for (const bool data : {false, true}) ASSERT_TRUE(eventually([&] { return cluster.echo(*cluster.a, *cluster.b, data).reply.has_value(); }));
+  const auto a = cluster.a->context().identity().id();
+  const auto b = cluster.b->context().identity().id();
+  auto& lower = a < b ? *cluster.a : *cluster.b;
+  const auto& higher_id = a < b ? b : a;
+  for (const auto lane : {net::Lane::control, net::Lane::data}) ASSERT_EQ(lower.context().nodes().path(higher_id, lane), net::Purpose::relayed);
+  cluster.a->membership().set_path_class(PathClass::punchable);
+  cluster.b->membership().set_path_class(PathClass::punchable);
+  const auto tried = [&] { return lower.diagnostics().paths.upgrades_tried; };
+  ASSERT_TRUE(eventually([&] { return tried() == 2; })) << tried();
+  // Many sweeps, half the interval: none tries.
+  for (int i = 0; i < 30; ++i) {
+    time.move(1min);
+    std::this_thread::sleep_for(20ms);
+  }
+  EXPECT_EQ(tried(), 2u);
+  blocked = false;
+  time.move(31min);
+  EXPECT_TRUE(eventually([&] { return tried() == 4; })) << tried();
+}
+
+TEST(Paths, NeedTheNodesTime) {
+  Io io;
+  const contract::SteadyTimeSource time;
+  net::ClientOptions options;
+  options.time = &time;
+  options.log = std::make_shared<status::NullSink>();
+  options.local = [] { return membership::NodeRecord{}; };
+  net::Client client(io.context, options);
+  try {
+    Paths paths(io.context, {}, client, {}, {}, {});
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("PathsConfig::time"), std::string::npos) << refused.what();
+  }
 }
 
 }  // namespace
