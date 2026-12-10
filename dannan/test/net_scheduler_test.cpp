@@ -634,7 +634,7 @@ TEST(Scheduler, StoppingFinishesRunningWorkAndDropsTheQueue) {
         gate.enter_and_wait();
         return Handled::processed({message::ok, Bytes{1}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto running = ask(*scheduler, peer(1), 1, put_commit, FrameType::control, Bytes{1});
   ASSERT_TRUE(gate.wait_for_entries(1));
   auto dropped = ask(*scheduler, peer(1), 3, put_commit, FrameType::control, Bytes{2});
