@@ -401,7 +401,9 @@ class Agreement {
   /// purges it, each acceptor raising its space's floor past what the names held so no stale
   /// proposer brings a value back. A replica that cannot be reached leaves the tombstone in place,
   /// which reads as absent; `Outcome::why` says so and the call may be repeated. Committed: the
-  /// tombstone is committed; forgotten is said in `Outcome::forgotten`.
+  /// tombstone is committed; forgotten is said in `Outcome::forgotten`. A name written again by
+  /// another before this call learnt that its tombstone was taken keeps that value: committed, not
+  /// forgotten, with the newer value in `Outcome::values`.
   void forget(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// For a store that restarted without its state (the design's restart rule): a strict read of

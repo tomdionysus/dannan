@@ -131,6 +131,10 @@
   `Agreement::recover()` waits `agree::recovery_wait` (11 s) before it reads anything; a cluster of one
   does not wait. A deadline within the wait is refused at once. Whoever recovers by `catch_up()` alone
   owes the same wait, from the restart.
+- Fixed: `Agreement::forget()` could delete a newer write. Where the answers to its tombstone were
+  lost and another node wrote the name again before it tried once more, it sent the tombstone over
+  that write and purged the name. It now leaves the newer value, and answers committed, not
+  forgotten, with that value and why.
 - Fixed: `Agreement::recover()` left a slot holding no names, and one moved to a set without this
   node, with no record, so the node could vote in a set that no longer served the slot. Each slot is
   caught up once, names or none; a move found committed is recorded, and one left unfinished is

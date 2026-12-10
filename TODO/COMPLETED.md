@@ -3,6 +3,19 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: `forget()` left a newer write alone, 2026-12-10
+
+A defect found by reading, in 0.14.x too. A forget's tombstone was accepted and its answers lost; another node
+read the name as absent and wrote it again; the forget's retry found its own accept under that value
+(`Attempt::change_bases()`, `Earlier::in`) and was committed with the new value standing. `forget()` then sent a
+tombstone at that ballot to every replica and purged the name. Now, when a committed tombstone's values hold one,
+nothing is sent again or purged, and the answer is committed, not forgotten, with that value and why.
+- Test: `Registers.AForgetTakenBeforeANewerWriteLeavesIt`, deterministic, on the simulated cluster.
+- Seen red without the fix (21:03Z, arm64): `forgot->forgotten` was true where false was expected; the other 63 of the
+  filter passed. Green with it (21:11Z): 64 of 64. Not the release gate.
+- No hosted system was found to call `Agreement::forget()` or `Registers::forget()`: a search of the stack's main
+  checkouts on their present branches, not of what running nodes were built from.
+
 ## 0.15.0: recovery, 2026-12-10
 
 Commits 01a2bff (A) and 4372dbd (B, the empty slot, the moved slot), each defect seen red first (19:01Z, 19:26Z,
