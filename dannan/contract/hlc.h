@@ -170,6 +170,7 @@ class HlcCeiling {
  public:
   virtual ~HlcCeiling() = default;
   /// The ceiling persisted, Unix milliseconds; zero if never raised.
+  /// @throws std::runtime_error if one is held and cannot be read: zero would let a stamp repeat.
   virtual uint64_t load() = 0;
   /// Persists a higher ceiling.
   /// @throws std::runtime_error if it cannot be made durable.

@@ -54,6 +54,9 @@
   `reach::checkip_external_ip` takes a `LookupTls`.
 - Added: `supervise::add_relaxation_setting` and `relaxation_setting`, a program's
   `tls.relaxations.<name>.refuse` toggle and the `crypto::Relaxation` it reads as.
+- Fixed: without key custody, a hybrid clock's ceiling (`clock/hlc-ceiling`) that is there and
+  cannot be read, or is no number, refuses the node's start, naming the file. It was taken as no
+  ceiling, and a node whose wall clock had gone back could repeat a stamp.
 - Breaking: the partition reading counts votes (docs/guide/membership.md, "Votes"). A member
   drained, stopped cleanly, stood down or past the silence timeout gives up its vote and is on no
   side; only a silent voting member is evidence of a split. `membership::Partition` gains

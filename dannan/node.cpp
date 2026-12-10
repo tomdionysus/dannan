@@ -87,13 +87,18 @@ class NodeCeiling final : public contract::HlcCeiling {
       : _counters(counters), _files(files), _file(std::move(file)) {}
   uint64_t load() override {
     if (_counters) return _counters->read(label);
-    // Absent, unreadable or not a number: no ceiling yet, as before.
+    // Absent is no ceiling yet. One that is there and cannot be told refuses the start, as the
+    // sealed counters do: beginning at the wall could issue a stamp this node has issued before.
     const auto held = storage::read_whole(_files, _file);
-    if (!held) return 0;
+    if (!held && held.error().kind == storage::ErrorClass::absent) return 0;
+    if (!held) throw std::runtime_error("the hybrid clock's ceiling at " + _file.string() + " cannot be read: " + storage::describe(held.error()));
     uint64_t value = 0;
     const auto* begin = reinterpret_cast<const char*>(held.value().data());
-    const auto [_, error] = std::from_chars(begin, begin + held.value().size(), value);
-    return error == std::errc() ? value : 0;
+    const auto* end = begin + held.value().size();
+    const auto [after, error] = std::from_chars(begin, end, value);
+    if (error != std::errc() || std::string_view(after, end) != "\n")
+      throw std::runtime_error("the hybrid clock's ceiling at " + _file.string() + " is not a ceiling this node wrote");
+    return value;
   }
   void raise(uint64_t unix_ms) override {
     if (_counters) return _counters->advance(label, unix_ms);
