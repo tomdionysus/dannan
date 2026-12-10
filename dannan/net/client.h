@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -468,6 +469,8 @@ class Client {
   boost::asio::io_context& _io;
   ClientOptions _options;
   const status::ScopedLogger _log;
+  // The congestion control's absence is warned of once.
+  std::atomic<bool> _warned_of_congestion_control{false};
   const identity::NodeId _self;
   boost::asio::strand<boost::asio::io_context::executor_type> _health_strand;
   // The health pass running; on the health strand.

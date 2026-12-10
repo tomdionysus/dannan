@@ -1331,8 +1331,30 @@ TEST(Journal, AFaultingHandlerIsADebugLine) {
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "RPC handler: the handler broke") == 1; }));
 }
 
-// Macha's wording; the once-a-process rule cannot run here, since only Linux
-// has a congestion control to choose (and the Debian run exercises the path).
+// As a server does, each client warns once in its own log, however many peers it dials.
+TEST(Journal, EachClientWarnsOnceOfACongestionControlItCannotHave) {
+#ifdef TCP_CONGESTION
+  Io io;
+  Node b(io), c(io);
+  for (int node = 0; node < 2; ++node) {
+    SCOPED_TRACE("client " + std::to_string(node));
+    const auto log = std::make_shared<test::RecordingSink>();
+    ClientOptions tuning;
+    tuning.log = log;
+    tuning.socket.congestion_control = "no-such-one";
+    Node a(io, tuning);
+    for (const auto* peer : {&b, &c}) {
+      const auto outcome = call(a, peer->self);
+      ASSERT_TRUE(outcome.reply) << outcome.failure;
+    }
+    EXPECT_EQ(log->count(status::LogLevel::warn, congestion_control_unavailable(ENOENT, "no-such-one")), 1u);
+  }
+#else
+  GTEST_SKIP() << "no choice of congestion control here";
+#endif
+}
+
+// Macha's wording.
 TEST(Journal, TheCongestionControlWarningNamesTheReason) {
   EXPECT_EQ(congestion_control_unavailable(ENOENT), "peer sockets keep the system congestion control: bbr unavailable (No such file or directory)");
   EXPECT_EQ(congestion_control_unavailable(ENOENT, "cubic"), "peer sockets keep the system congestion control: cubic unavailable (No such file or directory)");

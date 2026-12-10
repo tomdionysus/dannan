@@ -471,8 +471,8 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
       finished = true;
       timer.cancel();
       stop_listening();
-      // The warning, if any, comes from the node's first ordinary socket.
-      net::peer_socket_options(socket.native_handle(), status::ScopedLogger(status::null_sink(), "net"), options.socket);
+      // A congestion control it could not have is the node's server's and client's to warn of.
+      (void)net::peer_socket_options(socket.native_handle(), options.socket);
       const int family = socket.local_endpoint().protocol().family();
       done(socket.release(), family, "");
     }

@@ -11,7 +11,6 @@
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 
-#include <atomic>
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -27,7 +26,7 @@ std::string congestion_control_unavailable(int error, const std::string& name) {
   return "peer sockets keep the system congestion control: " + name + " unavailable (" + std::strerror(error) + ")";
 }
 
-bool peer_socket_options(int fd, const status::ScopedLogger& log, const PeerSocketOptions& options) {
+PeerSocketOutcome peer_socket_options(int fd, const PeerSocketOptions& options) {
   const int on = options.no_delay ? 1 : 0;
   ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
   const int keepalive = options.keepalive ? 1 : 0;
@@ -44,16 +43,13 @@ bool peer_socket_options(int fd, const status::ScopedLogger& log, const PeerSock
     ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
     ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
   }
-  if (options.congestion_control.empty()) return false;
+  if (options.congestion_control.empty()) return {};
 #ifdef TCP_CONGESTION
   const auto& name = options.congestion_control;
-  if (::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, name.data(), static_cast<socklen_t>(name.size())) == 0) return true;
-  static std::atomic<bool> warned{false};
-  if (!warned.exchange(true)) log.warn(congestion_control_unavailable(errno, name));
-  return false;
+  if (::setsockopt(fd, IPPROTO_TCP, TCP_CONGESTION, name.data(), static_cast<socklen_t>(name.size())) == 0) return {.congestion_control = true, .error = 0};
+  return {.congestion_control = false, .error = errno};
 #else
-  (void)log;
-  return false;
+  return {};
 #endif
 }
 
@@ -194,15 +190,18 @@ void Server::admit(asio::ip::tcp::socket tcp) {
   const auto remote = tcp.remote_endpoint(ec);
   if (ec) return;
   std::shared_ptr<Handshaking> connection;
+  PeerSocketOutcome applied;
   {
     contract::Lock lock(_mutex);
     // Past the bound the socket closes as it goes out of scope.
     if (_stopped || _handshaking.size() >= _options.max_pre_auth) return;
-    peer_socket_options(tcp.native_handle(), _log, _options.socket);
+    applied = peer_socket_options(tcp.native_handle(), _options.socket);
     connection = std::make_shared<Handshaking>(_io, tcp, Endpoint{remote.address().to_string(), remote.port()});
     _handshaking.emplace(connection.get(), connection);
     _operations += 1;
   }
+  if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
+    _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
   asio::dispatch(connection->strand, [this, connection] {
     connection->timer.expires_after(_options.handshake_timeout);
     connection->timer.async_wait([connection](const boost::system::error_code& error) {

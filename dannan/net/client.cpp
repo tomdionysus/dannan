@@ -1012,7 +1012,9 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
               attempt->tcp, results,
               [this, attempt, target, lane, complete, failed](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
                 if (connect_error) return failed("", connect_error.message());
-                peer_socket_options(attempt->tcp.native_handle(), _log, _options.socket);
+                const auto applied = peer_socket_options(attempt->tcp.native_handle(), _options.socket);
+                if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
+                  _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
                 attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
                 async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
                                      [this, attempt, target, lane, complete, failed](std::exception_ptr refusal, Established established) {

@@ -3,6 +3,15 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step 4, the congestion control's warning, 2026-12-10 (`feature/crypto-ports`)
+
+- The warning went through a process-wide flag, so a punch that ran first used it up on a null sink
+  and a second node never warned. `net::peer_socket_options(fd, options)` logs nothing and returns a
+  `PeerSocketOutcome`; each Server and Client warns once for itself.
+- Gate: build-4, release, 1602 tests ran, 1602 passed. `Server.EachWarnsOnceOfACongestionControlItCannotHave`
+  and `Journal.EachClientWarnsOnceOfACongestionControlItCannotHave` fail with the flag made
+  process-wide again (0 warnings where 1 is due).
+
 ## 0.15.0 step 4, the simulation's clocks, 2026-12-10 (`feature/crypto-ports`)
 
 - Lir's finding: `sim::Time` and `NodeClock` returned 0 from `watch()`, so a `TimeWait` on them
