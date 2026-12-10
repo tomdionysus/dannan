@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (0.14.2, the recovery fix, goes first if its tests prove the defect; 0.15.0 waits behind it).
+Last updated: 2026-12-10 (recovery's two defects come first, into 0.15.0; 0.14.2 is held).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -30,35 +30,65 @@ pushed to origin and forge. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the T
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
 
-**First: 0.14.2, if the defect in `Agreement::recover()` is proven** (the coordinating session's
-order, 2026-12-10; the maintainer is told by it; no separate word is needed, as a patch is tagged
-when its gate passes). Branch `fix/recover-every-name` from the 0.14.1 tag, in `build/wt-0142`: the
-fix and its tests only, neither of the simulator's two faults.
-- **The defect.** `recover()` takes a slot's names from the first replica that answers (`SlotPager`,
-  agreement.cpp). A register committed on the lost node and one other is not in the third's page, so
-  it is not caught up, and the recovered node then votes, with the third, that it was never written.
-  A promise for an unwritten name is lost the same way, and a slot with no record at the paged replica
-  is skipped whole.
-- **State.** The tests alone are on the branch (uncommitted) and building on build-3 since 18:45Z:
-  `/root/dannan-0142/build/red.log` ends with DONE (claim there until 20:05Z). The tests:
-  `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`, `.APromiseForANameNeverWrittenIsRecovered`,
-  `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`. Patches kept in the main checkout's `build/`:
-  `recover-tests.patch`, `recover-fix.patch`; both apply to 0.14.1.
-- **The fix** (written, in both trees' patch; not compiled): page the names from `n - majority + 1` of
-  the set's others (2 of 3, 3 of 5), so that every majority the lost node was in is met, and recover
-  their union, under the highest record seen (the genesis set where none is). Still owed in it: a
-  replica silent for a second is asked again until the deadline (every `page_wait`), instead of ending
-  the recovery once each was tried, since the old code's catch-up read retried too; the deadline's
-  message keeps "1 of the 2 replicas needed". agreement.h's comment on `recover()` changes with it.
-- **Gate:** check, release, and TSan and ASan on the agreement tests; seen red on 0.14.1 first.
-  Then the CHANGELOG, the version, the tag, main, push, debs to incoming, abidiff against 0.14.1.
-- **Told with the result:** the coordinating session, Dagda, Mimir, Kvasir, Lir, Louhi, Ath. It asks:
-  1) who is exposed: every store that starts empty and calls `recover()`; `MemoryStore` started not
-  ready is one, so every ordinary restart of a node holding its spaces in memory; 2) which versions:
-  `recover()` came in 0.13.0, so 0.13.0 to 0.14.1 (before it the hosted system named the registers
-  itself and called `set_ready()`, and is only as right as its list); 3) the upgrade: same ABI and
-  wire by design, so 0.14.1 and 0.14.2 run side by side; how to restart safely is still to be written
-  (one node at a time, upgraded before it recovers, the others up and ready until it is ready).
+**First: recovery, proven and fixed, into 0.15.0.** The coordinating session (2026-12-10) holds
+0.14.2: no gate and no tag, as no product calls `recover()` today (Mimir, live, has its own recovery
+over `catch_up()`, with the same weakness; fixed there as Mimir 0.2.1 on 0.14.1). The branch
+`fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is kept; it becomes a release only if
+Mimir's fix turns out to need a change here.
+- **A. `recover()` takes a slot's names from the first replica that answers** (`SlotPager`,
+  agreement.cpp). A register, or a promise, held by the lost node and one other can be missed, and the
+  node then votes as if it was never there; a slot with no record at the paged replica is skipped.
+  Found by reading; the red run is building on build-3 (2 cores claimed until 20:05Z; release when it
+  ends): `/root/dannan-0142/build/red.log` ends with DONE, results in `red-run.log`. To run again
+  there: `T=dannan_tests bash step.sh <name> "<filter>"` in that build directory, detached, nice 19.
+  - Tests: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
+    `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`
+    (uncommitted in both trees). Patches in the main checkout's `build/`: `recover-tests.patch`,
+    `recover-fix.patch`; both apply to 0.14.1.
+  - The fix (uncommitted here, not compiled): page `n - majority + 1` of the set's others, recover the
+    union. Owed in it: with every peer tried and too few paged, go round again every `page_wait` until
+    the deadline, then fail with "N of the M replicas needed" (with none paged, fail at once as now),
+    and a test that a replica silent for a moment does not end a recovery. Check that a wait through
+    `core->schedule` still ends the recovery when the Agreement goes: `after_on` (agreement.cpp:1128)
+    runs its task whether or not the core is closed, and `send` then answers "the node is stopping".
+    agreement.h:404's comment on `recover()` changes with it.
+- **B. A promise given before a restart can be counted after it** (found by reading, 2026-12-10, from
+  the coordinating session's and Mimir's question; not proven). A proposer Q is still collecting
+  promises at b1; R promises, restarts, recovers at b2 < b1 from a majority that has not heard of b1,
+  and votes; S commits at b' between them on R and others; then a late prepare gives Q its majority,
+  counting R's forgotten promise, with no sight of b', and Q's accept overwrites S's commit. Five
+  nodes need one restart; three need a second in the same moment, as a ready proposer has always
+  promised to itself first. The window is one attempt's round (250 ms, doubling, to the deadline).
+  - Not exposed, by the same reading: an accept whose prepare had its majority before the recovery
+    read (the read meets that majority, so it is above the ballot and the late accept is refused); the
+    fast path (its reservation is at a majority); any name `catch_up()` is given.
+  - The 2026-11-17 review's "a majority of the others always meets every quorum the wiped node was
+    part of" is right for a quorum already complete, not for one still being collected.
+  - The test, next: five nodes in `sim_agreement_test.cpp`'s cluster (`fixtures/sim/agreement.h`:
+    `call()` sends a prepare or accept by hand, so Q can be played by the test, its late prepare to C
+    sent after S commits). S's commit must still be read afterwards. It must fail first.
+  - The fix I expect to propose, with no wire change: a promise counts only for a fixed time after it
+    was asked for, and a recovering node waits that long before its first read; the cost is that wait
+    on every recovery. It changes `catch_up()`'s contract or `recover()` alone, which is to be settled
+    with Mimir. The other way carries each acceptor's incarnation on the wire, checked by acceptors
+    too, not only the proposer. Confirm with the coordinating session and Mimir after the red test.
+  - Mimir (2026-12-10) proposes the same wait, before names are asked for, longer than the longest
+    proposer's deadline. Sound for B, but not a substitute for A: a late accept at b can arrive after
+    its proposer gave up, and nothing makes the ballot committed meanwhile higher than b, so the
+    promise-only names must be listed as well (told).
+  - Also to close here: an answer is not checked against the attempt's deadline (`Run::prepared`,
+    `accepted`, `fetched_piece`), so a process paused past it can count an answer already queued
+    before its timer runs. Test first.
+  - Mimir is to be sent the shape of the wait (who sets its length) before it is built.
+- **Told (2026-12-10):** Mimir (ask both peers; list names holding only a promise, which
+  `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
+  the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
+  recovery). Owed to all three: both results. memory_store.h's comment on `each_held` should say that
+  it is not a list to recover from.
+- Mimir's large values on 0.14.1, three nodes on loopback: 8 MiB commits in 0.6 s; 64 to 512 MiB fail
+  at its deadline (19 to 33 s), the writer's memory reaching 4.9 GiB. Cause unknown; Mimir is asked to
+  try 64 MiB with `agree.first_round` at 10 s, since an attempt slower than its round sends the value
+  again from the start. Dagda: one object is at most 16 MiB by default, 128 MiB on the wire.
 
 **Then the rest of 0.15.0, in order. Each step is test first.**
 1. **Partition: who has a vote** (4a). Done (COMPLETED.md). Owed: its note to Lugh and Macha,
@@ -85,9 +115,9 @@ fix and its tests only, neither of the simulator's two faults.
         planted breach of each rule is seen to fail;
      e) several nodes in one process (Ath): `Node.TwoClustersInOneProcessTouchNothingOfEachOther`;
         then the docs say it is supported (docs/guide/nodes.md);
-     f) recovery learns every name: 0.14.2's fix and tests, carried here from the patch branch.
+     f) recovery learns every name: item A above, and B when settled.
    - `Agreement::Repair` pages one replica too. A wrong page there misses a notice, not a commit; it
-     is looked at after 0.14.2.
+     is looked at after A and B.
    - **The simulated clock is not thread-safe, though the port says every TimeSource is** (Lir,
      2026-12-10; time_source.h:34). A `TimeWait` cancelled on a thread of Dagda's calls
      `WorldClock::unwatch` while the world steps, and Lir's suite crashes (4 of 4 alone). Ours to fix,
@@ -166,12 +196,14 @@ fix and its tests only, neither of the simulator's two faults.
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
      the maintainer to publish apt, and tell every consumer.
 
-   - **Hosted CI runs on develop and main only** (the maintainer, 2026-12-10, relayed by the
-     coordinating session: the failure emails are to stop). `pull_request` is gone from ci.yml. CI and
-     CodeQL stay on, both passing at main's tip. Hunt (its file is on old `hunt/` branches only) is
-     disabled. A workflow that fails is disabled the same day, until its cause is fixed. Old branches
-     carry their old triggers, so every workflow is disabled before the rewrite's force push, and only
-     those that pass are enabled after it.
+   - **Hosted CI exists, runs on develop and main only, and passes** (the maintainer, 2026-12-10, as
+     corrected: "There absolutely should be Github CI. But it should work properly."; relayed by the
+     coordinating session, whose order file holds the rules). ci.yml's `pull_request` is gone on this
+     branch; check every trigger against the order when 0.15.0 lands (push to the two branches, and a
+     schedule that passes; sanitizers, fuzzing and the matrix stay on the Pis). CI and CodeQL pass at
+     main's tip and must pass on develop when 0.15.0 lands; Hunt stays disabled. A failing workflow is
+     off only until its cause is fixed. Every workflow is disabled before the rewrite's force push,
+     and CI and CodeQL enabled after it. Then report each one's runs to the coordinating session.
    - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three",
      relayed by the coordinating session). Live host names, lab and public addresses, private domains
      and a private repository's name leave the history as well as the files; no more are added now.
@@ -381,6 +413,11 @@ once they are on apt.
 
 ## Decisions
 
+- **The recovery fixes go into 0.15.0, not a 0.14.2** (the coordinating session, 2026-12-10): no
+  product calls `recover()` yet, and Mimir can fix its own recovery on 0.14.1.
+- **The simulated clock is made thread-safe** (settled 2026-12-10; Dagda and the coordinating session
+  agree): its port promises it, and a rule that every wait be cancelled on the stepping thread would
+  be a new one for every caller.
 - **The CMake version is raised when a minor opens, not at its release** (2026-12-10, asked by the
   coordinating session after Manannan met it). A branch with 0.15.0's API that calls itself 0.14.1
   refuses the consumer that asks rightly and accepts the one it cannot serve. `develop` keeps
