@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-10, 22:00Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit (step 4
 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local only), its proof builds
-running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (fe2d95e,
+running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (its head,
 local only): its design note's steps 1 and 2 are written, with three older defects in a slot's move fixed on the way, all
 queued on build-3. Next: the note's step 3, `agree::Admission`, its 12 tests first.
 
@@ -116,13 +116,14 @@ found to call it.
      - Judged, red and green as expected: 03e30da, 70eade5, a9388b7, 7705b6a.
      - 6a27e1a: `Moves.*` and `OlderWins.ASlotThatCannotBeReached*` red as expected, and **one more,
        `OlderWins.AnOlderTransactionInTheWayIsWaitedFor`**: the transaction had ended within the 5000 steps the test allows.
-       Suspected: those steps reach its 10 s deadline, so the test must stop at a point in time. Judge with 7cdf3a2.
+       Those steps can reach its 10 s deadline; since 9b18ccc (on `feature/admission`) the test stops at a point in time
+       instead. If 7cdf3a2, p3green, p4green, p5green or p6merged shows that one alone red, it is this and not the code;
+       the commit goes onto `feature/transact` before the squash.
      - To come: 7cdf3a2, all green; p3red, the 19 `RegistersTxn.*`, `Registers.AFacadeHearsThatItsSlotCameBack` and
        `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot` red; p3green, p4green, p5green and p6merged (the merged
        head, with the simulation and IoC suites), all green; p4red, `Stepwise.*` red; p5broken (broken on purpose), all
        three `TransactionProof.*` red.
-   - A dangling else in agree_transaction_test.cpp (line 329 at 6a27e1a) is to be fixed at the head; look for an unused
-     `met` in agreement.cpp.
+   - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
    - Next: judge; fix; squash it onto this branch, push, and move this step to COMPLETED.md. Then
      `git rebase --onto` puts `feature/admission` on the result.
    - **The shape is confirmed by Mimir and Kvasir (2026-12-10)**, by reading, with additions, all taken:
@@ -142,7 +143,9 @@ found to call it.
      a straggler made a finished move again (ab4157b). The CHANGELOG, the AcceptorStore contract, the founding guide and
      the agreement design say so.
    - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
-     (`SeedSending.*`). **NEXT: step 3, `Admission`**, then step 4, the guide's page, Status and the CHANGELOG.
+     (`SeedSending.*`). `queue10.sh` on build-3 builds s2broken and s2green, the latter from the branch's
+     head. **NEXT: step 3, `Admission`**, as the note's "How `Admission` is built" settles it (2026-12-10): first
+     `Agreement::recorded()`, the header and the 12 tests, then the code. Then step 4, the guide's page, Status and the CHANGELOG.
    - Not tested yet in `seed()`: an answer that cannot be decoded or names an index past the page; a store with no value for
      a name it says holds one; a name forgotten between its header and its load; a space not served.
    - Proof, after step 4's queues: a1red (`FormerMember.*` 601-603 red), a2red (`AMoveGivenUp*` alone), a2broken (9693d7f
