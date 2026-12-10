@@ -1,7 +1,8 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:25Z (proof tests in hand). Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit, in
-`build/wt-atomic` (local only), whose steps build in turn on build-3; see step 4 below.
+Last updated: 2026-12-10, 21:45Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
+written, documented and merged with this branch in `build/wt-atomic` (local only); its proof builds run on build-3
+(step 4 below).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -59,19 +60,17 @@ and the rest).
   says, in one sentence, that with every member's state lost `recover()` ends at its deadline, and what the operator does
   then (the coordinating session, 2026-12-10: a sentence, not new code for 0.15.0).
 
-**`forget()` deleting a newer write: fixed and proven (COMPLETED.md).** Left: the same rule in `forget_on()` in
-`build/wt-atomic` is checked at the rebase. 0.14.x has the defect; no hosted system was found to call it.
+**`forget()` deleting a newer write: fixed and proven (COMPLETED.md).** 0.14.x has the defect; no hosted system was
+found to call it.
 
 - Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
   when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
   in two copies detects a damaged tail (its option 2), as treating every dropped tail as lost state
-  would leave a whole cluster unready after a power cut: `recover()` needs a majority of ready peers,
-  which agreement.h should say.
+  would leave a whole cluster unready after a power cut: `recover()` needs a majority of ready peers.
 - **Told (2026-12-10):** Mimir (ask both peers; list names holding only a promise, which
   `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
   the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
-  recovery). All three know that B has landed (4372dbd). memory_store.h's comment on `each_held` should say that
-  it is not a list to recover from.
+  recovery). All three know that B has landed (4372dbd).
 - Mimir's large values on 0.14.1, three nodes on loopback: 8 MiB commits in 0.6 s; 64 to 512 MiB fail
   at its deadline (19 to 33 s), the writer's memory reaching 4.9 GiB. Cause unknown; Mimir is asked to
   try 64 MiB with `agree.first_round` at 10 s, since an attempt slower than its round sends the value
@@ -86,10 +85,6 @@ and the rest).
    - `build/step-all.sh <name> <filter>` on build-3 builds every target and runs the filter; the
      result is `build/<name>.log` (ends with DONE), with `<name>-build.log` and `<name>-run.log`.
      build-4 has the older `step.sh` (`dannan_tests` alone).
-   - **The second whole build (19:23Z, build-3): no errors, and of the proof filter 493 passed, 3 failed.**
-     One is B's red. The other two were the tests' own and are corrected here, not rebuilt: two leaves
-     the IoC check no longer needs (supervise/command.cpp for the environment, status/telemetry.cpp for
-     threads), and `Paths.NeedTheNodesTime` made its client without `local`.
    - **Proven, committed and pushed 2026-12-10** (COMPLETED.md, "0.15.0: the audit's fixes"): the log sinks', the
      paths' and the CPU reporter's clocks, the IoC check, several nodes in one process, the simulated clock and
      transport, the clock ceiling, the rotation's warning, and the password evidence. Left: the
@@ -122,12 +117,16 @@ and the rest).
    - The stepwise `Transaction` (the design's "How the rest is built", item 4) is written: 4e1fd35 its tests and
      declarations (`agree_stepwise_test.cpp`), 2e6a652 its code, neither compiled. `queue3.sh` builds them after
      `queue2.sh`: `t-p4red.log` (`Stepwise.*` red, all else green) and `t-p4green.log` (all green).
-   - In hand: the proof section's tests, on 2e6a652. The proposer crashed after each step of the world in turn,
-     for `Registers::transact()` and for the stepwise form; a snapshot of two parts; a dead owner's record that has moved.
-   - Then: rebase onto this branch, the tidy-ups (below), the proof section, the CHANGELOG entry.
-   - Tidy-ups: overlong comment lines in agreement.h; a note that `change_deltas()` is not shown values, so a hosted
-     system that transacts on such names tells a lock from the summary; agreement.h says that `recover()` needs a
-     majority of ready peers; memory_store.h that `each_held` is not a list to recover from.
+   - The proof section's tests: 92e5940 (`agree_transaction_proof_test.cpp`, and
+     `Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`). The proposer is crashed after each step of the world in turn,
+     for `Registers::transact()` and for the stepwise form; a snapshot of two parts is taken at each. `queue4.sh` builds
+     them after `queue3.sh`: `t-p5broken.log`, on code broken on purpose (the decide ignores a snapshot's floor; a
+     finisher resolves only the slot it met), where all three `TransactionProof.*` must be red; and `t-p5green.log`, all green.
+   - Written after those, not built: the comments and refusals put right (da9f692); this branch merged in (a48b97b),
+     conflicts in two headers only, `forget_on()` keeping both rules; the CHANGELOG's entry and
+     docs/guide/transactions.md (3753434).
+   - Next: judge the nine logs and the two; fix; build the merged head and run the agreement suites; squash it onto this
+     branch, push, and move this step to COMPLETED.md. Then step 5.
    - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
      there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
    - **Found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`**, on the executor
