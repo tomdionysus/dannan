@@ -109,6 +109,9 @@ README says so, and asks for no 0.14.x fix.
       `Agreement`'s every call and wait), `Reconfiguration.AnAttemptSaysWhereItsOwnSetIsMoving` and
       `AgreementWire.*` (agree_caspaxos_test.cpp). Next: the red runs on the tree without the fix, which
       build-3 already holds, then build and run these, then commit B alone and tell those waiting on it.
+    - The red runs and the undo proof of steps 2 and 3 are one script, `build/proof.sh` in
+      `/root/dannan-crypto` on build-3 (third build, undo, each test red alone, restore, green; writes
+      `proof.log`). It starts when the atomic commit's red run there ends.
   - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
     forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
     slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
