@@ -39,24 +39,29 @@ namespace dannan::test::sim {
 
 // One node's clocks: the world's time at its own offset and drift (Mimir's first ask), steady
 // and wall alike. Drift is in parts per million.
-class NodeClock final : public contract::TimeSource, public contract::WallClock {
+class NodeClock final : public WorldClock, public contract::WallClock {
  public:
-  NodeClock(const World& world, int64_t offset_ms, int64_t drift_ppm) noexcept : _world(world), _offset(offset_ms), _drift(drift_ppm) {}
+  NodeClock(World& world, int64_t offset_ms, int64_t drift_ppm) : WorldClock(world), _offset(offset_ms), _drift(drift_ppm) {}
   contract::TimePoint now() const noexcept override { return contract::TimePoint(std::chrono::milliseconds(local())); }
-  std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return remaining; }
   uint64_t unix_ms() const noexcept override { return 1'790'000'000'000ull + local(); }
   // Moves this node's clocks on by `by_ms`, at once, as a clock stepped by NTP or an operator.
   // Forward only: the steady clock moves with the wall, and a steady clock must never go back.
-  void step(int64_t by_ms) noexcept {
-    if (by_ms > 0) _offset.fetch_add(by_ms, std::memory_order_relaxed);
+  // The waits it brought to their points end now.
+  void step(int64_t by_ms) {
+    if (by_ms <= 0) return;
+    _offset.fetch_add(by_ms, std::memory_order_relaxed);
+    set_on();
   }
 
  private:
+  uint64_t world_ms(uint64_t remaining) const noexcept override {
+    const auto rate = static_cast<uint64_t>(1'000'000 + _drift);
+    return remaining / rate * 1'000'000 + remaining % rate * 1'000'000 / rate;
+  }
   uint64_t local() const noexcept {
-    const auto at = static_cast<int64_t>(_world.now_ms());
+    const auto at = static_cast<int64_t>(world().now_ms());
     return static_cast<uint64_t>(at + at / 1'000'000 * _drift + (at % 1'000'000) * _drift / 1'000'000 + _offset.load(std::memory_order_relaxed));
   }
-  const World& _world;
   // Atomic: a node's own threads read it while a test steps it.
   std::atomic<int64_t> _offset;
   int64_t _drift;
@@ -367,7 +372,9 @@ class SimNodes {
     for (size_t i = 0; i < size; ++i) {
       const int64_t offset = skew_ms ? static_cast<int64_t>(world.random.below(static_cast<uint64_t>(2 * skew_ms + 1))) - skew_ms : 0;
       const int64_t drift = drift_ppm ? static_cast<int64_t>(world.random.below(static_cast<uint64_t>(2 * drift_ppm + 1))) - drift_ppm : 0;
-      _clocks.push_back(std::make_unique<NodeClock>(world, offset, drift));
+      _clocks.push_back(std::make_shared<NodeClock>(world, offset, drift));
+      // A call lost in the world may hold a wait on it after this cluster has gone.
+      world.keep(_clocks.back());
       _nodes.emplace_back();
       _ids.push_back(draw_id());
     }
@@ -497,7 +504,7 @@ class SimNodes {
   SimNetwork _network;
   TempDir _dir;
   identity::ClusterKey _key;
-  std::vector<std::unique_ptr<NodeClock>> _clocks;
+  std::vector<std::shared_ptr<NodeClock>> _clocks;
   std::vector<uint64_t> _generation;
   std::vector<identity::NodeId> _ids;
   std::vector<std::unique_ptr<Node>> _nodes;

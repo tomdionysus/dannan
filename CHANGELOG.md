@@ -87,6 +87,12 @@
 - Breaking: `reach::LookupTls` gains `trust`, and `checkip_external_ip` without one is refused
   before it connects. The node's own lookup reads the CAs its root's environment names, at each
   lookup; it had let OpenSSL read the process's SSL_CERT_FILE for itself.
+- Fixed: a wait (`contract::TimeWait`) on the simulation's clocks ended by real time, so the
+  simulated world stepped past its point; a slow peer's bound, for one, was never told in the
+  world's time (Lir). It is now an event in the world. A simulated test that had passed over such a
+  wait may change its timing. `test::sim::Time` and `NodeClock` take a `World&` that is not const.
+- Added: `contract::TimeSource::wake_at(at, moved)`, for a clock that knows when its time will
+  reach a point; by default it is `watch(moved)`, so a TimeSource of your own needs no change.
 - Fixed: a `listen::ClientTrust` naming a directory that is not there, or cannot be read, was made
   without a word, and then trusted nothing; it is refused when it is made, naming the directory.
 - Fixed: a DNS question's id came from a generator a stranger could predict from the ids it had

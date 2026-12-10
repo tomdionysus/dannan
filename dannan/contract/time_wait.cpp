@@ -33,7 +33,7 @@ TimeWait::~TimeWait() {
 void TimeWait::begin() {
   // The watch holds the wait, as a timer's handler would, until it fires or is cancelled: both
   // unwatch, which lets it go.
-  const auto id = _time.watch([self = shared_from_this(), &time = _time, at = _at] {
+  const auto id = _time.wake_at(_at, [self = shared_from_this(), &time = _time, at = _at] {
     // On the mover's thread: only a move that reaches `at` posts anything.
     if (time.now() >= at) self->fire();
   });

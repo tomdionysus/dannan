@@ -7,13 +7,16 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <utility>
+#include <vector>
 
 #include "dannan/contract/time_source.h"
 
@@ -46,8 +49,19 @@ class Random {
 // The world: its time, its queue of events, and one io_context whose ready handlers run
 // between events, one at a time. Single-threaded; nothing here is thread-safe.
 class World {
+  // What outlives everything the world still holds (keep()): first, so destroyed last.
+  std::vector<std::shared_ptr<const void>> _kept;
+  std::vector<std::function<void()>> _endings;
+  std::multimap<std::pair<uint64_t, uint64_t>, std::function<void()>> _events;
+
  public:
   explicit World(uint64_t seed) : random(seed) {}
+  // The events go one at a time, the world still whole: one's end may cancel another. Then what was
+  // kept lets go of what it holds, then the io context goes with its handlers, then what was kept.
+  ~World() {
+    while (!_events.empty()) (void)_events.extract(_events.begin());
+    for (const auto& ending : _endings) ending();
+  }
   World(const World&) = delete;
   World& operator=(const World&) = delete;
 
@@ -62,7 +76,26 @@ class World {
 
   // Runs `task` once `ms` of simulated time have passed; events at one time run in the
   // order they were scheduled.
-  void after(uint64_t ms, std::function<void()> task) { _events.emplace(std::make_pair(now_ms() + ms, _sequence++), std::move(task)); }
+  void after(uint64_t ms, std::function<void()> task) { (void)schedule(ms, std::move(task)); }
+  // The same, the event named for cancel().
+  using Event = std::pair<uint64_t, uint64_t>;
+  Event schedule(uint64_t ms, std::function<void()> task) {
+    const Event event(now_ms() + ms, _sequence++);
+    _events.emplace(event, std::move(task));
+    return event;
+  }
+  // Takes an event out, its task never run; one that has run, or Event(), is nothing to take.
+  void cancel(const Event& event) noexcept {
+    // Out of the map before it is destroyed: its end may cancel another.
+    if (const auto found = _events.find(event); found != _events.end()) (void)_events.extract(found);
+  }
+  // Keeps a clock until everything the world holds has gone, as it must be when a call lost on the
+  // way still waits on it. Its own waits go before the io context they are posted to.
+  template <class Clock>
+  void keep(std::shared_ptr<Clock> clock) {
+    _endings.emplace_back([held = clock.get()] { held->let_go(); });
+    _kept.push_back(std::move(clock));
+  }
 
   // Called after every step: a checker that looks at the whole world each time (agreement's
   // invariants). Empty: none.
@@ -101,19 +134,88 @@ class World {
 
   std::atomic<uint64_t> _now{1'000'000};
   uint64_t _sequence = 0;
-  std::multimap<std::pair<uint64_t, uint64_t>, std::function<void()>> _events;
 };
 
-// The world's time, as a node's TimeSource. A waiter never needs to look again: the
-// world's schedule wakes it exactly.
-class Time final : public contract::TimeSource {
+// A clock that goes by the world's. A wait on one (contract::TimeWait) is an event in the world at
+// its point, so it ends there however little real time passes (0.15.0; Lir, 2026-12-10: before, it
+// armed a real timer, and the world stepped past the point). As the world, single-threaded but for
+// now(). The world outlives it.
+class WorldClock : public contract::TimeSource {
  public:
-  explicit Time(const World& world) noexcept : _world(world) {}
-  contract::TimePoint now() const noexcept override { return contract::TimePoint(std::chrono::milliseconds(_world.now_ms())); }
+  explicit WorldClock(World& world) : _world(world) {}
+  // The events of the waits still on it find _alive gone, and do nothing.
+  ~WorldClock() override { let_go(); }
+  WorldClock(const WorldClock&) = delete;
+  WorldClock& operator=(const WorldClock&) = delete;
+
+  // Frees the waits on it, never run.
+  void let_go() noexcept {
+    _alive.reset();
+    // Out of the map first: a wait's end unwatches.
+    const auto wakes = std::exchange(_wakes, {});
+  }
   std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return remaining; }
+  uint64_t wake_at(contract::TimePoint at, std::function<void()> moved) const override {
+    const auto id = ++_last;
+    const auto wake = _wakes.emplace(id, Wake{at, std::make_shared<const std::function<void()>>(std::move(moved)), {}}).first;
+    arm(id, wake->second);
+    return id;
+  }
+  void unwatch(uint64_t id) const noexcept override {
+    // Destroyed on the way out, the map whole again.
+    if (const auto wake = _wakes.extract(id)) _world.cancel(wake.mapped().event);
+  }
+
+ protected:
+  // How much of the world's time passes before `remaining` (over zero) of this clock's has, or a
+  // little less, when it is asked again.
+  virtual uint64_t world_ms(uint64_t remaining) const noexcept { return remaining; }
+  // This clock was set on: those it brought to their points are told, the rest waited for anew.
+  void set_on() const {
+    std::vector<uint64_t> ids;
+    for (const auto& [id, _] : _wakes) ids.push_back(id);
+    for (const auto id : ids) {
+      const auto wake = _wakes.find(id);
+      if (wake == _wakes.end()) continue;
+      _world.cancel(wake->second.event);
+      due(id);
+    }
+  }
+  const World& world() const noexcept { return _world; }
 
  private:
-  const World& _world;
+  struct Wake {
+    contract::TimePoint at;
+    std::shared_ptr<const std::function<void()>> moved;
+    World::Event event;
+  };
+  void arm(uint64_t id, Wake& wake) const {
+    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(wake.at - now()).count();
+    const uint64_t in = remaining > 0 ? std::max<uint64_t>(1, world_ms(static_cast<uint64_t>(remaining))) : 0;
+    wake.event = _world.schedule(in, [this, alive = std::weak_ptr<const bool>(_alive), id] {
+      if (alive.lock()) due(id);
+    });
+  }
+  void due(uint64_t id) const {
+    const auto wake = _wakes.find(id);
+    if (wake == _wakes.end()) return;
+    if (now() < wake->second.at) return arm(id, wake->second);
+    // Held here: it may unwatch itself.
+    const auto moved = wake->second.moved;
+    (*moved)();
+  }
+
+  World& _world;
+  std::shared_ptr<const bool> _alive = std::make_shared<const bool>(true);
+  mutable uint64_t _last = 0;
+  mutable std::map<uint64_t, Wake> _wakes;
+};
+
+// The world's time, as a node's TimeSource.
+class Time final : public WorldClock {
+ public:
+  using WorldClock::WorldClock;
+  contract::TimePoint now() const noexcept override { return contract::TimePoint(std::chrono::milliseconds(world().now_ms())); }
 };
 
 }  // namespace dannan::test::sim

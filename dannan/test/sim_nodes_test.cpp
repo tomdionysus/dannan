@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <boost/asio/post.hpp>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -22,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/contract/time_wait.h"
 #include "dannan/test/fixtures/sim/history.h"
 #include "dannan/test/fixtures/sim/linearizable.h"
 #include "dannan/test/fixtures/sim/models.h"
@@ -42,6 +44,110 @@ bool everyone_knows_everyone(SimNodes& nodes) {
     for (size_t j = 0; j < nodes.size(); ++j)
       if (!nodes.up(i) || !nodes.up(j) || !knows(nodes.node(i), nodes.id(j))) return false;
   return true;
+}
+
+// The world's clocks and the waits on them (Lir, 2026-12-10). A wait ends at its simulated point,
+// not once that much real time has passed: an event far past the point is there in each test, for
+// the world to step to if nothing woke it sooner.
+TEST(SimClock, AWaitOnTheWorldsTimeEndsAtItsPoint) {
+  World world(1);
+  Time time(world);
+  const auto began = world.now_ms();
+  uint64_t fired = 0;
+  const auto wait = contract::TimeWait::start(world.io.get_executor(), time, time.now() + 5s, [&] { fired = world.now_ms(); });
+  world.after(60'000, [] {});
+  ASSERT_TRUE(world.run_until([&] { return fired != 0; }, 100));
+  EXPECT_EQ(fired, began + 5'000);
+  EXPECT_TRUE(wait->over());
+}
+
+// A node's clock runs fast or slow by its drift: the wait ends in the first of the world's
+// milliseconds at which that clock has reached the point.
+TEST(SimClock, AWaitOnADriftingClockEndsWhenThatClockReachesIt) {
+  for (const int64_t drift : {-200'000, -5'000, 0, 5'000, 200'000}) {
+    SCOPED_TRACE("drift " + std::to_string(drift));
+    World world(1);
+    NodeClock clock(world, 137, drift);
+    const auto at = clock.now() + 10s;
+    std::optional<contract::TimePoint> fired;
+    // The clock as each step begins: at the last one before the wait ended it was short of the point.
+    contract::TimePoint before = clock.now();
+    (void)contract::TimeWait::start(world.io.get_executor(), clock, at, [&] { fired = clock.now(); });
+    for (uint64_t ms = 1; ms <= 20'000; ++ms)
+      world.after(ms, [&] {
+        if (!fired && clock.now() < at) before = clock.now();
+      });
+    ASSERT_TRUE(world.run_until([&] { return fired.has_value(); }, 100'000));
+    EXPECT_GE(*fired, at);
+    EXPECT_LT(before, at);
+    EXPECT_LE(*fired - before, 2ms) << "a millisecond of the world's is at most two of this clock's";
+  }
+}
+
+// A clock stepped on by an operator brings every wait on it nearer by as much.
+TEST(SimClock, AClockSteppedOnBringsItsWaitsNearer) {
+  World world(1);
+  NodeClock clock(world, 0, 0);
+  const auto began = world.now_ms();
+  std::vector<std::pair<int, uint64_t>> fired;
+  const auto wait_on = [&](int name, std::chrono::seconds in) {
+    return contract::TimeWait::start(world.io.get_executor(), clock, clock.now() + in, [&, name] { fired.emplace_back(name, world.now_ms() - began); });
+  };
+  (void)wait_on(1, 5s);
+  (void)wait_on(2, 60s);
+  world.after(1'000, [&] { clock.step(10'000); });
+  world.after(100'000, [] {});
+  ASSERT_TRUE(world.run_until([&] { return fired.size() == 2; }, 100));
+  EXPECT_EQ(fired, (std::vector<std::pair<int, uint64_t>>{{1, 1'000}, {2, 50'000}}));
+}
+
+// What is cancelled leaves nothing in the world, which then has nothing left to step to; one wait's
+// end may cancel another due at the same moment.
+TEST(SimClock, ACancelledWaitLeavesNothingInTheWorld) {
+  World world(1);
+  NodeClock clock(world, 0, 0);
+  const auto began = world.now_ms();
+  int fired = 0;
+  const auto cancelled = contract::TimeWait::start(world.io.get_executor(), clock, clock.now() + 5s, [&] { ++fired; });
+  cancelled->cancel();
+  EXPECT_FALSE(world.run_until([] { return false; }, 100));
+  EXPECT_EQ(world.now_ms(), began);
+  EXPECT_EQ(fired, 0);
+  std::shared_ptr<contract::TimeWait> second;
+  const auto first = contract::TimeWait::start(world.io.get_executor(), clock, clock.now() + 1s, [&] {
+    ++fired;
+    second->cancel();
+  });
+  second = contract::TimeWait::start(world.io.get_executor(), clock, clock.now() + 2s, [&] { ++fired; });
+  EXPECT_FALSE(world.run_until([] { return false; }, 100));
+  EXPECT_EQ(world.now_ms(), began + 1'000);
+  EXPECT_EQ(fired, 1);
+}
+
+// A world that ends with waits still on a clock it keeps frees them, in whatever order they go: one
+// held by its clock alone, one by an event, one by a handler not yet run.
+TEST(SimClock, AWorldEndsWithWaitsOutstanding) {
+  const auto held = std::make_shared<int>(0);
+  {
+    World world(1);
+    const auto clock = std::make_shared<NodeClock>(world, 0, 0);
+    world.keep(clock);
+    const auto wait = [&] { return contract::TimeWait::start(world.io.get_executor(), *clock, clock->now() + 5s, [held] { ++*held; }); };
+    (void)wait();
+    world.after(10'000, [wait = wait()] { wait->cancel(); });
+    boost::asio::post(world.io, [wait = wait()] { wait->cancel(); });
+  }
+  EXPECT_EQ(held.use_count(), 1);
+  EXPECT_EQ(*held, 0);
+  // A clock that goes before its world leaves events that do nothing.
+  World world(1);
+  {
+    Time time(world);
+    (void)contract::TimeWait::start(world.io.get_executor(), time, time.now() + 5s, [held] { ++*held; });
+  }
+  EXPECT_EQ(held.use_count(), 1);
+  EXPECT_FALSE(world.run_until([] { return false; }, 100));
+  EXPECT_EQ(*held, 0);
 }
 
 TEST(SimNodes, FiveNodesJoinAndEveryOneKnowsEveryOther) {
@@ -147,6 +253,31 @@ std::vector<uint64_t> ordered_across(bool in_order) {
   for (uint8_t i = 1; i <= 20; ++i) nodes.node(0).context().channels().publish("q0", "t", net::Bytes{i});
   world.run_until([] { return false; }, 2'000);
   return got;
+}
+
+// Lir's acknowledgement (2026-12-10): a subscription's interest pushed to every peer, one of them
+// not answering, is told at that peer's own bound, in the world's time, naming it slow.
+TEST(SimNodes, APushIsToldAtASilentPeersBoundInTheWorldsTime) {
+  World world(9);
+  SimNodes nodes(world, 5);
+  ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
+  nodes.node(0).context().channels().open("subs", net::Delivery::notify);
+  nodes.network().block(0, 4);
+  const auto began = world.now_ms();
+  std::optional<membership::Pushed> pushed;
+  uint64_t told = 0;
+  (void)nodes.node(0).context().channels().subscribe(
+      "subs", "", world.io.get_executor(), [](net::ChannelMessage) {}, 5s, net::PeerBound{500ms, 0}, world.io.get_executor(),
+      [&](membership::Pushed reached) {
+        pushed = std::move(reached);
+        told = world.now_ms() - began;
+      });
+  ASSERT_TRUE(world.run_until([&] { return pushed.has_value() || world.now_ms() > began + 20'000; }, 2'000'000));
+  ASSERT_TRUE(pushed) << "never told";
+  EXPECT_EQ(pushed->held.size(), 3u);
+  EXPECT_EQ(pushed->slow, (std::vector<identity::NodeId>{nodes.id(4)}));
+  EXPECT_TRUE(pushed->missed.empty());
+  EXPECT_EQ(told, 500u);
 }
 
 TEST(SimNodes, AnOrderedChannelDeliversInOrderAtMostOnce) {

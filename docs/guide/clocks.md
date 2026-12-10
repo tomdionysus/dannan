@@ -12,7 +12,9 @@ same answer every run.
 
 A stepped source says when it moves (TimeSource::watch). A wait on it
 (dannan::contract::TimeWait) then arms no timer while the clock stands still, so thousands of waits
-on a frozen test clock cost nothing.
+on a frozen test clock cost nothing. A simulation's clock knows more: when its time will reach a
+point. TimeWait asks it to say so then (TimeSource::wake_at), so a wait in a simulated world ends at
+its own simulated moment, though no real time passes.
 
 ## Wall time: recording
 
