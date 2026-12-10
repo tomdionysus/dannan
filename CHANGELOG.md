@@ -107,6 +107,8 @@
   `status::ConsoleSink(wall, level, out)`, `status::JsonSink(wall, level, out)`,
   `status::AsyncSink(inner, wall, capacity, on_full)` and `status::console_sink(format, level, wall)`.
   The clock outlives the sink.
+- Added: several nodes in one process, of one cluster or of several, are supported and tested
+  (docs/guide/nodes.md).
 - Breaking: `reach::PathsConfig::time` is required: the level 0 paths' waits and ages are on the
   node's clock. Null is `std::invalid_argument`.
 - Breaking: `status::ThreadCpuReporter` takes the clock it reports on and the reader of a thread's
