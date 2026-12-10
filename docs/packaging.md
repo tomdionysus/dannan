@@ -86,6 +86,11 @@ tag are released.
 
 ## Releasing
 
+The arm64 packages are built on the build cluster. The x86-64 ones are built on
+GitHub from the same tag, by the Packages workflow (`.github/workflows/packages.yml`),
+which is started by hand with the release's version and leaves the `.deb` files as
+the run's artifact. They follow the arm64 packages; a release does not wait for them.
+
 The packages of a release go into the shared tomcully.com apt repository, in
 its `incoming/dannan/<version>/`, and are added and signed with its
 `publish.sh`; the repository's README says how it is checked and uploaded.
