@@ -21,6 +21,7 @@
 #include <string_view>
 
 #include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/encoding/base.h"
 #include "dannan/test/fixtures/nist_acvp.h"
 
@@ -413,6 +414,51 @@ TEST(CryptoOpenssl, Argon2idStoresAPhcStringAndVerifiesIt) {
   // A stored password's salt is 16 bytes (identity::password_salt_bytes): the reference test's
   // 8-byte "somesalt" is refused, though its tag is right.
   EXPECT_FALSE(Argon2id(entropy).verify(Secret(text("password")), "$argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$CTFhFdXPJO1aFaMaO6Mm5c8y7cJHAph8ArZWb2GRPPc"));
+}
+
+// A refusal says why: a record past the ceiling is the operator's to fix, not a wrong password.
+TEST(CryptoOpenssl, Argon2idSaysWhyAStoredStringWasRefused) {
+  SystemEntropy entropy;
+  const Argon2id argon2(entropy, identity::Argon2Limits{1024, 4, 2});
+  const Secret right(text("correct horse"));
+  const auto stored = argon2.hash(right, {256, 2, 1});
+
+  const auto matches = argon2.verify(right, stored);
+  EXPECT_EQ(matches.verdict, PasswordVerdict::matches);
+  EXPECT_EQ(matches.stored, (PasswordCost{256, 2, 1}));
+  EXPECT_EQ(matches.reason(), "");
+  const auto differs = argon2.verify(Secret(text("wrong")), stored);
+  EXPECT_EQ(differs.verdict, PasswordVerdict::differs);
+  EXPECT_EQ(differs.reason(), "the password does not match");
+  const auto unreadable = argon2.verify(right, "not a phc string");
+  EXPECT_EQ(unreadable.verdict, PasswordVerdict::unreadable);
+  EXPECT_EQ(unreadable.reason(), "the stored password is not one this algorithm reads");
+
+  const auto costing = [&](const std::string& costs) {
+    return argon2.verify(right, "$argon2id$v=19$" + costs + "$WlpaWlpaWlpaWlpaWlpaWg$/DO3gTkjHTS3Fia9YkXB1y76GQrWBcPYFmpyrc7fosI");
+  };
+  // Costs Argon2id itself cannot run are no stored password, whatever the ceiling.
+  EXPECT_EQ(costing("m=256,t=0,p=1").verdict, PasswordVerdict::unreadable);
+  // Each cost has its own ceiling, and nothing is spent past it: the first names four terabytes.
+  const auto memory = costing("m=4294967295,t=2,p=1");
+  EXPECT_EQ(memory.verdict, PasswordVerdict::past_limits);
+  EXPECT_EQ(memory.stored, (PasswordCost{4294967295u, 2, 1}));
+  EXPECT_EQ(memory.limits, (PasswordCost{1024, 4, 2}));
+  EXPECT_EQ(memory.reason(), "the stored password's costs (m=4294967295 KiB, t=2, p=1) are past the limits (m=1024 KiB, t=4, p=2)");
+  EXPECT_EQ(costing("m=256,t=5,p=1").verdict, PasswordVerdict::past_limits);
+  EXPECT_EQ(costing("m=256,t=2,p=3").verdict, PasswordVerdict::past_limits);
+  EXPECT_EQ(costing("m=1024,t=4,p=2").verdict, PasswordVerdict::differs);  // at the ceiling is within it
+  EXPECT_EQ(PasswordCheck{}.reason(), "the password could not be checked");
+}
+
+// The root chooses the ceiling once, where it makes the suite.
+TEST(CryptoOpenssl, TheStandardSuiteHoldsStoredPasswordsToItsRootsCeiling) {
+  const Secret password(text("correct horse"));
+  const openssl::StandardSuite plain;
+  const auto stored = plain.suite().passwords.hash(password, {256, 2, 1});
+  EXPECT_TRUE(plain.suite().passwords.verify(password, stored));
+  const openssl::StandardSuite tight(alg::ml_dsa_65, identity::Argon2Limits{128, 4, 1});
+  EXPECT_EQ(tight.suite().passwords.verify(password, stored).verdict, PasswordVerdict::past_limits);
 }
 
 }  // namespace

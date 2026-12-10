@@ -145,6 +145,26 @@ struct PasswordCost {
   uint32_t memory_kib = 65536;
   uint32_t iterations = 3;
   uint32_t lanes = 1;
+  bool operator==(const PasswordCost&) const = default;
+};
+
+enum class PasswordVerdict : uint8_t {
+  matches,
+  differs,
+  unreadable,   ///< Not a stored form this algorithm reads.
+  past_limits,  ///< Its costs are past the verifier's ceiling; nothing was spent on it.
+  failed,       ///< The computation failed: no memory, say.
+};
+
+/// What a check of a stored password found. True only for a match, so `if (check)` is the sign-in;
+/// the rest is for the log, where a record past the ceiling must not pass for a wrong password.
+struct PasswordCheck {
+  PasswordVerdict verdict = PasswordVerdict::failed;
+  PasswordCost stored;  ///< The stored form's costs, once it has been read.
+  PasswordCost limits;  ///< The ceiling they were held to.
+  explicit operator bool() const noexcept { return verdict == PasswordVerdict::matches; }
+  /// Why it was refused, in words; empty for a match. Never holds the password or the hash.
+  std::string reason() const;
 };
 
 /// Password hashing; the stored form names the algorithm and its cost (the PHC string).
@@ -153,8 +173,8 @@ class PasswordHash {
   virtual ~PasswordHash() = default;
   virtual AlgorithmId id() const noexcept = 0;
   virtual std::string hash(const Secret& password, const PasswordCost& cost) const = 0;
-  /// False for a stored form that does not parse.
-  virtual bool verify(const Secret& password, std::string_view stored) const noexcept = 0;
+  /// Holds the stored form's costs to this verifier's ceiling before spending anything on them.
+  virtual PasswordCheck verify(const Secret& password, std::string_view stored) const noexcept = 0;
   /// A key from a password and salt (key custody's key-encryption key).
   virtual Secret derive(const Secret& password, std::span<const uint8_t> salt, const PasswordCost& cost, size_t length) const = 0;
 };

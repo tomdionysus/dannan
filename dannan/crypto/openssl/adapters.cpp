@@ -5,6 +5,8 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
+#include "dannan/crypto/openssl/adapters.h"
+
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
 #include <openssl/crypto.h>
@@ -26,7 +28,6 @@
 #include <stdexcept>
 #include <utility>
 
-#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/identity/password.h"
 #include "dannan/net/codec.h"
@@ -940,13 +941,26 @@ std::string Argon2id::hash(const Secret& password, const PasswordCost& cost) con
   return identity::to_phc(stored);
 }
 
-bool Argon2id::verify(const Secret& password, std::string_view stored) const noexcept {
+PasswordCheck Argon2id::verify(const Secret& password, std::string_view stored) const noexcept {
+  PasswordCheck out;
+  out.limits = {_limits.max_memory_kib, _limits.max_iterations, _limits.max_lanes};
   try {
-    const auto parsed = identity::from_phc(stored, _limits);
-    return parsed && identity::verify_password(password.reveal(), *parsed, _limits);
+    // Read without a ceiling, which spends nothing, so that one past ours can be told from no
+    // stored password at all.
+    const auto parsed = identity::from_phc(stored, identity::Argon2Limits::none());
+    if (!parsed) {
+      out.verdict = PasswordVerdict::unreadable;
+      return out;
+    }
+    out.stored = {parsed->costs.memory_kib, parsed->costs.iterations, parsed->costs.lanes};
+    if (!_limits.admit(parsed->costs))
+      out.verdict = PasswordVerdict::past_limits;
+    else
+      out.verdict = identity::verify_password(password.reveal(), *parsed, _limits) ? PasswordVerdict::matches : PasswordVerdict::differs;
   } catch (...) {
-    return false;
+    out.verdict = PasswordVerdict::failed;
   }
+  return out;
 }
 
 Secret Argon2id::derive(const Secret& password, std::span<const uint8_t> salt, const PasswordCost& cost, size_t length) const {

@@ -47,6 +47,8 @@ struct Argon2Limits {
   uint32_t max_memory_kib = Argon2Costs::max_memory_kib;
   uint32_t max_iterations = Argon2Costs::max_iterations;
   uint32_t max_lanes = Argon2Costs::max_lanes;
+  // No ceiling: for reading a record's costs to report them, never to spend them.
+  static constexpr Argon2Limits none() noexcept { return {UINT32_MAX, UINT32_MAX, UINT32_MAX}; }
   // Whether `costs` are well formed and within these limits.
   bool admit(const Argon2Costs& costs) const noexcept {
     return costs.well_formed() && costs.lanes <= max_lanes && costs.iterations <= max_iterations && costs.memory_kib <= max_memory_kib;

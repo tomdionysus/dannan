@@ -59,6 +59,11 @@
   ceiling, and a node whose wall clock had gone back could repeat a stamp.
 - Fixed: an observation log whose rotation the disk refuses warns, once per run of refusals. It grew
   past its bound and said nothing.
+- Breaking: `crypto::PasswordHash::verify` answers a `PasswordCheck`, true for a match alone, in
+  place of a bool: a stored password that is unreadable, or whose costs are past the ceiling, is
+  told from a wrong password, with the costs and the ceiling (`reason()`, for the log).
+  `crypto::openssl::StandardSuite` takes the ceiling, an `identity::Argon2Limits` (by default 2 GiB,
+  64 passes, 64 lanes), and `Argon2Limits::none()` is no ceiling, for reading costs to report them.
 - Breaking: the partition reading counts votes (docs/guide/membership.md, "Votes"). A member
   drained, stopped cleanly, stood down or past the silence timeout gives up its vote and is on no
   side; only a silent voting member is evidence of a split. `membership::Partition` gains

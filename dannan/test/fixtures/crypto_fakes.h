@@ -217,7 +217,7 @@ class CountingPasswordHash final : public crypto::PasswordHash, public Counted {
     count();
     return _inner.hash(password, cost);
   }
-  bool verify(const crypto::Secret& password, std::string_view stored) const noexcept override {
+  crypto::PasswordCheck verify(const crypto::Secret& password, std::string_view stored) const noexcept override {
     count();
     return _inner.verify(password, stored);
   }
