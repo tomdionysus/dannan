@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (one build on build-3 holds five uncommitted steps of 0.15.0). 0.15.0 is being built.
+Last updated: 2026-12-10 (0.14.2, the recovery fix, goes first if its tests prove the defect; 0.15.0 waits behind it).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -30,7 +30,37 @@ pushed to origin and forge. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the T
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
 
-**Next, in order. Each step is test first.**
+**First: 0.14.2, if the defect in `Agreement::recover()` is proven** (the coordinating session's
+order, 2026-12-10; the maintainer is told by it; no separate word is needed, as a patch is tagged
+when its gate passes). Branch `fix/recover-every-name` from the 0.14.1 tag, in `build/wt-0142`: the
+fix and its tests only, neither of the simulator's two faults.
+- **The defect.** `recover()` takes a slot's names from the first replica that answers (`SlotPager`,
+  agreement.cpp). A register committed on the lost node and one other is not in the third's page, so
+  it is not caught up, and the recovered node then votes, with the third, that it was never written.
+  A promise for an unwritten name is lost the same way, and a slot with no record at the paged replica
+  is skipped whole.
+- **State.** The tests alone are on the branch (uncommitted) and building on build-3 since 18:45Z:
+  `/root/dannan-0142/build/red.log` ends with DONE (claim there until 20:05Z). The tests:
+  `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`, `.APromiseForANameNeverWrittenIsRecovered`,
+  `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`. Patches kept in the main checkout's `build/`:
+  `recover-tests.patch`, `recover-fix.patch`; both apply to 0.14.1.
+- **The fix** (written, in both trees' patch; not compiled): page the names from `n - majority + 1` of
+  the set's others (2 of 3, 3 of 5), so that every majority the lost node was in is met, and recover
+  their union, under the highest record seen (the genesis set where none is). Still owed in it: a
+  replica silent for a second is asked again until the deadline (every `page_wait`), instead of ending
+  the recovery once each was tried, since the old code's catch-up read retried too; the deadline's
+  message keeps "1 of the 2 replicas needed". agreement.h's comment on `recover()` changes with it.
+- **Gate:** check, release, and TSan and ASan on the agreement tests; seen red on 0.14.1 first.
+  Then the CHANGELOG, the version, the tag, main, push, debs to incoming, abidiff against 0.14.1.
+- **Told with the result:** the coordinating session, Dagda, Mimir, Kvasir, Lir, Louhi, Ath. It asks:
+  1) who is exposed: every store that starts empty and calls `recover()`; `MemoryStore` started not
+  ready is one, so every ordinary restart of a node holding its spaces in memory; 2) which versions:
+  `recover()` came in 0.13.0, so 0.13.0 to 0.14.1 (before it the hosted system named the registers
+  itself and called `set_ready()`, and is only as right as its list); 3) the upgrade: same ABI and
+  wire by design, so 0.14.1 and 0.14.2 run side by side; how to restart safely is still to be written
+  (one node at a time, upgraded before it recovers, the others up and ready until it is ready).
+
+**Then the rest of 0.15.0, in order. Each step is test first.**
 1. **Partition: who has a vote** (4a). Done (COMPLETED.md). Owed: its note to Lugh and Macha,
    whose sessions were not running (the text is in COMPLETED.md's entry).
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
@@ -39,11 +69,9 @@ and the rest).
    - `build/step-all.sh <name> <filter>` on build-3 builds every target and runs the filter; the
      result is `build/<name>.log` (ends with DONE), with `<name>-build.log` and `<name>-run.log`.
      build-4 has the older `step.sh` (`dannan_tests` alone).
-   - **Building on build-3 since 18:31Z, 2026-12-10 (claim until 20:01Z): `step-all.sh b`, the whole
-     worktree**, filter `Recovery.*:LevelZero.*:Paths.*:ThreadCpu.*:IocCheck.*:Node.TwoClusters*:`
-     `Scheduler.*:*Log*:*Sink*`. Expected red: the first two new Recovery tests and the third's text
-     (see a) to f)). Do not sync there while it runs. The first build of the sinks ended with one
-     error, a test still leaving the scheduler's log out (net_scheduler_test.cpp:637), since fixed.
+   - The last whole build on build-3 (18:34Z) found one mistake: node.cpp:932 names `_ports`, which
+     `Node::Impl` does not have by that name, and one of node.cpp's `ThreadCpuReporter` calls has the
+     wrong arguments for the same reason. Everything else compiled. Nothing has run.
    - Uncommitted, each to be its own commit with its CHANGELOG entry and its proof (the test seen to
      fail with the change undone on the Pi's copy only), the suite green once over them all:
      a) the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the `null_sink`
@@ -57,25 +85,19 @@ and the rest).
         planted breach of each rule is seen to fail;
      e) several nodes in one process (Ath): `Node.TwoClustersInOneProcessTouchNothingOfEachOther`;
         then the docs say it is supported (docs/guide/nodes.md);
-     f) **recovery learns every name** (the next item): three tests written, the fix not.
-     Also the guide's "Tir stack" (docs/guide/index.md), to go with any docs commit.
-   - **Defect found 2026-12-10, by reading; its tests are in the build above. A node that lost its
-     state can vote without a committed register.** `Agreement::recover()` takes a slot's names from
-     the first replica that answers (`SlotPager`, agreement.cpp:1616). A register committed on the
-     lost node and one other is not in the third's page, so it is not caught up, and the recovered
-     node then votes, with the third, that it was never written. A promise for an unwritten name is
-     lost the same way, and a slot with no record at the paged replica is skipped whole.
-     - The fix: page the names from enough replicas to meet every majority the lost node could have
-       been in, `n - majority + 1` of the set's others (2 of 3, 3 of 5), and recover their union. The
-       set is the highest record seen, or the genesis set where none is recorded; its members are
-       added to those asked. Fewer answering ends it saying "1 of the 2 replicas needed", not ready.
-       No availability is lost: the catch-up read already needs a majority of the others.
-     - `Agreement::Repair` pages one replica too. A wrong page there misses a notice, not a commit;
-       it stays on one page in this fix, and is looked at after.
-     - Tests: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
-       `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
-     - Once proven, tell Dagda, Mimir, Kvasir, Lir and Louhi, who run Agreement on 0.14.1, and the
-       coordinating session; whether a 0.14.2 is wanted is the maintainer's to say.
+     f) recovery learns every name: 0.14.2's fix and tests, carried here from the patch branch.
+   - `Agreement::Repair` pages one replica too. A wrong page there misses a notice, not a commit; it
+     is looked at after 0.14.2.
+   - **The simulated clock is not thread-safe, though the port says every TimeSource is** (Lir,
+     2026-12-10; time_source.h:34). A `TimeWait` cancelled on a thread of Dagda's calls
+     `WorldClock::unwatch` while the world steps, and Lir's suite crashes (4 of 4 alone). Ours to fix,
+     before the 0.15.0 gate; decided: it is made thread-safe, as the port promises, not refused.
+     - The shape: a `contract::Mutex` in `World` over `_events` and `_sequence`, and one in
+       `WorldClock` over `_wakes`, `_last` and `_alive`, taken clock before world; no task, `moved` or
+       destructor runs under either. world.h's comments say it.
+     - The tests: an `unwatch` from a thread begun inside a `world_ms` hook must wait for the
+       `wake_at` under way; and threads cancelling while the world steps, under TSan, where the race is
+       reported whatever the timing. Tell Lir, Dagda and the coordinating session when it lands.
    - **The simulated transport ignores a call's no-progress watch** (Dagda, 2026-12-10; read by it,
      not yet by us). `SimTransport::call`, test/fixtures/sim/nodes.h, leaves `net::CallWatch` unnamed,
      so a call the simulated network loses ends only at its deadline; the real Client ends it at
