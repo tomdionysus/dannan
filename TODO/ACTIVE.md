@@ -70,31 +70,37 @@ Mimir's fix turns out to need a change here.
     at that line (19:27Z). The shape below was sent to the coordinating session and Mimir at 19:30Z
     ("I start on it now; say so if you object"); Mimir was asked whether it would move to `recover()`
     itself, and told the constant would be public for a caller recovering over `catch_up()`.
-  - Then one test for the margin, and one for an answer handled after the deadline by a paused process.
-  - Chosen with no wire change, over carrying each acceptor's incarnation on the wire. The coordinating
-    session agrees (2026-12-10) on two conditions: the wait is on the injected clock, and the proposer's
-    expiry and the recovering node's wait come from one constant, with a margin for clocks that run at
-    different rates. Confirm with it and Mimir after the red test.
-  - The fix's shape, settled by reading 2026-12-10, to be confirmed after the red test. One constant,
-    `promise_life` (10 s proposed), not a tuning. In `Run::prepared`, a prepare majority not complete
-    within it of the attempt's begin is dropped and the attempt begun again under a new ballot, judged
-    by the clock as the answer is handled; `round()` while preparing is at most it. `recover()` waits
-    it and a tenth more, from its call, before the first page; a cluster of one does not wait.
-    - Only the collecting of promises is bounded. Accepts and fetches are not, so large values are not
-      limited by it: once a prepare majority is complete the recovery read meets it, so a forgotten
-      accept, or a forgotten reservation of the fast path, is safe.
-    - Its limit, to tell the coordinating session: it trusts a steady clock that does not stop. A
+  - **The fix's shape**, agreed by the coordinating session (2026-12-10, "you can start"); Mimir has been
+    sent it and has not answered. No wire change, chosen over carrying each acceptor's incarnation.
+    - One public constant, `promise_life`, 10 s, not a tuning: the proposer's expiry and the recovering
+      node's wait both come from it, on the injected clock.
+    - In `Run::prepared`, a prepare majority not complete within it of the attempt's begin is dropped and
+      the attempt begun again under a new ballot, judged by the clock as the answer is handled; `round()`
+      while preparing is at most it.
+    - `recover()` waits it and a tenth more (clocks that run at different rates), from its call, before
+      the first page; a cluster of one does not wait.
+    - Only the collecting of promises is bounded, not accepts or fetches: once a prepare majority is
+      complete the recovery read meets it, so a forgotten accept or fast-path reservation is safe.
+    - Its limit, which the documentation must state: it trusts a steady clock that does not stop. A
       proposer whose whole machine is suspended, clock and all, could still count a stale promise.
-      Only incarnations on the wire close that.
     - `catch_up()` alone does not wait: its doc must say what a caller recovering by hand owes.
-  - Mimir (2026-12-10) proposes the same wait, before names are asked for, longer than the longest
-    proposer's deadline. Sound for B, but not a substitute for A: a late accept at b can arrive after
-    its proposer gave up, and nothing makes the ballot committed meanwhile higher than b, so the
-    promise-only names must be listed as well (told).
-  - Also to close here: an answer is not checked against the attempt's deadline (`Run::prepared`,
-    `accepted`, `fetched_piece`), so a process paused past it can count an answer already queued
-    before its timer runs. Test first.
-  - Mimir is to be sent the shape of the wait (who sets its length) before it is built.
+  - **Tests still to write, each red first:** the margin; an answer handled after the attempt's deadline
+    by a paused process (`prepared`, `accepted` and `fetched_piece` do not check it); the late accept
+    and the empty slot, below.
+  - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
+    forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
+    slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
+    ballot is above b there and is installed at N as each name's promise and the slot's floor, so Q's
+    accept is refused; the pages list promise-only names. It is to be a test beside B's.
+  - **The empty slot (a gap, by reading, 2026-12-10, not proven; part of B).** `catch_batch` skips a
+    slot with no names, so a transfer's promise there is not relearnt and no floor is set. Three nodes:
+    P prepares a transfer under b at N and A and sees nothing; N forgets and recovers; Q at b' < b
+    commits a new name at N and B; P's accepts then commit the transfer without it: a lost write. Likely
+    fix: catch such a slot up once with no names, as `on_prepare` still checks the slot's promise and the
+    floor. The wire accepts a read of no names. Should it need a wire change after all, the coordinating
+    session is told before it is written.
+  - Mimir's own proposal, the same wait without A, is not enough: a late accept at b can arrive after its
+    proposer gave up, so the promise-only names must be listed as well (told).
 - Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
   when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
   in two copies detects a damaged tail (its option 2), as treating every dropped tail as lost state
