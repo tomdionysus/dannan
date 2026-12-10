@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (entropy landed; the environment step in progress). 0.15.0 is being built.
+Last updated: 2026-12-10 (the environment step landed; the simulated clocks in progress). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -34,19 +34,19 @@ and the rest).
 1. **Partition: who has a vote** (4a). Done (COMPLETED.md). Owed: its note to Lugh and Macha,
    whose sessions were not running (the text is in COMPLETED.md's entry).
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
-   - Done (COMPLETED.md): the entropy (85fd271).
-   - **In progress: the environment.** Nothing but a root's `ProcessEnvironment` names the
-     process environment:
-     - `config::ProcessEnvironment` is a public class the root makes, beside the port in
-       `dannan/config/environment.h`; `process_environment()` and its static go.
-     - `Reader::environment` has no default; `read()` without one is refused.
-     - `node_config(settings, environment, read_key)`; the environment outlives the NodeConfig,
-       since the passphrase is read when the custody is opened.
-     - `KeySource::systemd_credential(name, directory)`: the directory is required.
-     - `inherited_socket(name, environment)`.
-     - `ClientTrust` names its CAs or is made from an environment (SSL_CERT_FILE, SSL_CERT_DIR);
-       a connection that verifies a chain with no trust is refused.
-   - The `null_sink` defaults.
+   - Done (COMPLETED.md): the entropy (85fd271); the process environment.
+   - **In progress: the simulated clocks** (Lir's finding, 2026-12-10; accepted into 0.15.0, no 0.14.2; Lir's
+     two slow-peer tests stay red until it lands). `sim::Time` and `NodeClock` return 0 from
+     `watch()`, so a TimeWait on them arms a real timer, and the world steps past its point. Read,
+     not yet proven by a run. `TimeSource` gains `wake_at(at, moved)`, defaulting to
+     `watch(moved)`; the simulated clocks put an event in the world at that point. The CHANGELOG
+     and the repin notes must say that other projects' simulated tests may change timing.
+   - **The `null_sink` defaults.** `null_sink()` (a function-static) becomes a class
+     `status::NullSink` that the root makes; no log parameter defaults to null, and a null one is
+     refused, naming it; `http::Server`'s logger is required. `net::peer_socket_options` warns
+     through a process-wide flag, so a punch that runs first uses the one warning up on a null
+     sink, and a second node never warns: it returns what happened instead, and each Server and
+     Client warns once for itself.
    - Several nodes in one process, each with its own root (Ath's ask).
    - The IoC check test itself; it allows `crypto/openssl/standard.h`.
    - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
@@ -189,6 +189,12 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    - **D2**: RFC 9110 13.2.2 and `evaluate()`.
    - **D1**: ranges, multipart and If-Range. It follows Macha 0.97.2's rules, with the range bound
      a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
+   - **Host and the absolute form** (found 2026-12-10, read in `http/server.cpp`, `headed()` and
+     `parse_target()`; not yet proven by a test; proposed beside D1 to D3, the maintainer to
+     confirm as it changes what is accepted). RFC 9112 3.2: an HTTP/1.1 request with no Host, or
+     any request with several or an invalid one, is answered 400; today it is served. RFC 9112
+     3.2.2: an absolute-form target is accepted and its authority replaces Host; today it is 400.
+     `Exchange` gains the effective host.
    - **D5**: Accept-Encoding.
    - **D7**: `UrlSigner` on the Mac and Kdf ports.
    - **D4**: `listen::CertificateSet` by SNI.
@@ -250,6 +256,16 @@ once they are on apt.
 
 ## Decisions
 
+- **The process environment is read through the root's `ProcessEnvironment` alone** (settled
+  2026-12-10, under the maintainer's IoC rule).
+  - It is a public class the root makes, since a function-static is forbidden, and has its own
+    light header, so `listen` and `identity` do not take in yaml-cpp.
+  - `Reader::environment` stays a field and is refused when null, so a caller that sets it still
+    builds.
+  - No connection trusts the system's CAs unless told to. One that checks a chain and names no
+    trust is refused: that fails closed.
+  - The external IP lookup's trust is made at each lookup, so nothing is read while it is off, a
+    renewed bundle is seen, and a bad one is the lookup's own failure.
 - **Dannan's own random draws take the injected Entropy; the free functions stay** (settled
   2026-12-08 from the crypto design, lines 240-245, which keeps `identity::random_bytes` and the
   rest for consumers to move in their own time). The components that draw take `Entropy&` as a

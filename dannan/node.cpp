@@ -658,6 +658,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _files(ports.files),
       _steady(&ports.time),
       _wall(&ports.wall),
+      _environment(ports.environment),
       _log(std::shared_ptr<void>(), &ports.log),
       _config(prepared(std::move(config))),
       _lock(_config.state_path, ".dannan.lock", _files),
@@ -990,8 +991,15 @@ void Node::start() {
                                 [host = _config.connectivity.external_ip.host,
                                  tls = reach::LookupTls{_suite.tls.groups, status::ScopedLogger(_log, "reach"),
                                                         crypto::Relaxation{reach::external_ip_relaxation, "the lookup service's classical (WebPKI) certificate",
-                                                                           _config.connectivity.external_ip.refuse_classical}}](
-                                    auto timeout, reach::AddressFamily family) { return reach::checkip_external_ip(timeout, family, host, tls); }),
+                                                                           _config.connectivity.external_ip.refuse_classical},
+                                                        nullptr},
+                                 &environment = _environment](auto timeout, reach::AddressFamily family) {
+                                  // The system's CAs, read at each lookup: one a day at most, and a bundle
+                                  // renewed since the start is seen.
+                                  auto trusted = tls;
+                                  trusted.trust = std::make_shared<const listen::ClientTrust>(environment);
+                                  return reach::checkip_external_ip(timeout, family, host, trusted);
+                                }),
       _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _wall, _log);
   {
     contract::Lock lock(_refresh_mutex);

@@ -15,7 +15,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <fstream>
+#include <stdexcept>
 
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -55,6 +57,28 @@ struct Bed {
     return path.string();
   }
 };
+
+// The environment is the root's to hand in: a reader given none is refused, not given the
+// process's behind the caller's back.
+TEST(Config, AReaderWithoutAnEnvironmentIsRefused) {
+  Bed bed;
+  bed.reader.environment = nullptr;
+  EXPECT_THROW((void)bed.reader.read({}), std::invalid_argument);
+}
+
+// The one adapter that reads the process's own variables, each time it is asked.
+TEST(ProcessEnvironment, ReadsTheProcesssVariables) {
+  const ProcessEnvironment environment;
+  const char* name = "DANNAN_TEST_PROCESS_ENVIRONMENT";
+  ::unsetenv(name);
+  EXPECT_EQ(environment.get(name), std::nullopt);
+  ::setenv(name, "", 1);
+  EXPECT_EQ(environment.get(name), "");
+  ::setenv(name, "set", 1);
+  EXPECT_EQ(environment.get(name), "set");
+  ::unsetenv(name);
+  EXPECT_EQ(environment.get(name), std::nullopt);
+}
 
 // The secrets file's name is the binary's, and empty reads none (0.13.0, the audit).
 TEST(Config, TheSecretsFileIsTheBinarysToNameOrRefuse) {

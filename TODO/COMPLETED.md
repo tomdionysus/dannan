@@ -3,6 +3,24 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step 4, the process environment, 2026-12-10 (`feature/crypto-ports`)
+
+- Nothing but a root's `config::ProcessEnvironment` (`dannan/config/environment.h`) reads the
+  process environment: the settings' reader, the node settings, a custody's credential directory
+  and passphrase variable, `inherited_socket`, and the CAs of a TLS client and of the external IP
+  lookup. `process_environment()` and its static are gone.
+- `KeySource::passphrase_variable(environment, variable)` is the one reading of a passphrase
+  variable, for the node settings, dannan-ca and dannan-custody.
+- A connection that checks a chain and names no trust is refused; `ClientTrust()` is gone.
+- Fixed: a `ClientTrust` naming a directory that is not there was made, though its contract
+  refuses it.
+- Test fix, its own commit: `Session.AFullLedgerPausesADataLaneRatherThanEndingIt` failed once in
+  a full run. Both ends share one ledger, and it was too small for the request's queued copy
+  beside the reply. With that copy held throughout, the old sizes fail every time; the new ones
+  pass with it held.
+- Gate: build-4, release, 1593 tests ran, 1593 passed. The change's eleven filters pass, and
+  each fails with the old readings put back.
+
 ## 0.15.0 step 4, the root's Entropy, 2026-12-10 (`feature/crypto-ports`, 85fd271)
 
 - Every random value a component draws comes from the `crypto::Entropy` its root gave it: the

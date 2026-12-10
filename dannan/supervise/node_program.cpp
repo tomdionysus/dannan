@@ -302,7 +302,9 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
   const contract::SteadyTimeSource steady;
   const contract::SystemWallClock wall;
   storage::PosixFileSystem files;
+  const config::ProcessEnvironment environment;
   config::Reader reader;
+  reader.environment = &environment;
   add_program_settings(reader, spec.prefix);
   if (spec.settings) spec.settings(reader);
   reader.config_variable = spec.prefix + "_CONFIG";
@@ -348,7 +350,7 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
     const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
     const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
     config = config::node_config(
-        settings, [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
+        settings, environment, [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
     const auto level = status::parse_log_level(settings.text("log.level").value_or("info"));
     const auto format = status::parse_log_format(settings.text("log.format").value_or("text"));
     log = status::console_sink(format, level);
@@ -415,7 +417,7 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
 
   int code = 0;
   try {
-    const Ports ports{steady, wall, config::process_environment(), files, *log, suite};
+    const Ports ports{steady, wall, environment, files, *log, suite};
     Node node(io, ports, config);
     if (spec.prepare) spec.prepare(node);
     node.start();

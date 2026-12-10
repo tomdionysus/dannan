@@ -74,6 +74,21 @@
 - Breaking: `dns::ResolverOptions::entropy` and `files` are required, beside `time`: the resolver
   draws each question's id from the one and reads `resolv_conf` through the other. One left null is
   `std::invalid_argument`, naming it.
+- Breaking: the process environment is the root's to pass. `config::process_environment()` is gone:
+  a root makes a `config::ProcessEnvironment` (`dannan/config/environment.h`) and gives it to
+  `Ports`, to `Reader::environment` (null by default now, and refused as `std::invalid_argument`),
+  to `config::node_config(settings, environment, read_key)`, where it must outlive the NodeConfig,
+  and to `listen::inherited_socket(name, environment)`.
+- Breaking: `identity::KeySource::systemd_credential` takes its directory, or the environment that
+  names it. Added: `KeySource::passphrase_variable(environment, variable)`.
+- Breaking: no TLS connection trusts the system's CAs by default. `listen::ClientTrust()` is gone;
+  the system's are `listen::ClientTrust(environment)`. A `ClientTls` (https in `http::Client`
+  included) that checks the chain and names no trust is refused, saying so.
+- Breaking: `reach::LookupTls` gains `trust`, and `checkip_external_ip` without one is refused
+  before it connects. The node's own lookup reads the CAs its root's environment names, at each
+  lookup; it had let OpenSSL read the process's SSL_CERT_FILE for itself.
+- Fixed: a `listen::ClientTrust` naming a directory that is not there, or cannot be read, was made
+  without a word, and then trusted nothing; it is refused when it is made, naming the directory.
 - Fixed: a DNS question's id came from a generator a stranger could predict from the ids it had
   seen (RFC 5452); it is now two fresh bytes of the root's entropy.
 - Added: `identity::load_node_id`, which reads a node's id and makes nothing, and

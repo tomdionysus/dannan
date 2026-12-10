@@ -52,12 +52,14 @@ using ClusterKeyReader = std::function<identity::ClusterKey(const std::filesyste
 /// A NodeConfig from what the layers gave; what none gave keeps NodeConfig's default.
 ///
 /// Requires nothing to be present: whether a state or a key must be given is the binary's own rule.
-/// Reads the files named (the cluster key through `read_key`, the certificates) and, for a custody
-/// passphrase, the variable named when the custody is opened.
+/// Reads the files named (the cluster key through `read_key`, the certificates). A custody's source
+/// comes from `environment`: the passphrase from the variable named, when the custody is opened, so
+/// `environment` must outlive the NodeConfig; a credential from $CREDENTIALS_DIRECTORY unless
+/// cluster.custody.credentials_dir names the directory.
 /// @throws ConfigError, in the reader's words, for a value that cannot be used, a file that cannot
 ///   be read, or a pair given half: the CA and the certificate go together, and no_cluster_key
 ///   needs them. cluster.key given with no `read_key` is refused as a key that cannot be read.
-NodeConfig node_config(const Settings& settings, const ClusterKeyReader& read_key = {});
+NodeConfig node_config(const Settings& settings, const Environment& environment, const ClusterKeyReader& read_key = {});
 
 /// The revocations in the file cluster.identity.revocations names, to give the started node
 /// (Context::identity().revoke()); none when it names none.

@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 
+#include "dannan/config/environment.h"
 #include "dannan/crypto/suite.h"
 #include "dannan/identity/argon2.h"
 #include "dannan/identity/secure_memory.h"
@@ -43,12 +44,17 @@ namespace dannan::identity {
 struct KeySource {
   enum class Kind : uint8_t { credential = 1, passphrase = 2 };
 
-  // A systemd credential `name`, read from `directory` (empty:
-  // $CREDENTIALS_DIRECTORY).
-  static KeySource systemd_credential(std::string name, std::filesystem::path directory = {});
+  // A systemd credential `name`, read from `directory` when the custody is opened.
+  static KeySource systemd_credential(std::string name, std::filesystem::path directory);
+  // The same from the directory the unit was given, $CREDENTIALS_DIRECTORY in `environment`;
+  // unset, opening the custody says so.
+  static KeySource systemd_credential(std::string name, const config::Environment& environment);
   // A passphrase, asked once per create or open; `costs` apply at create,
   // and open uses what the file records.
   static KeySource typed_passphrase(std::function<Secret()> ask, Argon2Costs costs = {});
+  // The passphrase `variable` holds in `environment`, read at each create or open and held no
+  // longer; `environment` must outlive the source. Unset or empty is refused then.
+  static KeySource passphrase_variable(const config::Environment& environment, std::string variable, Argon2Costs costs = {});
 
   Kind kind = Kind::credential;
   std::string credential;

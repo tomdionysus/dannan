@@ -82,9 +82,10 @@ std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily
                             : family == AddressFamily::v6 ? "ipv6.icanhazip.com"
                                                           : "icanhazip.com";
   const char* host = named.c_str();
+  if (!lookup_tls.trust) throw std::runtime_error("external IP lookup: no trust is named to check the service's certificate against");
   asio::io_context io;
   asio::ssl::context tls(asio::ssl::context::tls_client);
-  tls.set_default_verify_paths();
+  SSL_CTX_set1_cert_store(tls.native_handle(), lookup_tls.trust->store().get());
   tls.set_verify_mode(asio::ssl::verify_peer);
   identity::refuse_rsa(tls.native_handle(), "external IP lookup");
   // The Suite's groups alone: the service is asked for the hybrid, never offered a fallback.

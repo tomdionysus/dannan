@@ -29,6 +29,7 @@
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/custody_v1.h"
+#include "dannan/test/fixtures/environment.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::identity {
@@ -114,6 +115,49 @@ TEST(Argon2id, RefusesCostsBeyondTheCeiling) {
   // What Argon2id cannot do is still refused.
   EXPECT_THROW(argon2id(phrase("p").reveal(), salt, Argon2Costs{1024, 0, 1}), std::invalid_argument);
   EXPECT_THROW(argon2id(phrase("p").reveal(), salt, Argon2Costs{4, 1, 1}), std::invalid_argument);
+}
+
+// The credential's directory and the passphrase come from the environment the root hands in.
+TEST(KeyCustody, ACredentialIsFoundWhereTheEnvironmentSays) {
+  test::TempDir dir;
+  storage::PosixFileSystem files;
+  crypto::openssl::StandardSuite crypto;
+  test::GivenEnvironment environment({{"CREDENTIALS_DIRECTORY", (dir.path() / "credentials").string()}});
+  const auto source = KeySource::systemd_credential("node-key", environment);
+  const auto root = KeyCustody::create(files, dir.path(), source, crypto.suite());
+  ASSERT_TRUE(root);
+  put_credential(dir.path() / "credentials", "node-key", *root);
+  EXPECT_NO_THROW((void)KeyCustody::open(files, dir.path(), source, crypto.suite()));
+  // Unset: the source is made, and opening says what is missing.
+  const auto unset = KeySource::systemd_credential("node-key", test::GivenEnvironment());
+  try {
+    (void)KeyCustody::open(files, dir.path(), unset, crypto.suite());
+    ADD_FAILURE() << "opened with no credentials directory";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find("CREDENTIALS_DIRECTORY is unset"), std::string::npos) << error.what();
+  }
+}
+
+TEST(KeyCustody, APassphraseVariableIsReadAtEachOpen) {
+  test::TempDir dir;
+  storage::PosixFileSystem files;
+  crypto::openssl::StandardSuite crypto;
+  test::GivenEnvironment environment({{"PHRASE", "correct horse"}});
+  const auto source = KeySource::passphrase_variable(environment, "PHRASE", light);
+  (void)KeyCustody::create(files, dir.path(), source, crypto.suite());
+  EXPECT_NO_THROW((void)KeyCustody::open(files, dir.path(), source, crypto.suite()));
+  environment.values["PHRASE"] = "another";
+  EXPECT_THROW((void)KeyCustody::open(files, dir.path(), source, crypto.suite()), std::runtime_error);
+  for (const bool set : {true, false}) {
+    environment.values.clear();
+    if (set) environment.values["PHRASE"] = "";
+    try {
+      (void)KeyCustody::open(files, dir.path(), source, crypto.suite());
+      ADD_FAILURE() << "opened with no passphrase";
+    } catch (const std::runtime_error& error) {
+      EXPECT_NE(std::string(error.what()).find("PHRASE is empty"), std::string::npos) << error.what();
+    }
+  }
 }
 
 // An empty passphrase is a passphrase (0.13.0, the audit; RFC 9106 allows it), and custody's

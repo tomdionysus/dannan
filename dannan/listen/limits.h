@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/config/environment.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 
@@ -124,8 +125,8 @@ class Limits {
 boost::asio::ip::address forwarded_for(std::string_view x_forwarded_for, const std::vector<Prefix>& trusted_proxies, const boost::asio::ip::address& peer);
 
 // The listening socket systemd passed by `name` (LISTEN_PID, LISTEN_FDS,
-// LISTEN_FDNAMES), for a privileged port without root; none when there is none. The
-// descriptor stays open and is the caller's.
-std::optional<int> inherited_socket(std::string_view name);
+// LISTEN_FDNAMES in `environment`), for a privileged port without root; none when there is
+// none. The descriptor stays open and is the caller's.
+std::optional<int> inherited_socket(std::string_view name, const config::Environment& environment);
 
 }  // namespace dannan::listen

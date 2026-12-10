@@ -9,10 +9,12 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 
 #include "dannan/crypto/relaxation.h"
+#include "dannan/listen/connector.h"
 #include "dannan/status/log.h"
 
 namespace dannan::reach {
@@ -29,17 +31,20 @@ std::string external_ip_from_body(std::string_view body, AddressFamily family = 
 // cluster.tls.relaxations.reach.external_ip.refuse refuses it (0.15.0; the maintainer, 2026-12-06).
 inline constexpr const char* external_ip_relaxation = "reach.external_ip";
 
-// What the root hands the built-in lookup's TLS (0.15.0): the Suite's groups, offered alone, and
-// the Relaxation for the service's classical certificate, WARNed through `logger`.
+// What the root hands the built-in lookup's TLS (0.15.0): the Suite's groups, offered alone, the
+// Relaxation for the service's classical certificate, WARNed through `logger`, and the CAs its
+// chain is checked against (the system's: listen::ClientTrust(environment)). With no trust the
+// lookup is refused before it connects.
 struct LookupTls {
   std::string groups;
   status::ScopedLogger logger;
   crypto::Relaxation peer;
+  std::shared_ptr<const listen::ClientTrust> trust;
 };
 
 // This node's address as the internet sees it, from https://icanhazip.com/ over
 // `family` (either, by default: whichever connects first; ipv4. or ipv6.icanhazip.com
-// for one), the certificate verified against the system's roots and the host name,
+// for one), the certificate verified against `tls.trust` and the host name,
 // with no RSA in the handshake or the chain (identity::refuse_rsa; 0.12.3:
 // checkip.amazonaws.com before, which is RSA from end to end). Throws with the
 // reason. Waits on the network, within `timeout`. A group negotiated without ML-KEM, or a

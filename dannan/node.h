@@ -608,6 +608,7 @@ class Node final : public Context {
   storage::FileSystem& _files;
   const contract::TimeSource* const _steady;
   const contract::WallClock* const _wall;
+  const config::Environment& _environment;
   // The Ports' sink, shared without ownership with the components that keep a shared one.
   const std::shared_ptr<status::LogSink> _log;
   NodeConfig _config;
