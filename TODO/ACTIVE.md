@@ -125,7 +125,12 @@ found to call it.
    - Written after those, not built: the comments and refusals put right (da9f692); this branch merged in (a48b97b),
      conflicts in two headers only, `forget_on()` keeping both rules; the CHANGELOG's entry and
      docs/guide/transactions.md (3753434).
-   - Next: judge the nine logs and the two; fix; build the merged head and run the agreement suites; squash it onto this
+   - `queue5.sh`, after `queue4.sh`, builds the merged branch and runs the agreement, simulation and IoC suites:
+     `t-p6merged.log`, all green.
+   - Decided (2026-12-10): this branch is merged into `feature/transact` rather than the other rebased, since it is
+     squashed in the end and the conflicts are then met once. The proof tests were written after the code they prove, so one
+     build broken on purpose shows that they can fail.
+   - Next: judge the logs; fix; build the merged head and run the agreement suites; squash it onto this
      branch, push, and move this step to COMPLETED.md. Then step 5.
    - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
      there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
