@@ -156,8 +156,13 @@ found to call it.
        the new set may have forgotten. Only members of the new set should. A test first.
      - **The code, `OneThatOutlivesItsAgreement*`:** slow, not unsafe. The core is held by finished runs' timers, so a transaction takes
        an ended agreement for a live one until its deadline. Ask whether the core is closed; look at the `Registers` facade too.
-     - Unknown still: `ASlotMovesOnto*`'s failed move, `OlderWins.AnOlder*`, `AnUnknownOutcome*` (its healing case is told committed,
-       which is right if node 0's own acceptor took the decision), and the record left at 91 steps.
+     - **Test at fault, `AnUnknownOutcome*`** (its healing case, read through `decide()`, `decided()` and `settle()`): node 0 is cut off from
+       the others but its own acceptor still takes the decision, so once healed the record is found committed, and committed is the right
+       answer. The test is to assert that the slots are told what the record says, with the aborted side covered by a case of its own.
+     - Still to prove by a run that prints the reason: `OlderWins.AnOlder*` (thought to be the test's: its plain write of the record races the
+       waiting transaction's reads of it, and a plain change that may have been taken is told unknown; an owner's decide is repeatable);
+       the record left at 91 steps (thought to be the known limit, an owner that died before laying any intent; allowed only if none was
+       laid); `ASlotMovesOnto*`'s failed move (no cause known).
      Two warnings to mend: an unused `bytes()` at agree_stepwise_test.cpp:31, a dangling else at sim_admission_test.cpp:194.
    - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
    - Open, to decide: Mimir's other shape for `AppliedWindow` (one bar and a count of the writes that dropped an id, the proposal
@@ -345,6 +350,11 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   - Each request touches one slot, so none found needs the space quiet. A store must raise its floor,
     never assign it; `MemoryStore::keep` assigns, so it changes before it may opt in.
   - Today's way round: keys split over several served spaces whose stores share one log.
+- **Fanout: dropping many subscriptions costs the square of their number** (Lir, 2026-12-10; proposed, the maintainer to confirm).
+  Measured by Lir on 0.14.1: 10,000 subscriptions on one channel take more than 45 s to drop, with every io thread in
+  `Fanout::unsubscribe`. Confirmed by reading: each subscribe and unsubscribe copies, sorts and encodes every prefix left on the channel,
+  under `_advertising` (`Fanout::readvertise`). Proposed: one advert for a burst of changes, so no caller changes; what a returned
+  `subscribe()` promises about the advert is to be kept. A test that counts the adverts first.
 - **Agreement: a message too large to send is told as silence** (the same question). An accept over the
   session's outbound bound (120 MiB at the defaults) is refused before it is sent, `send_accept_to`
   drops the reason, and the change retries to its deadline. Report it at once, naming the bound; a
