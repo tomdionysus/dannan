@@ -23,6 +23,8 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_source.h"
+#include "dannan/contract/time_wait.h"
 #include "dannan/crypto/ports.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/membership/node_record.h"
@@ -176,6 +178,8 @@ void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::En
                        std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {}, PunchOptions options = {});
 
 struct PathsConfig {
+  // What the bounds below are told by: the node's; required, and it outlives the Paths.
+  const contract::TimeSource* time = nullptr;
   // Where the workers' faults are recorded; none, nowhere readable.
   supervise::SupervisedThreads* threads = nullptr;
   net::Credentials credentials;
@@ -270,6 +274,7 @@ class Paths {
   // A call to a known peer that waits for its outcome within the deadline.
   using Caller = std::function<net::CallOutcome(const membership::NodeRecord& peer, net::MessageType type, net::Bytes payload, std::chrono::milliseconds)>;
 
+  // A config without a time, a worker or an observer is std::invalid_argument.
   Paths(boost::asio::io_context& io, PathsConfig config, net::Client& client, std::function<membership::NodeRecord()> self, Roster roster, Caller caller);
   ~Paths();
   Paths(const Paths&) = delete;
@@ -317,8 +322,8 @@ class Paths {
     uint64_t in_flight = 0;
     // Chunks of this direction received here, so a close goes on only after the last.
     uint64_t received = 0;
-    std::chrono::steady_clock::time_point close_since{};
-    std::chrono::steady_clock::time_point last_received{};
+    contract::TimePoint close_since{};
+    contract::TimePoint last_received{};
     // One thread hands this leg to the session at a time; `again` asks it to look again.
     bool advancing = false;
     bool again = false;
@@ -366,7 +371,9 @@ class Paths {
   void await_data_lane(const identity::NodeId& peer) const;
   // Runs `f` shortly, if this object has not stopped by then.
   void shortly(std::function<void(Paths&)> f);
-  void shortly_after(std::chrono::milliseconds delay, std::function<void(Paths&)> f);
+  // Runs `f` once the node's time reaches `at`, if this object has not stopped by then. A wait
+  // is dropped by stop(): none outlives the time it waits on.
+  void once_at(contract::TimePoint at, std::function<void(Paths&)> f);
   // Looks again at a held close each time the bound could have run out, until it goes.
   void watch_close(uint64_t circuit, bool toward_b);
   void count(uint64_t PathStats::* counter);
@@ -392,8 +399,11 @@ class Paths {
   // As an end: this node's pumps, by circuit.
   std::map<uint64_t, std::shared_ptr<Pump>> _ends DANNAN_GUARDED_BY(_mutex);
   // When each relayed pair may next try to move up.
-  std::map<std::pair<identity::NodeId, net::Lane>, std::chrono::steady_clock::time_point> _upgrade_after DANNAN_GUARDED_BY(_mutex);
+  std::map<std::pair<identity::NodeId, net::Lane>, contract::TimePoint> _upgrade_after DANNAN_GUARDED_BY(_mutex);
   PathStats _stats DANNAN_GUARDED_BY(_mutex);
+  // once_at()'s waits still to come.
+  std::map<uint64_t, std::shared_ptr<contract::TimeWait>> _waits DANNAN_GUARDED_BY(_mutex);
+  uint64_t _next_wait DANNAN_GUARDED_BY(_mutex) = 0;
   std::vector<std::jthread> _workers;
 };
 
