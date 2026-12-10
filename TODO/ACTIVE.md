@@ -1,12 +1,12 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:25Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. The
+Last updated: 2026-12-10, 21:35Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. The
 `forget()` fix below is written here, uncommitted (agreement.{h,cpp}, agree_registers_test.cpp, CHANGELOG.md). On build-3
 `queue.sh` builds atomic commit's five commits in turn, then `forget-queue.sh` runs the `forget()` test without its fix
 (`/root/dannan-crypto/build/forget-red-run.log`: only `Registers.AForgetTakenBeforeANewerWriteLeavesIt` may fail) and with it
 (`forget-green-run.log`: all pass); commit and push it then, and tell the coordinating session. In hand: the `Registers`
-calls' code in `build/wt-atomic`, whose tests are staged there, uncommitted (agree_registers_transaction_test.cpp, not yet in
-the test CMakeLists.txt): tests and declarations committed red first, then the code.
+calls' code in `build/wt-atomic`: their tests, declarations and stubs are written there, uncommitted, with the acceptor's own
+test still to write; committed red first, then the code. None of it is compiled yet.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -60,7 +60,9 @@ and the rest).
 - **Owed to the gate report (the coordinating session, 2026-12-10): all members restarting together.** Show by a test
   that members which kept their state come up and do not wait on each other, and say what happens when every member
   lost it: by reading, none is ready, so no `recover()` finds its majority and each ends at its deadline. 0.15.0's upgrade page
-  says that a member that recovers takes at least 11 s longer to vote, and that a shorter deadline is refused.
+  says that a member that recovers takes at least 11 s longer to vote, and that a shorter deadline is refused. It also
+  says, in one sentence, that with every member's state lost `recover()` ends at its deadline, and what the operator does
+  then (the coordinating session, 2026-12-10: a sentence, not new code for 0.15.0).
 
 **Found by reading (2026-12-10), not proven: `forget()` can delete a newer write.** Its tombstone is accepted but
 the answers are lost; another node reads the name as absent and writes it again; the forget's retry finds its own accept
@@ -71,6 +73,9 @@ sends a tombstone at that ballot to every replica and purges the name.
   committed, not forgotten, says why, and a read gives "v2".
 - Fix: when a committed tombstone's values hold one, nothing is sent again or purged: the name was deleted, and
   written again since. In `forget()` here; the same in `forget_on()` in wt-atomic.
+- 0.14.x has the defect too. No hosted system was found to call `Agreement::forget()` or `Registers::forget()`: a search of
+  the stack's main checkouts, each on its present branch, not of what the running nodes were built from (told to the
+  coordinating session, 2026-12-10, which wants the red run's failure quoted in the report).
 
 - Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
   when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
@@ -80,7 +85,7 @@ sends a tombstone at that ballot to every replica and purges the name.
 - **Told (2026-12-10):** Mimir (ask both peers; list names holding only a promise, which
   `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
   the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
-  recovery). Owed to all three: that B has landed (4372dbd), the moved slot's result with it. memory_store.h's comment on `each_held` should say that
+  recovery). All three know that B has landed (4372dbd). memory_store.h's comment on `each_held` should say that
   it is not a list to recover from.
 - Mimir's large values on 0.14.1, three nodes on loopback: 8 MiB commits in 0.6 s; 64 to 512 MiB fail
   at its deadline (19 to 33 s), the writer's memory reaching 4.9 GiB. Cause unknown; Mimir is asked to
@@ -207,7 +212,8 @@ sends a tombstone at that ballot to every replica and purges the name.
      counts its own replica sets. Cite a test. (2) Which test shows a node that gave notice, then
      returned during a split unseen? It can vote on its own side, the documented return limit.
      Cite the sim test that records it, or write it.
-   - **`LLMS.yaml`** in the repository root, linked from README.md (the maintainer's standing order
+   - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
+     `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
      of 2026-12-10, relayed by the coordinating session; the steps are in
      `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step; then
      its three answers go to the LLMS.yaml session.
