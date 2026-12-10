@@ -144,8 +144,9 @@ found to call it.
      the agreement design say so.
    - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
      (`SeedSending.*`). `queue10.sh` on build-3 builds s2broken and s2green, the latter from the branch's
-     head. **NEXT: step 3, `Admission`**, as the note's "How `Admission` is built" settles it (2026-12-10): first
-     `Agreement::recorded()`, the header and the 12 tests, then the code. Then step 4, the guide's page, Status and the CHANGELOG.
+     head. **NEXT: step 3, `Admission`**, as the note's "How `Admission` is built" settles it (2026-12-10): `Agreement::recorded()`
+     and the code are written (f96949d), not compiled yet. Next its 12 tests, `dannan/test/sim_admission_test.cpp`, named in
+     the test CMakeLists already; red is shown by breaking it on purpose, rule by rule. Then step 4, the guide's page, Status and the CHANGELOG.
    - Not tested yet in `seed()`: an answer that cannot be decoded or names an index past the page; a store with no value for
      a name it says holds one; a name forgotten between its header and its load; a space not served.
    - Proof, after step 4's queues: a1red (`FormerMember.*` 601-603 red), a2red (`AMoveGivenUp*` alone), a2broken (9693d7f
