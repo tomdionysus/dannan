@@ -35,6 +35,10 @@ and the rest).
 over `catch_up()`, with the same weakness; fixed there as Mimir 0.2.1 on 0.14.1). The branch
 `fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is kept; it becomes a release only if
 Mimir's fix turns out to need a change here.
+Mimir's live nodes keep their keys in memory, so Mimir 0.3.0 (the durable store) stays on 0.14.x: its
+move to 0.15.0 restarts the whole cluster. It calls `transfer()` nowhere, so the moved slot does not
+touch it. On 0.14.1 a process paused past a call's deadline can still count a queued promise; Mimir's
+README says so, and asks for no 0.14.x fix.
 - **A. `recover()` takes a slot's names from the first replica that answers** (`SlotPager`,
   agreement.cpp). A register, or a promise, held by the lost node and one other can be missed, and the
   node then votes as if it was never there; a slot with no record at the paged replica is skipped.
@@ -79,6 +83,13 @@ Mimir's fix turns out to need a change here.
       while preparing is at most it.
     - `recover()` waits it and a tenth more (clocks that run at different rates), from its call, before
       the first page; a cluster of one does not wait.
+    - `prepared()` also drops an answer handled past the call's deadline. `accepted()` and
+      `fetched_piece()` are left as they are: their prepare majority is complete, so they are safe, and an
+      accept majority seen late is still a commit, told as one.
+    - A `recover()` whose deadline is within the wait fails at once and says so. Tests to change with it:
+      `OneReplicaOfThree...` (its 10 s deadline), `AReplicaSilentForAWhile...` and
+      `AnAgreementDestroyedBetweenRounds...` (their 5 s fall inside the wait). Add: destroyed in the wait,
+      a deadline within it, a cluster of one not waiting. "Alone" is the genesis set and adverts naming no other.
     - Only the collecting of promises is bounded, not accepts or fetches: once a prepare majority is
       complete the recovery read meets it, so a forgotten accept or fast-path reservation is safe.
     - Its limit, which the documentation must state: it trusts a steady clock that does not stop. A
@@ -93,8 +104,10 @@ Mimir's fix turns out to need a change here.
   - **Tests still to write, each red first:** the margin; an answer handled after the attempt's deadline
     by a paused process (`prepared`, `accepted` and `fetched_piece` do not check it); the late accept
     and the empty slot, below; a slot asked for again when none answered.
-    - The last three of these tests, and the moved slot's, are written (uncommitted, not compiled) in
-      agree_registers_test.cpp after B's. No code of B's fix is written yet.
+    - The late accept's, the empty slot's and the moved slot's are written (uncommitted) in
+      agree_registers_test.cpp after B's, and are in `/root/dannan-crypto` on build-3, synced 19:40Z with fix A
+      and none of B's: the proof build "third" there is also their red run, so **do not sync B's fix over it
+      before that build has run**. No code of B's fix is written yet.
   - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
     forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
     slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
@@ -113,14 +126,25 @@ Mimir's fix turns out to need a change here.
     - Committed on the lost node's vote: old set {W, N, P}, the move taken by P and N, its settle lost to
       W; N forgets and is made ready with no record; W and N then commit under the old set beside the new.
     - Unfinished: P has taken its own accept, N forgot the promise; the empty slot's loss by another way.
-    - The fix, no wire change: the pager also keeps the highest record that has this node in it (else the
-      genesis set), and pages enough of that set. The slot is caught up under it whatever the highest says,
-      with no names if it has none. Refused as served by a settled set: caught up under that set if this
-      node is in it, else that record is installed here, so the old set is refused. Refused by a pending
-      move that leaves no majority: `Run` finishes the move (for a recovery only), then goes on.
-    - Cost: one prepare round for each empty or moved slot.
-    - Known limit: a set between the genesis and the newest that had this node in it, known only to a
-      replica that was not paged, is not found.
+    - **The fix, designed 2026-12-10, not written. It replaces the "no wire change" shape**: without
+      knowing whether a paged record is settled, a node whose old set has been retired could never
+      recover. The coordinating session was told before it was written.
+      1. `NamesAnswer` gains `pending` (a u8 after `served`; 1 only with a record), set by `serve_names`
+         from `held.slot.pending_from`; a wire test for it and for a value over 1.
+      2. `SlotPager::gather()` keeps a frontier: the highest version among the settled records and the
+         records holding this node (the genesis set to begin with; at one version settled wins). A
+         pending record without this node is not the frontier, but its nodes join `peers`. `enough()` counts
+         against the frontier; the page says whether the frontier came from a record.
+      3. `Recovery`: a frontier with this node in it is caught up under, once with no names when it has
+         none. A frontier without it, from a record: that record is installed here (served, pending
+         cleared, never over a higher version), so the old set is refused; nothing else to catch up.
+      4. `Attempt::refuse` remembers a refusal's set when its `pending_from` is the attempt's own set; a
+         `Run` made by `catch_up_on` (a flag, off for every other call) finishes that move (own set to
+         it) as it finishes one to its set, then tries again. Every other change stays as it is.
+      5. After a catch-up that finished a move (`Outcome::finished`), or failed naming another set
+         (`Outcome::serving`), the slot is paged again, after `page_wait` for the second, until the deadline.
+    - Cost: one prepare and accept round for each empty slot.
+    - Known limit: two moves out of one set that each hold one acceptor already block each other today.
   - Tests for the three: `Recovery.ATransferPreparedBeforeARestartLosesNoWrite` (a proposer in the old set,
     and one only in the new), `.ASlotMovedOnTheLostNodesVoteStaysMoved`, `.ALateAcceptIsRefusedAfterARecovery`.
   - Mimir's own proposal, the same wait without A, is not enough: a late accept at b can arrive after its
