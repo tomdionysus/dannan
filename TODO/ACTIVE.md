@@ -172,13 +172,12 @@ Mimir's fix turns out to need a change here.
    `failed` verdict has no test (only a failed allocation reaches it). Then tell the coordinating
    session it is in 0.15.0.
 4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows").
-   `feature/atomic-commit` has four commits, b586a63 to 56c5b07: bring them onto this line, then
-   continue from [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its proof section
-   first. Send Mimir the API shape when it settles, before it is built. Customers: Mimir (lifts
+   Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), newer on that branch.
+   Customers: Mimir (lifts
    its ruling 35 for a private project), Kvasir, Ath (a one-shot `transact()` over 2 to 4 registers,
    the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
-   Kvasir owes its confirmation of the design. The four commits are on this line as
-   `feature/transact` (33a794c, local, not built), in `build/wt-atomic`; work goes on there.
+   The first slice's four commits are on this line as `feature/transact` (local, not built), in
+   `build/wt-atomic`; work goes on there.
    - The branch has the encodings, `transact()`, `txn_state()` and `txn_abort()`; it has no older-wins,
      no finishing of another's transaction and no stepwise `Transaction`.
    - Reading it (2026-12-10, nothing run) found holes: a reader can take a value older than an answered
@@ -186,7 +185,14 @@ Mimir's fix turns out to need a change here.
      writes committed; resolving runs on what is left of the caller's deadline; a function answering in
      the wrong shape throws with the locks laid. The corrections and the interface for 0.15.0 are in
      the design on that branch ("Corrections for 0.15.0"); each is a failing test first.
-   - The shape goes to Mimir and Kvasir for confirmation before the new calls are built.
+   - The failing tests for those holes are written there, uncommitted, not compiled: they need
+     `TxnRecord::slots` and `TxnState::gone`, which the branch does not have yet. They are run
+     against the first slice's behaviour with only those two added, and seen to fail, before the fixes.
+   - The shape was sent to Mimir and Kvasir on 2026-12-10, with questions: escaping the reserved
+     prefix, parts on sets without the proposer, raw client bytes stored as values, reads across
+     slots (Mimir); resolving intents inside its own value, aborting a live transaction (Kvasir). The
+     new calls (`txn_finish()`, `Registers::transact()`, `Transaction`) wait for their answers; the
+     corrections to the first slice do not.
 5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
    set: catch up the new acceptors, then transfer(), with evidence and a deadline; proposers use
    the recorded set meanwhile. The disjoint-majorities case is the red test.
