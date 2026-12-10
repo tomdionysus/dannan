@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
 
   // The genesis set is every node's id, known before any starts: each id is made with its state.
   std::vector<dannan::identity::NodeId> genesis;
-  for (int i = 0; i < 3; ++i) genesis.push_back(dannan::identity::load_or_create_node_id(root / ("node" + std::to_string(i)), files));
+  for (int i = 0; i < 3; ++i) genesis.push_back(dannan::identity::load_or_create_node_id(root / ("node" + std::to_string(i)), files, crypto.suite().entropy));
 
   // The first node starts alone; the others take it as their seed.
   std::vector<std::unique_ptr<dannan::Node>> nodes;

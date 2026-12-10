@@ -19,12 +19,16 @@
 #include <mutex>
 #include <thread>
 
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/http/client.h"
 #include "dannan/http/server.h"
+#include "dannan/storage/file_system.h"
 
 namespace {
 // These wait on real time, as they always have.
 const dannan::contract::SteadyTimeSource real_time;
+dannan::crypto::openssl::SystemEntropy real_entropy;
+dannan::storage::PosixFileSystem real_files;
 }  // namespace
 
 namespace dannan::http {
@@ -188,6 +192,8 @@ struct Calling {
   explicit Calling() {
     dns::ResolverOptions options;
     options.time = &real_time;
+    options.entropy = &real_entropy;
+    options.files = &real_files;
     options.servers = {dns.socket.local_endpoint()};
     options.resolv_conf = "/nonexistent";
     options.try_timeout = 500ms;

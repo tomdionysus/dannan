@@ -35,7 +35,7 @@ const char* state_name(SubsystemState state) noexcept;
 // context, opaque to Dannan (any_cast it to what was passed to start()).
 struct SubsystemContext {
   std::any host;
-  const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
   // Cancels a construction that may block (waiting for the first namespace,
   // say); the lifecycle thread's token, per attempt.
   std::stop_token startup_stop;

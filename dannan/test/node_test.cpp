@@ -28,6 +28,7 @@
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/recording_sink.h"
@@ -562,6 +563,39 @@ TEST(Node, APublicConnectivityRefreshRunsWhenAskedAndAnswersOnTheExecutor) {
   EXPECT_GT(probes.load(), asked);
   node.stop();
   EXPECT_FALSE(ask().has_value());
+}
+
+// Who a node is - its id, its durability epoch and its boot id - is drawn from its own Suite's
+// entropy: two nodes whose roots gave one seed are one another's likeness.
+TEST(Node, WhoItIsIsDrawnFromItsSuitesEntropy) {
+  Io io;
+  test::TempDir dir;
+  std::ofstream(dir.path() / "k") << "entropy";
+  const auto key = test::load_cluster_key(dir.path() / "k");
+  struct Who {
+    identity::NodeId id, epoch, boot;
+    bool operator==(const Who&) const = default;
+  };
+  const auto made = [&](const std::string& name, uint64_t seed) {
+    const auto& s = io.crypto.suite();
+    test::SeededEntropy entropy(seed);
+    const crypto::Suite seeded{entropy, s.exchange, s.identity, s.verifier, s.frames, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+    test::RootPorts root(seeded);
+    Node node(io.context, root.ports(), config(dir.path() / name, key));
+    node.start();
+    EXPECT_TRUE(eventually([&] {
+      node.context().telemetry().refresh();
+      return node.context().telemetry().local().has_value();
+    }));
+    const auto& identity = node.context().identity();
+    const Who who{identity.id(), identity.durability_epoch(), node.context().telemetry().local()->boot_id()};
+    node.stop();
+    return who;
+  };
+  const auto one = made("a", 1);
+  EXPECT_EQ(one, made("b", 1));
+  EXPECT_NE(one, made("c", 2));
+  EXPECT_NE(one.boot, one.epoch);
 }
 
 // Gossip waits out its cap however much demand there is: wakes sample the local
@@ -1497,7 +1531,7 @@ TEST(Node, KeepsNodeLocalCountersBesideCustody) {
   // What is on disk, read as a restart would: from another handle on the file.
   identity::KeyCustody custody = identity::KeyCustody::open(io.root.files(), dir.path() / "a", source, io.crypto.suite());
   const auto on_disk = [&](std::string_view label) {
-    return identity::SealedCounters(io.root.files(), dir.path() / "a", custody.derive(identity::counters_label)).read(label);
+    return identity::SealedCounters(io.root.files(), dir.path() / "a", custody.derive(identity::counters_label), io.crypto.suite().entropy).read(label);
   };
   {
     Node a(io.context, io.root.ports(), with);
@@ -1559,7 +1593,7 @@ NodeConfig certified(test::RootPorts& root, const std::filesystem::path& state, 
       },
       identity::Argon2Costs{1024, 1, 1});
   if (!identity::KeyCustody::exists(files, state)) (void)identity::KeyCustody::create(files, state, source, suite);
-  const auto id = identity::load_or_create_node_id(state, files);
+  const auto id = identity::load_or_create_node_id(state, files, suite.entropy);
   const auto key = identity::KeyCustody::open(files, state, source, suite).public_key();
   auto out = config(state, std::nullopt, std::move(bootstrap));
   out.custody = source;
@@ -1678,7 +1712,7 @@ TEST(Node, RefusesACertificateThatIsNotItsOwn) {
   wrong_node.certificate = theirs.certificate;
   EXPECT_THROW(Node(io.context, io.root.ports(), wrong_node), std::invalid_argument);
   auto wrong_key = mine;
-  wrong_key.certificate = ca.issue(identity::load_or_create_node_id(dir.path() / "a", io.root.files()),
+  wrong_key.certificate = ca.issue(identity::load_or_create_node_id(dir.path() / "a", io.root.files(), io.crypto.suite().entropy),
                                    io.crypto.suite().identity.public_key(io.crypto.suite().identity.generate()), 99, now_ms - 1000);
   EXPECT_THROW(Node(io.context, io.root.ports(), wrong_key), std::invalid_argument);
   auto no_ca = mine;

@@ -20,19 +20,23 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <fstream>
 #include <functional>
 #include <future>
+#include <span>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/node.h"
 #include "dannan/reach/paths.h"
 #include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/root_ports.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -44,9 +48,46 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using membership::PathClass;
 
+// The system's entropy, each draw kept with the thread that asked for it.
+class RecordingEntropy final : public crypto::Entropy {
+ public:
+  struct Draw {
+    std::thread::id thread;
+    net::Bytes bytes;
+  };
+  explicit RecordingEntropy(crypto::Entropy& inner) : _inner(inner) {}
+  void fill(std::span<uint8_t> out) override {
+    _inner.fill(out);
+    contract::Lock lock(_mutex);
+    _draws.push_back({std::this_thread::get_id(), {out.begin(), out.end()}});
+  }
+  std::vector<Draw> draws() const {
+    contract::Lock lock(_mutex);
+    return _draws;
+  }
+
+ private:
+  crypto::Entropy& _inner;
+  mutable contract::Mutex _mutex;
+  std::vector<Draw> _draws DANNAN_GUARDED_BY(_mutex);
+};
+
 struct Io {
   crypto::openssl::StandardSuite crypto;
-  test::RootPorts root{crypto.suite()};
+  RecordingEntropy entropy{crypto.suite().entropy};
+  const crypto::Suite suite{entropy,
+                            crypto.suite().exchange,
+                            crypto.suite().identity,
+                            crypto.suite().verifier,
+                            crypto.suite().frames,
+                            crypto.suite().kdf,
+                            crypto.suite().mac,
+                            crypto.suite().hash,
+                            crypto.suite().certificates,
+                            crypto.suite().passwords,
+                            crypto.suite().tls,
+                            crypto.suite().kdf_v1};
+  test::RootPorts root{suite};
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -180,8 +221,8 @@ TEST(LevelZero, ASimultaneousOpenConnectsBothEnds) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
-  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
   ASSERT_GE(fa, 0) << why_a;
@@ -196,6 +237,18 @@ TEST(LevelZero, ASimultaneousOpenConnectsBothEnds) {
   ::close(fb);
 }
 
+// The jitter's seed is drawn once, at the call, from the entropy given.
+TEST(LevelZero, ASimultaneousOpenDrawsItsJitterFromTheEntropyGiven) {
+  Io io;
+  test::SeededEntropy seeded(1);
+  test::CountingEntropy entropy(seeded);
+  std::promise<int> done;
+  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 100ms, entropy, [&](int fd, int, std::string) { done.set_value(fd); });
+  EXPECT_EQ(entropy.calls(), 1u);
+  EXPECT_LT(done.get_future().get(), 0);
+  EXPECT_EQ(entropy.calls(), 1u);
+}
+
 // The ends' clocks and schedulers never agree exactly. Where nothing drops a SYN
 // (loopback, a LAN) the first to connect is refused at once, and if both then retry
 // in step they stay out of step: the open must still meet within the window.
@@ -204,10 +257,10 @@ TEST(LevelZero, ASimultaneousOpenMeetsWhenTheEndsBeginOutOfStep) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
   asio::steady_timer late(io.context, std::chrono::microseconds(2500));
   late.async_wait([&](const boost::system::error_code&) {
-    simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+    simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
@@ -223,7 +276,8 @@ TEST(LevelZero, ASimultaneousOpenMeetsWhenTheEndsBeginOutOfStep) {
 TEST(LevelZero, ASimultaneousOpenToAClosedPortRetriesAtAModestRate) {
   Io io;
   std::promise<std::pair<int, std::string>> done;
-  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 1s, [&](int fd, int, std::string why) { done.set_value({fd, why}); });
+  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 1s, io.crypto.suite().entropy,
+                    [&](int fd, int, std::string why) { done.set_value({fd, why}); });
   const auto [fd, why] = done.get_future().get();
   ASSERT_LT(fd, 0);
   const auto at = why.find(" after ");
@@ -242,7 +296,7 @@ TEST(LevelZero, ASimultaneousOpenTakesOnlyTheFarEnd) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
   // A stranger, from a port of its own, until a's listener has taken it and let it go.
   bool shut_out = false;
   for (int tries = 0; tries < 2000 && !shut_out; ++tries) {
@@ -258,7 +312,7 @@ TEST(LevelZero, ASimultaneousOpenTakesOnlyTheFarEnd) {
     ::close(stranger);
   }
   ASSERT_TRUE(shut_out);
-  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
   ASSERT_GE(fa, 0) << why_a;
@@ -295,7 +349,7 @@ TEST(LevelZero, ARetryTakesTheFarEndQueuedOnItsListener) {
   std::atomic<bool> queued{false};
   std::promise<std::pair<int, std::string>> at_a;
   simultaneous_open(
-      io.context, a, {"127.0.0.1", b}, 3s, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); },
+      io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); },
       [&] {
         // On a's strand, so its accept cannot run first: the connect completes in
         // the kernel, into the listener's backlog.
@@ -331,7 +385,8 @@ TEST(LevelZero, ARetryTakesTheFarEndQueuedOnItsListener) {
 TEST(LevelZero, ASimultaneousOpenToNobodyGivesUp) {
   Io io;
   std::promise<std::pair<int, std::string>> done;
-  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 500ms, [&](int fd, int, std::string why) { done.set_value({fd, why}); });
+  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 500ms, io.crypto.suite().entropy,
+                    [&](int fd, int, std::string why) { done.set_value({fd, why}); });
   const auto [fd, why] = done.get_future().get();
   EXPECT_LT(fd, 0);
   EXPECT_NE(why.find("did not complete"), std::string::npos) << why;
@@ -468,6 +523,28 @@ TEST(LevelZero, TwoNodesMeetThroughARelayWhenAPunchCannotWork) {
   ASSERT_EQ(relay.circuits.size(), 2u);
   EXPECT_GT(relay.relayed_bytes, 0u);
   for (const auto& circuit : relay.circuits) EXPECT_GT(circuit.bytes, 0u);
+}
+
+// A circuit's number and its token are the relay's Suite's entropy: whoever guesses them could
+// join a circuit not theirs.
+TEST(LevelZero, ACircuitAndItsTokenAreDrawnFromTheSuitesEntropy) {
+  Cluster cluster(true, PathClass::relay_only, std::nullopt);
+  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+  const auto outcome = cluster.echo(*cluster.a, *cluster.b, false);
+  ASSERT_TRUE(outcome.reply) << outcome.failure;
+  const auto circuits = cluster.hub->diagnostics().paths.circuits;
+  ASSERT_FALSE(circuits.empty());
+  const auto draws = cluster.io.entropy.draws();
+  for (const auto& circuit : circuits) {
+    net::Bytes number;
+    for (int shift = 56; shift >= 0; shift -= 8) number.push_back(static_cast<uint8_t>(circuit.circuit >> shift));
+    const auto drawn = std::find_if(draws.begin(), draws.end(), [&](const auto& draw) { return draw.bytes == number; });
+    ASSERT_NE(drawn, draws.end()) << "the circuit's number was not drawn from the Suite's entropy";
+    // The relay draws the token next, on the same thread.
+    const auto token = std::find_if(drawn + 1, draws.end(), [&](const auto& draw) { return draw.thread == drawn->thread; });
+    ASSERT_NE(token, draws.end()) << "the circuit's token was not drawn from the Suite's entropy";
+    EXPECT_EQ(token->bytes.size(), net::PathToken{}.size());
+  }
 }
 
 // A transfer much larger than anything queued on the way: bytes through a relay are paced

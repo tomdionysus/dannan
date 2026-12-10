@@ -122,7 +122,7 @@ struct ClientOptions {
   std::shared_ptr<sched::BufferPool> buffers;
   // Shared with the node's server: the node's whole cluster traffic.
   std::shared_ptr<TransportTraffic> traffic;
-  const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
   // What liveness is judged on: the heartbeat's pings, a call's no-progress watch, a session's
   // path progress. None: `time`. A test that steps `time` far ahead keeps its links on another.
   const contract::TimeSource* liveness_time = nullptr;

@@ -31,8 +31,7 @@ StateLock::StateLock(const std::filesystem::path& root, std::string_view name, s
 
 StateLock::~StateLock() = default;
 
-NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs) {
-  durable_create_directories(state, 0777, fs);
+std::optional<NodeId> load_node_id(const std::filesystem::path& state, storage::FileSystem& fs) {
   const auto file = state / "node-id";
   auto held = storage::read_whole(fs, file);
   if (held) {
@@ -41,15 +40,22 @@ NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileS
     while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) text.erase(text.begin());
     const auto id = NodeId::parse(text);
     if (!id) throw std::runtime_error("invalid node id in " + file.string());
-    return *id;
+    return id;
   }
   if (held.error().kind != storage::ErrorClass::absent) throw std::runtime_error("cannot read the node id: " + storage::describe(held.error()));
-  const auto id = NodeId::random();
-  durable_replace_file(file, to_string(id) + "\n", fs);
+  return std::nullopt;
+}
+
+NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy) {
+  durable_create_directories(state, 0777, fs);
+  if (const auto held = load_node_id(state, fs)) return *held;
+  const auto id = NodeId::random(entropy);
+  durable_replace_file(state / "node-id", to_string(id) + "\n", fs);
   return id;
 }
 
-NodeIdentity::NodeIdentity(const std::filesystem::path& state, storage::FileSystem& fs, std::optional<ClusterKey> cluster_key, std::optional<NodeId> epoch)
-    : key(std::move(cluster_key)), id(load_or_create_node_id(state, fs)), durability_epoch(epoch ? *epoch : NodeId::random()) {}
+NodeIdentity::NodeIdentity(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy, std::optional<ClusterKey> cluster_key,
+                           std::optional<NodeId> epoch)
+    : key(std::move(cluster_key)), id(load_or_create_node_id(state, fs, entropy)), durability_epoch(epoch ? *epoch : NodeId::random(entropy)) {}
 
 }  // namespace dannan::identity

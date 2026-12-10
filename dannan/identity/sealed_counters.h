@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/identity/secure_memory.h"
 #include "dannan/storage/file_system.h"
 
@@ -38,10 +39,11 @@ inline constexpr std::string_view counters_label = "dannan/counter/1";
 // writes wait on the state device, one at a time.
 class SealedCounters {
  public:
-  // Opens the file, or begins an empty one, through `files` (which must outlive this). Throws
+  // Opens the file, or begins an empty one, through `files`. Each write's nonce is drawn
+  // from `entropy`. Both must outlive this. Throws
   // std::runtime_error for a file that does not open under `key` (another key, or altered), or
   // cannot be read, naming the path.
-  SealedCounters(storage::FileSystem& files, std::filesystem::path state, Secret key);
+  SealedCounters(storage::FileSystem& files, std::filesystem::path state, Secret key, crypto::Entropy& entropy);
   SealedCounters(const SealedCounters&) = delete;
   SealedCounters& operator=(const SealedCounters&) = delete;
 
@@ -67,6 +69,7 @@ class SealedCounters {
   void write() DANNAN_REQUIRES(_mutex);
 
   storage::FileSystem& _files;
+  crypto::Entropy& _entropy;
   const std::filesystem::path _path;
   mutable contract::Mutex _mutex;
   Secret _key DANNAN_GUARDED_BY(_mutex);

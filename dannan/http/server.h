@@ -209,7 +209,7 @@ struct ServerOptions {
   /// and a reason; none: the reason as plain text.
   std::function<Response(Status status, const std::string& reason)> error_body;
   /// The time deadlines are kept on.
-  const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
 };
 
 /// An HTTP/1.1 server over Dannan's listeners (plain or TLS, as each is set). Thread-safe.

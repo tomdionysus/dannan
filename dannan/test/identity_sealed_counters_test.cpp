@@ -16,8 +16,10 @@
 #include <stdexcept>
 #include <string>
 
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/sealed_counters.h"
 #include "dannan/storage/faulting_file_system.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::identity {
@@ -27,13 +29,15 @@ Secret key_of(uint8_t fill) { return Secret(std::vector<uint8_t>(32, fill)); }
 
 // A value read back after the counters are opened again: what a restart sees.
 uint64_t reopened(storage::FileSystem& files, const std::filesystem::path& state, std::string_view label, uint8_t fill = 1) {
-  return SealedCounters(files, state, key_of(fill)).read(label);
+  crypto::openssl::SystemEntropy entropy;
+  return SealedCounters(files, state, key_of(fill), entropy).read(label);
 }
 
 TEST(SealedCounters, AnAdvanceIsDurableAndOnlyGoesUp) {
   test::TempDir dir;
   storage::PosixFileSystem files;
-  SealedCounters counters(files, dir.path(), key_of(1));
+  crypto::openssl::SystemEntropy entropy;
+  SealedCounters counters(files, dir.path(), key_of(1), entropy);
   EXPECT_EQ(counters.read("dagda/heads/01/1"), 0u);
   counters.advance("dagda/heads/01/1", 5);
   EXPECT_EQ(counters.read("dagda/heads/01/1"), 5u);
@@ -56,7 +60,8 @@ TEST(SealedCounters, AnAdvanceIsDurableAndOnlyGoesUp) {
 TEST(SealedCounters, ABatchIsOneWriteAndAllOrNone) {
   test::TempDir dir;
   storage::PosixFileSystem files;
-  SealedCounters counters(files, dir.path(), key_of(1));
+  crypto::openssl::SystemEntropy entropy;
+  SealedCounters counters(files, dir.path(), key_of(1), entropy);
   counters.advance(std::map<std::string, uint64_t>{{"a", 1}, {"b", 2}});
   EXPECT_EQ(reopened(files, dir.path(), "a"), 1u);
   EXPECT_EQ(reopened(files, dir.path(), "b"), 2u);
@@ -70,7 +75,8 @@ TEST(SealedCounters, ABatchIsOneWriteAndAllOrNone) {
 TEST(SealedCounters, ANoteIsDurableAtTheNextFlush) {
   test::TempDir dir;
   storage::PosixFileSystem files;
-  SealedCounters counters(files, dir.path(), key_of(1));
+  crypto::openssl::SystemEntropy entropy;
+  SealedCounters counters(files, dir.path(), key_of(1), entropy);
   EXPECT_FALSE(counters.flush());
   counters.advance("space", 3);
   counters.note("space", 7);
@@ -86,12 +92,13 @@ TEST(SealedCounters, ANoteIsDurableAtTheNextFlush) {
 TEST(SealedCounters, OpensOnlyUnderItsKeyAndRefusesAnAlteredFile) {
   test::TempDir dir;
   storage::PosixFileSystem files;
+  crypto::openssl::SystemEntropy entropy;
   {
-    SealedCounters counters(files, dir.path(), key_of(1));
+    SealedCounters counters(files, dir.path(), key_of(1), entropy);
     counters.advance("x", 1);
   }
   try {
-    SealedCounters other(files, dir.path(), key_of(2));
+    SealedCounters other(files, dir.path(), key_of(2), entropy);
     ADD_FAILURE() << "opened under another key";
   } catch (const std::runtime_error& error) {
     EXPECT_NE(std::string(error.what()).find((dir.path() / "identity" / "counters").string()), std::string::npos) << error.what();
@@ -105,7 +112,7 @@ TEST(SealedCounters, OpensOnlyUnderItsKeyAndRefusesAnAlteredFile) {
     file.seekp(-1, std::ios::end);
     file.put(static_cast<char>(last ^ 0x01));
   }
-  EXPECT_THROW(SealedCounters(files, dir.path(), key_of(1)), std::runtime_error);
+  EXPECT_THROW(SealedCounters(files, dir.path(), key_of(1), entropy), std::runtime_error);
 }
 
 // Re-sealed under another key, every value (a noted one too) opens under that key and no longer
@@ -113,15 +120,16 @@ TEST(SealedCounters, OpensOnlyUnderItsKeyAndRefusesAnAlteredFile) {
 TEST(SealedCounters, RekeyedOpensOnlyUnderTheNewKey) {
   test::TempDir dir;
   storage::PosixFileSystem files;
+  crypto::openssl::SystemEntropy entropy;
   {
-    SealedCounters counters(files, dir.path(), key_of(1));
+    SealedCounters counters(files, dir.path(), key_of(1), entropy);
     counters.advance("a", 3);
     counters.note("b", 4);
     counters.rekey(key_of(2));
   }
   EXPECT_EQ(reopened(files, dir.path(), "a", 2), 3u);
   EXPECT_EQ(reopened(files, dir.path(), "b", 2), 4u);
-  EXPECT_THROW(SealedCounters(files, dir.path(), key_of(1)), std::runtime_error);
+  EXPECT_THROW(SealedCounters(files, dir.path(), key_of(1), entropy), std::runtime_error);
 }
 
 // A counters file that cannot be looked at or read is refused, naming the path and the error,
@@ -129,8 +137,9 @@ TEST(SealedCounters, RekeyedOpensOnlyUnderTheNewKey) {
 TEST(SealedCounters, AFileThatCannotBeReadIsRefused) {
   test::TempDir dir;
   storage::PosixFileSystem disk;
+  crypto::openssl::SystemEntropy entropy;
   {
-    SealedCounters counters(disk, dir.path(), key_of(1));
+    SealedCounters counters(disk, dir.path(), key_of(1), entropy);
     counters.advance("x", 1);
   }
   storage::FaultingFileSystem files(disk);
@@ -138,7 +147,7 @@ TEST(SealedCounters, AFileThatCannotBeReadIsRefused) {
   for (const uint32_t operation : {uint32_t{storage::stating}, uint32_t{storage::opening_to_read}}) {
     const auto handle = files.arm({path, operation, EACCES});
     try {
-      SealedCounters refused(files, dir.path(), key_of(1));
+      SealedCounters refused(files, dir.path(), key_of(1), entropy);
       ADD_FAILURE() << "opened a file it could not read";
     } catch (const std::runtime_error& error) {
       EXPECT_NE(std::string(error.what()).find(path.string()), std::string::npos) << error.what();
@@ -147,6 +156,28 @@ TEST(SealedCounters, AFileThatCannotBeReadIsRefused) {
     files.clear(handle);
   }
   EXPECT_EQ(reopened(files, dir.path(), "x"), 1u);
+}
+
+// Each write is sealed under a nonce of its own, drawn from the entropy the counters were given and
+// from nowhere else: one seed writes one file.
+TEST(SealedCounters, EachWritesNonceIsDrawnFromTheEntropyGiven) {
+  storage::PosixFileSystem files;
+  const auto written = [&](uint64_t seed) {
+    test::TempDir dir;
+    test::SeededEntropy seeded(seed);
+    test::CountingEntropy entropy(seeded);
+    SealedCounters counters(files, dir.path(), key_of(1), entropy);
+    EXPECT_EQ(entropy.calls(), 0u);
+    counters.advance("a", 1);
+    EXPECT_EQ(entropy.calls(), 1u);
+    auto first = storage::read_whole(files, counters.path()).value();
+    counters.rekey(key_of(1));
+    EXPECT_EQ(entropy.calls(), 2u);
+    EXPECT_NE(storage::read_whole(files, counters.path()).value(), first);
+    return first;
+  };
+  EXPECT_EQ(written(1), written(1));
+  EXPECT_NE(written(1), written(2));
 }
 
 }  // namespace
