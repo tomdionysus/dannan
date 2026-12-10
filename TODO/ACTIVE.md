@@ -44,17 +44,37 @@ and the rest).
      the result is `build/sinks.log` on the Pi. Then, on the Pi's copy only, the mutations that show
      each refusal test fails without its check, and the sinks' tests without the given clock; then
      commit the sinks on their own, push both, and record both in COMPLETED.md.
-   - **In progress: reach/paths on the node's clock** (Decisions). The code is written and not yet
-     compiled or committed (`dannan/reach/paths.{h,cpp}`, one line in node.cpp); it stays out of the
-     sinks' commit. Owed, in reach_paths_test.cpp: the two lost-chunk tests on a clock the test
-     moves, with a finish wait of an hour, so nothing expires until it is moved; the move-up
-     interval the same way; `Paths.NeedsTheTime`; and each seen to fail without the change.
+   - **In progress: reach/paths on the node's clock** (Decisions). Code and tests are written,
+     uncompiled and uncommitted (`dannan/reach/paths.{h,cpp}`, one line in node.cpp,
+     `dannan/test/reach_paths_test.cpp`); they stay out of the sinks' commit, and go to a Pi only once
+     the sinks' build there is over. Four new tests: `LevelZero.ARelaysBoundOnACountedCloseIsTheNodesTime`,
+     `.AFarEndsBoundOnItsLastChunksIsTheNodesTime`, `.TheNextMoveUpWaitsForTheNodesTime`,
+     `Paths.NeedTheNodesTime`. Owed: run `LevelZero.*:Paths.*`, see each fail without the change, the
+     CHANGELOG (`PathsConfig::time` is required), then the suite.
    - Several nodes in one process, each with its own root (Ath: one daemon on several clusters).
      Read 2026-12-10: no process-wide state is left in the library; the one `thread_local`
      (node.cpp:157, ScheduleGate::current) is compared by node. What is owed is the proof, a test of
      two nodes of two clusters in one process, each with its own ports, log, state and suite, where
      neither's log, roster or stop touches the other; then the docs say it is supported.
-   - The IoC check test itself; it allows `crypto/openssl/standard.h`.
+   - **`ThreadCpuReporter` reads the steady clock by default** (status/thread_cpu.h:40-45; found
+     2026-12-10 by the check's survey). To become `(name, interval, log, const TimeSource& time,
+     cpu_ns, thresholds, report_idle = false)`, no default clock. Callers: node.cpp:1739, 1762, 1993,
+     2053 (`*_steady`) and net/scheduler.cpp:346, 363, 380, 422 (`_time`); no other project makes one.
+   - **The IoC check test, `dannan/test/ioc_check_test.cpp`**, on Lugh's model
+     (`lugh/lugh/test/node_ioc_check_test.cpp`: patterns with needles and an example, comments
+     stripped, adapters listed). Ours exempts by file and pattern, each with its reason, and an
+     exemption that no longer matches fails. Surveyed 2026-12-10; what is named today:
+     - clocks: contract/time_source.h alone, once the reporter is done; `HybridClock::now` and
+       `contract::Clock::now()` in a comment are not reads; reach/connectivity.cpp:49-73 is
+       `tcp_self_probe`, the real SelfProbe, so an adapter;
+     - CPU clocks: sched/cpu_pacing.cpp, sched/worker_pool.cpp, status/thread_cpu.cpp;
+     - environment: config/environment.cpp; processes: supervise/command.cpp;
+     - randomness: crypto/openssl, the kept identity/crypto.cpp, and the kept free draws in
+       node_id.cpp, random_id.h, password.cpp, secure_memory.cpp;
+     - concrete adapters: supervise/node_program.cpp (the root) and their own files;
+     - threads (the audit's item 5), raw sockets (item 6) and the file reads are named in many
+       components: exempted one by one, as the debt the audit records, not hidden.
+     - `std::mutex` beside `contract::Lock` (item 12) is the thread-safety rule, not this one.
    - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
      resets its backoff after a long healthy run; the HLC ceiling without key custody
      (`node.cpp` NodeCeiling::load) takes an unreadable file as no ceiling, where everything else
