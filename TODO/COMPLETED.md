@@ -3,6 +3,18 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step 4, the simulation's clocks, 2026-12-10 (`feature/crypto-ports`)
+
+- Lir's finding: `sim::Time` and `NodeClock` returned 0 from `watch()`, so a `TimeWait` on them
+  armed a real timer and the simulated world stepped past its point.
+- `TimeSource::wake_at(at, moved)`, which defaults to `watch(moved)`; the simulation's clocks put
+  an event in the world at that point. `World` gains `schedule`, which names its event, and
+  `cancel`; `after` is unchanged.
+- A simulated test that had passed over such a wait may change its timing: to be said in the
+  release's repin notes.
+- Gate: build-4, release, 1599 tests ran, 1599 passed. Five of the six new tests fail without the
+  fix; the sixth, `SimClock.AWorldEndsWithWaitsOutstanding`, covers what the fix added.
+
 ## 0.15.0 step 4, the process environment, 2026-12-10 (`feature/crypto-ports`)
 
 - Nothing but a root's `config::ProcessEnvironment` (`dannan/config/environment.h`) reads the
