@@ -35,12 +35,18 @@ and the rest).
    whose sessions were not running (the text is in COMPLETED.md's entry).
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
    - Done (COMPLETED.md): the entropy (85fd271); the process environment.
-   - **In progress: the simulated clocks** (Lir's finding, 2026-12-10; accepted into 0.15.0, no 0.14.2; Lir's
-     two slow-peer tests stay red until it lands). `sim::Time` and `NodeClock` return 0 from
-     `watch()`, so a TimeWait on them arms a real timer, and the world steps past its point. Read,
-     not yet proven by a run. `TimeSource` gains `wake_at(at, moved)`, defaulting to
-     `watch(moved)`; the simulated clocks put an event in the world at that point. The CHANGELOG
-     and the repin notes must say that other projects' simulated tests may change timing.
+   - **In progress: the simulated clocks** (Lir's finding, 2026-12-10; accepted into 0.15.0, no
+     0.14.2; Lir's two slow-peer tests stay red until it lands). `sim::Time` and `NodeClock`
+     returned 0 from `watch()`, so a TimeWait on them armed a real timer and the world stepped past
+     its point. Proven: five new tests (`SimClock.A*`, `SimNodes.APushIsTold*`) fail without the
+     fix. `TimeSource` gains `wake_at(at, moved)`, defaulting to `watch(moved)`; the simulated
+     clocks put an event in the world at that point.
+     - To resume: the change is in the worktree, uncommitted, and its full suite runs detached on
+       build-4; read `/root/dannan-crypto/build/green.log` there (it ends with DONE). If it is green,
+       commit with the CHANGELOG entry, push, release the build-4 claim, and tell Lir and the
+       coordinating session. The repin notes must say that other projects' simulated tests may
+       change timing. `build/step.sh <name> <filter>` on a Pi builds and runs, logging to
+       `build/<name>.log`.
    - **The `null_sink` defaults.** `null_sink()` (a function-static) becomes a class
      `status::NullSink` that the root makes; no log parameter defaults to null, and a null one is
      refused, naming it; `http::Server`'s logger is required. `net::peer_socket_options` warns
