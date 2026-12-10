@@ -1,9 +1,9 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 22:15Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
+Last updated: 2026-12-10, 21:50Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
 written, documented and merged with this branch as `feature/transact` (to 6e34e3b, local only), its proof builds running
 on build-3 (step 4 below); and node admission (step 5), begun in the same worktree `build/wt-atomic` on
-`feature/admission`, where a defect in transfer() was found and is being fixed first.
+`feature/admission` (local only), where two defects in a slot's move were found: fixed, documented, their proof queued.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -111,9 +111,9 @@ found to call it.
      `queue2.sh` on build-3 builds seven archives in turn, results in `/root/dannan-txn/build/t-<step>.log`
      (with `-build` and `-run`). **70eade5 is judged: red as expected**, eleven tests: ten by `t-70eade5rest-run.log`, and
      `Transact.NewValuesPastOneValuesSizeAbort`, which without the bound retries 256 MiB to its deadline and was stopped
-     (exit 143, not a fault). Expected of the rest: a9388b7, those green and
-     `Finishing.*`, `Transact.AClockThatRefusesAtTheDecideAborts`, `Transact.OnlyItsAnswersNeedTheCallersExecutor`
-     red; 7705b6a, those green and `OlderWins.*` red; 6a27e1a, all else green and `Moves.*`,
+     (exit 143, not a fault). **a9388b7 is judged: as expected**, 53 green, 13 red (`Finishing.*` and the two of
+     `Transact` that wait for its code). Two warnings to look for again in the green builds: an unused `met`
+     (agreement.cpp) and a dangling else (agree_transaction_test.cpp:305). Expected of the rest: 7705b6a, those green and `OlderWins.*` red; 6a27e1a, all else green and `Moves.*`,
      `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther` red; 7cdf3a2, all green; p3red, the 19 `RegistersTxn.*`,
      `Registers.AFacadeHearsThatItsSlotCameBack` and
      `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot` red; p3green (96cb2f8), all green.
@@ -184,12 +184,15 @@ found to call it.
    - **Found on the way, a defect since 0.9.0: a forgotten name comes back with a former member.** A node that left a slot's
      set keeps what it held; the name is forgotten by the set's members; the node returns, and its old value is counted,
      in the move itself or, if it missed the move, in any later read. Admission makes leaving and returning ordinary, so
-     it is fixed first. Tests: `FormerMember.*` (3, seeds 601-603), commit 42f06a3, expected red (`queue6.sh`, pid
-     258198, after queue5; `t-a1red.log`). Fix: the commit after it, **not yet compiled**. To do: queue it as `a1green` with
-     `FormerMember*:Simulation*:Agreement*:CasPaxos*:Reconfiguration*:ValueLess*:Held*:MemoryStore*:Registers*:Recovery*:
-     AntiEntropy*:Notices*:Transact*:Moves*`; unit tests for a repeated move whose newest write only joining nodes hold
-     (it must be kept), for `serve_names` and for `each_held()`; existing tests that build states by hand under a set
-     above version 0 may need `set_version`; the CHANGELOG and the AcceptorStore contract; tell Dagda (below).
+     it is fixed first. Tests: `FormerMember.*` (601-603), commit 42f06a3, expected red (`t-a1red.log`). Fix: 9693d7f.
+   - **A second way for the same name, found reading that fix:** a move's accept went to both sets at once. One that
+     reached only a joining node, then was given up, left the name there with the new set recorded; the old set went on,
+     forgot the name, and the move made again took it back from the joining node. Test: `FormerMember.AMoveGivenUp*`
+     (604), in 6742951 with unit tests of the first rule. Fix: 5d53cb5, `Attempt::due()`.
+   - Proof, `queue7.sh` on build-3 (pid 259559, after queue6): `t-a2red` (`AMoveGivenUp*` alone red), `t-a2broken` (both
+     rules of 9693d7f undone on purpose: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*` and
+     `NamesPage.*` red), `t-a2green` (agreement, simulation, registers and transactions, all green).
+     The CHANGELOG, the AcceptorStore contract, the founding guide and the agreement design are brought up to date on the branch.
    - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
      `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once it is green.
 6. **Hidden symbol visibility.** Export macros; drop the abi suppressions this makes unneeded; a
@@ -488,6 +491,10 @@ once they are on apt.
 
 ## Decisions
 
+- 2026-12-10, a move's accept goes to the old set first, and to its joining nodes once a majority of the old set has taken it.
+  From then on the old set serves no change, so it can forget nothing a joining node holds from that move. It costs one
+  more round trip per move that brings nodes in. The other ways need the ballot of the committed move in every slot record
+  and on the wire, or a forget() that knows of nodes outside its set.
 - 2026-12-10, a name's state counts only for the set it was accepted under (`AcceptorState::set_version`). Safe, as a
   committed move puts every live name on a majority of its new set. A version on the state, not a ballot on the slot's
   record: a write taken by a node cut off on the old set may have a ballot above the move's. The acceptor applies it, so the
