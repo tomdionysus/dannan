@@ -56,6 +56,12 @@ and the rest).
      (node.cpp:157, ScheduleGate::current) is compared by node. What is owed is the proof, a test of
      two nodes of two clusters in one process, each with its own ports, log, state and suite, where
      neither's log, roster or stop touches the other; then the docs say it is supported.
+     To write in `dannan/test/node_test.cpp`, after TwoNodesFormOneCluster: two clusters of two
+     nodes, each cluster on its own `Io` (its own suite, RootPorts and io context), its own key
+     (`test::write_cluster_key` with a different secret) and each node its own `RecordingSink`; one
+     node also bootstraps at the other cluster's port, and its refusal ("wrong cluster",
+     net/channel.cpp:353, 363) is waited for, so the rosters are judged after the meeting; then one
+     cluster stops and the other still answers.
    - **In progress: `ThreadCpuReporter` takes its clock** (Decisions). Written 2026-12-10, uncompiled
      and uncommitted: status/thread_cpu.{h,cpp}, its test, node.cpp (four calls), net/scheduler.cpp
      (four calls). Commit with the check below, with a CHANGELOG entry (its constructor changed).
@@ -204,6 +210,18 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 **Seen once each, not since:**
 - LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound (CI run 43900791401);
 - ChildProcess.ChildrenStartOnManyThreadsAtOnce, a TSan hang (CI run 44116803795).
+
+**With other sessions, 2026-12-10.**
+- The coordinating session: the version is 0.15.0 on this branch (365dab6; Decisions); tell it, and it
+  tells Manannan, once that commit is pushed with the sinks' step.
+- Dagda: told that 0.14.1's TimeWait ended by real time on simulated clocks, fixed by efe1126; its
+  package build's failure is not shown to be that.
+- Mimir asked how two of three genesis nodes that lost memory recover while the third is ready.
+  Answered from the code, not tested: merging checkpoints with the third up is unsafe (a promise lost
+  after the last checkpoint lets a proposer from before overwrite a later commit); all three
+  restart, the third stopped cleanly with a last checkpoint, every old proposer gone, and the merge
+  takes promises, floors and slot records as well as accepts. The maintainer rules on Mimir's side.
+  Standing an acceptor down in a running process is not proposed here.
 
 ## After 0.15.0
 
