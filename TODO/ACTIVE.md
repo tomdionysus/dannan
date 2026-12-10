@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (the environment step landed, 8c63632; the simulated clocks in their full suite; the socket warning written, not yet built). 0.15.0 is being built.
+Last updated: 2026-12-10 (the simulated clocks landed, efe1126; the congestion control warning building). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -34,28 +34,18 @@ and the rest).
 1. **Partition: who has a vote** (4a). Done (COMPLETED.md). Owed: its note to Lugh and Macha,
    whose sessions were not running (the text is in COMPLETED.md's entry).
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
-   - Done (COMPLETED.md): the entropy (85fd271); the process environment.
-   - **In progress: the simulated clocks** (Lir's finding, 2026-12-10; accepted into 0.15.0, no
-     0.14.2; Lir's two slow-peer tests stay red until it lands). `sim::Time` and `NodeClock`
-     returned 0 from `watch()`, so a TimeWait on them armed a real timer and the world stepped past
-     its point. Proven: five new tests (`SimClock.A*`, `SimNodes.APushIsTold*`) fail without the
-     fix. `TimeSource` gains `wake_at(at, moved)`, defaulting to `watch(moved)`; the simulated
-     clocks put an event in the world at that point.
-     - To resume: the change is in the worktree, uncommitted, its files `dannan/contract/time_*`,
-       `dannan/test/fixtures/sim/{world,nodes}.h`, `dannan/test/sim_nodes_test.cpp`,
-       `docs/guide/clocks.md` and the CHANGELOG. Its full suite runs detached on build-4; read
-       `/root/dannan-crypto/build/green.log` there (it ends with DONE). If it is green, commit those
-       files alone and push, add the COMPLETED.md entry with the count, and tell Lir and the
-       coordinating session. The repin notes must say that other projects' simulated tests may
-       change timing. `build/step.sh <name> <filter>` on a Pi builds and runs, logging to
-       `build/<name>.log`. Do not sync to build-4 while that suite is building.
+   - Done (COMPLETED.md): the entropy (85fd271); the process environment (8c63632); the
+     simulation's clocks (efe1126, Lir told).
+   - `build/step.sh <name> <filter>` on a Pi builds `dannan_tests` and runs the filter, its summary in
+     `build/<name>.log` (ends with DONE) and the whole run in `build/<name>-run.log`.
    - **The `null_sink` defaults**, in two commits.
-     - **First, the congestion control's warning** (written in the worktree, never built:
+     - **In progress: the congestion control's warning** (in the worktree, uncommitted; its
+       build and the filter `cc` run on build-4 since 2026-12-10, read `cc.log` there:
        `net/server.*`, `net/client.*`, `reach/paths.cpp` and the two net tests). Found: the
        warning went through a process-wide flag, so a punch that ran first used it up on a null
        sink, and a second node never warned. `net::peer_socket_options(fd, options)` now logs
        nothing and returns a `PeerSocketOutcome`; each Server and Client warns once for itself. To
-       do: clang-format, build, see the three tests pass
+       do: see the three tests pass
        (`PeerSocket.ACongestionControlItCannotHave*`, `Server.EachWarnsOnce*`,
        `Journal.EachClientWarnsOnce*`), see the last two fail with the member flags made static,
        the CHANGELOG (Breaking: the function's shape; Fixed: the lost warning), commit.
@@ -107,6 +97,11 @@ and the rest).
      counts its own replica sets. Cite a test. (2) Which test shows a node that gave notice, then
      returned during a split unseen? It can vote on its own side, the documented return limit.
      Cite the sim test that records it, or write it.
+   - **`LLMS.yaml`** in the repository root, linked from README.md (the maintainer's standing order
+     of 2026-12-10, relayed by the coordinating session; the steps are in
+     `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step; then
+     its three answers go to the LLMS.yaml session.
+   - The repin notes say that other projects' simulated tests may change timing (efe1126).
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
      the maintainer to publish apt, and tell every consumer.
 
@@ -130,9 +125,23 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - Lir: DTLS and UDP for `dannan::listen` stay unscheduled until a consumer needs them; the
   helper's retire command (`lir-node --retire` carries it until then).
 
+- **Agreement: different slots of one space served at once** (Dagda, 2026-12-10; for Kvasir and Ath;
+  proposed, the maintainer to confirm). Read, not measured: `Space::next` runs one request at a
+  time, so a space has one keep in flight and a durable store cannot share a sync.
+  - Shape: offered only to a store that says it allows it, off by default; order kept within a slot.
+    A virtual on `AcceptorStore` changes the ABI, hence a minor.
+  - Each request touches one slot, so none found needs the space quiet. A store must raise its floor,
+    never assign it; `MemoryStore::keep` assigns, so it changes before it may opt in.
+  - Today's way round: keys split over several served spaces whose stores share one log.
+- **Agreement: a message too large to send is told as silence** (the same question). An accept over the
+  session's outbound bound (120 MiB at the defaults) is refused before it is sent, `send_accept_to`
+  drops the reason, and the change retries to its deadline. Report it at once, naming the bound; a
+  failing test first. `max_value` (256 MiB) is above what a default session carries, and a transfer's
+  accept has no byte bound. Proposed, the maintainer to confirm.
+
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
-- **Lir**: atomic commit (0.15.0), then the prefix guard (0.16.0; Lir builds nothing until it
+- **Lir**: the simulated clocks are pushed (its two slow-peer tests to be rerun); atomic commit (0.15.0), then the prefix guard (0.16.0; Lir builds nothing until it
   ships); the helper's retire command and DTLS/UDP after it.
 - **Mimir**: atomic commit and node admission (0.15.0); the Registers slot function (0.16.0);
   repins at 0.15.0 as a whole-cluster restart.
@@ -157,6 +166,7 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - **Macha**: D1's design note, after 0.15.0.
 
 **Waiting on the maintainer**
+- **0.16.0's two agreement items** above, and Aonbharr's Host and absolute-form work: confirm.
 - **Dependabot:** Dannan's two pull requests (actions/checkout 4 to 7, codecov-action 5 to 7) are
   held.
 - **The open defect:** a retiring session can close "peer closed" instead of "retired".
