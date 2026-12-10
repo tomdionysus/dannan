@@ -3,8 +3,9 @@
 Last updated: 2026-12-10, 22:35Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (0608051, local only), which
-also holds step 4's later fixes: its design note's steps 1 to 4 are written. One queue on build-3 proves both (`queue14.sh`,
-step 4). **Next: d1green, the first build of it all; then the squash of step 4.**
+also holds step 4's later fixes: its design note's steps 1 to 4 are written. d1green, the first build of it
+all, did not compile (step 4); the faults are mended in the worktree. **Next: one green build of the branch's head, which
+stands for d1green and g1green; the reds; then the squash of step 4.**
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -55,9 +56,9 @@ and the rest).
   one set that each hold one acceptor block each other, as they do today.
 - Open: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a suspend where the
   steady clock does not. A paused virtual machine would remain.
-- **Owed to the gate report (the coordinating session, 2026-12-10): all members restarting together.** Show by a test
-  that members which kept their state come up and do not wait on each other, and say what happens when every member
-  lost it: by reading, none is ready, so no `recover()` finds its majority and each ends at its deadline. 0.15.0's upgrade page
+- **Owed to the gate report (the coordinating session, 2026-12-10): all members restarting together.** The tests are
+  written on `feature/admission`, not yet run: `Recovery.MembersThatKeptTheirState*` (two of three commit at once) and
+  `Recovery.MembersThatAllLostTheirState*` (each ends at its deadline saying why, none made ready). 0.15.0's upgrade page
   says that a member that recovers takes at least 11 s longer to vote, and that a shorter deadline is refused. It also
   says, in one sentence, that with every member's state lost `recover()` ends at its deadline, and what the operator does
   then (the coordinating session, 2026-12-10: a sentence, not new code for 0.15.0).
@@ -120,10 +121,12 @@ found to call it.
        answers still due, each within its round. A member that is silent, or that took it, still makes it unknown.
      - The tests' own: `Agreement.ASenderOutsideTheSet*` (a version), `RegistersTxn` (two) and `OlderWins.AnOlder*` (9b18ccc)
        bounded by steps, now by time.
-   - **The proof of steps 4 and 5: `queue14.sh`** (22:35Z, after p4red; it replaced queues 3 to 13, whose green builds the last
-     one covers). Trees in `/root/dannan-txn-src/<step>/`, results in `/root/dannan-txn/build/t-<step>.log` (`-build`, `-run`
-     beside it), ending with DONE. It stops if d1green does not build. Reds from before 960c588 also show p3green's failures.
-     - p4red (done): the 17 `Stepwise.*` red, and p3green's seven. **d1green** (cdf52b2): all green, no warnings.
+   - **The proof of steps 4 and 5.** `queue14.sh` and `queue15.sh` were stopped when d1green (cdf52b2) did not build:
+     `Seed` stood in the middle of agreement.cpp's `Request`, so its positional initialisers no longer fitted. Every red tree
+     since ab300c9 has the fault, and `build/fix_request.py <tree>` mends it there. A new queue runs the head first, then the
+     same reds. Trees in `/root/dannan-txn-src/<step>/`, results in `/root/dannan-txn/build/t-<step>.log` (`-build`, `-run`
+     beside it), ending with DONE. Reds from before 960c588 also show p3green's failures.
+     - p4red (done): the 17 `Stepwise.*` red, and p3green's seven. **The head**: all green, no warnings.
      - d1red: `Admission.AFirstNodeThatLeavesTheSlotBe*` alone. m2red: `Registers.AChangeInOneRoundFollowsAMove` alone.
      - adbroken (the driver names the wanted set as the one that serves): `Admission.TwoSidesThatWant*`, and tests that expect a move.
      - s3red: `SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone. s2broken, s1broken: the `SeedSending.*` and
@@ -161,8 +164,8 @@ found to call it.
    - fbe91d3: `seed()` no longer tells a set whose move is pending as the one that serves: until it is settled the older set may.
    - **A merging store (Mimir's)** merged the value it was given into a forgotten name's, left from before the slot moved. 0608051:
      the acceptor says `AcceptorState::replaces` with a value where what is held no longer counts (an accept, a seed, a catch-up);
-     what still counts is merged as before. `queue15.sh`, after queue14: g1red (four `FormerMember.AMergingStore*`,
-     `Reconfiguration.AnAcceptSays*`, `Seeding.AFormerMembersOlderState*` red, no other), g1green all green.
+     what still counts is merged as before. In the same queue, g1red (four `FormerMember.AMergingStore*`,
+     `Reconfiguration.AnAcceptSays*`, `Seeding.AFormerMembersOlderState*` red, no other).
      To tell Mimir: honour `replaces`; and a merge write counts as replicated only on a replica whose state for the name has the
      `set_version` of the set that serves the slot, since an older state is answered as never accepted.
    - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
