@@ -13,9 +13,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
+#include <future>
+#include <thread>
+#include <vector>
 
 #include "dannan/contract/hlc.h"
+#include "dannan/contract/time_wait.h"
 #include "dannan/test/fixtures/sim/nodes.h"
 
 namespace dannan::test::sim {
@@ -113,6 +118,69 @@ TEST(SimClock, ANodeAloneAmongDepartedMembersIssues) {
   ASSERT_EQ(view.stand_down(nodes.id(1)).outcome, membership::StandDown::Outcome::stood_down);
   ASSERT_TRUE(world.run_until([&] { return in_bounds(nodes, 2); }, 20'000'000));
   EXPECT_NO_THROW((void)nodes.node(2).context().hlc().now());
+}
+
+// The port says every TimeSource is thread-safe, and a component ends its waits on threads of its own
+// (Lir, 2026-12-10: Dagda's, while the world stepped; a crash). An unwatch begun while another wait
+// is being added waits for it, rather than change the map under it.
+TEST(SimClock, AnUnwatchOnAnotherThreadWaitsForTheWaitBeingAdded) {
+  struct Hooked final : WorldClock {
+    using WorldClock::WorldClock;
+    contract::TimePoint now() const noexcept override { return contract::TimePoint(std::chrono::milliseconds(world().now_ms())); }
+    uint64_t world_ms(uint64_t remaining) const noexcept override {
+      if (adding) adding();
+      return remaining;
+    }
+    std::function<void()> adding;
+  };
+  World world(16);
+  Hooked time(world);
+  const auto first = time.wake_at(time.now() + 10ms, [] {});
+  std::thread other;
+  std::promise<void> begun;
+  std::promise<void> ended;
+  auto after = ended.get_future();
+  bool changed_under_it = false;
+  time.adding = [&] {
+    other = std::thread([&] {
+      begun.set_value();
+      time.unwatch(first);
+      ended.set_value();
+    });
+    begun.get_future().wait();
+    // Real time, as the other thread is real: with no lock it ends at once.
+    changed_under_it = after.wait_for(300ms) == std::future_status::ready;
+  };
+  const auto second = time.wake_at(time.now() + 20ms, [] {});
+  time.adding = {};
+  other.join();
+  EXPECT_FALSE(changed_under_it);
+  time.unwatch(second);
+  EXPECT_FALSE(world.step()) << "an event was left behind";
+}
+
+// Waits started and cancelled on threads of their own while the world steps and the clock is set on.
+// The race is TSan's to see; here, that each one either ran or was cancelled, and nothing is left.
+TEST(SimClock, WaitsMayBeStartedAndCancelledOnOtherThreadsWhileTheWorldSteps) {
+  World world(17);
+  NodeClock time(world, 0, 200);
+  std::atomic<int> running{4};
+  std::vector<std::thread> threads;
+  for (int t = 0; t < 4; ++t)
+    threads.emplace_back([&world, &time, &running, t] {
+      for (int i = 0; i < 2000; ++i) {
+        const auto wait = contract::TimeWait::start(world.io.get_executor(), time, time.now() + std::chrono::milliseconds(1 + (i * 7 + t) % 50), [] {});
+        if (i % 3) wait->cancel();
+      }
+      --running;
+    });
+  while (running.load() > 0) {
+    (void)world.step();
+    time.step(1);
+  }
+  for (auto& thread : threads) thread.join();
+  world.run_until([] { return false; }, 1'000'000);
+  EXPECT_FALSE(world.step()) << "an event was left behind";
 }
 
 TEST(SimClock, OneNodeIsWithinBoundsAlone) {
