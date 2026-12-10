@@ -64,9 +64,16 @@ Mimir's fix turns out to need a change here.
     fast path (its reservation is at a majority); any name `catch_up()` is given.
   - The 2026-11-17 review's "a majority of the others always meets every quorum the wiped node was
     part of" is right for a quorum already complete, not for one still being collected.
-  - The test, next: five nodes in `sim_agreement_test.cpp`'s cluster (`fixtures/sim/agreement.h`:
-    `call()` sends a prepare or accept by hand, so Q can be played by the test, its late prepare to C
-    sent after S commits). S's commit must still be read afterwards. It must fail first.
+  - The test, next (not written): `Recovery.APromiseForgottenInARestartIsNotCounted` in
+    agree_registers_test.cpp, on the simulator with a real proposer, since the fix is in `Run`.
+    - Fixture first: `Cluster::hold(from, to)` and `release(from, to)` in fixtures/sim/agreement.h, so
+      a request waits and arrives later (`block()` loses it).
+    - Five nodes, `max_delay_ms` 1, `tuning_for` giving `first_round` 30 s. Commit a value in slot 0
+      from D; raise Q's counter with some 50 changes in slot 1 (another slot, so R's read of slot 0
+      keeps a low ballot). Hold Q to C, D and E; start Q's append; run until Q has R's promise; cut Q
+      and R apart; crash R, restart it wiped and not ready, recover it; D appends; release Q's
+      prepares. The final read must hold both appends. It must fail first, with D's lost.
+    - Then one for the margin, and one for an answer handled after the deadline by a paused process.
   - The fix I expect to propose, with no wire change: a promise counts only for a fixed time after it
     was asked for, and a recovering node waits that long before its first read; the cost is that wait
     on every recovery. It changes `catch_up()`'s contract or `recover()` alone, which is to be settled
@@ -75,6 +82,18 @@ Mimir's fix turns out to need a change here.
     The coordinating session prefers the first way (2026-12-10), on two conditions: the wait is on the
     injected clock, and the proposer's expiry and the recovering node's wait come from one constant,
     with a margin for clocks that run at different rates.
+  - The fix's shape, settled by reading 2026-12-10, to be confirmed after the red test. One constant,
+    `promise_life` (10 s proposed), not a tuning. In `Run::prepared`, a prepare majority not complete
+    within it of the attempt's begin is dropped and the attempt begun again under a new ballot, judged
+    by the clock as the answer is handled; `round()` while preparing is at most it. `recover()` waits
+    it and a tenth more, from its call, before the first page; a cluster of one does not wait.
+    - Only the collecting of promises is bounded. Accepts and fetches are not, so large values are not
+      limited by it: once a prepare majority is complete the recovery read meets it, so a forgotten
+      accept, or a forgotten reservation of the fast path, is safe.
+    - Its limit, to tell the coordinating session: it trusts a steady clock that does not stop. A
+      proposer whose whole machine is suspended, clock and all, could still count a stale promise.
+      Only incarnations on the wire close that.
+    - `catch_up()` alone does not wait: its doc must say what a caller recovering by hand owes.
   - Mimir (2026-12-10) proposes the same wait, before names are asked for, longer than the longest
     proposer's deadline. Sound for B, but not a substitute for A: a late accept at b can arrive after
     its proposer gave up, and nothing makes the ballot committed meanwhile higher than b, so the
@@ -83,6 +102,11 @@ Mimir's fix turns out to need a change here.
     `accepted`, `fetched_piece`), so a process paused past it can count an answer already queued
     before its timer runs. Test first.
   - Mimir is to be sent the shape of the wait (who sets its length) before it is built.
+- Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
+  when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
+  in two copies detects a damaged tail (its option 2), as treating every dropped tail as lost state
+  would leave a whole cluster unready after a power cut: `recover()` needs a majority of ready peers,
+  which agreement.h should say.
 - **Told (2026-12-10):** Mimir (ask both peers; list names holding only a promise, which
   `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
   the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
