@@ -1,12 +1,14 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:50Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. The
+Last updated: 2026-12-10, 21:05Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. The
 `forget()` fix below is written here, uncommitted (agreement.{h,cpp}, agree_registers_test.cpp, CHANGELOG.md). On build-3
-`queue.sh` builds atomic commit's five commits in turn, then `forget-queue.sh` runs the `forget()` test without its fix
-(`/root/dannan-crypto/build/forget-red-run.log`: only `Registers.AForgetTakenBeforeANewerWriteLeavesIt` may fail) and with it
-(`forget-green-run.log`: all pass); commit and push it then, and tell the coordinating session. In hand: the `Registers`
-calls' code in `build/wt-atomic` (agreement.{h,cpp}, registers.cpp, caspaxos.cpp): their tests, declarations and stubs are
-committed there, red (1f621f7, not yet compiled). Then the stepwise `Transaction`, the same way.
+`forget-queue.sh` runs its test without the fix (`/root/dannan-crypto/build/forget-red-run.log`: only
+`Registers.AForgetTakenBeforeANewerWriteLeavesIt` may fail) and with it (`forget-green-run.log`: all pass); commit and push
+it then, and tell the coordinating session. After it `queue2.sh` builds atomic commit's steps in turn
+(`/root/dannan-txn/build/t-<step>.log`): 70eade5, a9388b7, 7705b6a, 6a27e1a and 7cdf3a2, then the `Registers` calls without
+their code (p3red) and with it (p3green). A first run of the five did not compile: the test used wire.h's bounds without its
+include, which is in every step now. In `build/wt-atomic` (local only) the `Registers` calls are written (2ee960f), not yet
+compiled. In hand: the stepwise `Transaction`, tests and declarations first.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -487,6 +489,9 @@ once they are on apt.
 
 ## Decisions
 
+- **A `Registers` facade holds the agreement's core weakly, and each call holds it strongly while it runs** (2026-12-10).
+  An idle facade so keeps nothing alive past the node, whose io context must outlast the core's strand. A call made once
+  the Agreement has gone is refused at once, saying so. `found_on()` alone keeps the reference.
 - **A change committed under a lock is told as committed, with the value the lock kept, and is not tried again**
   (2026-12-10). The caller's function is never shown an intent, and returning one fails the change, so a committed change or
   forget whose value is an intent was accepted before the lock was laid. Tried again it would be applied twice. Only a
