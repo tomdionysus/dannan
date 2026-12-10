@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (recovery's two defects come first, into 0.15.0; 0.14.2 is held).
+Last updated: 2026-12-10, 20:10Z (recovery's gaps are all proven red; their fix is written, not built).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -123,21 +123,22 @@ README says so, and asks for no 0.14.x fix.
       build-3 already holds, then build and run these, then commit B alone and tell those waiting on it.
     - The red runs and the undo proof of steps 2 and 3 are one script, `build/proof.sh` in
       `/root/dannan-crypto` on build-3 (third build, undo, each test red alone, restore, green; writes
-      `proof.log`, ending in DONE). Running from 20:00Z; its first start (19:57Z) stopped on a test that
-      did not compile (`Paths.NeedTheNodesTime`, fixed).
+      `proof.log`, ending in DONE). Its red run (20:08Z) is as designed: 39 passed, 3 failed, which are B's
+      test, `Recovery.ATransferPreparedBeforeARestartLosesNoWrite` (the empty slot) and
+      `Recovery.ASlotMovedOnTheLostNodesVoteStaysMoved`. The undo runs follow it.
   - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
     forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
     slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
     ballot is above b there and is installed at N as each name's promise and the slot's floor, so Q's
     accept is refused; the pages list promise-only names. It is to be a test beside B's.
-  - **The empty slot (a gap, by reading, 2026-12-10, not proven; part of B).** `catch_batch` skips a
+  - **The empty slot (a gap, proven red 2026-12-10, 20:08Z; part of B).** `catch_batch` skips a
     slot with no names, so a transfer's promise there is not relearnt and no floor is set. Three nodes:
     P prepares a transfer under b at N and A and sees nothing; N forgets and recovers; Q at b' < b
     commits a new name at N and B; P's accepts then commit the transfer without it: a lost write. Likely
     fix: catch such a slot up once with no names, as `on_prepare` still checks the slot's promise and the
     floor. The wire accepts a read of no names. Should it need a wire change after all, the coordinating
     session is told before it is written.
-  - **The moved slot (a gap, by reading, 2026-12-10, not proven; part of B).** `recover()` skips a slot
+  - **The moved slot (a gap, proven red 2026-12-10, 20:08Z; part of B).** `recover()` skips a slot
     when the highest record paged leaves this node out, though this node may have lost what that record
     rests on, and a names answer does not say whether the move is pending.
     - Committed on the lost node's vote: old set {W, N, P}, the move taken by P and N, its settle lost to
@@ -275,15 +276,19 @@ README says so, and asks for no 0.14.x fix.
      `.AnIntentsRecordIsReadAndAbortedOnlyWhenItMayBe`, `.NoIntentIsLaidBeforeTheRecord`,
      `.ResolvesPastTheCallersDeadline`. The corrections (03e30da) are synced there; `build/green.sh`
      builds and runs them when the proof ends, into `build/green.log`.
-   - Then the additions. c469aa4 is their red state, not compiled: archive that commit (not the working
+   - Then the additions. 70eade5 is their red state, not compiled: archive that commit (not the working
      tree) to `/root/dannan-txn` and run `Txn*:Intents*:Transact*:Snapshots*:Changes.AFunction*` red.
-     Their code is being written in `build/wt-atomic`, uncommitted until that run. Written: the bounds
-     (`max_txn_parts`, names with the record counted, `record_size()` over `max_value`), the throwing
-     `decode_intent()` with `is_intent()` for the mark alone, no notice for a reserved name, `Run::ran()`
-     round the owner's functions, and the decide's stamp worked out in the change. Still to write:
-     `txn_state()`'s `at`; an unreadable record told by `txn_state()` and `txn_abort()`; whether
-     `decided()` and `settle()` can be handed one (every change here is repeatable, so perhaps never);
-     a test of `record_size()` against `encode_record()`; the header and CHANGELOG text on a throw.
+     Their code is written in `build/wt-atomic` (2026-12-10, 20:07Z), uncommitted until that run and never
+     compiled: the bounds, the throwing `decode_intent()`, no notice for a reserved name, `Run::ran()`
+     round the owner's functions, the decide's stamp worked out in the change, `txn_state()`'s `at`, and
+     a record that cannot be read told by every reader of one (`Transacting::standing()`). Left: the
+     CHANGELOG entry.
+   - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
+     `Attempt::change_bases()` commits what it finds unchanged when an earlier accept of the change is
+     under every base (`Earlier::in`), before the function is run. So a lock can commit over a value
+     another has written since; `locked_part()` now counts that as a part that failed. Test:
+     `Transact.ALockTakenBackBeforeItIsHeardAborts`. The comment on `Changed::repeatable` says the
+     function always runs again; correct it in the same commit.
    - **A `Change` or a `Reduce` that throws is caught nowhere in `Run`** (by reading, 2026-12-10): it
      leaves through the strand into the node's io loop, or, when it is a `net::DecodeError`, is taken
      for a malformed answer and retried. Test: `Changes.AFunctionThatThrowsFailsTheChangeAndNotTheNode`
@@ -594,6 +599,10 @@ once they are on apt.
 
 ## Decisions
 
+- **A transaction's record is measured, not encoded twice** (2026-12-10): `record_size()` gives its
+  size, since a record may be as large as one value, 256 MiB.
+- **A value so near `max_value` that its intent passes the bound is left as it is** (2026-12-10): its
+  lock waits out the deadline, like any accept too large, until 0.16.0's item that tells one at once.
 - **The recovery fixes go into 0.15.0, not a 0.14.2** (the coordinating session, 2026-12-10): no
   product calls `recover()` yet, and Mimir can fix its own recovery on 0.14.1.
 - **The simulated clock is made thread-safe** (settled 2026-12-10; Dagda and the coordinating session
