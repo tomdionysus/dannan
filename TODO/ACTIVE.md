@@ -38,7 +38,8 @@ and the rest).
      simulation's clocks (efe1126, Lir told).
    - `build/step.sh <name> <filter>` on a Pi builds `dannan_tests` and runs the filter, its summary in
      `build/<name>.log` (ends with DONE) and the whole run in `build/<name>-run.log`.
-   - **In progress: the `null_sink` defaults** (read and designed 2026-12-10, no code written).
+   - **In progress: the `null_sink` defaults** (2026-12-10: the library is written, uncommitted and
+     never built, by `build/null_sink_lib.py`, already run; left: node.cpp, tests, examples, docs).
      - `status::null_sink()` (a function-static) goes; `status::NullSink`, a public final class in
        `status/log.h`, is what a root makes when it wants no log. `ScopedLogger`'s refusal of a null
        sink names its scope, so a component given none says which.
@@ -299,6 +300,9 @@ once they are on apt.
 
 ## Decisions
 
+- **Every component requires a log sink; a root that wants none makes a `status::NullSink`**
+  (settled 2026-12-10, under the maintainer's IoC rule): the old default was a function-static, and
+  a component left without a log was silent with nothing to say so.
 - **A component that cannot apply a socket option returns what happened, and its owner logs it**
   (settled 2026-12-10, under the maintainer's IoC rule): a process-wide "already warned" flag is
   static state, and it hid the warning from every node but the first.

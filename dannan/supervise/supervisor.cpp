@@ -62,9 +62,17 @@ struct Supervisor::Entry {
   std::jthread lifecycle;
 };
 
-Supervisor::Supervisor(SupervisorOptions options) : _options(std::move(options)), _log(_options.log ? _options.log : status::null_sink(), "subsystem") {
-  if (!_options.time) throw std::invalid_argument("a supervisor needs a time source (SupervisorOptions::time)");
+namespace {
+
+SupervisorOptions checked(SupervisorOptions options) {
+  if (!options.time) throw std::invalid_argument("a supervisor needs a time source (SupervisorOptions::time)");
+  if (!options.log) throw std::invalid_argument("a supervisor needs a log (SupervisorOptions::log; status::NullSink for none)");
+  return options;
 }
+
+}  // namespace
+
+Supervisor::Supervisor(SupervisorOptions options) : _options(checked(std::move(options))), _log(_options.log, "subsystem") {}
 
 Supervisor::~Supervisor() { stop(); }
 

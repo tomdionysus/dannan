@@ -131,6 +131,8 @@ struct Node {
     self.id = identity::NodeId::random();
     self.host = "127.0.0.1";
     self.capabilities = capabilities;
+    // A test that reads the log sets it in the tuning; the rest want none.
+    if (!tuning.log) tuning.log = std::make_shared<status::NullSink>();
     const auto key = cluster_key(io.crypto.suite());
     ServerOptions server_options;
     server_options.time = &real_time;
@@ -201,6 +203,18 @@ bool eventually(const std::function<bool()>& condition) {
     std::this_thread::sleep_for(5ms);
   }
   return condition();
+}
+
+TEST(Client, NeedsALog) {
+  Io io;
+  ClientOptions without;
+  without.time = &real_time;
+  try {
+    Client client(io.context, without);
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("ClientOptions::log"), std::string::npos) << refused.what();
+  }
 }
 
 // a's writes of a frame class, for a stepper. a records a write's progress when

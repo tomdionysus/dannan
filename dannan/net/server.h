@@ -52,7 +52,7 @@ struct ServerOptions {
   std::shared_ptr<sched::BufferPool> buffers;
   std::shared_ptr<TransportTraffic> traffic;
   const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
-  // Where the server writes its journal lines; none, nowhere.
+  // Where the server writes its journal lines. Required; null is std::invalid_argument.
   std::shared_ptr<status::LogSink> log;
   // Where the workers' faults are recorded; none, nowhere readable.
   supervise::SupervisedThreads* threads = nullptr;

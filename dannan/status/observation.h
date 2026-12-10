@@ -167,8 +167,8 @@ std::string render_event(const ObservationEvent& event);
 // waits on the file.
 class ObservationLog {
  public:
-  ObservationLog(storage::FileSystem& files, std::filesystem::path path, uint64_t max_bytes, std::shared_ptr<LogSink> journal = nullptr)
-      : _files(files), _path(std::move(path)), _max_bytes(max_bytes), _journal(journal ? std::move(journal) : null_sink(), "observation") {}
+  ObservationLog(storage::FileSystem& files, std::filesystem::path path, uint64_t max_bytes, std::shared_ptr<LogSink> journal)
+      : _files(files), _path(std::move(path)), _max_bytes(max_bytes), _journal(std::move(journal), "observation") {}
   const std::filesystem::path& path() const noexcept { return _path; }
   const ScopedLogger& journal() const noexcept { return _journal; }
   void append(const std::string& line);

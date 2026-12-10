@@ -181,7 +181,7 @@ TEST(DialBack, IsRateLimitedPerAskingPeer) {
         probed.push_back(endpoint);
         return std::string();
       },
-      &time);
+      &time, std::make_shared<status::NullSink>());
   const auto request = encode_dial_back_request({"10.0.0.2", 7437});
   const auto first = responder.answer(id(2), request);
   ASSERT_EQ(first.outcome(), net::Handled::Outcome::processed);
@@ -193,6 +193,12 @@ TEST(DialBack, IsRateLimitedPerAskingPeer) {
   EXPECT_EQ(responder.answer(id(2), request).outcome(), net::Handled::Outcome::processed);
   EXPECT_EQ(probed.size(), 3u);
   EXPECT_EQ(net::refusal_of(responder.answer(id(4), encode_dial_back_request({"", 0})).reply())->status, 400);
+}
+
+TEST(DialBack, NeedsALog) {
+  test::SteppedTime time;
+  const auto probe = [](const net::Endpoint&, const identity::NodeId&) { return std::string(); };
+  EXPECT_THROW(DialBackResponder(10s, probe, &time, nullptr), std::invalid_argument);
 }
 
 // A gateway that does what a test says.
@@ -234,6 +240,10 @@ ConnectivityConfig upnp_on() {
   return config;
 }
 
+TEST(PublicConnectivity, NeedsALog) {
+  EXPECT_THROW(PublicConnectivity({}, id(1), {"10.0.0.1", 7437}, nullptr, nullptr, nullptr, &real_wall, nullptr), std::invalid_argument);
+}
+
 // Status reads what is known: a probe in progress, however slow, delays no one.
 TEST(PublicConnectivity, StatusNeverWaitsOnAProbe) {
   test::Gate gate;
@@ -245,7 +255,7 @@ TEST(PublicConnectivity, StatusNeverWaitsOnAProbe) {
         gate.enter_and_wait();
         return true;
       },
-      &real_wall);
+      &real_wall, std::make_shared<status::NullSink>());
   std::thread prober([&] { (void)connectivity.refresh(true, true); });
   ASSERT_TRUE(gate.wait_for_entries(1));
   auto read = std::async(std::launch::async, [&] { return connectivity.status(); });
@@ -300,7 +310,7 @@ TEST(PublicConnectivity, AnExternalIpIsJournalled) {
 TEST(PublicConnectivity, AdvertisesAMappingItMadeAndRemovesItOnExit) {
   auto gateway = std::make_shared<FakeGateway>();
   {
-    PublicConnectivity connectivity(upnp_on(), id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall);
+    PublicConnectivity connectivity(upnp_on(), id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>());
     const auto status = connectivity.refresh(false);
     EXPECT_TRUE(status.upnp.mapping_active);
     EXPECT_TRUE(status.upnp.mapping_owned);
@@ -313,7 +323,7 @@ TEST(PublicConnectivity, AdvertisesAMappingItMadeAndRemovesItOnExit) {
 TEST(PublicConnectivity, NamesWhyAMappingIsNotThere) {
   auto gateway = std::make_shared<FakeGateway>();
   gateway->existing = Gateway::Mapping{"192.168.1.99", 7437, {}};
-  PublicConnectivity elsewhere(upnp_on(), id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall);
+  PublicConnectivity elsewhere(upnp_on(), id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>());
   auto status = elsewhere.refresh(false);
   EXPECT_EQ(status.upnp.error_code, "port_mapped_elsewhere");
   EXPECT_EQ(status.advertised_source, "configured");
@@ -335,12 +345,12 @@ TEST(PublicConnectivity, ItsOwnStaleMappingIsReplacedOnlyWhenAsked) {
   auto config = upnp_on();
   config.upnp.description = "lugh-node 7437";
   gateway->existing = Gateway::Mapping{"192.168.1.99", 7437, "lugh-node 7437"};
-  PublicConnectivity left(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall);
+  PublicConnectivity left(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>());
   EXPECT_EQ(left.refresh(false).upnp.error_code, "port_mapped_elsewhere");
   EXPECT_EQ(gateway->deletes, 0);
   config.upnp.replace_own = true;
   {
-    PublicConnectivity replaced(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall);
+    PublicConnectivity replaced(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>());
     const auto status = replaced.refresh(false);
     EXPECT_TRUE(status.upnp.mapping_active) << status.upnp.error;
     ASSERT_TRUE(gateway->existing);
@@ -349,7 +359,7 @@ TEST(PublicConnectivity, ItsOwnStaleMappingIsReplacedOnlyWhenAsked) {
   }
   gateway->existing = Gateway::Mapping{"192.168.1.99", 7437, "someone else"};
   const auto deletes = gateway->deletes;
-  PublicConnectivity theirs(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall);
+  PublicConnectivity theirs(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>());
   EXPECT_EQ(theirs.refresh(false).upnp.error_code, "port_mapped_elsewhere");
   EXPECT_EQ(gateway->deletes, deletes);
 }
@@ -359,14 +369,15 @@ TEST(PublicConnectivity, FallsBackToTheExternalAddress) {
   ConnectivityConfig config;
   config.external_ip.enabled = true;
   PublicConnectivity found(
-      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) { return std::string("198.51.100.7"); }, nullptr, &real_wall);
+      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) { return std::string("198.51.100.7"); }, nullptr, &real_wall,
+      std::make_shared<status::NullSink>());
   auto status = found.refresh(false);
   EXPECT_EQ(status.advertised.host, "198.51.100.7");
   EXPECT_EQ(status.advertised.port, 7437);
   EXPECT_EQ(status.advertised_source, "external_ip");
   PublicConnectivity failing(
       config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) -> std::string { throw std::runtime_error("no route"); },
-      nullptr, &real_wall);
+      nullptr, &real_wall, std::make_shared<status::NullSink>());
   status = failing.refresh(false);
   EXPECT_EQ(status.external_ip.error_code, "lookup_failed");
   EXPECT_EQ(status.advertised_source, "configured");
@@ -386,7 +397,7 @@ TEST(PublicConnectivity, EachFamilysAddressIsKeptWithWhenItWasSeen) {
         if (!six_works) throw std::runtime_error("no IPv6 route");
         return "2001:db8::7";
       },
-      nullptr, &wall);
+      nullptr, &wall, std::make_shared<status::NullSink>());
   auto status = both.refresh(false);
   EXPECT_EQ(status.advertised.host, "198.51.100.7");
   ASSERT_TRUE(status.external_ip.v4);
@@ -403,7 +414,8 @@ TEST(PublicConnectivity, EachFamilysAddressIsKeptWithWhenItWasSeen) {
   // Asked for one family, only it is looked up; an answer of the other family is refused.
   config.external_ip.family = AddressFamily::v6;
   PublicConnectivity six(
-      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) { return std::string("198.51.100.7"); }, nullptr, &real_wall);
+      config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) { return std::string("198.51.100.7"); }, nullptr, &real_wall,
+      std::make_shared<status::NullSink>());
   status = six.refresh(false);
   EXPECT_EQ(status.external_ip.error_code, "lookup_failed");
   EXPECT_FALSE(status.external_ip.v4);
@@ -417,7 +429,7 @@ TEST(PublicConnectivity, TheSelfProbeConnectsToTheAdvertisedEndpoint) {
   boost::asio::ip::tcp::acceptor listening(io, {boost::asio::ip::address_v4::loopback(), 0});
   const auto port = listening.local_endpoint().port();
   ConnectivityConfig config;
-  PublicConnectivity connectivity(config, id(1), {"127.0.0.1", port}, nullptr, nullptr, tcp_self_probe, &real_wall);
+  PublicConnectivity connectivity(config, id(1), {"127.0.0.1", port}, nullptr, nullptr, tcp_self_probe, &real_wall, std::make_shared<status::NullSink>());
   EXPECT_EQ(connectivity.probe(false).self_probe, "disabled");
   EXPECT_EQ(connectivity.probe(true).self_probe, "reachable");
   listening.close();
@@ -528,14 +540,14 @@ TEST(PublicConnectivity, ARemovalTheGatewayRefusesIsSaidWithItsCode) {
 TEST(PublicConnectivity, NamesAMappingThatCouldNotBeVerified) {
   auto gateway = std::make_shared<FakeGateway>();
   gateway->forgets = true;
-  PublicConnectivity connectivity(upnp_on(), id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall);
+  PublicConnectivity connectivity(upnp_on(), id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>());
   const auto status = connectivity.refresh(false);
   EXPECT_EQ(status.upnp.error_code, "mapping_verification_failed");
   EXPECT_FALSE(status.upnp.mapping_active);
 }
 
 TEST(PublicConnectivity, NamesAGatewayItWasBuiltWithout) {
-  PublicConnectivity connectivity(upnp_on(), id(1), {"10.0.0.1", 7437}, nullptr, nullptr, nullptr, &real_wall);
+  PublicConnectivity connectivity(upnp_on(), id(1), {"10.0.0.1", 7437}, nullptr, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>());
   EXPECT_EQ(connectivity.refresh(false).upnp.error_code, "support_not_built");
 }
 

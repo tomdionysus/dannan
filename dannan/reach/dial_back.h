@@ -40,9 +40,8 @@ class DialBackResponder {
   // Returns the reason the probe failed, empty on success.
   using Prober = std::function<std::string(const net::Endpoint& endpoint, const identity::NodeId& expected)>;
 
-  DialBackResponder(std::chrono::milliseconds min_interval, Prober prober, const contract::TimeSource* time,
-                    std::shared_ptr<status::LogSink> log = nullptr)
-      : _min_interval(min_interval), _prober(std::move(prober)), _time(time), _log(log ? std::move(log) : status::null_sink(), "connectivity") {}
+  DialBackResponder(std::chrono::milliseconds min_interval, Prober prober, const contract::TimeSource* time, std::shared_ptr<status::LogSink> log)
+      : _min_interval(min_interval), _prober(std::move(prober)), _time(time), _log(std::move(log), "connectivity") {}
 
   // processed (the reply), or failed: 400 for a request without an
   // address, 429 inside the interval.

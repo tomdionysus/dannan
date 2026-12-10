@@ -150,7 +150,7 @@ struct ClientOptions {
   // for none. A type's registration may name its own, as for the deadlines.
   std::chrono::milliseconds control_stall_notice{0};
   std::chrono::milliseconds data_stall_notice{0};
-  // Where the client writes its journal lines; none, nowhere.
+  // Where the client writes its journal lines. Required; null is std::invalid_argument.
   std::shared_ptr<status::LogSink> log;
   // Health: every heartbeat each peer with a route is pinged on each lane
   // it has; a ping that hangs is abandoned after dead_after / ping_attempts
