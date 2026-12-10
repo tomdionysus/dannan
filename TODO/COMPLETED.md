@@ -3,6 +3,25 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: the audit's fixes, 2026-12-10
+
+On `feature/crypto-ports`, each its own commit with its CHANGELOG entry. Gate so far (not the release gate): the
+restored tree built and its 17 named tests passed on arm64; before that, with every fix undone and a breach of each
+IoC rule planted, each named test failed, run alone. Not shown to fail that way, as planned:
+`Node.TwoClustersInOneProcess*` (nothing was wrong), `SimClock.WaitsMayBe*` (its race shows under TSan only, to be run
+before the gate) and `Argon2idSaysWhy*` (its call is new).
+
+- 6762b9e: the simulated clock is thread-safe, as `contract::TimeSource` promises (Lir: `WorldClock::unwatch` from a
+  thread of Dagda's while the world stepped). Lir's crashing test failed 3 of 3 before and passed 10 of 10 with it.
+- 7be4c0f: the log sinks on the root's wall clock. f5282c2: the level 0 paths on the node's clock. 29c77c1:
+  `ThreadCpuReporter`'s clock and reader, and the IoC check (`dannan/test/ioc_check_test.cpp`).
+- 9b831db: a clock ceiling without key custody that is there and cannot be read refuses the start.
+- 706a7ab: several nodes in one process, tested and documented (Ath).
+- cbc872e: an observation log's refused rotation is warned of once per run of refusals.
+- 1e37599: the simulated transport keeps a call's no-progress watch by the client's own rule (Dagda). The stall
+  notice is not simulated: it is a journal line and changes no call's outcome.
+- 5ed0e12: a stored password past the cost ceiling is told from a wrong one; `StandardSuite` takes the ceiling.
+
 ## The squash-merged branches deleted after a check, 2026-12-10
 
 The maintainer's ruling, relayed by the coordinating session: "Delete after a check", the check being that a
