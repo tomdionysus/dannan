@@ -15,6 +15,11 @@ The state directory holds everything the node must keep: the lock that stops two
 it at once, the id, the roster, telemetry, the inbound answer, and, with key custody, the sealed
 keys and counters. Two nodes never share one.
 
+A process may run several nodes, of one cluster or of several (one daemon on two clusters, say). Give
+each its own state directory, port, cluster key and root dannan::Ports; they may share an io context.
+Nodes hold nothing in common beyond what their roots hand them: no roster, log line or stop of one
+reaches another.
+
 ## How nodes prove who they are
 
 Version 1 of the wire uses a **cluster key**, a secret every node of the cluster holds
