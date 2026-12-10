@@ -485,7 +485,7 @@ once they are on apt.
 ## State
 
 - **Releases:**
-  - 0.14.1 is the last release. It is on apt for both architectures; amd64 stays at 0.14.1.
+  - 0.14.1 is the last release. It is on apt for both architectures.
   - 0.13.x stays on Debian's Boost 1.83. A patch would be cut from the `0.13.1` tag.
 - **Worktrees:**
   - `build/wt-crypto` is on `feature/crypto-ports`;
@@ -603,8 +603,9 @@ once they are on apt.
   Ed25519 one. Its policy names a Relaxation for it: each handshake that served it logs one WARN
   naming the case and the peer. Set to refuse, the listener will not start or reload with a
   classical certificate. A classical group is the same, per connection.
-- **arm64 only** (the same ruling): no amd64 packages and no hosted CI for now; amd64 stays at its
-  last version, and release steps leave it out. The sanitized -dev packages are arm64 only.
+- **Both architectures again** (2026-12-10, replacing "arm64 only for now"): every release gets amd64
+  packages after its tag, from the hand-started Packages workflow, and arm64 does not wait for them.
+  The sanitized -dev packages stay arm64 only.
 
 These are not reopened without asking. Each has its reason.
 
