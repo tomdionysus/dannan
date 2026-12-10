@@ -76,6 +76,12 @@ and the rest).
        `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
      - Once proven, tell Dagda, Mimir, Kvasir, Lir and Louhi, who run Agreement on 0.14.1, and the
        coordinating session; whether a 0.14.2 is wanted is the maintainer's to say.
+   - **The simulated transport ignores a call's no-progress watch** (Dagda, 2026-12-10; read by it,
+     not yet by us). `SimTransport::call`, test/fixtures/sim/nodes.h, leaves `net::CallWatch` unnamed,
+     so a call the simulated network loses ends only at its deadline; the real Client ends it at
+     `no_progress`. Asked for 0.15.0 if it fits: apply the call's own and the type's and lane's as
+     `watch_of()` does, on the world's time, with the client's failure text; a failing test first.
+     Dagda carries a wrapper until then, so tell it when this lands.
    - The audit's items the IoC check does not cover, still open: raw sockets (6), `Session::create`
      (9, needs a ruling), the hosted Context (10, 11, the maintainer's call), `std::mutex` beside
      `contract::Lock` (12), the lifecycle audit (14). The threads components start themselves (5) are
@@ -138,6 +144,12 @@ and the rest).
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
      the maintainer to publish apt, and tell every consumer.
 
+   - **Hosted CI runs on develop and main only** (the maintainer, 2026-12-10, relayed by the
+     coordinating session: the failure emails are to stop). `pull_request` is gone from ci.yml. CI and
+     CodeQL stay on, both passing at main's tip. Hunt (its file is on old `hunt/` branches only) is
+     disabled. A workflow that fails is disabled the same day, until its cause is fixed. Old branches
+     carry their old triggers, so every workflow is disabled before the rewrite's force push, and only
+     those that pass are enabled after it.
    - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three",
      relayed by the coordinating session). Live host names, lab and public addresses, private domains
      and a private repository's name leave the history as well as the files; no more are added now.
