@@ -1,9 +1,9 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:52Z. Recovery is fixed, proven and pushed (4372dbd). On build-3 `queue.sh` builds atomic
-commit's five commits in turn. In `build/wt-atomic` the `Registers` calls' tests are written, uncommitted
-(agree_registers_transaction_test.cpp, not yet in the test CMakeLists.txt); their code is next, in the shape under item 3 of the
-design's "How the rest is built".
+Last updated: 2026-12-10, 21:05Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. On
+build-3 `queue.sh` builds atomic commit's five commits in turn. Next: (1) the `forget()` hole below, test first, on this
+branch; (2) the `Registers` calls' code in `build/wt-atomic`, whose tests are staged there, uncommitted
+(agree_registers_transaction_test.cpp, not yet in the test CMakeLists.txt).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -54,6 +54,21 @@ and the rest).
   one set that each hold one acceptor block each other, as they do today.
 - Open: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a suspend where the
   steady clock does not. A paused virtual machine would remain.
+- **Owed to the gate report (the coordinating session, 2026-12-10): all members restarting together.** Show by a test
+  that members which kept their state come up and do not wait on each other, and say what happens when every member
+  lost it: by reading, none is ready, so no `recover()` finds its majority and each ends at its deadline. 0.15.0's upgrade page
+  says that a member that recovers takes at least 11 s longer to vote, and that a shorter deadline is refused.
+
+**Found by reading (2026-12-10), not proven: `forget()` can delete a newer write.** Its tombstone is accepted but
+the answers are lost; another node reads the name as absent and writes it again; the forget's retry finds its own accept
+under that value (`Attempt::change_bases()`, `Earlier::in`) and is committed with the new value standing. `forget()` then
+sends a tombstone at that ballot to every replica and purges the name.
+- Test, to fail first: three nodes, a name written by node 1; node 0 forgets it; once node 0's own store holds its accept,
+  `block(1,0)` and `block(2,0)`; once node 1 holds it too, node 1 writes "v2" and commits; `unblock_all()`. The forget is
+  committed, not forgotten, says why, and a read gives "v2".
+- Fix: when a committed tombstone's values hold one, nothing is sent again or purged: the name was deleted, and
+  written again since. In `forget()` here; the same in `forget_on()` in wt-atomic.
+
 - Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
   when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
   in two copies detects a damaged tail (its option 2), as treating every dropped tail as lost state
@@ -463,6 +478,15 @@ once they are on apt.
 
 ## Decisions
 
+- **A change committed under a lock is told as committed, with the value the lock kept, and is not tried again**
+  (2026-12-10). The caller's function is never shown an intent, and returning one fails the change, so a committed change or
+  forget whose value is an intent was accepted before the lock was laid. Tried again it would be applied twice. Only a
+  declined change, or a read, that finds an intent waits and tries again. Where the lock cannot be read, the answer is
+  committed with no values, saying why. Test: `RegistersTxn.AChangeUnderALockLaidSinceIsNotAppliedAgain`, the `forget()`
+  test's shape with a live intent in place of "v2".
+- **The refusal of a proposer outside the named set says which set serves the slot** (2026-12-10), so that a facade that
+  learnt a set without its node hears at once that the slot came back. Not written; its own red test, at the acceptor and
+  for a plain `change()`.
 - **The `Registers` calls wait for a lock by one path** (2026-12-10): a change and a forget decline on a lock and a
   read returns it, so one follow-up finishes the transaction and tries again for all three. After a look, a
   deadline's reason says a transaction had the name; its pause never outlasts the deadline.
