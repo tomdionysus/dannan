@@ -54,7 +54,7 @@ class RootPorts {
   const contract::SystemWallClock _wall;
   const EmptyEnvironment _environment;
   storage::PosixFileSystem _files;
-  const std::shared_ptr<status::LogSink> _log = std::make_shared<status::ConsoleSink>();
+  const std::shared_ptr<status::LogSink> _log = std::make_shared<status::ConsoleSink>(_wall);
   const crypto::Suite& _suite;
 };
 

@@ -19,6 +19,7 @@
 #include <thread>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_source.h"
 
 namespace dannan::status {
 
@@ -50,15 +51,16 @@ class LogSink {
 
 // stderr, one line per record: "2026-11-03 18:40:01Z WARN scope: message".
 // UTC, because nodes run in different timezones and their journals are
-// compared side by side. `out` is for tests.
+// compared side by side. `wall` tells a record's time and outlives the sink. `out` is for tests.
 class ConsoleSink final : public LogSink {
  public:
-  explicit ConsoleSink(LogLevel level = LogLevel::info, std::ostream* out = nullptr) : _level(level), _out(out) {}
+  explicit ConsoleSink(const contract::WallClock& wall, LogLevel level = LogLevel::info, std::ostream* out = nullptr) : _wall(wall), _level(level), _out(out) {}
   bool enabled(LogLevel level) const noexcept override;
   void write(LogLevel, std::string_view scope, std::string_view message) override;
   void write_at(std::chrono::system_clock::time_point at, LogLevel, std::string_view scope, std::string_view message) override;
 
  private:
+  const contract::WallClock& _wall;
   const LogLevel _level;
   std::ostream* const _out;
   // Held across the write.
@@ -70,15 +72,16 @@ class ConsoleSink final : public LogSink {
 // The same UTC time and filtering as ConsoleSink; the message escaped as
 // JSON requires, control characters included. Every node of the stack runs
 // under systemd and is shipped alike, so this is the stack's, not one
-// project's. `out` is for tests.
+// project's. `wall` as for ConsoleSink. `out` is for tests.
 class JsonSink final : public LogSink {
  public:
-  explicit JsonSink(LogLevel level = LogLevel::info, std::ostream* out = nullptr) : _level(level), _out(out) {}
+  explicit JsonSink(const contract::WallClock& wall, LogLevel level = LogLevel::info, std::ostream* out = nullptr) : _wall(wall), _level(level), _out(out) {}
   bool enabled(LogLevel level) const noexcept override;
   void write(LogLevel, std::string_view scope, std::string_view message) override;
   void write_at(std::chrono::system_clock::time_point at, LogLevel, std::string_view scope, std::string_view message) override;
 
  private:
+  const contract::WallClock& _wall;
   const LogLevel _level;
   std::ostream* const _out;
   contract::IoMutex _mutex;
@@ -101,7 +104,8 @@ class AsyncSink final : public LogSink {
   // What a record that finds the queue full does.
   enum class OnFull : uint8_t { drop, block };
 
-  explicit AsyncSink(std::shared_ptr<LogSink> inner, size_t capacity = 4096, OnFull on_full = OnFull::drop);
+  // `wall` tells each record's time and outlives the stage.
+  AsyncSink(std::shared_ptr<LogSink> inner, const contract::WallClock& wall, size_t capacity = 4096, OnFull on_full = OnFull::drop);
   ~AsyncSink() override;
   AsyncSink(const AsyncSink&) = delete;
   AsyncSink& operator=(const AsyncSink&) = delete;
@@ -126,6 +130,7 @@ class AsyncSink final : public LogSink {
   void run();
 
   const std::shared_ptr<LogSink> _inner;
+  const contract::WallClock& _wall;
   const size_t _capacity;
   const OnFull _on_full;
   mutable contract::Mutex _mutex;
@@ -183,7 +188,7 @@ class SwappableSink final : public LogSink {
 // any case. Throws std::invalid_argument naming the accepted spellings.
 enum class LogFormat : unsigned char { text, json };
 LogFormat parse_log_format(std::string_view);
-std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level);
+std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level, const contract::WallClock& wall);
 
 // A component's logger: the node's sink and the component's short scope
 // name, so every line says which component wrote it. Cheap to copy.
