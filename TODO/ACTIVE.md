@@ -147,16 +147,15 @@ found to call it.
      It relies on two things, both promised: `TxnId` begins with the begin stamp, read by `stamp()`
      (say so in the header); and a hosted resolver is called for every part given, one whose lay
      never arrived included, committed or aborted (its own test). Resolver calls may repeat.
-   - **`AppliedWindow` can take one operation twice (Mimir's reading, through the coordinating session, 2026-12-10; confirmed
-     from the code, not yet by a test).** `note()` drops ids issued more than the horizon before the newest issue time, then takes
-     a retry of a dropped one as new: `find()` finds nothing and `note()` says true. One node's clock 120 s behind another's is
-     enough, or a retry that late. Since it was added (0.13.0). **The fix, small, for 0.15.0, on this branch as its own commit:**
-     `note()` refuses an id it does not hold whose issue time is older than what it would have dropped, by the same comparison, so
-     no offset between clocks can apply it twice. Its answer says which refusal it was (full, or too old to judge), as too old means
-     the operation may have been applied: the caller tells it unknown, never failed. A retry carries its first issue time; the
-     issue times are the hybrid clock's, or one clock far ahead has every other node refused. Tests in
-     `agree_registers_test.cpp`: the window alone, then two nodes of the simulated cluster with issue times apart, seed 35.
-     Then the header, the CHANGELOG, docs, and word to Mimir, Kvasir and the coordinating session.
+   - **`AppliedWindow` could take one operation twice (Mimir's reading, 2026-12-10): fix and tests written on this branch, not
+     built.** It took a retry of an id it had dropped as new. **Decided:** the window keeps the newest issue time it actually
+     dropped and refuses an unheld id issued no later (`too_old`: told unknown, as it may have been applied). Not "newest noted
+     less the horizon", as one issue time far ahead would then keep every other node off the value (the coordinating session's
+     condition). `note()` also takes the proposing node's stamp and refuses an issue time more than `Bounds::ahead` past it
+     (`ahead`); the change function runs at the proposer only, so replicas cannot differ by it. Format 2; a format 1 window is
+     read, and one whose newest is past now counts it as now. The limit: an id such a window dropped less than a horizon before
+     the upgrade could be taken again. Left: build green; seen red with each rule taken out (the `too_old` refusal, the `ahead`
+     refusal, the bar by newest, the format 1 settling); then tell the coordinating session, Mimir and Kvasir. Seeds 35 and 36.
 5. **Node admission over `Agreement::transfer()`** (Decisions). The design, its 12 tests and the order of work:
    `TODO/2026-12-10-admission.md` on `feature/admission`. The disjoint-majorities case is the red test.
    - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
