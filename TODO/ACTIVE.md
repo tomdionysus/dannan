@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (the `null_sink` defaults and the sinks' clock in their gate; the reach paths' clock written). 0.15.0 is being built.
+Last updated: 2026-12-10 (the `null_sink` defaults and the sinks' clock in their gate; the reach paths' and the CPU reporter's clocks and the IoC check written, uncompiled). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -56,25 +56,16 @@ and the rest).
      (node.cpp:157, ScheduleGate::current) is compared by node. What is owed is the proof, a test of
      two nodes of two clusters in one process, each with its own ports, log, state and suite, where
      neither's log, roster or stop touches the other; then the docs say it is supported.
-   - **`ThreadCpuReporter` reads the steady clock by default** (status/thread_cpu.h:40-45; found
-     2026-12-10 by the check's survey). To become `(name, interval, log, const TimeSource& time,
-     cpu_ns, thresholds, report_idle = false)`, no default clock. Callers: node.cpp:1739, 1762, 1993,
-     2053 (`*_steady`) and net/scheduler.cpp:346, 363, 380, 422 (`_time`); no other project makes one.
-   - **The IoC check test, `dannan/test/ioc_check_test.cpp`**, on Lugh's model
-     (`lugh/lugh/test/node_ioc_check_test.cpp`: patterns with needles and an example, comments
-     stripped, adapters listed). Ours exempts by file and pattern, each with its reason, and an
-     exemption that no longer matches fails. Surveyed 2026-12-10; what is named today:
-     - clocks: contract/time_source.h alone, once the reporter is done; `HybridClock::now` and
-       `contract::Clock::now()` in a comment are not reads; reach/connectivity.cpp:49-73 is
-       `tcp_self_probe`, the real SelfProbe, so an adapter;
-     - CPU clocks: sched/cpu_pacing.cpp, sched/worker_pool.cpp, status/thread_cpu.cpp;
-     - environment: config/environment.cpp; processes: supervise/command.cpp;
-     - randomness: crypto/openssl, the kept identity/crypto.cpp, and the kept free draws in
-       node_id.cpp, random_id.h, password.cpp, secure_memory.cpp;
-     - concrete adapters: supervise/node_program.cpp (the root) and their own files;
-     - threads (the audit's item 5), raw sockets (item 6) and the file reads are named in many
-       components: exempted one by one, as the debt the audit records, not hidden.
-     - `std::mutex` beside `contract::Lock` (item 12) is the thread-safety rule, not this one.
+   - **In progress: `ThreadCpuReporter` takes its clock** (Decisions). Written 2026-12-10, uncompiled
+     and uncommitted: status/thread_cpu.{h,cpp}, its test, node.cpp (four calls), net/scheduler.cpp
+     (four calls). Commit with the check below, with a CHANGELOG entry (its constructor changed).
+   - **In progress: the IoC check test, `dannan/test/ioc_check_test.cpp`.** Written 2026-12-10,
+     uncompiled: ten rules, each with lines it must catch and pass, and the files that may, with the
+     reason; leave nothing needs any more fails. Owed: its first run, which says whether the leave
+     lists are exact, then a planted breach of each rule seen to fail. The threads components start
+     themselves (the audit's item 5) are on its list as debt. Not covered by it, and still open from
+     the audit: raw sockets (6), `Session::create` (9, needs a ruling), the hosted Context (10, 11, the
+     maintainer's call), `std::mutex` beside `contract::Lock` (12), the lifecycle audit (14).
    - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
      resets its backoff after a long healthy run; the HLC ceiling without key custody
      (`node.cpp` NodeCeiling::load) takes an unreadable file as no ceiling, where everything else
@@ -314,6 +305,10 @@ once they are on apt.
 
 ## Decisions
 
+- **The IoC check lists its leave by rule and by file, each with its reason, and leave nothing
+  needs fails the test** (settled 2026-12-10). A list that can only be too long hides debt; this one
+  says what is true. `ThreadCpuReporter` is given its `TimeSource` and its CPU reading, with no
+  defaults, for the same reason as the rest: a hidden clock is a clock the root cannot replace.
 - **The reach paths' bounds are on the node's clock; their waits on real sockets are not** (settled
   2026-12-10, under the maintainer's IoC rule). On it: the finish bounds at the relay and the far
   end, the move-up interval, and the wait for a DATA lane. On real timers, as the client's dials
