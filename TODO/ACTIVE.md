@@ -72,6 +72,9 @@ Mimir's fix turns out to need a change here.
     on every recovery. It changes `catch_up()`'s contract or `recover()` alone, which is to be settled
     with Mimir. The other way carries each acceptor's incarnation on the wire, checked by acceptors
     too, not only the proposer. Confirm with the coordinating session and Mimir after the red test.
+    The coordinating session prefers the first way (2026-12-10), on two conditions: the wait is on the
+    injected clock, and the proposer's expiry and the recovering node's wait come from one constant,
+    with a margin for clocks that run at different rates.
   - Mimir (2026-12-10) proposes the same wait, before names are asked for, longer than the longest
     proposer's deadline. Sound for B, but not a substitute for A: a late accept at b can arrive after
     its proposer gave up, and nothing makes the ballot committed meanwhile higher than b, so the
@@ -321,6 +324,15 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    and clears included; refused with the current revision, checked where the write applies),
    then Aonbharr's D-list, then Kvasir's four asks behind it. `dannan::ssh`, on hold, takes
    no number until it is taken up.
+   **CORS in the HTTP core, proposed for 0.16.0** (the maintainer, relayed by the coordinating
+   session, 2026-12-10: "Every API needs to do CORS"; the console is a static page on its own origin
+   that calls each API with a Bearer token). `ServerOptions::cors`: allowed origins (empty by default,
+   which changes nothing; `*` or anything that is not an origin is refused at construction), request
+   headers allowed (Authorization, Content-Type), headers exposed, the preflight's max age. The core
+   puts the matching origin on every answer, its own errors, /health and streams included, adds
+   `Vary: Origin` to what the handler set, and answers a preflight before any route, so without
+   authentication. No Allow-Credentials. Until then a service with one console origin can do it on
+   0.14.x: both headers in `default_headers`, and a preflight answered in `Router::fallback`.
 1. **`dannan::ssh`. On hold, with no consumer.**
    - What it would be:
      - RFC 4253 transport;
