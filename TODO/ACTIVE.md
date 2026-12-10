@@ -1,11 +1,10 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 22:30Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-10, 22:35Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
-only), its proof builds running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on
-`feature/admission` (541b43d, local only): its design note's steps 1 to 3 are written. The faults p3green showed are found and
-mended there (960c588, 541b43d), not yet built. **Next: the admission note's step 4 (the guide's page, Status, CHANGELOG),
-then the merging-store proof; judge the builds as they end.**
+only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (cdf52b2, local only), which
+also holds step 4's later fixes: its design note's steps 1 to 4 are written. One queue on build-3 proves both (`queue14.sh`,
+step 4). **Next: d1green, the first build of it all; the merging-store proof (step 5); then the squash of step 4.**
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -112,32 +111,26 @@ found to call it.
    - Written: the one-shot `transact()`, finishing and older wins, following a moved slot, the `Registers` calls, the stepwise
      `Transaction`, the proof section's tests, docs/guide/transactions.md and the CHANGELOG's entry. What was found by
      reading on the way is in that branch's commits and the design.
-   - Proof on build-3, one queue after another, each result in `/root/dannan-txn/build/t-<step>.log` (`-build`, `-run`
-     beside it), ending with DONE:
-     - Judged, red and green as expected: 03e30da, 70eade5, a9388b7, 7705b6a.
-     - 6a27e1a: `Moves.*` and `OlderWins.ASlotThatCannotBeReached*` red as expected, and **one more,
-       `OlderWins.AnOlderTransactionInTheWayIsWaitedFor`**: the transaction had ended within the 5000 steps the test allows.
-       Those steps can reach its 10 s deadline; since 9b18ccc (on `feature/admission`) the test stops at a point in time
-       instead. If 7cdf3a2, p3green, p4green, p5green or p6merged shows that one alone red, it is this and not the code;
-       the commit goes onto `feature/transact` before the squash.
-     - 7cdf3a2 and p3red: as expected, but three `Moves.*` red in both (below).
-     - **p3green (done): 93 passed, 7 failed.** One is the old-form `OlderWins.AnOlder*`, mended in 9b18ccc. The others, found by
-       reading and mended on `feature/admission`; **queue13 is the proof**:
-       - Three `Moves.*`: a name this node wrote last goes out in one round, and the first refusal naming the newer set ended the
-         attempt with four accepts unanswered. So the outcome was `unknown`, and `change_followed` did not follow it. 960c588 follows
-         it, as every change a transaction makes is repeatable; `Moves.ALockThatMayHaveBeenTakenIsFollowed` is its own test.
-       - The same cause told a plain change of a name just written as unknown after every move of its slot. 541b43d hears out the
-         answers still due, each within its round; where nobody took it the change is followed as any other. A member that is
-         silent, or that took it, still makes it unknown. Tests `Registers.AChangeInOneRound*`.
-       - `Agreement.ASenderOutsideTheSet*`: the test gave its newer set the older one's version. `RegistersTxn.AChangeGoesOn*` and
-         `ACallWaiting*`: bounded by steps, now by time. The shadowed `read` in registers.cpp is renamed.
-       - `queue13.sh` (after queue12, filter Moves, OlderWins, RegistersTxn, Transact, Agreement, Registers, Simulation, Admission):
-         m1green (960c588) all green; m2red (541b43d's tests on 960c588's code) `Registers.AChangeInOneRoundFollowsAMove` alone red;
-         m2green (541b43d) all green.
-       - p4green, p5green and p6merged hold all of this, and will show the same reds.
-     - To come: p4green, p5green and p6merged (the merged
-       head, with the simulation and IoC suites), all green; p4red, `Stepwise.*` red; p5broken (broken on purpose), all
-       three `TransactionProof.*` red.
+   - Judged on build-3, red and green as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red. p3green was 93
+     passed and 7 failed, all found by reading and mended on `feature/admission`:
+     - `Moves.*` (three): a name this node wrote last goes out in one round, and the first refusal naming the newer set ended the
+       attempt with the other accepts unanswered, so `unknown`, which was not followed. 960c588 follows it, as every change a
+       transaction makes is repeatable.
+     - The same cause told a plain change of a name just written as unknown after every move of its slot. 541b43d hears out the
+       answers still due, each within its round. A member that is silent, or that took it, still makes it unknown.
+     - The tests' own: `Agreement.ASenderOutsideTheSet*` (a version), `RegistersTxn` (two) and `OlderWins.AnOlder*` (9b18ccc)
+       bounded by steps, now by time.
+   - **The proof of steps 4 and 5: `queue14.sh`** (22:35Z, after p4red; it replaced queues 3 to 13, whose green builds the last
+     one covers). Trees in `/root/dannan-txn-src/<step>/`, results in `/root/dannan-txn/build/t-<step>.log` (`-build`, `-run`
+     beside it), ending with DONE. It stops if d1green does not build. Reds from before 960c588 also show p3green's failures.
+     - p4red: `Stepwise.*` red. **d1green** (cdf52b2): all green, no warnings.
+     - d1red: `Admission.AFirstNodeThatLeavesTheSlotBe*` alone. m2red: `Registers.AChangeInOneRoundFollowsAMove` alone.
+     - adbroken (the driver names the wanted set as the one that serves): `Admission.TwoSidesThatWant*`, and tests that expect a move.
+     - s3red: `SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone. s2broken, s1broken: the `SeedSending.*` and
+       `Seeding.*` of the rules taken out.
+     - a3red: the two straggler tests alone. a2broken: `FormerMember` 601-603, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`,
+       `EachHeldLeavesOut*`, `NamesPage.*`. a2red: `FormerMember.AMoveGivenUp*` alone. a1red: `FormerMember.*` 601-603.
+     - p5broken: the three `TransactionProof.*`.
    - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
    - Next: judge; fix; squash it onto this branch, push, and move this step to COMPLETED.md. Then
      `git rebase --onto` puts `feature/admission` on the result.
@@ -160,19 +153,12 @@ found to call it.
    - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
      (`SeedSending.*`). Step 3, `Agreement::recorded()` and `Admission`: f96949d and 27716ba, 19 tests (`Admission.*`), the
      note's 12 among them; **not compiled yet**. What building it settled is in the note, "How `Admission` is built".
-     Next: step 4, the guide's page (`docs/guide/`, beside
-     founding.md, named in its index), Status and the CHANGELOG.
-   - fbe91d3: the last `seed()` tests (an answer that makes no sense, a store that gives what cannot go, a name forgotten since
-     its header, a space not served, a slot past the table). `seed()` no longer tells a set whose move is pending as the one that
-     serves: until it is settled the older set may, and every other refusal says so (decided 2026-12-10). `queue12.sh` after
-     `queue11.sh`: s3red (`SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone red), s3green all green.
-   - Proof, after step 4's queues: a1red (`FormerMember.*` 601-603 red), a2red (`AMoveGivenUp*` alone), a2broken (9693d7f
-     undone: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*`, `NamesPage.*`
-     red), a3red (the two straggler tests alone), s1broken (`Seeding.*` red), s2broken (`seed()` without its record check and
-     its bounds: the matching `SeedSending.*` red); a2green, a3green, s1green, s2green all green.
-     s2green is the branch at 27716ba, and so the first to compile `Admission`. `queue11.sh` follows it: adgreen (that build,
-     `Admission*:OlderWins*:Moves*`, all green) and adbroken (the driver names the wanted set as the one that serves; test 2,
-     `TwoSidesThatWantDifferentSetsNeverSplitAName`, should be red, and tests that expect a move).
+     Step 4, the guide's page (docs/guide/admission.md) and the CHANGELOG: cdf52b2. Left: rule by rule, break `Admission` for the
+     tests adbroken does not show red.
+   - Found while writing the page: the first live node drove and the rest left it to that node for good, so one that wants
+     itself kept (a node cannot retire itself) or runs no `Admission` held its slots for ever. Now each node after it takes its
+     turn a `deadline` later (cdf52b2, seed 741).
+   - fbe91d3: `seed()` no longer tells a set whose move is pending as the one that serves: until it is settled the older set may.
    - **A merging store (Mimir's)** unites a whole value with the one it holds, so a former member's dead value could be merged
      into the name's new life. A store cannot tell by `set_version` alone: a node in both sets of a move also holds a state
      under the older version, and that one must be merged. Only the acceptor knows whether the held state counts, so it
@@ -489,6 +475,11 @@ once they are on apt.
   would need a fetch by a node outside the set, whose refusal is what keeps a space founded onto some nodes theirs.
 - **The wanted set is placement over the agreed roster, `members()`, not over who is live** (2026-12-10): absence never takes
   a node out of it, so a restart moves nothing. Who is live only chooses who drives.
+- 2026-12-10, `Admission`'s drivers take turns: the first live node of the set, then each after it one `deadline` later. Two
+  drivers are safe, and a node that does nothing must not hold a slot. `live` should be false for a node out of the agreed roster.
+- 2026-12-10, `Admission::Wanted` is fed the agreed roster with health ignored, and answers none until every member's record is
+  known, so neither a restart nor a drain moves a slot. Retirement is per node, so rosters that differ can move a slot back and
+  forth until they agree; the guide says to retire on every node.
 - 2026-12-10, a transaction's step follows a move even when it may have been taken where it was, since a step made twice is made
   once. A caller's own change is not known to be repeatable, so there the attempt first hears out the answers still due (a round at
   most) and is followed only where nobody took it.
