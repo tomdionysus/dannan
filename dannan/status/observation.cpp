@@ -294,7 +294,11 @@ void ObservationLog::append(const std::string& line) {
   if (held && held.value().type == storage::EntryType::file && held.value().size > 0 && held.value().size + line.size() + 1 > _max_bytes) {
     auto rotated = _path;
     rotated += ".1";
-    (void)_files.rename(_path, rotated);
+    const auto moved = _files.rename(_path, rotated);
+    if (!moved && !_unrotated)
+      _journal.warn("observation: cannot rotate " + _path.string() + ", which grows past its " + std::to_string(_max_bytes) +
+                    " bytes: " + storage::describe(moved.error()));
+    _unrotated = !moved;
   }
   const auto written = [&]() -> storage::Result<void> {
     auto opened = _files.open(_path, storage::OpenMode{false, true, true, false, false, 0644});
