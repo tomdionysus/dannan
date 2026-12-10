@@ -8,7 +8,6 @@
 #include "dannan/config/node_settings.h"
 
 #include <cctype>
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -155,7 +154,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.connectivity_check.timeout_ms", Kind::value, "milliseconds the check waits (3000)");
 }
 
-NodeConfig node_config(const Settings& settings, const ClusterKeyReader& read_key) {
+NodeConfig node_config(const Settings& settings, const Environment& environment, const ClusterKeyReader& read_key) {
   NodeConfig out;
   // Any positive span a timer can hold (0.13.0, the audit: a day was the ceiling): the steady
   // clock's range, halved so a deadline from now cannot overflow.
@@ -278,15 +277,11 @@ NodeConfig node_config(const Settings& settings, const ClusterKeyReader& read_ke
   if (const auto punch = ms("cluster.punch_ms")) out.punch_window = *punch;
   if (const auto reprobe = ms("cluster.reprobe_ms")) out.reprobe_while_incapable = *reprobe;
   if (const auto variable = settings.text("cluster.custody.passphrase_env")) {
-    // Read when the custody is opened, not now: the passphrase is never held longer than that.
-    const auto name = *variable;
-    out.custody = identity::KeySource::typed_passphrase([name] {
-      const char* value = std::getenv(name.c_str());
-      if (!value || !*value) throw ConfigError("the custody passphrase variable " + name + " is empty");
-      return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(value), std::char_traits<char>::length(value)));
-    });
+    out.custody = identity::KeySource::passphrase_variable(environment, *variable);
   } else if (const auto credential = settings.text("cluster.custody.credential")) {
-    out.custody = identity::KeySource::systemd_credential(*credential, settings.text("cluster.custody.credentials_dir").value_or(""));
+    const auto directory = settings.text("cluster.custody.credentials_dir").value_or("");
+    out.custody =
+        directory.empty() ? identity::KeySource::systemd_credential(*credential, environment) : identity::KeySource::systemd_credential(*credential, directory);
   }
   const auto ca = settings.path_of("cluster.identity.ca");
   const auto certificate = settings.path_of("cluster.identity.certificate");

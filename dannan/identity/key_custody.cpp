@@ -7,7 +7,8 @@
 
 #include "dannan/identity/key_custody.h"
 
-#include <cstdlib>
+#include <openssl/crypto.h>
+
 #include <stdexcept>
 
 #include "dannan/identity/durable_file.h"
@@ -99,14 +100,9 @@ std::array<uint8_t, N> random_array(crypto::Entropy& entropy) {
 // The root a credential holds: 32 raw bytes, or 64 hex digits with an
 // optional line end, as an operator may have typed it.
 Secret read_credential(storage::FileSystem& files, const KeySource& source) {
-  auto directory = source.credentials_directory;
-  if (directory.empty()) {
-    const char* from_systemd = std::getenv("CREDENTIALS_DIRECTORY");
-    if (!from_systemd || !*from_systemd)
-      throw std::runtime_error("the systemd credential " + source.credential + " is not loaded: CREDENTIALS_DIRECTORY is unset (LoadCredentialEncrypted=)");
-    directory = from_systemd;
-  }
-  const auto path = directory / source.credential;
+  if (source.credentials_directory.empty())
+    throw std::runtime_error("the systemd credential " + source.credential + " is not loaded: CREDENTIALS_DIRECTORY is unset (LoadCredentialEncrypted=)");
+  const auto path = source.credentials_directory / source.credential;
   auto opened = files.open(path, storage::OpenMode::reading());
   if (!opened && opened.error().kind == storage::ErrorClass::absent)
     throw std::runtime_error("the systemd credential " + source.credential + " is not loaded: no " + path.string());
@@ -287,12 +283,28 @@ KeySource KeySource::systemd_credential(std::string name, std::filesystem::path 
   return out;
 }
 
+KeySource KeySource::systemd_credential(std::string name, const config::Environment& environment) {
+  return systemd_credential(std::move(name), std::filesystem::path(environment.get("CREDENTIALS_DIRECTORY").value_or("")));
+}
+
 KeySource KeySource::typed_passphrase(std::function<Secret()> ask, Argon2Costs costs) {
   KeySource out;
   out.kind = Kind::passphrase;
   out.ask = std::move(ask);
   out.costs = costs;
   return out;
+}
+
+KeySource KeySource::passphrase_variable(const config::Environment& environment, std::string variable, Argon2Costs costs) {
+  return typed_passphrase(
+      [&environment, variable = std::move(variable)] {
+        auto value = environment.get(variable);
+        if (!value || value->empty()) throw std::runtime_error("the passphrase variable " + variable + " is empty");
+        Secret out(std::span(reinterpret_cast<const uint8_t*>(value->data()), value->size()));
+        OPENSSL_cleanse(value->data(), value->size());
+        return out;
+      },
+      costs);
 }
 
 KeyCustody::KeyCustody(const crypto::Suite& suite, Secret node_key, Secret seal_root)

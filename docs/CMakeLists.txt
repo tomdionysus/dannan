@@ -17,6 +17,7 @@ set(DANNAN_DOC_HEADERS
   agree/operations.h
   agree/registers.h
   config/config.h
+    config/environment.h
   config/node_settings.h
   context.h
   dns/resolver.h

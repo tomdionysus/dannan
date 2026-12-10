@@ -51,6 +51,7 @@
 #include "dannan/listen/limits.h"
 #include "dannan/listen/listener.h"
 #include "dannan/listen/stream.h"
+#include "dannan/test/fixtures/environment.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "dannan/test/fixtures/tls_tuning.h"
@@ -833,7 +834,7 @@ TEST(StreamConnector, ChecksTheServersChainAndNameOverTls) {
 // Every check of the server is the caller's to choose (0.13.0, the audit; the maintainer: "If
 // it needs to be secure, give options for it to be secure"): the default refuses what does not
 // verify; chain_only takes any name; record_only takes anything and keeps the verdict; none
-// checks nothing; a pin holds whatever else is chosen; no trust named means the system's.
+// checks nothing; a pin holds whatever else is chosen; checking with no trust named is refused.
 TEST(StreamConnector, EveryCheckOfTheServerIsTheCallersToChoose) {
   Io io;
   Pki pki;
@@ -896,10 +897,12 @@ TEST(StreamConnector, EveryCheckOfTheServerIsTheCallersToChoose) {
   EXPECT_FALSE(refused.stream);
   EXPECT_NE(refused.why.find("pinned"), std::string::npos) << refused.why;
 
-  // No trust named under a checking mode: the system's, which does not know this test's CA.
-  const auto system = connect_now(connector, io, "127.0.0.1", port, tls(nullptr, ServerVerify::chain_and_name));
-  EXPECT_FALSE(system.stream);
-  EXPECT_NE(system.why.find("certificate"), std::string::npos) << system.why;
+  // No trust named under a checking mode: refused, saying what is missing (0.15.0).
+  for (const auto verify : {ServerVerify::chain_and_name, ServerVerify::chain_only}) {
+    const auto untrusting = connect_now(connector, io, "127.0.0.1", port, tls(nullptr, verify));
+    EXPECT_FALSE(untrusting.stream);
+    EXPECT_NE(untrusting.why.find("no trust is named"), std::string::npos) << untrusting.why;
+  }
 
   // An SNI of the caller's, or none, does not change what is checked.
   auto own_sni = tls(trust, ServerVerify::chain_and_name, "localhost");
@@ -1347,21 +1350,53 @@ TEST(StreamConnector, FindsABadTrustAtOnceAndRefusesAnExecutorNotOfAnIoContext) 
   }
   write(dir.path() / "junk.pem", "not a certificate\n");
   EXPECT_THROW(ClientTrust(dir.path() / "junk.pem"), std::runtime_error);
-  // The system's default is read at once too (Lugh's review): SSL_CERT_FILE naming no
-  // certificate is refused when the trust is made, naming it.
+  // Nothing named is no trust, and never the system's by default.
+  EXPECT_THROW(ClientTrust(std::filesystem::path()), std::invalid_argument);
+  // The system's is read at once too (Lugh's review), from the environment given: SSL_CERT_FILE
+  // naming no certificate is refused when the trust is made, naming it.
   const auto empty = dir.path() / "empty.pem";
   write(empty, "");
-  ::setenv("SSL_CERT_FILE", empty.c_str(), 1);
+  test::GivenEnvironment environment({{"SSL_CERT_FILE", empty.string()}});
   try {
-    ClientTrust system;
+    ClientTrust system(environment);
     ADD_FAILURE() << "an empty system store was taken";
   } catch (const std::runtime_error& error) {
     EXPECT_NE(std::string(error.what()).find(empty.string()), std::string::npos) << error.what();
   }
-  ::unsetenv("SSL_CERT_FILE");
   asio::thread_pool pool(1);
   EXPECT_THROW(StreamConnector(pool.get_executor(), ConnectorConfig{}, &real_time), std::invalid_argument);
   pool.join();
+}
+
+// The system's trust is settled by the environment given (0.15.0): SSL_CERT_FILE's bundle when
+// there is such a file, else SSL_CERT_DIR's directory; a variable set empty is unset.
+TEST(StreamConnector, TheSystemsTrustIsTheOneTheEnvironmentNames) {
+  test::TempDir dir;
+  Pki pki;
+  const auto bundle = dir.path() / "system.pem";
+  write(bundle, pki.ca.certificate().pem());
+  test::GivenEnvironment environment({{"SSL_CERT_FILE", bundle.string()}, {"SSL_CERT_DIR", (dir.path() / "none").string()}});
+  const ClientTrust named(environment);
+  EXPECT_EQ(named.bundle(), bundle);
+  EXPECT_TRUE(named.store());
+  // No such file: the directory, which is refused by name when it cannot be read.
+  environment.values["SSL_CERT_FILE"] = (dir.path() / "missing.pem").string();
+  try {
+    ClientTrust missing(environment);
+    ADD_FAILURE() << "a missing directory was taken";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find((dir.path() / "none").string()), std::string::npos) << error.what();
+  }
+  const auto hashed = dir.path() / "hashed";
+  std::filesystem::create_directory(hashed);
+  environment.values["SSL_CERT_DIR"] = hashed.string();
+  const ClientTrust by_directory(environment);
+  EXPECT_TRUE(by_directory.bundle().empty());
+  EXPECT_TRUE(by_directory.store());
+  // Set but empty names nothing: the library's default file, or its directory.
+  environment.values["SSL_CERT_FILE"] = "";
+  const ClientTrust defaults(environment);
+  EXPECT_NE(defaults.bundle(), bundle);
 }
 
 // A handshake that does not finish within its deadline is ended.
@@ -1811,17 +1846,14 @@ TEST(StreamListener, AdoptsASocketHandedInBySystemd) {
   ASSERT_EQ(::getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length), 0);
   const auto bound = ntohs(address.sin_port);
 
-  ::setenv("LISTEN_PID", std::to_string(::getpid()).c_str(), 1);
-  ::setenv("LISTEN_FDS", "2", 1);
-  ::setenv("LISTEN_FDNAMES", "ldap:ldaps", 1);
-  EXPECT_EQ(inherited_socket("ldap"), 3);
-  EXPECT_EQ(inherited_socket("ldaps"), 4);
-  EXPECT_FALSE(inherited_socket("https"));
-  ::setenv("LISTEN_PID", "1", 1);
-  EXPECT_FALSE(inherited_socket("ldap"));
-  ::unsetenv("LISTEN_PID");
-  ::unsetenv("LISTEN_FDS");
-  ::unsetenv("LISTEN_FDNAMES");
+  test::GivenEnvironment environment({{"LISTEN_PID", std::to_string(::getpid())}, {"LISTEN_FDS", "2"}, {"LISTEN_FDNAMES", "ldap:ldaps"}});
+  EXPECT_EQ(inherited_socket("ldap", environment), 3);
+  EXPECT_EQ(inherited_socket("ldaps", environment), 4);
+  EXPECT_FALSE(inherited_socket("https", environment));
+  environment.values["LISTEN_PID"] = "1";
+  EXPECT_FALSE(inherited_socket("ldap", environment));
+  environment.values.clear();
+  EXPECT_FALSE(inherited_socket("ldap", environment));
 
   Io io;
   auto config = plain_config("ldap");

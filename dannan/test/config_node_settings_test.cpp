@@ -16,6 +16,7 @@
 
 #include "dannan/config/node_settings.h"
 #include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/environment.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::config {
@@ -142,12 +143,12 @@ TEST(NodeSettings, TheNoticeInlineBoundIsSetAndHeldToItsCeiling) {
   add_node_settings(reader, "MIMIR");
   NoEnvironment none;
   reader.environment = &none;
-  EXPECT_EQ(node_config(reader.read({})).agreement_notice_inline, agree::default_notice_inline);
-  EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "16384"})).agreement_notice_inline, 16384u);
-  EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "0"})).agreement_notice_inline, 0u);
-  EXPECT_THROW(node_config(reader.read({"--cluster-agree-notice-inline", "16385"})), ConfigError);
+  EXPECT_EQ(node_config(reader.read({}), none).agreement_notice_inline, agree::default_notice_inline);
+  EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "16384"}), none).agreement_notice_inline, 16384u);
+  EXPECT_EQ(node_config(reader.read({"--cluster-agree-notice-inline", "0"}), none).agreement_notice_inline, 0u);
+  EXPECT_THROW(node_config(reader.read({"--cluster-agree-notice-inline", "16385"}), none), ConfigError);
   // The ceiling is the node's (0.13.0, the audit): raised, the bound may follow it.
-  const auto raised = node_config(reader.read({"--cluster-agree-notice-ceiling", "65536", "--cluster-agree-notice-inline", "65536"}));
+  const auto raised = node_config(reader.read({"--cluster-agree-notice-ceiling", "65536", "--cluster-agree-notice-inline", "65536"}), none);
   EXPECT_EQ(raised.agreement_notice_ceiling, 65536u);
   EXPECT_EQ(raised.agreement_notice_inline, 65536u);
 }
@@ -159,7 +160,7 @@ TEST(NodeSettings, AgreementsTuningIsSetAndBounded) {
   add_node_settings(reader, "MIMIR");
   NoEnvironment none;
   reader.environment = &none;
-  const auto defaults = node_config(reader.read({})).agreement_tuning;
+  const auto defaults = node_config(reader.read({}), none).agreement_tuning;
   EXPECT_EQ(defaults.first_round, agree::first_round);
   EXPECT_EQ(defaults.round_doublings, 16u);
   EXPECT_EQ(defaults.retry_jitter, std::chrono::milliseconds(50));
@@ -172,7 +173,8 @@ TEST(NodeSettings, AgreementsTuningIsSetAndBounded) {
   const auto set =
       node_config(reader.read({"--cluster-agree-first-round-ms", "40", "--cluster-agree-round-doublings", "30", "--cluster-agree-retry-jitter-ms", "0",
                                "--cluster-agree-notice-wait-ms", "9000", "--cluster-agree-page-wait-ms", "300", "--cluster-agree-found-window", "1",
-                               "--cluster-agree-catch-up-batch", "4096", "--cluster-agree-fast-path-entries", "0", "--cluster-agree-registers-moves", "0"}))
+                               "--cluster-agree-catch-up-batch", "4096", "--cluster-agree-fast-path-entries", "0", "--cluster-agree-registers-moves", "0"}),
+                  none)
           .agreement_tuning;
   EXPECT_EQ(set.first_round, std::chrono::milliseconds(40));
   EXPECT_EQ(set.round_doublings, 30u);
@@ -188,7 +190,7 @@ TEST(NodeSettings, AgreementsTuningIsSetAndBounded) {
                                                                {"--cluster-agree-page-wait-ms", "0"},
                                                                {"--cluster-agree-found-window", "0"},
                                                                {"--cluster-agree-catch-up-batch", "0"}})
-    EXPECT_THROW(node_config(reader.read(bad)), ConfigError) << bad[0];
+    EXPECT_THROW(node_config(reader.read(bad), none), ConfigError) << bad[0];
 }
 
 // The rest of the connectivity (0.13.1, Macha's ask): UPnP, the self check and the external
@@ -198,7 +200,7 @@ TEST(NodeSettings, ConnectivityIsSetAndBounded) {
   add_node_settings(reader, "MACHA");
   NoEnvironment none;
   reader.environment = &none;
-  const auto defaults = node_config(reader.read({})).connectivity;
+  const auto defaults = node_config(reader.read({}), none).connectivity;
   EXPECT_FALSE(defaults.upnp.enabled);
   EXPECT_EQ(defaults.upnp.external_port, 0u);
   EXPECT_EQ(defaults.upnp.discovery_timeout, std::chrono::milliseconds(2000));
@@ -210,7 +212,8 @@ TEST(NodeSettings, ConnectivityIsSetAndBounded) {
   const auto set = node_config(reader.read({"--cluster-upnp-enabled=yes", "--cluster-upnp-external-port", "65535", "--cluster-upnp-discovery-timeout-ms", "750",
                                             "--cluster-upnp-lease-seconds", "4294967295", "--cluster-connectivity-check-enabled=yes",
                                             "--cluster-connectivity-check-timeout-ms", "1500", "--cluster-external-ip-timeout-ms", "9000",
-                                            "--cluster-tls-relaxations-reach-external-ip-refuse=yes"}))
+                                            "--cluster-tls-relaxations-reach-external-ip-refuse=yes"}),
+                               none)
                        .connectivity;
   EXPECT_TRUE(set.upnp.enabled);
   EXPECT_EQ(set.upnp.external_port, 65535u);
@@ -225,7 +228,7 @@ TEST(NodeSettings, ConnectivityIsSetAndBounded) {
                                                                {"--cluster-upnp-lease-seconds", "4294967296"},
                                                                {"--cluster-connectivity-check-timeout-ms", "0"},
                                                                {"--cluster-external-ip-timeout-ms", "0"}})
-    EXPECT_THROW(node_config(reader.read(bad)), ConfigError) << bad[0];
+    EXPECT_THROW(node_config(reader.read(bad), none), ConfigError) << bad[0];
 }
 
 // Peer sockets' options are the node's (0.13.0, the audit): defaulted as before, each set.
@@ -234,7 +237,7 @@ TEST(NodeSettings, PeerSocketOptionsAreSet) {
   add_node_settings(reader, "MIMIR");
   NoEnvironment none;
   reader.environment = &none;
-  const auto defaults = node_config(reader.read({})).peer_socket;
+  const auto defaults = node_config(reader.read({}), none).peer_socket;
   EXPECT_TRUE(defaults.no_delay);
   EXPECT_TRUE(defaults.keepalive);
   EXPECT_EQ(defaults.keepalive_idle, std::chrono::seconds(60));
@@ -243,7 +246,8 @@ TEST(NodeSettings, PeerSocketOptionsAreSet) {
   EXPECT_EQ(defaults.congestion_control, "bbr");
   const auto set =
       node_config(reader.read({"--cluster-tcp-no-delay=no", "--cluster-tcp-keepalive=no", "--cluster-tcp-keepalive-idle-s", "7",
-                               "--cluster-tcp-keepalive-interval-s", "3", "--cluster-tcp-keepalive-count", "9", "--cluster-tcp-congestion-control=cubic"}))
+                               "--cluster-tcp-keepalive-interval-s", "3", "--cluster-tcp-keepalive-count", "9", "--cluster-tcp-congestion-control=cubic"}),
+                  none)
           .peer_socket;
   EXPECT_FALSE(set.no_delay);
   EXPECT_FALSE(set.keepalive);
@@ -251,8 +255,8 @@ TEST(NodeSettings, PeerSocketOptionsAreSet) {
   EXPECT_EQ(set.keepalive_interval, std::chrono::seconds(3));
   EXPECT_EQ(set.keepalive_count, 9);
   EXPECT_EQ(set.congestion_control, "cubic");
-  EXPECT_EQ(node_config(reader.read({"--cluster-tcp-congestion-control="})).peer_socket.congestion_control, "");
-  EXPECT_THROW(node_config(reader.read({"--cluster-tcp-keepalive-idle-s", "0"})), ConfigError);
+  EXPECT_EQ(node_config(reader.read({"--cluster-tcp-congestion-control="}), none).peer_socket.congestion_control, "");
+  EXPECT_THROW(node_config(reader.read({"--cluster-tcp-keepalive-idle-s", "0"}), none), ConfigError);
 }
 
 // The health ping's pacing and the reroutes are the node's (0.13.0, the audit).
@@ -261,20 +265,20 @@ TEST(NodeSettings, PingPacingAndReroutesAreSet) {
   add_node_settings(reader, "MIMIR");
   NoEnvironment none;
   reader.environment = &none;
-  const auto defaults = node_config(reader.read({}));
+  const auto defaults = node_config(reader.read({}), none);
   EXPECT_EQ(defaults.ping_attempts, 3u);
   EXPECT_EQ(defaults.ping_attempt_floor, std::chrono::milliseconds(100));
   EXPECT_EQ(defaults.ping_retry_pause, std::chrono::milliseconds(50));
   EXPECT_EQ(defaults.max_reroutes, 3u);
-  const auto set =
-      node_config(reader.read({"--cluster-ping-attempts", "5", "--cluster-ping-floor-ms", "20", "--cluster-ping-pause-ms", "7", "--cluster-reroutes", "0"}));
+  const auto set = node_config(
+      reader.read({"--cluster-ping-attempts", "5", "--cluster-ping-floor-ms", "20", "--cluster-ping-pause-ms", "7", "--cluster-reroutes", "0"}), none);
   EXPECT_EQ(set.ping_attempts, 5u);
   EXPECT_EQ(set.ping_attempt_floor, std::chrono::milliseconds(20));
   EXPECT_EQ(set.ping_retry_pause, std::chrono::milliseconds(7));
   EXPECT_EQ(set.max_reroutes, 0u);
-  EXPECT_THROW(node_config(reader.read({"--cluster-ping-attempts", "0"})), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-ping-attempts", "0"}), none), ConfigError);
   EXPECT_TRUE(defaults.channel_warm_on_miss);
-  EXPECT_FALSE(node_config(reader.read({"--cluster-channels-warm-on-miss=no"})).channel_warm_on_miss);
+  EXPECT_FALSE(node_config(reader.read({"--cluster-channels-warm-on-miss=no"}), none).channel_warm_on_miss);
 }
 
 // NodeConfig's timings and sizes are settings (0.13.0, the audit), and dead_after may be given
@@ -285,13 +289,14 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   NoEnvironment none;
   reader.environment = &none;
   using std::chrono::milliseconds;
-  EXPECT_EQ(node_config(reader.read({"--cluster-heartbeat-ms", "1000"})).dead_after, milliseconds(6000));
-  EXPECT_EQ(node_config(reader.read({"--cluster-heartbeat-ms", "1000", "--cluster-dead-after-ms", "2500"})).dead_after, milliseconds(2500));
+  EXPECT_EQ(node_config(reader.read({"--cluster-heartbeat-ms", "1000"}), none).dead_after, milliseconds(6000));
+  EXPECT_EQ(node_config(reader.read({"--cluster-heartbeat-ms", "1000", "--cluster-dead-after-ms", "2500"}), none).dead_after, milliseconds(2500));
   const auto set = node_config(
       reader.read({"--cluster-forget-after-ms=11", "--cluster-telemetry-ms=12", "--cluster-connect-timeout-ms=13", "--cluster-exchange-budget-ms=14",
                    "--cluster-dial-back-ms=15", "--cluster-reprobe-capable-ms=16", "--cluster-health-hold-ms=17", "--cluster-hlc-max-ahead-ms=18",
                    "--cluster-clock-offset-ms=19", "--cluster-observation-ms=0", "--cluster-leave-notice-ms=0", "--cluster-control-no-progress-ms=21",
-                   "--cluster-data-no-progress-ms=22", "--cluster-max-frame=65536", "--cluster-memory-bytes=1048576", "--cluster-memory-limit-bytes=2097152"}));
+                   "--cluster-data-no-progress-ms=22", "--cluster-max-frame=65536", "--cluster-memory-bytes=1048576", "--cluster-memory-limit-bytes=2097152"}),
+      none);
   EXPECT_EQ(set.forget_after, milliseconds(11));
   EXPECT_EQ(set.telemetry_interval, milliseconds(12));
   EXPECT_EQ(set.connect_timeout, milliseconds(13));
@@ -303,22 +308,23 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(set.clock_offset_bound, milliseconds(19));
   EXPECT_EQ(set.observation_interval, milliseconds(0));
   EXPECT_EQ(set.leave_notice, milliseconds(0)) << "0: a stop says nothing";
-  EXPECT_EQ(node_config(reader.read({"--cluster-leave-notice-ms=23"})).leave_notice, milliseconds(23));
+  EXPECT_EQ(node_config(reader.read({"--cluster-leave-notice-ms=23"}), none).leave_notice, milliseconds(23));
   EXPECT_EQ(set.silent_vote_timeout, std::nullopt) << "none unless set";
-  EXPECT_EQ(node_config(reader.read({"--cluster-silent-vote-timeout-ms=24"})).silent_vote_timeout, milliseconds(24));
-  EXPECT_EQ(node_config(reader.read({"--cluster-silent-vote-timeout-ms=0"})).silent_vote_timeout, std::nullopt) << "0: never";
+  EXPECT_EQ(node_config(reader.read({"--cluster-silent-vote-timeout-ms=24"}), none).silent_vote_timeout, milliseconds(24));
+  EXPECT_EQ(node_config(reader.read({"--cluster-silent-vote-timeout-ms=0"}), none).silent_vote_timeout, std::nullopt) << "0: never";
   EXPECT_EQ(set.control_no_progress, milliseconds(21));
   EXPECT_EQ(set.data_no_progress, milliseconds(22));
   EXPECT_EQ(set.max_frame, 65536u);
   EXPECT_EQ(set.memory_bytes, 1048576u);
   EXPECT_EQ(set.memory_limit_bytes, 2097152u);
-  EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4095"})), ConfigError);
-  EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4194305"})), ConfigError);
-  EXPECT_THROW(node_config(reader.read({"--cluster-connect-timeout-ms", "0"})), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4095"}), none), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4194305"}), none), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-connect-timeout-ms", "0"}), none), ConfigError);
   const auto paced = node_config(
       reader.read({"--cluster-telemetry-floor-ms=31", "--cluster-telemetry-gossip-ms=32", "--cluster-telemetry-gossip-records=33",
                    "--cluster-telemetry-min-ttl-ms=34", "--cluster-roster-flush-ms=35", "--cluster-cpu-report-ms=36", "--cluster-thread-restart-ms=37",
-                   "--cluster-thread-restart-max-ms=38", "--cluster-clock-probe-ms=39", "--cluster-certificate-warning-ms=0"}));
+                   "--cluster-thread-restart-max-ms=38", "--cluster-clock-probe-ms=39", "--cluster-certificate-warning-ms=0"}),
+      none);
   EXPECT_EQ(paced.telemetry_floor, milliseconds(31));
   EXPECT_EQ(paced.telemetry_gossip_every, milliseconds(32));
   EXPECT_EQ(paced.telemetry_gossip_records, 33u);
@@ -329,24 +335,25 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(paced.thread_restart_backoff_max, milliseconds(38));
   EXPECT_EQ(paced.clock_probe_deadline, milliseconds(39));
   EXPECT_EQ(paced.certificate_warning, milliseconds(0));
-  const auto defaults = node_config(reader.read({}));
+  const auto defaults = node_config(reader.read({}), none);
   EXPECT_EQ(defaults.telemetry_floor, milliseconds(250));
   EXPECT_EQ(defaults.telemetry_gossip_records, 64u);
   EXPECT_EQ(defaults.certificate_warning, std::chrono::hours(24 * 7));
   const auto lookup =
-      node_config(reader.read({"--cluster-external-ip-enabled", "--cluster-external-ip-host", "ip.example.net", "--cluster-external-ip-family", "v6"}));
+      node_config(reader.read({"--cluster-external-ip-enabled", "--cluster-external-ip-host", "ip.example.net", "--cluster-external-ip-family", "v6"}), none);
   EXPECT_TRUE(lookup.connectivity.external_ip.enabled);
   EXPECT_EQ(lookup.connectivity.external_ip.host, "ip.example.net");
   EXPECT_EQ(lookup.connectivity.external_ip.family, reach::AddressFamily::v6);
-  EXPECT_THROW(node_config(reader.read({"--cluster-external-ip-family", "v5"})), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-external-ip-family", "v5"}), none), ConfigError);
   const auto paths = node_config(reader.read({"--cluster-punch-attempt-ms=41", "--cluster-punch-pause-ms=42", "--cluster-punch-attempts=5",
-                                              "--cluster-paths-workers=3", "--cluster-paths-observers=4"}));
+                                              "--cluster-paths-workers=3", "--cluster-paths-observers=4"}),
+                                 none);
   EXPECT_EQ(paths.punch_attempt_timeout, milliseconds(41));
   EXPECT_EQ(paths.punch_retry_pause, milliseconds(42));
   EXPECT_EQ(paths.punch_attempts, 5);
   EXPECT_EQ(paths.path_workers, 3u);
   EXPECT_EQ(paths.path_observers, 4u);
-  EXPECT_THROW(node_config(reader.read({"--cluster-paths-workers", "0"})), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-paths-workers", "0"}), none), ConfigError);
 }
 
 // A span past a day is taken (0.13.0, the audit): bounded by what a timer holds, and positive.
@@ -355,9 +362,9 @@ TEST(NodeSettings, ASpanMayBeLongerThanADay) {
   add_node_settings(reader, "MIMIR");
   NoEnvironment none;
   reader.environment = &none;
-  EXPECT_EQ(node_config(reader.read({"--cluster-punch-ms", "864000000"})).punch_window, std::chrono::milliseconds(864000000));
-  EXPECT_THROW(node_config(reader.read({"--cluster-punch-ms", "0"})), ConfigError);
-  EXPECT_THROW(node_config(reader.read({"--cluster-punch-ms", "18446744073709551615"})), ConfigError);
+  EXPECT_EQ(node_config(reader.read({"--cluster-punch-ms", "864000000"}), none).punch_window, std::chrono::milliseconds(864000000));
+  EXPECT_THROW(node_config(reader.read({"--cluster-punch-ms", "0"}), none), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-punch-ms", "18446744073709551615"}), none), ConfigError);
 }
 
 // A host's own settings sit beside them, untouched.
@@ -369,7 +376,7 @@ TEST(NodeSettings, AHostsOwnSettingsStayBesideThem) {
   reader.environment = &none;
   const auto settings = reader.read({"--mqtt-listen-port", "1883", "--cluster-listen-port", "7500"});
   EXPECT_EQ(settings.number("mqtt.listen.port", 0, 65535), 1883u);
-  EXPECT_EQ(node_config(settings).port, 7500);
+  EXPECT_EQ(node_config(settings, none).port, 7500);
 }
 
 TEST(NodeSettings, TheyFillANodeConfig) {
@@ -408,12 +415,12 @@ TEST(NodeSettings, TheyFillANodeConfig) {
                                      "4000",
                                      "--cluster-reprobe-ms",
                                      "9000"});
-  const auto config = node_config(settings, test::cluster_key_reader());
+  const auto config = node_config(settings, none, test::cluster_key_reader());
   EXPECT_EQ(config.state_path, dir.path() / "state");
   ASSERT_TRUE(config.key);
   EXPECT_EQ(config.key->auth(), test::load_cluster_key(dir.path() / "k").auth());
   // The key is read only through the root's reader: none given, cluster.key is refused.
-  EXPECT_THROW((void)node_config(settings), ConfigError);
+  EXPECT_THROW((void)node_config(settings, none), ConfigError);
   ASSERT_EQ(config.bootstrap.size(), 2u);
   EXPECT_EQ(config.bootstrap[1].host, "192.0.2.11");
   EXPECT_EQ(config.bootstrap[1].port, 7438);
@@ -439,7 +446,7 @@ TEST(NodeSettings, NothingGivenLeavesTheDefaults) {
   add_node_settings(reader, "MIMIR");
   NoEnvironment none;
   reader.environment = &none;
-  const auto config = node_config(reader.read({}));
+  const auto config = node_config(reader.read({}), none);
   const NodeConfig defaults;
   EXPECT_TRUE(config.state_path.empty());
   EXPECT_EQ(config.port, defaults.port);
@@ -459,14 +466,60 @@ TEST(NodeSettings, ABadValueOrAHalfPairIsRefused) {
   NoEnvironment none;
   reader.environment = &none;
   try {
-    (void)node_config(reader.read({"--cluster-listen-inbound", "maybe"}));
+    (void)node_config(reader.read({"--cluster-listen-inbound", "maybe"}), none);
     FAIL() << "no refusal";
   } catch (const ConfigError& error) {
     EXPECT_NE(std::string(error.what()).find("--cluster-listen-inbound"), std::string::npos) << error.what();
   }
-  EXPECT_THROW((void)node_config(reader.read({"--cluster-bootstrap", "no-port-here"})), ConfigError);
-  EXPECT_THROW((void)node_config(reader.read({"--cluster-identity-ca", "/nowhere/ca.pem"})), ConfigError);
-  EXPECT_THROW((void)node_config(reader.read({"--cluster-identity-no-cluster-key"})), ConfigError);
+  EXPECT_THROW((void)node_config(reader.read({"--cluster-bootstrap", "no-port-here"}), none), ConfigError);
+  EXPECT_THROW((void)node_config(reader.read({"--cluster-identity-ca", "/nowhere/ca.pem"}), none), ConfigError);
+  EXPECT_THROW((void)node_config(reader.read({"--cluster-identity-no-cluster-key"}), none), ConfigError);
+}
+
+// The custody's passphrase comes from the environment given, when the custody is opened and not
+// before; a variable unset or empty then is refused, named.
+TEST(NodeSettings, TheCustodyPassphraseIsReadFromTheEnvironmentGivenWhenTheCustodyIsOpened) {
+  Reader reader;
+  add_node_settings(reader, "LIR");
+  test::GivenEnvironment environment;
+  reader.environment = &environment;
+  const auto config = node_config(reader.read({"--cluster-custody-passphrase-env", "DANNAN_TEST_PASSPHRASE"}), environment);
+  ASSERT_TRUE(config.custody);
+  ASSERT_TRUE(config.custody->ask);
+  const auto refused = [&] {
+    try {
+      (void)config.custody->ask();
+    } catch (const std::runtime_error& error) {
+      return std::string(error.what());
+    }
+    return std::string("no refusal");
+  };
+  EXPECT_NE(refused().find("DANNAN_TEST_PASSPHRASE is empty"), std::string::npos) << refused();
+  environment.values["DANNAN_TEST_PASSPHRASE"] = "";
+  EXPECT_NE(refused().find("DANNAN_TEST_PASSPHRASE is empty"), std::string::npos) << refused();
+  environment.values["DANNAN_TEST_PASSPHRASE"] = "open sesame";
+  const auto secret = config.custody->ask();
+  const auto bytes = secret.reveal();
+  EXPECT_EQ(std::string(bytes.begin(), bytes.end()), "open sesame");
+}
+
+// The credential's directory is the setting's; else $CREDENTIALS_DIRECTORY in the environment
+// given; else none, which opening the custody refuses.
+TEST(NodeSettings, TheCredentialsDirectoryIsTheSettingsElseTheEnvironments) {
+  Reader reader;
+  add_node_settings(reader, "LIR");
+  test::GivenEnvironment environment;
+  reader.environment = &environment;
+  const std::vector<std::string> named{"--cluster-custody-credential", "dannan-root"};
+  const auto unset = node_config(reader.read(named), environment);
+  ASSERT_TRUE(unset.custody);
+  EXPECT_EQ(unset.custody->credential, "dannan-root");
+  EXPECT_TRUE(unset.custody->credentials_directory.empty());
+  environment.values["CREDENTIALS_DIRECTORY"] = "/run/credentials/lir.service";
+  EXPECT_EQ(node_config(reader.read(named), environment).custody->credentials_directory, "/run/credentials/lir.service");
+  auto both = named;
+  both.insert(both.end(), {"--cluster-custody-credentials-dir", "/srv/credentials"});
+  EXPECT_EQ(node_config(reader.read(both), environment).custody->credentials_directory, "/srv/credentials");
 }
 
 }  // namespace

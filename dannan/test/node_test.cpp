@@ -29,6 +29,7 @@
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
+#include "dannan/test/fixtures/environment.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/recording_sink.h"
@@ -2325,6 +2326,19 @@ TEST(Journal, AnEndpointThatChangesIsSaid) {
   pair.b->start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::info, "node advertised endpoint changed from=127.0.0.1:") == 1; }));
   EXPECT_EQ(log->count(status::LogLevel::info, " to=203.0.113.7:"), 1u);
+}
+
+// The built-in lookup checks its service against the CAs the root's environment names, never ones
+// OpenSSL finds for itself: a bundle that is not one ends the lookup before anything is dialled.
+TEST(Node, TheExternalIpLookupTrustsWhatTheRootsEnvironmentNames) {
+  test::TempDir dir;
+  const auto bundle = dir.path() / "not-a-bundle.pem";
+  std::ofstream(bundle) << "not PEM";
+  const test::GivenEnvironment environment({{"SSL_CERT_FILE", bundle.string()}});
+  auto log = std::make_shared<test::RecordingSink>();
+  Pair pair([&](NodeConfig& c) { c.connectivity.external_ip.enabled = true; }, {}, false, {.log = log.get(), .environment = &environment});
+  pair.b->start();
+  EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::warn, bundle.string() + ": not a PEM certificate bundle") >= 1; }));
 }
 
 TEST(Journal, ANodeForgottenAtTheHorizonIsSaid) {

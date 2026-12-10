@@ -32,7 +32,6 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -41,6 +40,7 @@
 #include <string>
 #include <string_view>
 
+#include "dannan/config/environment.h"
 #include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/key_custody.h"
@@ -83,6 +83,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string command = argv[1];
+  const config::ProcessEnvironment environment;
   std::map<std::string, std::string> options;
   std::filesystem::path state;
   identity::KeySource source;
@@ -93,16 +94,11 @@ int main(int argc, char** argv) {
     state = need(options, "state");
     if (options.contains("passphrase-env")) {
       if (options.contains("credential") || options.contains("credentials-dir")) throw std::invalid_argument("--passphrase-env goes without --credential");
-      const auto variable = need(options, "passphrase-env");
-      // Read when the custody is made or opened, not now: the passphrase is never held longer.
-      source = identity::KeySource::typed_passphrase([variable] {
-        const char* value = std::getenv(variable.c_str());
-        if (!value || !*value) throw std::runtime_error("the passphrase variable " + variable + " is empty");
-        return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(value), std::char_traits<char>::length(value)));
-      });
+      source = identity::KeySource::passphrase_variable(environment, need(options, "passphrase-env"));
+    } else if (const auto directory = options.find("credentials-dir"); directory != options.end()) {
+      source = identity::KeySource::systemd_credential(need(options, "credential"), std::filesystem::path(directory->second));
     } else {
-      const auto directory = options.contains("credentials-dir") ? std::filesystem::path(options.at("credentials-dir")) : std::filesystem::path();
-      source = identity::KeySource::systemd_credential(need(options, "credential"), directory);
+      source = identity::KeySource::systemd_credential(need(options, "credential"), environment);
     }
   } catch (const std::exception& error) {
     std::cerr << "dannan-custody: " << error.what() << "\n" << usage;

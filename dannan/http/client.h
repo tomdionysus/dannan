@@ -42,8 +42,10 @@ struct ClientOptions {
   /// Addresses never dialled (a webhook to a user's URL, say); empty: none refused. Every address
   /// a name resolves to is checked before the dial.
   std::vector<listen::Prefix> refused;
-  /// TLS for https: verification of the chain and the name against the system's roots by default,
-  /// and every check the caller's to change (listen::ClientTls). server_name is set from the URL.
+  /// TLS for https: the chain and the name are checked against `tls.trust`, the caller's to name
+  /// (the system's roots are listen::ClientTrust(environment); none named, https fails as
+  /// unavailable), and every check the caller's to change (listen::ClientTls). server_name is set
+  /// from the URL.
   listen::ClientTls tls;
 };
 

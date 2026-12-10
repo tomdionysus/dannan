@@ -81,7 +81,8 @@ int main(int argc, char** argv) {
   const dannan::contract::SteadyTimeSource steady;
   const dannan::contract::SystemWallClock wall;
   dannan::status::ConsoleSink log;
-  const dannan::Ports ports{steady, wall, dannan::config::process_environment(), files, log, crypto.suite()};
+  const dannan::config::ProcessEnvironment environment;
+  const dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};
   std::ofstream(root / "cluster.key") << "an example cluster's key, made for this run";
   // The root makes the crypto adapters: the cluster key v2 under SHA-384 and HKDF-SHA384.
   const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);

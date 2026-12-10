@@ -233,14 +233,14 @@ boost::asio::ip::address forwarded_for(std::string_view x_forwarded_for, const s
   return nearest;
 }
 
-std::optional<int> inherited_socket(std::string_view name) {
-  const char* pid = std::getenv("LISTEN_PID");
-  const char* count = std::getenv("LISTEN_FDS");
-  const char* names = std::getenv("LISTEN_FDNAMES");
+std::optional<int> inherited_socket(std::string_view name, const config::Environment& environment) {
+  const auto pid = environment.get("LISTEN_PID");
+  const auto count = environment.get("LISTEN_FDS");
+  const auto names = environment.get("LISTEN_FDNAMES");
   if (!pid || !count || !names) return std::nullopt;
-  if (std::strtol(pid, nullptr, 10) != static_cast<long>(::getpid())) return std::nullopt;
-  const long fds = std::strtol(count, nullptr, 10);
-  std::string_view rest = names;
+  if (std::strtol(pid->c_str(), nullptr, 10) != static_cast<long>(::getpid())) return std::nullopt;
+  const long fds = std::strtol(count->c_str(), nullptr, 10);
+  std::string_view rest = *names;
   for (long index = 0; index < fds && !rest.empty(); ++index) {
     const auto colon = rest.find(':');
     if (rest.substr(0, colon) == name) return static_cast<int>(3 + index);
