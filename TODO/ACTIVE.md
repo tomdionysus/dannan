@@ -190,9 +190,16 @@ Mimir's fix turns out to need a change here.
      writes committed; resolving runs on what is left of the caller's deadline; a function answering in
      the wrong shape throws with the locks laid. The corrections and the interface for 0.15.0 are in
      the design on that branch ("Corrections for 0.15.0"); each is a failing test first.
-   - On the branch: 3b6bb22 is the red state (the failing tests, with only `TxnRecord::slots` and
-     `TxnState::gone` added); the corrections are written over it, uncommitted. Neither is compiled.
-     Run 3b6bb22 first and see each new test fail for its own reason, then the corrections.
+   - On the branch (local): the commit "The simulated cluster can hold a link's requests back" is the
+     red state, the failing tests with only `TxnRecord::slots` and `TxnState::gone` added. It is copied
+     to `/root/dannan-txn` on build-3, where `build/red.sh` waits for `pair.log`, configures a Release
+     build and runs `Txn*:Intents*:Transact*` into `build/red.log` (ends with DONE). Each new test must
+     fail there for its own reason. The commit after it holds the corrections and the header's text,
+     not compiled: sync `build/wt-atomic` over the same directory and run the same filter.
+   - Next there, tests first: the bounds (more than 256 parts, a part of more than 4096 names with the
+     record counted, the decided record over `max_value`); an unreadable marked intent throws from
+     `decode_intent()` (and `lock()` then aborts naming it: check what a `Change` that throws does in
+     `Run`); no notice for a reserved name (`Core::notify`); the floor.
    - **The shape is confirmed by Mimir and Kvasir (2026-12-10)**, by reading, with additions, all taken:
      the design's "Confirmed by Mimir and Kvasir" on that branch is what is built. In short: the size
      bound told; an unreadable intent an error; no notice for a record's name; a floor in the record
@@ -249,9 +256,9 @@ Mimir's fix turns out to need a change here.
    - **amd64 packages, straight after the tag, not holding arm64** (the maintainer, 2026-12-10: "we need
      intel versions of all the packages - and all the versions of all the packages"; relayed, rules in
      `../private-project/build/intel-packages-order.md`). Dannan's published versions all have them.
-     Needed for 0.15.0: a packaging workflow started by hand with a version (`workflow_dispatch` only,
-     `debian:trixie` on an x86-64 runner, no secrets, the artifact copied to tomcully-apt/incoming). It
-     must be on the default branch before it can be started, so it goes in with this step.
+     The workflow is written (`.github/workflows/packages.yml`, docs/packaging.md) and has never run: its
+     commands are tried in a debian:trixie container on a claimed Pi before the tag, and it can be
+     started only once it is on the default branch. Its artifact is copied to tomcully-apt/incoming.
    - The repin notes say that other projects' simulated tests may change timing (efe1126).
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
      the maintainer to publish apt, and tell every consumer.
