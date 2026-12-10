@@ -38,22 +38,25 @@ and the rest).
      simulation's clocks (efe1126, Lir told).
    - `build/step.sh <name> <filter>` on a Pi builds `dannan_tests` and runs the filter, its summary in
      `build/<name>.log` (ends with DONE) and the whole run in `build/<name>-run.log`.
-   - **Built next: the `null_sink` defaults.** Written whole, with refusal tests and its CHANGELOG
-     entry, as the local commit "Require a log sink of every component; a root that wants none makes
-     a NullSink". Never built, so not pushed. Two cores are asked for in the board's queue (build-4,
-     reserved 19:01Z, 2026-12-10). On the grant: sync that commit, the full suite (about 1,611
-     tests), then the mutations that show each refusal test fails without its check (the old
-     fallback put back on the Pi's copy only); amend, push, record in COMPLETED.md.
-   - **Then the clocks still read directly**, all that is left of the audit's item 3:
-     - The log sinks (status/log.cpp:119,130,167,222). Each takes the root's wall clock first:
-       `ConsoleSink(const contract::WallClock&, level, out)`, `JsonSink` the same,
-       `AsyncSink(inner, wall, capacity, on_full)`, `console_sink(format, level, wall)`. Callers:
-       supervise/node_program.cpp:356, test/fixtures/root_ports.h:57, status_log_test.cpp, the three
-       examples (delivery, founding_three, routes), tools/dannan_node.cpp:268,
-       tools/dannan_bench.cpp:347, README.md:92. Test first: a line carries the given clock's time,
-       and the dropped-records line too. CHANGELOG: Breaking.
-     - reach/paths.cpp, eleven `steady_clock::now` (416-1587): a `TimeSource` in `PathsConfig`,
-       null refused; its steady timers become `contract::TimeWait` where they wait on that time.
+   - **Building on build-3 since 18:04Z, 2026-12-10 (claim until 19:33Z): the `null_sink` defaults
+     (local commit ae49d4e) and, uncommitted on top, the log sinks on the root's wall clock.**
+     `build/step-all.sh sinks "*"` there builds every target and runs the suite (about 1,613 tests);
+     the result is `build/sinks.log` on the Pi. Then, on the Pi's copy only, the mutations that show
+     each refusal test fails without its check, and the sinks' tests without the given clock; then
+     commit the sinks on their own, push both, and record both in COMPLETED.md.
+   - **Next: reach/paths.cpp's clock** (eleven `steady_clock::now`). Settled by reading, not written:
+     - `PathsConfig::time`, a `const contract::TimeSource*`, null refused first in the constructor's
+       initialiser by a `checked()`; node.cpp:931 gives it the node's.
+     - On it: the pump's and the relay leg's finish bound (607, 646, 660, 1318, 1395, 1532), the
+       move-up interval (1587) and `await_data_lane`'s deadline (1115).
+     - `bound_finishing` and `watch_close` wait by `TimeWait`, held in `Paths` (`_waits`) and
+       cancelled in `stop()`, because a wait must not outlive the root's clock.
+     - Left on Asio timers, as the client's dials are: the waits on real sockets (the observation's
+       timeout, a punch attempt, its pauses, the 5 ms retries of a full queue). The punch window
+       (416, 425) becomes a timer on the open's strand, so a frozen clock cannot hold a worker.
+     - Tests: the two lost-chunk tests (reach_paths_test.cpp:904, 926) on a clock the test moves, a
+       finish wait of an hour and a dead_after of days: nothing expires until the clock is moved;
+       the same for `path_upgrade_every`; and `Paths.NeedTheTime`.
    - Several nodes in one process, each with its own root (Ath: one daemon on several clusters).
      Read 2026-12-10: no process-wide state is left in the library; the one `thread_local`
      (node.cpp:157, ScheduleGate::current) is compared by node. What is owed is the proof, a test of
