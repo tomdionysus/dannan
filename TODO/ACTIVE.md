@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:30Z (the undo proof is done and as designed; its restored run is going).
+Last updated: 2026-12-10, 20:40Z (step 2's nine commits are made and pushed; recovery's B and atomic commit are next to build).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -38,7 +38,7 @@ gate whole; the debs are staged and the maintainer is told, and nothing is publi
 this session.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; pushed
-to origin and forge as far as 9b8afa3, the rest after the build's proofs. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
+to origin and forge (2026-12-10, 20:40Z). Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
 4's Ports commit, the partition reading (a4ef1b9), and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
@@ -196,67 +196,20 @@ README says so, and asks for no 0.14.x fix.
      One is B's red. The other two were the tests' own and are corrected here, not rebuilt: two leaves
      the IoC check no longer needs (supervise/command.cpp for the environment, status/telemetry.cpp for
      threads), and `Paths.NeedTheNodesTime` made its client without `local`.
-   - **The undo proof is done (20:19Z, build-3, `build/proof.log`):** with every fix undone and a breach of
-     each IoC rule planted, every test named in b) to e), g), the transport, the password and the two findings
-     failed, each run alone. The exceptions, as planned: `Node.TwoClustersInOneProcess*`, `SimClock.WaitsMayBe*`
-     (TSan's) and `Argon2idSaysWhy*` (its call is new). The tree is restored and its run ("restored") is going;
-     green, the commits below are made.
-   - Uncommitted, each to be its own commit with its CHANGELOG entry (all written, but for B of f and for g) and its proof (the test seen to
-     fail with the change undone on the Pi's copy only), the suite green once over them all:
-     a) done, 0c42ee6: the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the
-        `null_sink` defaults, local);
-     b) the log sinks on the root's wall clock;
-     c) the reach paths on the node's clock (Decisions): `dannan/reach/paths.{h,cpp}`, one line in
-        node.cpp, four tests;
-     d) `ThreadCpuReporter`'s clock (Decisions): its files, four calls each in node.cpp and
-        net/scheduler.cpp. With it the IoC check,
-        `dannan/test/ioc_check_test.cpp`: its first run says whether its leave lists are exact; then a
-        planted breach of each rule is seen to fail;
-     e) several nodes in one process (Ath): `Node.TwoClustersInOneProcessTouchNothingOfEachOther`;
-        then the docs say it is supported (docs/guide/nodes.md);
-     f) recovery learns every name: item A above, and B when settled;
-     g) the simulated clock is thread-safe, as its port promises: fixtures/sim/world.h and two
-        `SimClock.*` tests. `AnUnwatchOnAnotherThreadWaitsForTheWaitBeingAdded` must be seen to fail
-        with `build/world-unlocked.h` (main checkout); the other shows its race under TSan only.
+   - **Proven, committed and pushed 2026-12-10** (COMPLETED.md, "0.15.0: the audit's fixes"): the log sinks', the
+     paths' and the CPU reporter's clocks, the IoC check, several nodes in one process, the simulated clock and
+     transport, the clock ceiling, the rotation's warning, and the password evidence. Left: recovery's B
+     (above), and the simulated clock's tests under TSan before the gate.
    - `Agreement::Repair` pages one replica too. A wrong page there misses a notice, not a commit; it
      is looked at after A and B.
-   - **The simulated clock is not thread-safe, though the port says every TimeSource is** (Lir,
-     2026-12-10; time_source.h:34). A `TimeWait` cancelled on a thread of Dagda's calls
-     `WorldClock::unwatch` while the world steps, and Lir's suite crashes (4 of 4 alone). Ours to fix,
-     before the 0.15.0 gate; decided: it is made thread-safe, as the port promises, not refused.
-     - Written and green: g) above. Tell Lir, Dagda and the coordinating session when it lands;
-       Lir is owed an answer.
-     - Confirmed by Lir (2026-12-10): on efe1126 its crashing test failed 3 of 3 with the old header and
-       passed 10 of 10 with ours; its whole suite ran to the end, 324 of 325, the one failure
-       (`ClientIds.AfterAHealTheOlderConnectionEnds`) there on 0.14.1 too and Dagda's. Both its
-       slow-peer tests in simulated time pass. It ran no TSan; ours does before the gate.
-   - **The simulated transport ignored a call's no-progress watch** (Dagda, 2026-12-10). Written and
-     green, its own commit: `net::no_progress_of` is the one rule, asked by Client and by
-     `SimTransport`, whose hooks now carry the routes and the lanes' deadlines; tests
-     `SimNodes.ALostCall*`, the first to be seen to fail with the watch undone. Dagda carries a
-     wrapper until then (dd8c200, its `SimStore.ACallTheNetworkLost*` proves the fault on 0.14.1: 30 s
-     held where 500 ms was asked), so tell it when this lands. It asks for the type's and the node's
-     defaults, which ours has, and the stall notice: decided 2026-12-10, not simulated, since in the real
-     client (`Watchdog::check`) it is a debug line in the journal and changes no call's outcome. Dagda is
-     to be told that with the landing; the fixture's comment should say so.
    - The audit's items the IoC check does not cover, still open: raw sockets (6), `Session::create`
      (9, needs a ruling), the hosted Context (10, 11, the maintainer's call), `std::mutex` beside
      `contract::Lock` (12), the lifecycle audit (14). The threads components start themselves (5) are
      on its list as debt.
-   - Findings, reported to the maintainer 2026-12-10. Two are written and green, one commit
-     each: a clock ceiling without key custody that is there and cannot be read refuses the start
-     (`Node.AClockCeilingThatCannotBeReadRefusesTheStart`); a rotation the disk refuses is warned of
-     once per run (`Observation.AWriteTheDiskRefusesIsSaidOncePerRun`). The third stays as it is:
-     `supervised_loop` without `SupervisedThreads` never resets its backoff, which supervised.h says,
-     and a Node's own loops all have them.
-3. **Argon2 costs** (4b; Decisions, "0.15.0 grows"). The ceiling was there and enforced on stored
-   PHC strings; what it lacked is written and green, its own commit: `crypto::PasswordHash::verify`
-   answers a `PasswordCheck` (crypto/ports.{h,cpp}) that tells a record past the ceiling from a wrong
-   password, and `StandardSuite` takes the ceiling. Tests: `CryptoOpenssl.Argon2idSaysWhy*` and
-   `CryptoOpenssl.TheStandardSuiteHolds*`, to be seen to fail with the limits not passed on.
-   `identity::from_phc` and `verify_password` are unchanged, as Lugh and Kvasir use them. The
-   `failed` verdict has no test (only a failed allocation reaches it). Then tell the coordinating
-   session it is in 0.15.0.
+   - A finding left as it is, reported to the maintainer: `supervised_loop` without `SupervisedThreads` never
+     resets its backoff, which supervised.h says, and a Node's own loops all have them.
+3. **Argon2 costs** (4b): done, 5ed0e12. `identity::from_phc` and `verify_password` are unchanged, as Lugh
+   and Kvasir use them. The `failed` verdict has no test (only a failed allocation reaches it).
 4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows").
    Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), newer on that branch.
    Customers: Mimir (lifts
@@ -295,14 +248,14 @@ README says so, and asks for no 0.14.x fix.
      `/root/dannan-txn` after `green.sh`: 70eade5 (the additions' tests red); a9388b7 (the additions green;
      `Finishing.*`, `Transact.AClockThatRefusesAtTheDecideAborts`, `Transact.OnlyItsAnswersNeedTheCallersExecutor`
      red); 7705b6a (those green; `OlderWins.*` red); 8f7e9ff (all green). Since:
-     6a27e1a (failing tests `Moves.*` and `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther`, against 8f7e9ff's code), whose code is being
-     written; build it in 8f7e9ff's place (all else green, those red), then its code's commit (all green).
+     6a27e1a (failing tests `Moves.*` and `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther`, against
+     8f7e9ff's code) and 7cdf3a2 (their code: pieces 1 and 2 of "How the rest is built"). Build 6a27e1a in
+     8f7e9ff's place (add `Moves*`; all else green, those red), then 7cdf3a2 (all green).
    - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
      there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
-   - Next, tests first, as the design's "How the rest is built" sets out (settled 2026-12-10, nothing
-     written): (1) the owner follows a moved slot, found missing by reading; (2) a finisher that answers early,
-     so one unreachable slot does not hold up the names of others; (3) the Registers calls; (4) the stepwise
-     `Transaction`. Then the CHANGELOG entry (none yet) and the proof section.
+   - Next, tests first, as the design's "How the rest is built" sets out (settled 2026-12-10):
+     (1) the owner follows a moved slot and (2) a finisher that answers early are written, 7cdf3a2; (3) the
+     Registers calls; (4) the stepwise `Transaction`. Then the CHANGELOG entry (none yet) and the proof section.
    - **Found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`**, on the executor
      with the locks laid. It aborts the transaction, in 33142e9; while a lock waits, such a clock judges no expiry.
    - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
