@@ -64,7 +64,7 @@ Mimir's fix turns out to need a change here.
     fast path (its reservation is at a majority); any name `catch_up()` is given.
   - The 2026-11-17 review's "a majority of the others always meets every quorum the wiped node was
     part of" is right for a quorum already complete, not for one still being collected.
-  - The test, next (not written): `Recovery.APromiseForgottenInARestartIsNotCounted` in
+  - The test, written 2026-12-10 and not yet seen red: `Recovery.APromiseForgottenInARestartIsNotCounted` in
     agree_registers_test.cpp, on the simulator with a real proposer, since the fix is in `Run`.
     - Fixture first: `Cluster::hold(from, to)` and `release(from, to)` in fixtures/sim/agreement.h, so
       a request waits and arrives later (`block()` loses it).
