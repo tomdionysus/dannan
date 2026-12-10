@@ -123,7 +123,19 @@
 - Fixed: `Agreement::recover()` took a slot's names from the first replica that answered, so a
   register, or a promise, that only another replica held was missed and the node then voted as if it
   had never known it. It asks as many replicas as make every majority meet one of them, takes the
-  union of their names, promises included, and asks a silent replica again until its deadline.
+  union of their names, promises included, and asks a silent replica again until its deadline, also
+  when none has answered yet.
+- Fixed: a promise an acceptor forgot in a restart could still be counted by a proposer that had asked
+  for it before, so a recovered node could help two values commit. A proposer drops promises older
+  than `agree::promise_life` (10 s) and one handled past its call's deadline, and
+  `Agreement::recover()` waits `agree::recovery_wait` (11 s) before it reads anything; a cluster of one
+  does not wait. A deadline within the wait is refused at once. Whoever recovers by `catch_up()` alone
+  owes the same wait, from the restart.
+- Fixed: `Agreement::recover()` left a slot holding no names, and one moved to a set without this
+  node, with no record, so the node could vote in a set that no longer served the slot. Each slot is
+  caught up once, names or none; a move found committed is recorded, and one left unfinished is
+  finished, by `catch_up()` too.
+- Breaking: the answer to `agree.names` says whether the move in its record is known to be committed.
 - Added: `net::no_progress_of`, the no-progress deadline that watches a call, and the fields a
   transport of the harness's own needs to ask it: `net::TransportHooks::routes`,
   `control_no_progress` and `data_no_progress`.

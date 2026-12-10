@@ -91,11 +91,13 @@ struct NamesMessage {
   std::optional<Name> after{};
   uint32_t limit = 0;
 };
-// The slot's record as this replica holds it (none: unrecorded), and a page of names, each with
-// the ballot that last altered it and whether it holds a value; `more` when names lie past it.
+// The slot's record as this replica holds it (none: unrecorded), and whether the move it records
+// is not known to be committed; and a page of names, each with the ballot that last altered it and
+// whether it holds a value; `more` when names lie past it.
 struct NamesAnswer {
   std::optional<Refusal> refused;
   std::optional<ReplicaSet> served;
+  bool pending = false;
   std::vector<Name> names;
   std::vector<Ballot> changed_at;
   std::vector<uint8_t> has_value;
@@ -136,7 +138,7 @@ FetchMessage decode_fetch(std::span<const uint8_t> bytes);
 FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes);
 // Refuses a limit of zero or over max_names_page.
 NamesMessage decode_names(std::span<const uint8_t> bytes);
-// Refuses a page over max_names_page, or names out of byte order.
+// Refuses a page over max_names_page, names out of byte order, or a pending move with no record.
 NamesAnswer decode_names_answer(std::span<const uint8_t> bytes);
 
 // A ballot as a third party compares it (Louhi's fencing token): the counter, then the

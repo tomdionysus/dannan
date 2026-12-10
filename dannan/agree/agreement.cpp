@@ -680,6 +680,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     space->store->load(request.slot, {}, true, false, [request, answer](Held held) {
       NamesAnswer out;
       out.served = held.slot.served;
+      out.pending = held.slot.served && held.slot.pending_from;
       std::vector<size_t> order;
       for (size_t i = 0; i < held.names.size() && i < held.states.size(); ++i)
         if (!request.after || name_before(*request.after, held.names[i])) order.push_back(i);
@@ -763,8 +764,12 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   std::unique_ptr<Attempt> attempt;
   // An unfinished transfer being finished before the run's own attempt: from, to.
   std::optional<std::pair<ReplicaSet, ReplicaSet>> finishing;
+  // Whether a transfer found unfinished from the run's own set is finished too (a catch-up's).
+  bool finish_moves = false;
   uint32_t finished_transfers = 0;
   uint64_t generation = 0;
+  // When the current attempt began.
+  contract::TimePoint began{};
   size_t outstanding = 0;
   // The current attempt's fetches already asked for, by their id.
   std::set<size_t> fetches_started;
@@ -824,6 +829,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (core->time->now() >= deadline) return fail(attempt ? attempt->why() : std::string(), true);
     ++generation;
     ++attempts;
+    began = core->time->now();
     fetches_started.clear();
     const auto ballot = core->next_ballot(above);
     // The first try of a plain change whose names this node committed last: one round.
@@ -842,7 +848,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     outstanding = attempt->recipients().size();
     const auto request = encode(PrepareMessage{space, attempt->prepare(), core->fingerprint});
     for (const auto& node : attempt->recipients())
-      core->send(node, net::message::agree_prepare, request, round(),
+      core->send(node, net::message::agree_prepare, request, std::min(round(), promise_life),
                  [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, std::string) {
                    asio::post(self->strand, [self, at, node, answer = std::move(answer)] { self->prepared(at, node, answer); });
                  });
@@ -850,6 +856,11 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   void prepared(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer) {
     if (finished || at != generation || attempt->phase() != Attempt::Phase::preparing) return;
+    // Judged as the answer is handled, not as it was sent: a process held up may find both long past.
+    const auto now = core->time->now();
+    if (now >= deadline) return fail(attempt->why(), true);
+    // A promise this old may be one its acceptor has forgotten in a restart.
+    if (now - began >= promise_life) return retry(attempt->higher() ? attempt->higher()->counter : 0);
     --outstanding;
     std::optional<Accept> accept;
     if (answer) {
@@ -1039,6 +1050,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (attempt->phase() == Attempt::Phase::refused) {
       if (attempt->unfinished() && !finishing) {
         finishing = std::make_pair(*attempt->unfinished(), attempt->prepare().set);
+        return retry(attempt->higher() ? attempt->higher()->counter : 0);
+      }
+      if (finish_moves && attempt->moving() && !finishing) {
+        finishing = std::make_pair(attempt->prepare().set, *attempt->moving());
         return retry(attempt->higher() ? attempt->higher()->counter : 0);
       }
       // Another set serves the slot: this one is wrong, whatever a retry would say.
@@ -1300,7 +1315,7 @@ void Agreement::any_change(std::string space, Slot slot, std::vector<Name> names
 
 void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                               uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                              std::function<void(Outcome)> done) {
+                              std::function<void(Outcome)> done, bool finish_moves) {
   check_slot(slot, core->table);
   const auto set = ReplicaSet::of(std::move(replicas), version);
   const auto key = Core::last_key(space, slot, set, names);
@@ -1311,6 +1326,7 @@ void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string spa
     return Attempt(set, slot, ballot, names, change, reduce, genesis);
   };
   auto run = std::make_shared<Run>(core, std::move(space), slot, std::move(make), core->time->now() + deadline, std::move(executor), std::move(done));
+  run->finish_moves = finish_moves;
   if (may_be_fast) {
     run->make_fast = [core, key, set, slot, names, change]() -> std::optional<Attempt> {
       auto last = core->take_last(key);
@@ -1551,52 +1567,53 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
   // This node's store refuses to vote while catching up, so the read commits on a majority
   // of the others; what committed is installed here at its ballot, and the slot recorded as
   // served by the set, which the committed read proves.
-  any_change_on(core, space, slot, names, replicas, version, identity_change(), {}, deadline, executor,
-                [core, space, slot, names, set, done = std::move(done)](Outcome outcome) mutable {
-                  const auto served = core->find(space);
-                  if (!outcome.committed || !served) return done(std::move(outcome));
-                  // The owner gone (a node stopped, its store kept for the next start): nothing is installed,
-                  // so a catch-up begun before a restart never writes over the state after it (the simulator,
-                  // 2026-11-17).
-                  {
-                    contract::ReadLock lock(core->lifetime);
-                    if (core->closed) {
+  any_change_on(
+      core, space, slot, names, replicas, version, identity_change(), {}, deadline, executor,
+      [core, space, slot, names, set, done = std::move(done)](Outcome outcome) mutable {
+        const auto served = core->find(space);
+        if (!outcome.committed || !served) return done(std::move(outcome));
+        // The owner gone (a node stopped, its store kept for the next start): nothing is installed,
+        // so a catch-up begun before a restart never writes over the state after it (the simulator,
+        // 2026-11-17).
+        {
+          contract::ReadLock lock(core->lifetime);
+          if (core->closed) {
+            outcome.committed = false;
+            outcome.why = "the node stopped before what was caught up could be installed";
+            return done(std::move(outcome));
+          }
+        }
+        // Every state is replaced whole, so none is loaded with its value.
+        served->store->load(
+            slot, names, false, false, [core, space, served, slot, set, outcome = std::move(outcome), done = std::move(done)](Held held) mutable {
+              // The read's ballot is above every promise at a majority of the others, not this node's
+              // own: a store that kept its promises across the restart (one that syncs later) may hold a
+              // higher one, which is kept, never lowered (the simulator, 2026-11-17).
+              for (size_t i = 0; i < held.states.size() && i < outcome.values.size(); ++i)
+                held.states[i] = AcceptorState{std::max(held.states[i].promised, outcome.ballot),
+                                               outcome.ballot,
+                                               outcome.values[i],
+                                               outcome.changed_at[i],
+                                               {},
+                                               outcome.values[i].has_value()};
+              held.slot.served = set;
+              held.slot.pending_from.reset();
+              // The floor a purge leaves went with the lost state, and a purged name leaves nothing to
+              // catch up: the read's ballot is above the floor at a majority of the others, so a stale
+              // accept for a forgotten name is refused here as it is there (the review of 2026-11-17).
+              held.floor = std::max(held.floor, outcome.ballot);
+              served->store->keep(
+                  slot, held, [core, space, slot, record = held.slot, done = std::move(done), outcome = std::move(outcome)](AcceptorStore::Kept kept) mutable {
+                    if (kept.kept) core->note(space, slot, record);
+                    if (!kept.kept) {
                       outcome.committed = false;
-                      outcome.why = "the node stopped before what was caught up could be installed";
-                      return done(std::move(outcome));
+                      outcome.why = "the store could not keep what was caught up";
                     }
-                  }
-                  // Every state is replaced whole, so none is loaded with its value.
-                  served->store->load(
-                      slot, names, false, false, [core, space, served, slot, set, outcome = std::move(outcome), done = std::move(done)](Held held) mutable {
-                        // The read's ballot is above every promise at a majority of the others, not this node's
-                        // own: a store that kept its promises across the restart (one that syncs later) may hold a
-                        // higher one, which is kept, never lowered (the simulator, 2026-11-17).
-                        for (size_t i = 0; i < held.states.size() && i < outcome.values.size(); ++i)
-                          held.states[i] = AcceptorState{std::max(held.states[i].promised, outcome.ballot),
-                                                         outcome.ballot,
-                                                         outcome.values[i],
-                                                         outcome.changed_at[i],
-                                                         {},
-                                                         outcome.values[i].has_value()};
-                        held.slot.served = set;
-                        held.slot.pending_from.reset();
-                        // The floor a purge leaves went with the lost state, and a purged name leaves nothing to
-                        // catch up: the read's ballot is above the floor at a majority of the others, so a stale
-                        // accept for a forgotten name is refused here as it is there (the review of 2026-11-17).
-                        held.floor = std::max(held.floor, outcome.ballot);
-                        served->store->keep(
-                            slot, held,
-                            [core, space, slot, record = held.slot, done = std::move(done), outcome = std::move(outcome)](AcceptorStore::Kept kept) mutable {
-                              if (kept.kept) core->note(space, slot, record);
-                              if (!kept.kept) {
-                                outcome.committed = false;
-                                outcome.why = "the store could not keep what was caught up";
-                              }
-                              done(std::move(outcome));
-                            });
-                      });
-                });
+                    done(std::move(outcome));
+                  });
+            });
+      },
+      true);
 }
 
 namespace {
@@ -1607,14 +1624,18 @@ namespace {
 // first name; a slot that moves while paged is paged again. Holds itself through each step.
 // For a node that lost its state one replica is not enough (Pages::every_name): what committed on
 // the lost node and one other is unknown to the rest. So it pages as many of the set as meet every
-// majority this node can have been in, and answers with every name any of them holds.
+// majority this node can have been in, and answers with every name any of them holds. The rest are
+// asked again until the deadline, as replicas that restarted together are not ready at once.
 enum class Pages : uint8_t { one, every_name };
 struct NameBefore {
   bool operator()(const Name& a, const Name& b) const noexcept { return name_before(a, b); }
 };
 struct SlotPage {
-  // The highest any replica paged holds; none: no replica paged holds one.
+  // One replica's: its own. Every name's: the newest set the slot may be caught up under, which is
+  // the highest of the settled records and those that hold this node. None: no such record.
   std::optional<ReplicaSet> record;
+  // Whether the move to `record` is not known to be committed.
+  bool pending = false;
   std::vector<Name> names;
   std::vector<Ballot> changed_at;
   std::vector<uint8_t> has_value;
@@ -1675,9 +1696,9 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     while (peer < peers.size() && std::find(paged_from.begin(), paged_from.end(), peers[peer]) != paged_from.end()) ++peer;
     const auto remaining = left();
     if (remaining.count() == 0)
-      return done(std::nullopt, paged_from.empty() ? "slot " + std::to_string(slot) + " was not paged within the deadline" : too_few());
+      return done(std::nullopt, pages == Pages::one ? "slot " + std::to_string(slot) + " was not paged within the deadline" : too_few());
     if (peer >= peers.size()) {
-      if (paged_from.empty()) return done(std::nullopt, "slot " + std::to_string(slot) + ": no replica answered for its names");
+      if (pages == Pages::one) return done(std::nullopt, "slot " + std::to_string(slot) + ": no replica answered for its names");
       return again(remaining);
     }
     NamesMessage request{space, slot, core->fingerprint, after, max_names_page};
@@ -1692,7 +1713,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     return "slot " + std::to_string(slot) + ": " + std::to_string(have) + " of the " + std::to_string(need) + " replicas needed answered for its names";
   }
 
-  // Some were paged and the rest did not answer: those once more, after a pause.
+  // Too few were paged: the rest once more, after a pause.
   void again(std::chrono::milliseconds remaining) {
     {
       contract::ReadLock lock(core->lifetime);
@@ -1717,7 +1738,8 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     }
     if (!after) {
       page.record = answer->served;
-    } else if (answer->served != page.record) {
+      page.pending = answer->pending;
+    } else if (answer->served != page.record || answer->pending != page.pending) {
       // The slot moved while it was paged: its record again, from the first name.
       return restart();
     }
@@ -1738,14 +1760,27 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
   // One replica's whole page, added to what the others hold.
   void gather() {
     paged_from.push_back(peers[peer]);
-    if (page.record && (!held.record || page.record->version > held.record->version)) held.record = page.record;
+    // A pending move to a set without this node may never commit: the slot is caught up under the
+    // set it leaves, and the move finished on the way if it must be.
+    if (page.record && (!page.pending || page.record->contains(core->self))) {
+      const bool newer = !held.record || page.record->version > held.record->version;
+      if (newer || (page.record->version == held.record->version && held.pending && !page.pending)) {
+        held.record = page.record;
+        held.pending = page.pending;
+      }
+    }
     for (size_t i = 0; i < page.names.size(); ++i) {
       if (!known.insert(page.names[i]).second) continue;
       held.names.push_back(page.names[i]);
       held.changed_at.push_back(page.changed_at[i]);
       held.has_value.push_back(page.has_value[i]);
     }
-    for (const auto& node : serving().nodes)
+    ask_also(serving());
+    if (page.record) ask_also(*page.record);
+  }
+
+  void ask_also(const ReplicaSet& set) {
+    for (const auto& node : set.nodes)
       if (node != core->self && std::find(peers.begin(), peers.end(), node) == peers.end()) peers.push_back(node);
   }
 
@@ -1764,9 +1799,10 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
 
 }  // namespace
 
-// One recovery: slot by slot, its record and names paged from a ready replica, then caught up in
-// batches. Holds itself through each step's completion, and reaches only the core, never the
-// Agreement: an Agreement going away closes the core, and every call after says so.
+// One recovery: the wait for forgotten promises, then slot by slot, its record and names paged from
+// enough ready replicas, then caught up in batches. Holds itself through each step's completion,
+// and reaches only the core, never the Agreement: an Agreement going away closes the core, and
+// every call after says so.
 struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
   std::shared_ptr<Core> core;
   std::string space;
@@ -1778,11 +1814,43 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
   std::optional<ReplicaSet> record;
   std::vector<Name> names;
   size_t at = 0;
+  // Whether the slot has been caught up at all: one with no names is too, once, with none.
+  bool asked = false;
   Entropy::Digest digest{};
   Outcome out;
 
   std::chrono::milliseconds left() const {
     return std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
+  }
+
+  // Whether another node can have counted a promise of this one: any in the genesis set, or said to
+  // serve a slot of the space.
+  bool alone() const {
+    const auto& genesis = core->table.genesis.nodes;
+    if (std::any_of(genesis.begin(), genesis.end(), [this](const auto& node) { return node != core->self; })) return false;
+    if (!core->adverts) return true;
+    const auto serving = core->adverts(Agreement::slot_advert(space));
+    return std::all_of(serving.begin(), serving.end(), [this](const auto& each) { return each.first == core->self; });
+  }
+
+  bool stopped() const {
+    contract::ReadLock lock(core->lifetime);
+    return core->closed;
+  }
+
+  void begin() {
+    if (alone()) return begin_slot();
+    const auto from = core->time->now() + recovery_wait;
+    if (until <= from) return finish("a recovery waits " + std::to_string(recovery_wait.count()) + " ms before it reads, and its deadline is within that");
+    wait(from);
+  }
+
+  // Until no promise given before the restart can be counted.
+  void wait(contract::TimePoint from) {
+    if (stopped()) return finish("the node is stopping");
+    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(from - core->time->now());
+    if (remaining.count() <= 0) return begin_slot();
+    core->schedule(remaining, [self = shared_from_this(), from] { asio::post(self->executor, [self, from] { self->wait(from); }); });
   }
 
   void begin_slot() {
@@ -1791,12 +1859,15 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
       // No other node to learn from (a cluster of one): nothing to catch up.
       if (!page && why == "nobody") return self->next_slot();
       if (!page) return self->finish("slot " + std::to_string(self->slot) + " was not caught up: " + why);
-      // Unrecorded, it is the genesis set's, and may hold promises. Not this node's slot: nothing of it to catch up here.
+      // Not this node's slot: nothing of it to catch up here, only that it is not.
+      if (page->record && !page->record->contains(self->core->self)) return self->moved(*page->record);
+      // Unrecorded, it is the genesis set's, and may hold promises.
       if (!page->record) page->record = self->core->table.genesis;
       if (!page->record->contains(self->core->self)) return self->next_slot();
       self->record = page->record;
       self->names = std::move(page->names);
       self->at = 0;
+      self->asked = false;
       self->digest = {};
       self->catch_batch();
     });
@@ -1807,8 +1878,37 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
     asio::post(executor, [self = shared_from_this()] { self->begin_slot(); });
   }
 
+  // The slot is served by `set`, without this node: recorded, as this node may have voted for the
+  // move, and be the only one of a majority of the set it left that did.
+  void moved(const ReplicaSet& set) {
+    const auto served = core->find(space);
+    if (!served || stopped()) return finish("the node is stopping");
+    served->store->load(slot, {}, false, false, [self = shared_from_this(), served, set](Held held) {
+      if (!held.slot.served || held.slot.served->version <= set.version) {
+        held.slot.served = set;
+        held.slot.pending_from.reset();
+      }
+      served->store->keep(self->slot, held, [self, record = held.slot](AcceptorStore::Kept kept) {
+        asio::post(self->executor, [self, record, kept = kept.kept] {
+          if (!kept) return self->finish("slot " + std::to_string(self->slot) + " was not caught up: the store could not keep its record");
+          self->core->note(self->space, self->slot, record);
+          self->next_slot();
+        });
+      });
+    });
+  }
+
+  // The slot moved while it was caught up: from its pages again, after a pause.
+  void page_again() {
+    if (stopped()) return finish("the node is stopping");
+    core->schedule(std::min(std::max(left(), std::chrono::milliseconds(1)), core->tuning.page_wait),
+                   [self = shared_from_this()] { asio::post(self->executor, [self] { self->begin_slot(); }); });
+  }
+
+  // A slot with no names is caught up once too: a transfer's promise is the slot's, and the floor the
+  // catch-up leaves is above any this node forgot.
   void catch_batch() {
-    if (at >= names.size()) {
+    if (asked && at >= names.size()) {
       // What was handed over is what this node now knows of the slot.
       if (const auto served = core->find(space); served && served->entropy) served->entropy->set(slot, digest);
       return next_slot();
@@ -1817,12 +1917,17 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
     if (remaining.count() == 0) return finish("slot " + std::to_string(slot) + " was not caught up within the deadline");
     const auto count = std::min(core->tuning.catch_up_batch, names.size() - at);
     std::vector<Name> some(names.begin() + static_cast<std::ptrdiff_t>(at), names.begin() + static_cast<std::ptrdiff_t>(at + count));
+    asked = true;
     Agreement::catch_up_on(core, space, slot, some, record->nodes, record->version, remaining, executor,
                            [self = shared_from_this(), some](Outcome caught) { self->caught(some, std::move(caught)); });
   }
 
   void caught(const std::vector<Name>& some, Outcome caught) {
     out.attempts += caught.attempts;
+    out.finished += caught.finished;
+    // A transfer finished on the way may have brought names no page listed.
+    if (caught.committed && caught.finished) return begin_slot();
+    if (!caught.committed && caught.serving && left().count() > 0) return page_again();
     if (!caught.committed) return finish("slot " + std::to_string(slot) + " was not caught up: " + caught.why);
     for (size_t i = 0; i < some.size() && i < caught.values.size() && i < caught.changed_at.size(); ++i) {
       const auto version = version_of(caught.changed_at[i]);
@@ -1939,7 +2044,7 @@ void Agreement::recover(std::string space, std::chrono::milliseconds deadline, a
   recovery->executor = executor;
   recovery->on_register = on_register ? std::move(on_register) : Recovered([](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {});
   recovery->done = std::move(done);
-  asio::post(executor, [recovery] { recovery->begin_slot(); });
+  asio::post(executor, [recovery] { recovery->begin(); });
 }
 
 std::optional<net::Message> Agreement::serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer) {
