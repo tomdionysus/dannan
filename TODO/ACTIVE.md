@@ -1,6 +1,9 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:42Z (atomic commit's corrections are green; recovery's B is building, atomic commit's five commits after it; the `Registers` calls' tests are written in wt-atomic, agree_registers_transaction_test.cpp, their code is next).
+Last updated: 2026-12-10, 20:52Z. Recovery is fixed, proven and pushed (4372dbd). On build-3 `queue.sh` builds atomic
+commit's five commits in turn. In `build/wt-atomic` the `Registers` calls' tests are written, uncommitted
+(agree_registers_transaction_test.cpp, not yet in the test CMakeLists.txt); their code is next, in the shape under item 3 of the
+design's "How the rest is built".
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -43,117 +46,14 @@ to origin and forge (2026-12-10, 20:30Z). Done (COMPLETED.md): steps (c1) to (c5
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
 
-**First: recovery, proven and fixed, into 0.15.0.** The coordinating session (2026-12-10) holds
-0.14.2: no gate and no tag, as no product calls `recover()` today (Mimir, live, has its own recovery
-over `catch_up()`, with the same weakness; fixed there as Mimir 0.2.1 on 0.14.1). The branch
-`fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is kept; it becomes a release only if
-Mimir's fix turns out to need a change here.
-Mimir's live nodes keep their keys in memory, so Mimir 0.3.0 (the durable store) stays on 0.14.x: its
-move to 0.15.0 restarts the whole cluster. It calls `transfer()` nowhere, so the moved slot does not
-touch it. On 0.14.1 a process paused past a call's deadline can still count a queued promise; Mimir's
-README says so, and asks for no 0.14.x fix.
-- **A. `recover()` takes a slot's names from the first replica that answers** (`SlotPager`,
-  agreement.cpp). A register, or a promise, held by the lost node and one other can be missed, and the
-  node then votes as if it was never there; a slot with no record at the paged replica is skipped.
-  - Red on 0.14.1 (2026-12-10, 19:01Z, build-3 `/root/dannan-0142/build`): the three tests below fail
-    for the reasons they give, the other five `Recovery.*` pass.
-  - Tests there: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
-    `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
-  - **Fixed and committed here: 01a2bff**, green at 19:26Z with every other `Recovery.*` but B's.
-- **B. A promise given before a restart can be counted after it** (found by reading, 2026-12-10, from
-  the coordinating session's and Mimir's question; not proven). A proposer Q is still collecting
-  promises at b1; R promises, restarts, recovers at b2 < b1 from a majority that has not heard of b1,
-  and votes; S commits at b' between them on R and others; then a late prepare gives Q its majority,
-  counting R's forgotten promise, with no sight of b', and Q's accept overwrites S's commit. Five
-  nodes need one restart; three need a second in the same moment, as a ready proposer has always
-  promised to itself first. The window is one attempt's round (250 ms, doubling, to the deadline).
-  - Not exposed, by the same reading: an accept whose prepare had its majority before the recovery
-    read (the read meets that majority, so it is above the ballot and the late accept is refused); the
-    fast path (its reservation is at a majority); any name `catch_up()` is given.
-  - The 2026-11-17 review's "a majority of the others always meets every quorum the wiped node was
-    part of" is right for a quorum already complete, not for one still being collected.
-  - **Proven red (2026-12-10, 19:26Z, build-3, this branch with fix A in)**:
-    `Recovery.APromiseForgottenInARestartIsNotCounted` in agree_registers_test.cpp, five nodes on the
-    simulator with a real proposer, its requests held back with the fixture's `hold()` and `release()`.
-    It asserts the order of the ballots, then reads "old+slow" where "old+writer+slow" was committed.
-    Its first form had passed on 0.14.1, as it raised the slow proposer's ballots where the recovery
-    learnt them (one ballot counter serves every slot); the old form with the order asserted fails
-    at that line (19:27Z). The shape below was sent to the coordinating session and Mimir at 19:30Z
-    ("I start on it now; say so if you object"); Mimir was asked whether it would move to `recover()`
-    itself, and told the constant would be public for a caller recovering over `catch_up()`.
-  - **The fix's shape**, agreed by the coordinating session (2026-12-10, "you can start") and by Mimir
-    (2026-12-10: "the recovery wait fits"). No wire change, chosen over carrying each acceptor's incarnation.
-    - One public constant, `promise_life`, 10 s, not a tuning: the proposer's expiry and the recovering
-      node's wait both come from it, on the injected clock.
-    - In `Run::prepared`, a prepare majority not complete within it of the attempt's begin is dropped and
-      the attempt begun again under a new ballot, judged by the clock as the answer is handled; `round()`
-      while preparing is at most it.
-    - `recover()` waits it and a tenth more (clocks that run at different rates), from its call, before
-      the first page; a cluster of one does not wait.
-    - `prepared()` also drops an answer handled past the call's deadline. `accepted()` and
-      `fetched_piece()` are left as they are: their prepare majority is complete, so they are safe, and an
-      accept majority seen late is still a commit, told as one.
-    - A `recover()` whose deadline is within the wait fails at once and says so. Tests to change with it:
-      `OneReplicaOfThree...` (its 10 s deadline), `AReplicaSilentForAWhile...` and
-      `AnAgreementDestroyedBetweenRounds...` (their 5 s fall inside the wait). Add: destroyed in the wait,
-      a deadline within it, a cluster of one not waiting. "Alone" is the genesis set and adverts naming no other.
-    - Only the collecting of promises is bounded, not accepts or fetches: once a prepare majority is
-      complete the recovery read meets it, so a forgotten accept or fast-path reservation is safe.
-    - Its limit, which the documentation must state: it trusts a steady clock that does not stop. A
-      proposer whose whole machine is suspended, clock and all, could still count a stale promise.
-    - `catch_up()` alone does not wait: its doc must say what a caller recovering by hand owes.
-    - Mimir drops its own recovery for `recover()` at 0.15.0, so a slot none of whose replicas answers is
-      to be asked for again until the deadline too, not fail the recovery at once (decided 2026-12-10,
-      changing A's "with none paged it fails at once": peers restarting together are not ready for a
-      while, and the deadline is the caller's). Anti-entropy's one-replica page still gives up at once.
-    - Open, after B: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a
-      suspend where the steady clock does not. A paused virtual machine would remain.
-  - **State (2026-12-10, 20:38Z): the code, tests and CHANGELOG parts are written, uncommitted, and their first
-    build is running** on the Pi that holds `/root/dannan-crypto` (synced with them): `queue.sh` in `/root/dannan-txn/build`, result in `/root/dannan-crypto/build/recovery.log`,
-    which ends in DONE. The whole filter must be green. The reds were seen first (19:26Z and 20:08Z).
-    Then commit B alone (agree's agreement, caspaxos and wire, their two tests, the simulated cluster
-    fixture, its CHANGELOG parts), push, and tell those waiting on it.
-  - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
-    forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
-    slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
-    ballot is above b there and is installed at N as each name's promise and the slot's floor, so Q's
-    accept is refused; the pages list promise-only names. It is to be a test beside B's.
-  - **The empty slot (a gap, proven red 2026-12-10, 20:08Z; part of B).** `catch_batch` skips a
-    slot with no names, so a transfer's promise there is not relearnt and no floor is set. Three nodes:
-    P prepares a transfer under b at N and A and sees nothing; N forgets and recovers; Q at b' < b
-    commits a new name at N and B; P's accepts then commit the transfer without it: a lost write. Likely
-    fix: catch such a slot up once with no names, as `on_prepare` still checks the slot's promise and the
-    floor. The wire accepts a read of no names. Should it need a wire change after all, the coordinating
-    session is told before it is written.
-  - **The moved slot (a gap, proven red 2026-12-10, 20:08Z; part of B).** `recover()` skips a slot
-    when the highest record paged leaves this node out, though this node may have lost what that record
-    rests on, and a names answer does not say whether the move is pending.
-    - Committed on the lost node's vote: old set {W, N, P}, the move taken by P and N, its settle lost to
-      W; N forgets and is made ready with no record; W and N then commit under the old set beside the new.
-    - Unfinished: P has taken its own accept, N forgot the promise; the empty slot's loss by another way.
-    - **The fix, designed 2026-12-10. It replaces the "no wire change" shape**: without
-      knowing whether a paged record is settled, a node whose old set has been retired could never
-      recover. The coordinating session was told before it was written.
-      1. `NamesAnswer` gains `pending` (a u8 after `served`; 1 only with a record), set by `serve_names`
-         from `held.slot.pending_from`; a wire test for it and for a value over 1.
-      2. `SlotPager::gather()` keeps a frontier: the highest version among the settled records and the
-         records holding this node (the genesis set to begin with; at one version settled wins). A
-         pending record without this node is not the frontier, but its nodes join `peers`. `enough()` counts
-         against the frontier; the page says whether the frontier came from a record.
-      3. `Recovery`: a frontier with this node in it is caught up under, once with no names when it has
-         none. A frontier without it, from a record: that record is installed here (served, pending
-         cleared, never over a higher version), so the old set is refused; nothing else to catch up.
-      4. `Attempt::refuse` remembers a refusal's set when its `pending_from` is the attempt's own set; a
-         `Run` made by `catch_up_on` (a flag, off for every other call) finishes that move (own set to
-         it) as it finishes one to its set, then tries again. Every other change stays as it is.
-      5. After a catch-up that finished a move (`Outcome::finished`), or failed naming another set
-         (`Outcome::serving`), the slot is paged again, after `page_wait` for the second, until the deadline.
-    - Cost: one prepare and accept round for each empty slot.
-    - Known limit: two moves out of one set that each hold one acceptor already block each other today.
-  - Tests for the three: `Recovery.ATransferPreparedBeforeARestartLosesNoWrite` (a proposer in the old set,
-    and one only in the new), `.ASlotMovedOnTheLostNodesVoteStaysMoved`, `.ALateAcceptIsRefusedAfterARecovery`.
-  - Mimir's own proposal, the same wait without A, is not enough: a late accept at b can arrive after its
-    proposer gave up, so the promise-only names must be listed as well (told).
+**Recovery: done (COMPLETED.md, "0.15.0: recovery").** What remains of it:
+- 0.14.2 is held: no gate and no tag, as no product calls `recover()`. `fix/recover-every-name` (from the
+  0.14.1 tag, `build/wt-0142`) becomes a release only if Mimir needs a change here. Mimir's 0.3.0 stays on
+  0.14.x, and it moves to `recover()` when it repins to 0.15.0.
+- Known limits, documented: a machine suspended clock and all can still count a stale promise; two moves out of
+  one set that each hold one acceptor block each other, as they do today.
+- Open: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a suspend where the
+  steady clock does not. A paused virtual machine would remain.
 - Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
   when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
   in two copies detects a damaged tail (its option 2), as treating every dropped tail as lost state
@@ -162,7 +62,7 @@ README says so, and asks for no 0.14.x fix.
 - **Told (2026-12-10):** Mimir (ask both peers; list names holding only a promise, which
   `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
   the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
-  recovery). Owed to all three: both results (Mimir also B's landing, and the moved slot's result). memory_store.h's comment on `each_held` should say that
+  recovery). Owed to all three: that B has landed (4372dbd), the moved slot's result with it. memory_store.h's comment on `each_held` should say that
   it is not a list to recover from.
 - Mimir's large values on 0.14.1, three nodes on loopback: 8 MiB commits in 0.6 s; 64 to 512 MiB fail
   at its deadline (19 to 33 s), the writer's memory reaching 4.9 GiB. Cause unknown; Mimir is asked to
@@ -184,10 +84,10 @@ README says so, and asks for no 0.14.x fix.
      threads), and `Paths.NeedTheNodesTime` made its client without `local`.
    - **Proven, committed and pushed 2026-12-10** (COMPLETED.md, "0.15.0: the audit's fixes"): the log sinks', the
      paths' and the CPU reporter's clocks, the IoC check, several nodes in one process, the simulated clock and
-     transport, the clock ceiling, the rotation's warning, and the password evidence. Left: recovery's B
-     (above), and the simulated clock's tests under TSan before the gate.
+     transport, the clock ceiling, the rotation's warning, and the password evidence. Left: the
+     simulated clock's tests under TSan before the gate.
    - `Agreement::Repair` pages one replica too. A wrong page there misses a notice, not a commit; it
-     is looked at after A and B.
+     is looked at next to the docs step.
    - The audit's items the IoC check does not cover, still open: raw sockets (6), `Session::create`
      (9, needs a ruling), the hosted Context (10, 11, the maintainer's call), `std::mutex` beside
      `contract::Lock` (12), the lifecycle audit (14). The threads components start themselves (5) are
@@ -563,6 +463,11 @@ once they are on apt.
 
 ## Decisions
 
+- **The `Registers` calls wait for a lock by one path** (2026-12-10): a change and a forget decline on a lock and a
+  read returns it, so one follow-up finishes the transaction and tries again for all three. After a look, a
+  deadline's reason says a transaction had the name; its pause never outlasts the deadline.
+- **A facade's transaction whose clock gives no stamp is refused in its answer** (2026-12-10), not thrown: it may
+  begin after a read, on the executor, where nobody could catch it.
 - **A finisher's early answer is the result of the slot it was met in, and nothing else** (2026-12-10): what
   became of another slot is nothing to one who waits for this name. A finisher told at the end still
   reports every slot.
