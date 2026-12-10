@@ -319,6 +319,47 @@ TEST(Registers, ChangeReadAndForgetByName) {
   EXPECT_FALSE(gone.values.at(0));
 }
 
+// A forget whose answers are lost was taken all the same, and the name may be written again before it is
+// tried once more. It deleted what was there then; what was written since is not its to delete.
+TEST(Registers, AForgetTakenBeforeANewerWriteLeavesIt) {
+  World world(23);
+  Cluster cluster(world, 3, NetworkFaults{});
+  Registers forgetting(cluster.agreement(0), Cluster::space, cluster.time());
+  Registers writing(cluster.agreement(1), Cluster::space, cluster.time());
+  const auto exec = world.io.get_executor();
+  const Name name{'k', '1'};
+  const auto slot = slot_of(name, Cluster::slots);
+  const auto buried = [&](size_t at) {
+    const auto state = cluster.store(at).state(slot, name);
+    return state && !state->has_value;
+  };
+  ASSERT_TRUE(ran(world, [&](auto done) { writing.change(name, write(reply("v1")), 5000ms, exec, done); }).committed);
+  world.run_until([&] { return !buried(0) && cluster.store(0).state(slot, name).has_value(); }, 100'000);
+
+  std::optional<Outcome> forgot;
+  forgetting.forget(name, 20000ms, exec, [&](Outcome out) { forgot = std::move(out); });
+  world.run_until([&] { return buried(0); }, 100'000);
+  ASSERT_TRUE(buried(0));
+  cluster.block(1, 0);
+  cluster.block(2, 0);
+  world.run_until([&] { return buried(1); }, 100'000);
+  ASSERT_TRUE(buried(1));
+  ASSERT_FALSE(forgot) << "its answers were not lost";
+  const auto wrote = ran(world, [&](auto done) { writing.change(name, write(reply("v2")), 15000ms, exec, done); });
+  ASSERT_TRUE(wrote.committed) << wrote.why;
+  ASSERT_FALSE(forgot);
+
+  cluster.unblock_all();
+  world.run_until([&] { return forgot.has_value(); }, 4'000'000);
+  ASSERT_TRUE(forgot);
+  EXPECT_TRUE(forgot->committed) << forgot->why;
+  EXPECT_FALSE(forgot->forgotten);
+  EXPECT_NE(forgot->why.find("written again"), std::string::npos) << forgot->why;
+  const auto read = ran(world, [&](auto done) { writing.read(name, 5000ms, exec, done); });
+  ASSERT_TRUE(read.committed) << read.why;
+  EXPECT_EQ(read.values.at(0), reply("v2"));
+}
+
 TEST(Registers, ADeclineIsToldApart) {
   World world(22);
   Cluster cluster(world, 3, NetworkFaults{});

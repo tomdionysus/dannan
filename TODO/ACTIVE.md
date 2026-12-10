@@ -1,14 +1,7 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:05Z. Recovery is fixed, proven, pushed (4372dbd) and told to everyone who waited. The
-`forget()` fix below is written here, uncommitted (agreement.{h,cpp}, agree_registers_test.cpp, CHANGELOG.md). On build-3
-`forget-queue.sh` runs its test without the fix (`/root/dannan-crypto/build/forget-red-run.log`: only
-`Registers.AForgetTakenBeforeANewerWriteLeavesIt` may fail) and with it (`forget-green-run.log`: all pass); commit and push
-it then, and tell the coordinating session. After it `queue2.sh` builds atomic commit's steps in turn
-(`/root/dannan-txn/build/t-<step>.log`): 70eade5, a9388b7, 7705b6a, 6a27e1a and 7cdf3a2, then the `Registers` calls without
-their code (p3red) and with it (p3green). A first run of the five did not compile: the test used wire.h's bounds without its
-include, which is in every step now. In `build/wt-atomic` (local only) the `Registers` calls are written (2ee960f), not yet
-compiled. In hand: the stepwise `Transaction`, tests and declarations first.
+Last updated: 2026-12-10, 21:25Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit, in
+`build/wt-atomic` (local only), whose steps build in turn on build-3; see step 4 below.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -66,18 +59,8 @@ and the rest).
   says, in one sentence, that with every member's state lost `recover()` ends at its deadline, and what the operator does
   then (the coordinating session, 2026-12-10: a sentence, not new code for 0.15.0).
 
-**Found by reading (2026-12-10), not proven: `forget()` can delete a newer write.** Its tombstone is accepted but
-the answers are lost; another node reads the name as absent and writes it again; the forget's retry finds its own accept
-under that value (`Attempt::change_bases()`, `Earlier::in`) and is committed with the new value standing. `forget()` then
-sends a tombstone at that ballot to every replica and purges the name.
-- Test, to fail first: three nodes, a name written by node 1; node 0 forgets it; once node 0's own store holds its accept,
-  `block(1,0)` and `block(2,0)`; once node 1 holds it too, node 1 writes "v2" and commits; `unblock_all()`. The forget is
-  committed, not forgotten, says why, and a read gives "v2".
-- Fix: when a committed tombstone's values hold one, nothing is sent again or purged: the name was deleted, and
-  written again since. In `forget()` here; the same in `forget_on()` in wt-atomic.
-- 0.14.x has the defect too. No hosted system was found to call `Agreement::forget()` or `Registers::forget()`: a search of
-  the stack's main checkouts, each on its present branch, not of what the running nodes were built from (told to the
-  coordinating session, 2026-12-10, which wants the red run's failure quoted in the report).
+**`forget()` deleting a newer write: fixed and proven (COMPLETED.md).** Left: the same rule in `forget_on()` in
+`build/wt-atomic` is checked at the rebase. 0.14.x has the defect; no hosted system was found to call it.
 
 - Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
   when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
@@ -128,42 +111,23 @@ sends a tombstone at that ballot to every replica and purges the name.
    the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
    The first slice's four commits are on this line as `feature/transact` (local, not built), in
    `build/wt-atomic`; work goes on there.
-   - The branch has the encodings, `transact()`, `txn_state()` and `txn_abort()`; it has no older-wins,
-     no finishing of another's transaction and no stepwise `Transaction`.
-   - Reading it (2026-12-10, nothing run) found holes: a reader can take a value older than an answered
-     commit when the record is cleared between its two reads; a commit that finds no record still
-     writes committed; resolving runs on what is left of the caller's deadline; a function answering in
-     the wrong shape throws with the locks laid. The corrections and the interface for 0.15.0 are in
-     the design on that branch ("Corrections for 0.15.0"); each is a failing test first.
-   - On the branch (local): the commit "The simulated cluster can hold a link's requests back" is the
-     red state, the failing tests with only `TxnRecord::slots` and `TxnState::gone` added. It is copied
-     to `/root/dannan-txn` on build-3. **Seen red (19:58Z, `build/red2.log`)**: 5 failed as the corrections
-     say, 9 passed: `Transact.ACommitWhoseRecordIsGoneIsAborted`, `.AFunctionThatFailsAborts`,
-     `.AnIntentsRecordIsReadAndAbortedOnlyWhenItMayBe`, `.NoIntentIsLaidBeforeTheRecord`,
-     `.ResolvesPastTheCallersDeadline`. **The corrections (03e30da) are green** (20:34Z, arm64,
-     `build/green.log`): all 14 of `Txn*:Intents*:Transact*`.
-   - Then the additions. 70eade5 is their red state. Their code is the next commit there (40f19a7, never compiled): the bounds, the throwing
-     `decode_intent()`, no notice for a reserved name, `Run::ran()` round the owner's functions, the
-     decide's stamp worked out in the change, `txn_state()`'s `at`, and a record that cannot be read told
-     by every reader of one (`Transacting::standing()`). Left: the CHANGELOG entry.
-   - Then `txn_revoke()`, `txn_finish()`, `forget()` declining a lock, a clock that throws at the decide, and
-     a transaction's steps on a strand of their own: failing tests at a9388b7, code at 33142e9.
-   - Then older wins: `transact()` takes a `TxnOptions` (`now`, `lifetime`, `serving`), and a lock that
-     meets another's intent finishes it, whatever its expiry when this one is older, or tries again after
-     a doubling pause up to the tuning `lock_retry` (100 ms), within the deadline. Failing tests
-     (`OlderWins.*`) at 7705b6a, code at 8f7e9ff. `ANameLockedByAnotherAbortsAndRestores` is kept, with a live,
-     older record behind its intent.
-   - **Nothing from 70eade5 on is compiled yet; the builds are queued** (20:33Z), after recovery's, by the same
-     `queue.sh`: `git archive`s of five commits built in turn, results in `/root/dannan-txn/build/t-<commit>.log`
+   - Green: the first slice's corrections (03e30da, 14 tests). Not yet proven: everything from 70eade5 on.
+     `queue2.sh` on build-3 builds seven archives in turn, results in `/root/dannan-txn/build/t-<step>.log`
      (with `-build` and `-run`). Expected: 70eade5, the additions' tests red; a9388b7, those green and
      `Finishing.*`, `Transact.AClockThatRefusesAtTheDecideAborts`, `Transact.OnlyItsAnswersNeedTheCallersExecutor`
      red; 7705b6a, those green and `OlderWins.*` red; 6a27e1a, all else green and `Moves.*`,
-     `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther` red; 7cdf3a2, all green.
+     `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther` red; 7cdf3a2, all green; p3red, the 19 `RegistersTxn.*`,
+     `Registers.AFacadeHearsThatItsSlotCameBack` and
+     `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot` red; p3green (96cb2f8), all green.
+   - The stepwise `Transaction` (the design's "How the rest is built", item 4): its tests and declarations are
+     4e1fd35 (`agree_stepwise_test.cpp`, `Stepwise.*`), the red state; its code is written after it, not yet
+     compiled. Its red and green builds follow `queue2.sh`.
+   - Then: rebase onto this branch, the tidy-ups (below), the proof section, the CHANGELOG entry.
+   - Tidy-ups: overlong comment lines in agreement.h; a note that `change_deltas()` is not shown values, so a hosted
+     system that transacts on such names tells a lock from the summary; agreement.h says that `recover()` needs a
+     majority of ready peers; memory_store.h that `each_held` is not a list to recover from.
    - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
      there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
-   - Next, tests first, as the design's "How the rest is built" sets out (settled 2026-12-10):
-     (1) the owner follows a moved slot and (2) a finisher that answers early are written, 7cdf3a2; (3) the
-     Registers calls, read and ready to write, tests first; (4) the stepwise `Transaction`. Then the CHANGELOG entry (none yet) and the proof section.
    - **Found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`**, on the executor
      with the locks laid. It aborts the transaction, in 33142e9; while a lock waits, such a clock judges no expiry.
    - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):

@@ -1522,6 +1522,12 @@ void Agreement::forget(std::string space, Slot slot, std::vector<Name> names, st
       executor,
       [space, slot, names, set, send, deadline, executor, fingerprint = core->fingerprint, done = std::move(done)](Outcome tombstone) mutable {
         if (!tombstone.committed) return done(std::move(tombstone));
+        // Taken in an attempt whose answers were lost, and written over before the next: what this
+        // ballot holds is the newer value, and a tombstone sent at it would delete that.
+        if (std::any_of(tombstone.values.begin(), tombstone.values.end(), [](const std::optional<Bytes>& value) { return value.has_value(); })) {
+          tombstone.why = "the name was deleted, and has been written again since; what was written stays";
+          return done(std::move(tombstone));
+        }
         // Every replica must hold the tombstone before any forgets it: sent again, the same
         // accept, to all.
         const Accept again{set,          std::nullopt, slot, tombstone.ballot, names, std::vector<std::optional<Bytes>>(names.size()), tombstone.changed_at,
