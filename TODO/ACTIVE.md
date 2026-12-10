@@ -70,8 +70,8 @@ Mimir's fix turns out to need a change here.
     at that line (19:27Z). The shape below was sent to the coordinating session and Mimir at 19:30Z
     ("I start on it now; say so if you object"); Mimir was asked whether it would move to `recover()`
     itself, and told the constant would be public for a caller recovering over `catch_up()`.
-  - **The fix's shape**, agreed by the coordinating session (2026-12-10, "you can start"); Mimir has been
-    sent it and has not answered. No wire change, chosen over carrying each acceptor's incarnation.
+  - **The fix's shape**, agreed by the coordinating session (2026-12-10, "you can start") and by Mimir
+    (2026-12-10: "the recovery wait fits"). No wire change, chosen over carrying each acceptor's incarnation.
     - One public constant, `promise_life`, 10 s, not a tuning: the proposer's expiry and the recovering
       node's wait both come from it, on the injected clock.
     - In `Run::prepared`, a prepare majority not complete within it of the attempt's begin is dropped and
@@ -84,9 +84,17 @@ Mimir's fix turns out to need a change here.
     - Its limit, which the documentation must state: it trusts a steady clock that does not stop. A
       proposer whose whole machine is suspended, clock and all, could still count a stale promise.
     - `catch_up()` alone does not wait: its doc must say what a caller recovering by hand owes.
+    - Mimir drops its own recovery for `recover()` at 0.15.0, so a slot none of whose replicas answers is
+      to be asked for again until the deadline too, not fail the recovery at once (decided 2026-12-10,
+      changing A's "with none paged it fails at once": peers restarting together are not ready for a
+      while, and the deadline is the caller's). Anti-entropy's one-replica page still gives up at once.
+    - Open, after B: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a
+      suspend where the steady clock does not. A paused virtual machine would remain.
   - **Tests still to write, each red first:** the margin; an answer handled after the attempt's deadline
     by a paused process (`prepared`, `accepted` and `fetched_piece` do not check it); the late accept
-    and the empty slot, below.
+    and the empty slot, below; a slot asked for again when none answered.
+    - The last three of these tests, and the moved slot's, are written (uncommitted, not compiled) in
+      agree_registers_test.cpp after B's. No code of B's fix is written yet.
   - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
     forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
     slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
@@ -125,7 +133,7 @@ Mimir's fix turns out to need a change here.
 - **Told (2026-12-10):** Mimir (ask both peers; list names holding only a promise, which
   `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
   the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
-  recovery). Owed to all three: both results. memory_store.h's comment on `each_held` should say that
+  recovery). Owed to all three: both results (Mimir also B's landing, and the moved slot's result). memory_store.h's comment on `each_held` should say that
   it is not a list to recover from.
 - Mimir's large values on 0.14.1, three nodes on loopback: 8 MiB commits in 0.6 s; 64 to 512 MiB fail
   at its deadline (19 to 33 s), the writer's memory reaching 4.9 GiB. Cause unknown; Mimir is asked to
