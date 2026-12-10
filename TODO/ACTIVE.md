@@ -1,11 +1,11 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 22:40Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-10, 22:55Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
-only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (0608051, local only), which
-also holds step 4's later fixes: its design note's steps 1 to 4 are written. d1green, the first build of it
-all, did not compile: agreement.cpp alone, mended in the worktree. **Next: one green build of the branch's head, which
-stands for d1green and g1green; the reds; then the squash of step 4.**
+only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
+also holds step 4's later fixes: its design note's steps 1 to 4 are written. `queue16.sh` is building that head on a build
+machine, which stands for d1green and g1green, and runs the twelve reds after it. **Next: judge the head, then the reds; then the
+squash of step 4.** Meanwhile step 7 (the HTTP upgrade) is being written.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -185,7 +185,18 @@ found to call it.
    - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
      answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-   - On `feature/http-upgrade` (local, `build/wt-upgrade`): the HTTP code and the ask are read, nothing is written yet.
+   - On `feature/http-upgrade` (local, `build/wt-upgrade`), tests first. Settled while reading (2026-12-10):
+     - `http::UpgradedStream` is a port, as `Requester` is, so a consumer tests against its own; `http::Upgrader` is the client's,
+       apart from `Requester`, whose fakes stay whole. The executor is given once, at the upgrade.
+     - A read answered with no bytes is the peer's end. A read past its deadline loses nothing: what arrives later is the next
+       read's. A write past its deadline ends the stream, as part of it may have gone.
+     - One read and one write at a time, each independent of the other; a second is refused. Letting the stream go closes it, a
+       write in hand first.
+     - An upgrade that cannot be (HTTP/1.0, a protocol the client did not name, a body unread) is told in `done`, the exchange
+       unanswered still, so the handler answers as it likes. A bodiless request's `Expect: 100-continue` gets its 100 first.
+     - An upgraded stream is no longer an exchange: it leaves `in_flight`, the idle deadline and the total; the listener's limits
+       hold. `Server::stop()` closes it and waits for it, and it ends with its `Client`, so neither can wait for ever on one.
+     - **Found:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same step.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`.
    - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
