@@ -97,6 +97,12 @@ struct CallWatch {
   std::optional<std::chrono::milliseconds> stall_notice = std::nullopt;
 };
 
+// The no-progress deadline that watches a call of `type`: the call's own, else its type's, else its
+// lane's, of `control` and `data`. Zero: none. A transport of the harness's own asks it too, so a
+// call is watched by the same rule there.
+std::chrono::milliseconds no_progress_of(const RouteTable& routes, MessageType type, const CallWatch& watch, std::chrono::milliseconds control,
+                                         std::chrono::milliseconds data);
+
 // What a test makes of one call before it is placed (ClientOptions::call_fault).
 // A refused call fails at once with `why`, as if the network had refused it. A
 // stalled call is held unanswered, as one to a peer whose link has died: its

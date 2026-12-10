@@ -132,7 +132,12 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
  private:
   void ping_later();
   std::shared_ptr<net::CallHandle> place(std::optional<size_t> to, net::MessageType type, net::Bytes payload, sched::FrameType frame,
-                                         boost::asio::any_io_executor executor, net::Client::Done done);
+                                         boost::asio::any_io_executor executor, net::Client::Done done, std::chrono::milliseconds no_progress);
+  // The deadline that watches a call, as the real client reads it; zero: none. The client's stall
+  // notice is not simulated: it is a line in the journal and changes no call's outcome.
+  std::chrono::milliseconds no_progress(net::MessageType type, const net::CallWatch& watch) const {
+    return net::no_progress_of(*_hooks.routes, type, watch, _hooks.control_no_progress, _hooks.data_no_progress);
+  }
 
   SimNetwork& _network;
   size_t _index;
@@ -194,6 +199,11 @@ class SimNetwork {
     return std::nullopt;
   }
   std::shared_ptr<SimTransport> at(size_t index) const { return index < _transports.size() ? _transports[index].lock() : nullptr; }
+  // The id of the node at `index`; all zero when it is down.
+  identity::NodeId id_at(size_t index) const {
+    const auto transport = at(index);
+    return transport ? transport->local().id : identity::NodeId{};
+  }
   size_t size() const noexcept { return _transports.size(); }
   bool lost(size_t from, size_t to) { return _blocked.contains({from, to}) || _world.random.one_in(_faults.drop_one_in); }
   // Whether `from` is cut off from `to` by a block or a partition: no random draw, so asking
@@ -254,21 +264,34 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
 }
 
 inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t> to, net::MessageType type, net::Bytes payload, sched::FrameType frame,
-                                                            boost::asio::any_io_executor executor, net::Client::Done done) {
+                                                            boost::asio::any_io_executor executor, net::Client::Done done,
+                                                            std::chrono::milliseconds no_progress) {
   auto handle = std::make_shared<net::CallHandle>(_network.time());
   if (!_calling) {
     boost::asio::post(executor, [done = std::move(done)] { done({std::nullopt, "the transport has stopped", {}}); });
     return handle;
   }
-  // Unknown, or lost on the way: the caller's deadline ends it.
-  if (!to) return handle;
   auto once = std::make_shared<bool>(false);
   const auto from = _index;
   auto& network = _network;
-  const auto sender = sent_as(*to);
   // The reply goes to this transport, not to whoever holds its index by then: a node restarted
   // there is another node, and this one, and what its calls complete into, may be gone.
   const std::weak_ptr<SimTransport> self = weak_from_this();
+  // Unwatched, nothing is scheduled: a seed's events stay as they were.
+  if (no_progress.count() > 0) {
+    std::string why = "RPC made no progress for " + std::to_string(no_progress.count()) + " ms (" + sched::frame_type_name(frame) +
+                      ") peer=" + (to ? identity::to_string(network.id_at(*to)).substr(0, 12) : std::string("unknown")) +
+                      " message=" + _hooks.routes->name(type) + " age_ms=" + std::to_string(no_progress.count()) + "; cancelled for retry";
+    network.world().after(static_cast<uint64_t>(no_progress.count()), [executor, done, once, self, why = std::move(why)]() mutable {
+      const auto caller = self.lock();
+      if (!caller || !caller->calling() || *once) return;
+      *once = true;
+      boost::asio::post(executor, [done, why = std::move(why)]() mutable { done({std::nullopt, std::move(why), {}}); });
+    });
+  }
+  // Unknown, or lost on the way: its no-progress deadline ends it, or the caller's.
+  if (!to) return handle;
+  const auto sender = sent_as(*to);
   const int copies = network.copies();
   for (int copy = 0; copy < copies; ++copy) {
     if (network.lost(from, *to)) continue;
@@ -296,15 +319,15 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
 
 inline std::shared_ptr<net::CallHandle> SimTransport::call(const membership::NodeRecord& peer, net::MessageType type, net::Bytes payload,
                                                            sched::FrameType frame, boost::asio::any_io_executor executor, net::Client::Done done,
-                                                           net::CallWatch) {
+                                                           net::CallWatch watch) {
   auto to = _network.index_of(peer.id);
   if (!to) to = _network.index_of(peer.port);
-  return place(to, type, std::move(payload), frame, std::move(executor), std::move(done));
+  return place(to, type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch));
 }
 
 inline std::shared_ptr<net::CallHandle> SimTransport::call(const net::Endpoint& endpoint, net::MessageType type, net::Bytes payload, sched::FrameType frame,
-                                                           boost::asio::any_io_executor executor, net::Client::Done done, net::CallWatch) {
-  return place(_network.index_of(endpoint.port), type, std::move(payload), frame, std::move(executor), std::move(done));
+                                                           boost::asio::any_io_executor executor, net::Client::Done done, net::CallWatch watch) {
+  return place(_network.index_of(endpoint.port), type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch));
 }
 
 inline void SimTransport::ping_later() {
@@ -314,7 +337,9 @@ inline void SimTransport::ping_later() {
     if (!me || !me->calling()) return;
     for (const auto& peer : std::vector<identity::NodeId>(me->_routes.begin(), me->_routes.end()))
       if (const auto to = me->_network.index_of(peer))
-        (void)me->place(to, net::message::ping, {}, sched::FrameType::control, me->_network.world().io.get_executor(), [](net::CallOutcome) {});
+        (void)me->place(
+            to, net::message::ping, {}, sched::FrameType::control, me->_network.world().io.get_executor(), [](net::CallOutcome) {},
+            std::chrono::milliseconds(0));
     me->ping_later();
   });
 }
