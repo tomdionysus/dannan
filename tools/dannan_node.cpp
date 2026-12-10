@@ -265,7 +265,7 @@ int main(int argc, char** argv) {
   const contract::SystemWallClock wall;
   storage::PosixFileSystem files;
   const config::ProcessEnvironment environment;
-  status::ConsoleSink log;
+  status::ConsoleSink log(wall);
   Options options;
   try {
     const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);

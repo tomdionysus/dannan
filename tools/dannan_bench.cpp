@@ -344,7 +344,7 @@ int main(int argc, char** argv) {
   const contract::SteadyTimeSource steady;
   const contract::SystemWallClock wall;
   storage::PosixFileSystem files;
-  const auto log = status::console_sink(status::LogFormat::text, status::LogLevel::warn);
+  const auto log = status::console_sink(status::LogFormat::text, status::LogLevel::warn, wall);
   const config::ProcessEnvironment environment;
   const Ports ports{steady, wall, environment, files, *log, crypto.suite()};
   const auto load_key = [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); };

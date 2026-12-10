@@ -353,7 +353,7 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
         settings, environment, [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
     const auto level = status::parse_log_level(settings.text("log.level").value_or("info"));
     const auto format = status::parse_log_format(settings.text("log.format").value_or("text"));
-    log = status::console_sink(format, level);
+    log = status::console_sink(format, level, wall);
     config.version = spec.version;
     // Bounded only by what a timer can hold (0.13.0, the audit): the steady clock's range, halved
     // so a deadline from now cannot overflow.

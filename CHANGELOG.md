@@ -100,6 +100,10 @@
   `net::RequestScheduler(routes, limits, handler, time, log, memory, threads)` and
   `supervise::SupervisedThreads(wall, time, log, initial, ceiling)`. `http::Server` always takes a
   `status::ScopedLogger`: its constructor without one is gone.
+- Breaking: the log sinks tell the time by the root's wall clock:
+  `status::ConsoleSink(wall, level, out)`, `status::JsonSink(wall, level, out)`,
+  `status::AsyncSink(inner, wall, capacity, on_full)` and `status::console_sink(format, level, wall)`.
+  The clock outlives the sink.
 - Fixed: `Agreement::recover()` took a slot's names from the first replica that answered, so a
   register, or a promise, that only another replica held was missed and the node then voted as if it
   had never known it. It asks as many replicas as make every majority meet one of them, takes the
