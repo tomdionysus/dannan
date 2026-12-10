@@ -99,6 +99,22 @@ Mimir's fix turns out to need a change here.
     fix: catch such a slot up once with no names, as `on_prepare` still checks the slot's promise and the
     floor. The wire accepts a read of no names. Should it need a wire change after all, the coordinating
     session is told before it is written.
+  - **The moved slot (a gap, by reading, 2026-12-10, not proven; part of B).** `recover()` skips a slot
+    when the highest record paged leaves this node out, though this node may have lost what that record
+    rests on, and a names answer does not say whether the move is pending.
+    - Committed on the lost node's vote: old set {W, N, P}, the move taken by P and N, its settle lost to
+      W; N forgets and is made ready with no record; W and N then commit under the old set beside the new.
+    - Unfinished: P has taken its own accept, N forgot the promise; the empty slot's loss by another way.
+    - The fix, no wire change: the pager also keeps the highest record that has this node in it (else the
+      genesis set), and pages enough of that set. The slot is caught up under it whatever the highest says,
+      with no names if it has none. Refused as served by a settled set: caught up under that set if this
+      node is in it, else that record is installed here, so the old set is refused. Refused by a pending
+      move that leaves no majority: `Run` finishes the move (for a recovery only), then goes on.
+    - Cost: one prepare round for each empty or moved slot.
+    - Known limit: a set between the genesis and the newest that had this node in it, known only to a
+      replica that was not paged, is not found.
+  - Tests for the three: `Recovery.ATransferPreparedBeforeARestartLosesNoWrite` (a proposer in the old set,
+    and one only in the new), `.ASlotMovedOnTheLostNodesVoteStaysMoved`, `.ALateAcceptIsRefusedAfterARecovery`.
   - Mimir's own proposal, the same wait without A, is not enough: a late accept at b can arrive after its
     proposer gave up, so the promise-only names must be listed as well (told).
 - Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
