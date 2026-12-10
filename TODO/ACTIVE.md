@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:20Z (the undo proof is running; atomic commit's older wins is written, not built).
+Last updated: 2026-12-10, 20:25Z (the undo proof is done and as designed; its restored run is going).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -195,10 +195,11 @@ README says so, and asks for no 0.14.x fix.
      One is B's red. The other two were the tests' own and are corrected here, not rebuilt: two leaves
      the IoC check no longer needs (supervise/command.cpp for the environment, status/telemetry.cpp for
      threads), and `Paths.NeedTheNodesTime` made its client without `local`.
-   - **On build-3 now:** `build/proof.sh` (above) undoes every fix at once, plants a breach of each IoC
-     rule, and runs each test named in a) to g), the transport, the password and the two findings: each
-     must fail (the exceptions: `Node.TwoClustersInOneProcess*`, `SimClock.WaitsMayBe*`, which is TSan's,
-     and `Argon2idSaysWhy*`, whose call is new). It restores the tree itself. Then the commits.
+   - **The undo proof is done (20:19Z, build-3, `build/proof.log`):** with every fix undone and a breach of
+     each IoC rule planted, every test named in b) to e), g), the transport, the password and the two findings
+     failed, each run alone. The exceptions, as planned: `Node.TwoClustersInOneProcess*`, `SimClock.WaitsMayBe*`
+     (TSan's) and `Argon2idSaysWhy*` (its call is new). The tree is restored and its run ("restored") is going;
+     green, the commits below are made.
    - Uncommitted, each to be its own commit with its CHANGELOG entry (all written, but for B of f and for g) and its proof (the test seen to
      fail with the change undone on the Pi's copy only), the suite green once over them all:
      a) done, 0c42ee6: the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the
@@ -295,8 +296,10 @@ README says so, and asks for no 0.14.x fix.
      red); 7705b6a (those green; `OlderWins.*` red); 8f7e9ff (all green).
    - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
      there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
-   - Next, tests first: the Registers calls and the stepwise `Transaction`, to the design's "The remaining
-     calls' interface"; then the CHANGELOG entry (none yet) and the proof section.
+   - Next, tests first, as the design's "How the rest is built" sets out (settled 2026-12-10, nothing
+     written): (1) the owner follows a moved slot, found missing by reading; (2) a finisher that answers early,
+     so one unreachable slot does not hold up the names of others; (3) the Registers calls; (4) the stepwise
+     `Transaction`. Then the CHANGELOG entry (none yet) and the proof section.
    - **Found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`**, on the executor
      with the locks laid. It aborts the transaction, in 33142e9; while a lock waits, such a clock judges no expiry.
    - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
