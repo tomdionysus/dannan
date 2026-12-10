@@ -1,10 +1,11 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 22:50Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit (step 4
-below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local only), its proof builds
-running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (fbe91d3,
-local only): its design note's steps 1 to 3 are written, all queued on build-3. **Next: the fault p3green showed in
-following a moved slot (step 4), before anything lands**; then judge the builds, then the admission note's step 4.
+Last updated: 2026-12-10, 22:30Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
+only), its proof builds running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on
+`feature/admission` (541b43d, local only): its design note's steps 1 to 3 are written. The faults p3green showed are found and
+mended there (960c588, 541b43d), not yet built. **Next: the admission note's step 4 (the guide's page, Status, CHANGELOG),
+then the merging-store proof; judge the builds as they end.**
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -120,19 +121,19 @@ found to call it.
        instead. If 7cdf3a2, p3green, p4green, p5green or p6merged shows that one alone red, it is this and not the code;
        the commit goes onto `feature/transact` before the squash.
      - 7cdf3a2 and p3red: as expected, but three `Moves.*` red in both (below).
-     - **p3green (done): 93 passed, 7 failed.** One is the old-form `OlderWins.AnOlder*`. The others:
-       - `Moves.APartMovedBeforeItsLockIsFollowed`, `ASlotMovedBetweenTheLockAndTheDecideIsFollowed`,
-         `ASlotMovedBeforeTheResolveIsFollowed`: **a real fault, not yet found.** The guess that 2ee960f mends them is wrong. "part 1 was
-         not locked: the slot is served by another replica set"; the slot went from the genesis set of five to nodes 0, 3 and 4 at
-         version 1, and node 0, in both, was not sent on. The last two end with the intent still at the moved slot and the
-         record uncleared. Where to look: `Agreement::change_followed` (agreement.cpp ~2912; `moved` needs `result.serving` newer
-         and not `unknown`), the proposer's end (~1104, 1116, 1175), and `Attempt`'s reading of refusals (caspaxos.cpp ~599: a refusal
-         with `pending_from` sets `_moving`, not `_serving`, so a move not settled at enough nodes may name no set).
-       - `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot`: the test is wrong, not the rule. `three` is at version 1 already
-         (agree_caspaxos_test.cpp:38), so its `moved` must be at 2.
-       - `RegistersTxn.AChangeGoesOnOnceTheTransactionIsDecided` (:268) and `ACallWaitingWhenTheNodeGoesStillEnds` (:552): most likely
-         bounded by steps, not time, as the old-form test was; mend as 9b18ccc did.
-       - Warnings: `read` shadowed at registers.cpp:258; the dangling else is mended by 9b18ccc.
+     - **p3green (done): 93 passed, 7 failed.** One is the old-form `OlderWins.AnOlder*`, mended in 9b18ccc. The others, found by
+       reading and mended on `feature/admission`; **queue13 is the proof**:
+       - Three `Moves.*`: a name this node wrote last goes out in one round, and the first refusal naming the newer set ended the
+         attempt with four accepts unanswered. So the outcome was `unknown`, and `change_followed` did not follow it. 960c588 follows
+         it, as every change a transaction makes is repeatable; `Moves.ALockThatMayHaveBeenTakenIsFollowed` is its own test.
+       - The same cause told a plain change of a name just written as unknown after every move of its slot. 541b43d hears out the
+         answers still due, each within its round; where nobody took it the change is followed as any other. A member that is
+         silent, or that took it, still makes it unknown. Tests `Registers.AChangeInOneRound*`.
+       - `Agreement.ASenderOutsideTheSet*`: the test gave its newer set the older one's version. `RegistersTxn.AChangeGoesOn*` and
+         `ACallWaiting*`: bounded by steps, now by time. The shadowed `read` in registers.cpp is renamed.
+       - `queue13.sh` (after queue12, filter Moves, OlderWins, RegistersTxn, Transact, Agreement, Registers, Simulation, Admission):
+         m1green (960c588) all green; m2red (541b43d's tests on 960c588's code) `Registers.AChangeInOneRoundFollowsAMove` alone red;
+         m2green (541b43d) all green.
        - p4green, p5green and p6merged hold all of this, and will show the same reds.
      - To come: p4green, p5green and p6merged (the merged
        head, with the simulation and IoC suites), all green; p4red, `Stepwise.*` red; p5broken (broken on purpose), all
@@ -488,6 +489,9 @@ once they are on apt.
   would need a fetch by a node outside the set, whose refusal is what keeps a space founded onto some nodes theirs.
 - **The wanted set is placement over the agreed roster, `members()`, not over who is live** (2026-12-10): absence never takes
   a node out of it, so a restart moves nothing. Who is live only chooses who drives.
+- 2026-12-10, a transaction's step follows a move even when it may have been taken where it was, since a step made twice is made
+  once. A caller's own change is not known to be repeatable, so there the attempt first hears out the answers still due (a round at
+  most) and is followed only where nobody took it.
 - 2026-12-10, a move's accept goes to the old set first, and to its joining nodes once a majority of the old set has taken it.
   From then on the old set serves no change, so it can forget nothing a joining node holds from that move. It costs one
   more round trip per move that brings nodes in. The other ways need the ballot of the committed move in every slot record
