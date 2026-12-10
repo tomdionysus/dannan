@@ -679,7 +679,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _events(_config.event_kinds),
       _readiness(_wall, _config.planes),
       _activity(_steady),
-      _threads(_wall, _steady, _config.thread_restart_backoff, _config.thread_restart_backoff_max, _log),
+      _threads(_wall, _steady, _log, _config.thread_restart_backoff, _config.thread_restart_backoff_max),
       _gates(_config.gate_time ? _config.gate_time : _steady, _config.loader_gate, _config.speculative_gate, _config.gate_process_cpu),
       _workers(workers_of(_config), _gates, _steady, &_threads,
                // On the schedule, no CPU is charged: a reading of real CPU would make a seed's run

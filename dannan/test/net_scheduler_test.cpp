@@ -88,6 +88,13 @@ bool waits_for(const std::function<bool()>& done, std::chrono::milliseconds boun
   return done();
 }
 
+// A scheduler given no log says so; one that wants none is given a NullSink.
+TEST(Scheduler, NeedsALog) {
+  const auto handled = [](const membership::NodeRecord&, FrameType, const Message&, Answer&) { return Handled::processed(); };
+  EXPECT_THROW(RequestScheduler(routes(), ServerLimits{}, handled, &ledger_clock, nullptr), std::invalid_argument);
+  EXPECT_NO_THROW(RequestScheduler(routes(), ServerLimits{}, handled, &ledger_clock, std::make_shared<status::NullSink>()));
+}
+
 // A handler may answer later from any thread: a deferred request holds no
 // worker, so many more wait than there are workers, the class's other work
 // still runs, and every answer arrives (P8: a group commit answers from its
@@ -105,7 +112,7 @@ TEST(Scheduler, ADeferredRequestHoldsNoWorker) {
         kept.answers.push_back(std::move(answer));
         return Handled::deferred();
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   std::vector<std::future<Message>> waiting;
   for (uint64_t i = 0; i < 50; ++i) waiting.push_back(ask(scheduler, peer(1), 2 * i + 1, put_object, FrameType::loader, Bytes{static_cast<uint8_t>(i)}));
   ASSERT_TRUE(waits_for([&] { return kept.size() == 50; }, 2s)) << kept.size() << " of 50 reached the handler";
@@ -156,7 +163,7 @@ TEST(Scheduler, DeferredWorkIsBoundedPerClass) {
         kept.emplace(request.payload.at(0), std::move(answer));
         return Handled::deferred();
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   std::vector<std::future<Message>> held;
   for (uint8_t i = 0; i < 4; ++i) held.push_back(ask(scheduler, peer(1), 2 * i + 1, put_object, FrameType::loader, Bytes{i}));
   ASSERT_TRUE(waits_for([&] { return count() == 4; }, 2s));
@@ -189,7 +196,7 @@ TEST(Scheduler, APeerHoldsAtMostItsShareOfAClass) {
         kept.answers.push_back(std::move(answer));
         return Handled::deferred();
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   std::vector<std::future<Message>> held;
   for (uint8_t i = 0; i < 2; ++i) held.push_back(ask(scheduler, peer(1), 2 * i + 1, put_object, FrameType::loader, Bytes{i}));
   ASSERT_TRUE(waits_for([&] { return kept.size() == 2; }, 2s));
@@ -225,7 +232,7 @@ TEST(Scheduler, WhatADeferredAnswerHoldsIsChargedUntilItIsGiven) {
         kept.answers.push_back(std::move(answer));
         return Handled::deferred();
       },
-      &ledger_clock, &memory);
+      &ledger_clock, std::make_shared<status::NullSink>(), &memory);
   const auto held = [&] {
     const auto stats = memory.stats();
     const auto found = stats.owner_bytes.find(sched::MemoryOwner::deferred_reply);
@@ -260,7 +267,7 @@ TEST(Scheduler, AnAnswerDroppedUnansweredRefusesTheCall) {
         std::thread([dropped = std::move(answer)]() mutable { (void)dropped; }).join();
         return Handled::deferred();
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto first = ask(scheduler, peer(1), 1, put_object, FrameType::loader);
   ASSERT_TRUE(answered_within(first, 2s));
   const auto refusal = first.get();
@@ -284,7 +291,7 @@ TEST(Scheduler, ADeferredRequestIsChargedUntilAnswered) {
         kept.answers.push_back(std::move(answer));
         return Handled::deferred();
       },
-      &ledger_clock, &memory);
+      &ledger_clock, std::make_shared<status::NullSink>(), &memory);
   auto answer = ask(scheduler, peer(1), 1, put_object, FrameType::loader, Bytes(64 << 10, 1));
   ASSERT_TRUE(waits_for([&] { return kept.size() == 1; }, 2s));
   std::this_thread::sleep_for(20ms);
@@ -306,7 +313,7 @@ TEST(Scheduler, AHandlerTakesTheRequestWithoutACopy) {
         taken.set_value(payload.data());
         return Handled::processed({message::ok, {}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   Bytes payload(4096, 7);
   const auto* sent = payload.data();
   auto answer = ask(scheduler, peer(1), 1, put_object, FrameType::loader, std::move(payload));
@@ -348,7 +355,7 @@ TEST(Scheduler, HeldWorkersOfOneClassNeverDelayAnother) {
           if (request.type == c.held && frame == c.frame) gate.enter_and_wait();
           return Handled::processed({message::ok, {}, {}});
         },
-        &ledger_clock);
+        &ledger_clock, std::make_shared<status::NullSink>());
     std::vector<std::future<Message>> held;
     for (size_t i = 0; i < c.count; ++i) held.push_back(ask(scheduler, peer(1), 2 * i + 1, c.held, c.frame));
     ASSERT_TRUE(gate.wait_for_entries(c.entries)) << c.name;
@@ -387,7 +394,7 @@ TEST(Scheduler, OrderedWorkKeepsEachPeersOrderAndRunsPeersSideBySide) {
         }
         return Handled::processed({message::ok, Bytes{1}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto a1 = ask(scheduler, peer(1), 1, put_commit, FrameType::control, Bytes{1});
   ASSERT_TRUE(first.wait_for_entries(1));
   auto a2 = ask(scheduler, peer(1), 3, put_commit, FrameType::control, Bytes{2});
@@ -422,7 +429,7 @@ TEST(Scheduler, ControlClassOrderedWorkGoesFirstAndKeepsAQuarterOfTheQueue) {
         order.push_back(tag);
         return Handled::processed({message::ok, Bytes{1}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto running = ask(scheduler, peer(1), 1, put_commit, FrameType::speculative, Bytes{1});
   ASSERT_TRUE(first.wait_for_entries(1));
   auto b2 = ask(scheduler, peer(2), 1, put_commit, FrameType::speculative, Bytes{2});
@@ -457,7 +464,7 @@ TEST(Scheduler, TheOrderedControlShareIsTheCallers) {
           if (request.payload.front() == 1) first.enter_and_wait();
           return Handled::processed({message::ok, Bytes{1}, {}});
         },
-        &ledger_clock);
+        &ledger_clock, std::make_shared<status::NullSink>());
     auto running = ask(scheduler, peer(1), 1, put_commit, FrameType::speculative, Bytes{1});
     ASSERT_TRUE(first.wait_for_entries(1));
     std::vector<std::future<Message>> queued;
@@ -490,7 +497,7 @@ TEST(Scheduler, AQueueOverItsByteBoundRefusesAndCounts) {
         ++calls;
         return Handled::processed({message::ok, {}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto fast = ask(scheduler, peer(1), 1, message::ping, FrameType::control, Bytes(2, 0));
   auto control = ask(scheduler, peer(1), 3, have_object, FrameType::control, Bytes(2, 0));
   auto data = ask(scheduler, peer(1), 5, get_object, FrameType::foreground, Bytes(2, 0));
@@ -512,7 +519,7 @@ TEST(Scheduler, AQueueOverItsByteBoundRefusesAndCounts) {
 TEST(Scheduler, RecordsTimingsPerTypeAndPerFrameClass) {
   RequestScheduler scheduler(
       routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message&) { return Handled::processed({message::ok, {}, {}}); },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto a = ask(scheduler, peer(1), 1, message::ping, FrameType::control);
   auto b = ask(scheduler, peer(1), 3, get_object, FrameType::foreground);
   ASSERT_TRUE(answered_within(a, 2s));
@@ -538,7 +545,7 @@ TEST(Scheduler, APromotedQueuedRequestRunsAtItsNewClass) {
         if (request.type == get_object) ran_as.set_value(frame);
         return Handled::processed({message::ok, {}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   std::vector<std::future<Message>> held;
   for (uint64_t i = 0; i < 8; ++i) held.push_back(ask(scheduler, peer(1), 2 * i + 1, put_object, FrameType::loader, Bytes{1}));
   ASSERT_TRUE(loaders.wait_for_entries(6));
@@ -563,7 +570,7 @@ TEST(Scheduler, ACancelledQueuedRequestNeverRuns) {
         if (request.payload.front() == 1) gate.enter_and_wait();
         return Handled::processed({message::ok, Bytes{1}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto running = ask(scheduler, peer(1), 1, put_commit, FrameType::control, Bytes{1});
   ASSERT_TRUE(gate.wait_for_entries(1));
   auto queued = ask(scheduler, peer(1), 3, put_commit, FrameType::control, Bytes{2});
@@ -582,7 +589,7 @@ TEST(Scheduler, AThrowingHandlerAnswersAndTheWorkerGoesOn) {
         if (request.payload.empty()) throw std::runtime_error("broken");
         return Handled::processed({message::ok, {}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto broken = ask(scheduler, peer(1), 1, have_object, FrameType::control);
   ASSERT_TRUE(answered_within(broken, 2s));
   EXPECT_EQ(refusal_of(broken.get())->status, 500);
@@ -602,7 +609,7 @@ TEST(Scheduler, ARequestIsChargedUntilItsHandlerReturns) {
         gate.enter_and_wait();
         return Handled::processed({message::ok, {}, {}});
       },
-      &ledger_clock, &memory);
+      &ledger_clock, std::make_shared<status::NullSink>(), &memory);
   auto answer = ask(scheduler, peer(1), 1, put_object, FrameType::loader, Bytes(64 << 10, 1));
   ASSERT_TRUE(gate.wait_for_entries(1));
   EXPECT_GE(memory.stats().used_bytes, 64u << 10);
@@ -656,7 +663,7 @@ TEST(Scheduler, AHandlerSaysWhetherItProcessedFailedOrDidNotRecognise) {
         if (request.payload == Bytes{2}) return Handled::failed(409, "conflict", "already there");
         return Handled::processed({message::ok, Bytes{1}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto done = ask(scheduler, peer(1), 1, have_object, FrameType::control, Bytes{1});
   auto failed = ask(scheduler, peer(1), 3, have_object, FrameType::control, Bytes{2});
   auto unknown = ask(scheduler, peer(1), 5, foreign, FrameType::control);
@@ -689,7 +696,7 @@ TEST(Scheduler, AnUnrecognisedNotificationIsCountedAndAnswersNothing) {
         ran.set_value();
         return Handled::unrecognised();
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   scheduler.submit(peer(1), Frame{0, FrameType::speculative, {MessageType{1998}, {}, {}}}, Reply{});
   ASSERT_EQ(ran.get_future().wait_for(2s), std::future_status::ready);
   for (int spin = 0; spin < 200 && scheduler.stats().message_timings.empty(); ++spin) std::this_thread::sleep_for(5ms);
@@ -699,7 +706,8 @@ TEST(Scheduler, AnUnrecognisedNotificationIsCountedAndAnswersNothing) {
 // A throw is a failure: answered 500 and counted as one.
 TEST(Scheduler, AThrowIsCountedAsAFailure) {
   RequestScheduler scheduler(
-      routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message&) -> Handled { throw std::runtime_error("broken"); }, &ledger_clock);
+      routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message&) -> Handled { throw std::runtime_error("broken"); }, &ledger_clock,
+      std::make_shared<status::NullSink>());
   auto broken = ask(scheduler, peer(1), 1, have_object, FrameType::control);
   ASSERT_TRUE(answered_within(broken, 2s));
   EXPECT_EQ(refusal_of(broken.get())->status, 500);
@@ -716,7 +724,7 @@ TEST(Scheduler, HeldOrderedWorkDelaysNoOtherClass) {
         if (request.type == put_commit) gate.enter_and_wait();
         return Handled::processed({message::ok, {}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   auto held = ask(scheduler, peer(1), 1, put_commit, FrameType::control);
   ASSERT_TRUE(gate.wait_for_entries(1));
   auto ping = ask(scheduler, peer(1), 2, message::ping, FrameType::control);
@@ -745,7 +753,7 @@ TEST(Scheduler, AControlMutationOvertakesItsOwnPeersBackgroundWork) {
         if (request.payload.at(0) == 1) gate.enter_and_wait();
         return Handled::processed({message::ok, {}, {}});
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   std::vector<std::future<Message>> answers;
   answers.push_back(ask(scheduler, peer(1), 1, put_commit, FrameType::loader, {1}));
   ASSERT_TRUE(gate.wait_for_entries(1));
@@ -823,7 +831,7 @@ TEST(Scheduler, AnOnSessionNotificationIsNeverQueuedOrRefused) {
         threads.push_back(std::this_thread::get_id());
         return Handled::processed();
       },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   std::vector<std::future<Message>> held;
   for (uint64_t i = 1; i <= 6; ++i) held.push_back(ask(scheduler, peer(1), i * 2, put_commit, FrameType::control));
   ASSERT_TRUE(gate.wait_for_entries(1));
@@ -889,7 +897,7 @@ Reply throwing() {
 TEST(Scheduler, AReplyThatThrowsLeavesThePeersOrderedFlowFree) {
   RequestScheduler scheduler(
       routes(), ServerLimits{}, [](const membership::NodeRecord&, FrameType, const Message&, Answer&) { return Handled::processed({message::ok, {}, {}}); },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   scheduler.submit(peer(1), Frame{1, FrameType::control, {put_commit, {}, {}}}, throwing());
   auto next = ask(scheduler, peer(1), 3, put_commit, FrameType::control);
   ASSERT_TRUE(answered_within(next, 5s)) << "the peer's next ordered request was held";
@@ -903,7 +911,7 @@ TEST(Scheduler, AReplyThatThrowsLeavesTheBackgroundShareFree) {
   limits.foreground_data_reserve = 1;
   RequestScheduler scheduler(
       routes(), limits, [](const membership::NodeRecord&, FrameType, const Message&, Answer&) { return Handled::processed({message::ok, {}, {}}); },
-      &ledger_clock);
+      &ledger_clock, std::make_shared<status::NullSink>());
   scheduler.submit(peer(1), Frame{1, FrameType::loader, {put_object, {}, {}}}, throwing());
   auto next = ask(scheduler, peer(2), 1, put_object, FrameType::loader);
   ASSERT_TRUE(answered_within(next, 5s)) << "a background request was held";

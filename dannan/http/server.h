@@ -219,7 +219,7 @@ struct ServerOptions {
 /// router.add(http::Verb::get, "/repos/{name}", [](std::shared_ptr<http::Exchange> exchange) {
 ///   exchange->respond_json(http::Status::ok, json::object{{"name", exchange->parameters().at("name")}});
 /// });
-/// http::Server server(executor, {}, std::move(router), &context.readiness());
+/// http::Server server(executor, {}, std::move(router), &context.readiness(), context.logger("http"));
 /// server.serve(listener);
 /// // ... at the end:
 /// server.stop([] { /* every connection has finished */ });
@@ -229,10 +229,8 @@ class Server {
   /// @param readiness when given, GET or HEAD /health answers 200 while the health is ready or
   ///   degraded and 503 otherwise, with a JSON body naming the health and every check that is not
   ///   ready (never a reason: the route is unauthenticated). It must outlive the server.
-  Server(boost::asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness = nullptr);
-  /// As above, logging through `logger` (0.14.1): a WARN for each exchange dropped unanswered or
-  /// before its answer ended, naming the method and the path, never the query or a field. The
-  /// constructor without one logs nothing.
+  /// @param logger where it logs: a WARN for each exchange dropped unanswered or before its answer
+  ///   ended, naming the method and the path, never the query or a field.
   Server(boost::asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness, status::ScopedLogger logger);
   /// Stops, if not stopped.
   ~Server();

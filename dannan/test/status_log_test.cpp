@@ -69,7 +69,23 @@ TEST(ScopedLogger, AChildNamesThePartOfItsComponent) {
   EXPECT_EQ(sink->lines[0], "WARN net.client: x");
 }
 
-TEST(ScopedLogger, RefusesToLogNowhere) { EXPECT_THROW(ScopedLogger(nullptr, "net"), std::invalid_argument); }
+// Named by its scope, so whoever wired a component without a log is told which.
+TEST(ScopedLogger, RefusesToLogNowhere) {
+  try {
+    const ScopedLogger logger(nullptr, "net.client");
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("\"net.client\""), std::string::npos) << refused.what();
+  }
+}
+
+TEST(NullSink, TakesNothingAtAnyLevel) {
+  NullSink sink;
+  for (const auto level : {LogLevel::all, LogLevel::debug, LogLevel::info, LogLevel::warn, LogLevel::error}) {
+    EXPECT_FALSE(sink.enabled(level));
+    sink.write(level, "net", "nowhere");
+  }
+}
 
 TEST(ConsoleSink, EnablesItsLevelAndAbove) {
   const ConsoleSink sink(LogLevel::warn);

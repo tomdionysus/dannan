@@ -159,7 +159,7 @@ struct PublicConnectivityStatus {
 class PublicConnectivity {
  public:
   PublicConnectivity(ConnectivityConfig config, identity::NodeId node, net::Endpoint configured, std::shared_ptr<Gateway> gateway, ExternalIpLookup lookup,
-                     SelfProbe probe, const contract::WallClock* wall, std::shared_ptr<status::LogSink> log = nullptr);
+                     SelfProbe probe, const contract::WallClock* wall, std::shared_ptr<status::LogSink> log);
   ~PublicConnectivity();
   PublicConnectivity(const PublicConnectivity&) = delete;
   PublicConnectivity& operator=(const PublicConnectivity&) = delete;

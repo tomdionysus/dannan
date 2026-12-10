@@ -79,6 +79,7 @@ std::shared_ptr<const RouteTable> routes() { return std::make_shared<const Route
 ServerOptions options(const Credentials& key) {
   ServerOptions out;
   out.time = &real_time;
+  out.log = std::make_shared<status::NullSink>();
   out.credentials = key;
   const auto self = record("127.0.0.1");
   out.local = [self] { return self; };
@@ -94,7 +95,8 @@ struct Dialled {
   std::string refused;
 };
 
-Dialled dial(Io& io, uint16_t port, const Credentials& key, Lane lane = Lane::control) {
+Dialled dial(Io& io, uint16_t port, const Credentials& key, Lane lane = Lane::control,
+             std::shared_ptr<status::LogSink> log = std::make_shared<status::NullSink>()) {
   asio::ip::tcp::socket tcp(io.context);
   tcp.connect({asio::ip::address_v4::loopback(), port});
   auto socket = std::make_shared<Session::Socket>(io.context, Session::Socket::protocol_type(AF_INET, SOCK_STREAM), tcp.release());
@@ -112,6 +114,7 @@ Dialled dial(Io& io, uint16_t port, const Credentials& key, Lane lane = Lane::co
   SessionHandlers handlers;
   SessionOptions options;
   options.time = &real_time;
+  options.log = std::move(log);
   auto session = Session::create(std::move(*socket), std::move(established), Role::dialler, routes(), std::move(handlers), options);
   session->start();
   return {session, {}};
@@ -139,6 +142,33 @@ bool eventually(const std::function<bool()>& condition) {
     std::this_thread::sleep_for(5ms);
   }
   return condition();
+}
+
+// A server or a session given no log names the option; one that wants none is given a NullSink.
+TEST(Server, NeedsALog) {
+  Io io;
+  auto without = options(key_from(io, "cluster"));
+  without.log = nullptr;
+  try {
+    Server server(io.context, "127.0.0.1", 0, without, members_reply());
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("ServerOptions::log"), std::string::npos) << refused.what();
+  }
+}
+
+TEST(Session, NeedsALog) {
+  Io io;
+  const auto key = key_from(io, "cluster");
+  Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
+  server.start();
+  try {
+    (void)dial(io, server.bound_port(), key, Lane::control, nullptr);
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("SessionOptions::log"), std::string::npos) << refused.what();
+  }
+  server.stop();
 }
 
 TEST(Server, AnswersADialledSessionsCalls) {

@@ -141,8 +141,13 @@ class AsyncSink final : public LogSink {
   std::jthread _thread;
 };
 
-// A sink that takes nothing, for a component given none.
-std::shared_ptr<LogSink> null_sink();
+// A sink that takes nothing: what a root makes and hands out when it wants no log. Every
+// component requires a sink, so none is silent without its root having said so.
+class NullSink final : public LogSink {
+ public:
+  bool enabled(LogLevel) const noexcept override { return false; }
+  void write(LogLevel, std::string_view, std::string_view) override {}
+};
 
 // The sink a process root owns from its first line, before any node exists, and hands to the
 // node and to every component (TODO/2026-11-20-stack-plan.md, item 28; the maintainer, 2026-11-20): what is
@@ -184,6 +189,7 @@ std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level);
 // name, so every line says which component wrote it. Cheap to copy.
 class ScopedLogger {
  public:
+  // A null sink is std::invalid_argument, naming the scope.
   ScopedLogger(std::shared_ptr<LogSink> sink, std::string scope);
 
   bool enabled(LogLevel level) const noexcept { return _sink->enabled(level); }

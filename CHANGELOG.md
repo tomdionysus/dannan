@@ -91,6 +91,15 @@
   simulated world stepped past its point; a slow peer's bound, for one, was never told in the
   world's time (Lir). It is now an event in the world. A simulated test that had passed over such a
   wait may change its timing. `test::sim::Time` and `NodeClock` take a `World&` that is not const.
+- Breaking: every component requires its log sink, and `status::null_sink()` is gone: a root that
+  wants no log makes a `status::NullSink`. A null sink is `std::invalid_argument`, naming the
+  option or the scope: `net::ClientOptions::log`, `net::ServerOptions::log`,
+  `net::SessionOptions::log`, `supervise::SupervisorOptions::log`, and the last argument, now
+  without a default, of `reach::PublicConnectivity`, `reach::DialBackResponder` and
+  `status::ObservationLog`. The log follows the clock in
+  `net::RequestScheduler(routes, limits, handler, time, log, memory, threads)` and
+  `supervise::SupervisedThreads(wall, time, log, initial, ceiling)`. `http::Server` always takes a
+  `status::ScopedLogger`: its constructor without one is gone.
 - Breaking: `net::peer_socket_options(fd, options)` takes no logger and returns a
   `PeerSocketOutcome`: whether the socket has the congestion control asked for, and the errno if not.
 - Fixed: a congestion control a peer socket could not have was warned of once per process, so a
