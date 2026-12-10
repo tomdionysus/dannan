@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:10Z (recovery's gaps are all proven red; their fix is written, not built).
+Last updated: 2026-12-10, 20:20Z (the undo proof is running; atomic commit's older wins is written, not built).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -283,20 +283,22 @@ README says so, and asks for no 0.14.x fix.
      decide's stamp worked out in the change, `txn_state()`'s `at`, and a record that cannot be read told
      by every reader of one (`Transacting::standing()`). Left: the CHANGELOG entry.
    - Then `txn_revoke()`, `txn_finish()`, `forget()` declining a lock, a clock that throws at the decide, and
-     a transaction's steps on a strand of their own: failing tests at a9388b7, code at 33142e9. Nothing
-     there is compiled. Three builds of archives in the Pi's transaction directory prove it all: 70eade5
-     (the additions' tests red), a9388b7 (the additions green; `Finishing.*`,
-     `Transact.AClockThatRefusesAtTheDecideAborts` and `Transact.OnlyItsAnswersNeedTheCallersExecutor`
-     red), 33142e9 (all green).
+     a transaction's steps on a strand of their own: failing tests at a9388b7, code at 33142e9.
+   - Then older wins: `transact()` takes a `TxnOptions` (`now`, `lifetime`, `serving`), and a lock that
+     meets another's intent finishes it, whatever its expiry when this one is older, or tries again after
+     a doubling pause up to the tuning `lock_retry` (100 ms), within the deadline. Failing tests
+     (`OlderWins.*`) at 7705b6a, code at 8f7e9ff. `ANameLockedByAnotherAbortsAndRestores` is kept, with a live,
+     older record behind its intent.
+   - **Nothing from 70eade5 on is compiled.** Four builds of `git archive`s, never the working tree, in
+     `/root/dannan-txn` after `green.sh`: 70eade5 (the additions' tests red); a9388b7 (the additions green;
+     `Finishing.*`, `Transact.AClockThatRefusesAtTheDecideAborts`, `Transact.OnlyItsAnswersNeedTheCallersExecutor`
+     red); 7705b6a (those green; `OlderWins.*` red); 8f7e9ff (all green).
    - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
      there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
-   - Next, tests first: older wins (`transact()` taking a `TxnOptions` of `now`, `lifetime` and `serving`; a
-     lock that meets another's intent finishes it, whatever its expiry when this one is older, and
-     otherwise tries again after a doubling pause up to a tuning's `lock_retry`, within the deadline; the
-     existing `ANameLockedByAnotherAbortsAndRestores` then needs a live, older record behind its intent),
-     the Registers calls and the stepwise `Transaction`, to the design's "The remaining calls' interface". And a
-     hole found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`, on the
-     executor with the locks laid; it must abort the transaction.
+   - Next, tests first: the Registers calls and the stepwise `Transaction`, to the design's "The remaining
+     calls' interface"; then the CHANGELOG entry (none yet) and the proof section.
+   - **Found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`**, on the executor
+     with the locks laid. It aborts the transaction, in 33142e9; while a lock waits, such a clock judges no expiry.
    - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
      `Attempt::change_bases()` commits what it finds unchanged when an earlier accept of the change is
      under every base (`Earlier::in`), before the function is run. So a lock can commit over a value
@@ -320,7 +322,7 @@ README says so, and asks for no 0.14.x fix.
      never arrived included, committed or aborted (its own test). Resolver calls may repeat.
    - Order there: (1) the new tests seen to fail, done; (2) the corrections, their green run due; (3) the additions, each test
      first (the tests that an unreadable intent is nothing, `Intents.RoundTrip*`, change to a throw);
-     (4) `txn_finish()`, older wins, `Registers::transact()`, the stepwise form; (5) the proof section.
+     (4) `txn_finish()` and older wins, written; `Registers::transact()` and the stepwise form, next; (5) the proof section.
 5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
    set: catch up the new acceptors, then transfer(), with evidence and a deadline; proposers use
    the recorded set meanwhile. The disjoint-majorities case is the red test.
