@@ -455,12 +455,7 @@ Bytes FrameSealer::seal(uint64_t request_id, sched::FrameType frame, MessageType
   out.resize(frame_header_size + frame_nonce_size + frame_tag_size + payload.size());
   const std::span<uint8_t> whole(out);
   const auto nonce = whole.subspan(frame_header_size, frame_nonce_size);
-  if (_nonces) {
-    const auto given = _nonces();
-    std::copy(given.begin(), given.end(), nonce.begin());
-  } else {
-    _entropy.fill(nonce);
-  }
+  _entropy.fill(nonce);
   _aead.seal_into(_key, nonce, payload, whole.subspan(frame_header_size + frame_nonce_size + frame_tag_size), whole.first(frame_header_size),
                   whole.subspan(frame_header_size + frame_nonce_size, frame_tag_size));
   return out;

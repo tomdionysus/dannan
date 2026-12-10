@@ -113,7 +113,7 @@ struct SessionOptions {
   // payload goes once it is written; none, plain allocation.
   std::shared_ptr<sched::BufferPool> buffers;
   std::shared_ptr<TransportTraffic> traffic;
-  const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
   // Where the session says why it failed; none, nowhere.
   std::shared_ptr<status::LogSink> log;
   size_t max_incomplete_messages = 64;

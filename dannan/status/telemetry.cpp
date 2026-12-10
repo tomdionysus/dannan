@@ -293,16 +293,9 @@ std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes, uint
   return out;
 }
 
-TelemetryStore::TelemetryStore(identity::NodeId self, const contract::TimeSource* time, const contract::WallClock* wall, storage::Location persisted,
-                               std::vector<uint16_t> layout, std::optional<identity::NodeId> boot, TelemetryPersistence limits)
-    : _limits(limits),
-      _self(self),
-      _boot(boot ? *boot : identity::NodeId::random()),
-      _at(std::move(persisted)),
-      _time(time),
-      _wall(wall),
-      _layout(std::move(layout)),
-      _started(time->now()) {
+TelemetryStore::TelemetryStore(identity::NodeId self, identity::NodeId boot, const contract::TimeSource* time, const contract::WallClock* wall,
+                               storage::Location persisted, std::vector<uint16_t> layout, TelemetryPersistence limits)
+    : _limits(limits), _self(self), _boot(boot), _at(std::move(persisted)), _time(time), _wall(wall), _layout(std::move(layout)), _started(time->now()) {
   contract::Lock lock(_mutex);
   _previous_cpu = std::clock();
   _previous_cpu_at = _started;

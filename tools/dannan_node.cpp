@@ -285,7 +285,7 @@ int main(int argc, char** argv) {
         return 0;
       }
       const auto custody = identity::KeyCustody::open(files, state, *options.node.custody, suite);
-      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state, files)).c_str(),
+      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state, files, suite.entropy)).c_str(),
                   identity::hex(custody.public_key()).c_str());
       return 0;
     } catch (const std::exception& error) {

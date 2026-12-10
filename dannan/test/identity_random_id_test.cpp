@@ -16,7 +16,9 @@
 #include <type_traits>
 #include <unordered_set>
 
+#include "dannan/identity/node_id.h"
 #include "dannan/identity/random_id.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
 
 namespace dannan::identity {
 namespace {
@@ -29,6 +31,21 @@ using RequestId = RandomId<RequestTag>;
 TEST(RandomId, TwoAreNeverTheSame) {
   std::unordered_set<TaskId, RandomIdHash<TaskTag>> seen;
   for (int i = 0; i < 1000; ++i) EXPECT_TRUE(seen.insert(TaskId::random()).second);
+}
+
+// An id, and a node's, is the bytes of the entropy given: one draw each.
+TEST(RandomId, IsDrawnFromTheEntropyGiven) {
+  test::SeededEntropy seeded(3), same(3);
+  test::CountingEntropy entropy(seeded);
+  const auto id = TaskId::random(entropy);
+  const auto node = NodeId::random(entropy);
+  EXPECT_EQ(entropy.calls(), 2u);
+  TaskId expected;
+  same.fill(expected.bytes);
+  EXPECT_EQ(id, expected);
+  NodeId expected_node;
+  same.fill(expected_node.bytes);
+  EXPECT_EQ(node, expected_node);
 }
 
 TEST(RandomId, TextIsThirtyTwoLowercaseHexDigits) {

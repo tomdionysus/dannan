@@ -149,7 +149,7 @@ struct Store {
   storage::PosixFileSystem files;
   test::SteppedTime time;
   test::SteppedWall wall;
-  TelemetryStore store{id(1), &time, &wall, {}};
+  TelemetryStore store{id(1), id(7), &time, &wall, {}};
 };
 
 // Within one boot a higher sequence wins; a new boot wins unless it is more
@@ -176,7 +176,7 @@ TEST(TelemetryStore, TheBootSkewIsTheCallers) {
   Store s;
   TelemetryPersistence tight;
   tight.boot_skew = 1s;
-  TelemetryStore store(id(1), &s.time, &s.wall, {}, {}, std::nullopt, tight);
+  TelemetryStore store(id(1), id(7), &s.time, &s.wall, {}, {}, tight);
   store.observe(sample(2, 6, 5000));
   store.observe(sample(2, 1, 5000 - 1001, id(8)));
   EXPECT_EQ(store.all().front().sequence(), 6u);
@@ -220,16 +220,16 @@ TEST(TelemetryStore, PersistsAndIgnoresACorruptFile) {
   const auto path = dir.path() / "telemetry";
   {
     Store s;
-    TelemetryStore store(id(1), &s.time, &s.wall, storage::Location(s.files, path));
+    TelemetryStore store(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path));
     store.observe(sample(2, 1, 100));
     store.persist();
   }
   Store s;
-  TelemetryStore reloaded(id(1), &s.time, &s.wall, storage::Location(s.files, path));
+  TelemetryStore reloaded(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path));
   ASSERT_EQ(reloaded.persisted().size(), 1u);
   EXPECT_EQ(reloaded.persisted().front().node_id(), id(2));
   std::ofstream(path, std::ios::binary) << "garbage";
-  TelemetryStore corrupt(id(1), &s.time, &s.wall, storage::Location(s.files, path));
+  TelemetryStore corrupt(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path));
   EXPECT_TRUE(corrupt.persisted().empty());
 }
 
@@ -241,20 +241,20 @@ TEST(TelemetryStore, AFileTheDiskCannotReadIsALoadErrorNotAStop) {
   Store s;
   storage::FaultingFileSystem files(s.files);
   {
-    TelemetryStore absent(id(1), &s.time, &s.wall, storage::Location(files, path));
+    TelemetryStore absent(id(1), id(7), &s.time, &s.wall, storage::Location(files, path));
     EXPECT_TRUE(absent.load_error().empty()) << absent.load_error();
     absent.observe(sample(2, 1, 100));
     absent.persist();
   }
   for (const auto& [operations, code] : {std::pair{storage::stating, EACCES}, std::pair{storage::opening_to_read, EIO}}) {
     const auto fault = files.arm({path, operations, code});
-    TelemetryStore refused(id(1), &s.time, &s.wall, storage::Location(files, path));
+    TelemetryStore refused(id(1), id(7), &s.time, &s.wall, storage::Location(files, path));
     EXPECT_FALSE(refused.load_error().empty());
     EXPECT_NE(refused.load_error().find(path.string()), std::string::npos) << refused.load_error();
     EXPECT_TRUE(refused.persisted().empty());
     files.clear(fault);
   }
-  TelemetryStore read(id(1), &s.time, &s.wall, storage::Location(files, path));
+  TelemetryStore read(id(1), id(7), &s.time, &s.wall, storage::Location(files, path));
   EXPECT_TRUE(read.load_error().empty()) << read.load_error();
   EXPECT_EQ(read.persisted().size(), 1u);
 }
@@ -266,7 +266,7 @@ TEST(TelemetryStore, ItsPersistenceBoundsAreTheCallersAndAFilePastThemKeepsTheNe
   const auto path = dir.path() / "telemetry";
   {
     Store s;
-    TelemetryStore store(id(1), &s.time, &s.wall, storage::Location(s.files, path));
+    TelemetryStore store(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path));
     store.observe(sample(2, 1, 100));
     store.observe(sample(3, 1, 300));
     store.observe(sample(4, 1, 200));
@@ -275,19 +275,19 @@ TEST(TelemetryStore, ItsPersistenceBoundsAreTheCallersAndAFilePastThemKeepsTheNe
   Store s;
   TelemetryPersistence one;
   one.max_records = 1;
-  TelemetryStore fewer(id(1), &s.time, &s.wall, storage::Location(s.files, path), {}, std::nullopt, one);
+  TelemetryStore fewer(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path), {}, one);
   EXPECT_TRUE(fewer.load_error().empty()) << fewer.load_error();
   ASSERT_EQ(fewer.persisted().size(), 1u);
   EXPECT_EQ(fewer.persisted().front().node_id(), id(3));
   TelemetryPersistence two;
   two.max_records = 2;
-  TelemetryStore writing(id(1), &s.time, &s.wall, storage::Location(s.files, path), {}, std::nullopt, two);
+  TelemetryStore writing(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path), {}, two);
   writing.persist();
-  TelemetryStore reread(id(1), &s.time, &s.wall, storage::Location(s.files, path));
+  TelemetryStore reread(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path));
   EXPECT_EQ(reread.persisted().size(), 2u);
   TelemetryPersistence tiny;
   tiny.max_bytes = 8;
-  TelemetryStore refused(id(1), &s.time, &s.wall, storage::Location(s.files, path), {}, std::nullopt, tiny);
+  TelemetryStore refused(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path), {}, tiny);
   EXPECT_FALSE(refused.load_error().empty());
   EXPECT_TRUE(refused.persisted().empty());
 }
@@ -309,6 +309,7 @@ TEST(TelemetryStore, RefreshesTheLocalRecord) {
   figures.traffic = traffic;
   const auto first = s.store.refresh_local(figures, [](Telemetry& t) { t.set_u64(1100, 77); });
   EXPECT_EQ(first.node_id(), id(1));
+  EXPECT_EQ(first.boot_id(), id(7));  // the boot id the store was given
   EXPECT_EQ(first.sequence(), 1u);
   EXPECT_EQ(first.phase(), Phase::recovering);
   EXPECT_EQ(first.u64(1100), 77u);
@@ -416,13 +417,13 @@ TEST(TelemetryStore, AHostedLayoutOfEveryKindSurvivesTheDisk) {
   record.set_bytes(list, rates);
   {
     Store s;
-    TelemetryStore store(id(1), &s.time, &s.wall, storage::Location(s.files, path));
+    TelemetryStore store(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path));
     store.observe(record);
     store.observe(sample(3, 1, 100));
     store.persist();
   }
   Store s;
-  TelemetryStore reloaded(id(1), &s.time, &s.wall, storage::Location(s.files, path));
+  TelemetryStore reloaded(id(1), id(7), &s.time, &s.wall, storage::Location(s.files, path));
   ASSERT_EQ(reloaded.persisted().size(), 2u);
   for (const auto& one : reloaded.persisted()) {
     if (one.node_id() != id(2)) {

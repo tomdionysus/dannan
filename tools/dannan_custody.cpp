@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
       // not run again (Macha's review). Whatever can fail comes first: the
       // node's id is made before the custody, as a node makes it at its first
       // start (one there already, Macha's, is kept).
-      (void)identity::load_or_create_node_id(state, files);
+      (void)identity::load_or_create_node_id(state, files, suite.entropy);
       const auto root = identity::KeyCustody::create(files, state, source, suite);
       // Under a passphrase there is no root to print.
       if (source.kind == identity::KeySource::Kind::passphrase) return 0;
@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
       const crypto::openssl::EvpAead aes(crypto::algorithm::aes_256_gcm);
       return identity::KeyCustody::upgrade(files, state, source, suite, identity::CustodyV1{sha256, aes});
     }();
-    std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state, files)).c_str(),
+    std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state, files, suite.entropy)).c_str(),
                 identity::hex(custody.public_key()).c_str());
     return 0;
   } catch (const std::exception& error) {

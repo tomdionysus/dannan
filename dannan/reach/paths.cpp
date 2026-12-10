@@ -30,7 +30,6 @@
 #include <thread>
 #include <utility>
 
-#include "dannan/identity/crypto.h"
 #include "dannan/net/server.h"
 #include "dannan/supervise/supervised.h"
 
@@ -67,16 +66,16 @@ bool get_flag(net::Reader& reader) {
   return flag != 0;
 }
 
-net::PathToken random_token() {
-  const auto bytes = identity::random_bytes(16);
+net::PathToken random_token(crypto::Entropy& entropy) {
   net::PathToken out{};
-  std::copy(bytes.begin(), bytes.end(), out.begin());
+  entropy.fill(out);
   return out;
 }
 
-uint64_t random_circuit() {
+uint64_t random_circuit(crypto::Entropy& entropy) {
   for (;;) {
-    const auto bytes = identity::random_bytes(8);
+    std::array<uint8_t, 8> bytes{};
+    entropy.fill(bytes);
     uint64_t out = 0;
     for (const auto byte : bytes) out = (out << 8) | byte;
     if (out) return out;
@@ -380,7 +379,7 @@ std::pair<uint16_t, net::Endpoint> observe_from(asio::io_context& io, const net:
   return {bound, established.observed};
 }
 
-void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
+void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within, crypto::Entropy& entropy,
                        std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying, PunchOptions options) {
   struct Opening : std::enable_shared_from_this<Opening> {
     asio::strand<asio::any_io_executor> strand;
@@ -403,9 +402,9 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
     // Where nothing drops a SYN, the ends meet only if their attempts overlap within
     // a round trip; retried at a fixed interval, two ends out of step stay so. A
     // random interval puts each retry at a fresh offset.
-    std::minstd_rand jitter{std::random_device{}()};
+    std::minstd_rand jitter;
 
-    Opening(asio::io_context& io, asio::ip::tcp::endpoint to, uint16_t local_port, std::chrono::milliseconds within,
+    Opening(asio::io_context& io, asio::ip::tcp::endpoint to, uint16_t local_port, std::chrono::milliseconds within, uint32_t seed,
             std::function<void(int, int, std::string)> then)
         : strand(asio::make_strand(io.get_executor())),
           tcp(strand),
@@ -415,7 +414,8 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
           remote(to),
           port(local_port),
           until(std::chrono::steady_clock::now() + within),
-          done(std::move(then)) {}
+          done(std::move(then)),
+          jitter(seed) {}
 
     // On the strand: one attempt at a time, each bound to the punch port.
     void attempt() {
@@ -552,7 +552,11 @@ void simultaneous_open(asio::io_context& io, uint16_t port, const net::Endpoint&
   } catch (const std::exception& error) {
     return asio::post(io, [done, why = std::string(error.what())] { done(-1, 0, why); });
   }
-  auto opening = std::make_shared<Opening>(io, remote, port, within, std::move(done));
+  std::array<uint8_t, 4> drawn{};
+  entropy.fill(drawn);
+  uint32_t seed = 0;
+  for (const auto byte : drawn) seed = (seed << 8) | byte;
+  auto opening = std::make_shared<Opening>(io, remote, port, within, seed, std::move(done));
   opening->retrying = std::move(retrying);
   opening->options = std::move(options);
   asio::dispatch(opening->strand, [opening] { opening->attempt(); });
@@ -943,7 +947,7 @@ std::string Paths::try_punch(const NodeRecord& self, const NodeRecord& peer, net
         auto future = opened->get_future();
         const auto target = _config.punch_target_hook ? _config.punch_target_hook(port, answer.at) : answer.at;
         simultaneous_open(
-            _io, port, target, _config.punch_window,
+            _io, port, target, _config.punch_window, _config.credentials.suite->entropy,
             [opened](int descriptor, int family, std::string reason) { opened->set_value({descriptor, family, std::move(reason)}); }, {},
             PunchOptions{_config.socket, _config.punch_attempt_timeout, _config.punch_retry_pause});
         auto [descriptor, family, failure] = future.get();
@@ -1132,7 +1136,7 @@ net::Handled Paths::punch_request(const NodeRecord& from, const net::Message& re
   if (!_self().inbound_capable()) return punch_refused("this node is no broker: it takes no inbound connection");
   const auto target = known(asked.target);
   if (!target || !_client.has_route(asked.target, net::Lane::control)) return punch_refused("the broker has no session with the target");
-  const auto token = random_token();
+  const auto token = random_token(_config.credentials.suite->entropy);
   const auto outcome = _caller(*target, m::punch_go, encode(PunchGo{from.id, asked.lane, token, asked.from}), _config.connect_timeout * 2);
   if (!outcome.reply || outcome.reply->type != m::punch_reply)
     return punch_refused("the target did not answer: " + (outcome.reply ? std::string("refused") : outcome.failure));
@@ -1174,7 +1178,7 @@ net::Handled Paths::punch_go(const NodeRecord& from, const net::Message& request
   const auto token = go.token;
   const auto role = self.id < peer ? net::Role::dialler : net::Role::acceptor;
   simultaneous_open(
-      _io, observed.first, go.at, _config.punch_window,
+      _io, observed.first, go.at, _config.punch_window, _config.credentials.suite->entropy,
       [owner = _owner, peer, lane, token, role](int descriptor, int family, std::string) {
         if (descriptor < 0) return;
         bool adopted = false;
@@ -1205,8 +1209,8 @@ net::Handled Paths::relay_open(const NodeRecord& from, const net::Message& reque
   if (!_config.relay) return refuse("this node relays for nobody");
   const auto target = known(asked.target);
   if (!target || !_client.has_route(asked.target, net::Lane::control)) return refuse("the relay has no session with the target");
-  const auto circuit = random_circuit();
-  const auto token = random_token();
+  const auto circuit = random_circuit(_config.credentials.suite->entropy);
+  const auto token = random_token(_config.credentials.suite->entropy);
   // The opener dialled its DATA lane before asking; it may not have landed here.
   if (asked.lane == net::Lane::data) await_data_lane(from.id);
   const auto carrier_a = carrier_to(from.id, asked.lane);

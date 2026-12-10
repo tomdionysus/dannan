@@ -177,9 +177,9 @@ class TelemetryStore {
   // `persisted` empty: nothing persisted. A persisted file that cannot
   // be read is ignored: telemetry is observational, never a reason not to
   // start.
-  // `boot`: this start's boot id; none, a fresh random one.
-  TelemetryStore(identity::NodeId self, const contract::TimeSource* time, const contract::WallClock* wall, storage::Location persisted = {}, std::vector<uint16_t> layout = {}, std::optional<identity::NodeId> boot = {},
-                 TelemetryPersistence limits = {});
+  // `boot`: this start's boot id, drawn afresh by the caller.
+  TelemetryStore(identity::NodeId self, identity::NodeId boot, const contract::TimeSource* time, const contract::WallClock* wall,
+                 storage::Location persisted = {}, std::vector<uint16_t> layout = {}, TelemetryPersistence limits = {});
   TelemetryStore(const TelemetryStore&) = delete;
   // Why the persisted records could not be read; empty if they could.
   const std::string& load_error() const noexcept { return _load_error; }

@@ -110,7 +110,8 @@ Secret hkdf_sha256_secret(std::span<const uint8_t> key, std::span<const uint8_t>
 // AES-256-GCM with a fresh random 12-byte nonce and a 16-byte tag.
 SealedData aes_gcm_seal(std::span<const uint8_t, 32> key, std::span<const uint8_t> plaintext, std::span<const uint8_t> associated = {});
 // As above under the nonce given. A nonce must never be used twice with one
-// key: this exists to reproduce another implementation's frame in a test.
+// key: this is for a caller that draws its own from its entropy, and for a test that reproduces
+// another implementation's frame.
 SealedData aes_gcm_seal(std::span<const uint8_t, 32> key, std::span<const uint8_t, 12> nonce, std::span<const uint8_t> plaintext,
                         std::span<const uint8_t> associated = {});
 Bytes aes_gcm_open(std::span<const uint8_t, 32> key, std::span<const uint8_t, 12> nonce, std::span<const uint8_t, 16> tag, std::span<const uint8_t> ciphertext,

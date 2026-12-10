@@ -83,8 +83,8 @@ TEST(CustodyTool, MakesCustodyUnderACredentialAndShowsTheIdentity) {
   ASSERT_EQ(shown.status, 0) << shown.err;
   std::smatch match;
   ASSERT_TRUE(std::regex_match(shown.out, match, std::regex(R"re(\{"id":"([0-9a-f]{32})","public_key":"([0-9a-f]+)"\}\n)re"))) << shown.out;
-  EXPECT_EQ(match[1].str(), identity::to_string(identity::load_or_create_node_id(state, files)));
   const crypto::openssl::StandardSuite suite;  // the tool's
+  EXPECT_EQ(match[1].str(), identity::to_string(identity::load_or_create_node_id(state, files, suite.suite().entropy)));
   const auto opened = identity::KeyCustody::open(files, state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
   EXPECT_EQ(match[2].str(), identity::hex(opened.public_key()));
 
@@ -173,10 +173,11 @@ TEST(CustodyTool, InitKeepsTheNodesIdAlreadyThere) {
   test::TempDir dir;
   storage::PosixFileSystem files;
   const auto state = dir.path() / "state";
-  const auto id = identity::load_or_create_node_id(state, files);
+  const crypto::openssl::StandardSuite suite;
+  const auto id = identity::load_or_create_node_id(state, files, suite.suite().entropy);
   const auto made = run(dir, {"init", "--state", state.string(), "--credential", "dannan-root"});
   ASSERT_EQ(made.status, 0) << made.err;
-  EXPECT_EQ(identity::load_or_create_node_id(state, files), id);
+  EXPECT_EQ(identity::load_or_create_node_id(state, files, suite.suite().entropy), id);
 }
 
 // show reads and never writes (Macha's review): a directory with no node id,
@@ -228,7 +229,8 @@ TEST(CustodyTool, RefusesWhileTheStateIsLocked) {
   test::TempDir dir;
   storage::PosixFileSystem files;
   const auto state = dir.path() / "state";
-  (void)identity::load_or_create_node_id(state, files);
+  const crypto::openssl::StandardSuite suite;
+  (void)identity::load_or_create_node_id(state, files, suite.suite().entropy);
   {
     const identity::StateLock held(state, ".dannan.lock", files);
     const auto made = run(dir, {"init", "--state", state.string(), "--credential", "dannan-root"});
@@ -250,7 +252,8 @@ TEST(CustodyTool, UpgradesAVersion1CustodyOnce) {
   test::TempDir dir;
   storage::PosixFileSystem files;
   const auto state = dir.path() / "state";
-  const auto id = identity::load_or_create_node_id(state, files);
+  const crypto::openssl::StandardSuite suite;
+  const auto id = identity::load_or_create_node_id(state, files, suite.suite().entropy);
   const auto root = identity::Secret::random(32);
   const auto seal_root = identity::Secret::random(32);
   test::write_v1(state, seal_root, &root, nullptr, {1024, 1, 1}, "dannan-root");
@@ -272,7 +275,6 @@ TEST(CustodyTool, UpgradesAVersion1CustodyOnce) {
   std::smatch match;
   ASSERT_TRUE(std::regex_match(upgraded.out, match, std::regex(R"re(\{"id":"([0-9a-f]{32})","public_key":"([0-9a-f]+)"\}\n)re"))) << upgraded.out;
   EXPECT_EQ(match[1].str(), identity::to_string(id));
-  const crypto::openssl::StandardSuite suite;  // the tool's
   const auto opened = identity::KeyCustody::open(files, state, identity::KeySource::systemd_credential("dannan-root", credentials), suite.suite());
   EXPECT_EQ(match[2].str(), identity::hex(opened.public_key()));
   EXPECT_EQ(command("show").out, upgraded.out);
@@ -292,7 +294,8 @@ TEST(CustodyTool, UpgradeMovesAVersion1RevocationSetAside) {
     test::TempDir dir;
     storage::PosixFileSystem files;
     const auto state = dir.path() / "state";
-    (void)identity::load_or_create_node_id(state, files);
+    const crypto::openssl::StandardSuite suite;
+    (void)identity::load_or_create_node_id(state, files, suite.suite().entropy);
     const auto root = identity::Secret::random(32);
     const auto seal_root = identity::Secret::random(32);
     test::write_v1(state, seal_root, &root, nullptr, {1024, 1, 1}, "dannan-root");

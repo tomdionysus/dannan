@@ -661,10 +661,11 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _log(std::shared_ptr<void>(), &ports.log),
       _config(prepared(std::move(config))),
       _lock(_config.state_path, ".dannan.lock", _files),
-      _identity(_config.state_path, _files, _config.key, _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt),
+      _identity(_config.state_path, _files, _suite.entropy, _config.key, _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt),
       _custody(_config.custody ? std::optional<identity::KeyCustody>(identity::KeyCustody::open(_files, _config.state_path, *_config.custody, _suite))
                                : std::nullopt),
-      _counters(_custody ? std::optional<identity::SealedCounters>(std::in_place, _files, _config.state_path, _custody->derive(identity::counters_label))
+      _counters(_custody ? std::optional<identity::SealedCounters>(std::in_place, _files, _config.state_path, _custody->derive(identity::counters_label),
+                                                                   _suite.entropy)
                          : std::nullopt),
       _hlc_ceiling(std::make_unique<NodeCeiling>(_counters ? &*_counters : nullptr, _files, _config.state_path / "clock" / "hlc-ceiling")),
       _hlc(std::make_unique<contract::HybridClock>(*_wall, *_hlc_ceiling, _config.hlc_max_ahead)),
@@ -672,8 +673,8 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after, _steady, _wall,
                storage::Location(_files, _config.state_path / "membership" / "known-nodes.bin"), _config.forget_after, _config.roster_limits),
       _agreed(_identity.id, storage::Location(_files, _config.state_path / "membership" / "agreed-nodes.bin")),
-      _telemetry(_identity.id, _steady, _wall, storage::Location(_files, _config.state_path / "telemetry" / "last-known.bin"), _config.telemetry_layout,
-                 _config.fresh_id ? std::optional(_config.fresh_id()) : std::nullopt, _config.telemetry_persistence),
+      _telemetry(_identity.id, _config.fresh_id ? _config.fresh_id() : identity::NodeId::random(_suite.entropy), _steady, _wall,
+                 storage::Location(_files, _config.state_path / "telemetry" / "last-known.bin"), _config.telemetry_layout, _config.telemetry_persistence),
       _events(_config.event_kinds),
       _readiness(_wall, _config.planes),
       _activity(_steady),

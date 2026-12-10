@@ -386,9 +386,9 @@ KeyCustody KeyCustody::upgrade(storage::FileSystem& files, const std::filesystem
   const auto counters = files.stat(state / "identity" / "counters");
   if (counters) {
     try {
-      SealedCounters(files, state, key(v1.kdf)).rekey(key(suite.kdf));
+      SealedCounters(files, state, key(v1.kdf), suite.entropy).rekey(key(suite.kdf));
     } catch (const std::runtime_error&) {
-      (void)SealedCounters(files, state, key(suite.kdf));
+      (void)SealedCounters(files, state, key(suite.kdf), suite.entropy);
     }
   } else if (counters.error().kind != storage::ErrorClass::absent) {
     throw std::runtime_error("cannot read the node-local counters under " + state.string() + ": " + storage::describe(counters.error()));

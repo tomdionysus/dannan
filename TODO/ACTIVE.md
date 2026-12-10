@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-08 (the partition reading landed). 0.15.0 is being built.
+Last updated: 2026-12-10 (resumed; item 2 in progress). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -19,8 +19,10 @@ Last updated: 2026-12-08 (the partition reading landed). 0.15.0 is being built.
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
 waits in the queue. Sync to a Pi with `rsync -rlpc` (not `-a`), or ninja may rebuild nothing.
 
-**Resumed (the maintainer, 2026-12-08: "You can continue to 0.15.0 release").** Tell the
-coordinating session before the tag; keep the gate whole.
+**Resumed (the maintainer, 2026-12-10: "Complete all TODO autonomously please. Commit and push
+when required. Flag me to publish apt.").** Tell the coordinating session before the tag; keep the
+gate whole; the debs are staged and the maintainer is told, and nothing is published to apt by
+this session.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
 pushed to origin and forge. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
@@ -29,22 +31,16 @@ Dagda and the coordinating session told 2026-12-08, the coordinating session rel
 and the rest).
 
 **Next, in order. Each step is test first.**
-1. **Partition: who has a vote** (4a). Done: a4ef1b9, build-4 1574 of 1574 (COMPLETED.md). Lir
-   and a private project told 2026-12-08. Owed: the same note to Lugh and Macha, whose sessions are not
-   running (the text is in COMPLETED.md's entry).
-   - Lir asks, to be answered in the gate report (not before): (1) does a given-up vote change
-     only the reading, or also Agreement's and Registers' quorums (three nodes, two stopped
-     cleanly: can the last commit alone, and what stops a returning node with older state from
-     disagreeing)? From the design's code check: only the reading; CASPaxos counts its own replica
-     sets. Prove it with a test citation at the gate. (2) Which test shows a node that gave notice,
-     then returned during a split unseen, cannot vote on either side? By the design it can on its
-     own side: that is the documented return limit. Cite the sim test that records it, or write
-     it, before the gate.
+1. **Partition: who has a vote** (4a). Done (COMPLETED.md). Owed: its note to Lugh and Macha,
+   whose sessions were not running (the text is in COMPLETED.md's entry).
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
-   - `CertificateCredential`'s default `wall` clock and `use_nonces_for_test` go; the root hands
-     both in.
-   - `identity/node_id.cpp` and TelemetryStore's `NodeId::random()` draw from the Entropy port,
-     not the free `identity::random_bytes`.
+   - Done, uncommitted: `CertificateCredential::wall` was already required; `use_nonces_for_test`
+     is removed (no test used it; a fake Entropy in the Suite does its work).
+   - In progress: Entropy. Every random draw a component of Dannan's makes takes the root's
+     `crypto::Entropy&` as a required argument: `load_or_create_node_id`, `NodeIdentity`,
+     `TelemetryStore` (a required boot id), `SealedCounters`, `reach::simultaneous_open` (Paths
+     has the Suite already) and `dns::ResolverOptions::entropy`, whose query ids came from a
+     guessable generator (RFC 5452). `NodeId::random` and `RandomId::random` gain overloads.
    - process_environment's static, CREDENTIALS_DIRECTORY, the `null_sink` defaults.
    - Several nodes in one process, each with its own root (Ath's ask).
    - The IoC check test itself; it allows `crypto/openssl/standard.h`.
@@ -79,9 +75,15 @@ and the rest).
    - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
      answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-8. **The docs, the restart-together procedure, and the gate.** The gate includes coverage of the
-   malformed-DER branches of `X509Certificates`. Then tell the coordinating session, tag, stage
-   the arm64 debs to tomcully-apt/incoming, and tell every consumer.
+8. **The docs, the restart-together procedure, and the gate.**
+   - The gate includes coverage of the malformed-DER branches of `X509Certificates`.
+   - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
+     reading, or also Agreement's and Registers' quorums? From the code, only the reading: CASPaxos
+     counts its own replica sets. Cite a test. (2) Which test shows a node that gave notice, then
+     returned during a split unseen? It can vote on its own side, the documented return limit.
+     Cite the sim test that records it, or write it.
+   - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
+     the maintainer to publish apt, and tell every consumer.
 
 **Lugh's 0.15.0 needs** (answered 2026-12-07): everything from step (c) and step 3 is on the
 branch (the Evp signers, verifiers, hash, HMAC, AEAD and HKDF ports, Argon2id with `verify`,
@@ -243,6 +245,13 @@ once they are on apt.
 
 ## Decisions
 
+- **Dannan's own random draws take the injected Entropy; the free functions stay** (settled
+  2026-12-08 from the crypto design, lines 240-245, which keeps `identity::random_bytes` and the
+  rest for consumers to move in their own time). The components that draw take `Entropy&` as a
+  required argument, since a default would be a hidden draw: their signatures change in 0.15.0,
+  which every consumer rebuilds for anyway, and the CHANGELOG names each. No free function goes. The IoC
+  check forbids the free draws in Dannan's own code outside the adapters and the kept
+  `identity/crypto.cpp`.
 - **0.15.0 grows** (the maintainer, 2026-12-08, asked interactively): this replaces the 2026-12-07
   scope ruling for these items.
   - **Atomic commit across replica sets goes into 0.15.0**, after the partition work (4a). It

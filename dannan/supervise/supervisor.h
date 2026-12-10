@@ -45,7 +45,7 @@ struct SupervisorOptions {
   std::string system_name;
   std::string build_identity;
   sched::RetryPolicy policy;
-  const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
 };
 
 // Owns every subsystem's lifecycle, plugin or built in: loads plugins and

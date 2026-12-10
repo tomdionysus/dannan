@@ -115,7 +115,7 @@ struct CertificateCredential {
   std::shared_ptr<const identity::Secret> key;
   // Whether a peer's certificate is revoked; null: none is.
   std::function<bool(const identity::Certificate&)> revoked;
-  const contract::WallClock* wall = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
+  const contract::WallClock* wall = nullptr;  // Required: the root's clock; null is std::invalid_argument.
 };
 
 // How a node proves itself and checks its peers: a cluster key, a certificate,
@@ -257,9 +257,6 @@ class FrameSealer {
   // lane in this class.
   Bytes seal(uint64_t request_id, sched::FrameType frame, MessageType type, bool first, bool last, std::span<const uint8_t> payload);
   uint64_t counter() const noexcept { return _counter; }
-  // Tests only: frames are sealed under the nonces `nonces` gives instead of
-  // fresh random ones, so a frame's bytes can be pinned.
-  void use_nonces_for_test(std::function<std::array<uint8_t, 12>()> nonces) { _nonces = std::move(nonces); }
 
  private:
   const crypto::Aead& _aead;
@@ -269,7 +266,6 @@ class FrameSealer {
   size_t _max_frame;
   std::shared_ptr<const RouteTable> _routes;
   uint64_t _counter = 0;
-  std::function<std::array<uint8_t, 12>()> _nonces;
 };
 
 // The smallest frame opened into a pooled buffer; a smaller one (a ping) is a plain allocation.

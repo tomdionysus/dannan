@@ -12,6 +12,7 @@
 #include <optional>
 #include <string_view>
 
+#include "dannan/crypto/ports.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/storage/file_system.h"
@@ -33,17 +34,20 @@ class StateLock {
   std::unique_ptr<storage::Lock> _lock;
 };
 
-// The node's durable id, from `state`/node-id (thirty-two hex digits),
-// created with a random id, owner-only and durably, on first start, through `fs`. Throws
-// std::runtime_error for a file that is not an id, or one that cannot be read.
-NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs);
+// The node's durable id, from `state`/node-id (thirty-two hex digits), read through `fs`; nothing
+// when there is none, and nothing is made. Throws std::runtime_error for a file that is not an
+// id, or one that cannot be read.
+std::optional<NodeId> load_node_id(const std::filesystem::path& state, storage::FileSystem& fs);
+// As above, and on first start created with an id drawn from `entropy`, owner-only and durably.
+NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy);
 
 // Who this node is: the cluster key, its durable id, and this process's
 // durability epoch, fresh on every start, so peers can tell a restart from
 // a reconnect. Built while the state lock is held; read-only afterwards.
 struct NodeIdentity {
-  // `epoch`: the durability epoch; none, a fresh random one.
-  NodeIdentity(const std::filesystem::path& state, storage::FileSystem& fs, std::optional<ClusterKey> key, std::optional<NodeId> epoch = {});
+  // `epoch`: the durability epoch; none, a fresh one drawn from `entropy`.
+  NodeIdentity(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy, std::optional<ClusterKey> key,
+               std::optional<NodeId> epoch = {});
 
   // None: a node known by its certificate alone.
   std::optional<ClusterKey> key;

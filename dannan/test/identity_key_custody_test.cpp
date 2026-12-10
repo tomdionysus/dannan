@@ -550,9 +550,9 @@ TEST(KeyCustody, UpgradeResealsTheCounters) {
     EXPECT_FALSE(std::filesystem::exists(bare.path() / "identity" / "counters"));
   }
   write_v1(dir.path(), seal_root, &root);
-  SealedCounters(files, dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label))).advance("dagda/space", 7);
+  SealedCounters(files, dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label)), crypto.suite().entropy).advance("dagda/space", 7);
   const auto custody = KeyCustody::upgrade(files, dir.path(), source, crypto.suite(), old.v1);
-  EXPECT_EQ(SealedCounters(files, dir.path(), custody.derive(counters_label)).read("dagda/space"), 7u);
+  EXPECT_EQ(SealedCounters(files, dir.path(), custody.derive(counters_label), crypto.suite().entropy).read("dagda/space"), 7u);
 }
 
 // A crash after the counters were re-sealed and before custody was rewritten: run again, the
@@ -569,12 +569,12 @@ TEST(KeyCustody, UpgradeRunsAgainAfterACrash) {
   write_v1(dir.path(), seal_root, &root);
   const auto v2_key = crypto.suite().kdf.derive(seal_root.reveal(), {}, text(counters_label), 32);
   {
-    SealedCounters counters(files, dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label)));
+    SealedCounters counters(files, dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label)), crypto.suite().entropy);
     counters.advance("dagda/space", 9);
     counters.rekey(crypto.suite().kdf.derive(seal_root.reveal(), {}, text(counters_label), 32));
   }
   const auto custody = KeyCustody::upgrade(files, dir.path(), KeySource::systemd_credential("k", credentials), crypto.suite(), old.v1);
-  EXPECT_EQ(SealedCounters(files, dir.path(), custody.derive(counters_label)).read("dagda/space"), 9u);
+  EXPECT_EQ(SealedCounters(files, dir.path(), custody.derive(counters_label), crypto.suite().entropy).read("dagda/space"), 9u);
   EXPECT_TRUE(custody.derive(counters_label) == v2_key);
 }
 
@@ -647,7 +647,7 @@ TEST(KeyCustody, UpgradeRefusesCountersItCannotStat) {
   const auto credentials = dir.path() / "credentials";
   put_credential(credentials, "k", root);
   write_v1(dir.path(), seal_root, &root);
-  SealedCounters(disk, dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label))).advance("dagda/space", 3);
+  SealedCounters(disk, dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label)), crypto.suite().entropy).advance("dagda/space", 3);
   const auto before = file_bytes(custody_file(dir.path()));
   files.arm({dir.path() / "identity" / "counters", storage::stating, EIO});
   try {
@@ -659,7 +659,7 @@ TEST(KeyCustody, UpgradeRefusesCountersItCannotStat) {
   EXPECT_EQ(file_bytes(custody_file(dir.path())), before);
   files.clear_all();
   const auto custody = KeyCustody::upgrade(files, dir.path(), KeySource::systemd_credential("k", credentials), crypto.suite(), old.v1);
-  EXPECT_EQ(SealedCounters(files, dir.path(), custody.derive(counters_label)).read("dagda/space"), 3u);
+  EXPECT_EQ(SealedCounters(files, dir.path(), custody.derive(counters_label), crypto.suite().entropy).read("dagda/space"), 3u);
 }
 
 }  // namespace

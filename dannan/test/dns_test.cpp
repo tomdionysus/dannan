@@ -19,7 +19,9 @@
 #include <boost/asio/ip/udp.hpp>
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
+#include <cerrno>
 #include <chrono>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <map>
@@ -27,12 +29,18 @@
 #include <stdexcept>
 #include <thread>
 
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/dns/resolver.h"
 #include "dannan/dns/wire.h"
+#include "dannan/storage/faulting_file_system.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
+#include "dannan/test/fixtures/temp_dir.h"
 
 namespace {
 // These wait on real time, as they always have.
 const dannan::contract::SteadyTimeSource real_time;
+dannan::crypto::openssl::SystemEntropy real_entropy;
+dannan::storage::PosixFileSystem real_files;
 }  // namespace
 
 namespace dannan::dns {
@@ -159,6 +167,7 @@ struct FakeServer {
   uint16_t port = bind_pair(datagram, acceptor);
   std::mutex mutex;
   std::map<std::pair<std::string, Type>, Reply> table;
+  std::vector<uint16_t> ids;  // of every question, in the order asked
   std::atomic<int> asked{0};
   std::atomic<int> over_tcp{0};
   // An answer from somewhere else first: the same reply, sent from a second socket.
@@ -186,6 +195,7 @@ struct FakeServer {
     const auto message = decode_message(query);
     ++asked;
     std::lock_guard lock(mutex);
+    ids.push_back(message.id);
     const auto found = table.find({message.question, message.question_type});
     if (found == table.end()) return std::nullopt;
     return encode_reply(message.id, message.question, message.question_type, found->second, found->second.truncate && !by_stream);
@@ -232,6 +242,8 @@ struct Io {
 ResolverOptions to(const FakeServer& server) {
   ResolverOptions options;
   options.time = &real_time;
+  options.entropy = &real_entropy;
+  options.files = &real_files;
   options.servers = {server.endpoint()};
   options.resolv_conf = "/nonexistent";
   options.try_timeout = 300ms;
@@ -518,8 +530,69 @@ TEST(DnsResolver, WithoutServersItRefusesToBeMade) {
   Io io;
   ResolverOptions none;
   none.time = &real_time;
+  none.entropy = &real_entropy;
+  none.files = &real_files;
   none.resolv_conf = "/nonexistent";
   EXPECT_THROW(Resolver(io.context.get_executor(), none), std::runtime_error);
+}
+
+// A port left out is the caller's mistake, said at once and by name.
+TEST(DnsResolver, WithoutOneOfItsPortsItRefusesToBeMade) {
+  FakeServer server;
+  Io io;
+  const auto refusal = [&](auto leave_out) -> std::string {
+    auto options = to(server);
+    leave_out(options);
+    try {
+      Resolver resolver(io.context.get_executor(), options);
+    } catch (const std::invalid_argument& error) {
+      return error.what();
+    }
+    return "made";
+  };
+  EXPECT_NE(refusal([](ResolverOptions& options) { options.time = nullptr; }).find("ResolverOptions::time"), std::string::npos);
+  EXPECT_NE(refusal([](ResolverOptions& options) { options.entropy = nullptr; }).find("ResolverOptions::entropy"), std::string::npos);
+  EXPECT_NE(refusal([](ResolverOptions& options) { options.files = nullptr; }).find("ResolverOptions::files"), std::string::npos);
+}
+
+// Each question's id is two fresh bytes of the entropy given (RFC 5452: an id a stranger can guess
+// lets it answer first).
+TEST(DnsResolver, AQuestionsIdIsDrawnFromTheEntropyGiven) {
+  FakeServer server;
+  server.set("example.org", Type::a, {0, {a("example.org", "192.0.2.1")}, {}});
+  server.set("example.com", Type::a, {0, {a("example.com", "192.0.2.2")}, {}});
+  test::SeededEntropy entropy(11), same(11);
+  auto options = to(server);
+  options.entropy = &entropy;
+  Io io;
+  Resolver resolver(io.context.get_executor(), options);
+  for (const auto* name : {"example.org", "example.com"})
+    EXPECT_EQ(wait_for([&](auto done) { resolver.query(name, Type::a, 2s, io.context.get_executor(), done); }).status, Status::answered);
+  std::vector<uint16_t> expected;
+  for (int i = 0; i < 2; ++i) {
+    std::array<uint8_t, 2> drawn{};
+    same.fill(drawn);
+    expected.push_back(static_cast<uint16_t>((drawn[0] << 8) | drawn[1]));
+  }
+  std::lock_guard lock(server.mutex);
+  EXPECT_EQ(server.ids, expected);
+}
+
+// resolv.conf is read through the file system given: one that cannot be read names no server.
+TEST(DnsResolver, ResolvConfIsReadThroughTheFileSystemGiven) {
+  test::TempDir dir;
+  const auto path = dir.path() / "resolv.conf";
+  std::ofstream(path) << "nameserver 127.0.0.1\n";
+  storage::FaultingFileSystem files(real_files);
+  Io io;
+  ResolverOptions options;
+  options.time = &real_time;
+  options.entropy = &real_entropy;
+  options.files = &files;
+  options.resolv_conf = path;
+  EXPECT_NO_THROW(Resolver(io.context.get_executor(), options));
+  files.arm({path, storage::opening_to_read, EACCES});
+  EXPECT_THROW(Resolver(io.context.get_executor(), options), std::runtime_error);
 }
 
 }  // namespace

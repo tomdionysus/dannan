@@ -67,6 +67,18 @@
 - Added: `Nodes::stand_down(node)`, an operator's word that a silent member has gone for now,
   answered with `membership::StandDown` evidence; a reachable member is refused.
 - Added: `NodeConfig::silent_vote_timeout` (`cluster.silent_vote_timeout_ms`), none by default.
+- Breaking: every random byte a node draws comes from its root's `crypto::Entropy`.
+  `identity::load_or_create_node_id`, `NodeIdentity`, `SealedCounters` and
+  `reach::simultaneous_open` take it, and `status::TelemetryStore` takes its boot id, required,
+  after the node's.
+- Breaking: `dns::ResolverOptions::entropy` and `files` are required, beside `time`: the resolver
+  draws each question's id from the one and reads `resolv_conf` through the other. One left null is
+  `std::invalid_argument`, naming it.
+- Fixed: a DNS question's id came from a generator a stranger could predict from the ids it had
+  seen (RFC 5452); it is now two fresh bytes of the root's entropy.
+- Added: `identity::load_node_id`, which reads a node's id and makes nothing, and
+  `NodeId::random(entropy)` and `RandomId::random(entropy)`.
+- Removed: `net::FrameSealer::use_nonces_for_test`; a test gives the sealer its own entropy.
 - Fixed: the partition reading, and the roster's "left" changes, follow `dead_after`: a crash was
   heard only when the membership pass ended, after waiting `exchange_budget` (30 s) on each peer
   that did not answer.
