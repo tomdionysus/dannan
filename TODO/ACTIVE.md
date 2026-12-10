@@ -187,12 +187,15 @@ found to call it.
      own answer carried the name back. Tests: `Reconfiguration.AFinishedMoveMadeAgain*` and
      `FormerMember.AStraggler*` (605), commit 949a11d. Fix: ab4157b, in `Attempt::transfer_accept()`: once a promiser says the
      move is settled, only nodes with the new set recorded are counted.
-   - **NEXT: the note's step 1, `agree.seed`**, nothing written yet; its message, rule and refusals are in the note ("Catching
-     up"). Where it goes, read 2026-12-10: `Seed`, `SeedAnswer`, `on_seed()` beside `on_purge()` (caspaxos.h:270, .cpp:301);
-     `SeedMessage` and its codec beside purge's (wire.h:44, wire.cpp:206); a `Request` kind, loaded value-less, in
-     `decode_request()`, `reply_type()` and `serve()`, whose `refusal` answers by kind (agreement.cpp:176, 215, 436, 473); types 30
-     and 117 in net/routes.h and .cpp; the list at node.cpp:1278; agree_fuzz.cpp; tests beside agree_caspaxos_test.cpp:1021
-     (`Acceptors` gains `seed()`) and :1705, :1772; the CHANGELOG. Shown to fail by one build with the rule broken on purpose.
+   - The note's step 1, `agree.seed`, is written with its tests (`Seeding.*`, the two `AgreementWire` tests, and
+     `Simulation.AMoveSendsASeededNodeNoValue`, seed 32) and not yet built. To build after queue8: once with `on_seed()` broken on
+     purpose (the `counts_for` check, the record check and the raised promise gone), seen red, then green, with the fuzz target.
+   - **NEXT: the note's step 2**, the driver's sending: from its own acceptor, only with a settled record; headers a page at a
+     time, then what is lacked in batches of about 1 MiB, or one value alone. Then step 3, `Admission`.
+   - A merging store (Mimir's) unites a whole value with the one it holds. A state held under an older `set_version` must be
+     replaced, not merged into, or what was forgotten comes back with it. To check, and to tell Mimir with `set_version`.
+   - The a2 and a3 archives on build-3 were corrected before their turn (2026-12-10): `NameState` had no comparison, and the
+     straggler's test read an optional's member.
    - Proof, `queue7.sh` on build-3 (pid 259559, after queue6): `t-a2red` (`AMoveGivenUp*` alone red), `t-a2broken` (both
      rules of 9693d7f undone on purpose: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*` and
      `NamesPage.*` red), `t-a2green` (agreement, simulation, registers and transactions, all green).
