@@ -102,7 +102,7 @@ PublicConnectivity::PublicConnectivity(ConnectivityConfig config, identity::Node
       _lookup(std::move(lookup)),
       _probe(std::move(probe)),
       _wall(wall),
-      _log(log ? std::move(log) : status::null_sink(), "connectivity") {
+      _log(std::move(log), "connectivity") {
   contract::Lock lock(_mutex);
   _status.configured = _configured;
   _status.advertised = _configured;

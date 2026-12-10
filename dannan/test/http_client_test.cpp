@@ -169,7 +169,8 @@ struct Site {
     });
     ServerOptions options;
     options.time = &real_time;
-    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router));
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), nullptr,
+                                      status::ScopedLogger(std::make_shared<status::NullSink>(), "http"));
     server->serve(listener);
   }
   ~Site() {

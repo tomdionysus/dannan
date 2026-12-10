@@ -65,7 +65,8 @@ struct Site {
     listener = std::make_unique<listen::StreamListener>(io, config, &real_time);
     ServerOptions server_options;
     server_options.time = &real_time;
-    server = std::make_unique<Server>(io.get_executor(), std::move(server_options), std::move(router));
+    server = std::make_unique<Server>(io.get_executor(), std::move(server_options), std::move(router), nullptr,
+                                      status::ScopedLogger(std::make_shared<status::NullSink>(), "http"));
     server->serve(*listener);
     thread = std::thread([this] { io.run(); });
   }

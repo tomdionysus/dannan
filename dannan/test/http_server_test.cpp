@@ -76,7 +76,8 @@ struct Served {
   Served(Router router, ServerOptions options = {}, status::Readiness* readiness = nullptr) {
     // A test that steps time sets it; the rest run on real time.
     if (!options.time) options.time = &real_time;
-    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), readiness);
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), readiness,
+                                      status::ScopedLogger(std::make_shared<status::NullSink>(), "http"));
     server->serve(listener);
   }
   Served(Router router, status::ScopedLogger logger) {
@@ -704,7 +705,7 @@ TEST(HttpServer, StopClosesIdleConnectionsAndTellsWhenAllHaveGone) {
   listen::StreamListener listener(io.context, plain(), &real_time);
   ServerOptions options;
   options.time = &real_time;
-  Server server(io.context.get_executor(), std::move(options), std::move(router));
+  Server server(io.context.get_executor(), std::move(options), std::move(router), nullptr, status::ScopedLogger(std::make_shared<status::NullSink>(), "http"));
   server.serve(listener);
   Client client(listener.port());
   client.send(get("/"));

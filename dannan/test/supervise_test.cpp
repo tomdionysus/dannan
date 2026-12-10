@@ -45,6 +45,7 @@ using namespace std::chrono_literals;
 SupervisorOptions options(storage::Location plugins = {}) {
   SupervisorOptions out;
   out.time = &real_time;
+  out.log = std::make_shared<status::NullSink>();
   out.plugins = std::move(plugins);
   out.entry_symbol = "dannan_test_subsystem_entry";
   out.build_identity = "dannan test build";
@@ -260,12 +261,26 @@ TEST(StartupWatch, AFinishedStartupEndsTheWatchWithoutAWord) {
   EXPECT_FALSE(stalled.load());
 }
 
+// What a supervisor or the threads' record is not given, they name.
+TEST(Supervisor, NeedsALog) {
+  auto without = options();
+  without.log = nullptr;
+  try {
+    Supervisor supervisor(without);
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("SupervisorOptions::log"), std::string::npos) << refused.what();
+  }
+}
+
+TEST(SupervisedThreads, NeedALog) { EXPECT_THROW(SupervisedThreads(&real_wall, &real_time, nullptr), std::invalid_argument); }
+
 // The journal, in Macha's words at Macha's levels.
 TEST(SupervisedThreads, AFaultIsJournalledWithWhatHappensNext) {
   auto log = std::make_shared<test::RecordingSink>();
   const contract::SystemWallClock wall;
   const contract::SteadyTimeSource time;
-  SupervisedThreads threads(&wall, &time, 5ms, 20ms, log);
+  SupervisedThreads threads(&wall, &time, log, 5ms, 20ms);
   threads.once("scan", [] { throw std::runtime_error("bad file"); });
   EXPECT_EQ(log->count(status::LogLevel::error, "thread 'scan' faulted (exception): bad file; thread ended"), 1u);
   threads.escalating("fuse-io", [] { throw 7; }, nullptr);
@@ -383,9 +398,9 @@ TEST(SupervisedThreads, ANonStandardThrowFromTheRecorderIsRecorded) {
   test::TempDir dir;
   const contract::SystemWallClock wall;
   const contract::SteadyTimeSource time;
-  SupervisedThreads threads(&wall, &time, 1ms, 5ms);
+  SupervisedThreads threads(&wall, &time, std::make_shared<status::NullSink>(), 1ms, 5ms);
   status::Observations registry;
-  auto log = std::make_shared<status::ObservationLog>(files, dir.path() / "observations.jsonl", 1 << 20);
+  auto log = std::make_shared<status::ObservationLog>(files, dir.path() / "observations.jsonl", 1 << 20, std::make_shared<status::NullSink>());
   status::ObservationRecorder recorder(registry, log, "v", 1ms, []() -> std::map<std::string, uint64_t> { throw 42; }, &wall, &threads);
   recorder.start();
   EXPECT_TRUE(eventually([&] {
@@ -431,7 +446,7 @@ TEST(SupervisedThreads, EveryThreadIsStartedSupervised) {
 // A loop waiting out its backoff stops when asked, and a throw that is no
 // std::exception is recorded too.
 TEST(SupervisedThreads, ALoopInBackoffStopsWhenAsked) {
-  SupervisedThreads threads(&real_wall, &real_time, 1h, 2h);
+  SupervisedThreads threads(&real_wall, &real_time, std::make_shared<status::NullSink>(), 1h, 2h);
   std::stop_source stop;
   std::atomic<int> runs{0};
   std::thread loop([&] {
@@ -453,7 +468,7 @@ TEST(SupervisedThreads, ALoopInBackoffStopsWhenAsked) {
 TEST(SupervisedThreads, ALongRunInTheInjectedTimeEarnsAFreshBackoff) {
   test::SteppedTime time;
   const contract::SystemWallClock wall;
-  SupervisedThreads threads(&wall, &time, 1ms, 1h);
+  SupervisedThreads threads(&wall, &time, std::make_shared<status::NullSink>(), 1ms, 1h);
   std::atomic<int> runs{0};
   std::stop_source stop;
   std::thread loop([&] {
@@ -471,7 +486,7 @@ TEST(SupervisedThreads, ALongRunInTheInjectedTimeEarnsAFreshBackoff) {
 // A service loop reruns after a fault with backoff; a task runs once; an
 // escalating thread hands its fault up. Every fault is recorded by name.
 TEST(SupervisedThreads, RecordAndRestartAsTheirKindSays) {
-  SupervisedThreads threads(&real_wall, &real_time, 5ms, 20ms);
+  SupervisedThreads threads(&real_wall, &real_time, std::make_shared<status::NullSink>(), 5ms, 20ms);
   std::atomic<int> runs{0};
   std::stop_source stop;
   std::thread loop([&] {
@@ -681,7 +696,7 @@ TEST(Supervisor, AFaultAfterStoppingIsIgnored) {
 
 // When it faulted, for `threads` in Status.
 TEST(SupervisedThreads, AFaultSaysWhenItHappened) {
-  SupervisedThreads threads(&real_wall, &real_time, 5ms, 20ms);
+  SupervisedThreads threads(&real_wall, &real_time, std::make_shared<status::NullSink>(), 5ms, 20ms);
   threads.once("scan", [] { throw std::runtime_error("bad file"); });
   const auto now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
   const auto statuses = threads.statuses();

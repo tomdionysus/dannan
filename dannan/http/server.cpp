@@ -227,7 +227,7 @@ struct Server::Shared : std::enable_shared_from_this<Shared> {
   ServerOptions options;
   Router router;
   status::Readiness* readiness = nullptr;
-  status::ScopedLogger logger{status::null_sink(), "http"};
+  const status::ScopedLogger logger;
   std::atomic<size_t> in_flight{0};
   std::mutex mutex;
   std::vector<listen::StreamListener*> listeners;
@@ -235,6 +235,7 @@ struct Server::Shared : std::enable_shared_from_this<Shared> {
   bool stopping = false;
   std::vector<std::function<void()>> stopped;
 
+  explicit Shared(status::ScopedLogger log) : logger(std::move(log)) {}
   void gone(detail::Connection* connection);
   void finish_stop_locked(std::unique_lock<std::mutex>& lock);
 };
@@ -740,17 +741,13 @@ void Exchange::end() {
 
 // --- The server --------------------------------------------------------------
 
-Server::Server(asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness)
-    : Server(std::move(executor), std::move(options), std::move(router), readiness, status::ScopedLogger(status::null_sink(), "http")) {}
-
 Server::Server(asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness, status::ScopedLogger logger)
-    : _shared(std::make_shared<Shared>()) {
+    : _shared(std::make_shared<Shared>(std::move(logger))) {
   if (!options.time) throw std::invalid_argument("an HTTP server needs a time source");
   _shared->executor = std::move(executor);
   _shared->options = std::move(options);
   _shared->router = std::move(router);
   _shared->readiness = readiness;
-  _shared->logger = std::move(logger);
 }
 
 Server::~Server() { stop(); }

@@ -69,6 +69,7 @@ Session::Session(Socket socket, Established established, Role role, std::shared_
              _established.lane == Lane::data ? sched::MemoryOwner::bulk_frame : sched::MemoryOwner::rpc_frame),
       _next_request(role == Role::dialler ? 1 : 2) {
   if (!_options.time) throw std::invalid_argument("a session needs a time source (SessionOptions::time)");
+  if (!_options.log) throw std::invalid_argument("a session needs a log (SessionOptions::log; status::NullSink for none)");
 #ifdef SO_NOSIGPIPE
   // A peer that goes away must never end the process: whatever socket the
   // session was given, a write to a closed one fails instead of signalling.
@@ -410,10 +411,8 @@ void Session::close(const std::string& why) {
 
 void Session::fail(const std::string& why, bool writing) {
   if (!mark_closed(why)) return;
-  if (_options.log) {
-    const std::string said = _role == Role::dialler ? (writing ? "peer writer: " : "peer channel: ") : (writing ? "accepted peer writer: " : "RPC session: ");
-    status::ScopedLogger(_options.log, "net").debug(said + why);
-  }
+  const std::string said = _role == Role::dialler ? (writing ? "peer writer: " : "peer channel: ") : (writing ? "accepted peer writer: " : "RPC session: ");
+  status::ScopedLogger(_options.log, "net").debug(said + why);
   shut(why);
 }
 

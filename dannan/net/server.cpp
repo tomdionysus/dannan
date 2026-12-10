@@ -97,6 +97,7 @@ namespace {
 
 ServerOptions checked(ServerOptions options) {
   if (!options.time) throw std::invalid_argument("a server needs a time source (ServerOptions::time)");
+  if (!options.log) throw std::invalid_argument("a server needs a log (ServerOptions::log; status::NullSink for none)");
   if (options.credentials.certificate && !options.credentials.certificate->wall)
     throw std::invalid_argument("a certificate credential needs a wall clock (CertificateCredential::wall)");
   return options;
@@ -109,7 +110,7 @@ Server::Server(asio::io_context& io, std::string listen_host, uint16_t port, Ser
       _host(std::move(listen_host)),
       _port(port),
       _options(checked(std::move(options))),
-      _log(_options.log ? _options.log : status::null_sink(), "net"),
+      _log(_options.log, "net"),
       _scheduler(
           _options.routes, _options.limits,
           [this, handler = std::move(handler)](const membership::NodeRecord& peer, sched::FrameType frame, Message request, Answer& answer) {
@@ -120,7 +121,7 @@ Server::Server(asio::io_context& io, std::string listen_host, uint16_t port, Ser
               throw;
             }
           },
-          _options.time, _options.memory, _options.threads, _options.log),
+          _options.time, _options.log, _options.memory, _options.threads),
       _admitted(std::move(admitted)),
       // On a strand: its accept handler and stop()'s close never run at once.
       _acceptor(asio::make_strand(io)),

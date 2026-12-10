@@ -116,7 +116,7 @@ TEST(Observation, TheLogRotates) {
   test::TempDir dir;
   storage::PosixFileSystem files;
   const auto path = dir.path() / "observation" / "observations.jsonl";
-  ObservationLog log(files, path, 10);
+  ObservationLog log(files, path, 10, std::make_shared<status::NullSink>());
   log.append("12345");
   log.append("67890");
   EXPECT_TRUE(std::filesystem::exists(path.string() + ".1"));
@@ -135,7 +135,7 @@ TEST(Observation, TheRecorderWritesEventsThenTheWindow) {
   Observations registry;
   test::SteppedWall wall(1000);
   ObservationRecorder recorder(
-      registry, std::make_shared<ObservationLog>(files, path, 1 << 20), "0.1.0", std::chrono::hours(1),
+      registry, std::make_shared<ObservationLog>(files, path, 1 << 20, std::make_shared<status::NullSink>()), "0.1.0", std::chrono::hours(1),
       [] { return std::map<std::string, uint64_t>{{"g", 1}}; }, &wall);
   recorder.start();
   registry.add("n", 3);
@@ -333,13 +333,19 @@ std::vector<std::string> lines_of(const std::filesystem::path& path) {
   return out;
 }
 
+TEST(Observation, NeedsAJournal) {
+  test::TempDir dir;
+  storage::PosixFileSystem files;
+  EXPECT_THROW(ObservationLog(files, dir.path() / "observations.jsonl", 1024, nullptr), std::invalid_argument);
+}
+
 TEST(Observation, RotationEdges) {
   test::TempDir dir;
   storage::PosixFileSystem files;
   const auto path = dir.path() / "nested" / "observations.jsonl";
   auto rotated = path;
   rotated += ".1";
-  ObservationLog log(files, path, 10);
+  ObservationLog log(files, path, 10, std::make_shared<status::NullSink>());
   log.append("12345");
   log.append("abc");
   log.append("more");
@@ -352,7 +358,7 @@ TEST(Observation, RotationEdges) {
   {
     std::ofstream touch(empty);
   }
-  ObservationLog empty_log(files, empty, 1);
+  ObservationLog empty_log(files, empty, 1, std::make_shared<status::NullSink>());
   empty_log.append("first");
   EXPECT_EQ(lines_of(empty), std::vector<std::string>{"first"});
   auto empty_rotated = empty;
@@ -360,7 +366,7 @@ TEST(Observation, RotationEdges) {
   EXPECT_FALSE(std::filesystem::exists(empty_rotated));
   // The newline counts.
   const auto edge = dir.path() / "edge.jsonl";
-  ObservationLog edge_log(files, edge, 10);
+  ObservationLog edge_log(files, edge, 10, std::make_shared<status::NullSink>());
   edge_log.append("12345");
   edge_log.append("abcd");
   EXPECT_EQ(lines_of(edge), std::vector<std::string>{"abcd"});
@@ -452,7 +458,7 @@ TEST(Observation, TheRecorderWritesAFinalWindowAndASecondStopNothing) {
   storage::PosixFileSystem files;
   const auto path = dir.path() / "observations.jsonl";
   Observations registry;
-  auto log = std::make_shared<ObservationLog>(files, path, 1 << 20);
+  auto log = std::make_shared<ObservationLog>(files, path, 1 << 20, std::make_shared<status::NullSink>());
   {
     ObservationRecorder never(registry, log, "v", std::chrono::milliseconds(1), {}, &real_wall);
     never.stop();

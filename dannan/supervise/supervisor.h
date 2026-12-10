@@ -32,7 +32,7 @@ using SubsystemFactory = std::function<std::unique_ptr<Subsystem>(const Subsyste
 struct SupervisorOptions {
   // Where the lifecycle threads' faults are recorded; none, nowhere readable.
   SupervisedThreads* threads = nullptr;
-  // Where the plugins and their faults are journalled; none, nowhere.
+  // Where the plugins and their faults are journalled. Required; null is std::invalid_argument.
   std::shared_ptr<status::LogSink> log;
   // Where plugins (.so, .dylib) are found, listed through its file system; empty, or a missing
   // directory, loads none.

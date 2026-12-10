@@ -123,21 +123,18 @@ void Answer::abandon() noexcept {
   }
 }
 
-RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads, std::shared_ptr<status::LogSink> log)
+RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time,
+                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads)
     : RequestScheduler(
           std::move(routes), limits,
           [handler = std::move(handler)](const membership::NodeRecord& peer, sched::FrameType frame, Message request, Answer&) {
             return handler(peer, frame, request);
           },
-          time, memory, threads, std::move(log)) {}
+          time, std::move(log), memory, threads) {}
 
-RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads, std::shared_ptr<status::LogSink> log)
-    : _routes(std::move(routes)),
-      _limits(limits),
-      _handler(std::move(handler)),
-      _memory(memory),
-      _time(time),
-      _log(log ? std::move(log) : status::null_sink(), "net") {
+RequestScheduler::RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time,
+                                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory, supervise::SupervisedThreads* threads)
+    : _routes(std::move(routes)), _limits(limits), _handler(std::move(handler)), _memory(memory), _time(time), _log(std::move(log), "net") {
   if (_limits.foreground_data_reserve >= _limits.data_workers) throw std::invalid_argument("the foreground reserve must leave DATA workers for other work");
   for (size_t i = 0; i < _limits.fast_control_workers; ++i)
     _workers.emplace_back(

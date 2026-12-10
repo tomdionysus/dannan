@@ -141,7 +141,7 @@ struct Pair {
     options.time = &real_time;
     options.memory = memory;
     options.traffic = traffic;
-    options.log = log;
+    options.log = log ? log : std::make_shared<status::NullSink>();
     auto dialler_options = options;
     dialler_options.outbound = dialler_outbound;
     dialler_options.on_written = std::move(dialler_written);

@@ -232,16 +232,6 @@ void AsyncSink::run() {
   }
 }
 
-std::shared_ptr<LogSink> null_sink() {
-  class Null final : public LogSink {
-   public:
-    bool enabled(LogLevel) const noexcept override { return false; }
-    void write(LogLevel, std::string_view, std::string_view) override {}
-  };
-  static const auto sink = std::make_shared<Null>();
-  return sink;
-}
-
 SwappableSink::SwappableSink(std::shared_ptr<LogSink> initial) : _mask(0) {
   if (!initial) throw std::invalid_argument("SwappableSink: a sink is required");
   _mask.store(mask_of(*initial));
@@ -287,7 +277,7 @@ std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level) {
 }
 
 ScopedLogger::ScopedLogger(std::shared_ptr<LogSink> sink, std::string scope) : _sink(std::move(sink)), _scope(std::move(scope)) {
-  if (!_sink) throw std::invalid_argument("ScopedLogger: a sink is required");
+  if (!_sink) throw std::invalid_argument("the logger \"" + _scope + "\" needs a log sink (status::NullSink for none)");
 }
 
 ScopedLogger ScopedLogger::child(std::string_view part) const { return ScopedLogger(_sink, _scope + "." + std::string(part)); }

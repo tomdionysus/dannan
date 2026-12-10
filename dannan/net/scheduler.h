@@ -236,12 +236,12 @@ class RequestScheduler {
   /// @param memory what a queued request's bytes are charged to; none: nothing is charged.
   /// @param time when a request was queued and ran, for the timings.
   /// @param threads where the workers are recorded; none: they are not.
-  /// @param log where the workers log; none: nowhere.
-  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr,
-                   std::shared_ptr<status::LogSink> log = nullptr);
+  /// @param log where the workers log. Required; null is std::invalid_argument.
+  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time,
+                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr);
   /// The same, for a handler that always answers by returning.
-  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr,
-                   std::shared_ptr<status::LogSink> log = nullptr);
+  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time,
+                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr);
   /// Stops.
   ~RequestScheduler();
   /// Not copyable.
