@@ -2476,6 +2476,40 @@ TEST(Node, AStampWhoseCeilingTheDiskRefusesIsNotIssued) {
   EXPECT_GT(ceiling, stamp.unix_ms());
 }
 
+// The ceiling is what keeps a restarted node's stamps past its earlier ones, so one that is there
+// and cannot be read, or is no number, refuses the start and names the file. Only an absent one is
+// no ceiling yet.
+TEST(Node, AClockCeilingThatCannotBeReadRefusesTheStart) {
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  const auto ceiling = dir.path() / "a" / "clock" / "hlc-ceiling";
+  Io io;
+  storage::FaultingFileSystem files(io.root.files());
+  const auto started = [&]() -> std::string {
+    try {
+      Node node(io.context, io.root.ports({.files = &files}), config(dir.path() / "a", key));
+      (void)node.context().hlc().now();
+      return {};
+    } catch (const std::exception& error) {
+      return error.what();
+    }
+  };
+  ASSERT_EQ(started(), "");
+  ASSERT_TRUE(std::filesystem::exists(ceiling));
+  const auto fault = files.arm({ceiling, storage::opening_to_read, EIO});
+  const auto unread = started();
+  EXPECT_NE(unread.find(ceiling.string() + " cannot be read"), std::string::npos) << unread;
+  files.clear(fault);
+  EXPECT_EQ(started(), "");
+  for (const std::string held : {"", "soon\n", "12 13\n", "99999999999999999999999\n"}) {
+    std::ofstream(ceiling, std::ios::trunc) << held;
+    const auto garbled = started();
+    EXPECT_NE(garbled.find(ceiling.string() + " is not a ceiling"), std::string::npos) << "held '" << held << "': " << garbled;
+  }
+  std::filesystem::remove(ceiling);
+  EXPECT_EQ(started(), "");
+}
+
 // A node whose state directory the disk refuses is not built: nothing of it runs half made.
 TEST(Node, ANodeWhoseStateTheDiskRefusesIsNotBuilt) {
   Io io;
