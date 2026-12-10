@@ -1,16 +1,23 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 23:25Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 00:25Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
-also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below).
-`queue16.sh` was stopped after its first red (d1red: its own test red, and the head's two `Admission` failures), as reds are no proof
-until the head is green; the other eleven run after it is, d1red again with them. The plain head is being built on another
-machine (`/root/dannan-txn/build/t-base.log` there ends with DONE), so that the three causes reading did not settle can be run alone. **Next, in order (agreed with the coordinating
-session, 2026-12-10):** the head's eleven failures, each cause found before anything is changed and reported in one message,
-grouped (the code's fault, the joining of the branches, a test that states an old rule); the `AppliedWindow` rework, the
-deadline before an accept and the once-fast clock's readiness (step 4); the reds; then the squash of step 4. **0.15.0's scope is closed:**
-what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it in. Step 7 (the HTTP upgrade) is designed and is written while the machines are busy.
+also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
+are known but for two. The eleven reds still to run wait for a green head, as they prove nothing before it. Nothing of ours runs on a
+build machine and no claim is held.
+
+**Next, in order (agreed with the coordinating session, 2026-12-10):**
+1. **`LLMS.yaml` on main, now** (the maintainer, 2026-12-10, relayed: "Ask all agents to push a live LLMS.yaml now to default branch
+   on all repos, in one commit."). One commit on origin's main as it is, the README link in it, describing 0.14.1 and nothing
+   unreleased; written in `build/wt-llms`. The maintainer is asked here before main is pushed. Then it is brought into this branch, and
+   the 0.15.0 text grows from it. The order: `../private-project/build/llms-yaml-push-order.md`.
+2. The two causes left, then all eleven reported in one message, grouped; then the mends, and the head built again.
+3. The `AppliedWindow` rework's build and reds, the deadline before an accept, the once-fast clock's readiness (step 4).
+4. The reds; then the squash of step 4.
+
+**0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
+in. Step 7 (the HTTP upgrade) is designed and is written while the machines are busy.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -160,16 +167,27 @@ found to call it.
      - **Test at fault, `AnUnknownOutcome*`** (its healing case, read through `decide()`, `decided()` and `settle()`): node 0 is cut off from
        the others but its own acceptor still takes the decision, so once healed the record is found committed, and committed is the right
        answer. The test is to assert that the slots are told what the record says, with the aborted side covered by a case of its own.
-     - Still to prove by a run that prints the reason: `OlderWins.AnOlder*` (thought to be the test's: its plain write of the record races the
-       waiting transaction's reads of it, and a plain change that may have been taken is told unknown; an owner's decide is repeatable);
-       the record left at 91 steps (thought to be the known limit, an owner that died before laying any intent; allowed only if none was
-       laid); `ASlotMovesOnto*`'s failed move (no cause known).
-       `build/why_edits.py` made a copy of the head that prints them (`build/ar/why` in `build/wt-atomic`); it is run, those three
-       tests alone, once the plain head is built.
+     - **Run alone with their reasons printed (2026-12-11, 16 passed, 5 failed):** three new tests of the faults above are red
+       on the old code, as wanted (`Reconfiguration.AFinishedMoveMadeAgainTakesNothingFromANodeItLeftOut`,
+       `ANodeAMoveLeavesOutKeepsItsStatesAsTheOldSets`, `AJoiningNodeThatAsksWholeAfterTheCommitIsSentTheValue`; uncommitted in
+       `build/wt-atomic`), and the mended `AnUnfinishedTransfer*` is green.
+     - **Test at fault, proved, `OlderWins.AnOlder*`:** its plain write of the record ended unknown, "an earlier accept of this change
+       may be in the value found". An owner's decide is repeatable, so the test's write is to be too.
+     - **Not settled, the record left when the owner dies (`AnOwnerThatDies*`, 91 to 108 steps):** not the known limit, as was
+       thought: the intents had been laid and the caller told. Up to 103 steps an intent was still there, a later reader resolved it, and the
+       committed record stayed all the same; from 104 both names were values, so nobody can meet the transaction again. Read
+       what `txn_finish()` and the owner clear, and when.
+     - **Not settled, `ASlotMovesOnto*`:** the first driver recorded the pending move at 396 ms and then lost to higher
+       ballots until its 4 s deadline; the second driver's turn came and it moved the slot in 0.5 s. The clients, who finish a move
+       they meet, are the only other proposers. To find out: whether the move and the clients' own finishing of it
+       duel for that long since a move takes one more round trip (5d53cb5), which would be the code's fault, or the test
+       asks too much of one driver.
      - Decided for the mends: a joining node that answers `need_whole` is sent the value after the commit too, rather than every
        silent joining node being sent it whole, which would lose the saving for the nodes `seed()` has filled. A node that a move
        leaves out keeps the old set's version on its states, and an unfinished move asks it by that version, or the value it holds
        would be missed when the move is made again. The facade and `Transaction` both ask whether the core is closed.
+     - Decided: a finished move's attempt is kept through the rest of its run, by generation, so that a late `need_whole` is
+       answered even when the run has gone on to its own change.
      Two warnings to mend: an unused `bytes()` at agree_stepwise_test.cpp:31, a dangling else at sim_admission_test.cpp:194.
    - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
    - Open, to decide: Mimir's other shape for `AppliedWindow` (one bar and a count of the writes that dropped an id, the proposal
@@ -200,10 +218,7 @@ found to call it.
        with eight far-ahead spans at once can then hold others off (told unknown), never a double apply. A window of format 1 gives one span, from 0 to its newest (or now, if that is past now) less the horizon.
      - Kept: an issue time more than `Bounds::ahead` past `now` is refused; the change runs at the proposer only, so replicas
        cannot differ. The limit: an id a far-ahead format 1 window dropped less than a horizon before the upgrade.
-     - Tests to add or change: `ADropInTheSameCallCounts` (the same issue time as the one dropped, not an older one); a fast node
-       that drops its own id leaves the others' writes alone; the spans' bound; a node an hour fast, corrected, then proposing
-       (with a real `HybridClock`, its stamp an hour ahead and its wall right). Also the changelog, the register layer design's
-       section 2, and the test of encode and decode with spans.
+     - Tests written. To add: the ninth span where one is far ahead, and a sentence in the header on the worst case.
      - Left: build green; seen red with each rule taken out (`too_old`, `ahead`, one bar in place of spans, the format 1
        settling); then tell the coordinating session, Mimir (which must choose the same for its own window) and Kvasir. Seeds 35, 36.
    - **An accept can go out after its call's deadline (Mimir's reading, 2026-12-10; confirmed in the code).** `prepared()`
