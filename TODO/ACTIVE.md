@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (the environment step landed; the simulated clocks in progress). 0.15.0 is being built.
+Last updated: 2026-12-10 (the environment step landed, 8c63632; the simulated clocks in their full suite; the socket warning written, not yet built). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -41,18 +41,32 @@ and the rest).
      its point. Proven: five new tests (`SimClock.A*`, `SimNodes.APushIsTold*`) fail without the
      fix. `TimeSource` gains `wake_at(at, moved)`, defaulting to `watch(moved)`; the simulated
      clocks put an event in the world at that point.
-     - To resume: the change is in the worktree, uncommitted, and its full suite runs detached on
-       build-4; read `/root/dannan-crypto/build/green.log` there (it ends with DONE). If it is green,
-       commit with the CHANGELOG entry, push, release the build-4 claim, and tell Lir and the
+     - To resume: the change is in the worktree, uncommitted, its files `dannan/contract/time_*`,
+       `dannan/test/fixtures/sim/{world,nodes}.h`, `dannan/test/sim_nodes_test.cpp`,
+       `docs/guide/clocks.md` and the CHANGELOG. Its full suite runs detached on build-4; read
+       `/root/dannan-crypto/build/green.log` there (it ends with DONE). If it is green, commit those
+       files alone and push, add the COMPLETED.md entry with the count, and tell Lir and the
        coordinating session. The repin notes must say that other projects' simulated tests may
        change timing. `build/step.sh <name> <filter>` on a Pi builds and runs, logging to
-       `build/<name>.log`.
-   - **The `null_sink` defaults.** `null_sink()` (a function-static) becomes a class
-     `status::NullSink` that the root makes; no log parameter defaults to null, and a null one is
-     refused, naming it; `http::Server`'s logger is required. `net::peer_socket_options` warns
-     through a process-wide flag, so a punch that runs first uses the one warning up on a null
-     sink, and a second node never warns: it returns what happened instead, and each Server and
-     Client warns once for itself.
+       `build/<name>.log`. Do not sync to build-4 while that suite is building.
+   - **The `null_sink` defaults**, in two commits.
+     - **First, the congestion control's warning** (written in the worktree, never built:
+       `net/server.*`, `net/client.*`, `reach/paths.cpp` and the two net tests). Found: the
+       warning went through a process-wide flag, so a punch that ran first used it up on a null
+       sink, and a second node never warned. `net::peer_socket_options(fd, options)` now logs
+       nothing and returns a `PeerSocketOutcome`; each Server and Client warns once for itself. To
+       do: clang-format, build, see the three tests pass
+       (`PeerSocket.ACongestionControlItCannotHave*`, `Server.EachWarnsOnce*`,
+       `Journal.EachClientWarnsOnce*`), see the last two fail with the member flags made static,
+       the CHANGELOG (Breaking: the function's shape; Fixed: the lost warning), commit.
+     - **Then the defaults.** `null_sink()` (a function-static) becomes a class
+       `status::NullSink` that the root makes; no log parameter defaults to null, and a null one is
+       refused, naming it; `http::Server`'s logger is required. The fallbacks are at
+       http/server.cpp:230,744, net/client.cpp:250, net/scheduler.cpp:140, net/server.cpp:116,
+       reach/connectivity.cpp:105, reach/dial_back.h:45, status/observation.h:171,
+       supervise/supervised.h:46 and supervise/supervisor.cpp:65. Many tests construct these with
+       no log (net_scheduler, reach, supervise, status_observation, net_server, net_client,
+       net_session, http_*).
    - Several nodes in one process, each with its own root (Ath's ask).
    - The IoC check test itself; it allows `crypto/openssl/standard.h`.
    - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
@@ -262,6 +276,13 @@ once they are on apt.
 
 ## Decisions
 
+- **A component that cannot apply a socket option returns what happened, and its owner logs it**
+  (settled 2026-12-10, under the maintainer's IoC rule): a process-wide "already warned" flag is
+  static state, and it hid the warning from every node but the first.
+- **A clock that knows when its time will reach a point says so through `TimeSource::wake_at`**
+  (settled 2026-12-10). It defaults to `watch`, so other projects' clocks build unchanged. The
+  simulated world keeps its nodes' clocks until it ends, since a call lost in it may still hold a
+  wait on one.
 - **The process environment is read through the root's `ProcessEnvironment` alone** (settled
   2026-12-10, under the maintainer's IoC rule).
   - It is a public class the root makes, since a function-static is forbidden, and has its own
