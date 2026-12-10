@@ -257,9 +257,18 @@ Client::Client(asio::io_context& io, ClientOptions options)
 
 Client::~Client() { stop(); }
 
-Lane Client::lane_for(MessageType type) const {
-  const auto* registration = _options.routes->find(type);
-  return registration && registration->lanes == Lanes::data ? Lane::data : Lane::control;
+namespace {
+Lane lane_of(const Registration* registration) { return registration && registration->lanes == Lanes::data ? Lane::data : Lane::control; }
+}  // namespace
+
+Lane Client::lane_for(MessageType type) const { return lane_of(_options.routes->find(type)); }
+
+std::chrono::milliseconds no_progress_of(const RouteTable& routes, MessageType type, const CallWatch& watch, std::chrono::milliseconds control,
+                                         std::chrono::milliseconds data) {
+  if (watch.no_progress) return *watch.no_progress;
+  const auto* registration = routes.find(type);
+  if (registration && registration->no_progress) return *registration->no_progress;
+  return lane_of(registration) == Lane::data ? data : control;
 }
 
 CallHandle::CallHandle(const contract::TimeSource* time) : _time(time), _made(time->now()) {}
@@ -836,10 +845,7 @@ void Client::place(const std::shared_ptr<Session>& session, Call call, const Tar
 
 std::pair<std::chrono::milliseconds, std::chrono::milliseconds> Client::watch_of(const Call& call, Lane lane) const {
   const auto* rules = _options.routes->find(call.type);
-  const auto deadline = call.watch.no_progress        ? *call.watch.no_progress
-                        : rules && rules->no_progress ? *rules->no_progress
-                        : lane == Lane::data          ? _options.data_no_progress
-                                                      : _options.control_no_progress;
+  const auto deadline = no_progress_of(*_options.routes, call.type, call.watch, _options.control_no_progress, _options.data_no_progress);
   const auto notice = call.watch.stall_notice        ? *call.watch.stall_notice
                       : rules && rules->stall_notice ? *rules->stall_notice
                       : lane == Lane::data           ? _options.data_stall_notice

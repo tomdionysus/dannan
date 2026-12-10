@@ -324,6 +324,69 @@ TEST(SimNodes, AHostedTypeRegisteredInPrepareIsServed) {
   EXPECT_EQ(answer->reply->payload, net::Bytes{7});
 }
 
+// How a call ended, and when after it was made: node 1 calling node 0, whose link is cut.
+struct Ended {
+  net::CallOutcome outcome;
+  uint64_t after_ms = 0;
+};
+
+// A call of a type with `registered` as its own deadline, on a node whose CONTROL calls have 3 s
+// and DATA calls 2 s; `by_address` uses the transport's other form.
+Ended lost_call(net::Lanes lanes, std::optional<std::chrono::milliseconds> registered, net::CallWatch watch, bool by_address = false) {
+  World world(3);
+  SimNodes nodes(world, 2, {}, 0, 0, false);
+  constexpr net::MessageType notice{2000};
+  nodes.configure = [](size_t, NodeConfig& config) {
+    config.control_no_progress = 3s;
+    config.data_no_progress = 2s;
+  };
+  nodes.prepare = [&](size_t, Node& node) {
+    net::Registration rules{"notice", lanes, net::Frames::any, false};
+    rules.no_progress = registered;
+    node.context().routes().add(notice, rules, [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
+      return net::Handled::processed({net::message::ok, request.payload, {}});
+    });
+  };
+  nodes.start_all();
+  if (!world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000)) return {{std::nullopt, "never joined", {}}, 0};
+  membership::NodeRecord peer;
+  for (const auto& record : nodes.node(1).context().nodes().active())
+    if (record.id == nodes.id(0)) peer = record;
+  nodes.network().block(1, 0);
+  const auto began = world.now_ms();
+  std::optional<Ended> ended;
+  auto done = [&](net::CallOutcome outcome) { ended = Ended{std::move(outcome), world.now_ms() - began}; };
+  auto& routes = nodes.node(1).context().routes();
+  if (by_address)
+    (void)routes.call(net::Endpoint{peer.host, peer.port}, notice, net::Bytes{7}, sched::FrameType::control, 5s, world.io.get_executor(), done, watch);
+  else
+    (void)routes.call(peer, notice, net::Bytes{7}, sched::FrameType::control, 5s, world.io.get_executor(), done, watch);
+  if (!world.run_until([&] { return ended.has_value(); }, 2'000'000)) return {{std::nullopt, "never ended", {}}, 0};
+  return *ended;
+}
+
+// A call the network loses ends as the real client ends it, at its no-progress deadline: its own,
+// else its type's, else its lane's (Dagda, 2026-12-10: it ended only at the caller's deadline).
+TEST(SimNodes, ALostCallEndsAtItsNoProgressDeadline) {
+  const auto own = lost_call(net::Lanes::control, 1s, {.no_progress = 500ms});
+  EXPECT_FALSE(own.outcome.reply);
+  EXPECT_EQ(own.after_ms, 500u);
+  EXPECT_TRUE(own.outcome.failure.starts_with("RPC made no progress for 500 ms (")) << own.outcome.failure;
+  EXPECT_TRUE(own.outcome.failure.ends_with(" message=notice age_ms=500; cancelled for retry")) << own.outcome.failure;
+  EXPECT_EQ(lost_call(net::Lanes::control, 1s, {.no_progress = 500ms}, true).after_ms, 500u);
+  EXPECT_EQ(lost_call(net::Lanes::control, 1s, {}).after_ms, 1000u);
+  EXPECT_EQ(lost_call(net::Lanes::control, std::nullopt, {}).after_ms, 3000u);
+  EXPECT_EQ(lost_call(net::Lanes::data, std::nullopt, {}).after_ms, 2000u);
+}
+
+// Zero turns the watch off, as on the real client: the caller's deadline ends the call.
+TEST(SimNodes, ALostCallWatchedForNothingEndsAtItsCallersDeadline) {
+  const auto ended = lost_call(net::Lanes::control, 1s, {.no_progress = 0ms});
+  EXPECT_FALSE(ended.outcome.reply);
+  EXPECT_EQ(ended.after_ms, 5000u);
+  EXPECT_EQ(ended.outcome.failure, "deadline of 5000 ms passed before an answer");
+}
+
 // The world's time at which everyone first knows everyone: the same for the same seed.
 uint64_t joined_at(uint64_t seed) {
   World world(seed);
