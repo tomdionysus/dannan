@@ -282,8 +282,11 @@ README says so, and asks for no 0.14.x fix.
      `decode_intent()`, no notice for a reserved name, `Run::ran()` round the owner's functions, the
      decide's stamp worked out in the change, `txn_state()`'s `at`, and a record that cannot be read told
      by every reader of one (`Transacting::standing()`). Left: the CHANGELOG entry.
-   - Next, tests first: `txn_revoke()`, `txn_finish()`, older wins, `forget()` declining a lock, the
-     Registers calls and the stepwise `Transaction`, to the design's "The remaining calls' interface". And a
+   - Then `txn_revoke()`, `txn_finish()`, `forget()` declining a lock, and a clock that throws at the decide:
+     declared, with their failing tests, in 3e56277 (`Finishing.*`,
+     `Transact.AClockThatRefusesAtTheDecideAborts`; not compiled). Their red run can share the additions'.
+   - Next, tests first: older wins, the Registers calls and the stepwise `Transaction`, to the design's
+     "The remaining calls' interface". And a
      hole found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`, on the
      executor with the locks laid; it must abort the transaction.
    - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
