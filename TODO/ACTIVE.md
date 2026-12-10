@@ -1,8 +1,9 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:50Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
-written, documented and merged with this branch in `build/wt-atomic` (local only), its proof builds running on build-3
-(step 4 below); and, needing no cores meanwhile, node admission's design (step 5).
+Last updated: 2026-12-10, 22:15Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
+written, documented and merged with this branch as `feature/transact` (to 6e34e3b, local only), its proof builds running
+on build-3 (step 4 below); and node admission (step 5), begun in the same worktree `build/wt-atomic` on
+`feature/admission`, where a defect in transfer() was found and is being fixed first.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -175,9 +176,22 @@ found to call it.
      roster change it moves each slot whose recorded set differs from the wanted one; the first member of the recorded
      set that the roster has live drives it, a starter that races it being safe; the wanted set must hold still for a
      settle time, so a restart moves nothing; every move has a deadline and its evidence, and Status can read them.
-   - To read next: how a transfer's prepare and accept (`Agreement::transfer()`, agreement.cpp:1426, and caspaxos.cpp) carry
-     values, and so what catching up beforehand can save and how a node not yet in the set may be given them;
-     whether the proposer must be in the old set.
+   - Read since: a transfer's proposer must be in the old set or the new one. Values already held by a joining node at the
+     newest ballot and summary are not sent to it (Kvasir's catch-up, `Simulation.ATransferWhoseNewAcceptorsHold*`); all
+     others go whole in one accept, at most `max_names` names. Nothing in Dannan gives a joining node values beforehand:
+     `catch_up()` and a fetch refuse a sender outside the set, though `serve_names` does not. So admission either
+     leaves the catching up to the store or needs a fetch by a node about to join; the note settles which.
+   - **Found on the way, a defect since 0.9.0: a forgotten name comes back with a former member.** A node that left a slot's
+     set keeps what it held; the name is forgotten by the set's members; the node returns, and its old value is counted,
+     in the move itself or, if it missed the move, in any later read. Admission makes leaving and returning ordinary, so
+     it is fixed first. Tests: `FormerMember.*` (3, seeds 601-603), commit 42f06a3, expected red (`queue6.sh`, pid
+     258198, after queue5; `t-a1red.log`). Fix: the commit after it, **not yet compiled**. To do: queue it as `a1green` with
+     `FormerMember*:Simulation*:Agreement*:CasPaxos*:Reconfiguration*:ValueLess*:Held*:MemoryStore*:Registers*:Recovery*:
+     AntiEntropy*:Notices*:Transact*:Moves*`; unit tests for a repeated move whose newest write only joining nodes hold
+     (it must be kept), for `serve_names` and for `each_held()`; existing tests that build states by hand under a set
+     above version 0 may need `set_version`; the CHANGELOG and the AcceptorStore contract; tell Dagda (below).
+   - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
+     `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once it is green.
 6. **Hidden symbol visibility.** Export macros; drop the abi suppressions this makes unneeded; a
    build check that fails on any symbol exported outside the export list.
 7. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
@@ -473,6 +487,12 @@ once they are on apt.
   the token file. After each origin push, push the same named branches and `--tags` to forge.
 
 ## Decisions
+
+- 2026-12-10, a name's state counts only for the set it was accepted under (`AcceptorState::set_version`). Safe, as a
+  committed move puts every live name on a majority of its new set. A version on the state, not a ballot on the slot's
+  record: a write taken by a node cut off on the old set may have a ballot above the move's. The acceptor applies it, so the
+  wire is unchanged. In a move, a joining node's states give a value only if its record already names the new set: a move
+  repeated after it committed may find the newest write on the joining nodes alone, so they cannot simply be left out.
 
 - **A `Registers` facade holds the agreement's core weakly, and each call holds it strongly while it runs** (2026-12-10).
   An idle facade so keeps nothing alive past the node, whose io context must outlast the core's strand. A call made once
