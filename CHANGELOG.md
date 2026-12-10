@@ -106,6 +106,8 @@
   The clock outlives the sink.
 - Breaking: `reach::PathsConfig::time` is required: the level 0 paths' waits and ages are on the
   node's clock. Null is `std::invalid_argument`.
+- Breaking: `status::ThreadCpuReporter` takes the clock it reports on and the reader of a thread's
+  CPU time (`status::thread_cpu_ns`), in its constructor.
 - Fixed: `Agreement::recover()` took a slot's names from the first replica that answered, so a
   register, or a promise, that only another replica held was missed and the node then voted as if it
   had never known it. It asks as many replicas as make every majority meet one of them, takes the

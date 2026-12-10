@@ -741,16 +741,17 @@ class Node final : public Context {
   // A reporter for each io thread that takes a reading, under the pool's name.
   // Shared with posted work, which may outlive this node.
   struct IoCpu {
-    IoCpu(std::shared_ptr<status::LogSink> sink, std::chrono::milliseconds report_every, status::ThreadCpuThresholds when)
-        : log(std::move(sink)), every(report_every), thresholds(when) {}
+    IoCpu(std::shared_ptr<status::LogSink> sink, const contract::TimeSource& clock, std::chrono::milliseconds report_every, status::ThreadCpuThresholds when)
+        : log(std::move(sink)), time(clock), every(report_every), thresholds(when) {}
     void tick();
     std::shared_ptr<status::LogSink> log;
+    const contract::TimeSource& time;
     std::chrono::milliseconds every;
     status::ThreadCpuThresholds thresholds;
     std::mutex mutex;
     std::map<std::thread::id, status::ThreadCpuReporter> reporters;
   };
-  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_log, _config.cpu_report_every, _config.thread_cpu);
+  const std::shared_ptr<IoCpu> _io_cpu = std::make_shared<IoCpu>(_log, *_steady, _config.cpu_report_every, _config.thread_cpu);
   std::unique_ptr<reach::DialBackResponder> _dial_back;
 
   // Guards nothing: the loops' wait.

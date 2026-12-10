@@ -30,21 +30,21 @@ uint64_t thread_cpu_ns() noexcept {
   return static_cast<uint64_t>(now.tv_sec) * 1'000'000'000ull + static_cast<uint64_t>(now.tv_nsec);
 }
 
-ThreadCpuReporter::ThreadCpuReporter(std::string name, std::chrono::milliseconds interval, ScopedLogger log, bool report_idle, std::function<uint64_t()> cpu_ns,
-                                     std::function<Clock::time_point()> now, ThreadCpuThresholds thresholds)
+ThreadCpuReporter::ThreadCpuReporter(std::string name, std::chrono::milliseconds interval, ScopedLogger log, const contract::TimeSource& time,
+                                     std::function<uint64_t()> cpu_ns, ThreadCpuThresholds thresholds, bool report_idle)
     : _name(std::move(name)),
       _interval(interval),
       _log(std::move(log)),
       _report_idle(report_idle),
       _cpu_ns(std::move(cpu_ns)),
-      _now(std::move(now)),
+      _time(time),
       _thresholds(thresholds),
-      _wall_started(_now()),
+      _wall_started(_time.now()),
       _cpu_started(_cpu_ns()) {}
 
 void ThreadCpuReporter::tick(uint64_t iterations) {
   _iterations += iterations;
-  const auto now = _now();
+  const auto now = _time.now();
   if (now - _wall_started < _interval) return;
   const auto cpu = _cpu_ns();
   const auto wall_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now - _wall_started).count();
