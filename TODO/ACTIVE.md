@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:30Z (step 2's nine commits are made and pushed; recovery's B and atomic commit are next to build).
+Last updated: 2026-12-10, 20:33Z (recovery's B and atomic commit's five commits are queued to build; the `Registers` calls are next to write).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -108,25 +108,12 @@ README says so, and asks for no 0.14.x fix.
       while, and the deadline is the caller's). Anti-entropy's one-replica page still gives up at once.
     - Open, after B: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a
       suspend where the steady clock does not. A paused virtual machine would remain.
-  - **Tests still to write, each red first:** the margin; an answer handled after the attempt's deadline
-    by a paused process (`prepared`, `accepted` and `fetched_piece` do not check it); the late accept
-    and the empty slot, below; a slot asked for again when none answered.
-    - The late accept's, the empty slot's and the moved slot's are written (uncommitted) in
-      agree_registers_test.cpp after B's. `/root/dannan-crypto` on build-3 was synced 19:40Z with fix A, these
-      tests and none of B's fix: the proof build "third" there is their red run, so **do not sync B's fix
-      over it before that build and the undo run are done**.
-    - **B's code, tests and CHANGELOG entry are written in the worktree** (2026-12-10, 19:55Z; uncommitted,
-      never compiled): wire (`pending`), caspaxos (`Attempt::moving()`), agreement (`promise_life`,
-      `recovery_wait`, `Run::prepared`, `finish_moves`, `SlotPager`, `Recovery`).
-    - Its tests: `Recovery.*` and `PromiseLife.*` (agree_registers_test.cpp; the latter hold an
-      `Agreement`'s every call and wait), `Reconfiguration.AnAttemptSaysWhereItsOwnSetIsMoving` and
-      `AgreementWire.*` (agree_caspaxos_test.cpp). Next: the red runs on the tree without the fix, which
-      build-3 already holds, then build and run these, then commit B alone and tell those waiting on it.
-    - The red runs and the undo proof of steps 2 and 3 are one script, `build/proof.sh` in
-      `/root/dannan-crypto` on build-3 (third build, undo, each test red alone, restore, green; writes
-      `proof.log`, ending in DONE). Its red run (20:08Z) is as designed: 39 passed, 3 failed, which are B's
-      test, `Recovery.ATransferPreparedBeforeARestartLosesNoWrite` (the empty slot) and
-      `Recovery.ASlotMovedOnTheLostNodesVoteStaysMoved`. The undo runs follow it.
+  - **State (2026-12-10, 20:33Z): the code, tests and CHANGELOG parts are written, uncommitted, and their first
+    build is queued** on the Pi that holds `/root/dannan-crypto` (synced with them), behind atomic commit's
+    corrections: `queue.sh` in `/root/dannan-txn/build`, result in `/root/dannan-crypto/build/recovery.log`,
+    which ends in DONE. The whole filter must be green. The reds were seen first (19:26Z and 20:08Z).
+    Then commit B alone (agree's agreement, caspaxos and wire, their two tests, the simulated cluster
+    fixture, its CHANGELOG parts), push, and tell those waiting on it.
   - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
     forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
     slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
@@ -244,18 +231,17 @@ README says so, and asks for no 0.14.x fix.
      a doubling pause up to the tuning `lock_retry` (100 ms), within the deadline. Failing tests
      (`OlderWins.*`) at 7705b6a, code at 8f7e9ff. `ANameLockedByAnotherAbortsAndRestores` is kept, with a live,
      older record behind its intent.
-   - **Nothing from 70eade5 on is compiled.** Four builds of `git archive`s, never the working tree, in
-     `/root/dannan-txn` after `green.sh`: 70eade5 (the additions' tests red); a9388b7 (the additions green;
+   - **Nothing from 70eade5 on is compiled yet; the builds are queued** (20:33Z), after recovery's, by the same
+     `queue.sh`: `git archive`s of five commits built in turn, results in `/root/dannan-txn/build/t-<commit>.log`
+     (with `-build` and `-run`). Expected: 70eade5, the additions' tests red; a9388b7, those green and
      `Finishing.*`, `Transact.AClockThatRefusesAtTheDecideAborts`, `Transact.OnlyItsAnswersNeedTheCallersExecutor`
-     red); 7705b6a (those green; `OlderWins.*` red); 8f7e9ff (all green). Since:
-     6a27e1a (failing tests `Moves.*` and `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther`, against
-     8f7e9ff's code) and 7cdf3a2 (their code: pieces 1 and 2 of "How the rest is built"). Build 6a27e1a in
-     8f7e9ff's place (add `Moves*`; all else green, those red), then 7cdf3a2 (all green).
+     red; 7705b6a, those green and `OlderWins.*` red; 6a27e1a, all else green and `Moves.*`,
+     `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther` red; 7cdf3a2, all green.
    - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
      there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
    - Next, tests first, as the design's "How the rest is built" sets out (settled 2026-12-10):
      (1) the owner follows a moved slot and (2) a finisher that answers early are written, 7cdf3a2; (3) the
-     Registers calls; (4) the stepwise `Transaction`. Then the CHANGELOG entry (none yet) and the proof section.
+     Registers calls, read and ready to write, tests first; (4) the stepwise `Transaction`. Then the CHANGELOG entry (none yet) and the proof section.
    - **Found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`**, on the executor
      with the locks laid. It aborts the transaction, in 33142e9; while a lock waits, such a clock judges no expiry.
    - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
@@ -580,6 +566,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A finisher's early answer is the result of the slot it was met in, and nothing else** (2026-12-10): what
+  became of another slot is nothing to one who waits for this name. A finisher told at the end still
+  reports every slot.
+- **A step of a transaction follows at most `registers_moves` moves of its slot** (2026-12-10), the bound
+  the `Registers` facade already has, so one tuning governs both.
 - **A transaction and a finisher step on a strand of the agreement's executor; the caller's only gets the
   answers** (2026-12-10). The caller's may have many threads or be busy, and neither may touch the locks.
 - **An older transaction revokes a younger one's record in the call that finishes it**, not in two, as one
