@@ -187,9 +187,12 @@ found to call it.
      own answer carried the name back. Tests: `Reconfiguration.AFinishedMoveMadeAgain*` and
      `FormerMember.AStraggler*` (605), commit 949a11d. Fix: ab4157b, in `Attempt::transfer_accept()`: once a promiser says the
      move is settled, only nodes with the new set recorded are counted.
-   - **NEXT: the note's step 1, `agree.seed`**, as one more `Request` kind in `Core::serve()` (agreement.cpp:416), with `on_seed` in
-     caspaxos. Refused where the sender is not in the set, this node is in it, or this node's record is another set at
-     the same or a newer version; an older record of its own does not refuse it (the note is corrected, 0d864ce).
+   - **NEXT: the note's step 1, `agree.seed`**, nothing written yet; its message, rule and refusals are in the note ("Catching
+     up"). Where it goes, read 2026-12-10: `Seed`, `SeedAnswer`, `on_seed()` beside `on_purge()` (caspaxos.h:270, .cpp:301);
+     `SeedMessage` and its codec beside purge's (wire.h:44, wire.cpp:206); a `Request` kind, loaded value-less, in
+     `decode_request()`, `reply_type()` and `serve()`, whose `refusal` answers by kind (agreement.cpp:176, 215, 436, 473); types 30
+     and 117 in net/routes.h and .cpp; the list at node.cpp:1278; agree_fuzz.cpp; tests beside agree_caspaxos_test.cpp:1021
+     (`Acceptors` gains `seed()`) and :1705, :1772; the CHANGELOG. Shown to fail by one build with the rule broken on purpose.
    - Proof, `queue7.sh` on build-3 (pid 259559, after queue6): `t-a2red` (`AMoveGivenUp*` alone red), `t-a2broken` (both
      rules of 9693d7f undone on purpose: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*` and
      `NamesPage.*` red), `t-a2green` (agreement, simulation, registers and transactions, all green).
@@ -493,6 +496,8 @@ once they are on apt.
 
 ## Decisions
 
+- **A seed is sent only from a settled record** (2026-12-10). While a move is not known to be committed, the older set may still
+  serve, and the node being seeded may be one of it, holding states that count.
 - **A finished move made again is not refused, but counts only the new set's nodes** (2026-12-10). A proposer that did not hear
   its commit must be able to make the move again, and a refusal would leave it unable to tell; what must not count is a
   straggler's old state, which may name what the new set has forgotten.
