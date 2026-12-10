@@ -177,22 +177,16 @@ Mimir's fix turns out to need a change here.
    first. Send Mimir the API shape when it settles, before it is built. Customers: Mimir (lifts
    its ruling 35 for a private project), Kvasir, Ath (a one-shot `transact()` over 2 to 4 registers,
    the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
-   Kvasir owes its confirmation of the design. `build/wt-atomic` (detached at 56c5b07) is there only
-   to read the branch; remove it when the commits are on this line.
-   - Read 2026-12-10, nothing run. The branch has the encodings, `transact()`, `txn_state()` and
-     `txn_abort()`; it has no stepwise `Transaction`, no older-wins and no finishing of another's
-     transaction. Holes to prove with a failing test each, before the rest is built:
-     1) **A reader can take an old value after a commit was answered.** It reads a committed
-        transaction's intent; the owner resolves every part and clears the record; the reader then
-        finds no record, which `txn_state()` tells as aborted, and takes the kept value. A missing
-        record must send the reader back to the register: only an intent still there is undecided.
-     2) **A decide that finds no record writes committed.** Its own lock wrote the record, so a
-        missing one was aborted and cleared by another; it must count as aborted. It matters once
-        finishers clear records.
-     3) **Resolving runs on what is left of the caller's deadline**, so a commit answered near it
-        leaves its intents and record behind, and nobody finishes them yet.
-     4) **A function that returns the wrong shape throws on the executor after the locks are laid**,
-        leaving every intent; it must abort the transaction and say why.
+   Kvasir owes its confirmation of the design. The four commits are on this line as
+   `feature/transact` (33a794c, local, not built), in `build/wt-atomic`; work goes on there.
+   - The branch has the encodings, `transact()`, `txn_state()` and `txn_abort()`; it has no older-wins,
+     no finishing of another's transaction and no stepwise `Transaction`.
+   - Reading it (2026-12-10, nothing run) found holes: a reader can take a value older than an answered
+     commit when the record is cleared between its two reads; a commit that finds no record still
+     writes committed; resolving runs on what is left of the caller's deadline; a function answering in
+     the wrong shape throws with the locks laid. The corrections and the interface for 0.15.0 are in
+     the design on that branch ("Corrections for 0.15.0"); each is a failing test first.
+   - The shape goes to Mimir and Kvasir for confirmation before the new calls are built.
 5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
    set: catch up the new acceptors, then transfer(), with evidence and a deadline; proposers use
    the recorded set meanwhile. The disjoint-majorities case is the red test.
@@ -233,6 +227,12 @@ Mimir's fix turns out to need a change here.
      Standing from then on: a schema improvement found here is suggested to that session (what it
      is, a real example, who would use it), never holding work for an answer; a field of our own
      begins with `x-` until the maintainer has reviewed it.
+   - **amd64 packages, straight after the tag, not holding arm64** (the maintainer, 2026-12-10: "we need
+     intel versions of all the packages - and all the versions of all the packages"; relayed, rules in
+     `../private-project/build/intel-packages-order.md`). Dannan's published versions all have them.
+     Needed for 0.15.0: a packaging workflow started by hand with a version (`workflow_dispatch` only,
+     `debian:trixie` on an x86-64 runner, no secrets, the artifact copied to tomcully-apt/incoming). It
+     must be on the default branch before it can be started, so it goes in with this step.
    - The repin notes say that other projects' simulated tests may change timing (efe1126).
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
      the maintainer to publish apt, and tell every consumer.
@@ -428,6 +428,10 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    stopped node's state, refused while it runs), asked 2026-11-25. It retires membership only.
    Dagda's node retirement (its plan, 2026-12-07) removes canonical hosting and leaves membership
    alone, so a node that hosted runs Dagda's retirement first, then this.
+   **D13, a record of each exchange once it has ended** (Aonbharr, 2026-12-10, for its access log; the
+   maintainer to confirm, as it is new API): checked, the server has no such hook, the core's own answers
+   reach no handler, and a handler cannot learn what was sent after `respond()`. Asked of Aonbharr: a
+   head that never parsed has no method or target, and "whole" means handed to the socket.
 4. **Kvasir's four asks** (2026-12-07), behind the D-list:
    - named subcommands in `run_node_program` (`kvasir serve`, `kvasir check-config`);
    - a default listener port declared in a hosted system's spec, overridable by config;
