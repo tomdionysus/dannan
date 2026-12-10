@@ -15,6 +15,13 @@ Last updated: 2026-12-10 (recovery's two defects come first, into 0.15.0; 0.14.2
 
 ## Resume here
 
+**Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
+"Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
+until it is done: read whole against this release's code, documents and packages; corrected, added to,
+cut; every path and link resolving; validated, committed, and said in the release report. No gate is
+rerun for it. It names another project only when that project's repository is public. Detail: "Before
+every release" in `../private-project/build/llms-yaml-order.md`.
+
 **The cluster (the maintainer, 2026-12-07, relayed by the coordinating session):** priority is
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
 waits in the queue. Sync to a Pi with `rsync -rlpc` (not `-a`), or ninja may rebuild nothing.
