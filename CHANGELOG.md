@@ -91,6 +91,11 @@
   simulated world stepped past its point; a slow peer's bound, for one, was never told in the
   world's time (Lir). It is now an event in the world. A simulated test that had passed over such a
   wait may change its timing. `test::sim::Time` and `NodeClock` take a `World&` that is not const.
+- Breaking: `net::peer_socket_options(fd, options)` takes no logger and returns a
+  `PeerSocketOutcome`: whether the socket has the congestion control asked for, and the errno if not.
+- Fixed: a congestion control a peer socket could not have was warned of once per process, so a
+  second node in the process never said so, and a connection made by a punch could use the warning
+  up unseen. Each `net::Server` and `net::Client` now warns once in its own node's log.
 - Added: `contract::TimeSource::wake_at(at, moved)`, for a clock that knows when its time will
   reach a point; by default it is `watch(moved)`, so a TimeSource of your own needs no change.
 - Fixed: a `listen::ClientTrust` naming a directory that is not there, or cannot be read, was made
