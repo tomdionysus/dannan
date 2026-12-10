@@ -837,12 +837,18 @@ TEST(Session, BytesLeavingCountAsProgressOnACall) {
 // a data lane's, kept out of the reserve the control lane reassembles in.
 TEST(Session, AFullLedgerPausesADataLaneRatherThanEndingIt) {
   Io io;
-  // 8 MiB: control's 1 MiB and the reassembly reserve's 1 MiB leave a data lane 6 MiB.
-  sched::RetainedMemoryLedger memory(8u << 20, 1u << 20, 0, 0, 1u << 20, &ledger_clock);
+  // 14 MiB: control's 1 MiB and the reassembly reserve's 1 MiB leave a data lane 12 MiB. Both
+  // ends share it, so once the hog goes it must hold every copy that can be alive at once: the
+  // request until its last write completes, the request and its echo reassembled, the echo
+  // queued. A ledger too small for them answers the call 503, as it should.
+  sched::RetainedMemoryLedger memory(14u << 20, 1u << 20, 0, 0, 1u << 20, &ledger_clock);
   Pair pair(io, echo(), echo(), Lane::data, 65536, &memory);
-  // 3 MiB held elsewhere, and the call's own 2 MiB queued to send: 1 MiB left to reassemble it in.
-  auto hog = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 3u << 20);
+  // 9 MiB held elsewhere, and the call's own 2 MiB queued to send: 1 MiB left to reassemble it in.
+  auto hog = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 7u << 20);
   ASSERT_TRUE(hog.has_value());
+  // Held to the end: the request's queued copy at its longest, whenever its last write completes.
+  const auto late = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 2u << 20);
+  ASSERT_TRUE(late.has_value());
   auto done = std::make_shared<std::promise<CallOutcome>>();
   auto answered = done->get_future();
   const Bytes payload(2u << 20, 0x3c);
@@ -852,7 +858,7 @@ TEST(Session, AFullLedgerPausesADataLaneRatherThanEndingIt) {
   // The acceptor's reader has met the full ledger and is waiting to be told of a release.
   for (int spin = 0; spin < 2000 && memory.stats().release_waits == 0; ++spin) std::this_thread::sleep_for(1ms);
   ASSERT_GT(memory.stats().release_waits, 0u);
-  EXPECT_LE(memory.stats().owner_bytes.at(sched::MemoryOwner::bulk_frame), 6u << 20);
+  EXPECT_LE(memory.stats().owner_bytes.at(sched::MemoryOwner::bulk_frame), 12u << 20);
   EXPECT_FALSE(memory.stats().owner_bytes.contains(sched::MemoryOwner::rpc_frame));
   EXPECT_NE(pair.acceptor_closed.wait_for(0s), std::future_status::ready);
   hog.reset();
