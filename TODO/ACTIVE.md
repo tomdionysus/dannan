@@ -278,17 +278,20 @@ README says so, and asks for no 0.14.x fix.
      builds and runs them when the proof ends, into `build/green.log`.
    - Then the additions. 70eade5 is their red state, not compiled: archive that commit (not the working
      tree) to `/root/dannan-txn` and run `Txn*:Intents*:Transact*:Snapshots*:Changes.AFunction*` red.
-     Their code is written in `build/wt-atomic` (2026-12-10, 20:07Z), uncommitted until that run and never
-     compiled: the bounds, the throwing `decode_intent()`, no notice for a reserved name, `Run::ran()`
-     round the owner's functions, the decide's stamp worked out in the change, `txn_state()`'s `at`, and
-     a record that cannot be read told by every reader of one (`Transacting::standing()`). Left: the
-     CHANGELOG entry.
+     Their code is the next commit there (40f19a7, never compiled): the bounds, the throwing
+     `decode_intent()`, no notice for a reserved name, `Run::ran()` round the owner's functions, the
+     decide's stamp worked out in the change, `txn_state()`'s `at`, and a record that cannot be read told
+     by every reader of one (`Transacting::standing()`). Left: the CHANGELOG entry.
+   - Next, tests first: `txn_revoke()`, `txn_finish()`, older wins, `forget()` declining a lock, the
+     Registers calls and the stepwise `Transaction`, to the design's "The remaining calls' interface". And a
+     hole found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`, on the
+     executor with the locks laid; it must abort the transaction.
    - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
      `Attempt::change_bases()` commits what it finds unchanged when an earlier accept of the change is
      under every base (`Earlier::in`), before the function is run. So a lock can commit over a value
      another has written since; `locked_part()` now counts that as a part that failed. Test:
      `Transact.ALockTakenBackBeforeItIsHeardAborts`. The comment on `Changed::repeatable` says the
-     function always runs again; correct it in the same commit.
+     function always runs again; corrected in 40f19a7.
    - **A `Change` or a `Reduce` that throws is caught nowhere in `Run`** (by reading, 2026-12-10): it
      leaves through the strand into the node's io loop, or, when it is a `net::DecodeError`, is taken
      for a malformed answer and retried. Test: `Changes.AFunctionThatThrowsFailsTheChangeAndNotTheNode`
@@ -599,6 +602,9 @@ once they are on apt.
 
 ## Decisions
 
+- **`txn_finish()` is told where the intent was met, and every `Registers` facade looks for intents**
+  (2026-12-10). An aborted record names no parts, so only that place can be given back; and the
+  transaction may be another node's, so a facade that never transacts can still meet its lock.
 - **A transaction's record is measured, not encoded twice** (2026-12-10): `record_size()` gives its
   size, since a record may be as large as one value, 256 MiB.
 - **A value so near `max_value` that its intent passes the bound is left as it is** (2026-12-10): its
