@@ -13,13 +13,12 @@
 # on the nodes stay by hand.
 name: CI
 
-# develop and main only: a feature branch's gate runs on the build cluster. The notes and the
+# develop and main only, and no pull requests (Dependabot's run on other branches): a feature
+# branch's gate runs on the build cluster. The notes and the
 # top-level Markdown build nothing; the guides under docs/ are the docs step's, so they run it.
 on:
   push:
     branches: [develop, main]
-    paths-ignore: ["TODO/**", "*.md"]
-  pull_request:
     paths-ignore: ["TODO/**", "*.md"]
 
 # A newer push to the same ref replaces the run in progress.
