@@ -119,6 +119,9 @@
   register, or a promise, that only another replica held was missed and the node then voted as if it
   had never known it. It asks as many replicas as make every majority meet one of them, takes the
   union of their names, promises included, and asks a silent replica again until its deadline.
+- Added: `net::no_progress_of`, the no-progress deadline that watches a call, and the fields a
+  transport of the harness's own needs to ask it: `net::TransportHooks::routes`,
+  `control_no_progress` and `data_no_progress`.
 - Breaking: `net::peer_socket_options(fd, options)` takes no logger and returns a
   `PeerSocketOutcome`: whether the socket has the congestion control asked for, and the errno if not.
 - Fixed: a congestion control a peer socket could not have was warned of once per process, so a

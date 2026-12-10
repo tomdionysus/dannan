@@ -859,6 +859,9 @@ void Node::start() {
       return handle(peer, frame, std::move(request), answer);
     };
     hooks.heard = [this](const NodeRecord& peer) { observe_direct(peer); };
+    hooks.routes = _frozen;
+    hooks.control_no_progress = _config.control_no_progress;
+    hooks.data_no_progress = _config.data_no_progress;
     _net = _config.transport(std::move(hooks));
   } else {
     net::ServerOptions server_options;
