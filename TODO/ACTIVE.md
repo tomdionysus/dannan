@@ -24,8 +24,8 @@ when required. Flag me to publish apt.").** Tell the coordinating session before
 gate whole; the debs are staged and the maintainer is told, and nothing is published to apt by
 this session.
 
-**In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; every commit
-pushed to origin and forge. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
+**In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; pushed
+to origin and forge as far as 9b8afa3, the rest after the build's proofs. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
 4's Ports commit, the partition reading (a4ef1b9), and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
@@ -38,13 +38,11 @@ Mimir's fix turns out to need a change here.
 - **A. `recover()` takes a slot's names from the first replica that answers** (`SlotPager`,
   agreement.cpp). A register, or a promise, held by the lost node and one other can be missed, and the
   node then votes as if it was never there; a slot with no record at the paged replica is skipped.
-  - The red run on 0.14.1 is on build-3, `/root/dannan-0142/build` (2 cores claimed; release when both
-    runs end): `red.log` and `red-run.log`, then the five-node test of B in `straddle.log` and
-    `straddle-run.log`. `build/after-red.sh` in the main checkout runs both; `build/wt-0142` is not to
-    be edited or synced meanwhile.
+  - Red on 0.14.1 (2026-12-10, 19:01Z, build-3 `/root/dannan-0142/build`): the three tests below fail
+    for the reasons they give, the other five `Recovery.*` pass.
   - Tests there: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
     `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
-  - The fix is written here, uncommitted and not compiled: the pager pages `n - majority + 1` of the
+  - The fix is written here, uncommitted and being built for the first time: the pager pages `n - majority + 1` of the
     set's others and recovers the union; with every peer tried and too few paged it asks again every
     `page_wait` until the deadline, then fails with "N of the M replicas needed answered for its
     names"; with none paged it fails at once. An Agreement destroyed meanwhile ends it. Tests:
@@ -62,10 +60,17 @@ Mimir's fix turns out to need a change here.
     fast path (its reservation is at a majority); any name `catch_up()` is given.
   - The 2026-11-17 review's "a majority of the others always meets every quorum the wiped node was
     part of" is right for a quorum already complete, not for one still being collected.
-  - The test, written 2026-12-10 and not yet seen red: `Recovery.APromiseForgottenInARestartIsNotCounted`
-    in agree_registers_test.cpp, five nodes on the simulator with a real proposer (its requests are held
-    back with the fixture's new `hold()` and `release()`). It must fail with the writer's append lost.
-    Then one for the margin, and one for an answer handled after the deadline by a paused process.
+  - The test is `Recovery.APromiseForgottenInARestartIsNotCounted` in agree_registers_test.cpp: five
+    nodes on the simulator with a real proposer, its requests held back with the fixture's `hold()`
+    and `release()`. It must fail with the writer's append lost. Its first form passed on 0.14.1
+    (19:03Z), which shows nothing: by reading, it raised the slow proposer's ballots with commits in
+    another slot, a node has one ballot counter for every slot, and the recovery learnt them there, so
+    the writer's ballot was above the forgotten one and the accept was refused. To confirm: the first
+    form with `ASSERT_LT(wrote.ballot, forgotten)` added must fail at that line (it is in
+    `build/wt-0142`). The new form raises them where nobody hears, and asserts the order; it is
+    uncommitted here and has not run. **Until it is seen red, nothing of B is built and nobody is
+    told its shape.**
+  - Then one test for the margin, and one for an answer handled after the deadline by a paused process.
   - Chosen with no wire change, over carrying each acceptor's incarnation on the wire. The coordinating
     session agrees (2026-12-10) on two conditions: the wait is on the injected clock, and the proposer's
     expiry and the recovering node's wait come from one constant, with a margin for clocks that run at
@@ -115,7 +120,9 @@ Mimir's fix turns out to need a change here.
      result is `build/<name>.log` (ends with DONE), with `<name>-build.log` and `<name>-run.log`.
      build-4 has the older `step.sh` (`dannan_tests` alone).
    - The last whole build on build-3 (18:34Z) found two compile errors in node.cpp (`paths.time`, and
-     `IoCpu`'s reporters); both are fixed by reading. Nothing written since has compiled or run.
+     `IoCpu`'s reporters); both are fixed by reading. The first whole
+     build of everything below runs on build-3 since 19:06Z (`first.log`, `first-build.log`,
+     `first-run.log`); do not sync there until it ends in DONE.
    - Uncommitted, each to be its own commit with its CHANGELOG entry (all written, but for B of f) and its proof (the test seen to
      fail with the change undone on the Pi's copy only), the suite green once over them all:
      a) the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the `null_sink`
@@ -150,29 +157,42 @@ Mimir's fix turns out to need a change here.
      (9, needs a ruling), the hosted Context (10, 11, the maintainer's call), `std::mutex` beside
      `contract::Lock` (12), the lifecycle audit (14). The threads components start themselves (5) are
      on its list as debt.
-   - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
-     resets its backoff after a long healthy run; the HLC ceiling without key custody
-     (`node.cpp` NodeCeiling::load) takes an unreadable file as no ceiling, where everything else
-     refuses; the observation log says nothing when a rotation's rename is refused, so the file
-     grows past `max_bytes` unseen.
-3. **Argon2 costs** (4b; Decisions, "0.15.0 grows"). Mostly there already (read 2026-12-10):
-   `identity::Argon2Limits` is the caller's ceiling (default 2 GiB, 64 passes, 64 lanes), and
-   `from_phc`, `verify_password` and `crypto::openssl::Argon2id::verify` hold a stored string's costs
-   to it before spending anything (tested in crypto_openssl_pq_test.cpp, identity_password_test.cpp).
-   Left, test first:
-   - `crypto::openssl::StandardSuite` makes its `Argon2id` with the default and gives the root no way
-     to set the limits: take them in its constructor.
-   - The refusal is a bare false, the same as a wrong password, so a store whose records are past the
-     ceiling looks like bad passwords: `crypto::PasswordHash::verify` is to answer with evidence
-     (matches, does not match, not a stored form, costs past the limits, with the costs and the
-     limits), and so are the identity functions under it. The CHANGELOG and crypto/ports.h say so.
-   Then tell the coordinating session it is in 0.15.0.
+   - Findings, reported to the maintainer 2026-12-10. Two are written, not compiled, one commit
+     each: a clock ceiling without key custody that is there and cannot be read refuses the start
+     (`Node.AClockCeilingThatCannotBeReadRefusesTheStart`); a rotation the disk refuses is warned of
+     once per run (`Observation.AWriteTheDiskRefusesIsSaidOncePerRun`). The third stays as it is:
+     `supervised_loop` without `SupervisedThreads` never resets its backoff, which supervised.h says,
+     and a Node's own loops all have them.
+3. **Argon2 costs** (4b; Decisions, "0.15.0 grows"). The ceiling was there and enforced on stored
+   PHC strings; what it lacked is written, not compiled, its own commit: `crypto::PasswordHash::verify`
+   answers a `PasswordCheck` (crypto/ports.{h,cpp}) that tells a record past the ceiling from a wrong
+   password, and `StandardSuite` takes the ceiling. Tests: `CryptoOpenssl.Argon2idSaysWhy*` and
+   `CryptoOpenssl.TheStandardSuiteHolds*`, to be seen to fail with the limits not passed on.
+   `identity::from_phc` and `verify_password` are unchanged, as Lugh and Kvasir use them. The
+   `failed` verdict has no test (only a failed allocation reaches it). Then tell the coordinating
+   session it is in 0.15.0.
 4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows").
    `feature/atomic-commit` has four commits, b586a63 to 56c5b07: bring them onto this line, then
    continue from [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its proof section
    first. Send Mimir the API shape when it settles, before it is built. Customers: Mimir (lifts
    its ruling 35 for a private project), Kvasir, Ath (a one-shot `transact()` over 2 to 4 registers,
    the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
+   Kvasir owes its confirmation of the design. `build/wt-atomic` (detached at 56c5b07) is there only
+   to read the branch; remove it when the commits are on this line.
+   - Read 2026-12-10, nothing run. The branch has the encodings, `transact()`, `txn_state()` and
+     `txn_abort()`; it has no stepwise `Transaction`, no older-wins and no finishing of another's
+     transaction. Holes to prove with a failing test each, before the rest is built:
+     1) **A reader can take an old value after a commit was answered.** It reads a committed
+        transaction's intent; the owner resolves every part and clears the record; the reader then
+        finds no record, which `txn_state()` tells as aborted, and takes the kept value. A missing
+        record must send the reader back to the register: only an intent still there is undecided.
+     2) **A decide that finds no record writes committed.** Its own lock wrote the record, so a
+        missing one was aborted and cleared by another; it must count as aborted. It matters once
+        finishers clear records.
+     3) **Resolving runs on what is left of the caller's deadline**, so a commit answered near it
+        leaves its intents and record behind, and nobody finishes them yet.
+     4) **A function that returns the wrong shape throws on the executor after the locks are laid**,
+        leaving every intent; it must abort the transaction and say why.
 5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
    set: catch up the new acceptors, then transfer(), with evidence and a deadline; proposers use
    the recorded set meanwhile. The disjoint-majorities case is the red test.
@@ -346,11 +366,23 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    session, 2026-12-10: "Every API needs to do CORS"; the console is a static page on its own origin
    that calls each API with a Bearer token). `ServerOptions::cors`: allowed origins (empty by default,
    which changes nothing; `*` or anything that is not an origin is refused at construction), request
-   headers allowed (Authorization, Content-Type), headers exposed, the preflight's max age. The core
+   headers allowed (Authorization, Content-Type, If-Match), methods allowed (PUT, PATCH and DELETE
+   included), headers exposed (ETag), the preflight's max age. The core
    puts the matching origin on every answer, its own errors, /health and streams included, adds
    `Vary: Origin` to what the handler set, and answers a preflight before any route, so without
    authentication. No Allow-Credentials. Until then a service with one console origin can do it on
    0.14.x: both headers in `default_headers`, and a preflight answered in `Router::fallback`.
+   The lists are Tir Admin's, from reading its client (2026-12-10); it is to try them in a browser
+   and say if they change.
+   **Bearer tokens, for 0.16.0's design** (the coordinating session, 2026-12-10). Each service accepts
+   its cluster's Lugh access tokens beside the session cookie. It leans to the header's parsing and a
+   verifier port in Dannan, the verifier in Lugh's client library, and the scopes in each service. It
+   asks which part belongs where; to be answered with the design.
+   **An IoC check helper in the testing library, for 0.16.0** (the same). Lugh and Louhi each wrote the
+   mechanism (comments blanked, forbidden names matched, the root and adapters exempt), and Dannan's
+   `ioc_check_test.cpp` is a third. One copy here; each project keeps its rules and exemptions.
+   Mimir will bring a design on `agree::AppliedWindow`'s bounds (1,024 operations in 120 s on one key)
+   after its 0.2.1.
 1. **`dannan::ssh`. On hold, with no consumer.**
    - What it would be:
      - RFC 4253 transport;
