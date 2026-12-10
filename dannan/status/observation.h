@@ -163,8 +163,9 @@ std::string render_window(uint64_t start_unix_ms, uint64_t end_unix_ms, std::str
 std::string render_event(const ObservationEvent& event);
 
 // Appends lines to one file, through `files` (which outlives the log), rotated to <path>.1 when a
-// line would take it past max_bytes. Best effort: a failed write loses the line. Thread-safe;
-// waits on the file.
+// line would take it past max_bytes. Best effort: a failed write loses the line, and a rotation
+// refused leaves the file growing; each is logged once per run of failures. Thread-safe; waits on
+// the file.
 class ObservationLog {
  public:
   ObservationLog(storage::FileSystem& files, std::filesystem::path path, uint64_t max_bytes, std::shared_ptr<LogSink> journal)
@@ -181,6 +182,7 @@ class ObservationLog {
   // Held across the append and the rotation.
   contract::IoMutex _mutex;
   bool _failing DANNAN_GUARDED_BY(_mutex) = false;
+  bool _unrotated DANNAN_GUARDED_BY(_mutex) = false;
 };
 
 // Writes a window every `interval` from its own thread: the movement since

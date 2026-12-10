@@ -57,6 +57,8 @@
 - Fixed: without key custody, a hybrid clock's ceiling (`clock/hlc-ceiling`) that is there and
   cannot be read, or is no number, refuses the node's start, naming the file. It was taken as no
   ceiling, and a node whose wall clock had gone back could repeat a stamp.
+- Fixed: an observation log whose rotation the disk refuses warns, once per run of refusals. It grew
+  past its bound and said nothing.
 - Breaking: the partition reading counts votes (docs/guide/membership.md, "Votes"). A member
   drained, stopped cleanly, stood down or past the silence timeout gives up its vote and is on no
   side; only a silent voting member is evidence of a split. `membership::Partition` gains

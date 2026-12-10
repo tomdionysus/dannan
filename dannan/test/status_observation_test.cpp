@@ -392,8 +392,9 @@ TEST(Observation, AnUnwritablePathIsSaidOncePerRunOfFailures) {
 }
 
 // A write the disk refuses loses its line and is said once, at debug, for the run of failures; the
-// next that lands ends the run. A rotation the disk refuses loses nothing: the line goes on the
-// current file.
+// next that lands ends the run. A rotation the disk refuses loses nothing, the line goes on the
+// current file; but the file is then past its bound, which is said once, as a warning, until a
+// rotation lands.
 TEST(Observation, AWriteTheDiskRefusesIsSaidOncePerRun) {
   test::TempDir dir;
   storage::PosixFileSystem disk;
@@ -418,10 +419,19 @@ TEST(Observation, AWriteTheDiskRefusesIsSaidOncePerRun) {
   const auto small = dir.path() / "small.jsonl";
   ObservationLog bounded(files, small, 10, journal);
   bounded.append("12345");
-  files.arm({small, storage::renaming, EACCES});
+  const auto stuck = files.arm({small, storage::renaming, EACCES});
   bounded.append("67890");
-  EXPECT_EQ(lines_of(small), (std::vector<std::string>{"12345", "67890"}));
+  bounded.append("abcde");
+  EXPECT_EQ(lines_of(small), (std::vector<std::string>{"12345", "67890", "abcde"}));
   EXPECT_EQ(journal->count(LogLevel::debug, "observation: cannot write " + small.string()), 0u);
+  const auto said = "observation: cannot rotate " + small.string();
+  EXPECT_EQ(journal->count(LogLevel::warn, said), 1u);
+  files.clear(stuck);
+  bounded.append("fghij");
+  EXPECT_EQ(lines_of(small), std::vector<std::string>{"fghij"});
+  files.arm({small, storage::renaming, EACCES});
+  bounded.append("klmno");
+  EXPECT_EQ(journal->count(LogLevel::warn, said), 2u);
 }
 
 // A sampler's std::exception costs the gauges, not the window, and is said; anything
