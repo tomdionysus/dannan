@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:33Z (recovery's B and atomic commit's five commits are queued to build; the `Registers` calls are next to write).
+Last updated: 2026-12-10, 20:38Z (atomic commit's corrections are green; recovery's B is building, atomic commit's five commits after it; the `Registers` calls are next to write).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -108,9 +108,8 @@ README says so, and asks for no 0.14.x fix.
       while, and the deadline is the caller's). Anti-entropy's one-replica page still gives up at once.
     - Open, after B: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a
       suspend where the steady clock does not. A paused virtual machine would remain.
-  - **State (2026-12-10, 20:33Z): the code, tests and CHANGELOG parts are written, uncommitted, and their first
-    build is queued** on the Pi that holds `/root/dannan-crypto` (synced with them), behind atomic commit's
-    corrections: `queue.sh` in `/root/dannan-txn/build`, result in `/root/dannan-crypto/build/recovery.log`,
+  - **State (2026-12-10, 20:38Z): the code, tests and CHANGELOG parts are written, uncommitted, and their first
+    build is running** on the Pi that holds `/root/dannan-crypto` (synced with them): `queue.sh` in `/root/dannan-txn/build`, result in `/root/dannan-crypto/build/recovery.log`,
     which ends in DONE. The whole filter must be green. The reds were seen first (19:26Z and 20:08Z).
     Then commit B alone (agree's agreement, caspaxos and wire, their two tests, the simulated cluster
     fixture, its CHANGELOG parts), push, and tell those waiting on it.
@@ -216,11 +215,9 @@ README says so, and asks for no 0.14.x fix.
      to `/root/dannan-txn` on build-3. **Seen red (19:58Z, `build/red2.log`)**: 5 failed as the corrections
      say, 9 passed: `Transact.ACommitWhoseRecordIsGoneIsAborted`, `.AFunctionThatFailsAborts`,
      `.AnIntentsRecordIsReadAndAbortedOnlyWhenItMayBe`, `.NoIntentIsLaidBeforeTheRecord`,
-     `.ResolvesPastTheCallersDeadline`. The corrections (03e30da) are synced there; `build/green.sh`
-     builds and runs them when the proof ends, into `build/green.log`.
-   - Then the additions. 70eade5 is their red state, not compiled: archive that commit (not the working
-     tree) to `/root/dannan-txn` and run `Txn*:Intents*:Transact*:Snapshots*:Changes.AFunction*` red.
-     Their code is the next commit there (40f19a7, never compiled): the bounds, the throwing
+     `.ResolvesPastTheCallersDeadline`. **The corrections (03e30da) are green** (20:34Z, arm64,
+     `build/green.log`): all 14 of `Txn*:Intents*:Transact*`.
+   - Then the additions. 70eade5 is their red state. Their code is the next commit there (40f19a7, never compiled): the bounds, the throwing
      `decode_intent()`, no notice for a reserved name, `Run::ran()` round the owner's functions, the
      decide's stamp worked out in the change, `txn_state()`'s `at`, and a record that cannot be read told
      by every reader of one (`Transacting::standing()`). Left: the CHANGELOG entry.
@@ -265,7 +262,7 @@ README says so, and asks for no 0.14.x fix.
      It relies on two things, both promised: `TxnId` begins with the begin stamp, read by `stamp()`
      (say so in the header); and a hosted resolver is called for every part given, one whose lay
      never arrived included, committed or aborted (its own test). Resolver calls may repeat.
-   - Order there: (1) the new tests seen to fail, done; (2) the corrections, their green run due; (3) the additions, each test
+   - Order there: (1) the new tests seen to fail, done; (2) the corrections, done; (3) the additions, each test
      first (the tests that an unreadable intent is nothing, `Intents.RoundTrip*`, change to a throw);
      (4) `txn_finish()` and older wins, written; `Registers::transact()` and the stepwise form, next; (5) the proof section.
 5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
