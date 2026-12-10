@@ -275,12 +275,15 @@ README says so, and asks for no 0.14.x fix.
      `.AnIntentsRecordIsReadAndAbortedOnlyWhenItMayBe`, `.NoIntentIsLaidBeforeTheRecord`,
      `.ResolvesPastTheCallersDeadline`. The corrections (03e30da) are synced there; `build/green.sh`
      builds and runs them when the proof ends, into `build/green.log`.
-   - Then the additions. c469aa4 is their red state, not compiled: the tests and the floor's interface,
-     without the behaviour. Run it red on `Txn*:Intents*:Transact*:Snapshots*:Changes.AFunction*`,
-     then write the code (the decide takes `now()` on the caller's executor and the floor inside the
-     change): the bounds (more than 256 parts, a part of more than 4096 names with the record counted, the decided
-     record over `max_value`); an unreadable marked intent throws from `decode_intent()`, and `lock()`
-     then aborts naming its part; no notice for a reserved name (`Core::notify`); then the floor.
+   - Then the additions. c469aa4 is their red state, not compiled: archive that commit (not the working
+     tree) to `/root/dannan-txn` and run `Txn*:Intents*:Transact*:Snapshots*:Changes.AFunction*` red.
+     Their code is being written in `build/wt-atomic`, uncommitted until that run. Written: the bounds
+     (`max_txn_parts`, names with the record counted, `record_size()` over `max_value`), the throwing
+     `decode_intent()` with `is_intent()` for the mark alone, no notice for a reserved name, `Run::ran()`
+     round the owner's functions, and the decide's stamp worked out in the change. Still to write:
+     `txn_state()`'s `at`; an unreadable record told by `txn_state()` and `txn_abort()`; whether
+     `decided()` and `settle()` can be handed one (every change here is repeatable, so perhaps never);
+     a test of `record_size()` against `encode_record()`; the header and CHANGELOG text on a throw.
    - **A `Change` or a `Reduce` that throws is caught nowhere in `Run`** (by reading, 2026-12-10): it
      leaves through the strand into the node's io loop, or, when it is a `net::DecodeError`, is taken
      for a malformed answer and retried. Test: `Changes.AFunctionThatThrowsFailsTheChangeAndNotTheNode`
@@ -296,7 +299,7 @@ README says so, and asks for no 0.14.x fix.
      It relies on two things, both promised: `TxnId` begins with the begin stamp, read by `stamp()`
      (say so in the header); and a hosted resolver is called for every part given, one whose lay
      never arrived included, committed or aborted (its own test). Resolver calls may repeat.
-   - Order there: (1) the new tests seen to fail on 3b6bb22; (2) the corrections; (3) the additions, each test
+   - Order there: (1) the new tests seen to fail, done; (2) the corrections, their green run due; (3) the additions, each test
      first (the tests that an unreadable intent is nothing, `Intents.RoundTrip*`, change to a throw);
      (4) `txn_finish()`, older wins, `Registers::transact()`, the stepwise form; (5) the proof section.
 5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
