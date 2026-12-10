@@ -1,10 +1,10 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 22:35Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-10, 22:40Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (0608051, local only), which
 also holds step 4's later fixes: its design note's steps 1 to 4 are written. d1green, the first build of it
-all, did not compile (step 4); the faults are mended in the worktree. **Next: one green build of the branch's head, which
+all, did not compile: agreement.cpp alone, mended in the worktree. **Next: one green build of the branch's head, which
 stands for d1green and g1green; the reds; then the squash of step 4.**
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
@@ -170,8 +170,9 @@ found to call it.
      `set_version` of the set that serves the slot, since an older state is answered as never accepted.
    - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
      `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once it is green.
-6. **Hidden symbol visibility.** Export macros; drop the abi suppressions this makes unneeded; a
-   build check that fails on any symbol exported outside the export list.
+6. **Hidden symbol visibility.** Hidden by default, `DANNAN_API` on the interface (Decisions); drop the abi suppressions this
+   makes unneeded; a build check that fails on an exported internal name. Prepared, git-ignored, in `build/wt-atomic/build/`
+   (`mark_exports.py`, `export-step/`); applied on its own commit once step 4 has landed, and the check seen to fail once.
 7. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
    `ilmarinen TODO/2026-12-07-ssh.md`. If the Stream's shape changes, tell Ilmarinen before it
    lands.
@@ -184,6 +185,7 @@ found to call it.
    - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
      answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
+   - On `feature/http-upgrade` (local, `build/wt-upgrade`): the HTTP code and the ask are read, nothing is written yet.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`.
    - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
@@ -466,6 +468,9 @@ once they are on apt.
 
 ## Decisions
 
+- **Symbols are hidden by default and the interface marked `DANNAN_API`; no linker version script** (2026-12-10). An io context
+  passes between libdannan and its host, so Asio's service ids and per-thread call stacks must be one copy; a script that kept
+  only Dannan's names would split them. The export check allows weak std, Boost and yaml-cpp instances for the same reason.
 - **`Agreement::seed()` sends one slot to one joining node, and retries nothing** (2026-12-10). Several nodes go side by side as
   several calls; a call made again sends only what is still lacked, so `Admission` can be what decides when. It loads each
   lacked value alone, as no header says how large one is, and its batch is the wire's `max_piece`, not a setting.
