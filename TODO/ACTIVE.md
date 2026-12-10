@@ -102,21 +102,13 @@ README says so, and asks for no 0.14.x fix.
       agree_registers_test.cpp after B's. `/root/dannan-crypto` on build-3 was synced 19:40Z with fix A, these
       tests and none of B's fix: the proof build "third" there is their red run, so **do not sync B's fix
       over it before that build and the undo run are done**.
-    - **B's code is written in the worktree** (2026-12-10, 20:00Z; uncommitted, never compiled): wire.h and
-      wire.cpp (`pending`), caspaxos (`Attempt::moving()`), agreement.h (`promise_life`, `recovery_wait`, the
-      contracts of `recover()` and `catch_up()`), agreement.cpp (`Run::prepared`, `finish_moves`, `SlotPager`,
-      `Recovery`). memory_store.h's `each_held` note and the CHANGELOG entry are not.
-    - Tests still to change for it, in agree_registers_test.cpp: the deadlines of `OneReplicaOfThree...` and
-      `NoReplicaAnswering...` to 30 s; `AReplicaSilentForAWhile...` heard again at 15 s, not 5;
-      `AnAgreementDestroyedBetweenRounds...` destroyed after 15 s; `ASlotMoved...` unchanged;
-      `ATransferPrepared...`: the mover may end told that the new set serves the slot, since the recovery
-      may have finished its move for it (committed, or `serving` at version 1).
-    - Tests still to write: destroyed in the wait; a deadline within it; a cluster of one not waiting
-      (time asserted in `AClusterOfOneRecoversAtOnce`); nothing read before `recovery_wait`; none answering
-      at first, then all; an answer handled past the deadline, and one past `promise_life` (with one just
-      within it counted), on a directly built `Agreement` with a captured `Call` and a stepped time, as in
-      sim_agreement_test.cpp's `OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem`; `pending` round
-      trip, a value over 1, and pending with no record, in agree_caspaxos_test.cpp's `AgreementWire.*`.
+    - **B's code, tests and CHANGELOG entry are written in the worktree** (2026-12-10, 19:55Z; uncommitted,
+      never compiled): wire (`pending`), caspaxos (`Attempt::moving()`), agreement (`promise_life`,
+      `recovery_wait`, `Run::prepared`, `finish_moves`, `SlotPager`, `Recovery`).
+    - Its tests: `Recovery.*` and `PromiseLife.*` (agree_registers_test.cpp; the latter hold an
+      `Agreement`'s every call and wait), `Reconfiguration.AnAttemptSaysWhereItsOwnSetIsMoving` and
+      `AgreementWire.*` (agree_caspaxos_test.cpp). Next: the red runs on the tree without the fix, which
+      build-3 already holds, then build and run these, then commit B alone and tell those waiting on it.
   - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
     forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
     slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
@@ -218,6 +210,10 @@ README says so, and asks for no 0.14.x fix.
      before the 0.15.0 gate; decided: it is made thread-safe, as the port promises, not refused.
      - Written and green: g) above. Tell Lir, Dagda and the coordinating session when it lands;
        Lir is owed an answer.
+     - Confirmed by Lir (2026-12-10): on efe1126 its crashing test failed 3 of 3 with the old header and
+       passed 10 of 10 with ours; its whole suite ran to the end, 324 of 325, the one failure
+       (`ClientIds.AfterAHealTheOlderConnectionEnds`) there on 0.14.1 too and Dagda's. Both its
+       slow-peer tests in simulated time pass. It ran no TSan; ours does before the gate.
    - **The simulated transport ignored a call's no-progress watch** (Dagda, 2026-12-10). Written and
      green, its own commit: `net::no_progress_of` is the one rule, asked by Client and by
      `SimTransport`, whose hooks now carry the routes and the lanes' deadlines; tests
@@ -394,7 +390,7 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
-- **Lir**: the simulated clocks are pushed (its two slow-peer tests to be rerun); atomic commit (0.15.0), then the prefix guard (0.16.0; Lir builds nothing until it
+- **Lir**: the simulated clocks are pushed and its slow-peer tests pass; waits for the clock's locks to land, atomic commit (0.15.0), then the prefix guard (0.16.0; Lir builds nothing until it
   ships); the helper's retire command and DTLS/UDP after it.
 - **Mimir**: atomic commit and node admission (0.15.0); the Registers slot function (0.16.0);
   repins at 0.15.0 as a whole-cluster restart.
