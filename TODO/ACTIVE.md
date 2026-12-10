@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:25Z (the undo proof is done and as designed; its restored run is going).
+Last updated: 2026-12-10, 20:30Z (the undo proof is done and as designed; its restored run is going).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -293,7 +293,9 @@ README says so, and asks for no 0.14.x fix.
    - **Nothing from 70eade5 on is compiled.** Four builds of `git archive`s, never the working tree, in
      `/root/dannan-txn` after `green.sh`: 70eade5 (the additions' tests red); a9388b7 (the additions green;
      `Finishing.*`, `Transact.AClockThatRefusesAtTheDecideAborts`, `Transact.OnlyItsAnswersNeedTheCallersExecutor`
-     red); 7705b6a (those green; `OlderWins.*` red); 8f7e9ff (all green).
+     red); 7705b6a (those green; `OlderWins.*` red); 8f7e9ff (all green). Since:
+     6a27e1a (failing tests `Moves.*` and `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther`, against 8f7e9ff's code), whose code is being
+     written; build it in 8f7e9ff's place (all else green, those red), then its code's commit (all green).
    - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
      there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
    - Next, tests first, as the design's "How the rest is built" sets out (settled 2026-12-10, nothing
