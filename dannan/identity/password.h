@@ -103,6 +103,8 @@ std::string to_phc(const PasswordHash& stored);
 /// @param limits the ceiling its costs are held to.
 /// @return the stored password, or nothing for any other text: another algorithm or version, a
 ///   cost past `limits`, a salt or hash of another length, padding, or anything after the hash.
+///   To tell a cost past the ceiling from no stored password, read it under Argon2Limits::none()
+///   and ask `limits.admit(costs)`, as `crypto::PasswordHash::verify` does.
 std::optional<PasswordHash> from_phc(std::string_view text, const Argon2Limits& limits = {});
 
 }  // namespace dannan::identity

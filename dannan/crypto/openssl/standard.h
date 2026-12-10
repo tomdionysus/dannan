@@ -17,11 +17,13 @@ namespace dannan::crypto::openssl {
 /// SHA-384, Argon2id, and TLS with no classical fallback. It owns the adapters and lends them as
 /// a Suite; the choice is written here once, so the stack's roots cannot drift apart.
 /// `identity` replaces the signature algorithm, for a root bound to an existing cluster's keys.
+/// `password_limits` is the ceiling a stored password's costs are held to before any are spent.
 class StandardSuite {
  public:
-  explicit StandardSuite(AlgorithmId identity = algorithm::ml_dsa_65)
+  explicit StandardSuite(AlgorithmId identity = algorithm::ml_dsa_65, identity::Argon2Limits password_limits = {})
       : _signer(identity, _entropy),
         _verifier(identity),
+        _passwords(_entropy, password_limits),
         _suite{_entropy, _exchange, _signer, _verifier, _frames, _kdf, _mac, _hash, _certificates, _passwords, {"X25519MLKEM768", "mldsa65"}, _kdf_v1} {}
   StandardSuite(const StandardSuite&) = delete;
   StandardSuite& operator=(const StandardSuite&) = delete;
@@ -39,7 +41,7 @@ class StandardSuite {
   EvpHmac _mac{algorithm::sha384};
   EvpHash _hash{algorithm::sha384};
   X509Certificates _certificates;
-  Argon2id _passwords{_entropy};
+  Argon2id _passwords;
   Suite _suite;
 };
 
