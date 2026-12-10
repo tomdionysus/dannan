@@ -3,6 +3,19 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0 step 4, the root's Entropy, 2026-12-10 (`feature/crypto-ports`, 85fd271)
+
+- Every random value a component draws comes from the `crypto::Entropy` its root gave it: the
+  node's id and epoch, `TelemetryStore`'s boot id, `SealedCounters`' nonces, the paths' circuits,
+  tokens and jitter, `RandomId` and the resolver's query ids.
+- Fixed: `dns::Resolver` drew its query ids from a guessable generator (RFC 5452).
+- `dns::Resolver` reads `/etc/resolv.conf` through the FileSystem given, and is not made without
+  its ports. Loading a node id makes no directory.
+- `use_nonces_for_test` is removed: a fake Entropy in the Suite does its work.
+- Gate: build-4, release, 1583 tests ran, 1583 passed; the circuit's test was added after that run
+  and passes on its own. Ten tests of the change pass with it and fail, each on its own
+  assertion, with the draws put back on SystemEntropy.
+
 ## 0.15.0, the partition reading counts votes, 2026-12-08 (`feature/crypto-ports`, a4ef1b9)
 
 From a private project's report (build-3 read minority for 5.5 hours with no split); the design and its
