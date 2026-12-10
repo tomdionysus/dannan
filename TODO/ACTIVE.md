@@ -1,10 +1,10 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 22:00Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit (step 4
+Last updated: 2026-12-10, 22:30Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit (step 4
 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local only), its proof builds
-running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (its head,
-local only): its design note's steps 1 and 2 are written, with three older defects in a slot's move fixed on the way, all
-queued on build-3. Next: the note's step 3, `agree::Admission`, its 12 tests first.
+running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (27716ba,
+local only): its design note's steps 1 to 3 are written, with three older defects in a slot's move fixed on the way, all
+queued on build-3. Next: judge the builds, the missing `seed()` tests, then the note's step 4.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -119,8 +119,11 @@ found to call it.
        Those steps can reach its 10 s deadline; since 9b18ccc (on `feature/admission`) the test stops at a point in time
        instead. If 7cdf3a2, p3green, p4green, p5green or p6merged shows that one alone red, it is this and not the code;
        the commit goes onto `feature/transact` before the squash.
-     - To come: 7cdf3a2, all green; p3red, the 19 `RegistersTxn.*`, `Registers.AFacadeHearsThatItsSlotCameBack` and
-       `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot` red; p3green, p4green, p5green and p6merged (the merged
+     - 7cdf3a2 and p3red: as expected, but **three `Moves.*` red in both** (`APartMovedBeforeItsLockIsFollowed`,
+       `ASlotMovedBetweenTheLockAndTheDecideIsFollowed`, `ASlotMovedBeforeTheResolveIsFollowed`): "the slot is served by another
+       replica set", with no set named. Suspected: a proposer outside the set is not told which set serves, which 2ee960f
+       fixes and `Agreement.ASenderOutsideTheSet*` tests. p3green decides: green there, it is that; red, it is a defect.
+     - To come: p3green, p4green, p5green and p6merged (the merged
        head, with the simulation and IoC suites), all green; p4red, `Stepwise.*` red; p5broken (broken on purpose), all
        three `TransactionProof.*` red.
    - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
@@ -143,16 +146,18 @@ found to call it.
      a straggler made a finished move again (ab4157b). The CHANGELOG, the AcceptorStore contract, the founding guide and
      the agreement design say so.
    - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
-     (`SeedSending.*`). `queue10.sh` on build-3 builds s2broken and s2green, the latter from the branch's
-     head. **NEXT: step 3, `Admission`**, as the note's "How `Admission` is built" settles it (2026-12-10): `Agreement::recorded()`
-     and the code are written (f96949d), not compiled yet. Next its 12 tests, `dannan/test/sim_admission_test.cpp`, named in
-     the test CMakeLists already; red is shown by breaking it on purpose, rule by rule. Then step 4, the guide's page, Status and the CHANGELOG.
+     (`SeedSending.*`). Step 3, `Agreement::recorded()` and `Admission`: f96949d and 27716ba, 19 tests (`Admission.*`), the
+     note's 12 among them; **not compiled yet**. What building it settled is in the note, "How `Admission` is built".
+     **NEXT: the `seed()` tests below, then step 4**, the guide's page, Status and the CHANGELOG.
    - Not tested yet in `seed()`: an answer that cannot be decoded or names an index past the page; a store with no value for
      a name it says holds one; a name forgotten between its header and its load; a space not served.
    - Proof, after step 4's queues: a1red (`FormerMember.*` 601-603 red), a2red (`AMoveGivenUp*` alone), a2broken (9693d7f
      undone: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*`, `NamesPage.*`
      red), a3red (the two straggler tests alone), s1broken (`Seeding.*` red), s2broken (`seed()` without its record check and
      its bounds: the matching `SeedSending.*` red); a2green, a3green, s1green, s2green all green.
+     s2green is the branch at 27716ba, and so the first to compile `Admission`. `queue11.sh` follows it: adgreen (that build,
+     `Admission*:OlderWins*:Moves*`, all green) and adbroken (the driver names the wanted set as the one that serves; test 2,
+     `TwoSidesThatWantDifferentSetsNeverSplitAName`, should be red, and tests that expect a move).
    - **A merging store (Mimir's)** unites a whole value with the one it holds, so a former member's dead value could be merged
      into the name's new life. A store cannot tell by `set_version` alone: a node in both sets of a move also holds a state
      under the older version, and that one must be merged. Only the acceptor knows whether the held state counts, so it
