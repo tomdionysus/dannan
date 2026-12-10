@@ -1,10 +1,10 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:47Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
-written, documented and merged with this branch as `feature/transact` (to 6e34e3b, local only), its proof builds running
-on build-3 (step 4 below); and node admission (step 5), begun in the same worktree `build/wt-atomic` on
-`feature/admission` (local only). Its design note is written; three defects in a slot's move were found on the way, all
-fixed and documented, their proof queued on build-3. Next: `agree.seed` (step 5).
+Last updated: 2026-12-10, 22:00Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit (step 4
+below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local only), its proof builds
+running on build-3; and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (fe2d95e,
+local only): its design note's steps 1 and 2 are written, with three older defects in a slot's move fixed on the way, all
+queued on build-3. Next: the note's step 3, `agree::Admission`, its 12 tests first.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -108,49 +108,23 @@ found to call it.
    the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
    The first slice's four commits are on this line as `feature/transact` (local, not built), in
    `build/wt-atomic`; work goes on there.
-   - Green: the first slice's corrections (03e30da, 14 tests). Not yet proven: everything from 70eade5 on.
-     `queue2.sh` on build-3 builds seven archives in turn, results in `/root/dannan-txn/build/t-<step>.log`
-     (with `-build` and `-run`). **70eade5 is judged: red as expected**, eleven tests: ten by `t-70eade5rest-run.log`, and
-     `Transact.NewValuesPastOneValuesSizeAbort`, which without the bound retries 256 MiB to its deadline and was stopped
-     (exit 143, not a fault). **a9388b7 is judged: as expected**, 53 green, 13 red (`Finishing.*` and the two of
-     `Transact` that wait for its code). Two warnings to look for again in the green builds: an unused `met`
-     (agreement.cpp) and a dangling else (agree_transaction_test.cpp:305). Expected of the rest: 7705b6a, those green and `OlderWins.*` red; 6a27e1a, all else green and `Moves.*`,
-     `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther` red; 7cdf3a2, all green; p3red, the 19 `RegistersTxn.*`,
-     `Registers.AFacadeHearsThatItsSlotCameBack` and
-     `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot` red; p3green (96cb2f8), all green.
-   - The stepwise `Transaction` (the design's "How the rest is built", item 4) is written: 4e1fd35 its tests and
-     declarations (`agree_stepwise_test.cpp`), 2e6a652 its code, neither compiled. `queue3.sh` builds them after
-     `queue2.sh`: `t-p4red.log` (`Stepwise.*` red, all else green) and `t-p4green.log` (all green).
-   - The proof section's tests: 92e5940 (`agree_transaction_proof_test.cpp`, and
-     `Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`). The proposer is crashed after each step of the world in turn,
-     for `Registers::transact()` and for the stepwise form; a snapshot of two parts is taken at each. `queue4.sh` builds
-     them after `queue3.sh`: `t-p5broken.log`, on code broken on purpose (the decide ignores a snapshot's floor; a
-     finisher resolves only the slot it met), where all three `TransactionProof.*` must be red; and `t-p5green.log`, all green.
-   - Written after those, not built: the comments and refusals put right (da9f692); this branch merged in (a48b97b),
-     conflicts in two headers only, `forget_on()` keeping both rules; the CHANGELOG's entry and
-     docs/guide/transactions.md (3753434).
-   - `queue5.sh`, after `queue4.sh`, builds the merged branch and runs the agreement, simulation and IoC suites:
-     `t-p6merged.log`, all green.
-   - Decided (2026-12-10): this branch is merged into `feature/transact` rather than the other rebased, since it is
-     squashed in the end and the conflicts are then met once. The proof tests were written after the code they prove, so one
-     build broken on purpose shows that they can fail.
-   - Next: judge the logs; fix; build the merged head and run the agreement suites; squash it onto this
-     branch, push, and move this step to COMPLETED.md. Then step 5.
-   - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
-     there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
-   - **Found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`**, on the executor
-     with the locks laid. It aborts the transaction, in 33142e9; while a lock waits, such a clock judges no expiry.
-   - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
-     `Attempt::change_bases()` commits what it finds unchanged when an earlier accept of the change is
-     under every base (`Earlier::in`), before the function is run. So a lock can commit over a value
-     another has written since; `locked_part()` now counts that as a part that failed. Test:
-     `Transact.ALockTakenBackBeforeItIsHeardAborts`. The comment on `Changed::repeatable` says the
-     function always runs again; corrected in 40f19a7.
-   - **A `Change` or a `Reduce` that throws is caught nowhere in `Run`** (by reading, 2026-12-10): it
-     leaves through the strand into the node's io loop, or, when it is a `net::DecodeError`, is taken
-     for a malformed answer and retried. Test: `Changes.AFunctionThatThrowsFailsTheChangeAndNotTheNode`
-     (on that branch). Fixed in `Run`, not in each caller: the change fails, not committed, with what was
-     thrown as its reason, so every hosted system's function is covered.
+   - Written: the one-shot `transact()`, finishing and older wins, following a moved slot, the `Registers` calls, the stepwise
+     `Transaction`, the proof section's tests, docs/guide/transactions.md and the CHANGELOG's entry. What was found by
+     reading on the way is in that branch's commits and the design.
+   - Proof on build-3, one queue after another, each result in `/root/dannan-txn/build/t-<step>.log` (`-build`, `-run`
+     beside it), ending with DONE:
+     - Judged, red and green as expected: 03e30da, 70eade5, a9388b7, 7705b6a.
+     - 6a27e1a: `Moves.*` and `OlderWins.ASlotThatCannotBeReached*` red as expected, and **one more,
+       `OlderWins.AnOlderTransactionInTheWayIsWaitedFor`**: the transaction had ended within the 5000 steps the test allows.
+       Suspected: those steps reach its 10 s deadline, so the test must stop at a point in time. Judge with 7cdf3a2.
+     - To come: 7cdf3a2, all green; p3red, the 19 `RegistersTxn.*`, `Registers.AFacadeHearsThatItsSlotCameBack` and
+       `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot` red; p3green, p4green, p5green and p6merged (the merged
+       head, with the simulation and IoC suites), all green; p4red, `Stepwise.*` red; p5broken (broken on purpose), all
+       three `TransactionProof.*` red.
+   - A dangling else in agree_transaction_test.cpp (line 329 at 6a27e1a) is to be fixed at the head; look for an unused
+     `met` in agreement.cpp.
+   - Next: judge; fix; squash it onto this branch, push, and move this step to COMPLETED.md. Then
+     `git rebase --onto` puts `feature/admission` on the result.
    - **The shape is confirmed by Mimir and Kvasir (2026-12-10)**, by reading, with additions, all taken:
      the design's "Confirmed by Mimir and Kvasir" on that branch is what is built. In short: the size
      bound told; an unreadable intent an error; no notice for a record's name; a floor in the record
@@ -161,46 +135,25 @@ found to call it.
      It relies on two things, both promised: `TxnId` begins with the begin stamp, read by `stamp()`
      (say so in the header); and a hosted resolver is called for every part given, one whose lay
      never arrived included, committed or aborted (its own test). Resolver calls may repeat.
-   - Order there: (1) the new tests seen to fail, done; (2) the corrections, done; (3) the additions, each test
-     first (the tests that an unreadable intent is nothing, `Intents.RoundTrip*`, change to a throw);
-     (4) `txn_finish()` and older wins, written; `Registers::transact()` and the stepwise form, next; (5) the proof section.
-5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
-   set: catch up the new acceptors, then transfer(), with evidence and a deadline; proposers use
-   the recorded set meanwhile. The disjoint-majorities case is the red test. The shape the stack plan asks for
-   (2026-11-20-stack-plan.md, item 3): Dannan drives transfer() itself, any node may start one, and starters converge.
-   - Read so far (2026-12-10): `transfer()` is the joint round on both majorities and refuses a slot of more names than a
-     message carries; `Registers::found_on()` already moves every slot of a space onto one set, following refusals
-     to the newer set; `Registers` and `hint()` already send a proposer to the recorded set. So what is missing is the
-     driver and the catch-up, not the protocol. Placement itself stays pure.
-   - The design: `TODO/2026-12-10-admission.md` on `feature/admission` (f0c54fe): the component `agree::Admission`, one per
-     space; catching up is pushed by the driver from its own acceptor (`agree.seed`); 12 tests; the order of work.
-   - **Found on the way, a defect since 0.9.0: a forgotten name comes back with a former member.** A node that left a slot's
-     set keeps what it held; the name is forgotten by the set's members; the node returns, and its old value is counted,
-     in the move itself or, if it missed the move, in any later read. Admission makes leaving and returning ordinary, so
-     it is fixed first. Tests: `FormerMember.*` (601-603), commit 42f06a3, expected red (`t-a1red.log`). Fix: 9693d7f.
-   - **A second way for the same name, found reading that fix:** a move's accept went to both sets at once. One that
-     reached only a joining node, then was given up, left the name there with the new set recorded; the old set went on,
-     forgot the name, and the move made again took it back from the joining node. Test: `FormerMember.AMoveGivenUp*`
-     (604), in 6742951 with unit tests of the first rule. Fix: 5d53cb5, `Attempt::due()`.
-   - **A third way, found writing the note: a finished move made again by a straggler.** A member of the old set that missed the
-     move still records the old set; once the new set has forgotten a name, the straggler makes the same move again and its
-     own answer carried the name back. Tests: `Reconfiguration.AFinishedMoveMadeAgain*` and
-     `FormerMember.AStraggler*` (605), commit 949a11d. Fix: ab4157b, in `Attempt::transfer_accept()`: once a promiser says the
-     move is settled, only nodes with the new set recorded are counted.
-   - The note's step 1, `agree.seed`, is written with its tests (`Seeding.*`, the two `AgreementWire` tests, and
-     `Simulation.AMoveSendsASeededNodeNoValue`, seed 32) (ab300c9). Queued on build-3 as `queue9.sh`, after queue8: `s1broken`, with `on_seed()` broken on
-     purpose (the `counts_for` check, the record check and the raised promise gone), seen red, then green, with the fuzz target.
-   - **NEXT: the note's step 2**, the driver's sending: from its own acceptor, only with a settled record; headers a page at a
-     time, then what is lacked in batches of about 1 MiB, or one value alone. Then step 3, `Admission`.
-   - A merging store (Mimir's) unites a whole value with the one it holds. A state held under an older `set_version` must be
-     replaced, not merged into, or what was forgotten comes back with it. To check, and to tell Mimir with `set_version`.
-   - The a2 and a3 archives on build-3 were corrected before their turn (2026-12-10): `NameState` had no comparison, and the
-     straggler's test read an optional's member.
-   - Proof, `queue7.sh` on build-3 (pid 259559, after queue6): `t-a2red` (`AMoveGivenUp*` alone red), `t-a2broken` (both
-     rules of 9693d7f undone on purpose: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*` and
-     `NamesPage.*` red), `t-a2green` (agreement, simulation, registers and transactions, all green).
-     Then `queue8.sh` (pid 260646): `t-a3red` (the two straggler tests alone red), `t-a3green` (all green).
-     The CHANGELOG, the AcceptorStore contract, the founding guide and the agreement design are brought up to date on the branch.
+5. **Node admission over `Agreement::transfer()`** (Decisions). The design, its 12 tests and the order of work:
+   `TODO/2026-12-10-admission.md` on `feature/admission`. The disjoint-majorities case is the red test.
+   - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
+     ordinary: a former member's copy counted on its return (9693d7f); a move's accept went to both sets at once (5d53cb5);
+     a straggler made a finished move again (ab4157b). The CHANGELOG, the AcceptorStore contract, the founding guide and
+     the agreement design say so.
+   - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
+     (`SeedSending.*`). **NEXT: step 3, `Admission`**, then step 4, the guide's page, Status and the CHANGELOG.
+   - Not tested yet in `seed()`: an answer that cannot be decoded or names an index past the page; a store with no value for
+     a name it says holds one; a name forgotten between its header and its load; a space not served.
+   - Proof, after step 4's queues: a1red (`FormerMember.*` 601-603 red), a2red (`AMoveGivenUp*` alone), a2broken (9693d7f
+     undone: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*`, `NamesPage.*`
+     red), a3red (the two straggler tests alone), s1broken (`Seeding.*` red), s2broken (`seed()` without its record check and
+     its bounds: the matching `SeedSending.*` red); a2green, a3green, s1green, s2green all green.
+   - **A merging store (Mimir's)** unites a whole value with the one it holds, so a former member's dead value could be merged
+     into the name's new life. A store cannot tell by `set_version` alone: a node in both sets of a move also holds a state
+     under the older version, and that one must be merged. Only the acceptor knows whether the held state counts, so it
+     may have to tell the store to replace. Prove it first in the simulation (seed 606, `merging` on), then settle the
+     store's contract, and tell Mimir.
    - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
      `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once it is green.
 6. **Hidden symbol visibility.** Export macros; drop the abi suppressions this makes unneeded; a
@@ -499,6 +452,9 @@ once they are on apt.
 
 ## Decisions
 
+- **`Agreement::seed()` sends one slot to one joining node, and retries nothing** (2026-12-10). Several nodes go side by side as
+  several calls; a call made again sends only what is still lacked, so `Admission` can be what decides when. It loads each
+  lacked value alone, as no header says how large one is, and its batch is the wire's `max_piece`, not a setting.
 - **A seed is sent only from a settled record** (2026-12-10). While a move is not known to be committed, the older set may still
   serve, and the node being seeded may be one of it, holding states that count.
 - **A finished move made again is not refused, but counts only the new set's nodes** (2026-12-10). A proposer that did not hear
