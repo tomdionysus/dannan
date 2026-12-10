@@ -46,13 +46,7 @@ README says so, and asks for no 0.14.x fix.
     for the reasons they give, the other five `Recovery.*` pass.
   - Tests there: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
     `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
-  - The fix is written here, uncommitted, and green (19:26Z, its five tests with every other `Recovery.*`
-    but B's): the pager pages `n - majority + 1` of the
-    set's others and recovers the union; with every peer tried and too few paged it asks again every
-    `page_wait` until the deadline, then fails with "N of the M replicas needed answered for its
-    names"; with none paged it fails at once. An Agreement destroyed meanwhile ends it. Tests:
-    `Recovery.AReplicaSilentForAWhileIsAskedAgain`, `.AnAgreementDestroyedBetweenRoundsEndsIt`.
-    agreement.h and memory_store.h say so.
+  - **Fixed and committed here: 01a2bff**, green at 19:26Z with every other `Recovery.*` but B's.
 - **B. A promise given before a restart can be counted after it** (found by reading, 2026-12-10, from
   the coordinating session's and Mimir's question; not proven). A proposer Q is still collecting
   promises at b1; R promises, restarts, recovers at b2 < b1 from a majority that has not heard of b1,
@@ -105,9 +99,24 @@ README says so, and asks for no 0.14.x fix.
     by a paused process (`prepared`, `accepted` and `fetched_piece` do not check it); the late accept
     and the empty slot, below; a slot asked for again when none answered.
     - The late accept's, the empty slot's and the moved slot's are written (uncommitted) in
-      agree_registers_test.cpp after B's, and are in `/root/dannan-crypto` on build-3, synced 19:40Z with fix A
-      and none of B's: the proof build "third" there is also their red run, so **do not sync B's fix over it
-      before that build has run**. No code of B's fix is written yet.
+      agree_registers_test.cpp after B's. `/root/dannan-crypto` on build-3 was synced 19:40Z with fix A, these
+      tests and none of B's fix: the proof build "third" there is their red run, so **do not sync B's fix
+      over it before that build and the undo run are done**.
+    - **B's code is written in the worktree** (2026-12-10, 20:00Z; uncommitted, never compiled): wire.h and
+      wire.cpp (`pending`), caspaxos (`Attempt::moving()`), agreement.h (`promise_life`, `recovery_wait`, the
+      contracts of `recover()` and `catch_up()`), agreement.cpp (`Run::prepared`, `finish_moves`, `SlotPager`,
+      `Recovery`). memory_store.h's `each_held` note and the CHANGELOG entry are not.
+    - Tests still to change for it, in agree_registers_test.cpp: the deadlines of `OneReplicaOfThree...` and
+      `NoReplicaAnswering...` to 30 s; `AReplicaSilentForAWhile...` heard again at 15 s, not 5;
+      `AnAgreementDestroyedBetweenRounds...` destroyed after 15 s; `ASlotMoved...` unchanged;
+      `ATransferPrepared...`: the mover may end told that the new set serves the slot, since the recovery
+      may have finished its move for it (committed, or `serving` at version 1).
+    - Tests still to write: destroyed in the wait; a deadline within it; a cluster of one not waiting
+      (time asserted in `AClusterOfOneRecoversAtOnce`); nothing read before `recovery_wait`; none answering
+      at first, then all; an answer handled past the deadline, and one past `promise_life` (with one just
+      within it counted), on a directly built `Agreement` with a captured `Call` and a stepped time, as in
+      sim_agreement_test.cpp's `OneThatGoesWithRequestsWaitingOnItsStoreLetsGoOfThem`; `pending` round
+      trip, a value over 1, and pending with no record, in agree_caspaxos_test.cpp's `AgreementWire.*`.
   - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
     forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
     slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
@@ -126,7 +135,7 @@ README says so, and asks for no 0.14.x fix.
     - Committed on the lost node's vote: old set {W, N, P}, the move taken by P and N, its settle lost to
       W; N forgets and is made ready with no record; W and N then commit under the old set beside the new.
     - Unfinished: P has taken its own accept, N forgot the promise; the empty slot's loss by another way.
-    - **The fix, designed 2026-12-10, not written. It replaces the "no wire change" shape**: without
+    - **The fix, designed 2026-12-10. It replaces the "no wire change" shape**: without
       knowing whether a paged record is settled, a node whose old set has been retired could never
       recover. The coordinating session was told before it was written.
       1. `NamesAnswer` gains `pending` (a u8 after `served`; 1 only with a record), set by `serve_names`
