@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:25Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit, in
+Last updated: 2026-12-10, 21:25Z (proof tests in hand). Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit, in
 `build/wt-atomic` (local only), whose steps build in turn on build-3; see step 4 below.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
@@ -119,9 +119,11 @@ and the rest).
      `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther` red; 7cdf3a2, all green; p3red, the 19 `RegistersTxn.*`,
      `Registers.AFacadeHearsThatItsSlotCameBack` and
      `Agreement.ASenderOutsideTheSetHearsWhichSetServesTheSlot` red; p3green (96cb2f8), all green.
-   - The stepwise `Transaction` (the design's "How the rest is built", item 4): its tests and declarations are
-     4e1fd35 (`agree_stepwise_test.cpp`, `Stepwise.*`), the red state; its code is written after it, not yet
-     compiled. Its red and green builds follow `queue2.sh`.
+   - The stepwise `Transaction` (the design's "How the rest is built", item 4) is written: 4e1fd35 its tests and
+     declarations (`agree_stepwise_test.cpp`), 2e6a652 its code, neither compiled. `queue3.sh` builds them after
+     `queue2.sh`: `t-p4red.log` (`Stepwise.*` red, all else green) and `t-p4green.log` (all green).
+   - In hand: the proof section's tests, on 2e6a652. The proposer crashed after each step of the world in turn,
+     for `Registers::transact()` and for the stepwise form; a snapshot of two parts; a dead owner's record that has moved.
    - Then: rebase onto this branch, the tidy-ups (below), the proof section, the CHANGELOG entry.
    - Tidy-ups: overlong comment lines in agreement.h; a note that `change_deltas()` is not shown values, so a hosted
      system that transacts on such names tells a lock from the summary; agreement.h says that `recover()` needs a
