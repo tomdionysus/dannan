@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10 (the `null_sink` defaults and the sinks' clock in their gate; the reach paths' and the CPU reporter's clocks and the IoC check written, uncompiled). 0.15.0 is being built.
+Last updated: 2026-12-10 (one build on build-3 holds five uncommitted steps of 0.15.0). 0.15.0 is being built.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -36,42 +36,50 @@ and the rest).
 2. **The rest of step 4, the IoC fixes and the IoC check test.**
    - Done (COMPLETED.md): the entropy (85fd271); the process environment (8c63632); the
      simulation's clocks (efe1126, Lir told).
-   - `build/step.sh <name> <filter>` on a Pi builds `dannan_tests` and runs the filter, its summary in
-     `build/<name>.log` (ends with DONE) and the whole run in `build/<name>-run.log`.
-   - **Building on build-3 since 18:04Z, 2026-12-10 (claim until 19:33Z): the `null_sink` defaults
-     (local commit ae49d4e) and, uncommitted on top, the log sinks on the root's wall clock.**
-     `build/step-all.sh sinks "*"` there builds every target and runs the suite (about 1,613 tests);
-     the result is `build/sinks.log` on the Pi. Then, on the Pi's copy only, the mutations that show
-     each refusal test fails without its check, and the sinks' tests without the given clock; then
-     commit the sinks on their own, push both, and record both in COMPLETED.md.
-   - **In progress: reach/paths on the node's clock** (Decisions). Code and tests are written,
-     uncompiled and uncommitted (`dannan/reach/paths.{h,cpp}`, one line in node.cpp,
-     `dannan/test/reach_paths_test.cpp`); they stay out of the sinks' commit, and go to a Pi only once
-     the sinks' build there is over. Four new tests: `LevelZero.ARelaysBoundOnACountedCloseIsTheNodesTime`,
-     `.AFarEndsBoundOnItsLastChunksIsTheNodesTime`, `.TheNextMoveUpWaitsForTheNodesTime`,
-     `Paths.NeedTheNodesTime`. Owed: run `LevelZero.*:Paths.*`, see each fail without the change, the
-     CHANGELOG (`PathsConfig::time` is required), then the suite.
-   - Several nodes in one process, each with its own root (Ath: one daemon on several clusters).
-     Read 2026-12-10: no process-wide state is left in the library; the one `thread_local`
-     (node.cpp:157, ScheduleGate::current) is compared by node. What is owed is the proof, a test of
-     two nodes of two clusters in one process, each with its own ports, log, state and suite, where
-     neither's log, roster or stop touches the other; then the docs say it is supported.
-     To write in `dannan/test/node_test.cpp`, after TwoNodesFormOneCluster: two clusters of two
-     nodes, each cluster on its own `Io` (its own suite, RootPorts and io context), its own key
-     (`test::write_cluster_key` with a different secret) and each node its own `RecordingSink`; one
-     node also bootstraps at the other cluster's port, and its refusal ("wrong cluster",
-     net/channel.cpp:353, 363) is waited for, so the rosters are judged after the meeting; then one
-     cluster stops and the other still answers.
-   - **In progress: `ThreadCpuReporter` takes its clock** (Decisions). Written 2026-12-10, uncompiled
-     and uncommitted: status/thread_cpu.{h,cpp}, its test, node.cpp (four calls), net/scheduler.cpp
-     (four calls). Commit with the check below, with a CHANGELOG entry (its constructor changed).
-   - **In progress: the IoC check test, `dannan/test/ioc_check_test.cpp`.** Written 2026-12-10,
-     uncompiled: ten rules, each with lines it must catch and pass, and the files that may, with the
-     reason; leave nothing needs any more fails. Owed: its first run, which says whether the leave
-     lists are exact, then a planted breach of each rule seen to fail. The threads components start
-     themselves (the audit's item 5) are on its list as debt. Not covered by it, and still open from
-     the audit: raw sockets (6), `Session::create` (9, needs a ruling), the hosted Context (10, 11, the
-     maintainer's call), `std::mutex` beside `contract::Lock` (12), the lifecycle audit (14).
+   - `build/step-all.sh <name> <filter>` on build-3 builds every target and runs the filter; the
+     result is `build/<name>.log` (ends with DONE), with `<name>-build.log` and `<name>-run.log`.
+     build-4 has the older `step.sh` (`dannan_tests` alone).
+   - **Building on build-3 since 18:31Z, 2026-12-10 (claim until 20:01Z): `step-all.sh b`, the whole
+     worktree**, filter `Recovery.*:LevelZero.*:Paths.*:ThreadCpu.*:IocCheck.*:Node.TwoClusters*:`
+     `Scheduler.*:*Log*:*Sink*`. Expected red: the first two new Recovery tests and the third's text
+     (see a) to f)). Do not sync there while it runs. The first build of the sinks ended with one
+     error, a test still leaving the scheduler's log out (net_scheduler_test.cpp:637), since fixed.
+   - Uncommitted, each to be its own commit with its CHANGELOG entry and its proof (the test seen to
+     fail with the change undone on the Pi's copy only), the suite green once over them all:
+     a) the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the `null_sink`
+        defaults, local);
+     b) the log sinks on the root's wall clock (its CHANGELOG entry is written);
+     c) the reach paths on the node's clock (Decisions): `dannan/reach/paths.{h,cpp}`, one line in
+        node.cpp, four tests; CHANGELOG: `PathsConfig::time` is required;
+     d) `ThreadCpuReporter`'s clock (Decisions): its files, four calls each in node.cpp and
+        net/scheduler.cpp; CHANGELOG: its constructor changed. With it the IoC check,
+        `dannan/test/ioc_check_test.cpp`: its first run says whether its leave lists are exact; then a
+        planted breach of each rule is seen to fail;
+     e) several nodes in one process (Ath): `Node.TwoClustersInOneProcessTouchNothingOfEachOther`;
+        then the docs say it is supported (docs/guide/nodes.md);
+     f) **recovery learns every name** (the next item): three tests written, the fix not.
+     Also the guide's "Tir stack" (docs/guide/index.md), to go with any docs commit.
+   - **Defect found 2026-12-10, by reading; its tests are in the build above. A node that lost its
+     state can vote without a committed register.** `Agreement::recover()` takes a slot's names from
+     the first replica that answers (`SlotPager`, agreement.cpp:1616). A register committed on the
+     lost node and one other is not in the third's page, so it is not caught up, and the recovered
+     node then votes, with the third, that it was never written. A promise for an unwritten name is
+     lost the same way, and a slot with no record at the paged replica is skipped whole.
+     - The fix: page the names from enough replicas to meet every majority the lost node could have
+       been in, `n - majority + 1` of the set's others (2 of 3, 3 of 5), and recover their union. The
+       set is the highest record seen, or the genesis set where none is recorded; its members are
+       added to those asked. Fewer answering ends it saying "1 of the 2 replicas needed", not ready.
+       No availability is lost: the catch-up read already needs a majority of the others.
+     - `Agreement::Repair` pages one replica too. A wrong page there misses a notice, not a commit;
+       it stays on one page in this fix, and is looked at after.
+     - Tests: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
+       `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
+     - Once proven, tell Dagda, Mimir, Kvasir, Lir and Louhi, who run Agreement on 0.14.1, and the
+       coordinating session; whether a 0.14.2 is wanted is the maintainer's to say.
+   - The audit's items the IoC check does not cover, still open: raw sockets (6), `Session::create`
+     (9, needs a ruling), the hosted Context (10, 11, the maintainer's call), `std::mutex` beside
+     `contract::Lock` (12), the lifecycle audit (14). The threads components start themselves (5) are
+     on its list as debt.
    - Findings, to report before changing: `supervised_loop` with no `SupervisedThreads` never
      resets its backoff after a long healthy run; the HLC ceiling without key custody
      (`node.cpp` NodeCeiling::load) takes an unreadable file as no ceiling, where everything else
@@ -129,6 +137,19 @@ and the rest).
    - The repin notes say that other projects' simulated tests may change timing (efe1126).
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
      the maintainer to publish apt, and tell every consumer.
+
+   - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three",
+     relayed by the coordinating session). Live host names, lab and public addresses, private domains
+     and a private repository's name leave the history as well as the files; no more are added now.
+     1) Clean the current files in a commit before the gate. 2) Keep a local bundle of the old history,
+     never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
+     notes change with it (Ilmarinen has the method). 3) Compare every branch tip and tag with the old,
+     and search every version and message. 4) **Ask the maintainer here before any force push**, listing
+     the refs, the moved tags (0.14.0, 0.14.1), any releases and pull request refs, and that GitHub may
+     go on serving old commits by id. 5) Send the coordinating session the old and new ids of 0.14.0,
+     0.14.1 and the 0.15.0 commit. Touched outside the notes, by its count: sched_memory_test.cpp,
+     net_session_test.cpp, net_assembler_test.cpp and cmake/DannanBoostCheck.cmake; if any line is more
+     than a comment, it is told before the gate.
 
 **Lugh's 0.15.0 needs** (answered 2026-12-07): everything from step (c) and step 3 is on the
 branch (the Evp signers, verifiers, hash, HMAC, AEAD and HKDF ports, Argon2id with `verify`,
@@ -216,12 +237,15 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   tells Manannan, once that commit is pushed with the sinks' step.
 - Dagda: told that 0.14.1's TimeWait ended by real time on simulated clocks, fixed by efe1126; its
   package build's failure is not shown to be that.
-- Mimir asked how two of three genesis nodes that lost memory recover while the third is ready.
-  Answered from the code, not tested: merging checkpoints with the third up is unsafe (a promise lost
-  after the last checkpoint lets a proposer from before overwrite a later commit); all three
-  restart, the third stopped cleanly with a last checkpoint, every old proposer gone, and the merge
-  takes promises, floors and slot records as well as accepts. The maintainer rules on Mimir's side.
-  Standing an acceptor down in a running process is not proposed here.
+- Mimir: its restore from checkpoints is dropped (the maintainer, through Mimir: 0.3.0 waits for
+  Dagda's DurableStore), so its questions on that are closed. **Answer owed: values of 512 MiB**, the
+  maintainer's word being that Mimir takes what Redis takes. Read so far: `max_value` is 256 MiB,
+  compiled in (agree/wire.h); a session's `SessionLimits::max_message_bytes` is 128 MiB and its
+  outbound bound 120 MiB, both the node's to set; an accept goes whole, a fetch in 1 MiB pieces; a
+  space serves one request at a time. So settings alone cannot do it. It will send a run of 8 to 512
+  MiB on real nodes.
+- The stack on Dannan and Dagda is **the Tir stack** (the maintainer, 2026-12-10); every dependent
+  project was told that day, and the released CHANGELOG entries keep the old name.
 
 ## After 0.15.0
 
