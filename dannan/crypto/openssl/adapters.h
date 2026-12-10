@@ -186,7 +186,7 @@ class Argon2id final : public PasswordHash {
   explicit Argon2id(Entropy& entropy, identity::Argon2Limits limits = {}) : _entropy(entropy), _limits(limits) {}
   AlgorithmId id() const noexcept override { return algorithm::argon2id; }
   std::string hash(const Secret& password, const PasswordCost& cost) const override;
-  bool verify(const Secret& password, std::string_view stored) const noexcept override;
+  PasswordCheck verify(const Secret& password, std::string_view stored) const noexcept override;
   Secret derive(const Secret& password, std::span<const uint8_t> salt, const PasswordCost& cost, size_t length) const override;
 
  private:
