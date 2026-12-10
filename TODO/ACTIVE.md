@@ -38,20 +38,18 @@ Mimir's fix turns out to need a change here.
 - **A. `recover()` takes a slot's names from the first replica that answers** (`SlotPager`,
   agreement.cpp). A register, or a promise, held by the lost node and one other can be missed, and the
   node then votes as if it was never there; a slot with no record at the paged replica is skipped.
-  Found by reading; the red run is building on build-3 (2 cores claimed until 20:05Z; release when it
-  ends): `/root/dannan-0142/build/red.log` ends with DONE, results in `red-run.log`. To run again
-  there: `T=dannan_tests bash step.sh <name> "<filter>"` in that build directory, detached, nice 19.
-  - Tests: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
-    `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`
-    (uncommitted in both trees). Patches in the main checkout's `build/`: `recover-tests.patch`,
-    `recover-fix.patch`; both apply to 0.14.1.
-  - The fix (uncommitted here, not compiled): page `n - majority + 1` of the set's others, recover the
-    union. Owed in it: with every peer tried and too few paged, go round again every `page_wait` until
-    the deadline, then fail with "N of the M replicas needed" (with none paged, fail at once as now),
-    and a test that a replica silent for a moment does not end a recovery. Check that a wait through
-    `core->schedule` still ends the recovery when the Agreement goes: `after_on` (agreement.cpp:1128)
-    runs its task whether or not the core is closed, and `send` then answers "the node is stopping".
-    agreement.h:404's comment on `recover()` changes with it.
+  - The red run on 0.14.1 is on build-3, `/root/dannan-0142/build` (2 cores claimed; release when both
+    runs end): `red.log` and `red-run.log`, then the five-node test of B in `straddle.log` and
+    `straddle-run.log`. `build/after-red.sh` in the main checkout runs both; `build/wt-0142` is not to
+    be edited or synced meanwhile.
+  - Tests there: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
+    `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
+  - The fix is written here, uncommitted and not compiled: the pager pages `n - majority + 1` of the
+    set's others and recovers the union; with every peer tried and too few paged it asks again every
+    `page_wait` until the deadline, then fails with "N of the M replicas needed answered for its
+    names"; with none paged it fails at once. An Agreement destroyed meanwhile ends it. Tests:
+    `Recovery.AReplicaSilentForAWhileIsAskedAgain`, `.AnAgreementDestroyedBetweenRoundsEndsIt`.
+    agreement.h and memory_store.h say so.
 - **B. A promise given before a restart can be counted after it** (found by reading, 2026-12-10, from
   the coordinating session's and Mimir's question; not proven). A proposer Q is still collecting
   promises at b1; R promises, restarts, recovers at b2 < b1 from a majority that has not heard of b1,
@@ -64,24 +62,14 @@ Mimir's fix turns out to need a change here.
     fast path (its reservation is at a majority); any name `catch_up()` is given.
   - The 2026-11-17 review's "a majority of the others always meets every quorum the wiped node was
     part of" is right for a quorum already complete, not for one still being collected.
-  - The test, written 2026-12-10 and not yet seen red: `Recovery.APromiseForgottenInARestartIsNotCounted` in
-    agree_registers_test.cpp, on the simulator with a real proposer, since the fix is in `Run`.
-    - Fixture first: `Cluster::hold(from, to)` and `release(from, to)` in fixtures/sim/agreement.h, so
-      a request waits and arrives later (`block()` loses it).
-    - Five nodes, `max_delay_ms` 1, `tuning_for` giving `first_round` 30 s. Commit a value in slot 0
-      from D; raise Q's counter with some 50 changes in slot 1 (another slot, so R's read of slot 0
-      keeps a low ballot). Hold Q to C, D and E; start Q's append; run until Q has R's promise; cut Q
-      and R apart; crash R, restart it wiped and not ready, recover it; D appends; release Q's
-      prepares. The final read must hold both appends. It must fail first, with D's lost.
-    - Then one for the margin, and one for an answer handled after the deadline by a paused process.
-  - The fix I expect to propose, with no wire change: a promise counts only for a fixed time after it
-    was asked for, and a recovering node waits that long before its first read; the cost is that wait
-    on every recovery. It changes `catch_up()`'s contract or `recover()` alone, which is to be settled
-    with Mimir. The other way carries each acceptor's incarnation on the wire, checked by acceptors
-    too, not only the proposer. Confirm with the coordinating session and Mimir after the red test.
-    The coordinating session prefers the first way (2026-12-10), on two conditions: the wait is on the
-    injected clock, and the proposer's expiry and the recovering node's wait come from one constant,
-    with a margin for clocks that run at different rates.
+  - The test, written 2026-12-10 and not yet seen red: `Recovery.APromiseForgottenInARestartIsNotCounted`
+    in agree_registers_test.cpp, five nodes on the simulator with a real proposer (its requests are held
+    back with the fixture's new `hold()` and `release()`). It must fail with the writer's append lost.
+    Then one for the margin, and one for an answer handled after the deadline by a paused process.
+  - Chosen with no wire change, over carrying each acceptor's incarnation on the wire. The coordinating
+    session agrees (2026-12-10) on two conditions: the wait is on the injected clock, and the proposer's
+    expiry and the recovering node's wait come from one constant, with a margin for clocks that run at
+    different rates. Confirm with it and Mimir after the red test.
   - The fix's shape, settled by reading 2026-12-10, to be confirmed after the red test. One constant,
     `promise_life` (10 s proposed), not a tuning. In `Run::prepared`, a prepare majority not complete
     within it of the attempt's begin is dropped and the attempt begun again under a new ballot, judged
@@ -126,9 +114,8 @@ Mimir's fix turns out to need a change here.
    - `build/step-all.sh <name> <filter>` on build-3 builds every target and runs the filter; the
      result is `build/<name>.log` (ends with DONE), with `<name>-build.log` and `<name>-run.log`.
      build-4 has the older `step.sh` (`dannan_tests` alone).
-   - The last whole build on build-3 (18:34Z) found one mistake: node.cpp:932 names `_ports`, which
-     `Node::Impl` does not have by that name, and one of node.cpp's `ThreadCpuReporter` calls has the
-     wrong arguments for the same reason. Everything else compiled. Nothing has run.
+   - The last whole build on build-3 (18:34Z) found two compile errors in node.cpp (`paths.time`, and
+     `IoCpu`'s reporters); both are fixed by reading. Nothing written since has compiled or run.
    - Uncommitted, each to be its own commit with its CHANGELOG entry and its proof (the test seen to
      fail with the change undone on the Pi's copy only), the suite green once over them all:
      a) the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the `null_sink`
@@ -142,21 +129,20 @@ Mimir's fix turns out to need a change here.
         planted breach of each rule is seen to fail;
      e) several nodes in one process (Ath): `Node.TwoClustersInOneProcessTouchNothingOfEachOther`;
         then the docs say it is supported (docs/guide/nodes.md);
-     f) recovery learns every name: item A above, and B when settled.
+     f) recovery learns every name: item A above, and B when settled;
+     g) the simulated clock is thread-safe, as its port promises: fixtures/sim/world.h and two
+        `SimClock.*` tests. `AnUnwatchOnAnotherThreadWaitsForTheWaitBeingAdded` must be seen to fail
+        with `build/world-unlocked.h` (main checkout); the other shows its race under TSan only.
    - `Agreement::Repair` pages one replica too. A wrong page there misses a notice, not a commit; it
      is looked at after A and B.
    - **The simulated clock is not thread-safe, though the port says every TimeSource is** (Lir,
      2026-12-10; time_source.h:34). A `TimeWait` cancelled on a thread of Dagda's calls
      `WorldClock::unwatch` while the world steps, and Lir's suite crashes (4 of 4 alone). Ours to fix,
      before the 0.15.0 gate; decided: it is made thread-safe, as the port promises, not refused.
-     - The shape: a `contract::Mutex` in `World` over `_events` and `_sequence`, and one in
-       `WorldClock` over `_wakes`, `_last` and `_alive`, taken clock before world; no task, `moved` or
-       destructor runs under either. world.h's comments say it.
-     - The tests: an `unwatch` from a thread begun inside a `world_ms` hook must wait for the
-       `wake_at` under way; and threads cancelling while the world steps, under TSan, where the race is
-       reported whatever the timing. Tell Lir, Dagda and the coordinating session when it lands.
-   - **The simulated transport ignores a call's no-progress watch** (Dagda, 2026-12-10; read by it,
-     not yet by us). `SimTransport::call`, test/fixtures/sim/nodes.h, leaves `net::CallWatch` unnamed,
+     - Written, not compiled: g) above. Tell Lir, Dagda and the coordinating session when it lands;
+       Lir is owed an answer.
+   - **The simulated transport ignores a call's no-progress watch** (Dagda, 2026-12-10;
+     confirmed by reading). `SimTransport::call`, test/fixtures/sim/nodes.h, leaves `net::CallWatch` unnamed,
      so a call the simulated network loses ends only at its deadline; the real Client ends it at
      `no_progress`. Asked for 0.15.0 if it fits: apply the call's own and the type's and lane's as
      `watch_of()` does, on the world's time, with the client's failure text; a failing test first.
