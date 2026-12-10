@@ -3,6 +3,59 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## The squash-merged branches deleted after a check, 2026-12-10
+
+The maintainer's ruling, relayed by the coordinating session: "Delete after a check", the check being that a
+branch's work is in develop by content. Each of these 39 was shown so at its tip on every server and locally: its
+whole diff from develop is, by patch id, one commit of develop (squash), or each of its commits is (each). None is
+in a worktree, has an open pull request, or is named in a sibling project's plan. All 39 tips are kept with their
+history in `build/squashed-branches-2026-12-10.bundle` of the main checkout, on this machine, out of git.
+
+Kept: `feature/http-client` and `feature/tls-forward-secrecy` (worktrees); `feature/limits-credential`,
+`feature/register-layer` and `feature/relay-tests-deterministic`, each with a tip on one side whose work is not
+shown to be in develop (32bfb6d, d739ea5, 65eb108); and every branch found only in part. Dependabot's checkout-7
+(0cba906) is compared again after the history rewrite.
+
+- `feature/0.10.1` d45a494: squash 43de34d
+- `feature/0.10.2` a4cdf33: squash 1d427a3
+- `feature/audit-identity` 9731db2: squash 2338d82
+- `feature/audit-net` 0457094: squash d67b98f
+- `feature/audit-reach` 41b135f: squash 69a4fd1
+- `feature/audit-sched` 54271aa: squash 66c877c
+- `feature/boost-1.92` 66b375d: squash 750e017
+- `feature/contract-api` 9aa264c: each: 6004158 a3ec43b 292cdc8 ec3e492
+- `feature/contract-vocabulary` 15f50d9: squash a39fab5
+- `feature/encodings` 1e554db: squash 55dd4ca
+- `feature/gcm-in-place` 7861e10: squash 3e5917a
+- `feature/http-server` 2784307: squash 8a37982
+- `feature/install-debs` 1043188: squash 1647664
+- `feature/json` 93341b6: each: c70ce8d a30ce82
+- `feature/log-injection` b6a0989: squash d0bd249
+- `feature/manannan-asks` 104c5aa: squash 978b301
+- `feature/memory-store` 8cbaa19: squash ffc0566
+- `feature/node-settings` d4e7ee5: squash 577b15c
+- `feature/one-dial` 0d3bdef: squash ac8c647
+- `feature/pool-evict` 97fc012: squash 874ef7e
+- `feature/process-runner` 00c8c59: squash d71c637
+- `feature/punch-flakes` 58df743: squash 4b4a3c0
+- `feature/random-id` 2d468b4: each: a43c333 b897a8a 3700d22
+- `feature/reassembly-backpressure` e74c55c: squash 623c11a
+- `feature/relay-close-by-control` 829d145: squash 4091ba5
+- `feature/retry-unbounded` 4eee772: each: b897a8a 3700d22
+- `feature/revocation-watch` 18bf8a8: squash bf62c72
+- `feature/sha1` 032061f: each: 5bc3742 a43c333 b897a8a 3700d22
+- `feature/sha1dc-aligned` 74ae94f: squash a5aa523
+- `feature/slow-peers` 4e083dd: squash 36f19da
+- `feature/testing-export` 57552dd: squash 3700d22
+- `feature/timewait-on-develop` f127ac1: squash 64ee063
+- `feature/tls-options` 3e15ea6: squash ec52a06
+- `feature/upnp-bound` 33af099: squash 713868c
+- `feature/watchdog-clock` aabcd9f: squash f8a193c
+- `feature/watchdog-seam` ca00f94: squash 34152b6
+- `feature/zlib-gzip` 6833261: squash 26e4a25
+- `fix/agreement-lifetime` eb3630f: squash a222f2a
+- `release/0.13.0` 55bad01: squash 3e5700d
+
 ## The merged branches cleaned out, 2026-12-10
 
 The maintainer, relayed by the coordinating session: "ALL commits that exist on github.com must be backed up

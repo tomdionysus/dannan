@@ -24,8 +24,9 @@ every release" in `../private-project/build/llms-yaml-order.md`.
 
 **Standing order, branches (the maintainer, 2026-12-10, relayed by the coordinating session):** every
 commit on GitHub is also on the forge, and a completely merged branch is removed from both servers; part
-of every merge. The first clean-out is in COMPLETED.md. Squashed branches stay until the maintainer
-answers; Dependabot's checkout-7 branch differs on the forge, left alone.
+of every merge. A squash-merged one goes too, after a check that its work is in develop by content (his
+ruling, the same day). Both clean-outs are in COMPLETED.md; Dependabot's checkout-7 branch differs on the
+forge, and is compared again after the history rewrite.
 
 **The cluster (the maintainer, 2026-12-07, relayed by the coordinating session):** priority is
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
@@ -508,8 +509,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    that calls each API with a Bearer token). `ServerOptions::cors`: allowed origins (empty by default,
    which changes nothing; `*` or anything that is not an origin is refused at construction), request
    headers allowed (Authorization, Content-Type, If-Match), methods allowed (PUT, PATCH and DELETE
-   included), headers exposed (ETag), the preflight's max age. The core
-   puts the matching origin on every answer, its own errors, /health and streams included, adds
+   included), headers exposed (ETag, and WWW-Authenticate, which carries Lugh's step-up challenge, RFC 9470),
+   the preflight's max age. The core puts the matching origin on every answer, a 401 and its own errors, /health and streams included, adds
    `Vary: Origin` to what the handler set, and answers a preflight before any route, so without
    authentication. No Allow-Credentials. Until then a service with one console origin can do it on
    0.14.x: both headers in `default_headers`, and a preflight answered in `Router::fallback`.
