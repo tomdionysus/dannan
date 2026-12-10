@@ -60,16 +60,13 @@ Mimir's fix turns out to need a change here.
     fast path (its reservation is at a majority); any name `catch_up()` is given.
   - The 2026-11-17 review's "a majority of the others always meets every quorum the wiped node was
     part of" is right for a quorum already complete, not for one still being collected.
-  - The test is `Recovery.APromiseForgottenInARestartIsNotCounted` in agree_registers_test.cpp: five
-    nodes on the simulator with a real proposer, its requests held back with the fixture's `hold()`
-    and `release()`. It must fail with the writer's append lost. Its first form passed on 0.14.1
-    (19:03Z), which shows nothing: by reading, it raised the slow proposer's ballots with commits in
-    another slot, a node has one ballot counter for every slot, and the recovery learnt them there, so
-    the writer's ballot was above the forgotten one and the accept was refused. To confirm: the first
-    form with `ASSERT_LT(wrote.ballot, forgotten)` added must fail at that line (it is in
-    `build/wt-0142`). The new form raises them where nobody hears, and asserts the order; it is
-    uncommitted here and has not run. **Until it is seen red, nothing of B is built and nobody is
-    told its shape.**
+  - **Proven red (2026-12-10, 19:26Z, build-3, this branch with fix A in)**:
+    `Recovery.APromiseForgottenInARestartIsNotCounted` in agree_registers_test.cpp, five nodes on the
+    simulator with a real proposer, its requests held back with the fixture's `hold()` and `release()`.
+    It asserts the order of the ballots, then reads "old+slow" where "old+writer+slow" was committed.
+    Its first form had passed on 0.14.1, as it raised the slow proposer's ballots where the recovery
+    learnt them (one ballot counter serves every slot). Next: its shape to the coordinating session
+    and Mimir, then the fix.
   - Then one test for the margin, and one for an answer handled after the deadline by a paused process.
   - Chosen with no wire change, over carrying each acceptor's incarnation on the wire. The coordinating
     session agrees (2026-12-10) on two conditions: the wait is on the injected clock, and the proposer's
@@ -196,10 +193,15 @@ Mimir's fix turns out to need a change here.
      build and runs `Txn*:Intents*:Transact*` into `build/red.log` (ends with DONE). Each new test must
      fail there for its own reason. The commit after it holds the corrections and the header's text,
      not compiled: sync `build/wt-atomic` over the same directory and run the same filter.
-   - Next there, tests first: the bounds (more than 256 parts, a part of more than 4096 names with the
-     record counted, the decided record over `max_value`); an unreadable marked intent throws from
-     `decode_intent()` (and `lock()` then aborts naming it: check what a `Change` that throws does in
-     `Run`); no notice for a reserved name (`Core::notify`); the floor.
+   - Next there, tests first; those for the first three are written, uncommitted, not compiled: the
+     bounds (more than 256 parts, a part of more than 4096 names with the record counted, the decided
+     record over `max_value`); an unreadable marked intent throws from `decode_intent()`, and `lock()`
+     then aborts naming its part; no notice for a reserved name (`Core::notify`); then the floor.
+   - **A `Change` or a `Reduce` that throws is caught nowhere in `Run`** (by reading, 2026-12-10): it
+     leaves through the strand into the node's io loop, or, when it is a `net::DecodeError`, is taken
+     for a malformed answer and retried. Test: `Changes.AFunctionThatThrowsFailsTheChangeAndNotTheNode`
+     (on that branch). Fixed in `Run`, not in each caller: the change fails, not committed, with what was
+     thrown as its reason, so every hosted system's function is covered.
    - **The shape is confirmed by Mimir and Kvasir (2026-12-10)**, by reading, with additions, all taken:
      the design's "Confirmed by Mimir and Kvasir" on that branch is what is built. In short: the size
      bound told; an unreadable intent an error; no notice for a record's name; a floor in the record
