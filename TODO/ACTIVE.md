@@ -1,8 +1,8 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:45Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
-written, documented and merged with this branch in `build/wt-atomic` (local only); its proof builds run on build-3
-(step 4 below).
+Last updated: 2026-12-10, 21:50Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
+written, documented and merged with this branch in `build/wt-atomic` (local only), its proof builds running on build-3
+(step 4 below); and, needing no cores meanwhile, node admission's design (step 5).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -108,7 +108,9 @@ found to call it.
    `build/wt-atomic`; work goes on there.
    - Green: the first slice's corrections (03e30da, 14 tests). Not yet proven: everything from 70eade5 on.
      `queue2.sh` on build-3 builds seven archives in turn, results in `/root/dannan-txn/build/t-<step>.log`
-     (with `-build` and `-run`). Expected: 70eade5, the additions' tests red; a9388b7, those green and
+     (with `-build` and `-run`). **70eade5 is judged: red as expected**, eleven tests: ten by `t-70eade5rest-run.log`, and
+     `Transact.NewValuesPastOneValuesSizeAbort`, which without the bound retries 256 MiB to its deadline and was stopped
+     (exit 143, not a fault). Expected of the rest: a9388b7, those green and
      `Finishing.*`, `Transact.AClockThatRefusesAtTheDecideAborts`, `Transact.OnlyItsAnswersNeedTheCallersExecutor`
      red; 7705b6a, those green and `OlderWins.*` red; 6a27e1a, all else green and `Moves.*`,
      `OlderWins.ASlotThatCannotBeReachedHoldsUpNoOther` red; 7cdf3a2, all green; p3red, the 19 `RegistersTxn.*`,
@@ -162,7 +164,20 @@ found to call it.
      (4) `txn_finish()` and older wins, written; `Registers::transact()` and the stepwise form, next; (5) the proof section.
 5. **Node admission over `Agreement::transfer()`** (Decisions). On a placement change of a slot's
    set: catch up the new acceptors, then transfer(), with evidence and a deadline; proposers use
-   the recorded set meanwhile. The disjoint-majorities case is the red test.
+   the recorded set meanwhile. The disjoint-majorities case is the red test. The shape the stack plan asks for
+   (2026-11-20-stack-plan.md, item 3): Dannan drives transfer() itself, any node may start one, and starters converge.
+   - Read so far (2026-12-10): `transfer()` is the joint round on both majorities and refuses a slot of more names than a
+     message carries; `Registers::found_on()` already moves every slot of a space onto one set, following refusals
+     to the newer set; `Registers` and `hint()` already send a proposer to the recorded set. So what is missing is the
+     driver and the catch-up, not the protocol. Placement itself stays pure.
+   - Proposed, to be written as a design note before any code: a component beside `Registers` (one per space), given its
+     ports by its constructor and the wanted set per slot as a function (the caller's placement over the roster). On a
+     roster change it moves each slot whose recorded set differs from the wanted one; the first member of the recorded
+     set that the roster has live drives it, a starter that races it being safe; the wanted set must hold still for a
+     settle time, so a restart moves nothing; every move has a deadline and its evidence, and Status can read them.
+   - To read next: how a transfer's prepare and accept (`Agreement::transfer()`, agreement.cpp:1426, and caspaxos.cpp) carry
+     values, and so what catching up beforehand can save and how a node not yet in the set may be given them;
+     whether the proposer must be in the old set.
 6. **Hidden symbol visibility.** Export macros; drop the abi suppressions this makes unneeded; a
    build check that fails on any symbol exported outside the export list.
 7. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
