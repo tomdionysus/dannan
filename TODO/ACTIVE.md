@@ -42,7 +42,8 @@ Mimir's fix turns out to need a change here.
     for the reasons they give, the other five `Recovery.*` pass.
   - Tests there: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
     `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
-  - The fix is written here, uncommitted and being built for the first time: the pager pages `n - majority + 1` of the
+  - The fix is written here, uncommitted, and green (19:26Z, its five tests with every other `Recovery.*`
+    but B's): the pager pages `n - majority + 1` of the
     set's others and recovers the union; with every peer tried and too few paged it asks again every
     `page_wait` until the deadline, then fails with "N of the M replicas needed answered for its
     names"; with none paged it fails at once. An Agreement destroyed meanwhile ends it. Tests:
@@ -65,8 +66,10 @@ Mimir's fix turns out to need a change here.
     simulator with a real proposer, its requests held back with the fixture's `hold()` and `release()`.
     It asserts the order of the ballots, then reads "old+slow" where "old+writer+slow" was committed.
     Its first form had passed on 0.14.1, as it raised the slow proposer's ballots where the recovery
-    learnt them (one ballot counter serves every slot). Next: its shape to the coordinating session
-    and Mimir, then the fix.
+    learnt them (one ballot counter serves every slot); the old form with the order asserted fails
+    at that line (19:27Z). The shape below was sent to the coordinating session and Mimir at 19:30Z
+    ("I start on it now; say so if you object"); Mimir was asked whether it would move to `recover()`
+    itself, and told the constant would be public for a caller recovering over `catch_up()`.
   - Then one test for the margin, and one for an answer handled after the deadline by a paused process.
   - Chosen with no wire change, over carrying each acceptor's incarnation on the wire. The coordinating
     session agrees (2026-12-10) on two conditions: the wait is on the injected clock, and the proposer's
@@ -116,14 +119,18 @@ Mimir's fix turns out to need a change here.
    - `build/step-all.sh <name> <filter>` on build-3 builds every target and runs the filter; the
      result is `build/<name>.log` (ends with DONE), with `<name>-build.log` and `<name>-run.log`.
      build-4 has the older `step.sh` (`dannan_tests` alone).
-   - The last whole build on build-3 (18:34Z) found two compile errors in node.cpp (`paths.time`, and
-     `IoCpu`'s reporters); both are fixed by reading. The first whole
-     build of everything below runs on build-3 since 19:06Z (`first.log`, `first-build.log`,
-     `first-run.log`); do not sync there until it ends in DONE. The
-     first build (19:22Z) had one error, in reach_paths_test.cpp, fixed; the second (`second.log`)
-     began 19:23Z with the proof filter, and is followed by B's old test body on 0.14.1
-     (`/root/dannan-0142/build/bold.log`); `pair.log` says DONE when both are.
-   - Uncommitted, each to be its own commit with its CHANGELOG entry (all written, but for B of f) and its proof (the test seen to
+   - **The second whole build (19:23Z, build-3): no errors, and of the proof filter 493 passed, 3 failed.**
+     One is B's red. The other two were the tests' own and are corrected here, not rebuilt: two leaves
+     the IoC check no longer needs (supervise/command.cpp for the environment, status/telemetry.cpp for
+     threads), and `Paths.NeedTheNodesTime` made its client without `local`.
+   - **Next on build-3**, when `/root/dannan-txn/build/red.log` ends in DONE (it holds my 2 cores):
+     sync here to `/root/dannan-crypto` (with `build/undo.py` and `build/world-unlocked.h` copied to its
+     `build/`); run `step-all.sh third` with the two corrected tests; then `python3 build/undo.py`, which undoes every fix
+     at once and plants a breach of each IoC rule, and `step-all.sh undone` with the filter of the
+     tests named in a) to g), the transport, the password and the two findings: each must fail (the
+     exceptions: `Node.TwoClustersInOneProcess*`, `SimClock.WaitsMayBe*`, which is TSan's, and
+     `Argon2idSaysWhy*`, whose call is new). A sync then puts the fixes back. Then the commits.
+   - Uncommitted, each to be its own commit with its CHANGELOG entry (all written, but for B of f and for g) and its proof (the test seen to
      fail with the change undone on the Pi's copy only), the suite green once over them all:
      a) the missed call in `net_scheduler_test.cpp`, which belongs with ae49d4e (the `null_sink`
         defaults, local);
@@ -146,27 +153,29 @@ Mimir's fix turns out to need a change here.
      2026-12-10; time_source.h:34). A `TimeWait` cancelled on a thread of Dagda's calls
      `WorldClock::unwatch` while the world steps, and Lir's suite crashes (4 of 4 alone). Ours to fix,
      before the 0.15.0 gate; decided: it is made thread-safe, as the port promises, not refused.
-     - Written, not compiled: g) above. Tell Lir, Dagda and the coordinating session when it lands;
+     - Written and green: g) above. Tell Lir, Dagda and the coordinating session when it lands;
        Lir is owed an answer.
-   - **The simulated transport ignored a call's no-progress watch** (Dagda, 2026-12-10). Written, not
-     compiled, its own commit: `net::no_progress_of` is the one rule, asked by Client and by
+   - **The simulated transport ignored a call's no-progress watch** (Dagda, 2026-12-10). Written and
+     green, its own commit: `net::no_progress_of` is the one rule, asked by Client and by
      `SimTransport`, whose hooks now carry the routes and the lanes' deadlines; tests
      `SimNodes.ALostCall*`, the first to be seen to fail with the watch undone. Dagda carries a
      wrapper until then (dd8c200, its `SimStore.ACallTheNetworkLost*` proves the fault on 0.14.1: 30 s
      held where 500 ms was asked), so tell it when this lands. It asks for the type's and the node's
-     defaults, which ours has, and the stall notice as the real client gives it: check ours, test first.
+     defaults, which ours has, and the stall notice: decided 2026-12-10, not simulated, since in the real
+     client (`Watchdog::check`) it is a debug line in the journal and changes no call's outcome. Dagda is
+     to be told that with the landing; the fixture's comment should say so.
    - The audit's items the IoC check does not cover, still open: raw sockets (6), `Session::create`
      (9, needs a ruling), the hosted Context (10, 11, the maintainer's call), `std::mutex` beside
      `contract::Lock` (12), the lifecycle audit (14). The threads components start themselves (5) are
      on its list as debt.
-   - Findings, reported to the maintainer 2026-12-10. Two are written, not compiled, one commit
+   - Findings, reported to the maintainer 2026-12-10. Two are written and green, one commit
      each: a clock ceiling without key custody that is there and cannot be read refuses the start
      (`Node.AClockCeilingThatCannotBeReadRefusesTheStart`); a rotation the disk refuses is warned of
      once per run (`Observation.AWriteTheDiskRefusesIsSaidOncePerRun`). The third stays as it is:
      `supervised_loop` without `SupervisedThreads` never resets its backoff, which supervised.h says,
      and a Node's own loops all have them.
 3. **Argon2 costs** (4b; Decisions, "0.15.0 grows"). The ceiling was there and enforced on stored
-   PHC strings; what it lacked is written, not compiled, its own commit: `crypto::PasswordHash::verify`
+   PHC strings; what it lacked is written and green, its own commit: `crypto::PasswordHash::verify`
    answers a `PasswordCheck` (crypto/ports.{h,cpp}) that tells a record past the ceiling from a wrong
    password, and `StandardSuite` takes the ceiling. Tests: `CryptoOpenssl.Argon2idSaysWhy*` and
    `CryptoOpenssl.TheStandardSuiteHolds*`, to be seen to fail with the limits not passed on.
@@ -179,7 +188,7 @@ Mimir's fix turns out to need a change here.
    its ruling 35 for a private project), Kvasir, Ath (a one-shot `transact()` over 2 to 4 registers,
    the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
    The first slice's four commits are on this line as `feature/transact` (local, not built), in
-   `build/wt-atomic`; work goes on there.
+   `build/wt-atomic`; work goes on there. Its red build began 19:27Z on build-3.
    - The branch has the encodings, `transact()`, `txn_state()` and `txn_abort()`; it has no older-wins,
      no finishing of another's transaction and no stepwise `Transaction`.
    - Reading it (2026-12-10, nothing run) found holes: a reader can take a value older than an answered
