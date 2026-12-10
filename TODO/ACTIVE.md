@@ -4,9 +4,11 @@ Last updated: 2026-12-10, 23:05Z by the build machines' clock. Recovery and the 
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below).
-`queue16.sh` goes on to the twelve reds; each is judged against the head's eleven. **Next, in order:** the `AppliedWindow` rework
-and the deadline before an accept (step 4), both small and on this branch; the head's eleven failures; the reds; then the squash
-of step 4. Step 7 (the HTTP upgrade) is designed and is written while the machines are busy.
+`queue16.sh` goes on to the twelve reds; each is judged against the head's eleven. **Next, in order (agreed with the coordinating
+session, 2026-12-10):** the head's eleven failures, each cause found before anything is changed and reported in one message,
+grouped (the code's fault, the joining of the branches, a test that states an old rule); the `AppliedWindow` rework, the
+deadline before an accept and the once-fast clock's readiness (step 4); the reds; then the squash of step 4. **0.15.0's scope is closed:**
+what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it in. Step 7 (the HTTP upgrade) is designed and is written while the machines are busy.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -153,15 +155,16 @@ found to call it.
      (say so in the header); and a hosted resolver is called for every part given, one whose lay
      never arrived included, committed or aborted (its own test). Resolver calls may repeat.
    - **`AppliedWindow` could take one operation twice (Mimir's reading, 2026-12-10; in 0.13.0 to 0.14.1): the fix is written on
-     this branch, uncommitted and not built, and is being reworked** after Mimir and the coordinating session found two gaps:
-     - Wall time, not the hybrid stamp (header and source done; the tests still call `stamp_at()`): a node once far ahead stamps
+     this branch, uncommitted and not built, spans and tests included** after Mimir and the coordinating session found two gaps:
+     - Wall time, not the hybrid stamp (written): a node once far ahead stamps
        far ahead for good, so its stamp proves nothing. `note(id, reply, issued_unix_ms, now_unix_ms)` takes the proposing
        node's `WallClock`, and issuing and proposing both need `HlcClock::issuing()`, the caller's duty.
-     - Spans of dropped issue times, not one bar (to write): a fast node that drops its own far-ahead id would set the bar an
+     - Spans of dropped issue times, not one bar (written): a fast node that drops its own far-ahead id would set the bar an
        hour on and hold everybody off. An unheld id is refused (`too_old`: told unknown) only when its issue time lies inside a
        span the window dropped, which is exact, as a retry carries its first issue time. A drop joins the spans within a horizon
-       of it; at most 8 spans, and past that the lowest two are joined. Only an overflow can then hold others off, never a
-       double apply. A window of format 1 gives one span, from 0 to its newest (or now, if that is past now) less the horizon.
+       of it; at most 8 spans, and past that the lowest two are joined, not the two with the smallest gap: the lowest are the longest past,
+       where nobody begins an operation, while the smallest gap may be the one between now and a far-ahead time. Only a value
+       with eight far-ahead spans at once can then hold others off (told unknown), never a double apply. A window of format 1 gives one span, from 0 to its newest (or now, if that is past now) less the horizon.
      - Kept: an issue time more than `Bounds::ahead` past `now` is refused; the change runs at the proposer only, so replicas
        cannot differ. The limit: an id a far-ahead format 1 window dropped less than a horizon before the upgrade.
      - Tests to add or change: `ADropInTheSameCallCounts` (the same issue time as the one dropped, not an older one); a fast node
