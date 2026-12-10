@@ -282,11 +282,19 @@ README says so, and asks for no 0.14.x fix.
      `decode_intent()`, no notice for a reserved name, `Run::ran()` round the owner's functions, the
      decide's stamp worked out in the change, `txn_state()`'s `at`, and a record that cannot be read told
      by every reader of one (`Transacting::standing()`). Left: the CHANGELOG entry.
-   - Then `txn_revoke()`, `txn_finish()`, `forget()` declining a lock, and a clock that throws at the decide:
-     declared, with their failing tests, in 3e56277 (`Finishing.*`,
-     `Transact.AClockThatRefusesAtTheDecideAborts`; not compiled). Their red run can share the additions'.
-   - Next, tests first: older wins, the Registers calls and the stepwise `Transaction`, to the design's
-     "The remaining calls' interface". And a
+   - Then `txn_revoke()`, `txn_finish()`, `forget()` declining a lock, a clock that throws at the decide, and
+     a transaction's steps on a strand of their own: failing tests at a9388b7, code at 33142e9. Nothing
+     there is compiled. Three builds of archives in the Pi's transaction directory prove it all: 70eade5
+     (the additions' tests red), a9388b7 (the additions green; `Finishing.*`,
+     `Transact.AClockThatRefusesAtTheDecideAborts` and `Transact.OnlyItsAnswersNeedTheCallersExecutor`
+     red), 33142e9 (all green).
+   - **Found by reading (2026-12-10): a transaction stepped on the caller's executor.** With several threads
+     there two parts' answers raced on its counts, and a busy one held its locks. Fixed in 33142e9.
+   - Next, tests first: older wins (`transact()` taking a `TxnOptions` of `now`, `lifetime` and `serving`; a
+     lock that meets another's intent finishes it, whatever its expiry when this one is older, and
+     otherwise tries again after a doubling pause up to a tuning's `lock_retry`, within the deadline; the
+     existing `ANameLockedByAnotherAbortsAndRestores` then needs a live, older record behind its intent),
+     the Registers calls and the stepwise `Transaction`, to the design's "The remaining calls' interface". And a
      hole found by reading (2026-12-10): the hybrid clock's `now()` can throw in `decide()`, on the
      executor with the locks laid; it must abort the transaction.
    - **A repeatable change can be answered with values it did not make** (by reading, 2026-12-10):
@@ -605,6 +613,10 @@ once they are on apt.
 
 ## Decisions
 
+- **A transaction and a finisher step on a strand of the agreement's executor; the caller's only gets the
+  answers** (2026-12-10). The caller's may have many threads or be busy, and neither may touch the locks.
+- **An older transaction revokes a younger one's record in the call that finishes it**, not in two, as one
+  change of one register decides both (2026-12-10).
 - **`txn_finish()` is told where the intent was met, and every `Registers` facade looks for intents**
   (2026-12-10). An aborted record names no parts, so only that place can be given back; and the
   transaction may be another node's, so a facade that never transacts can still meet its lock.
