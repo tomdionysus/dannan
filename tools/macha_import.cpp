@@ -234,10 +234,11 @@ ImportReport import_macha_state(storage::FileSystem& files, const contract::Time
   } catch (const std::runtime_error& error) {
     throw ImportRefused(std::string("a node is running on this state: ") + error.what());
   }
-  if (!files.stat(state / "node-id")) throw ImportRefused("no node-id in " + state.string() + ": not a node's state");
   identity::NodeId self;
   try {
-    self = identity::load_or_create_node_id(state, files);
+    const auto held = identity::load_node_id(state, files);
+    if (!held) throw ImportRefused("no node-id in " + state.string() + ": not a node's state");
+    self = *held;
   } catch (const std::exception& error) {
     throw ImportRefused(error.what());
   }

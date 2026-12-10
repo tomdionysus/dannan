@@ -380,7 +380,8 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
         return 0;
       }
       const auto custody = identity::KeyCustody::open(files, config.state_path, *config.custody, suite);
-      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(config.state_path, files)).c_str(),
+      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n",
+                  identity::to_string(identity::load_or_create_node_id(config.state_path, files, suite.entropy)).c_str(),
                   identity::hex(custody.public_key()).c_str());
       return 0;
     } catch (const std::exception& error) {

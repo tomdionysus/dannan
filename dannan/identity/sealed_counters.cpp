@@ -31,8 +31,8 @@ std::span<const uint8_t, 32> key_span(const Secret& key) {
 
 }  // namespace
 
-SealedCounters::SealedCounters(storage::FileSystem& files, std::filesystem::path state, Secret key)
-    : _files(files), _path(std::move(state) / "identity" / "counters"), _key(std::move(key)) {
+SealedCounters::SealedCounters(storage::FileSystem& files, std::filesystem::path state, Secret key, crypto::Entropy& entropy)
+    : _files(files), _entropy(entropy), _path(std::move(state) / "identity" / "counters"), _key(std::move(key)) {
   (void)key_span(_key);
   const auto refused = [&](const std::string& why) { return std::runtime_error("node-local counters at " + _path.string() + " " + why); };
   auto stat = _files.stat(_path);
@@ -129,7 +129,9 @@ void SealedCounters::write() {
     body.raw({reinterpret_cast<const uint8_t*>(label.data()), label.size()});
     body.u64(value);
   }
-  const auto sealed = aes_gcm_seal(key_span(_key), body.data(), magic);
+  std::array<uint8_t, 12> nonce{};
+  _entropy.fill(nonce);
+  const auto sealed = aes_gcm_seal(key_span(_key), nonce, body.data(), magic);
   net::Writer file;
   file.raw(magic);
   file.fixed(sealed.nonce);

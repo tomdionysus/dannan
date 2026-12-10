@@ -23,7 +23,9 @@
 #include <vector>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/dns/wire.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::dns {
 
@@ -82,7 +84,11 @@ struct ResolverOptions {
   /// A positive one for its records' least TTL, at most this.
   std::chrono::seconds positive_ceiling{86400};
   /// The time deadlines and TTLs are kept on.
-  const contract::TimeSource* time = nullptr;  // Required: the root\'s clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
+  /// Where each query's id is drawn (RFC 5452: an id a stranger can guess lets it answer).
+  crypto::Entropy* entropy = nullptr;  // Required: the root's; null is std::invalid_argument.
+  /// What resolv_conf is read through.
+  storage::FileSystem* files = nullptr;  // Required: the root's; null is std::invalid_argument.
 };
 
 /// The servers and rules a resolv.conf names: nameserver, search, domain, and options ndots,
@@ -95,13 +101,18 @@ ResolverOptions read_resolv_conf(const std::string& text, ResolverOptions base =
 /// does. Thread-safe; its sockets run on the executor it was made with.
 ///
 /// @code
-/// dns::Resolver resolver(executor, {});
+/// dns::ResolverOptions options;
+/// options.time = &steady;  // the root's ports
+/// options.entropy = &suite.entropy;
+/// options.files = &files;
+/// dns::Resolver resolver(executor, options);
 /// resolver.addresses("db.example.org", std::chrono::seconds(2), executor, [](dns::Answer answer) {
 ///   if (answer.status == dns::Status::answered) { /* dial each, in order */ }
 /// });
 /// @endcode
 class Resolver {
  public:
+  /// @throws std::invalid_argument without a time source, an entropy or a file system.
   /// @throws std::runtime_error when no servers are given and resolv_conf names none.
   Resolver(boost::asio::any_io_executor executor, ResolverOptions options);
   /// Lookups in flight run on to their ends (they hold what they use), but a reverse() still

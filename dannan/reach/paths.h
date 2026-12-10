@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/client.h"
@@ -168,9 +169,10 @@ struct PunchOptions {
 
 // A TCP simultaneous open from local `port` to `to`, retried until
 // `within` has passed: `done` gets the connected descriptor and its address
-// family, or -1 and why not. Waits on nothing. Tests only: `retrying` runs on
+// family, or -1 and why not. Waits on nothing. The retries' jitter is seeded from `entropy`,
+// drawn at the call. Tests only: `retrying` runs on
 // the open's strand as a retry begins while the port is listening.
-void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
+void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within, crypto::Entropy& entropy,
                        std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {}, PunchOptions options = {});
 
 struct PathsConfig {
