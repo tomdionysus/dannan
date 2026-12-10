@@ -3,6 +3,42 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## The merged branches cleaned out, 2026-12-10
+
+The maintainer, relayed by the coordinating session: "ALL commits that exist on github.com must be backed up
+on git.tomcully.com (forge)", and branches "completely merged" are to be removed "from both git servers". Steps:
+`../private-project/build/branches-order.md`.
+
+- Compared before: 102 branches on GitHub and 127 on the forge, 74 tags on each, every tag equal. Five
+  branches are further on at the forge than on GitHub. One commit on GitHub is not on the forge: 0cba906, on
+  Dependabot's checkout-7 branch, which it rewrote and which has diverged there; reported, not forced.
+- Deleted from both servers and here, 57, each tip an ancestor of develop or main on both servers. Name and tip:
+  `feature/accept-faults` 4c881443e9; `feature/advert-push` f650b0a150; `feature/agreement`
+  04ddc6484c; `feature/agreement-lifecycle` f01f6c82ab; `feature/agreement-reconfiguration`
+  d34a0c6d68; `feature/arm64-tests` 7099802530; `feature/attempt-timeout` 6ba15bd9c7;
+  `feature/bench-small` ef983a7589; `feature/budget-acquire` aac8d09272; `feature/ci` 95226381a9;
+  `feature/ci-fixes` ee68cf4dbd; `feature/ci-flakes` 5a1f60b55b; `feature/connector-review`
+  e0dc797e4f; `feature/custody-init-safe` b805f90c16; `feature/custody-tool` 61e78c02e5; `feature/deb`
+  a6ac05dd69; `feature/file-system` 1f77006e28; `feature/gcc-werror` a1a736d028; `feature/hlc`
+  34d69e81f9; `feature/macha-parity` a4c666681c; `feature/no-delay` 9a0defbe1c;
+  `feature/node-events-stop` da9f3da46e; `feature/ordered-delivery` e933050427;
+  `feature/outbound-recycle` 59d313c68e; `feature/owner-test-seam` 6afe93ecc7;
+  `feature/package-boost-floor` 362ab6fdb1; `feature/placement-copies` 1a165aa16d;
+  `feature/pool-frames` abbe08a963; `feature/public-listener` be9c0918fd; `feature/release-badge`
+  d177b1f7d6; `feature/review-0.5.4` e8dc789ef3; `feature/rs256` fecc4a42b7; `feature/sealed-counter`
+  1a48227146; `feature/sim-agreement-nodes` e0e4c2ca33; `feature/sim-durability` f6b87a9a61;
+  `feature/sim-harness` 601e92e153; `feature/sim-history` 5ed2ccdb0c; `feature/sim-invariants`
+  3e4c33cc86; `feature/sim-schedule` 599b4cad10; `feature/sim-transport` 7bbbdee596;
+  `feature/sim-workers` 5ae7934d9b; `feature/stream-connector` 2d18c61740; `feature/table-at-join`
+  5ab78cb56f; `feature/telemetry-empty-bytes` 5591293232; `feature/tools-option` 75ad622ca1;
+  `feature/valueless-prepare` e37e9ddf8c; `feature/version-0.5.4` 43e158811a; `feature/version-0.5.5`
+  84f58e8c76; `feature/worker-pool` d29358788f; `fix/ca-algorithm-0.12` e9b7b0e2e6;
+  `fix/connectivity-settings-0.13` 21835ebb1d; `fix/exchange-serial-0.14` f77e511320;
+  `fix/pool-evict-0.12` dde489f619; `fix/stream-order-0.12` 0e6630d2d0; `fix/unrecorded-threads`
+  6910338e61; `release/0.8.4` 88e2a296ee; `release/0.8.5` db509ab291.
+- Kept: main, develop, every tag, the branches in use, the three Dependabot branches with open pull requests,
+  and 64 that are not ancestors (most landed by squash), whose list went to the coordinating session.
+
 ## 0.15.0 step 4, the congestion control's warning, 2026-12-10 (`feature/crypto-ports`)
 
 - The warning went through a process-wide flag, so a punch that ran first used it up on a null sink
