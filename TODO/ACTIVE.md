@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:40Z (step 2's nine commits are made and pushed; recovery's B and atomic commit are next to build).
+Last updated: 2026-12-10, 20:30Z (step 2's nine commits are made and pushed; recovery's B and atomic commit are next to build).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -38,7 +38,7 @@ gate whole; the debs are staged and the maintainer is told, and nothing is publi
 this session.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; pushed
-to origin and forge (2026-12-10, 20:40Z). Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
+to origin and forge (2026-12-10, 20:30Z). Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
 4's Ports commit, the partition reading (a4ef1b9), and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
@@ -473,6 +473,12 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    its cluster's Lugh access tokens beside the session cookie. It leans to the header's parsing and a
    verifier port in Dannan, the verifier in Lugh's client library, and the scopes in each service. It
    asks which part belongs where; to be answered with the design.
+   **The check makes a service state its own scope**, beside the signature and the audience, with no way
+   to leave it out by accident (the coordinating session, 2026-12-10, from Tir Admin, confirmed by Lugh):
+   each token Lugh gives the console names the audiences of all the console's services, so only the scope
+   keeps a token fetched for one service's plugin out of another. So the required scope is an argument
+   without a default, and a route that needs none says so in words. The rule is in tir-admin's
+   docs/plugins.md, "Serving it". Nothing seen against its living in the HTTP core.
    **An IoC check helper in the testing library, for 0.16.0** (the same). Lugh and Louhi each wrote the
    mechanism (comments blanked, forbidden names matched, the root and adapters exempt), and Dannan's
    `ioc_check_test.cpp` is a third. One copy here; each project keeps its rules and exemptions.
