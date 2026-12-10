@@ -199,6 +199,67 @@ TEST(Node, TwoNodesFormOneCluster) {
   EXPECT_TRUE(eventually([&] { return pair.b->context().nodes().latency(a).has_value(); }));
 }
 
+// Several nodes in one process, each with its own root (Ath: one daemon on several clusters): two
+// clusters of two, each on its own suite, ports, state and io, and each node with its own log. One
+// knocks at the other cluster's door and is refused there; no roster, log or stop crosses over.
+TEST(Node, TwoClustersInOneProcessTouchNothingOfEachOther) {
+  test::TempDir dir;
+  struct Side {
+    Io io;
+    identity::ClusterKey key;
+    test::RecordingSink first_log;
+    test::RecordingSink second_log;
+    std::unique_ptr<Node> first;
+    std::unique_ptr<Node> second;
+    Side(const std::filesystem::path& at, std::string_view secret, std::vector<net::Endpoint> also) : key(key_in(at, secret)) {
+      first = std::make_unique<Node>(io.context, io.root.ports({.log = &first_log}), config(at / "first", key, std::move(also)));
+      first->start();
+      second = std::make_unique<Node>(io.context, io.root.ports({.log = &second_log}), config(at / "second", key, {{"127.0.0.1", first->port()}}));
+      second->start();
+    }
+    ~Side() { stop(); }
+    static identity::ClusterKey key_in(const std::filesystem::path& at, std::string_view secret) {
+      std::filesystem::create_directories(at);
+      return test::write_cluster_key(at / "cluster.key", secret);
+    }
+    void stop() {
+      second->stop();
+      first->stop();
+    }
+    std::set<identity::NodeId> ids() const { return {first->context().identity().id(), second->context().identity().id()}; }
+    bool says(std::string_view text) const { return (first_log.text() + second_log.text()).find(text) != std::string::npos; }
+  };
+  const auto roster = [](const Node& node) {
+    std::set<identity::NodeId> ids;
+    for (const auto& member : node.context().nodes().active()) ids.insert(member.id);
+    return ids;
+  };
+  Side one(dir.path() / "one", "the first cluster", {});
+  Side two(dir.path() / "two", "the second cluster", {{"127.0.0.1", one.first->port()}});
+  const auto whole = [&](const Side& side) { return roster(*side.first) == side.ids() && roster(*side.second) == side.ids(); };
+  EXPECT_TRUE(eventually([&] { return whole(one) && whole(two); }));
+  // They have met, and nobody was let in.
+  ASSERT_TRUE(eventually([&] { return one.first_log.text().find("wrong cluster") != std::string::npos; })) << one.first_log.text();
+  EXPECT_TRUE(whole(one));
+  EXPECT_TRUE(whole(two));
+  for (const auto& id : one.ids()) EXPECT_FALSE(two.says(identity::to_string(id))) << "the second cluster's log names a node of the first";
+  for (const auto& id : two.ids()) EXPECT_FALSE(one.says(identity::to_string(id))) << "the first cluster's log names a node of the second";
+  // One stops; the other's nodes still hold each other, and its telemetry goes on.
+  one.stop();
+  const auto said = one.first_log.lines().size() + one.second_log.lines().size();
+  const auto other = two.second->context().identity().id();
+  const auto heard = [&]() -> uint64_t {
+    for (const auto& telemetry : two.first->context().telemetry().all())
+      if (telemetry.node_id() == other) return telemetry.sequence();
+    return 0;
+  };
+  const auto before = heard();
+  EXPECT_TRUE(eventually([&] { return heard() > before; }));
+  EXPECT_TRUE(whole(two));
+  EXPECT_TRUE(two.first->context().nodes().directly_reachable(other));
+  EXPECT_EQ(one.first_log.lines().size() + one.second_log.lines().size(), said) << "a stopped node's log was written to";
+}
+
 // Large transfers go round the node's pool (0.11.0): a request's fragments and joined payload
 // come from it and go back once the handler returns, and a reply goes back once written, so a
 // second transfer of the size reuses what the first took.
