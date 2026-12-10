@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 20:38Z (atomic commit's corrections are green; recovery's B is building, atomic commit's five commits after it; the `Registers` calls are next to write).
+Last updated: 2026-12-10, 20:42Z (atomic commit's corrections are green; recovery's B is building, atomic commit's five commits after it; the `Registers` calls' tests are written in wt-atomic, agree_registers_transaction_test.cpp, their code is next).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
