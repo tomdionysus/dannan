@@ -10,22 +10,12 @@
 #include <yaml-cpp/yaml.h>
 
 #include <cctype>
-#include <cstdlib>
 #include <filesystem>
 #include <sstream>
 
 namespace dannan::config {
 
 namespace {
-
-class ProcessEnvironment final : public Environment {
- public:
-  std::optional<std::string> get(const std::string& name) const override {
-    const char* value = std::getenv(name.c_str());
-    if (!value) return std::nullopt;
-    return std::string(value);
-  }
-};
 
 const char* kind_name(Setting::Kind kind) {
   switch (kind) {
@@ -161,11 +151,6 @@ class Layering {
 
 }  // namespace
 
-const Environment& process_environment() noexcept {
-  static const ProcessEnvironment environment;
-  return environment;
-}
-
 const Value* Settings::find(const std::string& key) const {
   const auto found = values.find(key);
   return found == values.end() ? nullptr : &found->second;
@@ -252,6 +237,7 @@ YAML::Node Settings::node(const std::string& key) const {
 }
 
 Settings Reader::read(const std::vector<std::string>& arguments) const {
+  if (!environment) throw std::invalid_argument("a settings reader needs the root's environment");
   for (const auto& setting : settings)
     if (setting.kind == Setting::Kind::node && (!setting.flag.empty() || !setting.variable.empty()))
       throw std::invalid_argument(setting.key + ": a node setting has no flag or variable (a block has no form for either)");

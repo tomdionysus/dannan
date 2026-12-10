@@ -124,9 +124,10 @@ struct Options {
 // Every setting, its flag and its variable by docs/config.md's rule (DANNAN_ and the key in
 // capitals), read through the stack's one reader: defaults, the file (--config,
 // $DANNAN_CONFIG), secrets.yaml beside it, the environment, then the flags.
-config::Reader reader() {
+config::Reader reader(const config::Environment& environment) {
   using Kind = config::Setting::Kind;
   config::Reader out;
+  out.environment = &environment;
   config::add_node_settings(out, "DANNAN");
   const auto add = [&](std::string key, Kind kind, std::string what) {
     std::string flag = "--";
@@ -148,13 +149,13 @@ config::Reader reader() {
   return out;
 }
 
-Options parse(int argc, char** argv, const config::ClusterKeyReader& read_key) {
+Options parse(int argc, char** argv, const config::Environment& environment, const config::ClusterKeyReader& read_key) {
   Options out;
-  out.settings = reader().read(std::vector<std::string>(argv + 1, argv + argc));
+  out.settings = reader(environment).read(std::vector<std::string>(argv + 1, argv + argc));
   const auto& settings = out.settings;
   if (!settings.positional.empty()) throw std::runtime_error("unexpected argument " + settings.positional.front());
   for (const auto& warning : settings.warnings) std::cerr << "dannan-node: " << warning << "\n";
-  out.node = config::node_config(settings, read_key);
+  out.node = config::node_config(settings, environment, read_key);
   if (const auto status = settings.number("status_ms", 1, 86400000)) out.status = std::chrono::milliseconds(*status);
   if (const auto echo = settings.number("echo_ms", 0, 86400000)) out.echo = std::chrono::milliseconds(*echo);
   if (const auto deadline = settings.number("echo_deadline_ms", 1, 86400000)) out.echo_deadline = std::chrono::milliseconds(*deadline);
@@ -263,13 +264,14 @@ int main(int argc, char** argv) {
   const contract::SteadyTimeSource steady;
   const contract::SystemWallClock wall;
   storage::PosixFileSystem files;
+  const config::ProcessEnvironment environment;
   status::ConsoleSink log;
   Options options;
   try {
     const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
     const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
-    options =
-        parse(argc, argv, [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
+    options = parse(argc, argv, environment,
+                    [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
   } catch (const std::exception& error) {
     std::cerr << "dannan-node: " << error.what() << "\n";
     return 2;
@@ -306,7 +308,7 @@ int main(int argc, char** argv) {
   try {
     auto config = options.node;
     config.version = "dannan-node";
-    const Ports ports{steady, wall, config::process_environment(), files, log, suite};
+    const Ports ports{steady, wall, environment, files, log, suite};
     Node node(io, ports, config);
     const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
       return net::Handled::processed({net::message::ok, request.payload, {}});

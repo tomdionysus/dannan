@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
     const auto read_key = [&](const fs::path& path) {
       return dannan::identity::load_cluster_key(files, path, sha384, hkdf384, dannan::identity::cluster_key_v2);
     };
-    const auto config = dannan::config::node_config(settings, read_key);
+    const auto config = dannan::config::node_config(settings, environment, read_key);
     std::printf("NodeConfig: state %s, port %u\n", config.state_path.string().c_str(), config.port);
 
     // A value that cannot be used is refused in one form, naming the layer that gave it.

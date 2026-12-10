@@ -10,6 +10,7 @@
 # "dannan/<subsystem>/x.h".
 add_library(dannan SHARED
   config/config.cpp
+  config/environment.cpp
   config/node_settings.cpp
   encoding/base.cpp
   encoding/percent.cpp

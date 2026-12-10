@@ -18,7 +18,6 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
-#include <cstdlib>
 #include <stdexcept>
 #include <tuple>
 
@@ -42,8 +41,12 @@ std::shared_ptr<X509_STORE> load_store(const std::filesystem::path& bundle, cons
       throw std::runtime_error(path.string() + ": not a PEM certificate bundle");
     }
   };
-  // A directory is read lazily by OpenSSL, during handshakes (c_rehash's hashed names).
+  // A directory is read lazily by OpenSSL, during handshakes (c_rehash's hashed names), and one
+  // that is not there is taken without a word: it is opened here first.
   const auto load_directory = [&](const std::filesystem::path& path) {
+    std::error_code unreadable;
+    const std::filesystem::directory_iterator opened(path, unreadable);
+    if (unreadable) throw std::runtime_error(path.string() + ": not a certificate directory: " + unreadable.message());
     if (X509_STORE_load_path(store.get(), path.c_str()) != 1) {
       ERR_clear_error();
       throw std::runtime_error(path.string() + ": not a certificate directory");
@@ -51,20 +54,19 @@ std::shared_ptr<X509_STORE> load_store(const std::filesystem::path& bundle, cons
   };
   if (!bundle.empty()) load_file(bundle);
   if (!directory.empty()) load_directory(directory);
-  if (bundle.empty() && directory.empty()) {
-    // Neither named: the system's default file (SSL_CERT_FILE when set), and its default
-    // directory (SSL_CERT_DIR when set) when there is no such file.
-    const char* named = std::getenv(X509_get_default_cert_file_env());
-    const std::filesystem::path file = named && *named ? named : X509_get_default_cert_file();
-    std::error_code missing;
-    if (std::filesystem::exists(file, missing)) {
-      load_file(file);
-    } else {
-      const char* dir = std::getenv(X509_get_default_cert_dir_env());
-      load_directory(dir && *dir ? dir : X509_get_default_cert_dir());
-    }
-  }
   return store;
+}
+
+std::filesystem::path named_or(const config::Environment& environment, const char* variable, const char* otherwise) {
+  const auto named = environment.get(variable);
+  return named && !named->empty() ? std::filesystem::path(*named) : std::filesystem::path(otherwise);
+}
+
+// The system's default bundle file, when there is one.
+std::filesystem::path system_bundle(const config::Environment& environment) {
+  auto file = named_or(environment, X509_get_default_cert_file_env(), X509_get_default_cert_file());
+  std::error_code missing;
+  return std::filesystem::exists(file, missing) ? file : std::filesystem::path();
 }
 
 asio::io_context& context_of(const asio::any_io_executor& executor) {
@@ -87,6 +89,14 @@ ListenerConfig listener_config(const ConnectorConfig& config) {
 // --- ClientTrust -------------------------------------------------------------------
 
 ClientTrust::ClientTrust(std::filesystem::path bundle, std::filesystem::path directory) : _bundle(std::move(bundle)), _directory(std::move(directory)) {
+  if (_bundle.empty() && _directory.empty())
+    throw std::invalid_argument("a ClientTrust names a bundle or a directory; the system's is ClientTrust(environment)");
+  reload();
+}
+
+ClientTrust::ClientTrust(const config::Environment& environment)
+    : _bundle(system_bundle(environment)),
+      _directory(_bundle.empty() ? named_or(environment, X509_get_default_cert_dir_env(), X509_get_default_cert_dir()) : std::filesystem::path()) {
   reload();
 }
 
@@ -124,7 +134,7 @@ std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, 
   // The store is shared, read once (Lugh's review): the context takes a reference. Under
   // record_only and none the chain is still checked when there is a store, for the verdict.
   const bool refusing = tls.verify == ServerVerify::chain_and_name || tls.verify == ServerVerify::chain_only;
-  if (refusing && !store) throw std::runtime_error(connector + ": cannot use its trust");
+  if (refusing && !store) throw std::runtime_error(connector + ": no trust is named to check the server's certificate chain against (ClientTls::trust)");
   if (store) SSL_CTX_set1_cert_store(native, store.get());
   // The stack takes no RSA (0.12.3): nowhere in the chain as built, its trust anchor included,
   // so a factored RSA root vouches for nothing. Under record_only and none the chain the
@@ -323,15 +333,7 @@ void StreamConnector::connect(asio::any_io_executor executor, std::string host, 
 
 std::pair<std::shared_ptr<detail::ServerTls>, std::string> StreamConnector::client_tls(const ClientTls& tls, const std::string& host) const {
   const auto material = tls.certificate ? tls.certificate->current() : nullptr;
-  // No trust given: the system's, made once by this connector when first needed.
-  std::shared_ptr<X509_STORE> store;
-  if (tls.trust) {
-    store = tls.trust->store();
-  } else if (tls.verify == ServerVerify::chain_and_name || tls.verify == ServerVerify::chain_only) {
-    contract::Lock lock(_system_trust_mutex);
-    if (!_system_trust) _system_trust = std::make_shared<ClientTrust>();
-    store = _system_trust->store();
-  }
+  const auto store = tls.trust ? tls.trust->store() : nullptr;
   return {detail::client_tls(store, tls, material.get(), _config.name), tls.server_name.empty() ? host : tls.server_name};
 }
 
