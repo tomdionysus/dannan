@@ -1,10 +1,10 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-10, 21:55Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
+Last updated: 2026-12-10, 21:47Z. Recovery and the `forget()` fix are proven and pushed. In hand: atomic commit,
 written, documented and merged with this branch as `feature/transact` (to 6e34e3b, local only), its proof builds running
 on build-3 (step 4 below); and node admission (step 5), begun in the same worktree `build/wt-atomic` on
-`feature/admission` (local only). Its design note is written; three defects in a slot's move were found on the way: two
-fixed, documented and their proof queued, **the third confirmed by reading and not fixed yet** (step 5, next).
+`feature/admission` (local only). Its design note is written; three defects in a slot's move were found on the way, all
+fixed and documented, their proof queued on build-3. Next: `agree.seed` (step 5).
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -182,23 +182,18 @@ found to call it.
      reached only a joining node, then was given up, left the name there with the new set recorded; the old set went on,
      forgot the name, and the move made again took it back from the joining node. Test: `FormerMember.AMoveGivenUp*`
      (604), in 6742951 with unit tests of the first rule. Fix: 5d53cb5, `Attempt::due()`.
-   - **A third way, found writing the note, and NEXT: a finished move made again by a straggler.** A member of the old set that
-     missed the move (node 1 of {1,2,3} to {2,3,4}) still records the old set. The new set settles, and forgets a name. The
-     straggler makes the same move again, which `admitted()` allows, and `Attempt::transfer_accept()` (caspaxos.cpp:839)
-     counts its answer as an old-set member's: the name is carried back to the new set. Admission would do exactly this.
-     Fix: where any promiser has the new set recorded and settled (`served == to`, no `pending_from`), only promisers with
-     `served == to` vouch. Safe: every later write is on a majority of the new set, which every promise quorum meets; and
-     a name is forgotten only once every replica of the new set holds its tombstone, which settles each, so every quorum
-     after a forget has such a witness. Tests first: `Reconfiguration.*` beside agree_caspaxos_test.cpp:972 (node 1
-     missed the move; the name erased from 2, 3 and 4; node 1 moves again; nothing carried), and `FormerMember.*` seed 605
-     in sim_agreement_test.cpp (node 0 blocked from the mover during the move, then node 0 moves, blocked from node 2 so
-     that its own answer is counted). Then say it in the CHANGELOG entry and the agreement design's "Deleting a name".
-   - Then the note's step 1: `agree.seed`, as one more `Request` kind in `Core::serve()` (agreement.cpp:416), with `on_seed` in
+   - **A third way, found writing the note: a finished move made again by a straggler.** A member of the old set that missed the
+     move still records the old set; once the new set has forgotten a name, the straggler makes the same move again and its
+     own answer carried the name back. Tests: `Reconfiguration.AFinishedMoveMadeAgain*` and
+     `FormerMember.AStraggler*` (605), commit 949a11d. Fix: ab4157b, in `Attempt::transfer_accept()`: once a promiser says the
+     move is settled, only nodes with the new set recorded are counted.
+   - **NEXT: the note's step 1, `agree.seed`**, as one more `Request` kind in `Core::serve()` (agreement.cpp:416), with `on_seed` in
      caspaxos. Refused where the sender is not in the set, this node is in it, or this node's record is another set at
-     the same or a newer version; an older record of its own does not refuse it (the note says otherwise: correct it).
+     the same or a newer version; an older record of its own does not refuse it (the note is corrected, 0d864ce).
    - Proof, `queue7.sh` on build-3 (pid 259559, after queue6): `t-a2red` (`AMoveGivenUp*` alone red), `t-a2broken` (both
      rules of 9693d7f undone on purpose: the other `FormerMember.*`, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`, `EachHeldLeavesOut*` and
      `NamesPage.*` red), `t-a2green` (agreement, simulation, registers and transactions, all green).
+     Then `queue8.sh` (pid 260646): `t-a3red` (the two straggler tests alone red), `t-a3green` (all green).
      The CHANGELOG, the AcceptorStore contract, the founding guide and the agreement design are brought up to date on the branch.
    - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
      `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once it is green.
@@ -498,6 +493,9 @@ once they are on apt.
 
 ## Decisions
 
+- **A finished move made again is not refused, but counts only the new set's nodes** (2026-12-10). A proposer that did not hear
+  its commit must be able to make the move again, and a refusal would leave it unable to tell; what must not count is a
+  straggler's old state, which may name what the new set has forgotten.
 - **Admission's catching up is pushed by the driver from its own acceptor, not read from a majority** (2026-12-10). A
   seeded state is only ever compared by ballot and summary, so a stale one costs a resend and no safety; and a pull
   would need a fetch by a node outside the set, whose refusal is what keeps a space founded onto some nodes theirs.
