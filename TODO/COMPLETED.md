@@ -37,7 +37,7 @@ on git.tomcully.com (forge)", and branches "completely merged" are to be removed
   `fix/pool-evict-0.12` dde489f619; `fix/stream-order-0.12` 0e6630d2d0; `fix/unrecorded-threads`
   6910338e61; `release/0.8.4` 88e2a296ee; `release/0.8.5` db509ab291.
 - Kept: main, develop, every tag, the branches in use, the three Dependabot branches with open pull requests,
-  and 64 that are not ancestors (most landed by squash), whose list went to the coordinating session.
+  and 65 that are not ancestors (most landed by squash), whose list went to the coordinating session.
 
 ## 0.15.0 step 4, the congestion control's warning, 2026-12-10 (`feature/crypto-ports`)
 
