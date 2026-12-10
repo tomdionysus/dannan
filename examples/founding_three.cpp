@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
   const dannan::crypto::openssl::StandardSuite crypto;
   const dannan::contract::SteadyTimeSource steady;
   const dannan::contract::SystemWallClock wall;
-  dannan::status::ConsoleSink log;
+  dannan::status::ConsoleSink log(wall);
   const dannan::config::ProcessEnvironment environment;
   const dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};
   // One cluster key, made for this run.
