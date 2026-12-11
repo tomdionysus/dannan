@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:50Z by the build machines' clock.
+Last updated: 2026-12-11, 13:55Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -66,7 +66,19 @@ the tag (COMPLETED.md).
    forge`, then `--do`; then develop, main and the tag on top. A fresh clone searched with `names.py`; checkout-7 compared again.
 6. Merged branches removed from both servers, `feature/crypto-ports` among them.
 
+**No proof by repetition (the maintainer, 2026-12-11, to all agents, relayed):** "bullshit brute force 1000 run testing is poor engineering and
+will not be tolerated." A race is found by reading and shown by a test that forces it; where it cannot be forced, the missing seam is the work.
+A first search of our tests (loops named by round, attempt or seed; others not yet looked for). No gate script reruns a test.
+- **Real races run in rounds and not forced, to be made forced tests, each red without its rule:** `Completion.AFinishRacingTheDeadlineAnswersExactlyOnce`
+  (200), `Client.SimultaneousDialsSettleOnTheLowerIdsSession` (5), `Client.ACallInASimultaneousConnectComesThrough` (10),
+  `Session.ClosingFromAnotherThreadMidTransferIsSafe` (20), the churn test at `node_test.cpp:355` (12),
+  `Node.ARestartOnASharedIoContextLeavesNothingBehind` (3); `Hlc.ManyThreadsGetDistinctStampsEachIncreasing` (8 threads, 20,000 each) is to be judged.
+- **Sweeps over seeds in the simulations** (each seed another fixed order of messages and faults, the same every time):
+  `Agreement.RacingProposersNeverBothWin` (3000), the rest 4 to 150. Whether they stay is the maintainer's to say; nothing is cut before that.
+- The mend of the moved names does not wait on this and shares no commit with it.
+
 **Open questions:**
+- Whether the simulations' seed sweeps stay, are cut, or give way to named orders: asked with the 0.14.3 question.
 - Whether 0.14.3 is made for the moved names: the maintainer is asked once the mend is proven.
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
   cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
@@ -295,8 +307,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - **Small calls behind bulk on a relayed session (0.16.0).** In 0.14.2 and 0.15.0 alike, bytes already in the circuit, up to 2 MiB a direction,
   go ahead of a small call whatever its class; and a circuit that starts with no DATA lane to the relay carries its bulk on CONTROL for life.
   Prove first which, if either, the live nodes meet: a test with a relay under bulk, and `carrier_a`/`carrier_b` in the relay's path statistics.
-  - Read in 0.14.2: the fall to CONTROL is the exception after a restart, not the rule. A node that takes no inbound dials both lanes to the
-    relay together; the opener, the relay and the target each wait up to `connect_timeout` (2.5 s) for DATA. It falls only when DATA takes
+  - Read in 0.14.2: the fall to CONTROL is the exception after a restart, not the rule. At a start CONTROL is dialled at once and DATA at the
+    first pass, a heartbeat (5 s) later, or at once when a DATA call or circuit needs it; the opener, the relay and the target each wait up to `connect_timeout` (2.5 s) for DATA. It falls only when DATA takes
     longer, or its dial is in backoff (`ensure_lane` then returns at once), which a restart of the relay makes likelier than one of an end.
   - The four carriers (each end's, the relay's two) are chosen apart. Nothing looks again when DATA arrives; a new circuit comes only once the
     relayed session ends. `Node::diagnostics().paths.circuits` at the relay shows its two; the ends' own are shown nowhere, nor logged.
