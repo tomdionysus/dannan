@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 14:25Z by the build machines' clock.
+Last updated: 2026-12-11, 14:50Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -27,11 +27,16 @@ the tag (COMPLETED.md).
   above. Log: `/root/dannan-move-red.log` on build-1.
 - **Green with the mend (14:16Z):** the whole suite once with `-fsigned-char` on build-1: 1955 of 1955. The mend is committed on its branch,
   `fix/move-high-bytes` (23a2a28b, `build/wt-move`), and not pushed.
-- **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the comparison of every library file compiled both ways
-  (`/root/dannan-char-sign.log`), then the whole suite as plain arm64 (`/root/dannan-plain.log`, 1955 expected). Each log ends in DONE.
-  The comparison is made again without optimisation: with it, 34 files in, hundreds of functions differ, most of them the standard library's
-  and Boost's, as the compiler widens a char by its sign even where it is only copied. Each function left is then read.
-  The coordinating session gets every file that differs and what was read in each, the harmless ones too.
+- **Both-ways comparison ended (14:46Z):** all 123 library files compiled with a signed and an unsigned `char`, without optimisation (with it, the
+  compiler's widening of a char that is only copied drowns the list). 407 functions differ: 133 of our own lines in 26 files, and 329 library
+  functions or groups. `dannan/agree/` has none of our lines on the list. Result: `build/wt-move/build/char-sign-final.txt`.
+  - Our 133 lines are read: each compares with an ASCII constant, copies a char, or casts it to `unsigned char` first. Harmless. The constant data told
+    as different in five files is the compiler's own numbering of its constants (`C.77.0` against `C.76.0`), seen in the part printed for each.
+  - The comparison was tried on the old `caspaxos.cpp`: it finds the fault, but as the library's
+    `std::__equal<false>::equal<unsigned char const*, char const*>`, not as our line 902. **So our lines alone prove nothing: each library function that
+    mixes the two types is to be read by its callers.** That, `std::regex`, and Boost's JSON, HTTP and hash functions are what is left to read.
+- **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the whole suite as plain arm64 (`/root/dannan-plain.log`, ends in
+  DONE, 1955 expected). The coordinating session then gets every file that differs and what was read in each, the harmless ones too.
 - **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
   four CI failures on arm64; it is a step of every gate from now on. If all is clean, 0.15.0 goes on without another word: main and the tag to
   GitHub only until the forge is released, and the packages made again.
@@ -47,11 +52,11 @@ the tag (COMPLETED.md).
 - **The mend's shape:** each answer's state is filed under its own name in the string-keyed map, so no second comparison of bytes is left and a
   name read cannot come out without its state. An acceptor cannot object: it may rightly hold a value no majority took.
 - **The rest of the family:** the pattern search of `dannan/` outside the tests, `examples/` and `tools/` is done: line 902 is the only mixed
-  comparison, and no ordering found differs between machines. The comparison above (`build/wt-move/build/char-sign.py`) is the check of that.
+  comparison it found, and no ordering found differs between machines. The comparison above is the check of that.
 - **CI on develop (fb71a36c) has ended:** the six x86-64 jobs that run the suite fail, each on the same four tests and no others (1949 of 1953);
   every arm64 job passed.
-- The coordinating session has been told all of this; and of the red result; it is still to be told of the green run, and waits for the comparison and the plain suite. Ilmarinen has the
-  package's compiler and flags.
+- The coordinating session has been told all of this, and of the red result; it is still to be told of the green signed run, and waits for the
+  comparison's list and the plain suite.
 - Then the maintainer is asked whether 0.14.3 is made for it; recommended, as 0.15.0 needs a whole cluster to restart. The ML-DSA widening and
   the counters' mend go in it only if they do not lengthen its gate.
 
