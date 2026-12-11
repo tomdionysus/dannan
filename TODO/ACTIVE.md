@@ -14,8 +14,10 @@ not yet built; the closed-core helper and the sweep come next there.
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
    Branch `fix/http-places`, from main (1127f40: 0.14.1 and its `LLMS.yaml`, which adds no product code), in `build/wt-http`.
    Until it is staged it comes before all other work, the mends included. The fixes and their tests are committed there (9a802aa,
-   99d28d2, local only); the tests' red run on 0.14.1's code is building on build-2 (`/root/dannan-http-run.sh`). Then the green
-   run, the CHANGELOG, the version numbers, `LLMS.yaml` and the gate.
+   99d28d2), and so is the release text (08ef678: the CHANGELOG, the version numbers, `LLMS.yaml` checked); all local only. The
+   tests' red run on 0.14.1's code is building on build-2 (`/root/dannan-http-run.sh`). Then the green run and the gate.
+   - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
+     replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
    - One owner gives an exchange's place back exactly once. Tests: more than 256 exchanges ended in each way, then a normal
      answer; the count never below zero.
