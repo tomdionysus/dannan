@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:30Z by the build machines' clock.
+Last updated: 2026-12-11, 05:12Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -9,9 +9,9 @@ Last updated: 2026-12-11, 05:30Z by the build machines' clock.
 - **The atomic commit head, `build/wt-atomic` (e0651e5, local only), is green**; counts and the six causes are in COMPLETED.md, and the
   coordinating session has them (2026-12-11, 05:05Z). **Now: the reds, on build-3.** Each is the head with one rule taken out: the
   difference of the rule's old green and red trees, put on the head as a patch (`build/make_reds.sh`; trees in
-  `/root/dannan-txn-src/reds/<name>`), and all 458 concerned tests run on each (`red_queue.sh <queue> <red>...`, log
+  `/root/dannan-txn-src/reds/<name>`), and the concerned tests run on each (`red_queue.sh <queue> <red>...`, log
   `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
-  Queue `one`: d1red, s3red, a2red, p5broken; d1red is judged, as expected. Queue `two`, made and not started: m2red, s1broken, a3red, a2broken,
+  Queue `one`: d1red, s3red, a2red, p5broken; d1red is judged, as expected. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
   g1red (`build/hand_reds.py`), and the newer rules' (`build/new_reds.py`): gw1, gw2, gw3, sw1, sw2, sw3, fac1. Left to make: s2broken and adbroken
   (their old patches, 101 and 214 lines, are in `/root/dannan-txn-src/patches/`). What each should show: step 4.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
