@@ -62,6 +62,9 @@ clock throws for it: `admit()` and `receive()` work as before. The node starts, 
 serves reads. Catch it where you stamp, fail that one operation as unavailable, and do not stop
 the process or retry in a tight loop: a restart does not cure it.
 
+A program that dates things by the wall clock and issues no stamp asks `Nodes::clock_in_bounds()`
+instead: it says only whether this node's clock is right by its peers, and stays true under the third rule.
+
 **What brings it on.** A wall clock set back, not a slow one:
 
 - by more than five seconds behind the last stamp, while the node runs;
