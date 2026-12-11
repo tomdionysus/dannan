@@ -11,7 +11,7 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
   is the first step: one that stays green does not cover the order, and the order is written.
 - Of the 54, 26 have such a test, in part at least; 28 have none, or only a sweep. Numbers are never reused, so later rows are out of order.
 - "None seen" means no title suggests it. The test file is read before anything is written.
-- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then section 7's lists.
+- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then section 8's lists.
 - **An order that is red on the code as it is stops the work** and is told to the coordinating session before any mend.
 - **Cost:** for each rule only the changed file is compiled, into a small program of the agreement's tests, on one claimed core, and only that
   order's test is run. The changes are patches under `build/`, never a switch in the product. The whole suite runs once, at the end.
@@ -107,9 +107,42 @@ A, B, C are acceptors, P and Q proposers; P's ballot is below Q's unless said.
 | 45 | A seed older than what a joining node has accepted arrives late | only what is newer is taken | `Seeding.OnlyWhatIsOlderOrDiffersIsTaken` |
 | 46 | A member is added, and the next change reaches only it and one old member | 34 and 42 together | `Simulation.AOneNodeGenesisGrowsToFiveUnderFaults`, by seeds |
 
-## 7. Still to be listed
+## 7. The runtime (`agreement.cpp`, read from `serve()` to the pager)
 
-- `agreement.cpp`: the retry and its deadline, the fetch, the catch-up, the order of keeps and answers, a duplicate request at the runtime.
+A draft, not yet sent to the coordinating session. "Has" is by title, as above.
+
+| # | Order | Rule taken out | Has |
+|---|---|---|---|
+| 55 | The store answers a keep late; the reply is looked for before it | the answer goes out from the keep's completion only | None seen; the runtime's side of 24, 25, 52 to 54 |
+| 56 | The store says that it kept nothing | the answer is then a refusal | None seen |
+| 57 | Two requests for one name arrive while the first is still loading | a space's requests run one at a time, load to keep | None seen |
+| 58 | A prepare's answer from the attempt before arrives in the next | an answer counts for its own generation only | None seen |
+| 59 | An accept's answer from the attempt before arrives late, as taken | it is noted for that accept, and not counted for the one under way | None seen |
+| 60 | Every recipient refuses an accept, the last after the retry began | an accept that all refused was taken nowhere, so the change may be made again | `Registers.AChangeInOneRoundFollowsAMove`, in part |
+| 61 | As 60, with one recipient silent | a silent one may have taken it: unknown | `Registers.AChangeInOneRoundThatMayHaveBeenTakenIsNotMadeAgain` |
+| 62 | The first holder of a base gives a piece and goes silent; the next holds another total | pieces are joined only where total and kind agree | None seen |
+| 63 | The same past a summary: one answers the tail, the next the whole | the fetch starts again at the next holder | None seen |
+| 64 | A holder takes a newer accept between two pieces | a fetch answers at the ballot asked, and at no other | None seen |
+| 65 | A prepare's majority is complete at 10 s or later | a promise is counted for `promise_life` | `PromiseLife.APromiseHandledPastItIsNotCounted` |
+| 66 | The call's deadline passes before the promise, the fetch, the change or the whole accept is handled | nothing new is sent past it | `PromiseLife.APromiseHandledPastTheCallsDeadlineEndsIt` and `CallDeadline.*` |
+| 67 | Two retries of one run are both due | only the last one begins | None seen |
+| 68 | A change finds a move to its set unfinished, and the move's own attempt loses | the move is finished before the change | `Recovery.AMoveLeftUnfinishedIsFinished`, in part |
+| 69 | A plain prepare comes between a move's promise and its accept, inside the move's hold | it is held back, and goes through once the move is settled or the hold is past | None seen here |
+| 70 | A fast accept comes in the same place | the same, as it asked for no promise | None seen; 22 is the acceptor's side |
+| 71 | One of three misses the tombstone's accept; `forget()` goes on | every replica holds the tombstone before any forgets it | None seen |
+| 72 | The tombstone commits with its answers lost, the name is written again, `forget()` tries again | what was written stays | `Registers.AForgetTakenBeforeANewerWriteLeavesIt` |
+| 73 | A catch-up's read commits, and the owner is gone before the install | nothing is installed over a later start's state | None seen |
+| 74 | A catch-up installs where the store kept a higher promise | a promise is never lowered | None seen |
+| 75 | A name was purged; a node catches up; the name's old accept arrives | the floor rises to the read's ballot | `Simulation.ANodeCaughtUpAfterLosingItsStateRefusesAStaleAcceptForAForgottenName` |
+| 76 | The slot moves between two pages of its names | the paging begins again | None seen |
+| 77 | A replica fails after its first page | the next is paged from the first name | None seen |
+
+Looked at and no finding: `fetched_piece()` sends an accept however old its promises are. It may: only the collecting of promises is
+bounded, as a complete majority always meets a recovery's read (the register layer's design, "What 0.15.0 changes, and why").
+
+## 8. Still to be listed
+
+- `agreement.cpp` from `recover()` on: the recovery's steps, anti-entropy and the transactions' driver. Up to the pager it is section 7's.
 - Transactions: the lock, the decide and the apply, each with its owner stopped between, and a slot moved between.
 - Admission, the decided store, merge writes, isolation, and the node simulations: each has a sweep, and each sweep's cases are read from its
   own code before they are listed.
