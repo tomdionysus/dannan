@@ -1,20 +1,28 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 00:50Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 01:45Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
 are known and reported to the coordinating session, grouped. The eleven reds still to run wait for a green head, as they
-prove nothing before it. In `build/wt-crypto`, on build-3: the `AppliedWindow` rework and the two HTTP server faults (step 7's two
-"Found" items), their tests first.
+prove nothing before it. In `build/wt-crypto`, uncommitted: the `AppliedWindow` rework, green and each rule's red seen, and the two
+HTTP server fixes, green, their tests seen red.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
 not yet built; the closed-core helper and the sweep come next there.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
-1. The mends of the eleven, in `build/wt-atomic`, with the record sweep and the tombstones' bound (step 4), tests first; all built
+1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
+   Branch `fix/http-places`, from main (1127f40: 0.14.1 and its `LLMS.yaml`), in `build/wt-http`.
+   - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
+   - One owner gives an exchange's place back exactly once. Tests: more than 256 exchanges ended in each way, then a normal
+     answer; the count never below zero.
+   - Gate: the red tests green, the whole suite once in release, the HTTP tests once each under ASan and TSan, the soname and
+     exported symbols compared with 0.14.1's. `LLMS.yaml` and the CHANGELOG (the versions with the fault, the workaround).
+   - **Nothing about it is pushed, this branch included, until that gate has passed**; then push, tag and packages in one go.
+     Both architectures staged, the sha256s to the coordinating session, the maintainer flagged to publish apt.
+2. The mends of the eleven, in `build/wt-atomic`, with the record sweep and the tombstones' bound (step 4), tests first; all built
    together, the tests concerned run, then the full suite once; the coordinating session told when the head is green.
-2. The two HTTP server faults, on this branch. Whether they also go out alone as a 0.14.2 waits for the coordinating session's word.
-3. The `AppliedWindow` rework's build and reds, the deadline before an accept, the once-fast clock's refusal and readiness (step 4).
+3. The `AppliedWindow` rework's commit, the deadline before an accept, the once-fast clock's refusal and readiness (step 4).
 4. The reds; then the squash of step 4.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
@@ -62,8 +70,8 @@ Dagda and the coordinating session told 2026-12-08, the coordinating session rel
 and the rest).
 
 **Recovery: done (COMPLETED.md, "0.15.0: recovery").** What remains of it:
-- 0.14.2 is held: no gate and no tag, as no product calls `recover()`. `fix/recover-every-name` (from the
-  0.14.1 tag, `build/wt-0142`) becomes a release only if Mimir needs a change here. Mimir's 0.3.0 stays on
+- The patch that was to be 0.14.2 is held and has no number now: no product calls `recover()`. `fix/recover-every-name` (from
+  the 0.14.1 tag, `build/wt-0142`) becomes a release only if Mimir needs a change here. Mimir's 0.3.0 stays on
   0.14.x, and it moves to `recover()` when it repins to 0.15.0.
 - Known limits, documented: a machine suspended clock and all can still count a stale promise; two moves out of
   one set that each hold one acceptor block each other, as they do today.
@@ -312,6 +320,7 @@ found to call it.
      - **Found by reading, since 0.13.0, a test first:** only `finish_exchange()` lowers `in_flight`, and only a completed answer
        calls it, so an exchange ended by a deadline, an abort or a failed write keeps its place for good. After `in_flight` of
        them (256 by default) the server answers 503 to everything. Its own commit.
+     - Both are fixed and green here, uncommitted, and go out first as 0.14.2; this branch takes 0.14.2's form of them.
      - **Found:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same step.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`.
@@ -504,6 +513,13 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    `ioc_check_test.cpp` is a third. One copy here; each project keeps its rules and exemptions.
    Mimir will bring a design on `agree::AppliedWindow`'s bounds (1,024 operations in 120 s on one key)
    after its 0.2.1.
+   **A bound on exchanges in flight per client** (Aonbharr's D14, 2026-12-11; placed in 0.16.0 by the coordinating session). Off unless
+   set, refused before any handler, the place given back however the exchange ends. Behind a proxy every client has one address, so a
+   forwarded one counts only from a proxy the service names; the server's own 503s, from either limit, can be counted by the
+   service. Open: an IPv6 address or its /64, and 503 or 429.
+   **A readiness answer beside `/health`** (from Ilmarinen, the same day). `/health` is answered before the limit is checked, so a
+   full server stays up in a load balancer. Proposal owed: `/health` stays liveness, as one that failed under plain load would take
+   every node out at once; a separate answer says whether the server has room.
 1. **`dannan::ssh`. On hold, with no consumer.**
    - What it would be:
      - RFC 4253 transport;
@@ -600,6 +616,10 @@ once they are on apt.
 
 ## Decisions
 
+- **0.14.2 carries the HTTP server's two fixes alone, ahead of 0.15.0's work** (the coordinating session, 2026-12-11), because services
+  on 0.14.1 are exposed to the first. For the same reason nothing about it is pushed before its gate has passed.
+- **The `AppliedWindow` rework keeps its spans in 0.15.0** (2026-12-11): every rule of it has a test that fails without it. Its limit, a
+  false "unknown" and never a double apply, is documented; Mimir's count of drops is weighed for 0.16.0.
 - **The hybrid clock refuses once it is too far ahead** (the maintainer, 2026-12-11: "Refuse (Recommended)"). Once its stamp would be
   more than `max_ahead` (5 s by default) past the machine's clock, `now()` throws `ClockOutOfBounds` until real time catches up. Such
   stamps are refused by every peer anyway, so the node says so at once. Reads and other nodes go on. In 0.15.0.
