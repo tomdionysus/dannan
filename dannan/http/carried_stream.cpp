@@ -128,7 +128,7 @@ void CarriedStream::abort() {
   asio::post(_strand, [self = shared_from_this()] {
     self->over(Fault::cancelled, "the stream was aborted");
     self->tell_write(contract::Outcome<>::failure(Fault::cancelled, "the stream was aborted"));
-    self->_stream->abort();
+    if (self->_stream) self->_stream->abort();
   });
 }
 
@@ -186,6 +186,7 @@ void CarriedStream::fail(const std::string& why) {
 void CarriedStream::finished() {
   over(Fault::unavailable, "the connection has ended");
   tell_write(contract::Outcome<>::failure(Fault::unavailable, "the connection has ended"));
+  _stream.reset();
   _keeps.reset();
 }
 

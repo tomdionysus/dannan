@@ -734,6 +734,26 @@ TEST(HttpUpgrade, AServerThatStopsEndsItsUpgradedStreamsThoughTheyAreHeld) {
   changed.stream->abort();
 }
 
+// The listener holds the route, the route what it keeps: a stream that held its listener after its end
+// would keep all of them for good (found by LeakSanitizer, 2026-12-11).
+TEST(HttpUpgrade, ARouteThatKeepsItsStreamsIsLetGoWithItsServer) {
+  std::weak_ptr<Told<Upgraded>> route;
+  {
+    Io io;
+    const auto kept = std::make_shared<Told<Upgraded>>();
+    route = kept;
+    Router router;
+    router.add(Verb::get, "/up",
+               [kept, executor = io.context.get_executor()](std::shared_ptr<Exchange> exchange) { exchange->upgrade("echo", {}, executor, kept->done()); });
+    Served served(io, std::move(router));
+    Peer peer(served.port());
+    peer.send(asking());
+    EXPECT_TRUE(peer.head().starts_with("HTTP/1.1 101 "));
+    ASSERT_TRUE(kept->get().ok());
+  }
+  EXPECT_TRUE(route.expired());
+}
+
 TEST(HttpUpgrade, AServerThatIsStoppingChangesNoProtocol) {
   Io io;
   Told<Upgraded> told;
