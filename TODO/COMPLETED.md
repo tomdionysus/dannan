@@ -3,6 +3,13 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+
+## The landed local branches removed (2026-12-11)
+
+`feature/admission` (f4c1e09) and `feature/transact` (6e34e3b), never pushed, with `build/wt-atomic`. Checked against
+`feature/crypto-ports`: no file of theirs is missing, and where a file is shorter here a later commit moved or rewrote it (444d4c3 in
+`node.cpp`, 0ff59f6 in the HTTP server). Kept in `build/squashed-branches-2026-12-11.bundle`.
+
 ## 0.15.0: hidden symbols, and the packages' and the upgrade's trials, 2026-12-11
 
 0ff59f6 to 3be8e1f on `feature/crypto-ports`: every symbol hidden but what a header marks `DANNAN_API` and Boost.JSON, and
