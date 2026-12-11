@@ -192,7 +192,8 @@ struct DANNAN_API Notice {
   /// version_of(the changed_at it replaced); empty for a name that held nothing.
   Bytes previous;
   /// The new value, inline when it is at most the inline bound (and not a value-less change's);
-  /// otherwise read it.
+  /// otherwise read it. A name a transaction has locked carries the intent (is_intent()): keep its
+  /// version for chaining, not its value; another notice follows when it is resolved.
   std::optional<Bytes> value;
   /// The register now holds nothing (a forget's tombstone, a change to absent).
   bool deleted = false;
@@ -218,7 +219,8 @@ struct DANNAN_API ServeOptions {
   /// a replica's once per interval, and repaired when what notices told this node differs from what
   /// the replicas hold two rounds running (once may be an accept not yet committed). It finds what
   /// chaining cannot: a lost notice on a name never changed again. A repair delivers each of the
-  /// slot's registers as a Notice with `repair` set. Zero, the default: off.
+  /// slot's registers as a Notice with `repair` set. A transaction's record (is_reserved()) is neither
+  /// compared nor delivered, as no notice tells of one. Zero, the default: off.
   std::chrono::milliseconds anti_entropy{0};
 };
 
@@ -747,6 +749,8 @@ class DANNAN_API Agreement {
                  std::function<void(Swept)> done, Resolver resolver = {});
 
   /// A register recover() hands over: its slot, its name, its value (none: absent) and its version.
+  /// Never a transaction's record (is_reserved()), which is caught up and is Dannan's own; a value may
+  /// be an intent (is_intent()).
   using Recovered = std::function<void(Slot slot, const Name& name, const std::optional<Bytes>& value, const Bytes& version)>;
 
   /// Recovers `space` for a store that restarted without its state (0.13.0, Mimir 2a): every slot

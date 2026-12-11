@@ -2149,6 +2149,8 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
     if (!caught.committed && caught.serving && left().count() > 0) return page_again();
     if (!caught.committed) return finish("slot " + std::to_string(slot) + " was not caught up: " + caught.why);
     for (size_t i = 0; i < some.size() && i < caught.values.size() && i < caught.changed_at.size(); ++i) {
+      // A transaction's record is this acceptor's to hold, and nothing of the host's.
+      if (is_reserved(some[i])) continue;
       const auto version = version_of(caught.changed_at[i]);
       if (caught.values[i]) Entropy::fold(digest, Entropy::hash(some[i], version));
       on_register(slot, some[i], caught.values[i], version);
@@ -2405,10 +2407,15 @@ struct Agreement::Repair : std::enable_shared_from_this<Repair> {
                          [self = shared_from_this(), core, served, at](std::optional<SlotPage> page, std::string) {
                            if (!page || !page->record || !page->record->contains(core->self)) return self->schedule();
                            Entropy::Digest theirs{};
-                           for (size_t i = 0; i < page->names.size(); ++i)
+                           // Without the transactions' records, as no notice tells of one.
+                           std::vector<Name> names;
+                           for (size_t i = 0; i < page->names.size(); ++i) {
+                             if (is_reserved(page->names[i])) continue;
                              if (page->has_value[i]) Entropy::fold(theirs, Entropy::hash(page->names[i], version_of(page->changed_at[i])));
+                             names.push_back(std::move(page->names[i]));
+                           }
                            if (!served->entropy->compare(at, theirs)) return self->schedule();
-                           self->repair(core, served, at, *page->record, std::move(page->names), 0, Entropy::Digest{});
+                           self->repair(core, served, at, *page->record, std::move(names), 0, Entropy::Digest{});
                          });
   }
 

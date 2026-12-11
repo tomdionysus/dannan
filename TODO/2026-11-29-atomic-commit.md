@@ -193,7 +193,8 @@ From reading, by all three; nothing is tested yet. The eight corrections stand.
 - **Notices.** A resolve is a change, so it sends a notice of each name with its value and version,
   whoever resolves it, best effort as every notice is. Laying an intent is a change too: its notice
   carries the intent, and the receiver keeps the version for chaining and not the value. No notice is
-  sent for a reserved name.
+  sent for a reserved name. Nor does a repair or `recover()` hand one over (2026-12-11), though the acceptor
+  is caught up on it.
 - **After `unknown`**, `gone` does not say how it ended. A caller that may retry keeps its own mark in
   each value, and its `fn` answers unchanged values or a decline on seeing it; both give the locks
   back. The header says so, and that without a mark the outcome cannot be learnt once the record has gone.
