@@ -24,6 +24,7 @@
     `listen::StreamConnector`, `listen::StreamListener`, `net::CallHandle`, `net::RequestScheduler`,
     `reach::DialBackResponder`, `reach::PublicConnectivity`, `sched::WorkerPool`,
     `status::ObservedDuration`.
+  - A new argument, last: the clock of `sched::RetainedMemoryLedger`, which reads a wait's deadline on it.
   - An argument that moved: `listen::Limits(time, config)`, `sched::ClassGate(work, time, config)`,
     `sched::ClassGates(time, loader, speculative)`, `http::Client(executor, resolver, time, options)`,
     `status::Readiness(wall, planes)`, `status::TelemetryStore(self, boot, time, wall, ...)`,
@@ -64,6 +65,9 @@
   "dannan/cluster-id/2": the auth key and the key's cluster id change with it. `cluster_key_v1`,
   given the SHA-256 adapters, opens a store's v1 data for 0.15.0 only, logging WARN once at
   startup; the release after deletes it. A `ClusterKey` keeps its Kdf alive.
+  It is a class now: the constructor takes the place of `ClusterKey::from_master()`, `master()`, `auth()` and
+  `cluster_id()` that of the fields, and `derive(label, size)` takes the size and returns a `Secret`.
+  `cluster_auth_label` and `cluster_id_label` are gone: the labels are `cluster_key_v2`'s.
 - **Breaking:** Dannan needs OpenSSL 3.5 or later (ML-KEM, ML-DSA and SLH-DSA). CMake and
   the consumer's `find_package(dannan)` refuse an older one, and the packages depend on
   `libssl-dev (>= 3.5)` (Ilmarinen's audit).
@@ -129,7 +133,8 @@
   side; only a silent voting member is evidence of a split. `membership::Partition` gains
   `reading` (whole, majority, minority, leaving), `voting`, `departed` and `draining`; `majority`
   stays, true for whole and majority. A cluster whose member left on purpose no longer reads
-  minority.
+  minority. `membership::read_partition(self, members, voting, active, unix_ms)` takes this node's id and
+  the members that vote.
 - Breaking: the agreed roster file is `DNNAGR02`, the ids and their votes; a `DNNAGR01` reads as
   every member voting.
 - Breaking: `Node::stop()` gives up the vote and says so before it closes, waiting up to
