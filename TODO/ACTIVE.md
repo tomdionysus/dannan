@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 12:05Z by the build machines' clock.
+Last updated: 2026-12-11, 12:12Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -286,10 +286,11 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - Mimir: **an answer on values of 512 MiB**, the maintainer's word being that Mimir takes what Redis takes. `max_value` is 256 MiB,
   compiled in (agree/wire.h); a session's `max_message_bytes` is 128 MiB and its outbound bound 120 MiB, the node's to set; an accept
   goes whole, a fetch in 1 MiB pieces; a space serves one request at a time. So settings alone cannot do it. On 0.14.1, 8 MiB commits
-  in 0.6 s on loopback and 64 to 512 MiB fail at its deadline, cause unknown; it was asked to try 64 MiB with `agree.first_round` at 10 s.
+  in 0.6 s on loopback and 64 to 512 MiB fail at its deadline, cause unknown. Large values are to go into
+  Dagda in pieces, so the run with a longer `agree.first_round` is not needed (Mimir, 2026-12-11).
 - Dagda, Kvasir and Mimir were told on 2026-12-11 of `set_version` (given once, durably: corrected the same day), `replaces`, `txn_sweep()` and
-  `out_of_bounds()`. Dagda writes each slot's `served` version down at its first open on 0.15.0, and reads a state without one as having it. Mimir still owes the 64 MiB
-  run. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
+  `out_of_bounds()`. Dagda writes each slot's `served` version down at its first open on 0.15.0, and reads a state without one as having it. Mimir was told
+  to ask `Nodes::clock_in_bounds()` where it issues no stamp. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
 
 ## After 0.15.0
 
