@@ -13,7 +13,7 @@ Last updated: 2026-12-11, 05:25Z by the build machines' clock.
   `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
   Queue `one` is done: d1red and s3red each fail their one expected test and
   pass 424; a2red and p5broken did not compile (their old patches clash with the head: `Attempt::due`, an optional `met`), so they show
-  nothing and are made again by exact replacement, to run after queue `three`. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
+  nothing and are made again by exact replacement (`build/fourth_reds.py`) and run as queue `four`, after `three`. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
   g1red (`build/hand_reds.py`), and the newer rules' (`build/new_reds.py`): gw1, gw2, gw3, sw1, sw2, sw3, fac1. Queue `three`, after it (`build/last_reds.py`, in place of the old
   s2broken and adbroken): seed1 (page and batch bounds 64 times larger: `SeedSending.TheJoiningNodeIsSent*`, `LongNames*`), ad1 (no
   settle, no `at_once`: `Admission.ASetChangedTwice*`, `NoMoreThanAtOnce*`), ad2 (an unfinished move left, an empty set taken:
@@ -174,7 +174,8 @@ and the rest).
      - s3red: `SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone. s2broken, s1broken: the `SeedSending.*` and `Seeding.*` of
        the rules taken out.
      - a3red: the two straggler tests alone. a2broken: `FormerMember` 601-603, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`,
-       `EachHeldLeavesOut*`, `NamesPage.*`. a2red: `FormerMember.AMoveGivenUp*` alone. a1red: `FormerMember.*` 601-603.
+       `EachHeldLeavesOut*`, `NamesPage.*`. a2red: the `Reconfiguration.*` that name whom an accept is due; perhaps
+       `FormerMember.AMoveGivenUp*`. a1red: `FormerMember.*` 601-603.
      - p5broken: the three `TransactionProof.*`. g1red: step 5's.
      - gw1 (no hold at all): `GivingWay.AMoveWhoseDriverDied*`, `AOneRoundChange*` and the starved move's 100 seeds. gw2 (a finished
        move still holds): `AMoveThatIsOver*`. gw3 (every prepare holds anew): `AMoveThatGetsNowhere*`.
