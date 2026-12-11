@@ -8,7 +8,7 @@ are known and reported to the coordinating session, grouped. The eleven reds sti
 prove nothing before it. In `build/wt-crypto`, uncommitted: the `AppliedWindow` rework, green and each rule's red seen, and the two
 HTTP server fixes, green, their tests seen red.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
-not yet built; the closed-core helper and the sweep come next there.
+not yet built, and so is the closed-core helper; the tests' corrections and the sweep come next there.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
@@ -177,7 +177,8 @@ found to call it.
      - **The code, no test yet:** `transfer_accept()`, told that a move has settled, lets a leaving node of the old set vouch for a name
        the new set may have forgotten. Only members of the new set should. A test first.
      - **The code, `OneThatOutlivesItsAgreement*`:** slow, not unsafe. The core is held by finished runs' timers, so a transaction takes
-       an ended agreement for a live one until its deadline. Ask whether the core is closed; look at the `Registers` facade too.
+       an ended agreement for a live one until its deadline. Written in `build/wt-atomic`, uncommitted and not built: `Transaction`
+       and the `Registers` facade both ask whether the core is closed (`open_core()`). The facade's two places need a test.
      - **Test at fault, `AnUnknownOutcome*`** (its healing case, read through `decide()`, `decided()` and `settle()`): node 0 is cut off from
        the others but its own acceptor still takes the decision, so once healed the record is found committed, and committed is the right
        answer. The test is to assert that the slots are told what the record says, with the aborted side covered by a case of its own.
