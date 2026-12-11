@@ -11,8 +11,10 @@
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/write.hpp>
+#include <boost/beast/core/buffers_to_string.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http/buffer_body.hpp>
+#include <boost/beast/http/empty_body.hpp>
 #include <boost/beast/http/error.hpp>
 #include <boost/beast/http/parser.hpp>
 #include <boost/beast/http/read.hpp>
@@ -32,6 +34,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/encoding/percent.h"
+#include "dannan/http/carried_stream.h"
 #include "dannan/listen/beast.h"
 
 namespace dannan::http {
@@ -99,14 +102,6 @@ std::vector<std::string> forwarded_values(const Request& head, std::string_view 
         out.emplace_back(value);
       }
   }
-  return out;
-}
-
-std::vector<std::string> field_values(const Request& head, std::string_view name) {
-  std::vector<std::string> out;
-  const auto range = head.equal_range(name);
-  for (auto field = range.first; field != range.second; ++field)
-    for (const auto item : split(field->value(), ',')) out.emplace_back(trimmed(item));
   return out;
 }
 
@@ -264,6 +259,7 @@ class Place {
 struct Connection : std::enable_shared_from_this<Connection> {
   using Parser = bhttp::request_parser<bhttp::buffer_body>;
   using Streamed = bhttp::response<bhttp::buffer_body>;
+  using Upgraded = contract::Outcome<std::shared_ptr<UpgradedStream>>;
 
   std::shared_ptr<listen::Stream> stream;
   std::shared_ptr<Server::Shared> shared;
@@ -295,6 +291,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
   std::unordered_map<const Exchange*, uint64_t> serials DANNAN_GUARDED_BY(serials_mutex);
   std::unique_ptr<Streamed> streamed;
   std::unique_ptr<bhttp::serializer<false, bhttp::buffer_body>> serializer;
+  // Once the protocol was changed: what has the connection now, and keeps this.
+  std::weak_ptr<CarriedStream> carried;
 
   Connection(std::shared_ptr<listen::Stream> s, std::shared_ptr<Server::Shared> sh)
       : stream(std::move(s)), shared(std::move(sh)), time(*shared->options.time) {}
@@ -495,8 +493,10 @@ struct Connection : std::enable_shared_from_this<Connection> {
   // it, the body was read to its end, and the server is not stopping.
   bool reusable() {
     if (!parser || !parser->get().keep_alive() || stopping()) return false;
-    return parser->is_done() || (!parser->get().has_content_length() && !parser->get().chunked());
+    return body_over();
   }
+
+  bool body_over() const { return parser->is_done() || (!parser->get().has_content_length() && !parser->get().chunked()); }
 
   void write_whole(Response response, bool keep, unsigned version, bool head_only) {
     if (closing) return;
@@ -602,6 +602,57 @@ struct Connection : std::enable_shared_from_this<Connection> {
       if (error == bhttp::error::need_buffer) error = {};
       self->written(error, keep);
     });
+  }
+
+  // --- Another protocol -----------------------------------------------------
+
+  void upgrade(uint64_t of, const std::string& protocol, const Headers& headers, asio::any_io_executor caller, std::function<void(Upgraded)> done) {
+    using contract::Fault;
+    const auto refuse = [&](Fault fault, const char* why) { contract::answer_now<Upgraded>(caller, std::move(done), Upgraded::failure(fault, why)); };
+    if (!current(of) || answered || closing) return refuse(Fault::refused, "the exchange is over");
+    if (head().version() != 11) return refuse(Fault::invalid, "only an HTTP/1.1 request can change protocol");
+    if (!names(field_values(head(), "Connection"), "upgrade")) return refuse(Fault::invalid, "the request's Connection does not say Upgrade");
+    if (protocol.empty() || !names(field_values(head(), "Upgrade"), protocol)) return refuse(Fault::invalid, "the request did not offer that protocol");
+    if (!body_over()) return refuse(Fault::refused, "the request's body has not been read to its end");
+    if (stopping()) return refuse(Fault::unavailable, "the HTTP server is stopping");
+    answered = begun = ended = true;
+    progress();
+    auto message = std::make_shared<bhttp::response<bhttp::empty_body>>(Status::switching_protocols, 11);
+    for (const auto& field : headers) message->insert(field.name_string(), field.value());
+    add_defaults(message->base());
+    // RFC 9110 8.6 and RFC 9112 6.1: neither goes with a 1xx.
+    message->erase(bhttp::field::content_length);
+    message->erase(bhttp::field::transfer_encoding);
+    message->set(bhttp::field::connection, "Upgrade");
+    message->set(bhttp::field::upgrade, protocol);
+    // A client that expects a 100 Continue gets it before the 101 (RFC 9110 7.8).
+    continue_then([](const std::string&) {});
+    after_interim([this, protocol, message, caller = std::move(caller), done = std::move(done)]() mutable {
+      if (closing) return contract::answer_now<Upgraded>(caller, std::move(done), Upgraded::failure(Fault::unavailable, "the connection has ended"));
+      bhttp::async_write(*stream, *message,
+                         [self = shared_from_this(), message, protocol, caller, done = std::move(done)](boost::beast::error_code error, size_t) mutable {
+                           contract::answer_now<Upgraded>(caller, std::move(done), self->changed(protocol, caller, error));
+                         });
+    });
+  }
+
+  // The 101 has gone, or has not: the exchange is over, and the connection is the new protocol's or
+  // nobody's.
+  Upgraded changed(const std::string& protocol, const asio::any_io_executor& caller, boost::beast::error_code error) {
+    if (error) {
+      abort();
+      return Upgraded::failure(contract::Fault::unavailable, "the 101 could not be written: " + error.message());
+    }
+    finish_exchange();
+    if (closing || stopping()) {
+      close();
+      return Upgraded::failure(contract::Fault::unavailable, "the connection ended as its protocol changed");
+    }
+    auto held = boost::beast::buffers_to_string(buffer.data());
+    buffer.clear();
+    const auto made = std::make_shared<CarriedStream>(stream, time, caller, protocol, std::move(held), shared_from_this());
+    carried = made;
+    return Upgraded::success(made->open());
   }
 
   // The exchange was dropped: 500 if nothing was begun, the connection closed if an answer was
@@ -779,6 +830,13 @@ void Exchange::end() {
   asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this)] { connection->end(of); });
 }
 
+void Exchange::upgrade(std::string protocol, Headers headers, asio::any_io_executor executor,
+                       std::function<void(contract::Outcome<std::shared_ptr<UpgradedStream>>)> done) {
+  asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this), protocol = std::move(protocol),
+                                       headers = std::move(headers), executor = std::move(executor),
+                                       done = std::move(done)]() mutable { connection->upgrade(of, protocol, headers, std::move(executor), std::move(done)); });
+}
+
 // --- The server --------------------------------------------------------------
 
 Server::Server(asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness, status::ScopedLogger logger)
@@ -823,14 +881,19 @@ void Server::stop(std::function<void()> done) {
     }
   }
   for (auto* listener : listeners) listener->stop_accepting();
-  // Each connection closes where it waits for a head; one in an exchange closes after its answer.
+  // Each connection closes where it waits for a head, or speaks another protocol; one in an exchange
+  // closes after its answer.
   {
     std::unique_lock lock(_shared->mutex);
     for (auto* connection : _shared->connections)
       asio::post(connection->executor(), [weak = connection->weak_from_this()] {
-        if (const auto live = weak.lock(); live && live->waiting_head) {
+        const auto live = weak.lock();
+        if (!live) return;
+        if (live->waiting_head) {
           live->waiting_head = false;
           live->close();
+        } else if (const auto carried = live->carried.lock()) {
+          carried->end("the HTTP server has stopped");
         }
       });
     _shared->finish_stop_locked(lock);

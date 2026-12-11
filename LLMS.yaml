@@ -243,7 +243,8 @@ interfaces:
     direction: provides
     description: >-
       An HTTP/1.1 server and client in C++, with routes, bodies streamed both
-      ways, forms, cookies and static files, and a deadline on every wait.
+      ways, forms, cookies and static files, connections handed over to another
+      protocol, and a deadline on every wait.
     limits:
       - name: Request head
         value: 16
@@ -256,6 +257,8 @@ interfaces:
       - path: dannan/http/server.h
         authority: normative
       - path: dannan/http/client.h
+        authority: normative
+      - path: dannan/http/upgrade.h
         authority: normative
     standards: [HTTP semantics, HTTP/1.1, HTTP cookies, Forwarded, TLS 1.3, TLS 1.2]
   - name: Listeners and connectors
@@ -369,8 +372,8 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc9110
     relationship: implements
     conformance: >-
-      What an API or a static site needs. Protocol upgrades are not offered,
-      and the client takes an interim answer such as 103 for the final one.
+      What an API or a static site needs, and protocol upgrades at both ends.
+      The client takes an interim answer such as 103 for the final one.
   - name: HTTP/1.1
     title: HTTP/1.1
     publisher: IETF

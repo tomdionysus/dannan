@@ -197,6 +197,14 @@
   `scheme()` now return references; the constructor, made only by the server, takes them.
 - Fixed: a read whose `Expect: 100-continue` answer cannot be written fails, once, saying why; it
   was left waiting.
+- Added: HTTP/1.1 Upgrade (RFC 9110 7.8). `http::Exchange::upgrade()` answers 101 and hands the
+  connection over as an `http::UpgradedStream`, with its TLS session and any bytes that came after the
+  head; `http::Client::upgrade()`, behind the `http::Upgrader` port, asks a server for one and gives
+  its answer, with the stream if it changed protocol. Every read and write has its own deadline, and
+  nothing is read until it is asked for. An upgraded connection stays under its listener's limits and
+  ends when its server or client does. Dannan authenticates nobody: check the caller before the
+  upgrade.
+- Changed: a 101 that answers `http::Client::send()`, which asked for no upgrade, is `Fault::invalid`.
 
 ### Adopting 0.15.0
 
