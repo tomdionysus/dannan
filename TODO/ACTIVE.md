@@ -1,12 +1,13 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:41Z by the build machines' clock.
+Last updated: 2026-12-11, 06:05Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop (48711961755, all 15 jobs).
   CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
-- **The atomic commit head, `build/wt-atomic` (e0651e5, local only), is green**; counts and the six causes are in COMPLETED.md, and the
+- **The atomic commit head, `build/wt-atomic` (local only), is green** at e0651e5 (d380d37 since: one
+  line of a test, for a compiler warning; built at landing); counts and the six causes are in COMPLETED.md, and the
   coordinating session has them (2026-12-11, 05:05Z). **Now: the reds, on build-3.** Each is the head with one rule taken out: the
   difference of the rule's old green and red trees, put on the head as a patch (`build/make_reds.sh`; trees in
   `/root/dannan-txn-src/reds/<name>`), and the concerned tests run on each (`red_queue.sh <queue> <red>...`, log
@@ -14,14 +15,19 @@ Last updated: 2026-12-11, 05:41Z by the build machines' clock.
   Judged: d1red and s3red (queue `one`) each fail their one expected test and pass 424; m2red fails
   `Registers.AChangeInOneRoundFollowsAMove` alone; s1broken fails four `Seeding.*`, and `SeedSending.ANodeWithANewerRecord*` and
   `Admission.WhatChangesAfterTheSeeding*`, which rest on the same rules; a3red fails the straggler's tests alone (three: one
-  `FormerMember`, two `Reconfiguration`). a2red and p5broken did not compile (their old patches clash with
-  the head), so they show nothing and run again as queue `four`, after `three` (`build/fourth_reds.py`). Queue `two`, running:
-  a2broken, g1red (`build/hand_reds.py`), gw1, gw2, gw3, sw1, sw2, sw3, fac1 (`build/new_reds.py`). Queue `three`, after it (`build/last_reds.py`, in place of the old
-  s2broken and adbroken): seed1 (page and batch bounds 64 times larger: `SeedSending.TheJoiningNodeIsSent*`, `LongNames*`), ad1 (no
-  settle, no `at_once`: `Admission.ASetChangedTwice*`, `NoMoreThanAtOnce*`), ad2 (an unfinished move left, an empty set taken:
-  `AnUnfinishedMove*`, `ADriverThatCrashes*`, `NoSetWanted*`), ad3 (no seeding, a newer set not learned: `LargeValues*`,
-  `AJoiningNodeOutOfReach*`, `ACatchUpThatFails*`, `ADriverThatIsBehind*`), ad4 (a throw not retried: `AWantedThatThrows*`). What the
-  others should show: step 4.
+  `FormerMember`, two `Reconfiguration`). Queue `two` (ended 06:03Z): a2broken fails 19, all of former members, stragglers and older
+  states; g1red the four `FormerMember.AMergingStore*`, `AnAcceptSays*` and `Seeding.AFormerMembersOlderState*`; gw1
+  `AMoveWhoseDriverDied*`, `Admission.AMoveEndsByItsFirstDriver*` and `ASlotMovesOntoANodeThatJoins`; gw2, gw3, sw1 and sw2 what step 4
+  expects; fac1 `RegistersTxn.AFacadeSays*` and `Stepwise.OneThatOutlivesItsAgreement*`. Two things open:
+  - **gw1 left `GivingWay.AOneRoundChangeGivesWayToAMove` green**, where it was expected red: find which rule that test stands on, and
+    see it fail without it, or say what it records.
+  - **sw3 crashed (139)** after three of its five tests had failed, so the rest were not seen: queue `five` (`build/sw3_again.sh`, after
+    `four`) runs the sweep's tests each in its own process (log `build/q-five.log`).
+  Running: queue `three` (`build/last_reds.py`): seed1 (page and batch bounds 64 times larger: `SeedSending.TheJoiningNodeIsSent*`,
+  `LongNames*`), ad1 (no settle, no `at_once`: `Admission.ASetChangedTwice*`, `NoMoreThanAtOnce*`), ad2 (an unfinished move left, an
+  empty set taken: `AnUnfinishedMove*`, `ADriverThatCrashes*`, `NoSetWanted*`), ad3 (no seeding, a newer set not learned: `LargeValues*`,
+  `AJoiningNodeOutOfReach*`, `ACatchUpThatFails*`, `ADriverThatIsBehind*`), ad4 (a throw not retried: `AWantedThatThrows*`). Then `four`:
+  a2red and p5broken, remade, as their old patches did not compile on the head.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
@@ -29,14 +35,17 @@ Last updated: 2026-12-11, 05:41Z by the build machines' clock.
 - **Step 7, the HTTP upgrade** (`feature/http-upgrade`, `build/wt-upgrade`, local only): two commits, the upgrade, and the client's interim
   answers (its two tests red without it in steps `upgrade1` and `upgrade2`). Green with both (build-3, step `upgrade3`, filter
   `Http*:CryptoOpensslCertificates*:SimNodes*`): 123 of 123. Ilmarinen was told the shape at 05:35Z. Left: its answer; the reds
-  below; the docs target, on the machine with doxygen; then both commits land here. One test is being added to, not committed yet: a
-  Content-Length and a Transfer-Encoding the caller gives do not go out on the 101.
+  below; the docs target once more on the landed tree (on this branch's base it fails only on the two comments 440cddb mended here); then
+  both commits land here. Not committed yet: tests of a Content-Length and a Transfer-Encoding the caller gives, which do not go out on
+  the 101, and of a server that stops, or a connection that fails, while the 101 or the 100 is being written.
 - **The malformed-certificate and the split's simulation tests** (step 8): committed, green in `upgrade3`. The split's tests record what the
   code does already, so none was red first.
-- **The reds of step 7 and of the certificate rules** are written, not run yet: two trees, `build/step7_reds.py` in `build/wt-upgrade`.
-  r1: the certificate rules, the server's refusals before a 101 and the client's checks of one. r2: the stream's own rules.
-  `build/step7-reds.sh` runs both on build-3, then the code as it is (claim "upgrade" there, log `build/q-step7.log`). Not taken out, so
-  not seen red: the refusal once an exchange is over, and what `changed()` does for a server that stops while the 101 is written.
+- **The reds of step 7 and of the certificate rules**: running on build-3 (claim "upgrade"). The first run hung in r1's server test, the
+  client waiting for an answer that the missing rule never gave, so each test now runs in a process of its own with a limit
+  (`build/each.sh`, `build/step7-reds2.sh` in `build/wt-upgrade`, log `build/q-step7b.log`): r1 (the certificate rules, the server's
+  refusals before a 101, the client's checks of one), r2 (the stream's rules), r3 (a server stopping or a connection closed around the
+  101; a key of no signature made here), then the code as it is. Seen red before it hung: the four certificate tests concerned and two of
+  `HttpUpgrade.*`. Not committed here yet: the test of an empty, an X25519 and an RSA key, which `issue_node` refuses.
 - **The ceiling work** (below, agreed for 0.15.0): committed on the local branch `feature/ceiling` (c00f3a8, `build/wt-ceiling`), on the
   counters' mend, which lands first. Green (105 of 105; with the command's tests 112 of 112), red on 0.14.2's clock (6 failed, 13 passed:
   100 restarts alone put the ceiling 200 s ahead, against a bound of 7 s), and the docs target passes. The coordinating session has the
@@ -188,7 +197,7 @@ and the rest).
        `Sweep.FinishesWhat*`. sw3 (five rules of the sweep): `Sweep.ANameOnlyPromised*`, `AStoreStill*`, `ASlotIsSwept*`,
        `TheCallersSets*`, `OnlyItsAnswer*`. fac1 (an ended agreement still opens): `RegistersTxn.AFacadeSays*`.
      - Judged already, as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red, p3green, p4red; and d1red, s3red,
-       m2red, s1broken, a3red ("In progress").
+       m2red, s1broken, a3red, and queue `two` but for sw3 ("In progress").
    - Then squash it onto this branch, build green, push, move this step to COMPLETED.md, and put `feature/admission` on the result
      with `git rebase --onto`.
    - **Confirmed by Mimir and Kvasir (2026-12-10)**, the additions in the design. Promised to Kvasir: `TxnId` begins with the begin
