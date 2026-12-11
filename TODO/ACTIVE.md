@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:26Z by the build machines' clock.
+Last updated: 2026-12-11, 06:31Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -8,23 +8,17 @@ Last updated: 2026-12-11, 06:26Z by the build machines' clock.
   CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
 - **The atomic commit head, `build/wt-atomic` (local only), is green** at e0651e5 (COMPLETED.md; the coordinating session has the counts). Since:
   d380d37, a line of a test; aa7a6bd, the one-round test; fe55fee, the sharpened `Admission.NoSetWanted*` (head 21 of 21); 3f66a7d, the merge of this
-  branch with the HTTP upgrade (not built yet). **The reds are all judged (COMPLETED.md) but for two tests to mend**, neither a fault of the code:
-  - **`Sweep.ASlotTheCallerSaysIsServedElsewhere*`** (seed 134, not committed) is wrong as written: it fails on sound code. A store whose slot is
-    settled says itself who serves it; the caller is asked only where there is no such record or a move is unfinished (agreement.cpp:3181). So
-    give node 1's store a slot with `pending_from` set (as `ANameOnlyPromised*` edits a store), and the caller a set without node 1. Then: green
-    on the head, red without line 3182 (sw4).
-  - **Two `TransactionProof.*` stay green on p5broken.** The stepwise one, by the probe: the owner's resolver is the test's, and seems to act
-    still after `crash(0)` on an answer under way (steps 24 to 34: only slot 0 was finished by another, yet slot 1 was resolved too); and it
-    resolves both slots in one step, so no death falls between them. Mend: the owner's resolver does nothing once it is dead, and takes a step
-    for each slot. The snapshot one: no wrong read over seeds 523 to 557, cause not shown. Likely the commit is never under way behind a reader:
-    add a test that holds the owner's accepts (`Cluster::hold`), takes the snapshot, then releases them. Each is to be red on p5broken, green
-    on the head.
-  Queue `eight` (build-3, claim "main", log `/root/dannan-txn/build/q-eight.log`): the head is 15 of 16, that sweep test alone failing, which shows it
-  wrong; sw4 runs still. Keep the claim for the mended tests' runs, then release it.
+  branch with the HTTP upgrade. **The reds are all judged (COMPLETED.md) but for two tests that were wrong as written**, neither a fault of the
+  code; queue `eight` has ended. Both are mended in `build/wt-atomic`, not committed, with a new proof beside them:
+  - `Sweep.ASlotTheCallerSaysIsServedElsewhere*` (seed 134): node 1's store now holds an unfinished move, so the caller is asked.
+  - `TransactionProof.AStepwiseOwnerThatDies*`: a dead owner's resolver does nothing, takes a step for each slot, and a death between the two
+    is required. New: `TransactionProof.ACommitOnItsWayGoesAboveASnapshotThatReadsItsRecordFirst` (seed 524); the old snapshot test stays.
+  Queue `nine` (build-3, claim "main", log `/root/dannan-txn/build/q-nine.log`): the head is green, 17 of 17. Still to come: sw4, red in the sweep
+  test only, and p5broken, red in `AnOwnerThatDies*`, `AStepwise*` and `ACommitOnItsWay*`. Then commit them, and copy them into the landing.
 - **The landing, `build/wt-land`, local branch `landing`** (cut from this branch at 93bea0a): the tree of `feature/admission` is staged, nothing
   committed. The commits, in order: (1) the agreement layer and transactions; (2) `Admission`, which nothing else names: admission.h, admission.cpp,
   sim_admission_test.cpp, docs/guide/admission.md, its design, and its lines in the three CMakeLists.txt, guide/index.md, founding.md and the
-  CHANGELOG; (3) the counters' mend (07b8f1d); (4) the ceiling (c00f3a8), with its line in docs/upgrading.md. Then one build of the top, the
+  CHANGELOG (`build/split.py` there takes them out for the first commit); (3) the counters' mend (07b8f1d); (4) the ceiling (c00f3a8), with its line in docs/upgrading.md. Then one build of the top, the
   concerned tests and the docs target; fast-forward this branch, push both remotes.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
@@ -64,7 +58,7 @@ Last updated: 2026-12-11, 06:26Z by the build machines' clock.
           ceiling on every node first, those that ran 0.9 to 0.11 or have crash-looped before any other.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. **Atomic commit**: the reds, then step 4 lands here as one commit, then `fix/sealed-counters`, then the ceiling work above.
+3. **Atomic commit**: the two mended tests' reds, then step 4 lands here as one commit, then `fix/sealed-counters`, then the ceiling work above.
 4. Steps 5 to 8.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
