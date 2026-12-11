@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:29Z by the build machines' clock.
+Last updated: 2026-12-11, 05:33Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -11,10 +11,11 @@ Last updated: 2026-12-11, 05:29Z by the build machines' clock.
   difference of the rule's old green and red trees, put on the head as a patch (`build/make_reds.sh`; trees in
   `/root/dannan-txn-src/reds/<name>`), and the concerned tests run on each (`red_queue.sh <queue> <red>...`, log
   `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
-  Queue `one` is done: d1red and s3red each fail their one expected test and
-  pass 424; a2red and p5broken did not compile (their old patches clash with the head: `Attempt::due`, an optional `met`), so they show
-  nothing and are made again by exact replacement (`build/fourth_reds.py`) and run as queue `four`, after `three`. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
-  g1red (`build/hand_reds.py`), and the newer rules' (`build/new_reds.py`): gw1, gw2, gw3, sw1, sw2, sw3, fac1. Queue `three`, after it (`build/last_reds.py`, in place of the old
+  Judged: d1red and s3red (queue `one`) each fail their one expected test and pass 424; m2red fails
+  `Registers.AChangeInOneRoundFollowsAMove` alone; s1broken fails four `Seeding.*`, and `SeedSending.ANodeWithANewerRecord*` and
+  `Admission.WhatChangesAfterTheSeeding*`, which rest on the same rules. a2red and p5broken did not compile (their old patches clash with
+  the head), so they show nothing and run again as queue `four`, after `three` (`build/fourth_reds.py`). Queue `two`, running: a3red,
+  a2broken, g1red (`build/hand_reds.py`), gw1, gw2, gw3, sw1, sw2, sw3, fac1 (`build/new_reds.py`). Queue `three`, after it (`build/last_reds.py`, in place of the old
   s2broken and adbroken): seed1 (page and batch bounds 64 times larger: `SeedSending.TheJoiningNodeIsSent*`, `LongNames*`), ad1 (no
   settle, no `at_once`: `Admission.ASetChangedTwice*`, `NoMoreThanAtOnce*`), ad2 (an unfinished move left, an empty set taken:
   `AnUnfinishedMove*`, `ADriverThatCrashes*`, `NoSetWanted*`), ad3 (no seeding, a newer set not learned: `LargeValues*`,
@@ -24,22 +25,19 @@ Last updated: 2026-12-11, 05:29Z by the build machines' clock.
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
   alone; one made for another reason takes it along.
-- **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): the header, the shared stream, the server's and the client's
-  parts, the build lists, the tests, the guide's line, LLMS.yaml and the CHANGELOG are written. First build, step `upgrade1` (build-3,
-  claim `upgrade`, filter `Http*`, logs `/root/dannan-crypto/build/c-upgrade1*.log`): compiles; the two interim tests red as they should be
-  without their mend; then a crash in `HttpUpgrade.AnExchangeAnsweredOrChangedAlreadyIsRefused`, so what follows it has not run. The fault
-  is the test's (by gdb): its `Told`, which holds the stream, is declared before the server and so outlives the io context. Declare it
-  after, there and in any other test that does the same; say in upgrade.h that a stream is let go before its io context. Next: that mend,
-  step `upgrade2` (with the certificates' tests, step 8), the commit; then `build/interim_mend.py`, run once, a commit of its own with its
-  CHANGELOG line and LLMS.yaml's sentence dropped. Ilmarinen is told the shape before it lands.
-- **The ceiling work** (below, agreed for 0.15.0): `build/wt-ceiling`, branch `feature/ceiling`, local only, on the counters' mend
-  (cherry-picked; the mend lands first). Written, uncommitted: the reserve's bound of 2 s, the plain file's reading shared by
-  the node and the tool (`identity/clock_ceiling`), `KeyCustody::counters`, which reads sealed counters under either custody version
-  and converts nothing, the command, all the tests, and the docs (the man page, README, clocks.md, CHANGELOG, LLMS.yaml). **Green:**
-  on build-2, step `c1`, 105 of 105, and step `c2`, with `ClockCeiling.*` and the two `KeyCustody.Counters*`, 112 of 112. **Red, on 0.14.2's clock** (build-2 `/root/dannan-creep`, the same tests over its hlc.cpp): 6 failed,
-  13 passed; 100 restarts alone put the ceiling 200 s ahead of the wall (the bound is 7 s), so the creep is proven, no longer only read.
-  Left: the docs target, the commit, telling the coordinating session, the run from an unpacked package (at packaging). One test changed
-  as the specification did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
+- **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): written whole, its tests, docs and CHANGELOG included. Step
+  `upgrade2` (build-3, filter `Http*:CryptoOpensslCertificates*`): 99 of 103 passed. Two of the four are the interim tests, red as they
+  should be without their mend. The other two are to be looked into: `HttpUpgrade.LettingTheLastReferenceGoClosesIt` (the reader is told
+  the peer closed, with ten bytes of what was written, and the writer is never told), and
+  `CryptoOpensslCertificates.ACertificateWhoseFieldsCannotBeReadIsRefused` (step 8; `Certificate` itself refuses one of the two made).
+  Then: the commit; `build/interim_mend.py`, run once, a commit of its own with its CHANGELOG line and LLMS.yaml's sentence dropped; a
+  green run; the docs target. Ilmarinen is told the shape before it lands.
+- **The split's simulation tests** (step 8): four written in sim_nodes_test.cpp (seeds 12 to 15), uncommitted, not compiled.
+- **The ceiling work** (below, agreed for 0.15.0): committed on the local branch `feature/ceiling` (c00f3a8, `build/wt-ceiling`), on the
+  counters' mend, which lands first. Green (105 of 105; with the command's tests 112 of 112), red on 0.14.2's clock (6 failed, 13 passed:
+  100 restarts alone put the ceiling 200 s ahead, against a bound of 7 s), and the docs target passes. The coordinating session has the
+  figures. Left: land it after step 4; the run from an unpacked package, at packaging, and word of it. One test changed as the
+  specification did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
@@ -231,7 +229,7 @@ and the rest).
    - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
      answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-   - Written on `feature/http-upgrade` (f318ec2 and uncommitted work, `build/wt-upgrade`), not compiled ("In progress"). Tell
+   - Written on `feature/http-upgrade` (f318ec2 and uncommitted work, `build/wt-upgrade`), see "In progress". Tell
      Ilmarinen of the shape before it lands: the executor given once, no bytes for the peer's end, and the extra `protocol` and
      `headers` arguments differ from its ask. The client's `protocol` may be a list, the preferred first. The rules, settled
      2026-12-10, are under Decisions.
@@ -239,8 +237,8 @@ and the rest).
      step, its own commit and test.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
-     crypto_openssl_certificates_test.cpp (written, uncommitted in `build/wt-crypto`, not compiled: the one file goes to
-     build-3's `/root/dannan-crypto` with step `upgrade2`, filter `Http*:CryptoOpensslCertificates*`; then each rule taken out once), each through `check_node` and each "not issued by this cluster's CA"
+     crypto_openssl_certificates_test.cpp (written, uncommitted in `build/wt-crypto`; two of
+     the three pass; then each rule taken out once), each through `check_node` and each "not issued by this cluster's CA"
      unless said: the two AlgorithmIdentifiers differ; parameters in both; unused bits in the signature; an ES256 signature that is
      not DER; a TBSCertificate whose length is indefinite, or written in more than four digits (both BER that OpenSSL may read:
      `der_header` refuses them); a key OpenSSL cannot read ("the certificate's key is not the verifier's algorithm"); and, signed by
@@ -251,8 +249,8 @@ and the rest).
      counts its own replica sets. No test shows it yet. (2) Which test shows a node that gave notice, then
      returned during a split unseen? It can vote on its own side, the documented return limit.
      None does: the partition design promises the sim tests of a drain then a split, and of a drain cancelled during a split.
-     Write both in sim_nodes_test.cpp (seeds 12 and 13): on each, the readings of both sides, and, for (1), that three drained nodes
-     of five still commit a change while they read leaving.
+     Written 2026-12-11, not compiled, with the design's other two (a split longer than the silence timeout; a node left alone by two
+     that drained): `SimNodes.ADrainThenASplit*`, `VotesTakenBackDuringASplit*`, `ASplitLongerThan*`, `ANodeLeftByTwo*`.
    - **docs/upgrading.md** is written. Left: `dannan-custody ceiling` on every node first, in its "Before the outage", with the
      ceiling work; a try of its commands, in order, on a 0.14.2 state directory before the tag.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
@@ -540,6 +538,8 @@ once they are on apt.
 
 ## Decisions
 
+- **An upgraded stream may outlive its server or client, but not the io context they ran on (2026-12-11).** upgrade.h states it as the
+  contract, with no guard. Reason: its socket and strand are the context's own objects, as with any Asio stream.
 - **The upgrade page promises no way back from 0.15.0 (2026-12-11).** 0.14 cannot open a version 2 custody, and putting back an older
   copy of the sealed counters could repeat a stamp. So docs/upgrading.md offers no rollback, rather than one nobody has tried.
 - **`dannan-custody ceiling` takes no lock (2026-12-11).** Every state file is replaced whole by a rename, so a read beside a running node

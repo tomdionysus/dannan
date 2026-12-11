@@ -3,6 +3,11 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: the docs target builds again, 2026-12-11
+
+440cddb, both remotes. It had failed on `feature/crypto-ports`: `dagda_owners_last` (sched/retained_memory.h) had no comment of its own,
+and `<name>` in supervise/node_program.h was read as an HTML tag. Comments alone changed.
+
 ## 0.15.0: the docs say what the wire and the algorithms are, 2026-12-11
 
 On `feature/crypto-ports`, both remotes (ffdbc91, 692e07c, aec3e81, 3442b94); docs alone, nothing built. The CHANGELOG now opens with the
