@@ -87,6 +87,23 @@ TEST(SimClock, ANodeFarAheadOfTheMajorityStopsIssuingStampsAndComesBack) {
   EXPECT_NO_THROW((void)nodes.node(2).context().hlc().now());
 }
 
+// A hook that issues a certificate for a node needs that node's time, and its configuration holds no clock.
+TEST(SimClock, ConfigureReadsTheClockOfTheNodeItConfigures) {
+  World world(19);
+  SimNodes nodes(world, 2, {}, 0, 0, false);
+  nodes.step_wall(1, 60'000);
+  std::vector<uint64_t> wall;
+  std::vector<contract::TimePoint> steady;
+  nodes.configure = [&](size_t i, NodeConfig&) {
+    wall.push_back(nodes.clock(i).unix_ms());
+    steady.push_back(nodes.clock(i).now());
+  };
+  nodes.start_all();
+  ASSERT_EQ(wall.size(), 2u);
+  EXPECT_EQ(wall[1], wall[0] + 60'000);
+  EXPECT_EQ(steady[1], steady[0]);
+}
+
 // What node `i`'s check on its clock says, with its reason.
 status::CheckState clock_check(SimNodes& nodes, size_t i) {
   for (const auto& check : nodes.node(i).context().readiness().checks())

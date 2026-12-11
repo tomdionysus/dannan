@@ -9,6 +9,7 @@
 - Breaking: `Node(io, ports, config)` takes a `dannan::Ports` (`dannan/ports.h`), which the root builds
   and keeps alive past the node: the steady clock, the wall clock, the environment, the files, the log
   and the `crypto::Suite`. `NodeConfig::time`, `wall` and `log` are gone.
+  In a simulated cluster a `SimNodes::configure` hook reads its node's clocks from `SimNodes::clock(i)`.
   `run_node_program(argc, argv, suite, spec, host)` takes the Suite and makes the other ports itself.
   `crypto::openssl::StandardSuite` is the stack's: ML-DSA-65, X25519MLKEM768, AES-256-GCM, HKDF, HMAC
   and SHA-384, Argon2id. README.md has a whole root.

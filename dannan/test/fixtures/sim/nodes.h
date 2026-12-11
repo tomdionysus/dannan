@@ -425,6 +425,9 @@ class SimNodes {
   // Every node's id, known before any starts (a genesis set names them).
   const std::vector<identity::NodeId>& ids() const noexcept { return _ids; }
   SimNetwork& network() noexcept { return _network; }
+  // Node `i`'s own clocks, steady and wall, the ones its Ports name. There before any node starts, so
+  // `configure` may read them: to issue a certificate in the world's time, say (0.15.0; Dagda's ask).
+  const NodeClock& clock(size_t i) const { return *_clocks.at(i); }
   // Steps node `i`'s clocks forward by `by_ms` (NodeClock::step).
   void step_clock(size_t i, int64_t by_ms) { _clocks.at(i)->step(by_ms); }
   // Steps node `i`'s wall clock alone, forward or back (NodeClock::step_wall).
