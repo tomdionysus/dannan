@@ -2,6 +2,19 @@
 
 Last updated: 2026-12-11, 13:20Z by the build machines' clock.
 
+**First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on this (2026-12-11, from the coordinating session).**
+- Three live nodes A, B, C; B and C reach each other only through A. B moved to 0.14.2 about 12:15Z; A and C run an older library, its version
+  to come from Ilmarinen. Since then Dagda's calls with a deadline of about 2.5 s time out between B and C (C about B, "entry": 0 to 2 an hour
+  before, 40 from 12:23Z to 13:00Z, 17 in the next 25 minutes; B about C, "ask": 24, then 11). A with B and A with C are ordinary. Load is
+  being checked; the cause is not proven. The swap is stopped. My advice sent: restart neither A nor C.
+- Owed, by reading alone: (1) what differs from the older version to 0.14.2 on sessions, relaying, flow control, priorities, timers and path
+  choice, and whether it can slow or lose a relayed call with one new end; (2) how B and C find each other again through A after B restarts, and
+  whether a stale session or route at C or A can live on, how long, and what ends it; (3) whether the relay has a limit that a restarted
+  end uses up and does not give back; (4) which metric or log line, readable without a restart, tells these apart; and the same for 0.15.0.
+- Known: from 0.14.0 to 0.14.2 the library changed in the HTTP server alone (changes of three lines or fewer still to check). From 0.13.1 to
+  0.14.0: `net/assembler`, `net/session`, `net/outbound.h`, `sched/retained_memory`, and Boost 1.83 to 1.92. 0.15.0 changes `reach/paths`,
+  `net/channel`, `net/client`, `net/server` and `node.cpp` as well.
+
 **In progress:**
 - **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 is under way. The gate
   passed whole on c8eda8e's code (COMPLETED.md).
