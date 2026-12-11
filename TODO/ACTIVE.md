@@ -1,23 +1,26 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 08:14Z by the build machines' clock.
+Last updated: 2026-12-11, 08:22Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-- **Step 6, the exports: landed** (0ff59f6 to 3be8e1f, COMPLETED.md). Dagda is told, links all its targets, tests and fuzzers against the
-  branch, and sends any symbol missing before the tag.
+- **Step 6, the exports: landed** (COMPLETED.md). Dagda's link check, part 1, passed (08:20Z): of the 187 symbols its 195 objects built
+  against fef4d9a need, 178 are exported, none is there but hidden, 9 are gone by a change of the API. Part 2, the real link of every target
+  on a throwaway branch, covers what the changed API makes it need; it asks us to wait for that before the tag.
+- **The changelog's gap, found by that list: closed.** It named neither the default clocks' nor the default file system's removal, and gave
+  `Node(io, suite, config)` where the code takes `Node(io, ports, config)`. Its other Breaking entries are to be read against the headers
+  once more before the tag.
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
 - **Next, the gate on this branch's head, each part under its own claim:** under way on the code of 3be8e1f since 08:13Z: TSan on build-2 (claim "tsan") and
   ASan on build-3 ("asan"), in `/root/dannan-0150-gate`, `build/gate-step.sh <step>`, log `build/gate-<step>.log` ending DONE. The full suite
-  waits for Dagda's link, which may still add a mark. The parts: 1) the full suite, arm64 release, warnings as errors;
+  waits for part 2 of Dagda's link, which may still add a mark; the fuzz targets, the docs target and the format check do not. The parts: 1) the full suite, arm64 release, warnings as errors;
   2) ASan with UBSan, then TSan (`SimClock.*` among it); 3) the fuzz targets run; 4) the docs target, not yet run over a866a00's and 0ff59f6's
   comments; the format check over the whole tree, with Debian 13's clang-format seen to agree; the CI steps in a trixie container;
   5) the report's figures (draft `build/wt-land/build/gate-report-0.15.0.md`). Then the private names out of this file and COMPLETED.md, the history
   rewrite, put to the maintainer before any force push, and the tag (step 8).
-- `feature/admission` with `build/wt-atomic`, and `feature/transact` (both local only) go once their content is seen to be in this branch.
 - **The history rewrite is rehearsed** on a local clone without remotes, `build/rewrite/` (`replace.txt`, `rehearse.sh`, `compare.py`): 1456
   commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed. Outside TODO/ it changes one comment each in
   placement-vectors.txt and membership_agreed_test.cpp. Left: the strings the coordinating session's search found in four more files (asked),
