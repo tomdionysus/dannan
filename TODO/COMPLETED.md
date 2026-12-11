@@ -4,6 +4,12 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0: `SimNodes::clock(i)` (2026-12-11)
+
+0da54da, Dagda's ask. `NodeConfig` lost its clocks in 0.15.0, so a `SimNodes::configure` hook that issues a certificate had no time to read.
+`SimClock.ConfigureReadsTheClockOfTheNodeItConfigures`; with `SimClock.*` and `SimNodes.*`, 34 tests ran, 34 passed (build-4). No red: without the
+accessor the test does not build.
+
 ## 0.15.0: a transaction's record is told to no host (2026-12-11)
 
 feb38f9. Found by reading; 0.15.0's own fault. `recover()` handed transactions' records to `on_register`, and anti-entropy counted them in a
