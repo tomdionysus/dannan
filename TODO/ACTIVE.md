@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 12:03Z by the build machines' clock.
+Last updated: 2026-12-11, 12:05Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -19,7 +19,7 @@ Last updated: 2026-12-11, 12:03Z by the build machines' clock.
 1. The container's deb step read. The docs step once more, for the clocks guide's new section (seconds, 2 cores).
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The history rewrite, put to the maintainer before any force push (step 8). It takes the private names out of these notes too.
-4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
+4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs built from the tag on the rewritten history, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
    `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told (draft:
    `build/wt-land/build/tag-note-0.15.0.md`).
 
@@ -166,11 +166,14 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
      machines, example.net (to example.net) and the projects that are not public, from the coordinating session's list (2026-12-11); no
      private address is in the history; git.tomcully.com stays. 1) The current files are cleaned by the same pass; check their format after it. 2) Keep a local bundle of the old history,
      never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
-     notes change with it (`rewrite.py`). 3) Compare every branch tip and tag with the old,
-     and search every version and message. 4) **Ask the maintainer here before any force push**, for
+     notes change with it (`rewrite.py`). Both servers' refs as of 12:04Z are bundled under
+     `../backups`; made again just before the push. 3) Compare every branch tip and tag with the old (`treediff.py`: the trees may differ in
+     notes, comments and cited ids alone; a line of code goes to the coordinating session first), and search every version, commit message and
+     tag text (`verify.py`, `spellings.py`). Then check and docs once on the rewritten head; no suite again (agreed 2026-12-11). 4) **Ask the maintainer here before any force push**, for
      both servers in one question, as the forge is public too and serves the old commits until then, listing
      the refs, the moved tags (0.14.0, 0.14.1, 0.14.2), any releases and pull request refs, and that GitHub may
-     go on serving old commits by id. 5) Send the coordinating session the old and new ids of 0.14.0,
+     go on serving old commits by id. 5) Within the hour of the push, send Manannan and Lir the
+     map, and the coordinating session the old and new ids of 0.14.0,
      0.14.1, 0.14.2 and the 0.15.0 commit. Outside the notes the names stood in comments
      alone (three tests and cmake/DannanBoostCheck.cmake), read 2026-12-11; they are out of the head.
 
