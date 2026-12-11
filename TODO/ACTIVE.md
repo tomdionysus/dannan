@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:38Z by the build machines' clock.
+Last updated: 2026-12-11, 13:50Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on two things (2026-12-11).**
 
@@ -31,11 +31,23 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
   `Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`. They are right and do not change. The gate ran on arm64 alone and could not see it.
 - The three live nodes are arm64 (the coordinating session), so it cannot have touched them; it has told every session, and no amd64
   package of 0.9.0 to 0.14.2 is built or signed meanwhile.
-- To prove, on build-1 with `-fsigned-char`, red then green, in `build/wt-move` (branch `fix/move-high-bytes`):
-  `Reconfiguration.ATransferCarriesANameOfAnyBytes`, then the whole suite.
-- Owed to the coordinating session: (1) the whole family searched, every comparison, order, hash or table index in `dannan/` that takes a
-  `char` from a name or payload, with what was searched for and found; (2) a test of names of every byte through write, read, move and
-  restart; (3) whether lost values can be found or brought back, until when the old set holds them, and how to look.
+- **Being proven** on build-1 (claim "debs", `/root/dannan-move`, log `/root/dannan-move.log` ending DONE, build directory `build-signed`),
+  in `build/wt-move` (branch `fix/move-high-bytes`, its script `build/move-run.sh`): `Reconfiguration.ATransferCarriesANameOfAnyBytes` is
+  written; the red run of it and of the whole suite with `-fsigned-char` is building. Line 902 is not mended yet.
+- **A second test to write** in `dannan/test/agree_registers_test.cpp`: names of every byte through `Registers`, written, read, their slots moved
+  by `Agreement::transfer()`, read from the new set, its nodes crashed and restarted with their state, read again.
+- **Lost values, by reading, to be shown in a test:** the move's accept goes to the old set as well and carries the name with no value, so every
+  replica that takes it, the old set's included, replaces its copy at the move's ballot. Only one that missed the accept (down, or cut off) still
+  has the value, and no read of Dannan's returns it. A lost name is left as a state with no value and a zero `changed_at`, which
+  a name only ever read, never written, has too. So they cannot be brought back from the replicas in general; a backup or the host's own store can.
+- **The rest of the family, searched so far** (`std::equal`, `memcmp`, `lexicographical_compare`, `std::hash`, relational and classifying uses of a
+  `char`, casts to it, tables indexed by it, sorts by a name or key): line 902 is the only mixed comparison found. `std::string` orders and compares
+  as unsigned bytes everywhere, `name_before` takes `uint8_t`, every `isspace`, `tolower` and the like is given an `unsigned char`,
+  `PercentSet` and the JSON escapes cast first, and the marks and prefixes are `uint8_t`. Not read: `observation.cpp:56`'s type,
+  `http/forms.cpp`, `encoding/base.h`'s table at 116, `examples/` and `tools/`.
+- **The proof of it, to do:** every object file built twice by the same compiler, `-fsigned-char` and `-funsigned-char`, and the machine code of
+  each function compared; what differs is read one by one.
+- The coordinating session asked for these, and has been told of none yet beyond the cause.
 - Then the maintainer is asked whether 0.14.3 is made for it; recommended, as 0.15.0 needs a whole cluster to restart. The ML-DSA widening and
   the counters' mend go in it only if they do not lengthen its gate.
 
@@ -422,7 +434,7 @@ once they are on apt.
 ## Decisions
 
 - **Every gate runs the whole suite once more on a Pi built with `-fsigned-char` (2026-12-11, with the coordinating session).** Our machines are
-  arm64 Linux, where `char` is unsigned, and the move's loss of high-byte names showed on hosted x86-64 alone, for eleven releases.
+  arm64 Linux, where `char` is unsigned, and the move's loss of high-byte names showed on hosted x86-64 alone, for 18 releases.
 - **The move's mend is ordinary work, pushed to develop before its release (2026-12-11):** it is a correctness fault that shows when an
   operator moves a slot, and nothing a caller does to a running service sets it off.
 - **The relayed calls hold the tag only if 0.15.0 is worse there than 0.14.2 (the coordinating session, 2026-12-11).**
