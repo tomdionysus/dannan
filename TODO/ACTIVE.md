@@ -1,14 +1,14 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:55Z by the build machines' clock.
+Last updated: 2026-12-11, 05:00Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop (48711961755, all 15 jobs).
   CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
-- **The atomic commit head, `build/wt-atomic` (a7ce0ba and a docs commit on it, local only), is being built** on build-3 (step `headgreen`, then its concerned tests). The last built head, 070897f, passed 433
-  of the 439 tests concerned (step `concerned`), the move that ends by its first driver on all 100 seeds among them. The six failures are
-  mended in a7ce0ba. On build-3: tree `/root/dannan-txn`, runner `/root/dannan-txn-run.sh <step> <filter or ->`, logs
+- **The atomic commit head, `build/wt-atomic` (a7ce0ba and a docs commit on it, local only), is green** on build-3 (step `headgreen`:
+  458 of 458 concerned tests). Its one full suite runs now (step `headfull`); then the reds, then it lands. The head before it, 070897f,
+  passed 433 of 439. On build-3: tree `/root/dannan-txn`, runner `/root/dannan-txn-run.sh <step> <filter or ->`, logs
   `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes go to the coordinating session with the mends, once the head is green:**
   1. `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary`: the specification changed (a stored state counts only for its set,
      `set_version`), and the state built by hand had none. The test gives it the set's version.
@@ -34,8 +34,10 @@ Last updated: 2026-12-11, 04:55Z by the build machines' clock.
   mend is not, so that the first build shows them red; the mend is a commit of its own. Ilmarinen is told the shape before it lands.
 - **The ceiling work** (below, agreed for 0.15.0): `build/wt-ceiling`, branch `feature/ceiling`, local only, on the counters' mend
   (cherry-picked; the mend lands first). Written, uncommitted, not compiled: the reserve's bound of 2 s, the plain file's reading shared by
-  the node and the tool (`identity/clock_ceiling`), and `KeyCustody::counters`, which reads sealed counters under either custody version
-  and converts nothing. Left: the command, its tests, the docs; the creep test seen red on 0.14.2's code.
+  the node and the tool (`identity/clock_ceiling`), `KeyCustody::counters`, which reads sealed counters under either custody version
+  and converts nothing, the command, and the tests of the command and the clock. Left: unit tests of the two identity parts, the docs,
+  the build (build-2), the creep test seen red on 0.14.2's code, the run from an unpacked package. One test changed as the specification
+  did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
