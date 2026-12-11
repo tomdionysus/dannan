@@ -4,6 +4,12 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0's gate: the release step on the final code (2026-12-11)
+
+0da54da, arm64, g++, warnings as errors, `tools/ci.sh release` in a fresh tree: 1952 tests of 235 suites ran, 1952 passed, none skipped, no
+warning (build-4, 09:32Z to 09:56Z). The export check: 1447 of Dannan's symbols exported, and nothing that is not its interface. Among the
+tests: both `RecordsLeft.*`, `SimClock.ConfigureReads*`, both `Recovery.MembersThat*`, and Lir's four split tests of `SimNodes`.
+
 ## How a clock's ceiling gets far ahead (2026-12-11)
 
 The coordinating session's question, answered by reading and, for restarts, reproduced on 0.14.2's clock.
