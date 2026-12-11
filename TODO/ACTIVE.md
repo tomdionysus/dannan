@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 10:37Z by the build machines' clock.
+Last updated: 2026-12-11, 10:48Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -18,7 +18,9 @@ Last updated: 2026-12-11, 10:37Z by the build machines' clock.
   - passed on earlier code (COMPLETED.md): the release step and TSan on 0da54da, 1952 each; the six fuzz targets.
 
 **Next, in order:**
-1. A finding of the gate is reported, proven and mended, test first; then that code is the final code.
+1. Clang's build read: with no more errors, `crypto_openssl_test.cpp` is committed and that is the final code; otherwise all it finds is
+   mended first and ASan starts again. Then the release step (build-4) and TSan (build-2) whole on it, and the format check. The container's
+   clang step is run again only if its result could differ from build-2's, which has the same clang 19.
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The private names out of this file and COMPLETED.md; the history rewrite, put to the maintainer before any force push (step 8).
 4. The coordinating session told; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
@@ -195,6 +197,13 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   servers prefix; GET does not imply HEAD. Ilmarinen's item 10 test waits for it.
 - **D11 constants**, if ready: Aonbharr's `MemoryOwner` range (beside Dagda's 257-271 and
   Ilmarinen's from 272) and its block of message types from 512, in the registry header.
+- **`sim::Disk`: a failed sync whose bytes stay readable** (Dagda, 2026-12-11; proposed, to confirm). Linux may mark the pages clean: reads
+  return them, the next sync succeeds and writes nothing, a power cut loses them. The fixture only drops them or keeps them dirty. The rule: a
+  later sync keeps only what was written again, by byte range. Dagda wraps its own until then.
+  - By reading, Dannan's files are not exposed: `durable_file.cpp` renames a temporary only once its sync succeeded, and nothing durable is
+    an appended log opened again. Not settled: a directory's sync that fails after the rename, as a restart in the same boot then reads a
+    name that may not be durable (the sealed counters and the clock's ceiling). To be tested with the mode; proven to lose data
+    before the tag, it is 0.15.0's.
 - Lir: DTLS and UDP for `dannan::listen` stay unscheduled until a consumer needs them; the
   helper's retire command (`lir-node --retire` carries it until then).
 
@@ -245,7 +254,7 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - **Macha**: D1's design note, after 0.15.0.
 
 **Waiting on the maintainer**
-- **0.16.0's two agreement items** above, and Aonbharr's Host and absolute-form work: confirm.
+- **0.16.0's two agreement items** above, Aonbharr's Host and absolute-form work, and `sim::Disk`'s new mode: confirm.
 - **Dependabot:** Dannan's two pull requests (actions/checkout 4 to 7, codecov-action 5 to 7) are
   held.
 - **The open defect:** a retiring session can close "peer closed" instead of "retired".
