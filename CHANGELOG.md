@@ -1,6 +1,6 @@
 # Current release
 
-## 0.15.0 (in progress): crypto behind ports, post-quantum by default
+## 0.15.0: crypto behind ports, post-quantum by default
 
 - Breaking: nodes speak wire version 3 alone, so every node of a cluster stops and restarts on
   0.15.0 together: one left on 0.14 or earlier is refused, and refuses (docs/upgrading.md). Session keys come from
