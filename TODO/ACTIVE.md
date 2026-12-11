@@ -6,19 +6,29 @@ Last updated: 2026-12-11, 04:25Z by the build machines' clock (about).
 - 0.14.2's staging: CI run 48706809203 and CodeQL 48706809177 are green on e29872a, every job. The ten debs are in
   `tomcully-apt/incoming/dannan/0.14.2/`, sums taken. The two packaged arm64 libraries are being compared on build-2
   (`/root/dannan-pkgabi-0.14.2`, `out.log`).
-- The mends in `build/wt-atomic` (070897f) are built on build-1 without an error, 205 of 205, 2 cores claimed until 05:12Z: in
-  `/root/dannan-txn`, by `/root/dannan-txn-run.sh <step> <filter or ->` (logs `build/t-<step>.log`, `-build.log`, `-run.log`). The tests
-  concerned run next (step `concerned`), then the whole suite. Two warnings to mend: `telemetry.cpp:308/319` (a shadowed `held`) and
-  `sim_agreement_test.cpp:2335` (an ambiguous else).
+- The mends in `build/wt-atomic` (070897f) are built, 205 of 205, and the tests concerned ran on build-1 (step `concerned`, claim
+  released): **433 of 439 pass, the move that ends by its first driver on all 100 seeds among them; 6 fail.** Tree `/root/dannan-txn`, runner
+  `/root/dannan-txn-run.sh <step> <filter or ->`, logs `build/t-<step>.log`, `-build.log`, `-run.log`. In hand, each to be explained before
+  it is mended:
+  - `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary` (agree_caspaxos_test.cpp:299): its stored state has no `set_version`, and
+    one older than the serving set's no longer counts (`counts_for`, caspaxos.h:116), so the test's state is probably what is out of date.
+  - `Sweep.EndsToldWhenItsAgreementGoes` (agree_transaction_sweep_test.cpp:398): told `whole`, with no reason, after the crash.
+  - `Admission.ASlotMovesOntoANodeThatJoins` (sim_admission_test.cpp:247): nodes 1 and 2 still list a slot 1 s after the move.
+  - `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode` (sim_agreement_test.cpp:2095): the forget says not every replica holds the
+    tombstone.
+  - `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate` (:2237): the joining node never has the value.
+  - `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver` (:2260): the writer waited 50 ms, not the hold.
+  Two warnings to mend with them: `telemetry.cpp:308/319` (a shadowed `held`) and `sim_agreement_test.cpp:2335` (an ambiguous else).
 - The format check, mended at aaa8f30, passes over 0.14.2's tree: 345 files with the header block, 344 formatted (the 345th is
   `version.h.in`; only `third_party/` is left out). Over 0.15.0's it failed on five files, now mended: `membership.{h,cpp}`,
   `class_gate.h`, `worker_pool.h`, and `nist_acvp.h`, whose vectors are kept a case to a line by `clang-format off`.
 - In `build/wt-crypto`, not committed, two more commits to be:
   - A refused certificate says what was found, RSA only where it is RSA (Aonbharr through the coordinating session, 2026-12-11):
     `identity::refused_algorithm`. Code, CHANGELOG and tests are in the tree (`Certificate.ARefusedAlgorithmIsNamedForWhatItIs`,
-    `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`). On build-3, 2 cores claimed until 05:24Z,
-    `/root/dannan-crypto`: the red build runs (step `refred`: the old code and a stub laid over the tree), then green with the tree as it is,
-    by `/root/dannan-crypto-run.sh <step> <filter>`.
+    `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`). Red on build-3 with the old code: those three alone, 22 others
+    pass. Green runs there (`/root/dannan-crypto`, step `refgreen`, 2 cores claimed until 05:24Z), by
+    `/root/dannan-crypto-run.sh <step> <filter>`, with the counters' four tests red in it. A server with nothing but RSA ends the handshake
+    before any certificate comes, so there the reason stays the alert.
   - Node-local counters whose write fails (Manannan, by reading, 2026-12-11; confirmed by reading): `SealedCounters::advance` throws and
     yet reads back as moved; the same advance tried again returns as durable with nothing written; `rekey` keeps the new key. In every
     release from 0.8.0 to 0.14.2 (the file is the same in all). Our own caller is the hybrid clock's ceiling on a node with custody,
