@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 01:50Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 01:57Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
@@ -17,7 +17,8 @@ give-way rule come next there.
    Until it is staged it comes before all other work, the mends included. The fixes and their tests are committed there (9a802aa,
    99d28d2), and so is the release text (e29872a: the CHANGELOG, the version numbers, `LLMS.yaml` checked); all local only. The
    tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. With the
-   fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`).
+   fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`):
+   the whole suite in release passed (1447, and one root skip, still to be run once as nobody); ASan, TSan and abidiff follow.
    - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
      replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
@@ -202,8 +203,11 @@ found to call it.
        no value, and only a purge drops the state, so every transaction leaves its record's name and ballots on every replica, without
        bound. 0.15.0 brings it in. **Decided:** records are purged in batches, as a purge raises the space's floor and makes other
        names' next one-round change miss: the owner forgets its cleared records 64 to a slot at a time, and `txn_sweep()` the rest.
+       The names waiting are capped for the space too (4096; past it the slot with the most goes), both as `AgreementTuning` fields.
+       The purge declines a batch in which any name holds a value again.
      - **The sweep's shape:** it lists each slot's reserved names from this node's own store. A majority holds every record, so a call
        on each member finds them all. One record at a time, one deadline for the whole, evidence of what was finished, left and not read.
+       A state with only a promise is left alone. Nothing of it is written yet; its tests come first.
      - **The code, `ASlotMovesOnto*`: a move is starved by several writers** (measured 2026-12-11, ten seeds, a temporary test): no
        writers 154 to 177 ms; one writer 185 to 360 ms; three writers 307 to 4230 ms and up to 693 prepares. A longer retry pause
        does not cure it. Without 5d53cb5's extra round trip, three writers: 326 to 2565 ms, up to 383 prepares. So the weakness is
@@ -633,6 +637,11 @@ once they are on apt.
   stamps are refused by every peer anyway, so the node says so at once. Reads and other nodes go on. In 0.15.0.
 - **Leftover transaction records are finished by a call, not a timer** (2026-12-11). Only an owner's death between its last give-back
   and its clear leaves one, so it is rare; a timer would cost every space a listing of its names.
+- **Cleared transaction records are purged in bounded batches, by a purge that declines a name holding a value** (2026-12-11).
+  Deleting a committed record before its intents are resolved would lose the commit. 64 names to a slot alone would be a large
+  bound over 8192 slots, hence the cap for the space; both are settings, as a host may want others. A batch that fails is left to
+  `txn_sweep()`, so a node's memory stays bounded while a replica is away. The sweep leaves a state that holds only a promise, as
+  an owner may be laying that record at that moment.
 - **Symbols are hidden by default and the interface marked `DANNAN_API`; no linker version script** (2026-12-10). An io context
   passes between libdannan and its host, so Asio's service ids and per-thread call stacks must be one copy; a script that kept
   only Dannan's names would split them. The export check allows weak std, Boost and yaml-cpp instances for the same reason.
