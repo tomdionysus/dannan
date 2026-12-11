@@ -1,14 +1,14 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:45Z by the build machines' clock.
+Last updated: 2026-12-11, 04:50Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
-  (789abbf) and into this branch (f318ec2), both on both remotes. CI 48711961755 runs on develop and must pass; it is then
-  reported to the coordinating session. CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
-- **The atomic commit head, `build/wt-atomic` (a7ce0ba and a docs commit on it, local only), is committed and not built.** The last built head, 070897f, passed 433
+  (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop (48711961755, all 15 jobs).
+  CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
+- **The atomic commit head, `build/wt-atomic` (a7ce0ba and a docs commit on it, local only), is being built** on build-3 (step `headgreen`, then its concerned tests). The last built head, 070897f, passed 433
   of the 439 tests concerned (step `concerned`), the move that ends by its first driver on all 100 seeds among them. The six failures are
-  mended in a7ce0ba. Next on build-3: tree `/root/dannan-txn`, runner `/root/dannan-txn-run.sh <step> <filter or ->`, logs
+  mended in a7ce0ba. On build-3: tree `/root/dannan-txn`, runner `/root/dannan-txn-run.sh <step> <filter or ->`, logs
   `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes go to the coordinating session with the mends, once the head is green:**
   1. `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary`: the specification changed (a stored state counts only for its set,
      `set_version`), and the state built by hand had none. The test gives it the set's version.
@@ -29,10 +29,11 @@ Last updated: 2026-12-11, 04:45Z by the build machines' clock.
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
   alone; one made for another reason takes it along.
 - **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): the header, the shared stream, the server's and the client's
-  parts, the build lists and the tests are written; nothing is compiled. Next a build, then the docs, LLMS.yaml and the CHANGELOG.
+  parts, the build lists and the tests are written; nothing is compiled. The client's connection shares its exchange's strand. The tests of
+  the interim answers are written, their mend is not, so that the first build shows them red. Then the docs, LLMS.yaml and the CHANGELOG.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
-1. **0.14.2: staged and reported** (COMPLETED.md). Left: CI on develop, and the maintainer's publishing.
+1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
 2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md), and merged into `build/wt-atomic` (d8310d6, with the
    applied window and the HTTP fixes; built there, 070897f).
    - **A ceiling far ahead (the coordinating session's question, 2026-12-11; read, answered, nothing built):**
