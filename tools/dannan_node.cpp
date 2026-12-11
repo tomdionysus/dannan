@@ -31,7 +31,7 @@
 //   dannan-node --cluster-state DIR --init-custody CUSTODY
 //   dannan-node --cluster-state DIR --show-identity CUSTODY
 //
-// Certificates (wire version 2): --init-custody makes the node's key custody (under a
+// Certificates: --init-custody makes the node's key custody (under a
 // credential, printing the new root, hex, for `systemd-creds encrypt`); --show-identity
 // prints its node id and public key as JSON, for `dannan-ca issue`; the identity settings run
 // it on the certificate dannan-ca issued, no_cluster_key by certificate alone. CUSTODY is
