@@ -40,14 +40,20 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
   replica that takes it, the old set's included, replaces its copy at the move's ballot. Only one that missed the accept (down, or cut off) still
   has the value, and no read of Dannan's returns it. A lost name is left as a state with no value and a zero `changed_at`, which
   a name only ever read, never written, has too. So they cannot be brought back from the replicas in general; a backup or the host's own store can.
-- **The rest of the family, searched so far** (`std::equal`, `memcmp`, `lexicographical_compare`, `std::hash`, relational and classifying uses of a
-  `char`, casts to it, tables indexed by it, sorts by a name or key): line 902 is the only mixed comparison found. `std::string` orders and compares
-  as unsigned bytes everywhere, `name_before` takes `uint8_t`, every `isspace`, `tolower` and the like is given an `unsigned char`,
-  `PercentSet` and the JSON escapes cast first, and the marks and prefixes are `uint8_t`. Not read: `observation.cpp:56`'s type,
-  `http/forms.cpp`, `encoding/base.h`'s table at 116, `examples/` and `tools/`.
-- **The proof of it, to do:** every object file built twice by the same compiler, `-fsigned-char` and `-funsigned-char`, and the machine code of
-  each function compared; what differs is read one by one.
-- The coordinating session asked for these, and has been told of none yet beyond the cause.
+- **Who sets it off, by reading:** the node that carries the names, which is the one that asked for the move or any node whose own call meets the
+  move unfinished and finishes it (`agreement.cpp:1246-1253`, then 1009). One node with a signed `char` among others is enough. The library moves
+  slots only when a host calls `found_on()` or `transfer()`, and, unreleased, through `Admission`.
+- **Until the mend, the advice:** move no slots, from any node, while any node running the agreement has a signed `char`; a backup first if one must
+  be moved. Keep, not wipe, the store of a node that was down or cut off during a move. A loss can be neither detected for certain nor read back.
+- **The mend's shape:** each answer's state is filed under its own name in the string-keyed map, so no second comparison of bytes is left and a
+  name read cannot come out without its state. An acceptor cannot object: it may rightly hold a value no majority took.
+- **The rest of the family:** the pattern search of `dannan/` outside the tests, `examples/` and `tools/` is done: line 902 is the only mixed
+  comparison, and no ordering found differs between machines. **The proof of it, to do:** `build/wt-move/build/char-sign.py` compiles every library
+  file with `-fsigned-char` and `-funsigned-char` and compares each function's machine code; what differs is read one by one.
+- **CI on develop (fb71a36c) has ended:** the six x86-64 jobs that run the suite fail, each on the same four tests and no others (1949 of 1953);
+  every arm64 job passed.
+- The coordinating session has been told all of this; it waits for the red result, the mend, the green runs and the comparison. Ilmarinen has the
+  package's compiler and flags.
 - Then the maintainer is asked whether 0.14.3 is made for it; recommended, as 0.15.0 needs a whole cluster to restart. The ML-DSA widening and
   the counters' mend go in it only if they do not lengthen its gate.
 
