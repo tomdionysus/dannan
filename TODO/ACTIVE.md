@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:12Z by the build machines' clock.
+Last updated: 2026-12-11, 05:15Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -12,22 +12,27 @@ Last updated: 2026-12-11, 05:12Z by the build machines' clock.
   `/root/dannan-txn-src/reds/<name>`), and the concerned tests run on each (`red_queue.sh <queue> <red>...`, log
   `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
   Queue `one`: d1red, s3red, a2red, p5broken; d1red is judged, as expected. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
-  g1red (`build/hand_reds.py`), and the newer rules' (`build/new_reds.py`): gw1, gw2, gw3, sw1, sw2, sw3, fac1. Left to make: s2broken and adbroken
-  (their old patches, 101 and 214 lines, are in `/root/dannan-txn-src/patches/`). What each should show: step 4.
+  g1red (`build/hand_reds.py`), and the newer rules' (`build/new_reds.py`): gw1, gw2, gw3, sw1, sw2, sw3, fac1. Queue `three`, after it (`build/last_reds.py`, in place of the old
+  s2broken and adbroken): seed1 (page and batch bounds 64 times larger: `SeedSending.TheJoiningNodeIsSent*`, `LongNames*`), ad1 (no
+  settle, no `at_once`: `Admission.ASetChangedTwice*`, `NoMoreThanAtOnce*`), ad2 (an unfinished move left, an empty set taken:
+  `AnUnfinishedMove*`, `ADriverThatCrashes*`, `NoSetWanted*`), ad3 (no seeding, a newer set not learned: `LargeValues*`,
+  `AJoiningNodeOutOfReach*`, `ACatchUpThatFails*`, `ADriverThatIsBehind*`), ad4 (a throw not retried: `AWantedThatThrows*`). What the
+  others should show: step 4.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
   alone; one made for another reason takes it along.
 - **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): the header, the shared stream, the server's and the client's
-  parts, the build lists, the tests, the guide's line, LLMS.yaml and the CHANGELOG are written; nothing is compiled. The tree is on build-3 and
-  waits in the queue for two cores (claim `upgrade`), then step `upgrade1` with `Http*`. The tests of the interim answers are written, their
+  parts, the build lists, the tests, the guide's line, LLMS.yaml and the CHANGELOG are written; its first build is on build-3
+  (claim `upgrade`, step `upgrade1`, filter `Http*`, logs `/root/dannan-crypto/build/c-upgrade1*.log`). The tests of the interim answers are written, their
   mend is not, so that the first build shows them red; the mend is a commit of its own. Ilmarinen is told the shape before it lands.
 - **The ceiling work** (below, agreed for 0.15.0): `build/wt-ceiling`, branch `feature/ceiling`, local only, on the counters' mend
   (cherry-picked; the mend lands first). Written, uncommitted: the reserve's bound of 2 s, the plain file's reading shared by
   the node and the tool (`identity/clock_ceiling`), `KeyCustody::counters`, which reads sealed counters under either custody version
   and converts nothing, the command, all the tests, and the docs (the man page, README, clocks.md, CHANGELOG, LLMS.yaml). Building on
   build-2 (step `c1`, logs `/root/dannan-ceiling/build/l-c1*.log`); `ClockCeiling.*` and the two `KeyCustody.Counters*` were written after
-  that sync and go in step `c2`. Left: both green, the creep test seen red on 0.14.2's code, the docs target, the run from an unpacked
+  that sync and go in step `c2`. The creep test on 0.14.2's
+  code starts by itself after `c1` (`/root/dannan-creep/creep.log`). Left: both green, the creep test judged, the docs target, the run from an unpacked
   package (at packaging), the commit. The coordinating session has the reserve's cost and the changed test. One test changed as the specification
   did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
 
@@ -237,7 +242,11 @@ and the rest).
      `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
      of 2026-12-10, relayed by the coordinating session; the steps are in
      `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step.
-     0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. Left: 0.15.0's text.
+     0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. The wire, the algorithms and the
+     standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. Left: what steps 4 to 7 add, the
+     version strings (also README, docs/building.md, docs/packaging.md), and the whole read before the tag.
+   - **docs/upgrading.md**, from the design's "The restart-together procedure": to be written, with the ceiling read first on every node,
+     what a recovering member costs (below, "Owed to the gate report"), and what changes for a program that builds on Dannan.
      Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
      integration route, contract, outside standard with honest conformance (the cryptographic
      ones included), package, dependency, component and document, with real limits and non-goals,
