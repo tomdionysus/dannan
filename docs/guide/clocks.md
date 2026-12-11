@@ -76,6 +76,11 @@ fast now is the second rule's business: past two seconds (`cluster.clock_offset_
 of the roster, the node is not ready and `now()` throws the same error, with another message. Putting
 that clock right can then bring on the third rule, if the node stamped while it was fast.
 
+The second rule ends by itself once the clock is right, within about eight heartbeats, if enough peers
+answer. A silent peer still counts with the last offset measured, and in 0.15.0 that offset may be from when
+this node's clock was wrong. So if the clock is right, peers are down and the log still has no line saying
+that the clock is back within bounds, restart the node: the offsets are kept in memory only.
+
 **What the operator does.** The log has one WARN when it begins, and the check `dannan.clock` reads
 degraded until it ends.
 

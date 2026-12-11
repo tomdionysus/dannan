@@ -4,10 +4,21 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
-## 0.15.0's gate: clang and TSan on the final code (2026-12-11)
+## 0.15.0's gate on the final code (2026-12-11)
 
 c8eda8e, build-2.
 - **TSan, the whole suite:** 1953 tests of 235 suites ran, 1953 passed, no warning; `SimClock.WaitsMayBe*` ran (11:24Z).
+- **ASan with UBSan, the whole suite (build-3):** 1953 tests ran, 1953 passed, no finding and no leak (11:30Z).
+- **The release step in a fresh build (build-3):** 1447 symbols, none that is not interface; 1953 tests, 1953 passed (11:34Z).
+- **A ceiling that a 0.14.2 node sealed under custody,** from both releases' packages (build-4, `build/kept-ceiling/sealed/`): a 0.14.2 node
+  under a systemd credential issued one stamp, and the new `dannan-custody ceiling` read it from `identity/counters`: exit 0 and 1.9 s ahead
+  with the clock right, exit 3 and 3 601 926 ms ahead with it an hour fast, exit 1 without the credential, saying to give it. Before any
+  stamp it says that none is held. The state was unchanged by it.
+- **The read after a finished move through the new set** is `FormerMember.AFinishedMovesJoiningNodeHidesNoValueItWasNotGiven`: the move is
+  settled, the new set is nodes 1 to 3, node 2 is cut off from the reader and node 0 is dead, so the majority is the reader and the joining
+  node, and the value comes back. No test was added.
+- **The rewrite rehearsed again** with all three live hosts' names in its rules: 1421 commits, 71 refs, none wrong; none of the three is left
+  in any blob or message.
 - **clang 19, warnings as errors:** everything built. The step then stopped at the export check, before its tests, on three weak symbols of
   Asio's: two with C names, and one whose mangled name c++filt leaves as it is. The check was at fault, not the library. Mended (7e95dbb): red
   and green on clang's library, and on small libraries with one planted symbol each, where the three pass and five others (a strong one of
@@ -15,7 +26,7 @@ c8eda8e, build-2.
   1953 passed (11:07Z).
 - clang exports 1519 strong symbols of Dannan's and g++ 1447. The names are the same: clang marks the type information, its name and the
   vtable of 24 classes strong, g++ weak.
-- **The container (build-1):** check (397 headers, 396 files formatted), docs (591 pages, warnings as errors) and abi passed; abi had no
+- **The container (build-1):** check (397 headers, 396 files formatted), docs (591 pages, warnings as errors), package and abi passed; abi had no
   earlier 0.15 release to compare.
 
 ## 0.15.0's gate: ASan, clang's build and the hosted CI's steps, before the final code (2026-12-11)

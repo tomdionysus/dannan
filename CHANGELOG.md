@@ -107,6 +107,10 @@
 - Changed: the hybrid clock's ceiling is kept at most 2 s ahead of the stamps. It was two fifths of
   `cluster.hlc_max_ahead_ms` however long that was, so each restart could move a node's stamps on by
   minutes.
+- **Known fault, from 0.10.0 and still in 0.15.0:** a clock offset has no age. A node whose clock was wrong
+  and has been put right still judges it against members that went silent meanwhile, by the offsets it
+  measured while it was wrong. While those are more than half of the roster it issues no stamp, though
+  its clock is right. Restarting the node clears it. To be mended in 0.16.0 (Lugh).
 - `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and
   node keys are ML-DSA-65.
 - Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it

@@ -1,28 +1,18 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 11:27Z by the build machines' clock.
+Last updated: 2026-12-11, 11:42Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
 - **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
   against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
 - **The gate is under way. The final code is c8eda8e.** 7e95dbb after it changes only `tools/check-exports.sh`, so the runs stand.
-  - Passed on it (COMPLETED.md): clang's build, export check and suite; TSan whole; the container's check, docs and abi.
-  - Running: build-3, ASan with UBSan ("asan", `/root/dannan-0150-gate/build/gate-asan.log`) and the release step ("release",
-    `gate-release.log`; that tree has the export check from before 7e95dbb, so the new one is run on its library by hand); build-1, the
-    container's package and deb steps ("ci", `/root/dannan-ci/ci-container.log`). Each log ends DONE, and its claim is then released.
+  - Passed on it (COMPLETED.md): clang's build, export check and suite; TSan, and ASan with UBSan, whole; the release step in a fresh
+    build; the container's check, docs, abi and package.
+  - Running: build-1, the container's deb step ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released).
 
 **Next, in order:**
-1. The three runs above read. A failure is read before anything is changed.
-1a. **Asked by the coordinating session before the tag (2026-12-11); none stops the gate:**
-   - **the ceiling command on a ceiling that a 0.14.2 node sealed under custody**, from the packages, as live nodes run with custody. The
-     trial nodes never stamped; `build/wt-land/build/upgrade-trial.sh` is where it goes, and it needs a 0.14.2 program that issues a stamp;
-   - **a test that after a finished move the cluster reads the value through the new set with the joining node in the majority.**
-     `FormerMember.AFinishedMovesJoiningNodeHidesNoValueItWasNotGiven` ends with such a read (the third member blocked, the driver dead): check
-     it against the fixture's sets and name it, or add one. It must pass before the tag; the gate is not repeated for a test;
-   - **AthenaSIP's address** in LLMS.yaml and README.md is `https://github.com/tomdionysus/athenasip`;
-   - **the rewrite's rules lack one of three live hosts.** The names are in Ilmarinen's untracked CLAUDE.local.md, never written here. Add it
-     to `build/rewrite/replace.txt`, rehearse again, search every commit and message for all three, and say if a line is more than a comment.
+1. The container's deb step read. The docs step run once more, for the clocks guide and the changelog (2 cores, a minute).
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The private names out of this file and COMPLETED.md; the history rewrite, put to the maintainer before any force push (step 8).
 4. The coordinating session told; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
@@ -199,6 +189,11 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   servers prefix; GET does not imply HEAD. Ilmarinen's item 10 test waits for it.
 - **D11 constants**, if ready: Aonbharr's `MemoryOwner` range (beside Dagda's 257-271 and
   Ilmarinen's from 272) and its block of message types from 512, in the registry header.
+- **A clock offset has an age** (Lugh, through the coordinating session, 2026-12-11; by reading, not reproduced). `judge_clock()` counts a
+  silent member by its last offset, measured with this node's clock as it then was, so a mended clock stays out of bounds until enough peers
+  return, and a host that writes alone cannot stamp. Nothing calls `ClockOffsets::forget`. Wanted: the red test first; samples that expire or
+  go when a peer is no longer active; the age readable by a host, as Lugh must refuse to sign on a wrong clock. With it, the clocks guide
+  says what an operator sees and does when three clocks are each out of bounds against both others (Decisions).
 - **`http::Client` takes `localhost` and literal addresses** (the coordinating session, 2026-12-11; Louhi needs it). The hosts file only if a
   second project asks.
 - **`sim::Disk`: a failed sync whose bytes stay readable** (Dagda, 2026-12-11; proposed, to confirm). Linux may mark the pages clean: reads
@@ -427,6 +422,9 @@ once they are on apt.
 
 ## Decisions
 
+- **Nodes whose clocks all disagree all stop stamping (2026-12-11, proposed to the coordinating session).** No majority says which clock is
+  right, and a reader that relies on the bound (`agree/operations.h`) would be wrong on every one of them. A host that would rather go on,
+  as Lugh's signing does, decides so for itself from the offsets and their ages.
 - **The export check is told Asio's names (2026-12-11),** rather than the library hiding them: they are Boost's and weak, and Dannan and its
   host must share one copy. A strong symbol of the same name is still refused.
 - **The container that stands for hosted CI is given SYS_NICE (2026-12-11),** rather than its steps running at nice 0 or the test being
