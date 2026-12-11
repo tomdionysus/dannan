@@ -245,8 +245,8 @@ and the rest).
      0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. The wire, the algorithms and the
      standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. Left: what steps 4 to 7 add, the
      version strings (also README, docs/building.md, docs/packaging.md), and the whole read before the tag.
-   - **docs/upgrading.md**, from the design's "The restart-together procedure": to be written, with the ceiling read first on every node,
-     what a recovering member costs (below, "Owed to the gate report"), and what changes for a program that builds on Dannan.
+   - **docs/upgrading.md**, is written. Left: `dannan-custody ceiling` on every node first, in its "Before the outage", with the
+     ceiling work; a try of its commands, in order, on a 0.14.2 state directory before the tag.
      Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
      integration route, contract, outside standard with honest conformance (the cryptographic
      ones included), package, dependency, component and document, with real limits and non-goals,

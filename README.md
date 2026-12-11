@@ -160,7 +160,8 @@ one settings reader every node binary in the stack shares, and the `cluster.*`
 settings are every node binary's (`dannan/config/node_settings.h`), each under
 its own project's prefix; [`docs/config.md`](docs/config.md) has its layers and
 the naming rule every binary follows, and [`docs/running.md`](docs/running.md)
-what bounds a node's memory.
+what bounds a node's memory. [`docs/upgrading.md`](docs/upgrading.md) has what a
+cluster's upgrade takes.
 
 ### Run a cluster on certificates
 
