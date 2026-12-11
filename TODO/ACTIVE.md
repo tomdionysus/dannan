@@ -1,19 +1,17 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 00:25Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 00:30Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
-are known but for two. The eleven reds still to run wait for a green head, as they prove nothing before it. Nothing of ours runs on a
-build machine and no claim is held.
+are known but for one (`ASlotMovesOnto*`). The eleven reds still to run wait for a green head, as they prove nothing before it. A
+timing run of a slot's move against its writers (`Duel.*`, a temporary test) is on build-3, under a claim of two cores.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
-1. **`LLMS.yaml` on main, now** (the maintainer, 2026-12-10, relayed: "Ask all agents to push a live LLMS.yaml now to default branch
-   on all repos, in one commit."). One commit on origin's main as it is, the README link in it, describing 0.14.1 and nothing
-   unreleased; written in `build/wt-llms`. The maintainer is asked here before main is pushed. Then it is brought into this branch, and
-   the 0.15.0 text grows from it. The order: `../private-project/build/llms-yaml-push-order.md`.
-2. The two causes left, then all eleven reported in one message, grouped; then the mends, and the head built again.
-3. The `AppliedWindow` rework's build and reds, the deadline before an accept, the once-fast clock's readiness (step 4).
+1. The last cause, from the timing run; then all eleven reported to the coordinating session in one message, grouped; then the mends,
+   and the head built again.
+2. The record sweep (step 4, "the record left when the owner dies"), its tests first.
+3. The `AppliedWindow` rework's build and reds, the deadline before an accept, the once-fast clock's refusal and readiness (step 4).
 4. The reds; then the squash of step 4.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
@@ -173,10 +171,14 @@ found to call it.
        `build/wt-atomic`), and the mended `AnUnfinishedTransfer*` is green.
      - **Test at fault, proved, `OlderWins.AnOlder*`:** its plain write of the record ended unknown, "an earlier accept of this change
        may be in the value found". An owner's decide is repeatable, so the test's write is to be too.
-     - **Not settled, the record left when the owner dies (`AnOwnerThatDies*`, 91 to 108 steps):** not the known limit, as was
-       thought: the intents had been laid and the caller told. Up to 103 steps an intent was still there, a later reader resolved it, and the
-       committed record stayed all the same; from 104 both names were values, so nobody can meet the transaction again. Read
-       what `txn_finish()` and the owner clear, and when.
+     - **The code, the record left when the owner dies (`AnOwnerThatDies*`, 91 to 108 steps), found by reading:** the owner had told
+       its caller and sent the last give-back of its intents, then died before clearing the record. What it had sent still arrives, so
+       no intent is left, nobody meets the transaction, and its record stays for ever. A committed record carries every new value
+       of the transaction (up to `max_value`), not the 70 bytes the design's known limit says. **Decided:** an explicit call that
+       finishes every record in the slots this node serves (`Agreement::txn_sweep()`): a decided one is finished and cleared, a
+       pending one only past its expiry, a live one left. The hosted system says when. No timer of Dannan's own, as that would
+       list every name of every slot for systems that never transact. The test keeps its expectation, made after a sweep; the
+       design's limit, the guide and the CHANGELOG say it.
      - **Not settled, `ASlotMovesOnto*`:** the first driver recorded the pending move at 396 ms and then lost to higher
        ballots until its 4 s deadline; the second driver's turn came and it moved the slot in 0.5 s. The clients, who finish a move
        they meet, are the only other proposers. To find out: whether the move and the clients' own finishing of it
@@ -237,8 +239,8 @@ found to call it.
      `ahead` until real time catches up, while its readiness says its clock is fine; its transactions' records expire that much
      late, and as a finisher it finds others' expired early (an abort, never a split). To do for 0.15.0 if small: readiness
      `dannan.clock` says so when the last stamp is more than `max_ahead` past the wall (`Node::health_step`), a test, and the limit in
-     docs/guide/clocks.md. Whether `now()` should refuse to stamp then is a change of contract: the maintainer's. The
-     coordinating session asks for a simulated test, the size of a fix, and which releases have it.
+     docs/guide/clocks.md. **Ruled (Decisions): `now()` refuses too.** The coordinating session asks for a simulated test, the size
+     of the fix, and which releases have it.
 5. **Node admission over `Agreement::transfer()`** (Decisions). The design, its 12 tests and the order of work:
    `TODO/2026-12-10-admission.md` on `feature/admission`. The disjoint-majorities case is the red test.
    - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
@@ -299,8 +301,8 @@ found to call it.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
      `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
      of 2026-12-10, relayed by the coordinating session; the steps are in
-     `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step; then
-     its three answers go to the LLMS.yaml session.
+     `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step.
+     0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. Left: 0.15.0's text.
      Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
      integration route, contract, outside standard with honest conformance (the cryptographic
      ones included), package, dependency, component and document, with real limits and non-goals,
@@ -576,6 +578,11 @@ once they are on apt.
 
 ## Decisions
 
+- **The hybrid clock refuses once it is too far ahead** (the maintainer, 2026-12-11: "Refuse (Recommended)"). Once its stamp would be
+  more than `max_ahead` (5 s by default) past the machine's clock, `now()` throws `ClockOutOfBounds` until real time catches up. Such
+  stamps are refused by every peer anyway, so the node says so at once. Reads and other nodes go on. In 0.15.0.
+- **Leftover transaction records are finished by a call, not a timer** (2026-12-11). Only an owner's death between its last give-back
+  and its clear leaves one, so it is rare; a timer would cost every space a listing of its names.
 - **Symbols are hidden by default and the interface marked `DANNAN_API`; no linker version script** (2026-12-10). An io context
   passes between libdannan and its host, so Asio's service ids and per-thread call stacks must be one copy; a script that kept
   only Dannan's names would split them. The export check allows weak std, Boost and yaml-cpp instances for the same reason.
