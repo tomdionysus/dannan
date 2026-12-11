@@ -54,6 +54,7 @@ class LogSink {
 // compared side by side. `wall` tells a record's time and outlives the sink. `out` is for tests.
 class ConsoleSink final : public LogSink {
  public:
+  /// Writes records of `level` and above, to `out` or, when null, to stderr.
   explicit ConsoleSink(const contract::WallClock& wall, LogLevel level = LogLevel::info, std::ostream* out = nullptr) : _wall(wall), _level(level), _out(out) {}
   bool enabled(LogLevel level) const noexcept override;
   void write(LogLevel, std::string_view scope, std::string_view message) override;
@@ -75,6 +76,7 @@ class ConsoleSink final : public LogSink {
 // project's. `wall` as for ConsoleSink. `out` is for tests.
 class JsonSink final : public LogSink {
  public:
+  /// Writes records of `level` and above, to `out` or, when null, to stderr.
   explicit JsonSink(const contract::WallClock& wall, LogLevel level = LogLevel::info, std::ostream* out = nullptr) : _wall(wall), _level(level), _out(out) {}
   bool enabled(LogLevel level) const noexcept override;
   void write(LogLevel, std::string_view scope, std::string_view message) override;
@@ -104,7 +106,7 @@ class AsyncSink final : public LogSink {
   // What a record that finds the queue full does.
   enum class OnFull : uint8_t { drop, block };
 
-  // `wall` tells each record's time and outlives the stage.
+  /// `wall` tells each record's time and outlives the stage.
   AsyncSink(std::shared_ptr<LogSink> inner, const contract::WallClock& wall, size_t capacity = 4096, OnFull on_full = OnFull::drop);
   ~AsyncSink() override;
   AsyncSink(const AsyncSink&) = delete;
@@ -146,11 +148,13 @@ class AsyncSink final : public LogSink {
   std::jthread _thread;
 };
 
-// A sink that takes nothing: what a root makes and hands out when it wants no log. Every
-// component requires a sink, so none is silent without its root having said so.
+/// A sink that takes nothing: what a root makes and hands out when it wants no log. Every
+/// component requires a sink, so none is silent without its root having said so.
 class NullSink final : public LogSink {
  public:
+  /// False, always.
   bool enabled(LogLevel) const noexcept override { return false; }
+  /// Does nothing.
   void write(LogLevel, std::string_view, std::string_view) override {}
 };
 
@@ -188,6 +192,7 @@ class SwappableSink final : public LogSink {
 // any case. Throws std::invalid_argument naming the accepted spellings.
 enum class LogFormat : unsigned char { text, json };
 LogFormat parse_log_format(std::string_view);
+/// A ConsoleSink or a JsonSink on stderr, as `format` says. `wall` outlives it.
 std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level, const contract::WallClock& wall);
 
 // A component's logger: the node's sink and the component's short scope

@@ -35,11 +35,11 @@ struct TransportHooks {
   DeferringHandler serve;
   // A peer heard from directly, its record as it sent it: what a handshake tells a real node.
   std::function<void(const membership::NodeRecord&)> heard;
-  // The node's message types, and its no-progress deadline for a call on each lane: what
-  // no_progress_of() asks, so the transport ends a call that makes no progress as Client does.
+  /// The node's message types, and its no-progress deadline for a call on each lane: what
+  /// no_progress_of() asks, so the transport ends a call that makes no progress as Client does.
   std::shared_ptr<const RouteTable> routes;
-  std::chrono::milliseconds control_no_progress{0};
-  std::chrono::milliseconds data_no_progress{0};
+  std::chrono::milliseconds control_no_progress{0};  ///< The control lane's deadline; zero: none.
+  std::chrono::milliseconds data_no_progress{0};     ///< The data lane's deadline; zero: none.
 };
 
 class Transport {

@@ -87,6 +87,7 @@ struct LimitsConfig {
 // backstop above its own. Thread-safe; waits on nothing.
 class Limits {
  public:
+  /// `time` is required and outlives it. @throws std::invalid_argument for a `max_tracked` of 0.
   explicit Limits(const contract::TimeSource* time, LimitsConfig config = {});
 
   enum class Verdict : uint8_t { admitted, address, caller };
@@ -124,9 +125,9 @@ class Limits {
 // Dannan parses no HTTP.
 boost::asio::ip::address forwarded_for(std::string_view x_forwarded_for, const std::vector<Prefix>& trusted_proxies, const boost::asio::ip::address& peer);
 
-// The listening socket systemd passed by `name` (LISTEN_PID, LISTEN_FDS,
-// LISTEN_FDNAMES in `environment`), for a privileged port without root; none when there is
-// none. The descriptor stays open and is the caller's.
+/// The listening socket systemd passed by `name` (LISTEN_PID, LISTEN_FDS,
+/// LISTEN_FDNAMES in `environment`), for a privileged port without root; none when there is
+/// none. The descriptor stays open and is the caller's.
 std::optional<int> inherited_socket(std::string_view name, const config::Environment& environment);
 
 }  // namespace dannan::listen

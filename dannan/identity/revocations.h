@@ -26,9 +26,9 @@ namespace dannan::identity {
 // the file.
 class RevocationStore {
  public:
-  // Persisted at `at` (its file system outlives the store); empty, nothing persisted. A file that
-  // cannot be read, or holds a revocation the CA did not sign, is refused (std::runtime_error): a
-  // revocation silently lost is a node silently let back in.
+  /// Persisted at `at` (its file system outlives the store); empty, nothing persisted. A file that
+  /// cannot be read, or holds a revocation the CA did not sign, is refused (std::runtime_error): a
+  /// revocation silently lost is a node silently let back in.
   RevocationStore(const crypto::Certificates& certificates, const crypto::Verifier& verifier, Certificate ca, storage::Location at = {});
 
   // Keeps those the CA signed and this store did not hold; the ones kept,

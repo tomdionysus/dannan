@@ -41,6 +41,8 @@ struct SupervisedThreadStatus {
 // node, injected; names stay listed once seen. Thread-safe.
 class SupervisedThreads {
  public:
+  /// A thread that is started again waits `initial` first, then twice as long each time, to `ceiling`. `wall` and `time` are required and outlive it; a null
+  /// `log` is std::invalid_argument.
   explicit SupervisedThreads(const contract::WallClock* wall, const contract::TimeSource* time, std::shared_ptr<status::LogSink> log,
                              std::chrono::milliseconds initial = std::chrono::seconds(1), std::chrono::milliseconds ceiling = std::chrono::seconds(60))
       : _initial(initial), _ceiling(ceiling), _wall(wall), _time(time), _log(std::move(log), "supervise") {}

@@ -28,14 +28,14 @@
 
 namespace dannan::net {
 
-// What became of the congestion control a peer socket was asked to use.
+/// What became of the congestion control a peer socket was asked to use.
 struct PeerSocketOutcome {
-  bool congestion_control = false;  // The socket has the one asked for.
-  // Why it does not, an errno; 0 when none was asked for, or the platform has no choice of one.
+  bool congestion_control = false;  ///< The socket has the one asked for.
+  /// Why it does not, an errno; 0 when none was asked for, or the platform has no choice of one.
   int error = 0;
 };
-// Applies `options` to a peer socket. It logs nothing: the Server and the Client each warn once of a
-// congestion control they could not have, so every node in a process says so in its own log.
+/// Applies `options` to a peer socket. It logs nothing: the Server and the Client each warn once of a
+/// congestion control they could not have, so every node in a process says so in its own log.
 PeerSocketOutcome peer_socket_options(int fd, const PeerSocketOptions& options = {});
 std::string congestion_control_unavailable(int error, const std::string& name = "bbr");
 
@@ -51,7 +51,7 @@ struct ServerOptions {
   // The node's transfer buffers, for its sessions; none, plain allocation.
   std::shared_ptr<sched::BufferPool> buffers;
   std::shared_ptr<TransportTraffic> traffic;
-  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
   // Where the server writes its journal lines. Required; null is std::invalid_argument.
   std::shared_ptr<status::LogSink> log;
   // Where the workers' faults are recorded; none, nowhere readable.

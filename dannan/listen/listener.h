@@ -99,6 +99,7 @@ class StreamListener {
  public:
   using Accepted = std::function<void(std::shared_ptr<Stream>)>;
 
+  /// Binds nothing until start(). `io` outlives it and every stream it hands up. `time` is required and outlives it.
   StreamListener(boost::asio::io_context& io, ListenerConfig config, const contract::TimeSource* time);
   ~StreamListener();
   StreamListener(const StreamListener&) = delete;

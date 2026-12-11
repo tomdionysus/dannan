@@ -37,7 +37,7 @@ struct RandomId {
     std::copy(drawn.begin(), drawn.end(), id.bytes.begin());
     return id;
   }
-  // Drawn from `entropy`, the root's.
+  /// Drawn from `entropy`, the root's.
   static RandomId random(crypto::Entropy& entropy) {
     RandomId id;
     entropy.fill(id.bytes);

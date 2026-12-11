@@ -170,8 +170,8 @@ class Stream : public std::enable_shared_from_this<Stream> {
   const std::optional<ClientCertificate>& peer_certificate() const noexcept { return _client_certificate; }
   // The protocol ALPN chose; empty for none.
   const std::string& alpn() const noexcept { return _alpn; }
-  // The key exchange group the handshake negotiated ("X25519MLKEM768"), as OpenSSL names it;
-  // empty before TLS, or when OpenSSL names none.
+  /// The key exchange group the handshake negotiated ("X25519MLKEM768"), as OpenSSL names it;
+  /// empty before TLS, or when OpenSSL names none.
   const std::string& group() const noexcept { return _group; }
   // "tls", or the carrier's: "tcp", or "memory" for one inside a test.
   const char* transport() const noexcept { return _tls ? "tls" : _carrier->transport(); }

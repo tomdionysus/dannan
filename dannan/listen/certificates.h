@@ -41,22 +41,22 @@ enum class TlsVersion : uint8_t { tls10, tls11, tls12, tls13 };
 // RSA-authenticated suite (0.12.3: the stack takes no RSA).
 inline constexpr const char* rsa_free_cipher_rule = "!kRSA:!aRSA";
 
-// What a context may accept that is not post-quantum, each part under its own Relaxation, named in
-// the root for an external system that forces it (TODO/2026-12-06-crypto-ports.md, "TLS
-// (listen/)"). Unset: refused. Each use WARNs through `logger`, once per connection, naming the
-// peer; a use whose WARN cannot be written refuses that connection. A Relaxation set to refuse
-// fails the context's build with its INFO line, as any other refusal does, except `peer`, which
-// is judged per handshake.
+/// What a context may accept that is not post-quantum, each part under its own Relaxation, named in
+/// the root for an external system that forces it (TODO/2026-12-06-crypto-ports.md, "TLS
+/// (listen/)"). Unset: refused. Each use WARNs through `logger`, once per connection, naming the
+/// peer; a use whose WARN cannot be written refuses that connection. A Relaxation set to refuse
+/// fails the context's build with its INFO line, as any other refusal does, except `peer`, which
+/// is judged per handshake.
 struct ClassicalTls {
-  // Required with any Relaxation.
+  /// Required with any Relaxation.
   std::optional<status::ScopedLogger> logger;
-  // A group without ML-KEM in `TlsTuning::groups`; each connection that negotiates one WARNs.
+  /// A group without ML-KEM in `TlsTuning::groups`; each connection that negotiates one WARNs.
   std::optional<crypto::Relaxation> groups;
-  // This end's own classical certificate (an operator's ECDSA chain for browsers, a client's
-  // own), WARNed per handshake (the maintainer, 2026-12-07).
+  /// This end's own classical certificate (an operator's ECDSA chain for browsers, a client's
+  /// own), WARNed per handshake (the maintainer, 2026-12-07).
   std::optional<crypto::Relaxation> certificate;
-  // A peer's classical certificate (a server's WebPKI chain, a client's certificate), WARNed per
-  // handshake; ClientTls::allow_rsa needs it.
+  /// A peer's classical certificate (a server's WebPKI chain, a client's certificate), WARNed per
+  /// handshake; ClientTls::allow_rsa needs it.
   std::optional<crypto::Relaxation> peer;
 };
 
@@ -71,17 +71,17 @@ struct TlsTuning {
   std::optional<std::string> ciphers;
   // TLS 1.3 suites (SSL_CTX_set_ciphersuites).
   std::optional<std::string> ciphersuites;
-  // Key exchange groups (SSL_CTX_set1_groups_list): required, the root passing the Suite's
-  // (crypto::TlsAlgorithms::groups, "X25519MLKEM768"). A group without ML-KEM needs
-  // `classical.groups`.
+  /// Key exchange groups (SSL_CTX_set1_groups_list): required, the root passing the Suite's
+  /// (crypto::TlsAlgorithms::groups, "X25519MLKEM768"). A group without ML-KEM needs
+  /// `classical.groups`.
   std::string groups;
-  // Signature algorithms (SSL_CTX_set1_sigalgs_list): required, the root passing the Suite's
-  // ("mldsa65"). One that is not ML-DSA needs `classical.certificate` or `classical.peer`; one
-  // naming RSA is refused.
+  /// Signature algorithms (SSL_CTX_set1_sigalgs_list): required, the root passing the Suite's
+  /// ("mldsa65"). One that is not ML-DSA needs `classical.certificate` or `classical.peer`; one
+  /// naming RSA is refused.
   std::string signature_algorithms;
   // OpenSSL's security level, 0 to 5 (SSL_CTX_set_security_level).
   std::optional<int> security_level;
-  ClassicalTls classical;
+  ClassicalTls classical;  ///< What is accepted that is not post-quantum; by default nothing.
 };
 // Whether a listener asks for a client certificate. `optional` asks every
 // connection and never ends the handshake on the chain: the verdict is kept on the
