@@ -12,6 +12,8 @@
 #include <string>
 #include <string_view>
 
+#include "dannan/export.h"
+
 // Percent-encoding (RFC 3986, section 2.1), the stack's one copy (the maintainer,
 // 2026-11-04: "it should absolutely be in Dannan. everyone else should use
 // it"). Byte-oriented: UTF-8 passes through as bytes. Upper-case hex out,
@@ -33,12 +35,12 @@ enum class MalformedEscape : uint8_t { literal, refuse };
 
 // Decodes `text`. With MalformedEscape::refuse, throws std::invalid_argument
 // for a malformed escape.
-std::string percent_decode(std::string_view text, Decoding mode = Decoding::strict, MalformedEscape malformed = MalformedEscape::literal);
+DANNAN_API std::string percent_decode(std::string_view text, Decoding mode = Decoding::strict, MalformedEscape malformed = MalformedEscape::literal);
 
 // The bytes an encoding leaves literal; everything else becomes %XX. '%' is
 // always encoded, and so is '+' where a space is written as '+', so every
 // encoding decodes back to its input.
-class PercentSet {
+class DANNAN_API PercentSet {
  public:
   // RFC 3986's unreserved characters: A-Z a-z 0-9 - . _ ~
   static PercentSet unreserved();
@@ -61,6 +63,6 @@ class PercentSet {
   bool _space_as_plus = false;
 };
 
-std::string percent_encode(std::string_view bytes, const PercentSet& set = PercentSet::unreserved());
+DANNAN_API std::string percent_encode(std::string_view bytes, const PercentSet& set = PercentSet::unreserved());
 
 }  // namespace dannan::encoding

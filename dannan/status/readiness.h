@@ -22,6 +22,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/status/telemetry.h"
 
@@ -40,10 +41,10 @@ enum class Health : uint8_t {
   not_ready = 3,
 };
 /// "ready", "degraded", "draining" or "not_ready".
-const char* health_name(Health) noexcept;
+DANNAN_API const char* health_name(Health) noexcept;
 
 /// One check's verdict, as Readiness::checks() reports it.
-struct CheckState {
+struct DANNAN_API CheckState {
   /// The check's name: "dannan.clock", "louhi.runtime".
   std::string name;
   /// What it says.
@@ -60,9 +61,9 @@ struct CheckState {
 inline constexpr const char* health_advert = "dannan.health";
 /// A peer's advertised health, from its record. A record without the advert (a node before
 /// 0.12.0), or with one of another width or value, reads ready: it did not say.
-Health health_of(const membership::NodeRecord& node);
+DANNAN_API Health health_of(const membership::NodeRecord& node);
 /// Sets `node`'s health advert to `health`, or removes it for ready.
-void set_health_advert(membership::NodeRecord& node, Health health);
+DANNAN_API void set_health_advert(membership::NodeRecord& node, Health health);
 
 /// A node's readiness, as Context::readiness().
 ///
@@ -73,7 +74,8 @@ void set_health_advert(membership::NodeRecord& node, Health health);
 ///
 /// **Health** (0.12.0). After startup, health() is the worst of the operator's drain and every
 /// check pushed with set(). Dannan pushes its own: dannan.clock (not_ready while the node's clock
-/// is out of bounds), dannan.memory (degraded while the ledger's headroom is used up) and
+/// is out of bounds; degraded while it is right again and its stamps are still too far ahead of it
+/// to issue one, 0.15.0), dannan.memory (degraded while the ledger's headroom is used up) and
 /// dannan.certificate (degraded within seven days of expiry, not_ready past it). A hosted system
 /// pushes its own under its own prefix. The node's record advertises its health once a worse one
 /// has held for NodeConfig::health_hold, and placement demotes draining then not_ready nodes.
@@ -91,11 +93,11 @@ void set_health_advert(membership::NodeRecord& node, Health health);
 /// // Told of each change, on its executor:
 /// readiness.on_change(executor, [](status::Health now) { /* rewrite a record, refuse clients */ });
 /// @endcode
-class Readiness {
+class DANNAN_API Readiness {
  public:
   /// @param planes planes declared from the start.
   /// @param wall the wall clock times and expiries are read on; it must outlive this.
-  explicit Readiness(std::vector<std::string> planes = {}, const contract::WallClock* wall = &contract::system_wall_clock());
+  explicit Readiness(const contract::WallClock* wall, std::vector<std::string> planes = {});
 
   /// Declares a plane, not yet ready, for a hosted system that recovers state of its own. Callable
   /// until the node starts (close_declarations()), so a node is never ready before every plane it
@@ -159,6 +161,9 @@ class Readiness {
   /// @param on draining, or not.
   /// @param reason why, for a person.
   void drain(bool on, std::string reason = {});
+  /// Whether the operator's drain is on. It is this node's vote given up (the partition reading
+  /// reads it at once), whatever health() says: a drain under a worse check still counts.
+  bool draining() const;
 
   /// The node's health: not_ready until startup is complete with the control plane up, and after
   /// a failure; otherwise the worst of the drain and every check.

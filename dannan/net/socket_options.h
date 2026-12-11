@@ -10,13 +10,15 @@
 #include <chrono>
 #include <string>
 
+#include "dannan/export.h"
+
 namespace dannan::net {
 
 // What every peer socket, dialled or accepted, is given (0.13.0, the audit: the caller's, these
 // defaults as before). Keepalive at 60 s, then every 15 s, four probes, so a dead NAT mapping is
 // noticed within two minutes; no Nagle; and BBR where the kernel offers it, so a bulk transfer
 // keeps no standing queue for control frames to wait behind.
-struct PeerSocketOptions {
+struct DANNAN_API PeerSocketOptions {
   // TCP_NODELAY.
   bool no_delay = true;
   // SO_KEEPALIVE, and its timings when on.

@@ -23,7 +23,9 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/supervise/supervised.h"
 
 // Measurement probes, written only to a local file (one JSON line per
@@ -37,13 +39,13 @@ namespace dannan::status {
 // buckets cover every uint64_t, contiguously.
 inline constexpr size_t sub_buckets = 8;
 inline constexpr size_t bucket_count = 8 + 61 * sub_buckets;
-size_t bucket_of(uint64_t value) noexcept;
+DANNAN_API size_t bucket_of(uint64_t value) noexcept;
 // Precondition: bucket < bucket_count.
-uint64_t bucket_lower(size_t bucket) noexcept;
-uint64_t bucket_upper(size_t bucket) noexcept;
+DANNAN_API uint64_t bucket_lower(size_t bucket) noexcept;
+DANNAN_API uint64_t bucket_upper(size_t bucket) noexcept;
 
 // A histogram at one moment, or over a window (two moments' difference).
-struct HistogramSnapshot {
+struct DANNAN_API HistogramSnapshot {
   std::array<uint64_t, bucket_count> buckets{};
   uint64_t count = 0;
   uint64_t sum = 0;
@@ -59,7 +61,7 @@ struct HistogramSnapshot {
 };
 
 // Lock-free; record() is safe from any thread.
-class Histogram {
+class DANNAN_API Histogram {
  public:
   void record(uint64_t value) noexcept;
   HistogramSnapshot snapshot() const noexcept;
@@ -71,7 +73,7 @@ class Histogram {
 };
 
 // A one-off fact with its own time.
-struct ObservationEvent {
+struct DANNAN_API ObservationEvent {
   uint64_t unix_ms = 0;
   std::string name;
   std::map<std::string, uint64_t> numbers;
@@ -79,7 +81,7 @@ struct ObservationEvent {
   bool operator==(const ObservationEvent&) const = default;
 };
 
-struct ObservationSnapshot {
+struct DANNAN_API ObservationSnapshot {
   std::map<std::string, HistogramSnapshot, std::less<>> histograms;
   std::map<std::string, uint64_t, std::less<>> counters;
   // A series the earlier lacks counts from zero.
@@ -92,7 +94,7 @@ struct ObservationSnapshot {
 // max_events wait; beyond that the oldest is dropped and counted. Series
 // are never removed; a returned reference lives as long as the registry.
 // Thread-safe. One per node, injected: there is no process registry.
-class Observations {
+class DANNAN_API Observations {
  public:
   static constexpr std::string_view overflow_series = "observation.overflow";
   static constexpr std::string_view events_dropped_series = "observation.events_dropped";
@@ -124,9 +126,10 @@ class Observations {
 // Times a span into a histogram of microseconds: from construction to
 // destruction, or to stop(), on the injected clock. For a store's barrier
 // and I/O times and the like. Not thread-safe; one span, one owner.
-class ObservedDuration {
+class DANNAN_API ObservedDuration {
  public:
-  ObservedDuration(Observations& observations, std::string_view series, const contract::TimeSource* time = &contract::steady_time_source())
+  /// Starts the span, for the histogram `series`. `observations` outlives it. `time` is required and outlives it.
+  ObservedDuration(Observations& observations, std::string_view series, const contract::TimeSource* time)
       : _observations(&observations), _series(series), _time(time), _started(time->now()) {}
   ~ObservedDuration() { stop(); }
   ObservedDuration(const ObservedDuration&) = delete;
@@ -152,44 +155,48 @@ class ObservedDuration {
 // "api " + method + route: under /api/v1/ at most three segments, each kept
 // if 1-32 of [a-z_-] and ":id" otherwise; outside /api/ "web"; methods other
 // than the usual five "OTHER".
-std::string route_label(std::string_view method, std::string_view path);
+DANNAN_API std::string route_label(std::string_view method, std::string_view path);
 
 // One JSON line per window (series that did not move omitted; each
 // histogram with count, sum, max, p50, p90, p99 and its non-empty buckets)
 // and per event. Keys sorted, compact: equal inputs render equal text.
-std::string render_window(uint64_t start_unix_ms, uint64_t end_unix_ms, std::string_view version, const ObservationSnapshot& window,
-                          const std::map<std::string, uint64_t>& gauges);
-std::string render_event(const ObservationEvent& event);
+DANNAN_API std::string render_window(uint64_t start_unix_ms, uint64_t end_unix_ms, std::string_view version, const ObservationSnapshot& window,
+                                     const std::map<std::string, uint64_t>& gauges);
+DANNAN_API std::string render_event(const ObservationEvent& event);
 
-// Appends lines to one file, rotated to <path>.1 when a line would take it
-// past max_bytes. Best effort: a failed write loses the line. Thread-safe;
-// waits on the file.
-class ObservationLog {
+// Appends lines to one file, through `files` (which outlives the log), rotated to <path>.1 when a
+// line would take it past max_bytes. Best effort: a failed write loses the line, and a rotation
+// refused leaves the file growing; each is logged once per run of failures. Thread-safe; waits on
+// the file.
+class DANNAN_API ObservationLog {
  public:
-  ObservationLog(std::filesystem::path path, uint64_t max_bytes, std::shared_ptr<LogSink> journal = nullptr)
-      : _path(std::move(path)), _max_bytes(max_bytes), _journal(journal ? std::move(journal) : null_sink(), "observation") {}
+  /// Opens nothing until the first line. `files` outlives it; `journal` is told of failures, and a null one is std::invalid_argument.
+  ObservationLog(storage::FileSystem& files, std::filesystem::path path, uint64_t max_bytes, std::shared_ptr<LogSink> journal)
+      : _files(files), _path(std::move(path)), _max_bytes(max_bytes), _journal(std::move(journal), "observation") {}
   const std::filesystem::path& path() const noexcept { return _path; }
   const ScopedLogger& journal() const noexcept { return _journal; }
   void append(const std::string& line);
 
  private:
+  storage::FileSystem& _files;
   const std::filesystem::path _path;
   const uint64_t _max_bytes;
   const ScopedLogger _journal;
   // Held across the append and the rotation.
   contract::IoMutex _mutex;
   bool _failing DANNAN_GUARDED_BY(_mutex) = false;
+  bool _unrotated DANNAN_GUARDED_BY(_mutex) = false;
 };
 
 // Writes a window every `interval` from its own thread: the movement since
 // the last, the gauges sampled now, and the waiting events first. stop()
 // writes a final window.
-class ObservationRecorder {
+class DANNAN_API ObservationRecorder {
  public:
   using Gauges = std::function<std::map<std::string, uint64_t>()>;
 
   ObservationRecorder(Observations& registry, std::shared_ptr<ObservationLog> log, std::string version, std::chrono::milliseconds interval, Gauges gauges,
-                      const contract::WallClock* wall = &contract::system_wall_clock(), supervise::SupervisedThreads* threads = nullptr);
+                      const contract::WallClock* wall, supervise::SupervisedThreads* threads = nullptr);
   ~ObservationRecorder();
   ObservationRecorder(const ObservationRecorder&) = delete;
   ObservationRecorder& operator=(const ObservationRecorder&) = delete;

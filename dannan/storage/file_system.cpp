@@ -168,121 +168,128 @@ EntryType type_of(mode_t mode) {
   return EntryType::other;
 }
 
-class PosixFileSystem final : public FileSystem {
- public:
-  Result<std::unique_ptr<File>> open(const Path& path, OpenMode mode) override {
-    int flags = O_CLOEXEC;
-    flags |= mode.write ? (mode.read ? O_RDWR : O_WRONLY) : O_RDONLY;
-    if (mode.create) flags |= O_CREAT;
-    if (mode.create && mode.exclusive) flags |= O_EXCL;
-    if (mode.truncate) flags |= O_TRUNC;
-    int fd;
-    do {
-      fd = ::open(path.c_str(), flags, static_cast<mode_t>(mode.permissions));
-    } while (fd < 0 && errno == EINTR);
-    if (fd < 0) return error_of("open", path);
-    return std::unique_ptr<File>(std::make_unique<PosixFile>(fd, path));
-  }
-  Result<void> rename(const Path& from, const Path& to) override {
-    if (::rename(from.c_str(), to.c_str()) != 0) return error_of("rename to " + to.string() + " from", from);
-    return {};
-  }
-  Result<void> link(const Path& from, const Path& to) override {
-    if (::link(from.c_str(), to.c_str()) != 0) return error_of("link", to);
-    return {};
-  }
-  Result<void> remove(const Path& path) override {
-    if (::remove(path.c_str()) != 0) return error_of("remove", path);
-    return {};
-  }
-  Result<std::vector<Entry>> list(const Path& directory) override {
-    DIR* dir = ::opendir(directory.c_str());
-    if (!dir) return error_of("list", directory);
-    std::vector<Entry> out;
-    errno = 0;
-    while (const auto* entry = ::readdir(dir)) {
-      const std::string name = entry->d_name;
-      if (name == "." || name == "..") continue;
-      struct ::stat st{};
-      if (::fstatat(::dirfd(dir), entry->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
-        // Gone between the read and the stat: not listed.
-        if (errno == ENOENT) continue;
-        const auto failed = error_of("stat", directory / name);
-        ::closedir(dir);
-        return failed;
-      }
-      out.push_back(Entry{name, type_of(st.st_mode), static_cast<uint64_t>(st.st_size)});
-      errno = 0;
-    }
-    const int code = errno;
-    ::closedir(dir);
-    if (code != 0) return error_of("list", directory, code);
-    std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });
-    return out;
-  }
-  Result<Entry> stat(const Path& path) override {
-    struct ::stat st{};
-    if (::stat(path.c_str(), &st) != 0) return error_of("stat", path);
-    return Entry{path.filename().string(), type_of(st.st_mode), static_cast<uint64_t>(st.st_size)};
-  }
-  Result<void> make_directories(const Path& path, unsigned permissions) override {
-    Path made;
-    for (const auto& part : path) {
-      made /= part;
-      if (::mkdir(made.c_str(), static_cast<mode_t>(permissions)) == 0) continue;
-      if (errno != EEXIST) return error_of("make directory", made);
-      // Present: it must be a directory.
-      struct ::stat st{};
-      if (::stat(made.c_str(), &st) != 0) return error_of("make directory", made);
-      if (!S_ISDIR(st.st_mode)) return error_of("make directory", made, EEXIST);
-    }
-    return {};
-  }
-  Result<void> sync_directory(const Path& directory) override {
-    const int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0) return error_of("open directory", directory);
-    auto synced = sync_fd(fd, "sync directory", directory);
-    ::close(fd);
-    return synced;
-  }
-  Result<void> sync_all(const Path& any_on_it) override {
-#ifdef __linux__
-    const int fd = ::open(any_on_it.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return error_of("open", any_on_it);
-    const int rc = ::syncfs(fd);
-    const int code = errno;
-    ::close(fd);
-    if (rc != 0) return sync_error("sync all", any_on_it, code);
-    return {};
-#else
-    // No syncfs: the whole system's, which covers this one.
-    (void)any_on_it;
-    ::sync();
-    return {};
-#endif
-  }
-  Result<Space> space(const Path& any_on_it) override {
-    struct ::statvfs st{};
-    if (::statvfs(any_on_it.c_str(), &st) != 0) return error_of("space", any_on_it);
-    return Space{static_cast<uint64_t>(st.f_bavail) * st.f_frsize, static_cast<uint64_t>(st.f_blocks) * st.f_frsize};
-  }
-  Result<std::unique_ptr<Lock>> lock(const Path& path) override {
-    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    if (fd < 0) return error_of("open lock", path);
-    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
-      const auto failed = error_of("lock", path);
-      ::close(fd);
-      return failed;
-    }
-    return std::unique_ptr<Lock>(std::make_unique<PosixLock>(fd));
-  }
-};
-
 }  // namespace
 
-FileSystem& posix_file_system() {
-  static PosixFileSystem the;
-  return the;
+Result<std::vector<uint8_t>> read_whole(FileSystem& fs, const Path& path) {
+  auto opened = fs.open(path, OpenMode::reading());
+  if (!opened) return opened.error();
+  auto& file = *opened.value();
+  std::vector<uint8_t> out;
+  uint8_t chunk[65536];
+  for (;;) {
+    const auto read = file.read_at(out.size(), chunk);
+    if (!read) return read.error();
+    if (read.value() == 0) break;
+    out.insert(out.end(), chunk, chunk + read.value());
+  }
+  return out;
+}
+
+Result<std::unique_ptr<File>> PosixFileSystem::open(const Path& path, OpenMode mode) {
+  int flags = O_CLOEXEC;
+  flags |= mode.write ? (mode.read ? O_RDWR : O_WRONLY) : O_RDONLY;
+  if (mode.create) flags |= O_CREAT;
+  if (mode.create && mode.exclusive) flags |= O_EXCL;
+  if (mode.truncate) flags |= O_TRUNC;
+  int fd;
+  do {
+    fd = ::open(path.c_str(), flags, static_cast<mode_t>(mode.permissions));
+  } while (fd < 0 && errno == EINTR);
+  if (fd < 0) return error_of("open", path);
+  return std::unique_ptr<File>(std::make_unique<PosixFile>(fd, path));
+}
+Result<void> PosixFileSystem::rename(const Path& from, const Path& to) {
+  if (::rename(from.c_str(), to.c_str()) != 0) return error_of("rename to " + to.string() + " from", from);
+  return {};
+}
+Result<void> PosixFileSystem::link(const Path& from, const Path& to) {
+  if (::link(from.c_str(), to.c_str()) != 0) return error_of("link", to);
+  return {};
+}
+Result<void> PosixFileSystem::remove(const Path& path) {
+  if (::remove(path.c_str()) != 0) return error_of("remove", path);
+  return {};
+}
+Result<std::vector<Entry>> PosixFileSystem::list(const Path& directory) {
+  DIR* dir = ::opendir(directory.c_str());
+  if (!dir) return error_of("list", directory);
+  std::vector<Entry> out;
+  errno = 0;
+  while (const auto* entry = ::readdir(dir)) {
+    const std::string name = entry->d_name;
+    if (name == "." || name == "..") continue;
+    struct ::stat st{};
+    if (::fstatat(::dirfd(dir), entry->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+      // Gone between the read and the stat: not listed.
+      if (errno == ENOENT) continue;
+      const auto failed = error_of("stat", directory / name);
+      ::closedir(dir);
+      return failed;
+    }
+    out.push_back(Entry{name, type_of(st.st_mode), static_cast<uint64_t>(st.st_size)});
+    errno = 0;
+  }
+  const int code = errno;
+  ::closedir(dir);
+  if (code != 0) return error_of("list", directory, code);
+  std::sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });
+  return out;
+}
+Result<Entry> PosixFileSystem::stat(const Path& path) {
+  struct ::stat st{};
+  if (::stat(path.c_str(), &st) != 0) return error_of("stat", path);
+  return Entry{path.filename().string(), type_of(st.st_mode), static_cast<uint64_t>(st.st_size)};
+}
+Result<void> PosixFileSystem::make_directories(const Path& path, unsigned permissions) {
+  Path made;
+  for (const auto& part : path) {
+    made /= part;
+    if (::mkdir(made.c_str(), static_cast<mode_t>(permissions)) == 0) continue;
+    if (errno != EEXIST) return error_of("make directory", made);
+    // Present: it must be a directory.
+    struct ::stat st{};
+    if (::stat(made.c_str(), &st) != 0) return error_of("make directory", made);
+    if (!S_ISDIR(st.st_mode)) return error_of("make directory", made, EEXIST);
+  }
+  return {};
+}
+Result<void> PosixFileSystem::sync_directory(const Path& directory) {
+  const int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (fd < 0) return error_of("open directory", directory);
+  auto synced = sync_fd(fd, "sync directory", directory);
+  ::close(fd);
+  return synced;
+}
+Result<void> PosixFileSystem::sync_all(const Path& any_on_it) {
+#ifdef __linux__
+  const int fd = ::open(any_on_it.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return error_of("open", any_on_it);
+  const int rc = ::syncfs(fd);
+  const int code = errno;
+  ::close(fd);
+  if (rc != 0) return sync_error("sync all", any_on_it, code);
+  return {};
+#else
+  // No syncfs: the whole system's, which covers this one.
+  (void)any_on_it;
+  ::sync();
+  return {};
+#endif
+}
+Result<Space> PosixFileSystem::space(const Path& any_on_it) {
+  struct ::statvfs st{};
+  if (::statvfs(any_on_it.c_str(), &st) != 0) return error_of("space", any_on_it);
+  return Space{static_cast<uint64_t>(st.f_bavail) * st.f_frsize, static_cast<uint64_t>(st.f_blocks) * st.f_frsize};
+}
+Result<std::unique_ptr<Lock>> PosixFileSystem::lock(const Path& path) {
+  const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+  if (fd < 0) return error_of("open lock", path);
+  if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    const auto failed = error_of("lock", path);
+    ::close(fd);
+    return failed;
+  }
+  return std::unique_ptr<Lock>(std::make_unique<PosixLock>(fd));
 }
 
 }  // namespace dannan::storage

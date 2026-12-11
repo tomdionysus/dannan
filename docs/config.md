@@ -70,7 +70,14 @@ A setting that two binaries both need is added here, so it is named once for the
 
 Every binary that runs a Dannan node takes the same node settings, read by one piece of code
 (`dannan/config/node_settings.h`, from 0.11.0): `add_node_settings(reader, "LIR")` adds them to
-the binary's reader, and `node_config(settings)` makes the `dannan::NodeConfig`. They live under
+the binary's reader, and `node_config(settings, environment, read_key)` makes the `dannan::NodeConfig`, reading
+`cluster.key` through the root's `ClusterKeyReader` (from 0.15.0: the root's
+`identity::load_cluster_key` over its file system, Hash and Kdf, so the settings name no algorithm;
+`cluster.key` given with no reader is refused). A root that keeps a store from 0.14 loads the same
+file again as v1 (SHA-256 and `cluster_key_v1`) for the store's key. That load is a bridge (the
+maintainer, 2026-12-06): it logs WARN once at startup naming the store; the store's migration
+re-encrypts it under a key derived from v2 (`dagda/storage/2`, `louhi/storage/2`), after which the
+root stops loading v1, and the release after that removes the v1 path. They live under
 `cluster.*`, a section no hosted system uses for its own listener (the maintainer, 2026-11-22),
 so a binary's own `listen.*` or `mqtt.*` never meets them:
 
@@ -90,6 +97,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.agree.notice_ceiling` | the most a notice carries inline, sent or taken (16384); alike on every node |
 | `cluster.agree.first_round_ms`, `.round_doublings` | an attempt's first wait for answers (250), doubled attempt by attempt up to this many times (16, at most 30) |
 | `cluster.agree.retry_jitter_ms` | the ceiling on a retry's random pause (50); 0: 1 ms, unjittered |
+| `cluster.agree.move_hold_ms` | how long a slot's writers give way after the last step of a move of it (500); 0: they do not |
 | `cluster.agree.notice_wait_ms`, `.page_wait_ms` | how long a commit notice waits for its answer (2000); a recovery's or repair's page from one replica (1000) |
 | `cluster.agree.found_window`, `.catch_up_batch` | slots founded at once (16); names read in one recovery or repair read (256) |
 | `cluster.agree.fast_path_entries` | name lists the fast path remembers, the oldest forgotten first (65536); 0: no fast path |
@@ -98,6 +106,8 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.tcp.keepalive_idle_s`, `.keepalive_interval_s`, `.keepalive_count` | the first probe after this many idle seconds (60), then every this many (15), dropped after this many unanswered (4) |
 | `cluster.ping.attempts`, `.floor_ms`, `.pause_ms` | a health ping waits the liveness window over this many attempts (3), at least the floor (100), and the pause between them (50) |
 | `cluster.dead_after_ms`, `.forget_after_ms` | unheard this long, a peer leaves the active roster (six heartbeats unless given); is forgotten (30 days) |
+| `cluster.leave_notice_ms` | how long a clean stop waits for its peers to hear it give up its vote (1000; 0 says nothing) |
+| `cluster.silent_vote_timeout_ms` | unheard this long, a voting member loses its vote in this node's partition reading until seen again (0: never, the default); a split longer than it can give both sides a majority |
 | `cluster.telemetry_ms`, `.observation_ms` | between telemetry samples (10000); between observation windows (60000, 0: none) |
 | `cluster.connect_timeout_ms`, `.exchange_budget_ms` | a dial (2500); a peer's answer to the node's own exchanges (30000) |
 | `cluster.dial_back_ms`, `.reprobe_capable_ms` | between dial-back probes, at least (10000); between inbound probes while capable (one hour) |
@@ -112,6 +122,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.clock_probe_ms` | the longest a clock probe waits (2000, or the heartbeat when shorter) |
 | `cluster.certificate_warning_ms` | how long before its certificate expires the node says degraded (seven days) |
 | `cluster.external_ip.enabled`, `.host`, `.family`, `.timeout_ms` | look up the address the internet sees (no), from this service (icanhazip.com, held to the same no-RSA rule), over `any`, `v4` or `v6`, waiting at most this long (3000) |
+| `cluster.tls.relaxations.reach.external_ip.refuse` | refuse the lookup service's classical (WebPKI ECDSA) certificate (no): otherwise taken under the Relaxation `reach.external_ip` with a WARN at each lookup; the key exchange is the Suite's hybrid either way. A program's own Relaxations are `tls.relaxations.<name>.refuse`, through `supervise::add_relaxation_setting` |
 | `cluster.upnp.enabled`, `.external_port`, `.discovery_timeout_ms`, `.lease_seconds` | map the listen port on the gateway by UPnP (no); the gateway's port (0: the listen port); how long discovery waits (2000); how long the gateway keeps the mapping (0: until it is removed) |
 | `cluster.connectivity_check.enabled`, `.timeout_ms` | dial this node's own external address to check it is reachable (no), waiting at most this long (3000) |
 | `cluster.punch.attempt_ms`, `.pause_ms`, `.attempts` | one punch connect's wait (700); the pause between connects (100); punches tried through one broker while they cross (3) |
@@ -122,7 +133,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 
 A span (`*_ms`) is any positive number of milliseconds a timer can hold (from 0.13.0; a day was the
 ceiling before).
-| `cluster.custody.passphrase_env`, `.credential`, `.credentials_dir` | the key custody's source |
+| `cluster.custody.passphrase_env`, `.credential`, `.credentials_dir` | the key custody's source; `credentials_dir` is `$CREDENTIALS_DIRECTORY` unless given |
 | `cluster.identity.ca`, `.certificate`, `.revocations`, `.no_cluster_key` | certificates |
 
 Flags and variables follow the rule above: `--cluster-listen-port` and `LIR_CLUSTER_LISTEN_PORT`.

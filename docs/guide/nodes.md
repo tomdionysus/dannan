@@ -15,16 +15,47 @@ The state directory holds everything the node must keep: the lock that stops two
 it at once, the id, the roster, telemetry, the inbound answer, and, with key custody, the sealed
 keys and counters. Two nodes never share one.
 
+A process may run several nodes, of one cluster or of several (one daemon on two clusters, say). Give
+each its own state directory, port, cluster key and root dannan::Ports; they may share an io context.
+Nodes hold nothing in common beyond what their roots hand them: no roster, log line or stop of one
+reaches another.
+
 ## How nodes prove who they are
 
-Version 1 of the wire uses a **cluster key**, a secret every node of the cluster holds
-(`cluster.key`). A node that knows it is a member.
+By a **cluster key**, a secret every node of the cluster holds (`cluster.key`): a node that knows it is
+a member.
 
-Version 2 uses **certificates**: the cluster's CA (`dannan-ca`) issues each node a certificate over
+Or by **certificates**: the cluster's CA (`dannan-ca`) issues each node a certificate over
 its own key, naming its id. The node's private key never leaves its **key custody**
 (`cluster.custody.*`), sealed under a systemd credential or a passphrase. A revoked certificate is
 refused everywhere once the revocation has spread. A cluster can move from the key to
 certificates while running, with both accepted meanwhile (`use_cluster_key`).
+
+Both are proofs within wire version 3, the only one 0.15.0 speaks. A node of 0.14 or earlier cannot talk
+to one of 0.15.0, so every node of a cluster stops and restarts together (docs/upgrading.md).
+
+## Crypto is the root's choice
+
+A node does no cryptography of its own choosing. Its composition root makes a dannan::crypto::Suite
+(dannan::crypto::openssl::StandardSuite is the stack's: ML-DSA-65 node keys, X25519MLKEM768, AES-256-GCM,
+HKDF, HMAC and SHA-384) and hands it to the node, `Node(io, suite, config)`, or to
+run_node_program. Key custody makes, seals and signs with the Suite's algorithms; a node key of
+another algorithm is refused at open.
+
+Custody written before 0.15.0 (version 1: an ES256 or Ed25519 key, HKDF-SHA256) is not opened. Stop
+the node and run `dannan-custody upgrade` once with the same credential or passphrase: it keeps the
+node's id and seal root, makes a new ML-DSA-65 node key, and re-seals the node-local counters. A
+0.14 revocation set (`identity/revocations`, DNNREV01) was signed under the CA the restart replaces
+and is no longer read: the upgrade moves it to `identity/revocations.v1` and says so, and the node
+starts with none. A certified node then needs a certificate over its new key, from the new CA.
+
+`dannan-ca` signs through the Suite too: the CA's key is the Suite's identity algorithm, and
+certificates and revocations are made by its Certificates. A node checks its own certificate and
+every revocation through the same port, and a cluster is one algorithm: a CA or node key of another
+is refused. Revocations are signed under a new label from 0.15.0, so one made by an earlier
+`dannan-ca` is refused; revoke again with the new one. A hosted system that sealed data under a
+node-local key re-seals it once: `derive_local_v1(label)` gives the key 0.14 derived (HKDF-SHA256),
+`derive_local(label)` the new one. `derive_local_v1` goes in 0.16.0.
 
 Why both: the cluster key is one file to copy and nothing to run, right for a small cluster of
 machines one person owns. Certificates let one node be removed without changing every other node's

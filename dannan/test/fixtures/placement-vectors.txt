@@ -1,5 +1,5 @@
 # Macha's placement reference: capacity_placement_nodes, rendezvous_nodes and placement_logical_capacity
-# at Macha 5776392 on node-one-linux-aarch64 (113-bit long double), under its salts. Flattened from
+# at Macha 5776392 on Linux, aarch64 (113-bit long double), under its salts. Flattened from
 # macha/build/macha-fixtures/placement/placement-vectors.json; the Macha session owns the source.
 # Each case: name, node count; nodes (id, failure domain or -, capacity); logical capacities (R, value);
 # keys (name, hex, placement count), each placement: R, capacity order, rendezvous order, as node indices.

@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 #include "dannan/supervise/supervised.h"
 
@@ -25,7 +26,7 @@ namespace dannan::supervise {
 
 // A node's startup progress, ticked by each unit of long recovery work. One
 // per node, injected. Lock-free.
-class StartupProgress {
+class DANNAN_API StartupProgress {
  public:
   void note(uint64_t units = 1) noexcept { _count.fetch_add(units, std::memory_order_relaxed); }
   uint64_t value() const noexcept { return _count.load(std::memory_order_relaxed); }
@@ -38,7 +39,7 @@ class StartupProgress {
 // `ceiling` since it began; zero turns either off. A startup is stopped for
 // making no progress, never merely for being slow. Fed each reading with the
 // time it was taken; single owner.
-class StartupStallGate {
+class DANNAN_API StartupStallGate {
  public:
   StartupStallGate(std::chrono::milliseconds no_progress, std::chrono::milliseconds ceiling, contract::TimePoint started, uint64_t progress)
       : _no_progress(no_progress), _ceiling(ceiling), _started(started), _last_progress_at(started), _last_progress(progress) {}
@@ -74,7 +75,7 @@ class StartupStallGate {
 // The hosted system starts it, and calls finish() when the startup is done; a
 // node never ends its process unless something asked for this. `stalled` is
 // for tests that observe the stall and live; by default, std::_Exit(1).
-class StartupWatch {
+class DANNAN_API StartupWatch {
  public:
   struct Options {
     std::chrono::milliseconds no_progress{120000};
@@ -82,7 +83,7 @@ class StartupWatch {
     // What the startup is waiting for, for the line.
     std::function<std::string()> describe;
     std::function<void(const std::string& diagnostic)> stalled;
-    const contract::TimeSource* time = &contract::steady_time_source();
+    const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
     // Where a fault in the watch itself is recorded; none, nowhere readable.
     SupervisedThreads* threads = nullptr;
   };

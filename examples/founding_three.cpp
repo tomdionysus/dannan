@@ -23,9 +23,14 @@
 #include <vector>
 
 #include "dannan/agree/memory_store.h"
+#include "dannan/config/config.h"
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
@@ -72,20 +77,33 @@ int main(int argc, char** argv) {
   std::vector<std::thread> threads;
   for (int i = 0; i < 4; ++i) threads.emplace_back([&io] { io.run(); });
 
+  dannan::storage::PosixFileSystem files;
+  // The root builds the ports a node runs on: the clocks, the disk, the log, the environment and
+  // the crypto suite.
+  const dannan::crypto::openssl::StandardSuite crypto;
+  const dannan::contract::SteadyTimeSource steady;
+  const dannan::contract::SystemWallClock wall;
+  dannan::status::ConsoleSink log(wall);
+  const dannan::config::ProcessEnvironment environment;
+  const dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};
   // One cluster key, made for this run.
   std::ofstream(root / "cluster.key") << "an example cluster's key, made for this run";
-  const auto key = dannan::identity::load_cluster_key(root / "cluster.key");
+  // The root makes the crypto adapters: the cluster key v2 under SHA-384 and HKDF-SHA384.
+  const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
+  const auto key = dannan::identity::load_cluster_key(files, root / "cluster.key", sha384,
+                                                      std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384),
+                                                      dannan::identity::cluster_key_v2);
 
   // The genesis set is every node's id, known before any starts: each id is made with its state.
   std::vector<dannan::identity::NodeId> genesis;
-  for (int i = 0; i < 3; ++i) genesis.push_back(dannan::identity::load_or_create_node_id(root / ("node" + std::to_string(i))));
+  for (int i = 0; i < 3; ++i) genesis.push_back(dannan::identity::load_or_create_node_id(root / ("node" + std::to_string(i)), files, crypto.suite().entropy));
 
   // The first node starts alone; the others take it as their seed.
   std::vector<std::unique_ptr<dannan::Node>> nodes;
   for (int i = 0; i < 3; ++i) {
     std::vector<dannan::net::Endpoint> seeds;
     if (i > 0) seeds.push_back({"127.0.0.1", nodes[0]->port()});
-    nodes.push_back(std::make_unique<dannan::Node>(io, settings(root / ("node" + std::to_string(i)), key, seeds, genesis)));
+    nodes.push_back(std::make_unique<dannan::Node>(io, ports, settings(root / ("node" + std::to_string(i)), key, seeds, genesis)));
     auto& context = nodes.back()->context();
     // Each node serves the space's acceptors, here from memory, and says so with an advert, so the
     // others count it towards a majority.

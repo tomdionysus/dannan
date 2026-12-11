@@ -25,7 +25,7 @@ using namespace std::chrono_literals;
 
 TEST(Readiness, IsCompleteWhenEveryPlaneIsReady) {
   test::SteppedWall wall;
-  Readiness readiness({"data", "metadata"}, &wall);
+  Readiness readiness(&wall, {"data", "metadata"});
   EXPECT_FALSE(readiness.complete());
   readiness.ready("data");
   EXPECT_TRUE(readiness.has("data"));
@@ -42,7 +42,7 @@ TEST(Readiness, IsCompleteWhenEveryPlaneIsReady) {
 // node is not ready, and its zero capacity not trusted, while recovery runs.
 TEST(Readiness, HeldItWaitsForTheMarkAfterItsPlanes) {
   test::SteppedWall wall;
-  Readiness readiness({"data"}, &wall);
+  Readiness readiness(&wall, {"data"});
   readiness.hold_until_marked();
   readiness.control_plane(true);
   readiness.ready("data");
@@ -59,7 +59,7 @@ TEST(Readiness, HeldItWaitsForTheMarkAfterItsPlanes) {
 
 TEST(Readiness, AMarkBeforeItsPlanesDoesNotComplete) {
   test::SteppedWall wall;
-  Readiness readiness({"data"}, &wall);
+  Readiness readiness(&wall, {"data"});
   readiness.hold_until_marked();
   readiness.mark_complete();
   EXPECT_FALSE(readiness.complete());
@@ -69,14 +69,14 @@ TEST(Readiness, AMarkBeforeItsPlanesDoesNotComplete) {
 
 TEST(Readiness, HoldingAfterTheNodeStartsIsRefused) {
   test::SteppedWall wall;
-  Readiness readiness({}, &wall);
+  Readiness readiness(&wall, {});
   readiness.close_declarations();
   EXPECT_THROW(readiness.hold_until_marked(), std::logic_error);
 }
 
 TEST(Readiness, KeepsTheFirstFailureAndWakesItsWaiters) {
   test::SteppedWall wall;
-  Readiness readiness({"data"}, &wall);
+  Readiness readiness(&wall, {"data"});
   std::thread failer([&] {
     readiness.fail("the disk is gone");
     readiness.fail("and so a later thing broke");
@@ -89,7 +89,7 @@ TEST(Readiness, KeepsTheFirstFailureAndWakesItsWaiters) {
 
 TEST(Readiness, AMarkWakesAWaiter) {
   test::SteppedWall wall;
-  Readiness readiness({}, &wall);
+  Readiness readiness(&wall, {});
   readiness.hold_until_marked();
   std::thread marker([&] { readiness.mark_complete(); });
   EXPECT_TRUE(readiness.wait_complete(10s));
@@ -102,7 +102,7 @@ TEST(Readiness, AMarkWakesAWaiter) {
 // A started readiness: its one plane ready and its control plane up.
 struct Started {
   test::SteppedWall wall;
-  Readiness readiness{{"data"}, &wall};
+  Readiness readiness{&wall, {"data"}};
   Started() {
     readiness.control_plane(true);
     readiness.ready("data");
@@ -111,7 +111,7 @@ struct Started {
 
 TEST(Health, NotReadyUntilStartupIsCompleteAndAfterAFailure) {
   test::SteppedWall wall;
-  Readiness readiness({"data"}, &wall);
+  Readiness readiness(&wall, {"data"});
   EXPECT_EQ(readiness.health(), Health::not_ready);
   readiness.control_plane(true);
   EXPECT_EQ(readiness.health(), Health::not_ready);
@@ -206,6 +206,20 @@ TEST(Health, AChangeIsPostedNeverCalledInlineAndOncePerChange) {
   io.restart();
   io.run();
   EXPECT_EQ(seen.size(), 1u);
+}
+
+// The drain is the node's vote given up (the partition design, 2026-12-08): read at once, whatever
+// else the health says, since a node not_ready that drains changes no health.
+TEST(Health, ADrainIsReadAtOnceWhateverTheHealth) {
+  Started node;
+  auto& readiness = node.readiness;
+  readiness.set("a.docker", Health::not_ready);
+  EXPECT_FALSE(readiness.draining());
+  readiness.drain(true, "retiring");
+  EXPECT_TRUE(readiness.draining());
+  EXPECT_EQ(readiness.health(), Health::not_ready) << "the drain hidden under a worse check";
+  readiness.drain(false);
+  EXPECT_FALSE(readiness.draining());
 }
 
 // An expiry is a change too, found when the node's status step evaluates.

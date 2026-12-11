@@ -10,10 +10,13 @@
 /// @file
 /// The node settings every node binary takes, under cluster.*.
 
+#include <filesystem>
+#include <functional>
 #include <string_view>
 #include <vector>
 
 #include "dannan/config/config.h"
+#include "dannan/export.h"
 #include "dannan/node.h"
 
 namespace dannan::config {
@@ -41,21 +44,27 @@ namespace dannan::config {
 /// cluster.listen.port is --cluster-listen-port and LIR_CLUSTER_LISTEN_PORT. The node-program helper
 /// (supervise::run_node_program()) adds them itself. Waits on nothing.
 /// @param prefix the project's, in capitals ("LIR").
-void add_node_settings(Reader& reader, std::string_view prefix);
+DANNAN_API void add_node_settings(Reader& reader, std::string_view prefix);
+
+/// Reads a cluster key file: the root's identity::load_cluster_key() over its file system, Hash and
+/// Kdf, so the settings name no algorithm.
+using ClusterKeyReader = std::function<identity::ClusterKey(const std::filesystem::path&)>;
 
 /// A NodeConfig from what the layers gave; what none gave keeps NodeConfig's default.
 ///
 /// Requires nothing to be present: whether a state or a key must be given is the binary's own rule.
-/// Reads the files named (the cluster key, the certificates) and, for a custody passphrase, the
-/// variable named when the custody is opened.
+/// Reads the files named (the cluster key through `read_key`, the certificates). A custody's source
+/// comes from `environment`: the passphrase from the variable named, when the custody is opened, so
+/// `environment` must outlive the NodeConfig; a credential from $CREDENTIALS_DIRECTORY unless
+/// cluster.custody.credentials_dir names the directory.
 /// @throws ConfigError, in the reader's words, for a value that cannot be used, a file that cannot
 ///   be read, or a pair given half: the CA and the certificate go together, and no_cluster_key
-///   needs them.
-NodeConfig node_config(const Settings& settings);
+///   needs them. cluster.key given with no `read_key` is refused as a key that cannot be read.
+DANNAN_API NodeConfig node_config(const Settings& settings, const Environment& environment, const ClusterKeyReader& read_key = {});
 
 /// The revocations in the file cluster.identity.revocations names, to give the started node
 /// (Context::identity().revoke()); none when it names none.
 /// @throws ConfigError as node_config() does.
-std::vector<identity::Revocation> node_revocations(const Settings& settings);
+DANNAN_API std::vector<identity::Revocation> node_revocations(const Settings& settings);
 
 }  // namespace dannan::config

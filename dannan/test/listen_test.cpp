@@ -51,8 +51,15 @@
 #include "dannan/listen/limits.h"
 #include "dannan/listen/listener.h"
 #include "dannan/listen/stream.h"
+#include "dannan/test/fixtures/environment.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
+#include "dannan/test/fixtures/tls_tuning.h"
+
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
 
 namespace dannan::listen {
 namespace {
@@ -232,6 +239,9 @@ ListenerConfig plain_config(std::string name = "plain") {
 ListenerConfig tls_config(std::shared_ptr<Certificates> certificates, std::string name = "tls") {
   auto config = plain_config(std::move(name));
   config.certificates = std::move(certificates);
+  // The test PKI is the kept classical code (ES256), so its listeners serve under the test
+  // Relaxations.
+  config.tls.tuning = test::classical_tuning();
   return config;
 }
 
@@ -242,7 +252,7 @@ ListenerConfig tls_config(std::shared_ptr<Certificates> certificates, std::strin
 TEST(StreamListener, HandsUpAPlaintextConnectionThatWorksAsASocket) {
   Io io;
   Served served;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -269,15 +279,15 @@ TEST(StreamListener, ReusePortLetsTwoListenersShareAPort) {
   auto shared = plain_config();
   shared.reuse_port = true;
   shared.backlog = 16;
-  StreamListener first(io.context, shared);
+  StreamListener first(io.context, shared, &real_time);
   first.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {});
   ASSERT_NE(first.port(), 0);
   shared.port = first.port();
-  StreamListener second(io.context, shared);
+  StreamListener second(io.context, shared, &real_time);
   EXPECT_NO_THROW(second.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {}));
   auto alone = plain_config();
   alone.port = first.port();
-  StreamListener third(io.context, alone);
+  StreamListener third(io.context, alone, &real_time);
   EXPECT_ANY_THROW(third.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {}));
   second.stop();
   first.stop();
@@ -292,7 +302,7 @@ TEST(StreamListener, ReusePortLetsTwoListenersShareAPort) {
 TEST(StreamListener, AnAcceptedStreamSendsWithoutDelayUnlessToldOtherwise) {
   Io io;
   Served served;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -324,7 +334,7 @@ TEST(StreamListener, StopsFromAHandlerOnAOneThreadContext) {
   auto work = asio::make_work_guard(io);
   std::thread runner([&] { io.run(); });
   Served served;
-  StreamListener listener(io, plain_config());
+  StreamListener listener(io, plain_config(), &real_time);
   listener.start(io.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -352,7 +362,7 @@ TEST(StreamListener, IsDestroyedAfterItsContextStopped) {
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   std::thread runner([&] { io.run(); });
-  auto listener = std::make_unique<StreamListener>(io, plain_config());
+  auto listener = std::make_unique<StreamListener>(io, plain_config(), &real_time);
   listener->start(io.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   work.reset();
   io.stop();
@@ -366,7 +376,7 @@ TEST(StreamListener, IsDestroyedAfterItsContextStopped) {
 // run. It stops at once, and a connect after it is refused.
 TEST(StreamListener, StopsAtOnceOnAContextThatNeverRan) {
   asio::io_context io;
-  StreamListener listener(io, plain_config());
+  StreamListener listener(io, plain_config(), &real_time);
   listener.start(io.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   const auto port = listener.port();
   const auto started = std::chrono::steady_clock::now();
@@ -388,7 +398,7 @@ TEST(StreamListener, ServesTlsAtItsMinimumVersion) {
   Served served;
   auto strict = tls_config(certificates);
   strict.tls.minimum = TlsVersion::tls13;
-  StreamListener listener(io.context, strict);
+  StreamListener listener(io.context, strict, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -409,7 +419,7 @@ TEST(StreamListener, ServesTlsAtItsMinimumVersion) {
   // The default takes a 1.2 client (Lugh's LDAP's old clients among them).
   auto lenient = tls_config(certificates, "ldaps");
   EXPECT_EQ(lenient.tls.minimum, TlsVersion::tls12);
-  StreamListener ldaps(io.context, lenient);
+  StreamListener ldaps(io.context, lenient, &real_time);
   ldaps.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   Client legacy;
   ASSERT_FALSE(legacy.connect_tls(ldaps.port(), TLS1_2_VERSION));
@@ -426,7 +436,7 @@ TEST(StreamListener, AnOptionalClientCertificateIsKeptWithItsVerdict) {
   auto config = tls_config(std::make_shared<Certificates>(pki.server()), "mtls");
   config.tls.client_certificates = ClientCertificates::optional;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -470,7 +480,7 @@ TEST(StreamListener, ARequiredClientCertificateMustVerify) {
   auto config = tls_config(std::make_shared<Certificates>(pki.server()), "required");
   config.tls.client_certificates = ClientCertificates::required;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), served.handler());
   const auto stranger_der = pki.stranger.certificate().der();
   const Issued self_signed{pki.stranger.certificate().pem(), key_pem(pki.stranger.key()), std::string(stranger_der.begin(), stranger_der.end())};
@@ -495,7 +505,7 @@ TEST(StreamListener, AlpnChoosesFromTheListenersProtocols) {
   auto config = tls_config(std::make_shared<Certificates>(pki.server()), "https");
   config.tls.alpn = {"http/1.1"};
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), served.handler());
   Client browser;
   const std::string offered = std::string("\x02h2", 3) + std::string("\x08http/1.1", 9);
@@ -516,7 +526,7 @@ TEST(StreamListener, StartTlsUpgradesInPlaceAndRefusesBytesPastTheRequest) {
   config.start_tls = true;
   std::promise<std::string> upgraded;
   std::atomic<int> upgrades{0};
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     auto request = std::make_shared<std::array<char, 9>>();
     asio::async_read(*stream, asio::buffer(*request), [&, stream, request](boost::system::error_code error, std::size_t) {
@@ -560,8 +570,8 @@ TEST(Certificates, AReloadReachesEveryListenerItServesAndAFailureKeepsTheOld) {
   const auto paths = pki.server();
   auto certificates = std::make_shared<Certificates>(paths);
   EXPECT_EQ(certificates->generation(), 1u);
-  StreamListener mqtt(io.context, tls_config(certificates, "mqtts"));
-  StreamListener wss(io.context, tls_config(certificates, "wss"));
+  StreamListener mqtt(io.context, tls_config(certificates, "mqtts"), &real_time);
+  StreamListener wss(io.context, tls_config(certificates, "wss"), &real_time);
   mqtt.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {});
   wss.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {});
   const auto served_der = [](Client& client) {
@@ -712,11 +722,11 @@ uint16_t nothing_listens() {
 // server as its peer and TCP_NODELAY on (Lir's ask).
 TEST(StreamConnector, ConnectsOutInPlaintextAndCarriesAsAnAcceptedStreamDoes) {
   Io io;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   ConnectorConfig config;
   config.name = "out";
-  StreamConnector connector(io.context, config);
+  StreamConnector connector(io.context, config, &real_time);
   const auto made = connect_now(connector, io, "127.0.0.1", listener.port(), std::nullopt);
   ASSERT_TRUE(made.stream) << made.why;
   EXPECT_FALSE(made.stream->is_tls());
@@ -747,7 +757,7 @@ TEST(StreamConnector, ChecksTheServersChainAndNameOverTls) {
   config.tls.alpn = {"mqtt"};
   config.tls.client_certificates = ClientCertificates::optional;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -756,9 +766,10 @@ TEST(StreamConnector, ChecksTheServersChainAndNameOverTls) {
   const auto trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   ConnectorConfig settings;
   settings.name = "client";
-  StreamConnector connector(io.context.get_executor(), settings);
+  StreamConnector connector(io.context.get_executor(), settings, &real_time);
   const auto tls = [&](std::string name = {}) {
     ClientTls out;
+    out.tuning = test::classical_tuning();
     out.trust = trust;
     out.server_name = std::move(name);
     out.alpn = {"mqtt"};
@@ -787,7 +798,7 @@ TEST(StreamConnector, ChecksTheServersChainAndNameOverTls) {
 
   // A certificate without the address is refused for it.
   auto no_address = tls_config(std::make_shared<Certificates>(named_server(pki, "dns-only", "DNS:localhost")), "dns-only");
-  StreamListener plain_names(io.context, no_address);
+  StreamListener plain_names(io.context, no_address, &real_time);
   plain_names.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   EXPECT_FALSE(connect_now(connector, io, "127.0.0.1", plain_names.port(), tls()).stream);
   EXPECT_TRUE(connect_now(connector, io, "127.0.0.1", plain_names.port(), tls("localhost")).stream);
@@ -823,12 +834,12 @@ TEST(StreamConnector, ChecksTheServersChainAndNameOverTls) {
 // Every check of the server is the caller's to choose (0.13.0, the audit; the maintainer: "If
 // it needs to be secure, give options for it to be secure"): the default refuses what does not
 // verify; chain_only takes any name; record_only takes anything and keeps the verdict; none
-// checks nothing; a pin holds whatever else is chosen; no trust named means the system's.
+// checks nothing; a pin holds whatever else is chosen; checking with no trust named is refused.
 TEST(StreamConnector, EveryCheckOfTheServerIsTheCallersToChoose) {
   Io io;
   Pki pki;
   auto server = std::make_shared<Certificates>(named_server(pki, "named", "DNS:localhost,IP:127.0.0.1"));
-  StreamListener listener(io.context, tls_config(server, "tls"));
+  StreamListener listener(io.context, tls_config(server, "tls"), &real_time);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   write(pki.dir.path() / "trust.pem", pki.ca.certificate().pem());
   write(pki.dir.path() / "stranger.pem", pki.stranger.certificate().pem());
@@ -836,9 +847,10 @@ TEST(StreamConnector, EveryCheckOfTheServerIsTheCallersToChoose) {
   const auto stranger = std::make_shared<ClientTrust>(pki.dir.path() / "stranger.pem");
   ConnectorConfig settings;
   settings.name = "client";
-  StreamConnector connector(io.context.get_executor(), settings);
+  StreamConnector connector(io.context.get_executor(), settings, &real_time);
   const auto tls = [&](std::shared_ptr<const ClientTrust> by, ServerVerify verify, std::string name = {}) {
     ClientTls out;
+    out.tuning = test::classical_tuning();
     out.trust = std::move(by);
     out.verify = verify;
     out.server_name = std::move(name);
@@ -885,10 +897,12 @@ TEST(StreamConnector, EveryCheckOfTheServerIsTheCallersToChoose) {
   EXPECT_FALSE(refused.stream);
   EXPECT_NE(refused.why.find("pinned"), std::string::npos) << refused.why;
 
-  // No trust named under a checking mode: the system's, which does not know this test's CA.
-  const auto system = connect_now(connector, io, "127.0.0.1", port, tls(nullptr, ServerVerify::chain_and_name));
-  EXPECT_FALSE(system.stream);
-  EXPECT_NE(system.why.find("certificate"), std::string::npos) << system.why;
+  // No trust named under a checking mode: refused, saying what is missing (0.15.0).
+  for (const auto verify : {ServerVerify::chain_and_name, ServerVerify::chain_only}) {
+    const auto untrusting = connect_now(connector, io, "127.0.0.1", port, tls(nullptr, verify));
+    EXPECT_FALSE(untrusting.stream);
+    EXPECT_NE(untrusting.why.find("no trust is named"), std::string::npos) << untrusting.why;
+  }
 
   // An SNI of the caller's, or none, does not change what is checked.
   auto own_sni = tls(trust, ServerVerify::chain_and_name, "localhost");
@@ -909,7 +923,7 @@ TEST(StreamListener, TheVersionsAndTuningAreTheCallers) {
   Served served;
   auto capped = tls_config(certificates, "capped");
   capped.tls.tuning.maximum = TlsVersion::tls12;
-  StreamListener listener(io.context, capped);
+  StreamListener listener(io.context, capped, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -922,7 +936,7 @@ TEST(StreamListener, TheVersionsAndTuningAreTheCallers) {
   auto old = tls_config(certificates, "old");
   old.tls.minimum = TlsVersion::tls10;
   old.tls.tuning.security_level = 0;
-  StreamListener legacy(io.context, old);
+  StreamListener legacy(io.context, old, &real_time);
   legacy.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   Client device;
   SSL_CTX_set_security_level(device.context.native_handle(), 0);
@@ -1042,6 +1056,19 @@ TEST(Certificates, RefuseAnyRsaInTheChainOrTheClientBundle) {
   EXPECT_THROW(Certificates({at("under.crt", under_rsa.pem + rsa_ca.pem), at("under.key", key_pem(leaf_key)), {}}), std::runtime_error);
   // The chain alone, without the RSA CA's own certificate: the leaf's signature is RSA.
   EXPECT_THROW(Certificates({at("leaf.crt", under_rsa.pem), at("leaf.key", key_pem(leaf_key)), {}}), std::runtime_error);
+  // What is not RSA is not called RSA (Aonbharr, 2026-12-11).
+  const PkeyPointer agreement(EVP_PKEY_Q_keygen(nullptr, nullptr, "X25519"), EVP_PKEY_free);
+  const auto over_agreement = made(agreement.get(), leaf_key.native_handle(), nullptr, true);
+  auto unlisted = pki.server("unlisted");
+  unlisted.client_ca = at("unlisted-ca.pem", pki.ca.certificate().pem() + over_agreement.pem);
+  try {
+    Certificates refused(unlisted);
+    ADD_FAILURE() << "an X25519 key was taken";
+  } catch (const std::runtime_error& error) {
+    EXPECT_EQ(std::string(error.what()), unlisted.client_ca.string() +
+                                             ": certificate 2 has a key of X25519, which is not on the list the stack takes (EC, Ed25519, Ed448, "
+                                             "ML-DSA, SLH-DSA)");
+  }
   auto good = pki.server();
   EXPECT_NO_THROW(Certificates{good});
   good.client_ca = at("mixed-ca.pem", pki.ca.certificate().pem() + rsa_ca.pem);
@@ -1067,19 +1094,24 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
   const auto trust = std::make_shared<ClientTrust>(dir.path() / "trust.pem");
   ConnectorConfig settings;
   settings.name = "out";
-  StreamConnector connector(io.context.get_executor(), settings);
+  StreamConnector connector(io.context.get_executor(), settings, &real_time);
   OutsideServer rsa_server(rsa_leaf_certificate.pem + rsa_ca.pem, pem_of(rsa_leaf_key.get()));
   OutsideServer rsa_rooted(under_rsa.pem + rsa_ca.pem, key_pem(leaf_key));
   OutsideServer ec_rooted(under_ec.pem + ec_ca.pem, key_pem(leaf_key));
   uint64_t refused = 0;
   for (const auto verify : {ServerVerify::chain_and_name, ServerVerify::chain_only, ServerVerify::record_only, ServerVerify::none}) {
     ClientTls tls;
+    tls.tuning = test::classical_tuning();
     tls.trust = trust;
     tls.verify = verify;
     const auto rsa_leaf = connect_now(connector, io, "127.0.0.1", rsa_server.port(), tls);
     EXPECT_FALSE(rsa_leaf.stream) << static_cast<int>(verify);
+    // No RSA signature is offered, so a server with nothing else ends it before any certificate.
+    EXPECT_NE(rsa_leaf.why.find("handshake failure"), std::string::npos) << static_cast<int>(verify) << ": " << rsa_leaf.why;
     const auto rsa_root = connect_now(connector, io, "127.0.0.1", rsa_rooted.port(), tls);
     EXPECT_FALSE(rsa_root.stream) << static_cast<int>(verify);
+    // Here it does arrive, and under every mode the refusal says what was found in it.
+    EXPECT_NE(rsa_root.why.find("RSA"), std::string::npos) << static_cast<int>(verify) << ": " << rsa_root.why;
     refused += 2;
     const auto ec = connect_now(connector, io, "127.0.0.1", ec_rooted.port(), tls);
     EXPECT_TRUE(ec.stream) << static_cast<int>(verify) << ": " << ec.why;
@@ -1088,6 +1120,9 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
   // An external system that forces RSA (the maintainer's rule): allowed on that connection
   // alone, the chain still checked against the trust; the next connection refuses again.
   ClientTls allowed;
+  allowed.tuning = test::classical_tuning();
+  // The root names what it takes from that system: its RSA signatures too.
+  allowed.tuning.signature_algorithms += ":rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pkcs1_sha256";
   allowed.trust = trust;
   allowed.allow_rsa = true;
   const auto external = connect_now(connector, io, "127.0.0.1", rsa_server.port(), allowed);
@@ -1096,6 +1131,7 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
   const auto external_rooted = connect_now(connector, io, "127.0.0.1", rsa_rooted.port(), allowed);
   EXPECT_TRUE(external_rooted.stream) << external_rooted.why;
   ClientTls again;
+  again.tuning = test::classical_tuning();
   again.trust = trust;
   EXPECT_FALSE(connect_now(connector, io, "127.0.0.1", rsa_server.port(), again).stream);
   connector.close_all();
@@ -1106,13 +1142,14 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
 TEST(StreamConnector, ACallersListCannotBringRsaBack) {
   Io io;
   Pki pki;
-  StreamListener listener(io.context, tls_config(std::make_shared<Certificates>(named_server(pki, "named", "IP:127.0.0.1")), "tls"));
+  StreamListener listener(io.context, tls_config(std::make_shared<Certificates>(named_server(pki, "named", "IP:127.0.0.1")), "tls"), &real_time);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   write(pki.dir.path() / "trust.pem", pki.ca.certificate().pem());
   ConnectorConfig settings;
   settings.name = "out";
-  StreamConnector connector(io.context.get_executor(), settings);
+  StreamConnector connector(io.context.get_executor(), settings, &real_time);
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   tls.tuning.signature_algorithms = "ECDSA+SHA256:rsa_pss_rsae_sha256";
   const auto refused = connect_now(connector, io, "127.0.0.1", listener.port(), tls);
@@ -1134,7 +1171,7 @@ TEST(StreamListener, TakesNoClientCertificateThatUsesRsa) {
   auto config = tls_config(std::make_shared<Certificates>(pki.server()), "mtls");
   config.tls.client_certificates = ClientCertificates::optional;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -1199,7 +1236,7 @@ TEST(StreamConnector, TrustsAHashedDirectory) {
   Io io;
   Pki pki;
   auto server = std::make_shared<Certificates>(named_server(pki, "named", "DNS:localhost,IP:127.0.0.1"));
-  StreamListener listener(io.context, tls_config(server, "tls"));
+  StreamListener listener(io.context, tls_config(server, "tls"), &real_time);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   const auto directory = pki.dir.path() / "certs";
   std::filesystem::create_directories(directory);
@@ -1211,10 +1248,11 @@ TEST(StreamConnector, TrustsAHashedDirectory) {
   std::snprintf(hashed, sizeof(hashed), "%08lx.0", X509_subject_name_hash(ca.get()));
   write(directory / hashed, pem);
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(std::filesystem::path{}, directory);
   ConnectorConfig settings;
   settings.name = "client";
-  StreamConnector connector(io.context.get_executor(), settings);
+  StreamConnector connector(io.context.get_executor(), settings, &real_time);
   const auto made = connect_now(connector, io, "127.0.0.1", listener.port(), tls);
   ASSERT_TRUE(made.stream) << made.why;
   EXPECT_TRUE(made.stream->peer_certificate()->verified);
@@ -1265,6 +1303,7 @@ TEST(StreamConnector, TellsEachFailureOnceWithinTheDeadline) {
   Pki pki;
   write(pki.dir.path() / "trust.pem", pki.ca.certificate().pem());
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   std::promise<std::string> silence;
   connector.connect(io.context.get_executor(), "127.0.0.1", quiet.local_endpoint().port(), tls, 500ms, [&](std::shared_ptr<Stream> stream, std::string why) {
@@ -1300,7 +1339,7 @@ TEST(StreamConnector, ADestroyedConnectorTellsWhatItWasMaking) {
   config.name = "out";
   std::atomic<int> asked{0};
   config.resolve = [&](const std::string&, const std::string&, auto) { ++asked; };
-  auto connector = std::make_unique<StreamConnector>(io.context, config);
+  auto connector = std::make_unique<StreamConnector>(io.context, config, &real_time);
   std::atomic<int> told{0};
   std::promise<std::string> reason;
   connector->connect(io.context.get_executor(), "never.example", 80, std::nullopt, 60s, [&](std::shared_ptr<Stream>, std::string why) {
@@ -1328,21 +1367,53 @@ TEST(StreamConnector, FindsABadTrustAtOnceAndRefusesAnExecutorNotOfAnIoContext) 
   }
   write(dir.path() / "junk.pem", "not a certificate\n");
   EXPECT_THROW(ClientTrust(dir.path() / "junk.pem"), std::runtime_error);
-  // The system's default is read at once too (Lugh's review): SSL_CERT_FILE naming no
-  // certificate is refused when the trust is made, naming it.
+  // Nothing named is no trust, and never the system's by default.
+  EXPECT_THROW(ClientTrust{std::filesystem::path()}, std::invalid_argument);
+  // The system's is read at once too (Lugh's review), from the environment given: SSL_CERT_FILE
+  // naming no certificate is refused when the trust is made, naming it.
   const auto empty = dir.path() / "empty.pem";
   write(empty, "");
-  ::setenv("SSL_CERT_FILE", empty.c_str(), 1);
+  test::GivenEnvironment environment({{"SSL_CERT_FILE", empty.string()}});
   try {
-    ClientTrust system;
+    ClientTrust system(environment);
     ADD_FAILURE() << "an empty system store was taken";
   } catch (const std::runtime_error& error) {
     EXPECT_NE(std::string(error.what()).find(empty.string()), std::string::npos) << error.what();
   }
-  ::unsetenv("SSL_CERT_FILE");
   asio::thread_pool pool(1);
-  EXPECT_THROW(StreamConnector(pool.get_executor(), ConnectorConfig{}), std::invalid_argument);
+  EXPECT_THROW(StreamConnector(pool.get_executor(), ConnectorConfig{}, &real_time), std::invalid_argument);
   pool.join();
+}
+
+// The system's trust is settled by the environment given (0.15.0): SSL_CERT_FILE's bundle when
+// there is such a file, else SSL_CERT_DIR's directory; a variable set empty is unset.
+TEST(StreamConnector, TheSystemsTrustIsTheOneTheEnvironmentNames) {
+  test::TempDir dir;
+  Pki pki;
+  const auto bundle = dir.path() / "system.pem";
+  write(bundle, pki.ca.certificate().pem());
+  test::GivenEnvironment environment({{"SSL_CERT_FILE", bundle.string()}, {"SSL_CERT_DIR", (dir.path() / "none").string()}});
+  const ClientTrust named(environment);
+  EXPECT_EQ(named.bundle(), bundle);
+  EXPECT_TRUE(named.store());
+  // No such file: the directory, which is refused by name when it cannot be read.
+  environment.values["SSL_CERT_FILE"] = (dir.path() / "missing.pem").string();
+  try {
+    ClientTrust missing(environment);
+    ADD_FAILURE() << "a missing directory was taken";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find((dir.path() / "none").string()), std::string::npos) << error.what();
+  }
+  const auto hashed = dir.path() / "hashed";
+  std::filesystem::create_directory(hashed);
+  environment.values["SSL_CERT_DIR"] = hashed.string();
+  const ClientTrust by_directory(environment);
+  EXPECT_TRUE(by_directory.bundle().empty());
+  EXPECT_TRUE(by_directory.store());
+  // Set but empty names nothing: the library's default file, or its directory.
+  environment.values["SSL_CERT_FILE"] = "";
+  const ClientTrust defaults(environment);
+  EXPECT_NE(defaults.bundle(), bundle);
 }
 
 // A handshake that does not finish within its deadline is ended.
@@ -1406,7 +1477,7 @@ TEST(StreamListener, ASlowReaderIsClosedPastTheOutboundBound) {
   auto config = plain_config();
   config.outbound_bound = 1u << 20;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), served.handler());
   Client stalled;
   stalled.connect_plain(listener.port());
@@ -1425,7 +1496,7 @@ TEST(StreamListener, ASlowReaderIsClosedPastTheOutboundBound) {
 TEST(StreamListener, NoLimitUnlessOneIsSet) {
   Io io;
   Served served;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   listener.start(io.context.get_executor(), served.handler());
   std::vector<std::unique_ptr<Client>> clients;
   for (int i = 0; i < 20; ++i) {
@@ -1476,7 +1547,7 @@ TEST(Limits, PerAddressExemptsTrustedProxiesAndPerCallerRefusesASpentCaller) {
   // By prefix (Lugh: a load balancer's subnet): any address in it is exempt.
   config.trusted_proxies = {Prefix::parse("198.51.100.0/24")};
   config.per_caller = Rate{1.0, 2.0};
-  Limits limits(config, &time);
+  Limits limits(&time, config);
   EXPECT_EQ(limits.admit(client), Limits::Verdict::admitted);
   EXPECT_EQ(limits.admit(client), Limits::Verdict::address);
   for (int i = 0; i < 10; ++i) EXPECT_EQ(limits.admit(proxy), Limits::Verdict::admitted);
@@ -1493,7 +1564,7 @@ TEST(Limits, PerAddressExemptsTrustedProxiesAndPerCallerRefusesASpentCaller) {
   limits.untie(device);
   EXPECT_EQ(limits.admit(device), Limits::Verdict::admitted);
   // None set: every connection is admitted.
-  Limits open;
+  Limits open(&time);
   for (int i = 0; i < 10; ++i) EXPECT_EQ(open.admit(client), Limits::Verdict::admitted);
   EXPECT_TRUE(open.charge("anyone", 1e9));
 }
@@ -1506,7 +1577,7 @@ TEST(Limits, KeepNoMoreThanTheirBoundHoweverManyAddressesCome) {
   LimitsConfig config;
   config.per_address = Rate{1.0, 1.0};
   config.max_tracked = 100;
-  Limits limits(config, &time);
+  Limits limits(&time, config);
   const auto address = [](int i) { return asio::ip::make_address_v4(static_cast<asio::ip::address_v4::uint_type>(0xC0000200u + static_cast<unsigned>(i))); };
   for (int i = 0; i < 1000; ++i) (void)limits.admit(address(i));
   EXPECT_LE(limits.tracked(), 100u);
@@ -1519,7 +1590,7 @@ TEST(Limits, KeepNoMoreThanTheirBoundHoweverManyAddressesCome) {
   EXPECT_EQ(limits.evicted(), before);
   LimitsConfig none;
   none.max_tracked = 0;
-  EXPECT_THROW((void)Limits(none), std::invalid_argument);
+  EXPECT_THROW((void)Limits(&time, none), std::invalid_argument);
 }
 
 TEST(Prefix, MatchesByLeadingBits) {
@@ -1547,7 +1618,7 @@ TEST(StreamListener, ItsLimitsAreConsultedAtAccept) {
   LimitsConfig shared;
   shared.per_address = Rate{1.0, 1.0};
   auto config = plain_config();
-  config.limits = std::make_shared<Limits>(shared, &time);
+  config.limits = std::make_shared<Limits>(&time, shared);
   StreamListener listener(io.context, config, &time);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {});
   Client first, second;
@@ -1582,7 +1653,7 @@ TEST(StreamListener, ACloseSendsWhatWasQueuedFirst) {
   Pki pki;
   for (const bool tls : {false, true}) {
     auto config = tls ? tls_config(std::make_shared<Certificates>(pki.server())) : plain_config();
-    StreamListener listener(io.context, config);
+    StreamListener listener(io.context, config, &real_time);
     listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) {
       asio::post(stream->get_executor(), [stream] {
         stream->send(std::string(256 * 1024, 'q'));
@@ -1612,7 +1683,7 @@ TEST(StreamListener, ACloseSendsWhatWasQueuedFirst) {
 TEST(StreamListener, CloseAllTellsWhenEveryStreamHasFinished) {
   Io io;
   Served served;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   listener.start(io.context.get_executor(), served.handler());
   Client a, b;
   a.connect_plain(listener.port());
@@ -1640,7 +1711,7 @@ TEST(StreamListener, HandsStreamsUpOnTheExecutorGivenWhenAsked) {
   auto config = plain_config();
   config.strand_per_stream = false;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(strand, served.handler());
   Client client;
   client.connect_plain(listener.port());
@@ -1660,7 +1731,7 @@ TEST(StreamListener, StartTlsUnansweredTakesAClientHelloRightBehindTheRequest) {
   config.start_tls = true;
   std::promise<std::string> upgraded;
   std::promise<std::string> again;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     auto request = std::make_shared<std::array<char, 7>>();
     asio::async_read(*stream, asio::buffer(*request), [&, stream, request](boost::system::error_code error, std::size_t) {
@@ -1697,7 +1768,7 @@ TEST(StreamListener, StartTlsIsRefusedWhileSendStillHoldsBytes) {
   config.start_tls = true;
   config.outbound_bound = 0;
   std::promise<std::string> refused;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     asio::post(stream->get_executor(), [&, stream] {
       // More than the socket takes at once, to a client that is not reading.
@@ -1723,7 +1794,7 @@ TEST(StreamListener, BeastsHttpAndWebSocketRunOverAStream) {
   std::promise<std::string> target;
   std::promise<std::string> message;
   std::promise<beast::error_code> closed;
-  StreamListener listener(io.context, plain_config("ws"));
+  StreamListener listener(io.context, plain_config("ws"), &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     struct Session {
       std::shared_ptr<Stream> stream;
@@ -1792,23 +1863,20 @@ TEST(StreamListener, AdoptsASocketHandedInBySystemd) {
   ASSERT_EQ(::getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length), 0);
   const auto bound = ntohs(address.sin_port);
 
-  ::setenv("LISTEN_PID", std::to_string(::getpid()).c_str(), 1);
-  ::setenv("LISTEN_FDS", "2", 1);
-  ::setenv("LISTEN_FDNAMES", "ldap:ldaps", 1);
-  EXPECT_EQ(inherited_socket("ldap"), 3);
-  EXPECT_EQ(inherited_socket("ldaps"), 4);
-  EXPECT_FALSE(inherited_socket("https"));
-  ::setenv("LISTEN_PID", "1", 1);
-  EXPECT_FALSE(inherited_socket("ldap"));
-  ::unsetenv("LISTEN_PID");
-  ::unsetenv("LISTEN_FDS");
-  ::unsetenv("LISTEN_FDNAMES");
+  test::GivenEnvironment environment({{"LISTEN_PID", std::to_string(::getpid())}, {"LISTEN_FDS", "2"}, {"LISTEN_FDNAMES", "ldap:ldaps"}});
+  EXPECT_EQ(inherited_socket("ldap", environment), 3);
+  EXPECT_EQ(inherited_socket("ldaps", environment), 4);
+  EXPECT_FALSE(inherited_socket("https", environment));
+  environment.values["LISTEN_PID"] = "1";
+  EXPECT_FALSE(inherited_socket("ldap", environment));
+  environment.values.clear();
+  EXPECT_FALSE(inherited_socket("ldap", environment));
 
   Io io;
   auto config = plain_config("ldap");
   config.inherited = fd;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -1826,7 +1894,7 @@ TEST(StreamListener, StopsInTwoStepsAndClosesCleanly) {
   Io io;
   Pki pki;
   Served served;
-  StreamListener listener(io.context, tls_config(std::make_shared<Certificates>(pki.server())));
+  StreamListener listener(io.context, tls_config(std::make_shared<Certificates>(pki.server())), &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -1874,7 +1942,7 @@ ConnectorConfig client_config() {
 TEST(StreamListener, ServesAnInjectedConnectionAsAnAcceptedOne) {
   Io io;
   Served served;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -1882,7 +1950,7 @@ TEST(StreamListener, ServesAnInjectedConnectionAsAnAcceptedOne) {
   MemoryOptions options;
   options.client_address = {asio::ip::make_address("192.0.2.7"), 51000};
   auto injected = listener.inject(io.context.get_executor(), options);
-  StreamConnector connector(io.context.get_executor(), client_config());
+  StreamConnector connector(io.context.get_executor(), client_config(), &real_time);
   const auto client = adopt_now(connector, io, std::move(injected.client), std::nullopt);
   ASSERT_TRUE(client.stream) << client.why;
   EXPECT_EQ(ask(client.stream, "over memory"), "over memory");
@@ -1901,7 +1969,7 @@ TEST(StreamListener, AnInjectedConnectionTakesARealTlsHandshake) {
   auto config = tls_config(std::make_shared<Certificates>(named_server(pki, "memory", "DNS:localhost,IP:127.0.0.1")), "memory-tls");
   config.tls.client_certificates = ClientCertificates::optional;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     echo(stream);
     served.handler()(std::move(stream));
@@ -1911,10 +1979,11 @@ TEST(StreamListener, AnInjectedConnectionTakesARealTlsHandshake) {
   write(pki.dir.path() / "client.crt", issued.chain);
   write(pki.dir.path() / "client.key", issued.key);
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   tls.server_name = "localhost";
   tls.certificate = std::make_shared<Certificates>(CertificatePaths{pki.dir.path() / "client.crt", pki.dir.path() / "client.key", {}});
-  StreamConnector connector(io.context.get_executor(), client_config());
+  StreamConnector connector(io.context.get_executor(), client_config(), &real_time);
   const auto client = adopt_now(connector, io, listener.inject(io.context.get_executor()).client, tls);
   ASSERT_TRUE(client.stream) << client.why;
   EXPECT_TRUE(client.stream->is_tls());
@@ -1933,7 +2002,7 @@ TEST(StreamListener, AnInjectedConnectionMeetsTheListenersLimits) {
   auto config = plain_config();
   config.max_connections = 1;
   Served served;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), served.handler());
   auto first = listener.inject(io.context.get_executor());
   ASSERT_TRUE(eventually([&] { return served.count() == 1; }));
@@ -1945,7 +2014,7 @@ TEST(StreamListener, AnInjectedConnectionMeetsTheListenersLimits) {
 
 TEST(StreamListener, InjectIsRefusedBeforeStartAndAfterStop) {
   Io io;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   EXPECT_THROW(listener.inject(io.context.get_executor()), std::logic_error);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream>) {});
   EXPECT_NO_THROW(listener.inject(io.context.get_executor()));
@@ -1957,11 +2026,11 @@ TEST(StreamListener, InjectIsRefusedBeforeStartAndAfterStop) {
 // A severed connection resets the client's reads, as a dropped TCP connection does.
 TEST(StreamListener, ASeveredInjectedConnectionResetsTheClient) {
   Io io;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   auto injected = listener.inject(io.context.get_executor());
   auto link = injected.link;
-  StreamConnector connector(io.context.get_executor(), client_config());
+  StreamConnector connector(io.context.get_executor(), client_config(), &real_time);
   const auto client = adopt_now(connector, io, std::move(injected.client), std::nullopt);
   ASSERT_TRUE(client.stream) << client.why;
   EXPECT_EQ(ask(client.stream, "up"), "up");
@@ -1984,7 +2053,7 @@ TEST(StreamConnector, UpgradesAPlaintextStreamToTlsFromTheClientsSide) {
   Pki pki;
   auto config = tls_config(std::make_shared<Certificates>(named_server(pki, "upgrade", "DNS:localhost,IP:127.0.0.1")), "upgrade");
   config.start_tls = true;
-  StreamListener listener(io.context, config);
+  StreamListener listener(io.context, config, &real_time);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) {
     auto request = std::make_shared<char>();
     asio::async_read(*stream, asio::buffer(request.get(), 1), [stream, request](boost::system::error_code error, std::size_t) {
@@ -1996,9 +2065,10 @@ TEST(StreamConnector, UpgradesAPlaintextStreamToTlsFromTheClientsSide) {
   });
   write(pki.dir.path() / "trust.pem", pki.ca.certificate().pem());
   ClientTls tls;
+  tls.tuning = test::classical_tuning();
   tls.trust = std::make_shared<ClientTrust>(pki.dir.path() / "trust.pem");
   tls.server_name = "localhost";
-  StreamConnector connector(io.context.get_executor(), client_config());
+  StreamConnector connector(io.context.get_executor(), client_config(), &real_time);
   const auto client = adopt_now(connector, io, listener.inject(io.context.get_executor()).client, std::nullopt);
   ASSERT_TRUE(client.stream) << client.why;
   client.stream->send("S");
@@ -2021,7 +2091,7 @@ TEST(StreamConnector, UpgradesAPlaintextStreamToTlsFromTheClientsSide) {
 // the deadline (a node cut off).
 TEST(StreamConnector, DialsThroughTheSeamInPlaceOfTcp) {
   Io io;
-  StreamListener listener(io.context, plain_config());
+  StreamListener listener(io.context, plain_config(), &real_time);
   listener.start(io.context.get_executor(), [](std::shared_ptr<Stream> stream) { echo(stream); });
   auto config = client_config();
   config.dial = [&](const std::string& host, uint16_t port, asio::any_io_executor executor, std::function<void(std::unique_ptr<Carrier>, std::string)> done) {
@@ -2029,7 +2099,7 @@ TEST(StreamConnector, DialsThroughTheSeamInPlaceOfTcp) {
     if (host != "node-a" || port != 7000) return done(nullptr, "connection refused");
     done(listener.inject(std::move(executor)).client, {});
   };
-  StreamConnector connector(io.context.get_executor(), config);
+  StreamConnector connector(io.context.get_executor(), config, &real_time);
   const auto reached = connect_now(connector, io, "node-a", 7000, std::nullopt);
   ASSERT_TRUE(reached.stream) << reached.why;
   EXPECT_EQ(ask(reached.stream, "dialled"), "dialled");

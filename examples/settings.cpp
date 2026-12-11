@@ -16,10 +16,15 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 
 #include "dannan/config/node_settings.h"
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/identity/cluster_key.h"
+#include "dannan/storage/file_system.h"
 
 namespace fs = std::filesystem;
 
@@ -73,7 +78,15 @@ int main(int argc, char** argv) {
     std::printf("cluster.listen.port = %llu, from %s\n", static_cast<unsigned long long>(*port), settings.find("cluster.listen.port")->source.c_str());
     std::printf("example.greeting = %s\n", settings.text("example.greeting")->c_str());
     // The node's configuration from the node settings; what none gave keeps its default.
-    const auto config = dannan::config::node_config(settings);
+    // The root reads the cluster key file through the crypto adapters it chose (v2: SHA-384 and
+    // HKDF-SHA384), so the settings name no algorithm.
+    const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
+    const auto hkdf384 = std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384);
+    dannan::storage::PosixFileSystem files;
+    const auto read_key = [&](const fs::path& path) {
+      return dannan::identity::load_cluster_key(files, path, sha384, hkdf384, dannan::identity::cluster_key_v2);
+    };
+    const auto config = dannan::config::node_config(settings, environment, read_key);
     std::printf("NodeConfig: state %s, port %u\n", config.state_path.string().c_str(), config.port);
 
     // A value that cannot be used is refused in one form, naming the layer that gave it.
@@ -84,7 +97,7 @@ int main(int argc, char** argv) {
       refused = true;
       std::printf("refused: %s\n", error.what());
     }
-    status = *port == 7600 && config.port == 7600 && refused ? 0 : 1;
+    status = *port == 7600 && config.port == 7600 && config.key && refused ? 0 : 1;
   } catch (const dannan::config::ConfigError& error) {
     std::fprintf(stderr, "settings: %s\n", error.what());
   }

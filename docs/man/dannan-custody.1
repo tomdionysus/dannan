@@ -1,9 +1,9 @@
 .\" Dannan - The Distributed Substrate
 .\" Copyright (C) 2026 Tom Cully <mail@tomcully.com>
 .\" Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
-.TH DANNAN-CUSTODY 1 2026-11-15 Dannan "Dannan tools"
+.TH DANNAN-CUSTODY 1 2026-12-11 Dannan "Dannan tools"
 .SH NAME
-dannan-custody \- make and check a node's key custody under a systemd credential or a passphrase
+dannan-custody \- make, check and upgrade a node's key custody, and read its clock's ceiling
 .SH SYNOPSIS
 .B dannan-custody init
 .B \-\-state
@@ -19,13 +19,36 @@ dannan-custody \- make and check a node's key custody under a systemd credential
 .RB [ \-\-credentials-dir
 .IR DIR ]
 .br
+.B dannan-custody upgrade
+.B \-\-state
+.I DIR
+.B \-\-credential
+.I NAME
+.RB [ \-\-credentials-dir
+.IR DIR ]
+.br
 .B dannan-custody init
 |
 .B show
+|
+.B upgrade
 .B \-\-state
 .I DIR
 .B \-\-passphrase-env
 .I VAR
+.br
+.B dannan-custody ceiling
+.B \-\-state
+.I DIR
+.RB [ \-\-credential
+.I NAME
+.RB [ \-\-credentials-dir
+.IR DIR ]
+|
+.B \-\-passphrase-env
+.IR VAR ]
+.RB [ \-\-max-ahead-ms
+.IR N ]
 .SH DESCRIPTION
 A node's private key and seal root are held in key custody,
 .IR DIR /identity/custody,
@@ -36,10 +59,13 @@ which the unit decrypts into
 .B $CREDENTIALS_DIRECTORY
 at each start.
 .B dannan-custody
-runs on the node, with the node stopped: both commands refuse while a node
-holds the state directory's lock
+runs on the node.
+.BR init ", " show " and " upgrade
+need the node stopped: they refuse while a node holds the state directory's lock
 .RI ( DIR /.dannan.lock),
 saying the path is in use.
+.B ceiling
+only reads, and runs beside the node or without it.
 .TP
 .B init
 Makes custody for the state directory
@@ -74,6 +100,44 @@ It proves the sealed credential opens custody before the node is started on
 it, and writes nothing: a directory with no node id, mistyped or fresh, is
 refused. A root that does not open custody, or a custody file altered, is
 refused.
+.TP
+.B upgrade
+Once, for custody made before 0.15.0: keeps the node's id and seal root, makes
+a new node key of the algorithm this release signs with, and seals custody and
+the node-local counters again under the same credential or passphrase. It prints
+the same line as show, for the new certificate the node then needs. A revocation
+set of before 0.15.0 is moved to
+.IR DIR /identity/revocations.v1
+and said. Cut short, it may be run again.
+.TP
+.B ceiling
+Says how far ahead of the machine's clock the node's hybrid logical clock may
+already have stamped: the ceiling it keeps on disk, which it begins past at its
+next start. A node whose ceiling is
+.B cluster.hlc_max_ahead_ms
+or more ahead issues no stamp until real time catches up (0.15.0 and later). It
+reads a state directory of 0.9.0 or later as it is, custody of before 0.15.0
+included, and neither converts nor writes anything. One JSON line is printed:
+.IP
+.nf
+{"id":"...","ceiling_ms":N,"wall_ms":N,"ahead_ms":N,
+ "max_ahead_ms":N,"read_from":"identity/counters"}
+.fi
+.IP
+on one line, with
+.B read_from
+the file under
+.I DIR
+that holds it:
+.B identity/counters
+on a node with custody, which needs the credential or passphrase, and
+.B clock/hlc-ceiling
+on one without, which needs neither. Times are milliseconds since 1970;
+.B ahead_ms
+is negative for a ceiling that is behind the clock, the usual one of a node
+stopped for a while. A node that has never issued a stamp holds no ceiling:
+.BR ceiling_ms ", " ahead_ms " and " read_from
+are then null. Beside a running node the answer is the ceiling of that moment.
 .SH OPTIONS
 .TP
 .BI \-\-state " DIR"
@@ -85,7 +149,7 @@ The systemd credential's name, as the unit's
 names it.
 .TP
 .BI \-\-credentials-dir " DIR"
-For show: where the decrypted credential is, instead of
+For show, upgrade and ceiling: where the decrypted credential is, instead of
 .BR $CREDENTIALS_DIRECTORY .
 .TP
 .BI \-\-passphrase-env " VAR"
@@ -94,6 +158,11 @@ In place of a credential: custody sealed under the passphrase the variable
 holds, read when custody is made or opened (as the node's
 .B cluster.custody.passphrase_env
 setting). init then prints nothing. An empty or unset variable is refused.
+.TP
+.BI \-\-max-ahead-ms " N"
+For ceiling: the node's
+.BR cluster.hlc_max_ahead_ms ,
+where it is not the default, 5000.
 .SH SEALING WITHOUT A TPM
 Where the host has no TPM,
 .B systemd-creds encrypt
@@ -113,10 +182,24 @@ systemd-run --wait --pipe -p LoadCredentialEncrypted=dannan-root \\
   dannan-custody show --state /var/lib/node --credential dannan-root
 systemctl start node
 .fi
+.PP
+To read the ceiling of a node that runs an earlier release, before upgrading it,
+unpack this release's packages somewhere and name their library. Nothing is
+installed, and the node keeps its own:
+.PP
+.nf
+dpkg-deb -x libdannan0.15_*.deb new && dpkg-deb -x dannan-tools_*.deb new
+export LD_LIBRARY_PATH=$(echo $PWD/new/usr/lib/*-linux-gnu)
+new/usr/bin/dannan-custody ceiling --state /var/lib/node
+systemd-run --wait --pipe -p LoadCredentialEncrypted=dannan-root \\
+  -E LD_LIBRARY_PATH $PWD/new/usr/bin/dannan-custody ceiling \\
+  --state /var/lib/node --credential dannan-root
+.fi
 .SH EXIT STATUS
 0 on success, 1 when custody cannot be made or opened (custody that exists,
 the state in use, a wrong root or passphrase, a missing credential or an empty
-variable), 2 for a usage error.
+variable), 2 for a usage error. For ceiling: 0 when the node could stamp if it
+started now, 3 when its ceiling is too far ahead for that, 1 when it could not be told.
 .SH SEE ALSO
 .BR dannan-ca (1),
 .BR dannan-import-macha (1),

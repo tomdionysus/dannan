@@ -12,17 +12,19 @@
 #include <string>
 #include <vector>
 
+#include "dannan/export.h"
+
 namespace dannan::sched {
 
 // The memory a node is configured to use, by part, named as the operator
 // names it in configuration (Dannan's retained total, Dagda's caches, a
 // hosted system's own), and the in-flight reserves inside the retained total.
-struct MemoryPart {
+struct DANNAN_API MemoryPart {
   std::string name;
   uint64_t bytes = 0;
 };
 
-struct MemoryPlan {
+struct DANNAN_API MemoryPlan {
   std::vector<MemoryPart> parts;
   std::vector<MemoryPart> reserves;
 };
@@ -31,6 +33,6 @@ struct MemoryPlan {
 // every reserve shrinks by the same fraction, limit / total, never below
 // `floor` (1 MiB by default; 0.13.0, the audit: the caller's), and the node starts. Returns the one
 // warning to log when anything shrank ("MEMORY OVER LIMIT: ..."), naming each part's old and new size.
-std::optional<std::string> fit_to_limit(uint64_t limit, MemoryPlan& plan, uint64_t floor = 1ull << 20);
+DANNAN_API std::optional<std::string> fit_to_limit(uint64_t limit, MemoryPlan& plan, uint64_t floor = 1ull << 20);
 
 }  // namespace dannan::sched

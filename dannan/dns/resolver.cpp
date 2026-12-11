@@ -15,12 +15,9 @@
 #include <boost/asio/read.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
-#include <fstream>
-#include <iterator>
 #include <list>
 #include <map>
 #include <mutex>
-#include <random>
 #include <sstream>
 
 #include "dannan/contract/time_wait.h"
@@ -118,7 +115,6 @@ struct Resolver::Core : std::enable_shared_from_this<Core> {
   asio::any_io_executor executor;
   ResolverOptions options;
   std::mutex mutex;
-  std::mt19937 random{std::random_device{}()};
   bool closed = false;
   // The cache, most recently used first, and its index.
   struct Cached {
@@ -130,8 +126,9 @@ struct Resolver::Core : std::enable_shared_from_this<Core> {
   std::map<std::string, std::list<Cached>::iterator> index;
 
   uint16_t fresh_id() {
-    std::lock_guard lock(mutex);
-    return static_cast<uint16_t>(random());
+    std::array<uint8_t, 2> drawn{};
+    options.entropy->fill(drawn);
+    return static_cast<uint16_t>((drawn[0] << 8) | drawn[1]);
   }
 
   std::optional<Answer> cached(const std::string& key) {
@@ -481,10 +478,12 @@ std::optional<asio::ip::address> literal(const std::string& host) {
 }  // namespace
 
 Resolver::Resolver(asio::any_io_executor executor, ResolverOptions options) : _core(std::make_shared<Core>()) {
+  if (!options.time) throw std::invalid_argument("a resolver needs a time source (ResolverOptions::time)");
+  if (!options.entropy) throw std::invalid_argument("a resolver needs an entropy source (ResolverOptions::entropy)");
+  if (!options.files) throw std::invalid_argument("a resolver needs a file system (ResolverOptions::files)");
   if (options.servers.empty() || options.search.empty()) {
-    std::ifstream file(options.resolv_conf);
-    if (file) {
-      const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    if (const auto held = storage::read_whole(*options.files, options.resolv_conf)) {
+      const std::string text(held.value().begin(), held.value().end());
       const bool own_servers = !options.servers.empty();
       auto read = read_resolv_conf(text, options);
       // The search line goes with resolv.conf's servers, not with the caller's own.
@@ -493,7 +492,6 @@ Resolver::Resolver(asio::any_io_executor executor, ResolverOptions options) : _c
     }
   }
   if (options.servers.empty()) throw std::runtime_error("no DNS server is named, and " + options.resolv_conf.string() + " names none");
-  if (!options.time) throw std::invalid_argument("a resolver needs a time source");
   _core->executor = std::move(executor);
   _core->options = std::move(options);
 }

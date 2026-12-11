@@ -15,6 +15,8 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/export.h"
+
 // Text forms of bytes, and UTF-8 checks (TODO/2026-11-20-stack-plan.md, item 9; from Lugh's
 // core/encoding.h, with Louhi's padded base64url). Every decoder takes the alphabet only. Lenient
 // by default (0.13.0, the maintainer's ruling): padding may be there or not, whitespace is skipped,
@@ -29,19 +31,19 @@ using Bytes = std::vector<uint8_t>;
 enum class Strictness : uint8_t { lenient, canonical };
 
 // Lower-case hex.
-std::string hex(std::span<const uint8_t> data);
+DANNAN_API std::string hex(std::span<const uint8_t> data);
 // Hex in either case; nothing for an odd length or any other character.
-std::optional<Bytes> unhex(std::string_view text);
+DANNAN_API std::optional<Bytes> unhex(std::string_view text);
 
 enum class Padding : uint8_t { none, padded };
 
 // RFC 4648 base64, the standard alphabet with padding (HTTP Basic, RFC 7617).
-std::string base64(std::span<const uint8_t> data);
+DANNAN_API std::string base64(std::span<const uint8_t> data);
 // RFC 4648 base64url: unpadded for tokens in a URL (a JWS), padded where a format asks (Docker's
 // registry auth header).
-std::string base64url(std::span<const uint8_t> data, Padding padding = Padding::none);
+DANNAN_API std::string base64url(std::span<const uint8_t> data, Padding padding = Padding::none);
 // RFC 4648 base32, upper case, unpadded, as authenticator apps take a TOTP secret.
-std::string base32(std::span<const uint8_t> data);
+DANNAN_API std::string base32(std::span<const uint8_t> data);
 
 namespace detail {
 // The decoders' one loop, into `out`: `bits` per symbol from `value` (-1 for a character outside
@@ -67,10 +69,10 @@ bool decode_bits(std::string_view text, int bits_per, Value value, Out& out, Str
   }
   return bits < bits_per && (decoding == Strictness::lenient || buffer == 0);
 }
-int base64url_value(char c) noexcept;
-int base32_value(char c) noexcept;
+DANNAN_API int base64url_value(char c) noexcept;
+DANNAN_API int base32_value(char c) noexcept;
 // The unpadded body of a padded base64 or base64url text, or nothing if its padding is wrong.
-std::optional<std::string_view> unpadded(std::string_view text) noexcept;
+DANNAN_API std::optional<std::string_view> unpadded(std::string_view text) noexcept;
 inline bool space(char c) noexcept { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 // Lenient: the text less trailing whitespace and up to `most` trailing '=' among it.
 inline std::string_view without_padding(std::string_view text, size_t most) noexcept {
@@ -133,11 +135,11 @@ std::optional<Out> base32_decode(std::string_view text, Strictness decoding = St
 
 // The length of the UTF-8 sequence (RFC 3629) starting at `at`, or 0 for one that is not valid:
 // overlong forms, surrogates and values past U+10FFFF included.
-size_t utf8_length(std::string_view text, size_t at) noexcept;
+DANNAN_API size_t utf8_length(std::string_view text, size_t at) noexcept;
 // Whether all of `text` is valid UTF-8.
-bool valid_utf8(std::string_view text) noexcept;
+DANNAN_API bool valid_utf8(std::string_view text) noexcept;
 // Valid UTF-8 with no control character: no C0 (U+0000 to U+001F), DEL (U+007F) or C1 (U+0080 to
 // U+009F). For a name or a label a person reads.
-bool printable(std::string_view text) noexcept;
+DANNAN_API bool printable(std::string_view text) noexcept;
 
 }  // namespace dannan::encoding

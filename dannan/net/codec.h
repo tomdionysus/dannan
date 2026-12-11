@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "dannan/export.h"
+
 // The wire encoding every Dannan record uses, byte for byte protocol 23's:
 // integers big-endian, a blob or string as a u32 length then its bytes, a
 // fixed-size array raw. A decode that cannot be completed throws DecodeError;
@@ -24,7 +26,7 @@ namespace dannan::net {
 
 using Bytes = std::vector<uint8_t>;
 
-class DecodeError : public std::runtime_error {
+class DANNAN_API DecodeError : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
 };
@@ -83,7 +85,7 @@ using Writer = BasicWriter<Bytes>;
 // Reads from a buffer the caller keeps alive. Every read with a length takes
 // a maximum, checked before anything is copied or allocated, so a peer
 // cannot make a node allocate what it merely claims.
-class Reader {
+class DANNAN_API Reader {
  public:
   explicit Reader(std::span<const uint8_t> data) noexcept : _data(data) {}
   // A temporary buffer would be gone before the first read.

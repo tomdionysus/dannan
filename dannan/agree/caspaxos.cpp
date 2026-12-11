@@ -59,8 +59,14 @@ std::optional<Refusal> admitted(const identity::NodeId& self, const identity::No
                                 const Held& held, size_t names, const ReplicaSet& genesis) {
   if (held.states.size() != held.names.size() || held.names.size() < names) return refusal("the request and the state held name different counts");
   if (!in_either(self, set, to)) return refusal("this node is not in the replica set named");
-  if (!in_either(from, set, to)) return refusal("the sender is not in the replica set named");
   const auto& slot = held.slot;
+  if (!in_either(from, set, to)) {
+    const std::string why = "the sender is not in the replica set named";
+    // A plain request's sender is told which set serves the slot, so it learns at once of a slot
+    // that has come back to it. A move to the set it named, not yet settled, is not its to finish.
+    const bool known = !to && slot.served && !(slot.served->version < set.version) && !(*slot.served == set && slot.pending_from);
+    return known ? served_elsewhere(why, slot) : refusal(why);
+  }
   if (!to) {
     // A record of an older configuration than the request's is a laggard's (it missed a
     // transfer and its settle): it promises, showing what it holds, and the proposer's proof
@@ -118,7 +124,11 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
       out.answer.refused = refusal("the store's summary of a name is over 64 bytes");
       return out;
     }
-  const auto answer_of = [&request](const AcceptorState& state) {
+  // The set a state must have been accepted under to count. A transfer asked again, of an acceptor of
+  // the new set that has it recorded, asks for what that set holds; one the move leaves out holds the old set's.
+  const auto version = request.to && held.slot.served == request.to && request.to->contains(self) ? request.to->version : request.set.version;
+  const auto answer_of = [&request, version](const AcceptorState& state) {
+    if (!counts_for(state, version)) return NameState{};
     return NameState{state.accepted, request.values ? state.value : std::nullopt, state.changed_at, state.summary, holds_value(state), false, state.ancestry};
   };
   Held keep = held;
@@ -126,8 +136,11 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
   out.answer.pending_from = held.slot.pending_from;
   if (request.to) {
     keep.slot.promised = request.ballot;
-    out.answer.names = held.names;
-    for (const auto& state : held.states) out.answer.states.push_back(answer_of(state));
+    for (size_t i = 0; i < held.states.size(); ++i) {
+      if (!counts_for(held.states[i], version)) continue;
+      out.answer.names.push_back(held.names[i]);
+      out.answer.states.push_back(answer_of(held.states[i]));
+    }
   } else {
     for (size_t i = 0; i < names; ++i) {
       keep.states[i].promised = request.ballot;
@@ -206,10 +219,15 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
          (!request.summaries.empty() && held.states[i].summary != request.summaries[i])))
       out.answer.need_whole.push_back(i);
   if (!out.answer.need_whole.empty()) return out;
+  // The set a state held must count for to be merged with: as in a prepare's answer.
+  const bool joins = request.to && request.to->contains(self);
+  const auto version = recorded && joins ? request.to->version : request.set.version;
   Held keep = held;
   for (size_t i = 0; i < names; ++i) {
     auto& state = keep.states[i];
     state.promised = request.reserve.value_or(request.ballot);
+    // A node the move leaves out keeps the old set's: what it holds counts for no set it is not in.
+    state.set_version = joins ? request.to->version : request.set.version;
     state.changed_at = request.changed_at[i];
     state.ancestry = request.ancestry.empty() ? std::vector<Ballot>{} : request.ancestry[i];
     if (held_at(i)) {
@@ -233,6 +251,7 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     state.accepted = request.ballot;
     state.value = request.values[i];
     state.has_value = request.values[i].has_value();
+    state.replaces = replaced_by(held.states[i], version);
     // The store summarises the value it takes.
     state.summary.clear();
   }
@@ -281,6 +300,48 @@ AcceptStep on_settle(const identity::NodeId& self, const identity::NodeId& from,
   }
   keep.slot.promised = std::max(keep.slot.promised, request.ballot);
   out.keep = std::move(keep);
+  return out;
+}
+
+SeedStep on_seed(const identity::NodeId& self, const identity::NodeId& from, const Seed& request, const Held& held) {
+  SeedStep out;
+  const auto refused = [&out](Refusal why) {
+    out.answer.refused = std::move(why);
+    return out;
+  };
+  const size_t names = request.names.size();
+  if (request.states.size() != names || held.states.size() != held.names.size() || held.names.size() < names)
+    return refused(refusal("the seed and the state held name different counts"));
+  if (!request.set.contains(from)) return refused(refusal("the sender is not in the replica set named"));
+  const auto& slot = held.slot;
+  if (slot.served && *slot.served != request.set && !(slot.served->version < request.set.version))
+    return refused(served_elsewhere("the slot is served by another replica set", slot));
+  if (request.set.contains(self)) return refused(refusal("this node is in the replica set named, and is not seeded"));
+  Held keep{held.slot, held.floor, {}, {}};
+  for (size_t i = 0; i < names; ++i) {
+    const auto& given = request.states[i];
+    const auto& mine = held.states[i];
+    if (given.accepted == Ballot{}) continue;
+    const bool same = mine.accepted == given.accepted && holds_value(mine) == (given.has_value || given.value) && mine.summary == given.summary;
+    if (counts_for(mine, request.set.version) && (mine.accepted > given.accepted || same)) continue;
+    if (given.has_value && !given.value) {
+      out.answer.lacks.push_back(i);
+      continue;
+    }
+    AcceptorState state;
+    state.promised = std::max(mine.promised, given.accepted);
+    state.accepted = given.accepted;
+    // The store summarises the value it takes.
+    state.value = given.value;
+    state.has_value = given.value.has_value();
+    state.changed_at = given.changed_at;
+    state.ancestry = given.ancestry;
+    state.set_version = request.set.version;
+    state.replaces = replaced_by(mine, request.set.version);
+    keep.names.push_back(held.names[i]);
+    keep.states.push_back(std::move(state));
+  }
+  if (!keep.names.empty()) out.keep = std::move(keep);
   return out;
 }
 
@@ -546,12 +607,14 @@ void Attempt::refuse(const identity::NodeId& from, const Refusal& refusal) {
     // committed (the review of 2026-11-17): one acceptor's word, counted as one refusal. Only
     // when every refusal that ends the attempt names that one set is it taken as the set.
     if (refusal.pending_from && *refusal.serving != _prepare.set) {
+      if (*refusal.pending_from == _prepare.set && (!_moving || _moving->version < refusal.serving->version)) _moving = refusal.serving;
       if (!_pending_elsewhere || *_pending_elsewhere == *refusal.serving) {
         _pending_elsewhere = refusal.serving;
         ++_pending_count;
       }
     } else {
       _serving = refusal.serving;
+      _moving.reset();
       // The set this attempt starts from is the target of an unfinished transfer: the
       // runtime finishes it, then tries again.
       if (refusal.pending_from && *refusal.serving == _prepare.set) _unfinished = refusal.pending_from;
@@ -596,6 +659,7 @@ Accept Attempt::accepting(Accept accept) {
   _refusers.clear();
   _pending_elsewhere.reset();
   _pending_count = 0;
+  _moving.reset();
   _why.clear();
   return accept;
 }
@@ -812,12 +876,25 @@ void Attempt::note_unchanged(const Accept& accept) {
 }
 
 std::optional<Accept> Attempt::transfer_accept() {
-  // Every name any promiser holds, in byte order; a promiser that lacks one answers it as
-  // never accepted. Keyed by the bytes as a string (GCC 14 at -O3 misreads a map of byte
+  // Every name the promisers who vouch for the slot hold, in byte order; a promiser that lacks one
+  // answers it as never accepted. The old set's members vouch, and a joining node only once it has
+  // the new set recorded: this move was made before, and the newest write may be on the joining
+  // nodes alone. Any other joining node may be a former member, with names forgotten since it left.
+  // Where a promiser knows the move to be settled, only the nodes that have it recorded vouch: the
+  // new set serves the slot, every write since is on a majority of it, and a straggler of the old set
+  // may hold what it has forgotten, as may a node the move left out, which hears of no write since: only
+  // the new set's nodes vouch then. Forgetting a name settles every replica, so a quorum says so.
+  // Keyed by the bytes as a string (GCC 14 at -O3 misreads a map of byte
   // vectors' compare).
   std::map<std::string, std::vector<NameState>> by_name;
-  for (const auto& answer : _answers)
-    for (const auto& name : answer.names) by_name.try_emplace(std::string(name.begin(), name.end()));
+  const bool settled = std::any_of(_answers.begin(), _answers.end(), [this](const PrepareAnswer& a) { return a.served == _prepare.to && !a.pending_from; });
+  const auto vouches = [this, settled](size_t at) {
+    const bool has = _answers[at].served == _prepare.to;
+    return settled ? has && _prepare.to->contains(_promised[at]) : has || _prepare.set.contains(_promised[at]);
+  };
+  for (size_t at = 0; at < _answers.size(); ++at)
+    if (vouches(at))
+      for (const auto& name : _answers[at].names) by_name.try_emplace(std::string(name.begin(), name.end()));
   for (auto& [key, states] : by_name)
     for (const auto& answer : _answers) {
       NameState state;
@@ -830,6 +907,17 @@ std::optional<Accept> Attempt::transfer_accept() {
   _from.clear();
   for (auto& [key, answers] : by_name) {
     _names.emplace_back(key.begin(), key.end());
+    // A node that does not vouch is asked for nothing but whether it holds the newest already (a
+    // store's own catch-up), so it is not sent the value.
+    Ballot newest;
+    Bytes summary;
+    for (size_t at = 0; at < answers.size(); ++at)
+      if (vouches(at) && answers[at].accepted > newest) {
+        newest = answers[at].accepted;
+        summary = answers[at].summary;
+      }
+    for (size_t at = 0; at < answers.size(); ++at)
+      if (!vouches(at) && (answers[at].accepted != newest || answers[at].summary != summary)) answers[at] = NameState{};
     _per_name.push_back(std::move(answers));
     _from.push_back(_promised);
   }
@@ -893,13 +981,28 @@ Accept Attempt::accept_for(const identity::NodeId& node, Accept accept) const {
   return accept;
 }
 
+std::vector<identity::NodeId> Attempt::due() {
+  std::vector<identity::NodeId> out;
+  if (!_accept || (_phase != Phase::accepting && _phase != Phase::committed)) return out;
+  const auto& old = _prepare.set;
+  const auto taken =
+      static_cast<size_t>(std::count_if(_accepted.begin(), _accepted.end(), [&old](const identity::NodeId& node) { return old.contains(node); }));
+  for (const auto& node : _recipients)
+    if ((old.contains(node) || taken >= old.majority()) && std::find(_sent.begin(), _sent.end(), node) == _sent.end()) out.push_back(node);
+  _sent.insert(_sent.end(), out.begin(), out.end());
+  return out;
+}
+
 std::optional<Accept> Attempt::on_accept(const identity::NodeId& from, const AcceptAnswer& answer) {
   // Committed, it still records who else accepted: the evidence names them all.
   if (_phase == Phase::committed && !answer.refused && answer.need_whole.empty() && counted(from)) {
     _accepted.push_back(from);
     return std::nullopt;
   }
-  if (_phase != Phase::accepting || !_accept) return std::nullopt;
+  // A joining node may ask for a value whole after the move has committed without it: it is sent it
+  // all the same, or it would serve the slot with the value missing.
+  const bool late = _phase == Phase::committed && _prepare.to.has_value();
+  if ((_phase != Phase::accepting && !late) || !_accept) return std::nullopt;
   if (!answer.refused && !answer.need_whole.empty()) {
     if (!std::binary_search(_recipients.begin(), _recipients.end(), from) || std::find(_heard.begin(), _heard.end(), from) != _heard.end()) return std::nullopt;
     // A value-less change has nothing whole to send: the acceptor is named, for its owner to
@@ -922,11 +1025,12 @@ std::optional<Accept> Attempt::on_accept(const identity::NodeId& from, const Acc
       more = true;
     }
     if (more) return accept_for(from, *_accept);
+    if (late) return std::nullopt;
     counted(from);
     refuse(from, refusal("the acceptor asked whole for what it was sent whole"));
     return std::nullopt;
   }
-  if (!counted(from)) return std::nullopt;
+  if (late || !counted(from)) return std::nullopt;
   if (answer.refused) {
     refuse(from, *answer.refused);
     return std::nullopt;

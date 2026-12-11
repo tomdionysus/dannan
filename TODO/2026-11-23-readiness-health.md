@@ -111,6 +111,8 @@ Health health_of(const membership::NodeRecord& node);
 
 ## As built (2026-11-23)
 
+- `dannan.clock` is degraded, from 0.15.0, on a node whose clock was far fast and is right again: it
+  issues no hybrid-clock stamp until real time catches up, and serves all that needs none.
 - `dannan.gates` is dropped: the class gates pace work and never refuse it, so "refused for
   more than 5 s" has no honest reading. Memory pressure is `dannan.memory` (degraded while the
   ledger's headroom above its control reserve is used up). Dannan's checks are dannan.clock,

@@ -20,6 +20,7 @@
 
 #include "dannan/agree/agreement.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 
 // An acceptor store held in memory (TODO/2026-11-20-stack-plan.md, item 1), for a hosted
 // system's spaces before a durable store holds them (Dagda's), and for tests. It answers from
@@ -37,7 +38,7 @@
 // inline. Thread-safe.
 namespace dannan::agree {
 
-class MemoryStore final : public AcceptorStore {
+class DANNAN_API MemoryStore final : public AcceptorStore {
  public:
   struct Codec {
     // The owner's summary of a value, at most max_summary bytes; a longer one refuses the keep.
@@ -69,7 +70,9 @@ class MemoryStore final : public AcceptorStore {
   // from the first strictly past `after` when given (held or not), until `visit` returns false.
   // The store's lock is held across the walk, so `visit` must not call into the store. The order
   // is stable while nothing is kept, so a caller pages by the last name it was given (0.10.1,
-  // Mimir's: a catching-up peer, and filling a view of the keyspace).
+  // Mimir's: filling a view of the keyspace). Not the names a node that lost its state must catch
+  // up: one holding only a promise, or a tombstone, is left out here, and so is one accepted under
+  // an older set than serves the slot. load() with `every` gives those.
   void each_held(Slot slot, const std::optional<Name>& after, const std::function<bool(const Name&, const AcceptorState&)>& visit) const;
 
  private:

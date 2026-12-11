@@ -17,19 +17,21 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/config/environment.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::listen {
 
 // A token bucket's shape: `per_second` on average, `burst` at once.
-struct Rate {
+struct DANNAN_API Rate {
   double per_second = 0.0;
   double burst = 1.0;
 };
 
 // One token bucket on injected time. Not thread-safe: its owner's lock guards it.
-class Bucket {
+class DANNAN_API Bucket {
  public:
   explicit Bucket(Rate rate, contract::TimePoint now) : _rate(rate), _tokens(rate.burst), _at(now) {}
   // Takes `cost` if there is that much; whether it did.
@@ -48,7 +50,7 @@ class Bucket {
 
 // An address range: an address and how many leading bits of it match (a load
 // balancer's subnet, an IPv6 /64). A bare address is its own /32 or /128.
-struct Prefix {
+struct DANNAN_API Prefix {
   boost::asio::ip::address address;
   uint8_t length = 0;
   // "10.0.0.0/8", "2001:db8::/64" or a bare address. An IPv4-mapped IPv6 prefix
@@ -61,11 +63,11 @@ struct Prefix {
   std::string to_string() const;
 };
 // An IPv4 address met on an IPv6 socket (::ffff:a.b.c.d) as the IPv4 address; any other as it is.
-boost::asio::ip::address unmapped(const boost::asio::ip::address& address);
+DANNAN_API boost::asio::ip::address unmapped(const boost::asio::ip::address& address);
 // Whether any of `prefixes` contains `address`.
-bool within(const std::vector<Prefix>& prefixes, const boost::asio::ip::address& address) noexcept;
+DANNAN_API bool within(const std::vector<Prefix>& prefixes, const boost::asio::ip::address& address) noexcept;
 
-struct LimitsConfig {
+struct DANNAN_API LimitsConfig {
   // Connections from one address before any credential; none: no bucket.
   std::optional<Rate> per_address;
   // Peers exempt from the per-address bucket: the trusted reverse proxies, by
@@ -84,9 +86,10 @@ struct LimitsConfig {
 // The limits a hosted system's listeners share (P3). Every one is optional and off
 // by default: a hosted system that answers its own "server busy" sets them only as a
 // backstop above its own. Thread-safe; waits on nothing.
-class Limits {
+class DANNAN_API Limits {
  public:
-  explicit Limits(LimitsConfig config = {}, const contract::TimeSource* time = &contract::steady_time_source());
+  /// `time` is required and outlives it. @throws std::invalid_argument for a `max_tracked` of 0.
+  explicit Limits(const contract::TimeSource* time, LimitsConfig config = {});
 
   enum class Verdict : uint8_t { admitted, address, caller };
   // At accept: whether a connection from `peer` may be served.
@@ -121,11 +124,12 @@ class Limits {
 // not one, or the leftmost when all are. An entry that is not an address ends the
 // walk at the address before it. A helper the hosted system's HTTP code applies;
 // Dannan parses no HTTP.
-boost::asio::ip::address forwarded_for(std::string_view x_forwarded_for, const std::vector<Prefix>& trusted_proxies, const boost::asio::ip::address& peer);
+DANNAN_API boost::asio::ip::address forwarded_for(std::string_view x_forwarded_for, const std::vector<Prefix>& trusted_proxies,
+                                                  const boost::asio::ip::address& peer);
 
-// The listening socket systemd passed by `name` (LISTEN_PID, LISTEN_FDS,
-// LISTEN_FDNAMES), for a privileged port without root; none when there is none. The
-// descriptor stays open and is the caller's.
-std::optional<int> inherited_socket(std::string_view name);
+/// The listening socket systemd passed by `name` (LISTEN_PID, LISTEN_FDS,
+/// LISTEN_FDNAMES in `environment`), for a privileged port without root; none when there is
+/// none. The descriptor stays open and is the caller's.
+DANNAN_API std::optional<int> inherited_socket(std::string_view name, const config::Environment& environment);
 
 }  // namespace dannan::listen

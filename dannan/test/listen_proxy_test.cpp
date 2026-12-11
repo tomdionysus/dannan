@@ -23,6 +23,11 @@
 #include "dannan/listen/listener.h"
 #include "dannan/listen/proxy.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
 namespace dannan::listen {
 namespace {
 
@@ -112,7 +117,7 @@ ListenerConfig behind_proxy(std::vector<Prefix> proxies) {
 
 TEST(ProxyProtocol, AProxysClientBecomesTheStreamsPeerAndTheBytesAfterAreTheProtocols) {
   Io io;
-  StreamListener listener(io.context, behind_proxy({Prefix::parse("127.0.0.1")}));
+  StreamListener listener(io.context, behind_proxy({Prefix::parse("127.0.0.1")}), &real_time);
   std::promise<std::pair<tcp::endpoint, std::string>> seen;
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) {
     auto buffer = std::make_shared<std::array<char, 5>>();
@@ -135,7 +140,7 @@ TEST(ProxyProtocol, AProxysClientBecomesTheStreamsPeerAndTheBytesAfterAreTheProt
 
 TEST(ProxyProtocol, AProxyWithoutAGoodHeaderIsRefusedAndCounted) {
   Io io;
-  StreamListener listener(io.context, behind_proxy({Prefix::parse("127.0.0.1")}));
+  StreamListener listener(io.context, behind_proxy({Prefix::parse("127.0.0.1")}), &real_time);
   std::atomic<int> handed{0};
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream>) { ++handed; });
   const auto closed = [&](const std::string& first) {
@@ -157,7 +162,7 @@ TEST(ProxyProtocol, AProxyWithoutAGoodHeaderIsRefusedAndCounted) {
 
 TEST(ProxyProtocol, NoHeaderIsReadFromAPeerThatIsNotAProxy) {
   Io io;
-  StreamListener listener(io.context, behind_proxy({Prefix::parse("10.9.9.9")}));
+  StreamListener listener(io.context, behind_proxy({Prefix::parse("10.9.9.9")}), &real_time);
   std::promise<tcp::endpoint> seen;
   listener.start(io.context.get_executor(), [&](std::shared_ptr<Stream> stream) { seen.set_value(stream->peer()); });
   asio::io_context client;

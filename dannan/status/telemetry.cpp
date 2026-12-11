@@ -11,7 +11,6 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <fstream>
 #include <limits>
 #include <thread>
 
@@ -294,28 +293,21 @@ std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes, uint
   return out;
 }
 
-TelemetryStore::TelemetryStore(identity::NodeId self, std::filesystem::path persisted_path, const contract::TimeSource* time, const contract::WallClock* wall,
-                               std::vector<uint16_t> layout, std::optional<identity::NodeId> boot, TelemetryPersistence limits)
-    : _limits(limits),
-      _self(self),
-      _boot(boot ? *boot : identity::NodeId::random()),
-      _path(std::move(persisted_path)),
-      _time(time),
-      _wall(wall),
-      _layout(std::move(layout)),
-      _started(time->now()) {
+TelemetryStore::TelemetryStore(identity::NodeId self, identity::NodeId boot, const contract::TimeSource* time, const contract::WallClock* wall,
+                               storage::Location persisted, std::vector<uint16_t> layout, TelemetryPersistence limits)
+    : _limits(limits), _self(self), _boot(boot), _at(std::move(persisted)), _time(time), _wall(wall), _layout(std::move(layout)), _started(time->now()) {
   contract::Lock lock(_mutex);
   _previous_cpu = std::clock();
   _previous_cpu_at = _started;
-  if (_path.empty() || !std::filesystem::exists(_path)) return;
+  if (!_at) return;
   try {
-    const auto size = std::filesystem::file_size(_path);
-    if (size > _limits.max_bytes) throw std::runtime_error("persisted telemetry is too large");
-    std::ifstream input(_path, std::ios::binary);
-    net::Bytes bytes(static_cast<size_t>(size));
-    if (!input || (size && !input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))))
-      throw std::runtime_error("cannot read persisted telemetry");
-    auto records = decode_telemetry_set(bytes, std::numeric_limits<uint32_t>::max());
+    const auto stat = _at.files->stat(_at.path);
+    if (!stat && stat.error().kind == storage::ErrorClass::absent) return;
+    if (!stat) throw storage::StorageError(stat.error());
+    if (stat.value().size > _limits.max_bytes) throw std::runtime_error("persisted telemetry is too large");
+    auto read = storage::read_whole(*_at.files, _at.path);
+    if (!read) throw storage::StorageError(read.error());
+    auto records = decode_telemetry_set(read.value(), std::numeric_limits<uint32_t>::max());
     // Past the bound (a file from a node that kept more): the newest are kept, never none.
     if (records.size() > _limits.max_records) {
       std::sort(records.begin(), records.end(), [](const Telemetry& a, const Telemetry& b) { return a.observed_unix_ms() > b.observed_unix_ms(); });
@@ -323,8 +315,8 @@ TelemetryStore::TelemetryStore(identity::NodeId self, std::filesystem::path pers
     }
     for (auto& record : records) {
       const auto node = record.node_id();
-      const auto held = _persisted.find(node);
-      if (held == _persisted.end() || held->second.observed_unix_ms() < record.observed_unix_ms()) _persisted[node] = std::move(record);
+      const auto found = _persisted.find(node);
+      if (found == _persisted.end() || found->second.observed_unix_ms() < record.observed_unix_ms()) _persisted[node] = std::move(record);
     }
   } catch (const std::exception& error) {
     // Observational state only: a corrupt file never blocks a start.
@@ -471,7 +463,7 @@ std::vector<Telemetry> TelemetryStore::persisted() const {
 }
 
 void TelemetryStore::persist() {
-  if (_path.empty()) return;
+  if (!_at) return;
   std::map<identity::NodeId, Telemetry> merged;
   {
     contract::Lock lock(_mutex);
@@ -486,7 +478,7 @@ void TelemetryStore::persist() {
   std::sort(records.begin(), records.end(), [](const Telemetry& a, const Telemetry& b) { return a.observed_unix_ms() > b.observed_unix_ms(); });
   if (records.size() > _limits.max_records) records.resize(_limits.max_records);
   const auto encoded = encode_telemetry_set(records);
-  identity::durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
+  identity::durable_replace_file(_at.path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()), *_at.files);
   contract::Lock lock(_mutex);
   _persisted.clear();
   for (auto& record : records) _persisted[record.node_id()] = std::move(record);

@@ -16,8 +16,10 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/client.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::reach {
 
@@ -25,7 +27,7 @@ namespace dannan::reach {
 // dial-back (`automatic`).
 enum class Inbound : uint8_t { yes, no, automatic };
 
-struct InboundState {
+struct DANNAN_API InboundState {
   Inbound mode = Inbound::automatic;
   bool capable = true;
   // configured, default, persisted, or probe:<peer id>.
@@ -38,7 +40,7 @@ struct InboundState {
 };
 
 // What a dial-back's answer did, and when to ask again.
-struct ProbeVerdict {
+struct DANNAN_API ProbeVerdict {
   bool changed = false;
   std::chrono::milliseconds next_probe{};
   // Why the answer could not be persisted; it still holds in memory, and a
@@ -54,11 +56,12 @@ struct ProbeVerdict {
 // incapable takes two failures in a row, back takes one success. Persisted
 // under the state path as connectivity/inbound.bin (DNNINB01).
 // Thread-safe; waits on the file when it persists.
-class InboundResolver {
+class DANNAN_API InboundResolver {
  public:
   static constexpr std::chrono::milliseconds confirm_after{5000};
 
-  InboundResolver(Inbound mode, std::filesystem::path state, const contract::WallClock* wall = &contract::system_wall_clock(),
+  /// `files` outlives the resolver.
+  InboundResolver(Inbound mode, storage::FileSystem& files, std::filesystem::path state, const contract::WallClock* wall,
                   std::chrono::milliseconds reprobe_while_capable = std::chrono::hours(1),
                   std::chrono::milliseconds reprobe_while_incapable = std::chrono::minutes(10), std::chrono::milliseconds confirm = confirm_after);
 
@@ -73,6 +76,7 @@ class InboundResolver {
  private:
   void persist(const InboundState& state);
 
+  storage::FileSystem& _files;
   const std::filesystem::path _path;
   const contract::WallClock* const _wall;
   const std::chrono::milliseconds _reprobe_capable;
@@ -89,10 +93,10 @@ class InboundResolver {
 // nobody (it founds the cluster, or its every bootstrap peer is known to take none either); or
 // nothing when it could be. The node warns of it, and refuses to start only when told to
 // (NodeConfig::refuse_unreachable_cluster, 0.13.0, the audit).
-std::optional<std::string> impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,
-                                              const identity::NodeId& self);
+DANNAN_API std::optional<std::string> impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap,
+                                                         const std::vector<membership::NodeRecord>& known, const identity::NodeId& self);
 // As impossible_cluster(), thrown as std::runtime_error.
-void refuse_impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,
-                               const identity::NodeId& self);
+DANNAN_API void refuse_impossible_cluster(Inbound mode, const std::vector<net::Endpoint>& bootstrap, const std::vector<membership::NodeRecord>& known,
+                                          const identity::NodeId& self);
 
 }  // namespace dannan::reach

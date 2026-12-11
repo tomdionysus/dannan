@@ -67,11 +67,12 @@ class Contract : public ::testing::TestWithParam<Kind> {
       _root = _dir->path();
     }
   }
-  FileSystem& fs() { return _disk ? static_cast<FileSystem&>(*_disk) : posix_file_system(); }
+  FileSystem& fs() { return _disk ? static_cast<FileSystem&>(*_disk) : _posix; }
   const Path& root() const { return _root; }
 
  private:
   Random _random{1};
+  PosixFileSystem _posix;
   std::unique_ptr<Disk> _disk;
   std::optional<test::TempDir> _dir;
   Path _root;

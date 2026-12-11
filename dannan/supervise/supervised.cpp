@@ -96,10 +96,27 @@ void SupervisedThreads::loop(std::string_view name, std::stop_token stop, const 
 }
 
 void supervised_loop(SupervisedThreads* threads, std::string_view name, std::stop_token stop, const std::function<void()>& body) noexcept {
-  // Never destroyed: an owner held as a static (a process's log stage, say) may
-  // be built before this and so outlive it, its thread still in loop() at exit.
-  static SupervisedThreads* const unrecorded = new SupervisedThreads();
-  (threads ? *threads : *unrecorded).loop(name, stop, body);
+  if (threads) return threads->loop(name, stop, body);
+  // Unrecorded, and so with no state and no clock: the same catch and the same backoff, but a long
+  // healthy run cannot be told, so the backoff never resets below the ceiling.
+  status::set_thread_name(name);
+  const auto initial = std::chrono::milliseconds(std::chrono::seconds(1));
+  const auto ceiling = std::chrono::milliseconds(std::chrono::seconds(60));
+  size_t consecutive = 0;
+  while (!stop.stop_requested()) {
+    try {
+      body();
+      return;
+    } catch (...) {
+      // Nothing escapes a thread's entry point.
+    }
+    ++consecutive;
+    if (stop.stop_requested()) return;
+    std::mutex mutex;
+    std::unique_lock lock(mutex);
+    std::condition_variable_any wake;
+    wake.wait_for(lock, stop, SupervisedThreads::restart_delay(consecutive, initial, ceiling), [] { return false; });
+  }
 }
 
 void SupervisedThreads::once(std::string_view name, const std::function<void()>& body) noexcept {

@@ -1270,6 +1270,9 @@ TEST(Simulation, AMovedSlotIsFoundFromTheAdvertsAndTheRefusal) {
     cluster.agreement(2).transfer(Cluster::space, 1, cluster.ids({0, 1, 2}), 0, cluster.ids({2, 3, 4}), 1, 2000ms, world.io.get_executor(), done);
   });
   ASSERT_TRUE(moved.committed) << moved.why;
+  // A move is committed by the old set before a joining node is sent it, so the nodes that advertise the
+  // slot have it a little after the mover's answer.
+  world.run_until([] { return false; }, 200'000);
   EXPECT_EQ(cluster.agreement(0).hint(Cluster::space, 1), cluster.ids({2, 3, 4}));
   EXPECT_EQ(cluster.agreement(0).hint(Cluster::space, 0), cluster.ids({0, 1, 2}));
   const auto guessed = told([&](auto done) {
@@ -1610,6 +1613,834 @@ TEST(Simulation, ATransferWhoseNewAcceptorsHoldTheValuesSendsNoValue) {
   }
 }
 
+// The same, the new acceptor caught up by `agree.seed` from a member: asked with headers, then sent the
+// value it lacks, over the world, through its own store. The move's accept then carries no value.
+TEST(Simulation, AMoveSendsASeededNodeNoValue) {
+  World world(32);
+  Cluster cluster(world, 4, NetworkFaults{}, true, 3);
+  const agree::Name name{'m'};
+  constexpr agree::Slot moved_slot = 1;
+  const agree::Bytes megabyte(1024 * 1024, 'r');
+  const auto told = [&](auto start) {
+    std::optional<agree::Outcome> out;
+    start([&](agree::Outcome outcome) { out = std::move(outcome); });
+    world.run_until([&] { return out.has_value(); }, 5'000'000);
+    world.run_until([] { return false; }, 200'000);
+    return out.value_or(agree::Outcome{});
+  };
+  const auto written = told([&](auto done) {
+    cluster.agreement(0).change(Cluster::space, moved_slot, {name}, cluster.ids({0, 1, 2}), 0, put(megabyte), {}, 5000ms, world.io.get_executor(), done);
+  });
+  ASSERT_TRUE(written.committed) << written.why;
+  const auto held = cluster.store(0).state(moved_slot, name);
+  ASSERT_TRUE(held);
+  const auto seed = [&](size_t from, bool with_value, uint64_t table) {
+    const agree::Seed sent{
+        cluster.genesis(), moved_slot, {name}, {{held->accepted, with_value ? held->value : std::nullopt, held->changed_at, held->summary, true}}};
+    std::optional<agree::SeedAnswer> answer;
+    cluster.call(from, 3, net::message::agree_seed, agree::encode(agree::SeedMessage{Cluster::space, sent, table}), 2000ms,
+                 [&](std::optional<net::Bytes> reply, std::string) {
+                   if (reply) answer = agree::decode_seed_answer(*reply);
+                 });
+    world.run_until([&] { return answer.has_value(); }, 5'000'000);
+    return answer;
+  };
+  const auto table = agree::table_fingerprint(Cluster::slots, cluster.genesis());
+  const auto stranger = seed(0, true, table + 1);
+  ASSERT_TRUE(stranger);
+  EXPECT_TRUE(stranger->refused) << "another cluster's table";
+  EXPECT_FALSE(cluster.store(3).state(moved_slot, name));
+
+  const auto asked = seed(0, false, table);
+  ASSERT_TRUE(asked);
+  ASSERT_FALSE(asked->refused) << asked->refused->why;
+  EXPECT_EQ(asked->lacks, std::vector<size_t>{0});
+  const auto sent = seed(0, true, table);
+  ASSERT_TRUE(sent);
+  ASSERT_FALSE(sent->refused) << sent->refused->why;
+  EXPECT_TRUE(sent->lacks.empty());
+  const auto kept = cluster.store(3).state(moved_slot, name);
+  ASSERT_TRUE(kept);
+  EXPECT_EQ(kept->accepted, held->accepted);
+  EXPECT_EQ(kept->summary, held->summary);
+  // The store loads it without its value, and knows it by its ballot and summary.
+  const auto again = seed(1, false, table);
+  ASSERT_TRUE(again);
+  ASSERT_FALSE(again->refused) << again->refused->why;
+  EXPECT_TRUE(again->lacks.empty());
+
+  cluster.recording = true;
+  const auto moved = told([&](auto done) {
+    cluster.agreement(1).transfer(Cluster::space, moved_slot, cluster.ids({0, 1, 2}), 0, cluster.ids({1, 2, 3}), 1, 5000ms, world.io.get_executor(), done);
+  });
+  ASSERT_TRUE(moved.committed) << moved.why;
+  size_t accepts = 0;
+  for (const auto& each : cluster.crossed) {
+    if (each.type != net::message::agree_accept || each.to != 3) continue;
+    ++accepts;
+    EXPECT_LT(each.request_bytes, 64u * 1024);
+  }
+  EXPECT_GT(accepts, 0u);
+  const auto joined = cluster.store(3).state(moved_slot, name);
+  ASSERT_TRUE(joined);
+  EXPECT_EQ(joined->accepted, moved.ballot);
+  ASSERT_TRUE(joined->value);
+  EXPECT_EQ(*joined->value, megabyte);
+}
+
+// Agreement::seed(): node 0 of a founded space of three sends node 3 what it holds of a slot.
+struct SeedSending : ::testing::Test {
+  template <typename Outcome, typename Start>
+  Outcome told(Start start) {
+    auto out = std::make_shared<std::optional<Outcome>>();
+    start([out](Outcome outcome) { *out = std::move(outcome); });
+    world.run_until([&] { return out->has_value(); }, 5'000'000);
+    EXPECT_TRUE(out->has_value()) << "never told";
+    return out->value_or(Outcome{});
+  }
+
+  void SetUp() override {
+    const auto founded = told<agree::Outcome>([&](auto done) { cluster.agreement(0).found(Cluster::space, 5000ms, world.io.get_executor(), done); });
+    ASSERT_TRUE(founded.committed) << founded.why;
+    settle();
+    cluster.recording = true;
+  }
+  void settle() {
+    world.run_until([] { return false; }, 200'000);
+  }
+  // Told, and by default everything on its way landed: every deadline waiting passes with it.
+  void write(const agree::Name& name, agree::Change change, bool landed = true) {
+    const auto written = told<agree::Outcome>([&](auto done) {
+      cluster.agreement(0).change(Cluster::space, slot, {name}, members, 0, std::move(change), {}, 5000ms, world.io.get_executor(), done);
+    });
+    ASSERT_TRUE(written.committed) << written.why;
+    if (landed) settle();
+  }
+  agree::Seeded seed(size_t from = 0, size_t to = 3, uint64_t version = 0, std::chrono::milliseconds deadline = 5000ms) {
+    cluster.crossed.clear();
+    return told<agree::Seeded>(
+        [&](auto done) { cluster.agreement(from).seed(Cluster::space, slot, members, version, cluster.id(to), deadline, world.io.get_executor(), done); });
+  }
+  // Node 0's store holds this for the name, whatever an acceptor would have done; an empty state: nothing.
+  void hold_state(const agree::Name& name, const agree::AcceptorState& state) {
+    agree::Held held;
+    held.slot = *cluster.store(0).slot(slot);
+    held.floor = cluster.store(0).floor();
+    held.names = {name};
+    held.states = {state};
+    bool kept = false;
+    cluster.store(0).keep(slot, held, [&](Store::Kept outcome) { kept = outcome.kept; });
+    ASSERT_TRUE(kept);
+  }
+  // The sizes of the seeds that were answered, in order.
+  std::vector<size_t> seeds() const {
+    std::vector<size_t> out;
+    for (const auto& each : cluster.crossed)
+      if (each.type == net::message::agree_seed) out.push_back(each.request_bytes);
+    return out;
+  }
+  static agree::Change remove() {
+    return [](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{std::vector<std::optional<agree::Bytes>>(1), {}}; };
+  }
+
+  static constexpr agree::Slot slot = 1;
+  World world{610};
+  Cluster cluster{world, 4, NetworkFaults{}, true, 3};
+  const std::vector<identity::NodeId> members = cluster.ids({0, 1, 2});
+};
+
+TEST_F(SeedSending, TheJoiningNodeIsSentWhatItLacksInBatches) {
+  const agree::Bytes large(600 * 1024, 'v'), larger(2 * 1024 * 1024, 'w');
+  for (const auto name : agree::Name{'a', 'b', 'c'}) ASSERT_NO_FATAL_FAILURE(write({name}, put(large)));
+  ASSERT_NO_FATAL_FAILURE(write({'d'}, put(larger)));
+  ASSERT_NO_FATAL_FAILURE(write({'e'}, put({1})));
+  ASSERT_NO_FATAL_FAILURE(write({'f'}, put({1})));
+  ASSERT_NO_FATAL_FAILURE(write({'f'}, remove()));
+
+  const auto seeded = seed();
+  ASSERT_TRUE(seeded.complete) << seeded.why;
+  EXPECT_EQ(seeded.names, 6u);
+  // The tombstone was kept from its header.
+  EXPECT_EQ(seeded.sent, 5u);
+  EXPECT_EQ(seeded.bytes, 3 * large.size() + larger.size() + 1);
+  // The headers; then a, b, c, d and e, each value alone, as no two neighbours fit in a batch.
+  const auto sizes = seeds();
+  ASSERT_EQ(sizes.size(), 6u);
+  EXPECT_LT(sizes[0], 4096u);
+  for (size_t i = 1; i < 4; ++i) EXPECT_LT(sizes[i], 1024u * 1024);
+  for (const auto name : agree::Name{'a', 'b', 'c', 'd', 'e', 'f'}) {
+    const auto mine = cluster.store(0).state(slot, {name});
+    const auto theirs = cluster.store(3).state(slot, {name});
+    ASSERT_TRUE(mine && theirs) << name;
+    EXPECT_EQ(theirs->accepted, mine->accepted);
+    EXPECT_EQ(theirs->value, mine->value);
+  }
+
+  // Again, after one name was written: its value alone goes.
+  ASSERT_NO_FATAL_FAILURE(write({'e'}, put({2, 2})));
+  const auto again = seed();
+  ASSERT_TRUE(again.complete) << again.why;
+  EXPECT_EQ(again.sent, 1u);
+  EXPECT_EQ(again.bytes, 2u);
+  EXPECT_EQ(seeds().size(), 2u);
+}
+
+TEST_F(SeedSending, SmallValuesShareABatch) {
+  for (const auto name : agree::Name{'a', 'b', 'c'}) ASSERT_NO_FATAL_FAILURE(write({name}, put({name})));
+  const auto seeded = seed();
+  ASSERT_TRUE(seeded.complete) << seeded.why;
+  EXPECT_EQ(seeded.sent, 3u);
+  EXPECT_EQ(seeds().size(), 2u);
+}
+
+TEST_F(SeedSending, LongNamesAreAskedAboutAPageAtATime) {
+  constexpr uint8_t count = 20;
+  for (uint8_t i = 0; i < count; ++i) ASSERT_NO_FATAL_FAILURE(write(agree::Name(60 * 1024, i), put({i})));
+  const auto seeded = seed();
+  ASSERT_TRUE(seeded.complete) << seeded.why;
+  EXPECT_EQ(seeded.names, count);
+  EXPECT_EQ(seeded.sent, count);
+  for (const auto size : seeds()) EXPECT_LT(size, 1024u * 1024 + 16 * 1024);
+  for (uint8_t i = 0; i < count; ++i) EXPECT_TRUE(cluster.store(3).state(slot, agree::Name(60 * 1024, i)));
+}
+
+TEST_F(SeedSending, ASlotThatHoldsNothingIsSeededAtOnce) {
+  const auto seeded = seed();
+  EXPECT_TRUE(seeded.complete) << seeded.why;
+  EXPECT_EQ(seeded.names, 0u);
+  EXPECT_TRUE(seeds().empty());
+}
+
+// The header waits on the way while its name is written again: the value that goes is the newer one.
+TEST_F(SeedSending, AValueWrittenSinceItsHeaderGoesAsItNowIs) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  cluster.hold(0, 3);
+  std::optional<agree::Seeded> seeded;
+  cluster.agreement(0).seed(Cluster::space, slot, members, 0, cluster.id(3), 60'000ms, world.io.get_executor(),
+                            [&](agree::Seeded outcome) { seeded = std::move(outcome); });
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({2, 2}), false));
+  ASSERT_FALSE(seeded) << "told before its header arrived";
+  cluster.release(0, 3);
+  ASSERT_TRUE(world.run_until([&] { return seeded.has_value(); }, 5'000'000));
+  ASSERT_TRUE(seeded->complete) << seeded->why;
+  const auto held = cluster.store(3).state(slot, {'a'});
+  ASSERT_TRUE(held);
+  EXPECT_EQ(held->value, (agree::Bytes{2, 2}));
+  EXPECT_EQ(held->accepted, cluster.store(0).state(slot, {'a'})->accepted);
+}
+
+// A move to the set not known to be committed: the set before it may serve yet, and the joining node's
+// states under that one count.
+TEST_F(SeedSending, NothingIsSentFromARecordThatIsNotSettled) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  const auto settled = cluster.store(0).slot(slot);
+  ASSERT_TRUE(settled && settled->served);
+  const auto recorded = [&](std::optional<agree::ReplicaSet> served, std::optional<agree::ReplicaSet> pending) {
+    agree::Held held;
+    held.slot = *settled;
+    held.slot.served = std::move(served);
+    held.slot.pending_from = std::move(pending);
+    cluster.store(0).keep(slot, held, [](Store::Kept kept) { ASSERT_TRUE(kept.kept); });
+  };
+  const auto newer = agree::ReplicaSet::of(members, 1);
+  recorded(newer, settled->served);
+  const auto pending = seed(0, 3, 1);
+  EXPECT_FALSE(pending.complete);
+  EXPECT_FALSE(pending.why.empty());
+  // Another set than the one named, and none at all.
+  const auto older = seed(0, 3, 0);
+  EXPECT_FALSE(older.complete);
+  EXPECT_FALSE(older.serving) << "a set whose move is not known to be committed may not serve yet";
+  // Settled, it is the one that serves.
+  recorded(newer, std::nullopt);
+  const auto told_newer = seed(0, 3, 0);
+  EXPECT_FALSE(told_newer.complete);
+  EXPECT_EQ(told_newer.serving, newer);
+  recorded(std::nullopt, std::nullopt);
+  EXPECT_FALSE(seed(0, 3, 0).complete);
+  EXPECT_FALSE(cluster.store(3).state(slot, {'a'}));
+  EXPECT_TRUE(seeds().empty());
+}
+
+TEST_F(SeedSending, OnlyAMemberSeedsAndOnlyANodeThatIsNone) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  EXPECT_FALSE(seed(3, 3).complete);
+  EXPECT_FALSE(seed(0, 1).complete);
+  EXPECT_TRUE(seeds().empty());
+}
+
+TEST_F(SeedSending, ANodeWithANewerRecordSaysWhichSetServes) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  // Node 0 misses the move that took it out.
+  cluster.block(1, 0);
+  const auto moved = told<agree::Outcome>(
+      [&](auto done) { cluster.agreement(1).transfer(Cluster::space, slot, members, 0, cluster.ids({1, 2, 3}), 1, 5000ms, world.io.get_executor(), done); });
+  ASSERT_TRUE(moved.committed) << moved.why;
+  settle();
+  cluster.unblock_all();
+  const auto seeded = seed();
+  EXPECT_FALSE(seeded.complete);
+  EXPECT_EQ(seeded.serving, agree::ReplicaSet::of(cluster.ids({1, 2, 3}), 1));
+  EXPECT_EQ(seeded.sent, 0u);
+}
+
+TEST_F(SeedSending, ANodeThatCannotBeReachedCostsTheDeadline) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  cluster.block(0, 3);
+  const auto began = cluster.time()->now();
+  const auto seeded = seed(0, 3, 0, 700ms);
+  EXPECT_FALSE(seeded.complete);
+  EXPECT_FALSE(seeded.why.empty());
+  EXPECT_LE(cluster.time()->now() - began, 800ms);
+  // No time at all: nothing is tried.
+  cluster.unblock_all();
+  EXPECT_FALSE(seed(0, 3, 0, 0ms).complete);
+  EXPECT_TRUE(seeds().empty());
+}
+
+// The seeding node stops with its header on the way: the caller is told all the same, and no value goes.
+TEST_F(SeedSending, ANodeThatStopsTellsItsCaller) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  std::optional<agree::Seeded> seeded;
+  cluster.agreement(0).seed(Cluster::space, slot, members, 0, cluster.id(3), 5000ms, world.io.get_executor(),
+                            [&](agree::Seeded outcome) { seeded = std::move(outcome); });
+  cluster.crash(0);
+  ASSERT_TRUE(world.run_until([&] { return seeded.has_value(); }, 5'000'000));
+  EXPECT_FALSE(seeded->complete);
+  EXPECT_FALSE(cluster.store(3).state(slot, {'a'}));
+}
+
+// Its header has gone when the name is forgotten: its value does not go, and the rest do.
+TEST_F(SeedSending, ANameForgottenSinceItsHeaderIsNotSent) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  ASSERT_NO_FATAL_FAILURE(write({'b'}, put({2})));
+  cluster.hold(0, 3);
+  std::optional<agree::Seeded> seeded;
+  cluster.agreement(0).seed(Cluster::space, slot, members, 0, cluster.id(3), 60'000ms, world.io.get_executor(),
+                            [&](agree::Seeded outcome) { seeded = std::move(outcome); });
+  // By time, as the next event but for this one is the seeding's own deadline.
+  bool sent = false;
+  world.after(100, [&] { sent = true; });
+  ASSERT_TRUE(world.run_until([&] { return sent; }, 5'000'000));
+  ASSERT_FALSE(seeded) << "told before its header arrived";
+  ASSERT_NO_FATAL_FAILURE(hold_state({'a'}, agree::AcceptorState{}));
+  cluster.release(0, 3);
+  ASSERT_TRUE(world.run_until([&] { return seeded.has_value(); }, 5'000'000));
+  EXPECT_TRUE(seeded->complete) << seeded->why;
+  EXPECT_EQ(seeded->names, 2u);
+  EXPECT_EQ(seeded->sent, 1u);
+  EXPECT_FALSE(cluster.store(3).state(slot, {'a'}));
+  EXPECT_TRUE(cluster.store(3).state(slot, {'b'}));
+}
+
+// A store that says it holds a value and gives none, and one whose summary no message may carry.
+TEST_F(SeedSending, AStoreThatGivesWhatCannotGoEndsIt) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  auto state = *cluster.store(0).state(slot, {'a'});
+  state.value.reset();
+  ASSERT_TRUE(state.has_value);
+  ASSERT_NO_FATAL_FAILURE(hold_state({'b'}, state));
+  const auto valueless = seed();
+  EXPECT_FALSE(valueless.complete);
+  EXPECT_NE(valueless.why.find("gave no value"), std::string::npos) << valueless.why;
+  EXPECT_FALSE(cluster.store(3).state(slot, {'b'}));
+
+  state.summary.assign(agree::max_summary + 1, 0);
+  ASSERT_NO_FATAL_FAILURE(hold_state({'c'}, state));
+  const auto summarised = seed();
+  EXPECT_FALSE(summarised.complete);
+  EXPECT_NE(summarised.why.find("summary"), std::string::npos) << summarised.why;
+  EXPECT_TRUE(seeds().empty());
+}
+
+TEST_F(SeedSending, AnAnswerThatMakesNoSenseEndsIt) {
+  ASSERT_NO_FATAL_FAILURE(write({'a'}, put({1})));
+  const auto answering = [&](net::Bytes answer) {
+    cluster.altered = [answer = std::move(answer)](size_t, net::MessageType type, net::Bytes sent) {
+      return type == net::message::agree_seed ? answer : std::move(sent);
+    };
+  };
+  answering({0xFF});
+  const auto unreadable = seed();
+  EXPECT_FALSE(unreadable.complete);
+  EXPECT_NE(unreadable.why.find("could not be read"), std::string::npos) << unreadable.why;
+  // One name was asked about, so there is no second to lack.
+  answering(agree::encode(agree::SeedAnswer{std::nullopt, {1}}));
+  const auto past = seed();
+  EXPECT_FALSE(past.complete);
+  EXPECT_NE(past.why.find("more than it was asked about"), std::string::npos) << past.why;
+  EXPECT_EQ(past.sent, 0u);
+}
+
+TEST_F(SeedSending, ASpaceNotServedIsToldAndASlotPastTheTableIsThrown) {
+  const auto unserved =
+      told<agree::Seeded>([&](auto done) { cluster.agreement(0).seed("another", slot, members, 0, cluster.id(3), 5000ms, world.io.get_executor(), done); });
+  EXPECT_FALSE(unserved.complete);
+  EXPECT_FALSE(unserved.why.empty());
+  EXPECT_THROW(cluster.agreement(0).seed(Cluster::space, Cluster::slots, members, 0, cluster.id(3), 5000ms, world.io.get_executor(), [](agree::Seeded) {}),
+               std::invalid_argument);
+}
+
+// A slot moved off node 0 and, once a name has been forgotten, back again. Node 0 kept what it held
+// when it left, the forgotten name's value among it, which no replica it left behind holds.
+struct Returning {
+  explicit Returning(uint64_t seed) : world(seed), cluster(world, 4, NetworkFaults{}, true, 3) {}
+
+  template <typename Start>
+  agree::Outcome told(Start start) {
+    std::optional<agree::Outcome> out;
+    start([&](agree::Outcome outcome) { out = std::move(outcome); });
+    world.run_until([&] { return out.has_value(); }, 2'000'000);
+    // The settles and the last answers land.
+    world.run_until([] { return false; }, 200'000);
+    return out.value_or(agree::Outcome{});
+  }
+
+  agree::Outcome write(size_t by, const agree::Name& name, agree::Change change, const std::vector<identity::NodeId>& set, uint64_t version) {
+    return told([&](auto done) {
+      cluster.agreement(by).change(Cluster::space, slot, {name}, set, version, std::move(change), {}, 2000ms, world.io.get_executor(), done);
+    });
+  }
+
+  agree::Outcome move(const std::vector<identity::NodeId>& from, uint64_t version, const std::vector<identity::NodeId>& to) {
+    return told([&](auto done) { cluster.agreement(1).transfer(Cluster::space, slot, from, version, to, version + 1, 2000ms, world.io.get_executor(), done); });
+  }
+
+  // Node 0 gone from the set, then the name forgotten by every replica that serves it.
+  void leave_and_forget() {
+    const auto written = write(0, gone, put({7}), home, 0);
+    ASSERT_TRUE(written.committed) << written.why;
+    const auto left = move(home, 0, away);
+    ASSERT_TRUE(left.committed) << left.why;
+    const auto forgotten = told([&](auto done) { cluster.agreement(1).forget(Cluster::space, slot, {gone}, away, 1, 2000ms, world.io.get_executor(), done); });
+    ASSERT_TRUE(forgotten.forgotten) << forgotten.why;
+  }
+
+  // Read by node 0 with node 1 alone, so what node 0 holds is always among the answers.
+  void expect_still_forgotten() {
+    cluster.block(0, 2);
+    const auto read = told([&](auto done) { cluster.agreement(0).read(Cluster::space, slot, {gone}, home, 2, {}, 2000ms, world.io.get_executor(), done); });
+    ASSERT_TRUE(read.committed) << read.why;
+    ASSERT_EQ(read.values.size(), 1u);
+    EXPECT_FALSE(read.values[0]) << "a forgotten name came back with the node that had left";
+  }
+
+  static constexpr agree::Slot slot = 1;
+  const agree::Name gone{'g'};
+  World world;
+  Cluster cluster;
+  const std::vector<identity::NodeId> home = cluster.ids({0, 1, 2});
+  const std::vector<identity::NodeId> away = cluster.ids({1, 2, 3});
+};
+
+TEST(FormerMember, BringsNoForgottenNameBackByTheMoveItTakes) {
+  Returning slot(601);
+  ASSERT_NO_FATAL_FAILURE(slot.leave_and_forget());
+  const auto back = slot.move(slot.away, 1, slot.home);
+  ASSERT_TRUE(back.committed) << back.why;
+  EXPECT_TRUE(back.names.empty()) << "the move carried a name no replica of the old set holds";
+  slot.expect_still_forgotten();
+}
+
+TEST(FormerMember, BringsNoForgottenNameBackByAMoveItMissed) {
+  Returning slot(602);
+  ASSERT_NO_FATAL_FAILURE(slot.leave_and_forget());
+  slot.cluster.block(1, 0);
+  const auto back = slot.move(slot.away, 1, slot.home);
+  ASSERT_TRUE(back.committed) << back.why;
+  slot.cluster.unblock_all();
+  slot.expect_still_forgotten();
+}
+
+// A write of another name leaves its record of the slot as new as anyone's.
+TEST(FormerMember, BringsNoForgottenNameBackOnceItsRecordIsCurrent) {
+  Returning slot(603);
+  ASSERT_NO_FATAL_FAILURE(slot.leave_and_forget());
+  slot.cluster.block(1, 0);
+  const auto back = slot.move(slot.away, 1, slot.home);
+  ASSERT_TRUE(back.committed) << back.why;
+  slot.cluster.unblock_all();
+  const auto other = slot.write(0, agree::Name{'o'}, put({1}), slot.home, 2);
+  ASSERT_TRUE(other.committed) << other.why;
+  slot.expect_still_forgotten();
+}
+
+// A move given up once its mover alone had taken its accept (the old set is asked first, so no joining node has).
+// The old set serves on and deletes a name; the move made again must not bring it back from the mover's copy.
+TEST(FormerMember, AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode) {
+  constexpr size_t mover = 1, joining = 3;
+  Returning slot(604);
+  const auto written = slot.write(0, slot.gone, put({7}), slot.home, 0);
+  ASSERT_TRUE(written.committed) << written.why;
+
+  // The mover's promises are on their way, a majority of each set with its own, and the name's value is in
+  // its own store; its accepts to the old set are lost.
+  slot.cluster.recording = true;
+  std::optional<agree::Outcome> given_up;
+  slot.cluster.agreement(mover).transfer(Cluster::space, slot.slot, slot.home, 0, slot.away, 1, 2000ms, slot.world.io.get_executor(),
+                                         [&](agree::Outcome outcome) { given_up = std::move(outcome); });
+  const auto promised = [&](size_t by) {
+    return std::any_of(slot.cluster.crossed.begin(), slot.cluster.crossed.end(),
+                       [&](const auto& each) { return each.type == net::message::agree_prepare && each.from == mover && each.to == by; });
+  };
+  ASSERT_TRUE(slot.world.run_until([&] { return promised(2) || (promised(0) && promised(joining)); }, 2'000'000));
+  for (const size_t old : {0, 1, 2}) slot.cluster.block(mover, old);
+  ASSERT_TRUE(slot.world.run_until([&] { return given_up.has_value(); }, 2'000'000));
+  ASSERT_FALSE(given_up->committed);
+  slot.world.run_until([] { return false; }, 200'000);
+  slot.cluster.unblock_all();
+
+  const auto forgotten = slot.told(
+      [&](auto done) { slot.cluster.agreement(0).forget(Cluster::space, slot.slot, {slot.gone}, slot.home, 0, 2000ms, slot.world.io.get_executor(), done); });
+  // The mover's record names the new set, so it takes no tombstone for the old one, and none may be purged yet.
+  ASSERT_TRUE(forgotten.committed) << forgotten.why;
+  EXPECT_FALSE(forgotten.forgotten);
+  const auto moved = slot.move(slot.home, 0, slot.away);
+  ASSERT_TRUE(moved.committed) << moved.why;
+  const auto purged = slot.told([&](auto done) {
+    slot.cluster.agreement(mover).forget(Cluster::space, slot.slot, {slot.gone}, slot.away, 1, 2000ms, slot.world.io.get_executor(), done);
+  });
+  EXPECT_TRUE(purged.forgotten) << purged.why;
+  // Read by the joining node with node 1 alone, so what it holds is among the answers.
+  slot.cluster.block(joining, 2);
+  const auto read = slot.told([&](auto done) {
+    slot.cluster.agreement(joining).read(Cluster::space, slot.slot, {slot.gone}, slot.away, 1, {}, 2000ms, slot.world.io.get_executor(), done);
+  });
+  ASSERT_TRUE(read.committed) << read.why;
+  ASSERT_EQ(read.values.size(), 1u);
+  EXPECT_FALSE(read.values[0]) << "a forgotten name came back from a move that was given up";
+}
+
+// Node 0 missed the move that took it out of the set, and the name's forgetting. Its record still names
+// the old set, so it makes the same move again, as a driver would.
+TEST(FormerMember, AStragglerMakingAFinishedMoveAgainBringsNoForgottenNameBack) {
+  constexpr size_t straggler = 0, mover = 1;
+  Returning slot(605);
+  const auto written = slot.write(straggler, slot.gone, put({7}), slot.home, 0);
+  ASSERT_TRUE(written.committed) << written.why;
+  slot.cluster.block(mover, straggler);
+  const auto left = slot.move(slot.home, 0, slot.away);
+  ASSERT_TRUE(left.committed) << left.why;
+  const auto forgotten = slot.told([&](auto done) {
+    slot.cluster.agreement(mover).forget(Cluster::space, slot.slot, {slot.gone}, slot.away, 1, 2000ms, slot.world.io.get_executor(), done);
+  });
+  ASSERT_TRUE(forgotten.forgotten) << forgotten.why;
+  slot.cluster.unblock_all();
+  const auto kept = slot.cluster.store(straggler).slot(slot.slot);
+  ASSERT_TRUE(kept && kept->served);
+  ASSERT_EQ(kept->served->nodes, slot.home) << "node 0 heard of the move";
+
+  // Without node 2, the old set's majority needs node 0's own answer.
+  slot.cluster.block(straggler, 2);
+  const auto again = slot.told([&](auto done) {
+    slot.cluster.agreement(straggler).transfer(Cluster::space, slot.slot, slot.home, 0, slot.away, 1, 2000ms, slot.world.io.get_executor(), done);
+  });
+  slot.cluster.unblock_all();
+  EXPECT_TRUE(again.names.empty()) << "the move carried a name the new set has forgotten";
+  const auto read = slot.told([&](auto done) {
+    slot.cluster.agreement(mover).read(Cluster::space, slot.slot, {slot.gone}, slot.away, 1, {}, 2000ms, slot.world.io.get_executor(), done);
+  });
+  ASSERT_TRUE(read.committed) << read.why;
+  ASSERT_EQ(read.values.size(), 1u);
+  EXPECT_FALSE(read.values[0]) << "a forgotten name came back by a finished move made again";
+}
+
+// A store that merges what it is given into what it holds (Mimir's), on a node that comes back with the
+// value of a forgotten name. The name made anew must not take the old value in, whichever way the new one
+// reaches the node.
+struct ReturningMerged : Returning {
+  explicit ReturningMerged(uint64_t seed) : Returning(seed) {
+    for (size_t i = 0; i < cluster.size(); ++i) cluster.store(i).merging = true;
+  }
+  void expect_the_new_life_alone() {
+    const auto kept = cluster.store(0).state(slot, gone);
+    ASSERT_TRUE(kept);
+    EXPECT_EQ(kept->value, (agree::Bytes{1})) << "the value of the forgotten name was merged into the new one";
+  }
+};
+
+TEST(FormerMember, AMergingStoreTakesNothingOldIntoAChange) {
+  ReturningMerged slot(606);
+  ASSERT_NO_FATAL_FAILURE(slot.leave_and_forget());
+  const auto back = slot.move(slot.away, 1, slot.home);
+  ASSERT_TRUE(back.committed) << back.why;
+  const auto anew = slot.write(1, slot.gone, put({1}), slot.home, 2);
+  ASSERT_TRUE(anew.committed) << anew.why;
+  slot.expect_the_new_life_alone();
+}
+
+TEST(FormerMember, AMergingStoreTakesNothingOldIntoAMove) {
+  ReturningMerged slot(607);
+  ASSERT_NO_FATAL_FAILURE(slot.leave_and_forget());
+  const auto anew = slot.write(1, slot.gone, put({1}), slot.away, 1);
+  ASSERT_TRUE(anew.committed) << anew.why;
+  const auto back = slot.move(slot.away, 1, slot.home);
+  ASSERT_TRUE(back.committed) << back.why;
+  slot.expect_the_new_life_alone();
+}
+
+TEST(FormerMember, AMergingStoreTakesNothingOldIntoASeed) {
+  ReturningMerged slot(608);
+  ASSERT_NO_FATAL_FAILURE(slot.leave_and_forget());
+  const auto anew = slot.write(1, slot.gone, put({1}), slot.away, 1);
+  ASSERT_TRUE(anew.committed) << anew.why;
+  std::optional<agree::Seeded> seeded;
+  slot.cluster.agreement(1).seed(Cluster::space, slot.slot, slot.away, 1, slot.cluster.id(0), 2000ms, slot.world.io.get_executor(),
+                                 [&](agree::Seeded told) { seeded = std::move(told); });
+  ASSERT_TRUE(slot.world.run_until([&] { return seeded.has_value(); }, 2'000'000));
+  ASSERT_TRUE(seeded->complete) << seeded->why;
+  slot.expect_the_new_life_alone();
+}
+
+// It missed the move back and the write, and is caught up before it votes again.
+TEST(FormerMember, AMergingStoreTakesNothingOldIntoACatchUp) {
+  ReturningMerged slot(609);
+  ASSERT_NO_FATAL_FAILURE(slot.leave_and_forget());
+  slot.cluster.block(1, 0);
+  const auto back = slot.move(slot.away, 1, slot.home);
+  ASSERT_TRUE(back.committed) << back.why;
+  const auto anew = slot.write(1, slot.gone, put({1}), slot.home, 2);
+  ASSERT_TRUE(anew.committed) << anew.why;
+  slot.cluster.unblock_all();
+  slot.cluster.store(0).set_ready(false);
+  const auto caught_up = slot.told(
+      [&](auto done) { slot.cluster.agreement(0).catch_up(Cluster::space, slot.slot, {slot.gone}, slot.home, 2, 2000ms, slot.world.io.get_executor(), done); });
+  ASSERT_TRUE(caught_up.committed) << caught_up.why;
+  slot.expect_the_new_life_alone();
+}
+
+// A change that meets a dead driver's move finishes it before it makes its own. The joining node's promise came
+// too late to count, so it was sent the value's ballot alone; by the time it asks for the value it has promised the
+// change's higher ballot, and lacks the value as any minority may. What it lacks hides nothing from a read it
+// answers, and the read leaves the value there.
+TEST(FormerMember, AFinishedMovesJoiningNodeHidesNoValueItWasNotGiven) {
+  constexpr size_t driver = 0, finisher = 1, joining = 3;
+  Returning slot(611);
+  const auto written = slot.write(finisher, slot.gone, put({7}), slot.home, 0);
+  ASSERT_TRUE(written.committed) << written.why;
+  const auto pending = [&](size_t i) {
+    const auto record = slot.cluster.store(i).slot(slot.slot);
+    return record && record->pending_from;
+  };
+  slot.cluster.agreement(driver).transfer(Cluster::space, slot.slot, slot.home, 0, slot.away, 1, 2000ms, slot.world.io.get_executor(), [](agree::Outcome) {});
+  ASSERT_TRUE(slot.world.run_until([&] { return pending(finisher) || pending(2); }, 2'000'000));
+  slot.cluster.crash(driver);
+  ASSERT_TRUE(slot.world.run_until([&] { return pending(finisher) && pending(2); }, 2'000'000));
+
+  slot.cluster.hold(finisher, joining);
+  std::optional<agree::Outcome> own;
+  slot.cluster.agreement(finisher).change(Cluster::space, slot.slot, {agree::Name{'o'}}, slot.away, 1, put({1}), {}, 5000ms, slot.world.io.get_executor(),
+                                          [&](agree::Outcome outcome) { own = std::move(outcome); });
+  // Committed by the two that stay, and settled here at once.
+  ASSERT_TRUE(slot.world.run_until([&] { return !pending(finisher); }, 2'000'000));
+  ASSERT_FALSE(own);
+  ASSERT_FALSE(slot.cluster.store(joining).state(slot.slot, slot.gone));
+  slot.cluster.release(finisher, joining);
+  ASSERT_TRUE(slot.world.run_until([&] { return own.has_value(); }, 2'000'000));
+  EXPECT_TRUE(own->committed) << own->why;
+  slot.world.run_until([] { return false; }, 200'000);
+  ASSERT_FALSE(slot.cluster.store(joining).state(slot.slot, slot.gone)) << "the case is not the one meant";
+  // The joining node's is the one other answer the read can have.
+  slot.cluster.block(finisher, 2);
+  const auto read =
+      slot.write(finisher, slot.gone, [](std::span<const std::optional<agree::Bytes>> current) { return agree::Changed{{current[0]}, {}}; }, slot.away, 1);
+  ASSERT_TRUE(read.committed) << read.why;
+  ASSERT_EQ(read.values.size(), 1u);
+  EXPECT_EQ(read.values[0], (agree::Bytes{7}));
+  slot.world.run_until([] { return false; }, 200'000);
+  const auto kept = slot.cluster.store(joining).state(slot.slot, slot.gone);
+  ASSERT_TRUE(kept);
+  EXPECT_EQ(kept->value, (agree::Bytes{7}));
+}
+
+// A move whose driver died once its promises were given: writers give way to it for the tuning's hold and no
+// longer, and then go on.
+TEST(GivingWay, AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver) {
+  constexpr size_t mover = 1, writer = 0;
+  constexpr uint64_t hold = 500;
+  Returning slot(612);
+  slot.cluster.recording = true;
+  slot.cluster.agreement(mover).transfer(Cluster::space, slot.slot, slot.home, 0, slot.away, 1, 2000ms, slot.world.io.get_executor(), [](agree::Outcome) {});
+  // Both that stay have promised it, it hears neither, and then it dies.
+  for (const size_t other : {0, 2, 3}) slot.cluster.block(other, mover);
+  const auto promised = [&](size_t by) {
+    const auto record = slot.cluster.store(by).slot(slot.slot);
+    return record && record->promised != agree::Ballot{};
+  };
+  ASSERT_TRUE(slot.world.run_until([&] { return promised(writer) && promised(2); }, 100'000));
+  slot.cluster.crash(mover);
+  const auto noted_by = slot.world.now_ms();
+
+  std::optional<agree::Outcome> out;
+  slot.cluster.agreement(writer).change(Cluster::space, slot.slot, {slot.gone}, slot.home, 0, put({7}), {}, 5000ms, slot.world.io.get_executor(),
+                                        [&](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(slot.world.run_until([&] { return out.has_value(); }, 2'000'000));
+  EXPECT_TRUE(out->committed) << out->why;
+  EXPECT_GE(slot.world.now_ms() - noted_by + 40, hold) << "the writer did not give way";
+  EXPECT_LT(slot.world.now_ms() - noted_by, hold + 200) << "the writer waited on a dead driver";
+}
+
+// A move that cannot reach its joining nodes is tried again and again: it takes no step, so it does not keep
+// the writers out.
+TEST(GivingWay, AMoveThatGetsNowhereDoesNotKeepWritersOut) {
+  constexpr size_t mover = 1, writer = 0;
+  World world(613);
+  Cluster cluster(world, 5, NetworkFaults{}, true, 3);
+  const auto home = cluster.ids({0, 1, 2}), away = cluster.ids({2, 3, 4});
+  for (const size_t joining : {3, 4}) cluster.block(mover, joining);
+  std::optional<agree::Outcome> moved;
+  cluster.agreement(mover).transfer(Cluster::space, 1, home, 0, away, 1, 8000ms, world.io.get_executor(), [&](agree::Outcome outcome) { moved = outcome; });
+  size_t written = 0;
+  uint64_t longest = 0;
+  const auto end = world.now_ms() + 7000;
+  while (world.now_ms() < end) {
+    const auto begun = world.now_ms();
+    std::optional<agree::Outcome> out;
+    cluster.agreement(writer).change(Cluster::space, 1, {agree::Name{'n'}}, home, 0, put({1}), {}, 2000ms, world.io.get_executor(),
+                                     [&](agree::Outcome outcome) { out = std::move(outcome); });
+    ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
+    ASSERT_TRUE(out->committed) << out->why;
+    ++written;
+    longest = std::max(longest, world.now_ms() - begun);
+  }
+  EXPECT_FALSE(moved);
+  EXPECT_LT(longest, 800u) << "one hold and a few rounds";
+  EXPECT_GT(written, 30u);
+}
+
+TEST(GivingWay, AHoldOfNothingHoldsNothingBack) {
+  constexpr size_t mover = 1, writer = 0;
+  Returning slot(615);
+  slot.cluster.tuning_for = [](size_t) {
+    agree::Agreement::Tuning tuning;
+    tuning.move_hold = 0ms;
+    return tuning;
+  };
+  for (size_t i = 0; i < slot.cluster.size(); ++i) {
+    slot.cluster.crash(i);
+    slot.cluster.restart(i);
+  }
+  slot.cluster.agreement(mover).transfer(Cluster::space, slot.slot, slot.home, 0, slot.away, 1, 2000ms, slot.world.io.get_executor(), [](agree::Outcome) {});
+  for (const size_t other : {0, 2, 3}) slot.cluster.block(other, mover);
+  slot.cluster.crash(mover);
+  slot.world.run_until([&] { return slot.cluster.store(writer).slot(slot.slot) && slot.cluster.store(2).slot(slot.slot); }, 100'000);
+  const auto begun = slot.world.now_ms();
+  std::optional<agree::Outcome> out;
+  slot.cluster.agreement(writer).change(Cluster::space, slot.slot, {slot.gone}, slot.home, 0, put({7}), {}, 5000ms, slot.world.io.get_executor(),
+                                        [&](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(slot.world.run_until([&] { return out.has_value(); }, 2'000'000));
+  EXPECT_TRUE(out->committed) << out->why;
+  EXPECT_LT(slot.world.now_ms() - begun, 300u);
+}
+
+// A move that is over holds nobody, at a node that its settle never reached included: the first change made on
+// the new set says so there.
+TEST(GivingWay, AMoveThatIsOverHoldsNobody) {
+  constexpr size_t mover = 1;
+  for (const bool settle_lost : {false, true}) {
+    SCOPED_TRACE(settle_lost ? "its settle lost to one node" : "settled everywhere");
+    Returning slot(616);
+    std::optional<agree::Outcome> moved;
+    slot.cluster.agreement(mover).transfer(Cluster::space, slot.slot, slot.home, 0, slot.away, 1, 2000ms, slot.world.io.get_executor(),
+                                           [&](agree::Outcome outcome) { moved = std::move(outcome); });
+    const auto pending = [&](size_t i) {
+      const auto record = slot.cluster.store(i).slot(slot.slot);
+      return record && record->pending_from;
+    };
+    ASSERT_TRUE(slot.world.run_until([&] { return pending(2) && pending(3); }, 2'000'000));
+    if (settle_lost) slot.cluster.block(mover, 2);
+    ASSERT_TRUE(slot.world.run_until([&] { return moved && !pending(mover) && !pending(3); }, 2'000'000));
+    ASSERT_TRUE(moved->committed) << moved->why;
+    if (!settle_lost) {
+      ASSERT_TRUE(slot.world.run_until([&] { return !pending(2); }, 2'000'000));
+    }
+    ASSERT_EQ(pending(2), settle_lost);
+    slot.cluster.unblock_all();
+    const auto quickly = [&](size_t by) {
+      const auto begun = slot.world.now_ms();
+      std::optional<agree::Outcome> out;
+      slot.cluster.agreement(by).change(Cluster::space, slot.slot, {slot.gone}, slot.away, 1, put({7}), {}, 5000ms, slot.world.io.get_executor(),
+                                        [&](agree::Outcome outcome) { out = std::move(outcome); });
+      slot.world.run_until([&] { return out.has_value(); }, 2'000'000);
+      EXPECT_TRUE(out && out->committed) << (out ? out->why : "not answered");
+      EXPECT_LT(slot.world.now_ms() - begun, 200u);
+    };
+    quickly(mover);
+    if (!settle_lost) continue;
+    // The change's accept has come there too. Node 3 is out of reach, so node 2 must promise.
+    ASSERT_TRUE(slot.world.run_until([&] { return !pending(2); }, 2'000'000));
+    slot.cluster.block(mover, 3);
+    quickly(mover);
+    slot.cluster.unblock_all();
+    slot.cluster.block(2, 3);
+    quickly(2);
+  }
+}
+
+// A name written in one round over and over gives way too.
+TEST(GivingWay, AOneRoundChangeGivesWayToAMove) {
+  constexpr size_t mover = 1, writer = 0;
+  Returning slot(614);
+  size_t written = 0;
+  bool stop = false;
+  std::function<void()> again = [&] {
+    if (stop) return;
+    slot.cluster.agreement(writer).change(Cluster::space, slot.slot, {slot.gone}, slot.home, 0, put({7}), {}, 2000ms, slot.world.io.get_executor(),
+                                          [&](agree::Outcome outcome) {
+                                            written += outcome.committed ? 1 : 0;
+                                            if (outcome.serving) return;
+                                            again();
+                                          });
+  };
+  again();
+  ASSERT_TRUE(slot.world.run_until([&] { return written > 5; }, 2'000'000));
+  std::optional<agree::Outcome> moved;
+  slot.cluster.agreement(mover).transfer(Cluster::space, slot.slot, slot.home, 0, slot.away, 1, 5000ms, slot.world.io.get_executor(),
+                                         [&](agree::Outcome outcome) { moved = std::move(outcome); });
+  ASSERT_TRUE(slot.world.run_until([&] { return moved.has_value(); }, 2'000'000));
+  stop = true;
+  EXPECT_TRUE(moved->committed) << moved->why;
+  // Refused once for the writer's ballots, or twice with its accept in flight.
+  EXPECT_LE(moved->attempts, 3u);
+  slot.world.run_until([] { return false; }, 200'000);
+}
+
+// A move refused for its ballot has no promise that would stop a change made in one round: the acceptors that
+// refused it hold such a change back themselves, for the tuning's hold and no longer.
+TEST(GivingWay, AOneRoundChangeWaitsForAMoveThatWasOnlyRefused) {
+  constexpr size_t mover = 1, writer = 0;
+  constexpr uint64_t hold = 500;
+  Returning slot(617);
+  // The mover hears nothing of the writes, so its first ballot is below theirs.
+  slot.cluster.block(writer, mover);
+  for (uint8_t i = 1; i <= 3; ++i) {
+    const auto written = slot.write(writer, slot.gone, put({i}), slot.home, 0);
+    ASSERT_TRUE(written.committed) << written.why;
+  }
+  const auto promised = [&](size_t by) {
+    const auto record = slot.cluster.store(by).slot(slot.slot);
+    return record ? record->promised : agree::Ballot{};
+  };
+  const auto before = std::pair(promised(writer), promised(2));
+  // Its prepare reaches both, it hears neither, and then it dies.
+  slot.cluster.block(2, mover);
+  const auto begun = slot.world.now_ms();
+  slot.cluster.agreement(mover).transfer(Cluster::space, slot.slot, slot.home, 0, slot.away, 1, 2000ms, slot.world.io.get_executor(), [](agree::Outcome) {});
+  const uint64_t longest_delay = NetworkFaults{}.max_delay_ms;
+  slot.world.after(longest_delay + 5, [] {});
+  ASSERT_TRUE(slot.world.run_until([&] { return slot.world.now_ms() >= begun + longest_delay + 5; }, 100'000));
+  slot.cluster.crash(mover);
+  ASSERT_EQ(std::pair(promised(writer), promised(2)), before) << "the case is not the one meant";
+
+  std::optional<agree::Outcome> out;
+  slot.cluster.agreement(writer).change(Cluster::space, slot.slot, {slot.gone}, slot.home, 0, put({7}), {}, 5000ms, slot.world.io.get_executor(),
+                                        [&](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(slot.world.run_until([&] { return out.has_value(); }, 2'000'000));
+  EXPECT_TRUE(out->committed) << out->why;
+  EXPECT_GE(slot.world.now_ms() - begun, hold) << "the writer did not give way";
+  EXPECT_LT(slot.world.now_ms() - begun, hold + 250) << "the writer waited on a dead driver";
+}
+
 // Large values and deltas under faults: lost, duplicated and delayed messages, and a crash
 // and restart. Every append is a delta on a megabyte; a duplicated or replayed accept must
 // never apply one twice, and every committed append is where its result says.
@@ -1741,11 +2572,12 @@ TEST(Simulation, NoFastPathWithNoEntries) {
 TEST(Simulation, AnUnusableTuningIsRefused) {
   World world(5);
   const auto self = identity::NodeId{};
+  const contract::SteadyTimeSource time;
   const auto build = [&](agree::Agreement::Tuning tuning) {
     agree::Agreement(
         world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
         [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::function<void(std::optional<net::Bytes>, std::string)>) {},
-        [](const identity::NodeId&, const std::string&) { return true; }, &contract::steady_time_source(), {}, {}, {}, tuning);
+        [](const identity::NodeId&, const std::string&) { return true; }, &time, {}, {}, {}, tuning);
   };
   EXPECT_NO_THROW(build({}));
   const std::vector<std::function<void(agree::Agreement::Tuning&)>> bad{[](auto& t) { t.first_round = std::chrono::milliseconds(0); },

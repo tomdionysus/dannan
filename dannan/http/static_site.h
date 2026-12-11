@@ -19,12 +19,13 @@
 #include <optional>
 #include <string>
 
+#include "dannan/export.h"
 #include "dannan/http/server.h"
 
 namespace dannan::http {
 
 /// What a StaticSite loads and how it answers.
-struct StaticSiteOptions {
+struct DANNAN_API StaticSiteOptions {
   /// The directory served; every regular file under it, read once at construction.
   std::filesystem::path root;
   /// The most files and bytes loaded: past either, construction fails.
@@ -50,7 +51,7 @@ struct StaticSiteOptions {
 /// http::StaticSite site({.root = "/usr/share/louhi/web", .immutable_prefix = "/assets/", .spa_fallback = true});
 /// site.add_routes(router, "/ui");
 /// @endcode
-class StaticSite {
+class DANNAN_API StaticSite {
  public:
   /// Loads every file under options.root.
   /// @throws std::runtime_error for a root that cannot be read, or past max_files or max_bytes.

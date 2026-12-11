@@ -1,0 +1,565 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// Atomic commit taken a step at a time (TODO/2026-11-29-atomic-commit.md): a hosted system begins a
+// transaction, lays its intents itself, and ends it; its resolver is told what became of every slot.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <stdexcept>
+
+#include "dannan/agree/agreement.h"
+#include "dannan/agree/transaction.h"
+#include "dannan/test/fixtures/sim/agreement.h"
+
+namespace dannan::agree {
+namespace {
+
+using namespace std::chrono_literals;
+using test::sim::Cluster;
+using test::sim::NetworkFaults;
+using test::sim::World;
+using Transaction = Agreement::Transaction;
+
+// What a resolver was asked.
+struct Asked {
+  Slot slot = 0;
+  TxnId id;
+  TxnState state = TxnState::pending;
+  uint64_t stamp = 0;
+};
+
+struct Step {
+  static constexpr uint64_t lifetime = 60'000;
+  World world;
+  Cluster cluster;
+  uint64_t clock = 1'000'000;
+  std::vector<Asked> asked;
+  explicit Step(uint64_t seed, size_t nodes = 3) : world(seed), cluster(world, nodes, NetworkFaults{}) {}
+
+  // The hosted system's: notes what it is asked, and answers `why`.
+  Agreement::Resolver resolver(std::string why = {}) {
+    return [this, why = std::move(why)](Slot slot, const TxnId& id, TxnState state, uint64_t stamp, std::function<void(std::string)> done) {
+      asked.push_back({slot, id, state, stamp});
+      done(why);
+    };
+  }
+  // One that never answers.
+  Agreement::Resolver silent() {
+    return [this](Slot slot, const TxnId& id, TxnState state, uint64_t stamp, const std::function<void(std::string)>&) {
+      asked.push_back({slot, id, state, stamp});
+    };
+  }
+  // The slots asked about, sorted; every one for `id`, in `state` and at `stamp`.
+  std::vector<Slot> slots(const TxnId& id, TxnState state, uint64_t stamp) const {
+    std::vector<Slot> out;
+    for (const auto& one : asked) {
+      EXPECT_EQ(one.id, id);
+      EXPECT_EQ(one.state, state);
+      EXPECT_EQ(one.stamp, stamp);
+      out.push_back(one.slot);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+
+  Agreement::TxnOptions options() {
+    return {[this] { return ++clock; }, lifetime};
+  }
+  // Begun by node 0, its record in slot 2.
+  std::pair<std::shared_ptr<Transaction>, Outcome> begin(Slot slot = 2, std::optional<std::vector<identity::NodeId>> replicas = {}) {
+    std::optional<std::pair<std::shared_ptr<Transaction>, Outcome>> out;
+    cluster.agreement(0).txn_begin(Cluster::space, slot, replicas ? *replicas : cluster.genesis().nodes, Cluster::genesis_version, options(), 5000ms,
+                                   world.io.get_executor(), [&](std::shared_ptr<Transaction> txn, Outcome o) { out.emplace(std::move(txn), std::move(o)); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out);
+    return out ? std::move(*out) : std::pair<std::shared_ptr<Transaction>, Outcome>{};
+  }
+  std::pair<TxnOutcome, std::string> commit(Transaction& txn, std::vector<Slot> slots, Agreement::Resolver with, uint64_t after = 0) {
+    std::optional<TxnOutcome> out;
+    std::optional<std::string> resolved;
+    txn.commit(
+        std::move(slots), after, std::move(with), 5000ms, world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); },
+        [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out && resolved);
+    return {out ? *out : TxnOutcome{}, resolved ? *resolved : std::string("never")};
+  }
+  std::string abort(Transaction& txn, std::vector<Slot> slots, Agreement::Resolver with) {
+    std::optional<std::string> resolved;
+    txn.abort(std::move(slots), std::move(with), world.io.get_executor(), [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return resolved.has_value(); }, 8'000'000);
+    EXPECT_TRUE(resolved);
+    return resolved ? *resolved : std::string("never");
+  }
+
+  // A transaction's record as node `at` reads it on `set`; none: cleared, or never there.
+  std::optional<TxnRecord> record(const TxnId& id, Slot slot = 2, std::optional<ReplicaSet> set = {}, size_t at = 1) {
+    if (!set) set = cluster.genesis();
+    std::optional<Outcome> out;
+    cluster.agreement(at).read(Cluster::space, slot, {record_name(id)}, set->nodes, set->version, {}, 5000ms, world.io.get_executor(),
+                               [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    if (!out || !out->committed || !out->values.at(0)) return std::nullopt;
+    return decode_record(*out->values[0]);
+  }
+  // Another aborts it, whatever its expiry.
+  void revoke(const TxnId& id) {
+    std::optional<TxnState> state;
+    cluster.agreement(1).txn_revoke(Cluster::space, Intent{id, 2, std::nullopt}, cluster.genesis().nodes, Cluster::genesis_version, 5000ms,
+                                    world.io.get_executor(), [&](std::optional<TxnState> s, TxnRecord, Outcome) { state = s; });
+    world.run_until([&] { return state.has_value(); }, 4'000'000);
+    EXPECT_EQ(state, TxnState::aborted);
+  }
+  ReplicaSet move(Slot slot, std::vector<identity::NodeId> nodes) {
+    const auto to = ReplicaSet::of(std::move(nodes), Cluster::genesis_version + 1);
+    std::optional<Outcome> out;
+    cluster.agreement(1).transfer(Cluster::space, slot, cluster.genesis().nodes, Cluster::genesis_version, to.nodes, to.version, 5000ms,
+                                  world.io.get_executor(), [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return to;
+  }
+  struct Finished {
+    std::optional<TxnState> state;
+    Outcome out;
+  };
+  // Finished by node 1, which met an intent of it in `slot` that is not a register's.
+  Finished finish(const TxnId& id, Slot slot, Agreement::Resolver with, uint64_t now) {
+    std::optional<Finished> out;
+    cluster.agreement(1).txn_finish(
+        Cluster::space, Intent{id, 2, std::nullopt}, TxnPart{slot, cluster.genesis().nodes, Cluster::genesis_version, {}}, {}, now, 5000ms,
+        world.io.get_executor(), [&](std::optional<TxnState> state, TxnRecord, Outcome o) { out = Finished{state, std::move(o)}; }, std::move(with));
+    world.run_until([&] { return out.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out);
+    return out ? std::move(*out) : Finished{};
+  }
+  // Committed over slots 0 and 1 by node 0, which dies before either is resolved.
+  std::pair<TxnId, uint64_t> orphan() {
+    const auto txn = begin().first;
+    if (!txn) return {};
+    std::optional<TxnOutcome> out;
+    txn->commit({0, 1}, 0, silent(), 5000ms, world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value() && asked.size() == 2; }, 8'000'000);
+    EXPECT_TRUE(out && out->committed);
+    cluster.crash(0);
+    asked.clear();
+    return {txn->id(), out ? out->commit_stamp : 0};
+  }
+};
+
+using Moved = std::vector<std::pair<Slot, ReplicaSet>>;
+
+// The record is there, pending, before the caller may lay an intent; then one decision, every slot given
+// resolved by it once, one whose intents never arrived included, and nothing left.
+TEST(Stepwise, ACommitResolvesEverySlotByItsStampAndClearsTheRecord) {
+  Step t(501);
+  const auto [txn, begun] = t.begin();
+  ASSERT_TRUE(txn) << begun.why;
+  EXPECT_TRUE(begun.committed);
+  EXPECT_EQ(txn->record_slot(), 2u);
+  EXPECT_EQ(txn->id().stamp(), t.clock);
+  const auto pending = t.record(txn->id());
+  ASSERT_TRUE(pending);
+  EXPECT_EQ(pending->state, TxnState::pending);
+  EXPECT_EQ(pending->expiry_stamp, txn->id().stamp() + Step::lifetime);
+
+  const auto [out, resolved] = t.commit(*txn, {0, 1, 3}, t.resolver(), 5'000'000);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.id, txn->id());
+  EXPECT_GT(out.commit_stamp, 5'000'000u);
+  EXPECT_EQ(resolved, "");
+  EXPECT_EQ(t.slots(txn->id(), TxnState::committed, out.commit_stamp), (std::vector<Slot>{0, 1, 3}));
+  EXPECT_FALSE(t.record(txn->id()));
+}
+
+TEST(Stepwise, AnAbortGivesEverySlotBack) {
+  Step t(502);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  EXPECT_EQ(t.abort(*txn, {0, 1}, t.resolver()), "");
+  EXPECT_EQ(t.slots(txn->id(), TxnState::aborted, 0), (std::vector<Slot>{0, 1}));
+  EXPECT_FALSE(t.record(txn->id()));
+}
+
+// Aborted by another while its intents were being laid: its own commit finds it so, and the slots are told.
+TEST(Stepwise, ACommitOfOneAnotherAbortedGivesEverySlotBack) {
+  Step t(503);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  t.revoke(txn->id());
+  const auto [out, resolved] = t.commit(*txn, {0, 1}, t.resolver());
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find("aborted by another"), std::string::npos) << out.why;
+  EXPECT_EQ(resolved, "");
+  EXPECT_EQ(t.slots(txn->id(), TxnState::aborted, 0), (std::vector<Slot>{0, 1}));
+  EXPECT_FALSE(t.record(txn->id()));
+}
+
+// A slot its system could not resolve: said, and the committed record stays to say what its intents
+// became. An aborted one is needed by nobody.
+TEST(Stepwise, WhatCannotBeResolvedIsSaidAndKeepsOnlyACommittedRecord) {
+  struct Fails {
+    std::string says;
+    std::function<void(const std::function<void(std::string)>&)> how;
+  };
+  const std::vector<Fails> cases{
+      {"disk full", [](const auto& done) { done("disk full"); }},
+      // Only the first answer counts.
+      {"first",
+       [](const auto& done) {
+         done("first");
+         done({});
+       }},
+      {"threw this", [](const auto&) { throw std::runtime_error("threw this"); }},
+      {"failed", [](const auto&) { throw 1; }},
+      {"did not answer", [](const auto&) {}},
+  };
+  for (const auto& one : cases)
+    for (const bool commits : {true, false}) {
+      SCOPED_TRACE(one.says + (commits ? ", committed" : ", aborted"));
+      Step t(504);
+      const auto txn = t.begin().first;
+      ASSERT_TRUE(txn);
+      const auto resolver = [&](Slot slot, const TxnId&, TxnState, uint64_t, std::function<void(std::string)> done) {
+        if (slot == 1) return one.how(done);
+        done({});
+      };
+      const auto resolved = commits ? t.commit(*txn, {0, 1}, resolver).second : t.abort(*txn, {0, 1}, resolver);
+      EXPECT_NE(resolved.find("slot 1"), std::string::npos) << resolved;
+      EXPECT_NE(resolved.find(one.says), std::string::npos) << resolved;
+      const auto kept = t.record(txn->id());
+      ASSERT_EQ(kept.has_value(), commits);
+      if (!kept) continue;
+      EXPECT_EQ(kept->state, TxnState::committed);
+      EXPECT_EQ(kept->slots, (std::vector<Slot>{0, 1}));
+      EXPECT_EQ(kept->names, (std::vector<std::vector<Name>>(2)));
+    }
+}
+
+// A resolver may take its time, and is waited for no longer than resolve_wait; the answer to the caller
+// waits for none of it.
+TEST(Stepwise, ASlotIsWaitedForAsLongAsTheTuningSays) {
+  Step t(505);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  std::optional<uint64_t> answered;
+  std::optional<uint64_t> ended;
+  const auto began = t.world.now_ms();
+  txn->commit(
+      {0, 1}, 0,
+      [&](Slot slot, const TxnId&, TxnState, uint64_t, std::function<void(std::string)> done) {
+        if (slot == 0) t.world.after(20'000, [done] { done({}); });
+      },
+      5000ms, t.world.io.get_executor(), [&](TxnOutcome) { answered = t.world.now_ms(); },
+      [&](std::string why) {
+        EXPECT_NE(why.find("slot 1"), std::string::npos) << why;
+        ended = t.world.now_ms();
+      });
+  t.world.run_until([&] { return ended.has_value(); }, 8'000'000);
+  ASSERT_TRUE(answered && ended);
+  const auto wait = static_cast<uint64_t>(t.cluster.agreement(0).tuning().resolve_wait.count());
+  EXPECT_LT(*answered, began + 5000);
+  EXPECT_GE(*ended, began + wait);
+  EXPECT_LT(*ended, began + wait + 5000);
+}
+
+// Its record's slot moved, before it began or after: followed, and the caller told where it went.
+TEST(Stepwise, AMovedRecordIsFollowed) {
+  for (const bool before : {true, false}) {
+    SCOPED_TRACE(before);
+    Step t(506, 5);
+    const auto to = t.cluster.ids({0, 1, 2});
+    std::optional<ReplicaSet> set;
+    if (before) set = t.move(2, to);
+    const auto [txn, begun] = t.begin();
+    ASSERT_TRUE(txn) << begun.why;
+    if (!before) set = t.move(2, to);
+    EXPECT_TRUE(t.record(txn->id(), 2, set));
+    const auto [out, resolved] = t.commit(*txn, {0}, t.resolver());
+    ASSERT_TRUE(out.committed) << out.why;
+    EXPECT_EQ(resolved, "");
+    EXPECT_EQ(out.moved, (Moved{{2, *set}}));
+    EXPECT_FALSE(t.record(txn->id(), 2, set));
+  }
+}
+
+// Nothing is written, and no transaction given.
+TEST(Stepwise, ABeginThatCannotBeIsRefused) {
+  Step t(507);
+  const auto [past, first] = t.begin(Cluster::slots);
+  EXPECT_FALSE(past);
+  EXPECT_NE(first.why.find("table"), std::string::npos) << first.why;
+  const auto [outside, second] = t.begin(2, t.cluster.ids({1, 2}));
+  EXPECT_FALSE(outside);
+  EXPECT_NE(second.why.find("this node"), std::string::npos) << second.why;
+
+  const auto begin = [&](std::function<uint64_t()> now) {
+    t.cluster.agreement(0).txn_begin(Cluster::space, 2, t.cluster.genesis().nodes, 0, {std::move(now), 1}, 5000ms, t.world.io.get_executor(),
+                                     [](std::shared_ptr<Transaction>, Outcome) { ADD_FAILURE() << "told"; });
+  };
+  EXPECT_THROW(begin({}), std::invalid_argument);
+  EXPECT_THROW(begin([]() -> uint64_t { throw std::runtime_error("out of bounds"); }), std::runtime_error);
+  t.world.run_until([] { return false; }, 20'000);
+  for (size_t i = 0; i < t.cluster.size(); ++i)
+    t.cluster.store(i).each_name([](Slot, const std::string&, const AcceptorState& state) { EXPECT_FALSE(state.has_value); });
+}
+
+// The record taken by every acceptor and none of them heard: told as not begun, and what was written is
+// cleared behind it, since nobody will ever end it.
+TEST(Stepwise, ABeginThatIsNotHeardLeavesNoRecord) {
+  Step t(508);
+  const auto held = [&](size_t at) {
+    size_t records = 0;
+    t.cluster.store(at).each_name([&](Slot, const std::string&, const AcceptorState& state) { records += state.has_value; });
+    return records;
+  };
+  std::optional<Outcome> out;
+  bool given = false;
+  t.cluster.agreement(0).txn_begin(Cluster::space, 2, t.cluster.genesis().nodes, 0, t.options(), 2000ms, t.world.io.get_executor(),
+                                   [&](std::shared_ptr<Transaction> txn, Outcome o) {
+                                     given = txn != nullptr;
+                                     out = std::move(o);
+                                     t.cluster.unblock_all();
+                                   });
+  t.world.run_until([&] { return held(0) == 1; }, 4'000'000);
+  ASSERT_EQ(held(0), 1u);
+  ASSERT_FALSE(out);
+  for (const size_t from : {1, 2}) t.cluster.block(from, 0);
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(given);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->why.empty());
+  EXPECT_EQ(held(1), 1u);
+  t.world.run_until([&] { return held(0) + held(1) + held(2) == 0; }, 8'000'000);
+  EXPECT_EQ(held(0) + held(1) + held(2), 0u);
+}
+
+TEST(Stepwise, OneIsEndedOnce) {
+  Step t(509);
+  const auto end = [&](Transaction& txn, bool commits) {
+    if (commits)
+      txn.commit({}, 0, {}, 5000ms, t.world.io.get_executor(), [](TxnOutcome) {});
+    else
+      txn.abort({}, {}, t.world.io.get_executor());
+  };
+  for (const bool first : {true, false}) {
+    const auto txn = t.begin().first;
+    ASSERT_TRUE(txn);
+    end(*txn, first);
+    EXPECT_THROW(end(*txn, true), std::logic_error);
+    EXPECT_THROW(end(*txn, false), std::logic_error);
+  }
+}
+
+// Asked for what cannot be, it is as it was.
+TEST(Stepwise, SlotsThatCannotBeNamedThrowAndLeaveItAsItWas) {
+  Step t(510);
+  const auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  const auto commit = [&](std::vector<Slot> slots, Agreement::Resolver with, uint64_t after) {
+    txn->commit(std::move(slots), after, std::move(with), 5000ms, t.world.io.get_executor(), [](TxnOutcome) { ADD_FAILURE() << "told"; });
+  };
+  EXPECT_THROW(commit({0, Cluster::slots}, t.resolver(), 0), std::invalid_argument);
+  EXPECT_THROW(commit({0, 1, 0}, t.resolver(), 0), std::invalid_argument);
+  EXPECT_THROW(commit(std::vector<Slot>(max_txn_parts + 1), t.resolver(), 0), std::invalid_argument);
+  EXPECT_THROW(commit({0}, {}, 0), std::invalid_argument);
+  EXPECT_THROW(commit({0}, t.resolver(), ~0ull), std::invalid_argument);
+  EXPECT_THROW(txn->abort({1, 1}, t.resolver(), t.world.io.get_executor()), std::invalid_argument);
+  EXPECT_TRUE(t.asked.empty());
+  EXPECT_TRUE(t.commit(*txn, {0}, t.resolver()).first.committed);
+}
+
+// Nothing laid: there is nobody to ask, and the record goes.
+TEST(Stepwise, OneWithNoSlotsEndsWithItsRecord) {
+  Step t(511);
+  const auto committed = t.begin().first;
+  const auto aborted = t.begin().first;
+  ASSERT_TRUE(committed && aborted);
+  const auto [out, resolved] = t.commit(*committed, {}, {});
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(resolved, "");
+  EXPECT_EQ(t.abort(*aborted, {}, {}), "");
+  EXPECT_FALSE(t.record(committed->id()));
+  EXPECT_FALSE(t.record(aborted->id()));
+}
+
+// Dropped: its record stands until it expires, and then whoever meets an intent of it gives that back.
+TEST(Stepwise, OneDroppedIsFinishedByWhoeverMeetsIt) {
+  Step t(512);
+  auto txn = t.begin().first;
+  ASSERT_TRUE(txn);
+  const auto id = txn->id();
+  txn.reset();
+  const auto live = t.finish(id, 3, t.resolver(), id.stamp() + 1);
+  EXPECT_EQ(live.state, TxnState::pending);
+  EXPECT_TRUE(t.asked.empty());
+  EXPECT_TRUE(t.record(id));
+  const auto expired = t.finish(id, 3, t.resolver(), id.stamp() + Step::lifetime + 1);
+  EXPECT_EQ(expired.state, TxnState::aborted);
+  EXPECT_TRUE(expired.out.committed) << expired.out.why;
+  EXPECT_EQ(t.slots(id, TxnState::aborted, 0), (std::vector<Slot>{3}));
+  EXPECT_FALSE(t.record(id));
+  // Another intent of it, met later, finds no record.
+  t.asked.clear();
+  EXPECT_EQ(t.finish(id, 0, t.resolver(), 1).state, TxnState::gone);
+  EXPECT_EQ(t.slots(id, TxnState::gone, 0), (std::vector<Slot>{0}));
+}
+
+// Decided, and its owner dead: every slot its record names is resolved by whoever meets an intent in one.
+TEST(Stepwise, OneWhoseOwnerDiedIsFinishedInEverySlot) {
+  Step t(513);
+  const auto [id, stamp] = t.orphan();
+  const auto found = t.finish(id, 0, t.resolver(), 1);
+  EXPECT_EQ(found.state, TxnState::committed);
+  EXPECT_TRUE(found.out.committed) << found.out.why;
+  EXPECT_EQ(t.slots(id, TxnState::committed, stamp), (std::vector<Slot>{0, 1}));
+  EXPECT_FALSE(t.record(id));
+}
+
+// A finisher waits for the resolver until its own deadline, and leaves the record for the next.
+TEST(Stepwise, AFinisherWaitsNoLongerThanItsDeadline) {
+  Step t(514);
+  const auto id = t.orphan().first;
+  const auto began = t.world.now_ms();
+  const auto found = t.finish(id, 0, t.silent(), 1);
+  EXPECT_EQ(found.state, TxnState::committed);
+  EXPECT_FALSE(found.out.committed);
+  EXPECT_NE(found.out.why.find("did not answer"), std::string::npos) << found.out.why;
+  EXPECT_LE(t.world.now_ms(), began + 5100);
+  EXPECT_TRUE(t.record(id));
+  EXPECT_THROW(t.finish(id, 0, {}, 1), std::invalid_argument);
+}
+
+// The decision was not heard. What the record says then is what the slots are told: committed, if what its
+// owner wrote stands, or aborted, if another's abort does; and while nobody can read it, they are told nothing.
+struct Unheard : Step {
+  using Step::Step;
+  std::shared_ptr<Transaction> txn;
+  std::optional<TxnOutcome> out;
+  std::optional<std::string> resolved;
+  std::vector<std::function<void()>> held;
+
+  // Committed by node 0, cut off from the others. Its slots' answers are held, and the record with them.
+  void commit_unheard(bool heals) {
+    txn = begin().first;
+    ASSERT_TRUE(txn);
+    for (const size_t to : {1, 2}) cluster.block(0, to);
+    txn->commit(
+        {0, 1}, 0,
+        [this](Slot slot, const TxnId& id, TxnState state, uint64_t stamp, std::function<void(std::string)> done) {
+          asked.push_back({slot, id, state, stamp});
+          held.push_back([done = std::move(done)] { done({}); });
+        },
+        2000ms, world.io.get_executor(),
+        [this, heals](TxnOutcome o) {
+          out = std::move(o);
+          if (heals) cluster.unblock_all();
+        },
+        [this](std::string why) { resolved = std::move(why); });
+  }
+  void expect_unknown() {
+    ASSERT_TRUE(out);
+    EXPECT_TRUE(out->unknown);
+    EXPECT_FALSE(out->committed);
+  }
+  // Both slots asked, told what the record says; then resolved, and the record gone.
+  void expect_told_as_recorded(std::optional<TxnState> state = {}) {
+    ASSERT_TRUE(world.run_until([&] { return asked.size() == 2; }, 8'000'000));
+    ASSERT_NO_FATAL_FAILURE(expect_unknown());
+    EXPECT_FALSE(resolved);
+    const auto says = record(txn->id());
+    ASSERT_TRUE(says);
+    EXPECT_NE(says->state, TxnState::pending);
+    if (state) {
+      EXPECT_EQ(says->state, *state);
+    }
+    EXPECT_EQ(slots(txn->id(), says->state, says->commit_stamp), (std::vector<Slot>{0, 1}));
+    for (const auto& answer : held) answer();
+    ASSERT_TRUE(world.run_until([&] { return resolved.has_value(); }, 8'000'000));
+    EXPECT_EQ(*resolved, "");
+    EXPECT_FALSE(record(txn->id()));
+  }
+};
+
+TEST(Stepwise, AnUnknownOutcomeIsSettledByTheRecordOrNotAtAll) {
+  for (const bool heals : {true, false}) {
+    SCOPED_TRACE(heals);
+    Unheard t(515);
+    ASSERT_NO_FATAL_FAILURE(t.commit_unheard(heals));
+    if (heals) {
+      t.expect_told_as_recorded();
+      continue;
+    }
+    ASSERT_TRUE(t.world.run_until([&] { return t.out.has_value() && t.resolved.has_value(); }, 8'000'000));
+    t.expect_unknown();
+    EXPECT_NE(t.resolved->find("could not be read"), std::string::npos) << *t.resolved;
+    EXPECT_TRUE(t.asked.empty());
+  }
+}
+
+// Its owner's own acceptor took the commit, and the others took another's abort.
+TEST(Stepwise, AnUnknownOutcomeThatAnotherAbortedGivesEverySlotBack) {
+  Unheard t(518);
+  ASSERT_NO_FATAL_FAILURE(t.commit_unheard(true));
+  ASSERT_TRUE(t.world.run_until(
+      [&] {
+        const auto own = t.cluster.store(0).state(2, record_name(t.txn->id()));
+        return own && own->value && decode_record(*own->value).state == TxnState::committed;
+      },
+      8'000'000));
+  t.revoke(t.txn->id());
+  ASSERT_FALSE(t.out);
+  t.expect_told_as_recorded(TxnState::aborted);
+}
+
+// Its node's agreement has ended: told at once, and nothing is asked of the hosted system.
+TEST(Stepwise, OneThatOutlivesItsAgreementSaysSo) {
+  Step t(516);
+  const auto committed = t.begin().first;
+  const auto aborted = t.begin().first;
+  ASSERT_TRUE(committed && aborted);
+  t.cluster.crash(0);
+  const auto [out, resolved] = t.commit(*committed, {0}, t.resolver());
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_EQ(out.id, committed->id());
+  EXPECT_NE(out.why.find("ended"), std::string::npos) << out.why;
+  EXPECT_NE(resolved.find("ended"), std::string::npos) << resolved;
+  EXPECT_NE(t.abort(*aborted, {0}, t.resolver()).find("ended"), std::string::npos);
+  EXPECT_TRUE(t.asked.empty());
+}
+
+// What a hosted system still holds when its node has gone, the executor with it, is safe to use and to drop.
+TEST(Stepwise, NothingItHandsOutNeedsTheNode) {
+  std::shared_ptr<Transaction> kept;
+  std::function<void(std::string)> late;
+  {
+    Step t(517);
+    kept = t.begin().first;
+    const auto other = t.begin().first;
+    ASSERT_TRUE(kept && other);
+    other->commit(
+        {0}, 0, [&](Slot, const TxnId&, TxnState, uint64_t, std::function<void(std::string)> done) { late = std::move(done); }, 5000ms,
+        t.world.io.get_executor(), [](TxnOutcome) {});
+    t.world.run_until([&] { return static_cast<bool>(late); }, 8'000'000);
+  }
+  ASSERT_TRUE(late);
+  late({});
+  late = nullptr;
+  EXPECT_EQ(kept->record_slot(), 2u);
+  kept.reset();
+}
+
+}  // namespace
+}  // namespace dannan::agree

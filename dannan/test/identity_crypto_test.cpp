@@ -6,19 +6,17 @@
 //
 
 // The primitives the channel and the store seal with, against their
-// published test vectors, and the cluster key: the inventory's rows "the
-// cluster key file; the channel keyed from it" and "a durable node id".
+// published test vectors, and the inventory's row "a durable node id". The
+// cluster key's tests are in identity_cluster_key_test.cpp.
 
 #include <gtest/gtest.h>
 
-#include <cstdio>
-#include <fstream>
 #include <stdexcept>
+#include <unordered_set>
 
-#include "dannan/identity/cluster_key.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/node_id.h"
-#include "dannan/test/fixtures/temp_dir.h"
+#include "dannan/net/codec.h"
 
 namespace dannan::identity {
 namespace {
@@ -31,6 +29,32 @@ std::array<uint8_t, N> array_hex(std::string_view text) {
   std::array<uint8_t, N> out{};
   std::copy(bytes.begin(), bytes.end(), out.begin());
   return out;
+}
+
+// Dagda's ids and Dannan's fingerprints are 48-byte digests from 0.15.0: a fixed value beside
+// Hash256, named for its size, not for the algorithm the root chose.
+TEST(Crypto, Digest48OrdersHexesHashesAndReadsAsFixed) {
+  Digest48 low;
+  Digest48 high;
+  high.bytes[47] = 1;
+  EXPECT_LT(low, high);
+  EXPECT_EQ(low, Digest48{});
+  EXPECT_EQ(hex(high), std::string(94, '0') + "01");
+
+  std::unordered_set<Digest48> set{low, high, high};
+  EXPECT_EQ(set.size(), 2u);
+  std::unordered_set<Hash256> set256{Hash256{}, Hash256{}};
+  EXPECT_EQ(set256.size(), 1u);
+  high.bytes[0] = 0xAB;
+  EXPECT_NE(std::hash<Digest48>{}(high), std::hash<Digest48>{}(low));
+
+  net::Writer writer;
+  writer.raw(high.bytes);
+  net::Reader reader(writer.data());
+  Digest48 read;
+  read.bytes = reader.fixed<48>();
+  reader.finish();
+  EXPECT_EQ(read, high);
 }
 
 TEST(Crypto, Sha256MatchesFips180) {
@@ -197,71 +221,6 @@ TEST(NodeId, IsSixteenRandomBytesShownAsHex) {
   EXPECT_FALSE(NodeId::parse(std::string(30, 'a')).has_value());
 }
 
-// The cluster key file is a secret shared by every node. Its derivation is
-// wire v1's and is pinned here by its labels: master is SHA-256 of the file
-// without trailing line ends; auth and the cluster id are HKDF of master
-// under "dannan/auth/1" and "dannan/cluster-id/1".
-TEST(ClusterKey, DerivesFromTheFileWithoutItsLineEnds) {
-  test::TempDir dir;
-  const auto a = dir.path() / "a.key";
-  const auto b = dir.path() / "b.key";
-  std::ofstream(a) << "shared secret\n\r\n";
-  std::ofstream(b) << "shared secret";
-  const auto ka = load_cluster_key(a);
-  const auto kb = load_cluster_key(b);
-  EXPECT_EQ(ka.master, kb.master);
-  const std::string secret = "shared secret";
-  const auto master = sha256(std::span(reinterpret_cast<const uint8_t*>(secret.data()), secret.size()));
-  EXPECT_EQ(ka.master, master.bytes);
-  const std::string auth_label = "dannan/auth/1";
-  EXPECT_EQ(ka.auth, hkdf_sha256(ka.master, {}, std::span(reinterpret_cast<const uint8_t*>(auth_label.data()), auth_label.size())));
-  const std::string id_label = "dannan/cluster-id/1";
-  const auto id = hkdf_sha256(ka.master, {}, std::span(reinterpret_cast<const uint8_t*>(id_label.data()), id_label.size()));
-  EXPECT_TRUE(std::equal(ka.cluster_id.begin(), ka.cluster_id.end(), id.begin()));
-}
-
-// A hosted system that holds the master another way (Macha's own key file)
-// takes the same keys from Dannan, not by repeating its labels: the labels
-// are Dannan's, named once, and the derivation from master is the file's.
-TEST(ClusterKey, IsDerivedFromItsMasterUnderDannansOwnLabels) {
-  EXPECT_EQ(cluster_auth_label, "dannan/auth/1");
-  EXPECT_EQ(cluster_id_label, "dannan/cluster-id/1");
-  test::TempDir dir;
-  std::ofstream(dir.path() / "a.key") << "shared secret\n";
-  const auto loaded = load_cluster_key(dir.path() / "a.key");
-  const auto derived = ClusterKey::from_master(loaded.master);
-  EXPECT_EQ(derived.master, loaded.master);
-  EXPECT_EQ(derived.auth, loaded.auth);
-  EXPECT_EQ(derived.cluster_id, loaded.cluster_id);
-}
-
-TEST(ClusterKey, AnotherSecretIsAnotherCluster) {
-  test::TempDir dir;
-  std::ofstream(dir.path() / "a.key") << "one";
-  std::ofstream(dir.path() / "b.key") << "two";
-  const auto a = load_cluster_key(dir.path() / "a.key");
-  const auto b = load_cluster_key(dir.path() / "b.key");
-  EXPECT_NE(a.auth, b.auth);
-  EXPECT_NE(a.cluster_id, b.cluster_id);
-}
-
-TEST(ClusterKey, RefusesAMissingOrEmptyFile) {
-  test::TempDir dir;
-  EXPECT_THROW(load_cluster_key(dir.path() / "absent.key"), std::runtime_error);
-  std::ofstream(dir.path() / "empty.key") << "\n";
-  EXPECT_THROW(load_cluster_key(dir.path() / "empty.key"), std::runtime_error);
-}
-
-// A hosted system's keys are its own derivations from the master, under
-// its own labels; Dannan names none of them.
-TEST(ClusterKey, DerivesAHostedSystemsKeyUnderItsLabel) {
-  test::TempDir dir;
-  std::ofstream(dir.path() / "a.key") << "secret";
-  const auto key = load_cluster_key(dir.path() / "a.key");
-  const std::string label = "store/storage/1";
-  EXPECT_EQ(key.derive("store/storage/1"), hkdf_sha256(key.master, {}, std::span(reinterpret_cast<const uint8_t*>(label.data()), label.size())));
-}
-
 // Sealing under a given nonce is what sealing under a fresh one does with
 // that nonce: deterministic, and opened by the ordinary open. It exists so
 // a frame's bytes can be pinned in a test.
@@ -288,26 +247,6 @@ TEST(Crypto, X25519PublicFromPrivate) {
   EXPECT_EQ(x25519_public(pair.private_key), pair.public_key);
   std::array<uint8_t, 32> base{9};
   EXPECT_EQ(x25519_public(pair.private_key), x25519_shared(pair.private_key, base));
-}
-
-// Macha's own code gave these (crypto.cpp at 9a08846, load_cluster_keys, this file's secret). The
-// disk is sealed under the storage key, so a difference here leaves every object unreadable.
-TEST(ClusterKey, DerivesWhatMachaDerivesFromTheSameFile) {
-  test::TempDir dir;
-  std::ofstream(dir.path() / "k") << "known answer secret\n";
-  const auto key = load_cluster_key(dir.path() / "k");
-  const auto hex = [](std::span<const uint8_t> bytes) {
-    std::string out;
-    char pair[3];
-    for (const auto byte : bytes) {
-      std::snprintf(pair, sizeof(pair), "%02x", byte);
-      out += pair;
-    }
-    return out;
-  };
-  EXPECT_EQ(hex(key.master), "899183ea0b780db7dad763cfa9603c34e807f81c0d166626d14956561f2ed36d");
-  EXPECT_EQ(hex(key.derive("macha/storage/v1")), "57632772427dd7afc4b4523f54d127611d6f3bc1d1611897957ef88d23c1cb21");
-  EXPECT_EQ(hex(key.derive("macha/auth/v1")), "0472aa22d3453676c52c4dc0e57604008e7fdeaa351db45afc0d4ed56ecdb220");
 }
 
 }  // namespace

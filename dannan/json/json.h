@@ -22,6 +22,8 @@
 #include <string>
 #include <vector>
 
+#include "dannan/export.h"
+
 namespace dannan::json {
 
 using boost::json::array;
@@ -32,11 +34,11 @@ using boost::json::value;
 
 // A value's compact text, as bytes (no whitespace, keys in the object's order). Waits on
 // nothing; thread-safe for distinct values.
-std::vector<uint8_t> to_bytes(const value& from);
+DANNAN_API std::vector<uint8_t> to_bytes(const value& from);
 
 // One JSON text, all of `text`: the value, or nothing with `why` set to where and what was
 // wrong. Never throws for bad input. Waits on nothing; thread-safe.
-std::optional<value> parse(std::span<const uint8_t> text, std::string* why = nullptr);
-std::optional<value> parse(std::string_view text, std::string* why = nullptr);
+DANNAN_API std::optional<value> parse(std::span<const uint8_t> text, std::string* why = nullptr);
+DANNAN_API std::optional<value> parse(std::string_view text, std::string* why = nullptr);
 
 }  // namespace dannan::json

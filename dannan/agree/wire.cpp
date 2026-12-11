@@ -114,6 +114,39 @@ std::vector<Name> get_names(Reader& in) {
   return out;
 }
 
+void put_states(Writer& out, const std::vector<NameState>& states) {
+  out.u32(static_cast<uint32_t>(states.size()));
+  for (const auto& state : states) {
+    put(out, state.accepted);
+    put(out, state.value);
+    put(out, state.changed_at);
+    if (state.summary.size() > max_summary) throw std::invalid_argument("a summary is at most 64 bytes");
+    out.bytes(state.summary);
+    out.u8(state.has_value || state.value ? 1 : 0);
+    put_ancestry(out, state.ancestry);
+  }
+}
+
+std::vector<NameState> get_states(Reader& in) {
+  const auto count = in.u32();
+  if (count > max_names) throw DecodeError("the states of " + std::to_string(count) + " registers");
+  std::vector<NameState> out;
+  for (uint32_t i = 0; i < count; ++i) {
+    NameState state;
+    state.accepted = get_ballot(in);
+    state.value = get_value(in);
+    state.changed_at = get_ballot(in);
+    state.summary = in.bytes(max_summary);
+    const auto held = in.u8();
+    if (held > 1) throw DecodeError("a name's has-value is 0 or 1");
+    state.has_value = held == 1;
+    if (state.value && !state.has_value) throw DecodeError("a value carried for a name that holds none");
+    state.ancestry = get_ancestry(in);
+    out.push_back(std::move(state));
+  }
+  return out;
+}
+
 void put(Writer& out, const std::optional<Refusal>& refusal) {
   out.u8(refusal ? 1 : 0);
   if (!refusal) return;
@@ -255,6 +288,63 @@ SettleMessage decode_settle(std::span<const uint8_t> bytes) {
   return out;
 }
 
+net::Bytes encode(const SeedMessage& message) {
+  const auto& seed = message.seed;
+  if (seed.states.size() != seed.names.size()) throw std::invalid_argument("a seed's states name a different count");
+  Writer out;
+  out.u8(message_version);
+  out.string(message.space);
+  out.u64(message.table);
+  put(out, seed.set);
+  out.u32(seed.slot);
+  put_names(out, seed.names);
+  put_states(out, seed.states);
+  return out.take();
+}
+
+SeedMessage decode_seed(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  SeedMessage out;
+  out.space = in.string(max_space);
+  out.table = in.u64();
+  out.seed.set = get_set(in);
+  out.seed.slot = get_slot(in);
+  out.seed.names = get_names(in);
+  for (size_t i = 1; i < out.seed.names.size(); ++i)
+    if (!name_before(out.seed.names[i - 1], out.seed.names[i])) throw DecodeError("a seed's names out of order");
+  out.seed.states = get_states(in);
+  if (out.seed.states.size() != out.seed.names.size()) throw DecodeError("a seed's states name a different count");
+  in.finish();
+  return out;
+}
+
+net::Bytes encode(const SeedAnswer& answer) {
+  Writer out;
+  out.u8(message_version);
+  put(out, answer.refused);
+  out.u32(static_cast<uint32_t>(answer.lacks.size()));
+  for (const auto i : answer.lacks) out.u32(static_cast<uint32_t>(i));
+  return out.take();
+}
+
+SeedAnswer decode_seed_answer(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  SeedAnswer out;
+  out.refused = get_refusal(in);
+  const auto count = in.u32();
+  if (count > max_names) throw DecodeError("an answer lacking " + std::to_string(count) + " names");
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto index = in.u32();
+    if (index >= max_names || (!out.lacks.empty() && index <= out.lacks.back())) throw DecodeError("a name lacked past the largest seed, or out of order");
+    out.lacks.push_back(index);
+  }
+  if (out.refused && !out.lacks.empty()) throw DecodeError("a refusal that also lacks names");
+  in.finish();
+  return out;
+}
+
 net::Bytes encode(const PrepareAnswer& answer) {
   Writer out;
   out.u8(message_version);
@@ -262,16 +352,7 @@ net::Bytes encode(const PrepareAnswer& answer) {
   put(out, answer.served);
   put(out, answer.pending_from);
   put_names(out, answer.names);
-  out.u32(static_cast<uint32_t>(answer.states.size()));
-  for (const auto& state : answer.states) {
-    put(out, state.accepted);
-    put(out, state.value);
-    put(out, state.changed_at);
-    if (state.summary.size() > max_summary) throw std::invalid_argument("a summary is at most 64 bytes");
-    out.bytes(state.summary);
-    out.u8(state.has_value || state.value ? 1 : 0);
-    put_ancestry(out, state.ancestry);
-  }
+  put_states(out, answer.states);
   return out.take();
 }
 
@@ -362,21 +443,7 @@ PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes) {
   out.served = get_optional_set(in, "a served set");
   out.pending_from = get_optional_set(in, "a pending set");
   out.names = get_names(in);
-  const auto count = in.u32();
-  if (count > max_names) throw DecodeError("an answer naming " + std::to_string(count) + " registers");
-  for (uint32_t i = 0; i < count; ++i) {
-    NameState state;
-    state.accepted = get_ballot(in);
-    state.value = get_value(in);
-    state.changed_at = get_ballot(in);
-    state.summary = in.bytes(max_summary);
-    const auto held = in.u8();
-    if (held > 1) throw DecodeError("a name's has-value is 0 or 1");
-    state.has_value = held == 1;
-    if (state.value && !state.has_value) throw DecodeError("a value carried for a name that holds none");
-    state.ancestry = get_ancestry(in);
-    out.states.push_back(std::move(state));
-  }
+  out.states = get_states(in);
   in.finish();
   return out;
 }
@@ -505,10 +572,12 @@ NamesMessage decode_names(std::span<const uint8_t> bytes) {
 net::Bytes encode(const NamesAnswer& answer) {
   if (answer.changed_at.size() != answer.names.size() || answer.has_value.size() != answer.names.size())
     throw std::invalid_argument("a names page's lists differ in length");
+  if (answer.pending && !answer.served) throw std::invalid_argument("a names page's pending move has no record");
   Writer out;
   out.u8(message_version);
   put(out, answer.refused);
   put(out, answer.served);
+  out.u8(answer.pending ? 1 : 0);
   out.u32(static_cast<uint32_t>(answer.names.size()));
   for (size_t i = 0; i < answer.names.size(); ++i) {
     out.bytes(answer.names[i]);
@@ -525,6 +594,10 @@ NamesAnswer decode_names_answer(std::span<const uint8_t> bytes) {
   NamesAnswer out;
   out.refused = get_refusal(in);
   out.served = get_optional_set(in, "a slot's record");
+  const auto pending = in.u8();
+  if (pending > 1) throw DecodeError("a names page's pending is 0 or 1");
+  if (pending && !out.served) throw DecodeError("a names page's pending move has no record");
+  out.pending = pending == 1;
   const auto count = in.u32();
   if (count > max_names_page) throw DecodeError("a names page of " + std::to_string(count) + " names");
   for (uint32_t i = 0; i < count; ++i) {

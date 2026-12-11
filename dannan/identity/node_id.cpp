@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "dannan/crypto/ports.h"
 #include "dannan/identity/crypto.h"
 
 namespace dannan::identity {
@@ -18,6 +19,12 @@ NodeId NodeId::random() {
   NodeId id;
   const auto bytes = random_bytes(id.bytes.size());
   std::copy(bytes.begin(), bytes.end(), id.bytes.begin());
+  return id;
+}
+
+NodeId NodeId::random(crypto::Entropy& entropy) {
+  NodeId id;
+  entropy.fill(id.bytes);
   return id;
 }
 

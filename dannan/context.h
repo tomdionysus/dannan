@@ -26,6 +26,7 @@
 #include "dannan/contract/hlc.h"
 #include "dannan/contract/scope.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/identity/key_custody.h"
 #include "dannan/identity/revocations.h"
 #include "dannan/membership/agreed_roster.h"
@@ -59,7 +60,7 @@ namespace dannan {
 inline constexpr uint32_t context_version = 1;
 
 /// Every known node and the active ones, from one reading.
-struct RosterSnapshot {
+struct DANNAN_API RosterSnapshot {
   /// Every known node, self first.
   std::vector<membership::NodeRecord> all;
   /// Those heard of within dead_after.
@@ -69,7 +70,7 @@ struct RosterSnapshot {
 /// One change to the active roster: a node heard of anew, one not heard of for dead_after, or one
 /// whose place, capabilities, path class, adverts or incarnation changed. A new incarnation is a
 /// restart.
-struct RosterChange {
+struct DANNAN_API RosterChange {
   /// What happened.
   enum class Kind : uint8_t {
     /// Heard of anew, or active at the watch's start.
@@ -85,10 +86,10 @@ struct RosterChange {
   membership::NodeRecord node;
 };
 /// "joined", "left" or "changed".
-const char* roster_change_name(RosterChange::Kind) noexcept;
+DANNAN_API const char* roster_change_name(RosterChange::Kind) noexcept;
 
 /// One peer's advert under a watched key (Nodes::watch_advert()).
-struct AdvertChange {
+struct DANNAN_API AdvertChange {
   /// The peer.
   identity::NodeId node;
   /// Its value now; nothing once it is withdrawn or the peer has left the active roster.
@@ -97,7 +98,7 @@ struct AdvertChange {
 
 /// The cluster as this node knows it: the roster, reachability and latency, adverts, placement and
 /// the partition reading. Reads of local state wait on nothing; every member is thread-safe.
-class Nodes {
+class DANNAN_API Nodes {
  public:
   virtual ~Nodes() = default;
   /// Runs a UPnP refresh, and a self-probe if `probe`, now rather than at the next turn of the node's
@@ -162,7 +163,8 @@ class Nodes {
   /// Whether this node's clock is within bounds: false while its offset is past
   /// NodeConfig::clock_offset_bound against more than half of the agreed roster, itself counted at
   /// zero, and then it issues no hybrid-clock stamp (hlc().now() throws
-  /// contract::ClockOutOfBounds).
+  /// contract::ClockOutOfBounds). True says the clock is right, not that stamps are issued: a node
+  /// that was far fast issues none for a while after (contract::HlcClock::issuing()).
   virtual bool clock_in_bounds() const = 0;
   /// The identity association resets held.
   virtual std::vector<membership::IdentityReset> identity_resets() const = 0;
@@ -220,6 +222,15 @@ class Nodes {
   /// @return false if it was not a member.
   /// @throws std::invalid_argument for this node.
   virtual bool retire(const identity::NodeId& node) = 0;
+  /// An operator's word that a silent member has gone, for now: it stays in the agreed roster but
+  /// gives up its vote, durably, so the partition reading counts it departed, not silent. It votes
+  /// again when it is next seen to join, a restart included; its own old record cannot give the vote
+  /// back. A member heard of within dead_after is refused: it can say so itself, by draining. The
+  /// cost, as retire()'s: a member really across a split, stood down, lets this side read a majority
+  /// that the other side may read too. Local to this node, like retire(). Waits on the state device.
+  /// @return the outcome, how long the member had been unheard, and the reading after it.
+  /// @throws std::invalid_argument for this node.
+  virtual membership::StandDown stand_down(const identity::NodeId& node) = 0;
 };
 
 /// Message types and calls.
@@ -228,7 +239,7 @@ class Nodes {
 /// that calls or answers them; Dannan's core types are not its to take. Handlers are bound and
 /// unbound at any time, as a subsystem starts and stops; a type with no handler is answered 501.
 /// Every member is thread-safe.
-class Routes {
+class DANNAN_API Routes {
  public:
   /// Where a call's outcome goes.
   using Done = net::Client::Done;
@@ -284,7 +295,7 @@ class Routes {
 /// goes only where someone listens (net::Fanout has the detail). And the broadcasts: a notification
 /// to every peer over CONTROL, each returning how many peers' queues took it; none dials. Every
 /// member is thread-safe.
-class Channels {
+class DANNAN_API Channels {
  public:
   virtual ~Channels() = default;
   /// Opens a channel on this node; every node that publishes or subscribes opens it alike.
@@ -335,7 +346,7 @@ class Channels {
 
 /// Every node's latest telemetry, this node's included. Reads wait on nothing; persist() waits on
 /// the file. Thread-safe.
-class Telemetry {
+class DANNAN_API Telemetry {
  public:
   virtual ~Telemetry() = default;
   /// This node's record; nothing before the first.
@@ -353,7 +364,7 @@ class Telemetry {
 };
 
 /// What a Status page reads of the node, in one snapshot.
-struct Diagnostics {
+struct DANNAN_API Diagnostics {
   /// When the node started, Unix milliseconds.
   uint64_t started_unix_ms = 0;
   /// Its public connectivity, when known.
@@ -378,7 +389,7 @@ struct Diagnostics {
 
 /// Who this node is: its id, its keys and custody, its counters, its certificates and scope.
 /// Thread-safe.
-class Identity {
+class DANNAN_API Identity {
  public:
   virtual ~Identity() = default;
   /// The node's id, kept across restarts in its state directory.
@@ -386,7 +397,8 @@ class Identity {
   /// Fresh every process, so peers tell a restart from a reconnect.
   virtual identity::NodeId durability_epoch() const = 0;
   /// A key for the hosted system's own use, the same on every node of the cluster: derived from the
-  /// cluster key under `label`, in secure memory.
+  /// cluster key under `label` (32 bytes, HKDF-SHA384), in secure memory. Throws std::logic_error
+  /// on a node that holds no cluster key (one with only a certificate).
   virtual identity::Secret derive_key(std::string_view label) const = 0;
 
   /// Whether the node has key custody (NodeConfig::custody).
@@ -400,12 +412,18 @@ class Identity {
   /// spaces).
   /// @throws std::logic_error without custody.
   virtual identity::Secret derive_local(std::string_view label) const = 0;
+  /// The key derive_local() gave under a version 1 custody (HKDF-SHA256, 0.14 and before), from
+  /// the same seal root: for re-sealing what was sealed under it, once, after the custody upgrade.
+  /// 0.15.x only; it goes in 0.16.0.
+  /// @throws std::logic_error without custody.
+  virtual identity::Secret derive_local_v1(std::string_view label) const = 0;
   /// A node-local counter that only goes up, sealed beside custody: node-local rollback's first
   /// layer (identity/sealed_counters.h). Zero for a label never advanced. The counters refuse one
   /// directory restored alone, not a whole state restored together.
   /// @throws std::logic_error without custody.
   virtual uint64_t counter(std::string_view label) const = 0;
-  /// Advances a counter, durable before it returns. Waits on the state device.
+  /// Advances a counter, durable before it returns. Waits on the state device. One that cannot be
+  /// written throws std::runtime_error and moves nothing: counter() says what it said before.
   /// @throws std::invalid_argument for a lower value, naming the label.
   /// @throws std::logic_error without custody.
   virtual void advance_counter(std::string_view label, uint64_t value) = 0;
@@ -415,7 +433,7 @@ class Identity {
   /// at stop. Throws as advance_counter().
   virtual void note_counter(std::string_view label, uint64_t value) = 0;
 
-  /// This node's certificate (wire version 2), when it has one.
+  /// This node's certificate, when it has one.
   virtual std::optional<identity::Certificate> certificate() const = 0;
   /// The cluster's CA certificate, on a node with certificates.
   virtual std::optional<identity::Certificate> ca_certificate() const = 0;
@@ -444,7 +462,7 @@ class Identity {
 
 /// Memory, by work class: the node's retained-memory ledger as a hosted system holds it.
 /// Thread-safe.
-class Budget {
+class DANNAN_API Budget {
  public:
   virtual ~Budget() = default;
   /// Declares a unit of work the class must always be able to hold.
@@ -474,7 +492,7 @@ class Budget {
 
 /// Faults are values: raised, counted in Status, and handed to the sink the supervisor installs,
 /// which restarts or disables. Thread-safe.
-class Faults {
+class DANNAN_API Faults {
  public:
   /// Where faults go.
   using Sink = std::function<void(std::string reason)>;
@@ -486,7 +504,7 @@ class Faults {
 };
 
 /// An interval the true time is within, Unix milliseconds (0.13.0, Manannan's RRSIG windows).
-struct TrueTime {
+struct DANNAN_API TrueTime {
   /// The earliest it can be.
   uint64_t earliest_unix_ms = 0;
   /// The latest.
@@ -494,7 +512,7 @@ struct TrueTime {
 };
 
 /// The node's injected clocks, its executor, and a timer. Thread-safe.
-class Time {
+class DANNAN_API Time {
  public:
   virtual ~Time() = default;
   /// The node's steady time (source().now()).
@@ -534,7 +552,7 @@ class Time {
 ///   });
 /// }
 /// @endcode
-class Context {
+class DANNAN_API Context {
  public:
   virtual ~Context() = default;
   /// The contract version this node implements (context_version).
