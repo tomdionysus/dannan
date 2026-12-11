@@ -18,6 +18,8 @@
 #include <span>
 #include <stdexcept>
 
+#include "dannan/export.h"
+
 namespace dannan::listen {
 
 // The fixed part of a version 2 header: the signature, the version and command, the family and
@@ -27,19 +29,19 @@ inline constexpr size_t proxy_v2_fixed = 16;
 inline constexpr size_t proxy_v2_most = 65535;
 
 // A header that is not version 2, or is malformed.
-class ProxyError : public std::runtime_error {
+class DANNAN_API ProxyError : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
 };
 
 // How many bytes follow the fixed part.
 // @throws ProxyError for a signature, version or command that is not version 2's.
-size_t proxy_v2_length(std::span<const uint8_t, proxy_v2_fixed> fixed);
+DANNAN_API size_t proxy_v2_length(std::span<const uint8_t, proxy_v2_fixed> fixed);
 
 // What a header says: the client's address for a PROXY command over TCP on IPv4 or IPv6; nothing
 // for LOCAL (the proxy's own connection, a health check) or for a family or protocol it does not
 // carry, when the connection's own peer stands.
 // @throws ProxyError for a header whose address block is shorter than its family needs.
-std::optional<boost::asio::ip::tcp::endpoint> proxy_v2_source(std::span<const uint8_t, proxy_v2_fixed> fixed, std::span<const uint8_t> rest);
+DANNAN_API std::optional<boost::asio::ip::tcp::endpoint> proxy_v2_source(std::span<const uint8_t, proxy_v2_fixed> fixed, std::span<const uint8_t> rest);
 
 }  // namespace dannan::listen

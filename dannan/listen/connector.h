@@ -22,8 +22,10 @@
 #include <string>
 #include <vector>
 
+#include "dannan/config/environment.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/listen/stream.h"
 
@@ -41,14 +43,17 @@ struct ConnectAttempt;
 // The CAs a connection's server is checked against, read once and kept in memory, so
 // a bad bundle is found when this is made, not at the first connection, and no
 // handshake reads a file (Lugh's review). Thread-safe.
-class ClientTrust {
+class DANNAN_API ClientTrust {
  public:
-  // A PEM bundle of the CAs trusted, and or a hashed directory of them (c_rehash's). Both
-  // empty: the system's default bundle file (SSL_CERT_FILE when set; Debian's
-  // /etc/ssl/certs/ca-certificates.crt), and its default directory when there is no such
-  // file. Throws std::runtime_error naming the path when a file or directory given cannot be
-  // read. Waits on the device.
-  explicit ClientTrust(std::filesystem::path bundle = {}, std::filesystem::path directory = {});
+  /// A PEM bundle of the CAs trusted, and or a hashed directory of them (c_rehash's). Throws
+  /// std::invalid_argument when neither is named, and std::runtime_error naming the path when
+  /// one given cannot be read. Waits on the device.
+  explicit ClientTrust(std::filesystem::path bundle, std::filesystem::path directory = {});
+  /// The system's: its default bundle file (SSL_CERT_FILE in `environment` when set; Debian's
+  /// /etc/ssl/certs/ca-certificates.crt), or its default directory (SSL_CERT_DIR) when there is
+  /// no such file. Which of them is settled here, and reload() reads it again. Throws and waits
+  /// as above.
+  explicit ClientTrust(const config::Environment& environment);
   ~ClientTrust();
   ClientTrust(const ClientTrust&) = delete;
   ClientTrust& operator=(const ClientTrust&) = delete;
@@ -58,6 +63,7 @@ class ClientTrust {
   void reload();
   // Moves on at each successful load.
   uint64_t generation() const;
+  // The bundle read; empty when only a directory is.
   const std::filesystem::path& bundle() const noexcept { return _bundle; }
   // The store as it is now, for a connection to verify against.
   std::shared_ptr<X509_STORE> store() const;
@@ -87,9 +93,10 @@ enum class ServerVerify : uint8_t {
 // `server_name` (a DNS name with one wildcard label at most; an IP literal against the
 // certificate's IP addresses, and then no SNI is sent, RFC 6066 section 3); every check is
 // the caller's to change. No OCSP or CRL check (Lugh's review).
-struct ClientTls {
-  // The CAs a chain is checked against; none: the system's (a ClientTrust() made once by the
-  // connector). Not read under record_only or none.
+struct DANNAN_API ClientTls {
+  // The CAs a chain is checked against, the caller's to name: the system's are
+  // ClientTrust(environment), made once and shared. None under chain_and_name or chain_only
+  // refuses the connection, saying so; under record_only and none it may be left out.
   std::shared_ptr<const ClientTrust> trust;
   ServerVerify verify = ServerVerify::chain_and_name;
   // SHA-256 thumbprints of the server certificates accepted; set, the server's leaf must be one
@@ -120,7 +127,7 @@ struct ClientTls {
   std::vector<std::string> alpn;
 };
 
-struct ConnectorConfig {
+struct DANNAN_API ConnectorConfig {
   // Names the connector in its counters and its streams (Stream::listener()).
   std::string name;
   // How long a clean close may take before the socket goes anyway.
@@ -149,7 +156,7 @@ struct ConnectorConfig {
 // refused_connect, handshakes_failed and timed_out (a handshake cut short by the
 // deadline is timed out); one refused before it starts (its TLS could not be set up) or
 // told that the connector closed is in none.
-struct ConnectorCounters {
+struct DANNAN_API ConnectorCounters {
   uint64_t attempts = 0;
   uint64_t connected = 0;
   uint64_t refused_resolve = 0;
@@ -164,14 +171,15 @@ struct ConnectorCounters {
 
 // Connects out. Connecting only: reconnect policy and backoff are the caller's protocol
 // state. Thread-safe.
-class StreamConnector {
+class DANNAN_API StreamConnector {
  public:
   using Connected = std::function<void(std::shared_ptr<Stream>, std::string)>;
 
-  StreamConnector(boost::asio::io_context& io, ConnectorConfig config, const contract::TimeSource* time = &contract::steady_time_source());
-  // On an executor of an io context, or a strand of one (Lir's review); any other
-  // executor throws std::invalid_argument.
-  StreamConnector(boost::asio::any_io_executor executor, ConnectorConfig config, const contract::TimeSource* time = &contract::steady_time_source());
+  /// On `io`, which outlives it and every stream it makes. `time` is required and outlives it.
+  StreamConnector(boost::asio::io_context& io, ConnectorConfig config, const contract::TimeSource* time);
+  /// On an executor of an io context, or a strand of one (Lir's review); any other
+  /// executor throws std::invalid_argument.
+  StreamConnector(boost::asio::any_io_executor executor, ConnectorConfig config, const contract::TimeSource* time);
   // Closes what it made, and tells a connection still being made that it failed. Never
   // waits.
   ~StreamConnector();
@@ -209,8 +217,8 @@ class StreamConnector {
   struct Attempts;
 
   // TLS out as `tls` asks: the context, and the name its server must carry (`host` when the
-  // name is not given). Throws std::runtime_error when the context cannot be set up (the
-  // system's trust unreadable, say).
+  // name is not given). Throws std::runtime_error when the context cannot be set up (no trust
+  // named for a chain to be checked against, say).
   std::pair<std::shared_ptr<detail::ServerTls>, std::string> client_tls(const ClientTls& tls, const std::string& host) const;
   // A connected carrier made a Stream of `attempt`'s, then its handshake with `context`, then told.
   static void hand_over(const std::shared_ptr<detail::ConnectAttempt>& attempt, std::unique_ptr<Carrier> carrier, std::shared_ptr<detail::ServerTls> context,
@@ -219,9 +227,6 @@ class StreamConnector {
   const ConnectorConfig _config;
   std::shared_ptr<ListenerShared> _shared;
   std::shared_ptr<Attempts> _attempts;
-  // The system's trust, for a ClientTls that names none; made at its first use.
-  mutable contract::Mutex _system_trust_mutex;
-  mutable std::shared_ptr<const ClientTrust> _system_trust DANNAN_GUARDED_BY(_system_trust_mutex);
 };
 
 }  // namespace dannan::listen

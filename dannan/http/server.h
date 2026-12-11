@@ -27,7 +27,9 @@
 #include <string>
 #include <vector>
 
+#include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/limits.h"
 #include "dannan/listen/listener.h"
@@ -46,7 +48,7 @@ using Headers = boost::beast::http::fields;
 using Request = boost::beast::http::request_header<>;
 
 /// A whole answer: its status, its fields and its body (any bytes).
-struct Response {
+struct DANNAN_API Response {
   /// The status.
   Status status = Status::ok;
   /// The fields; the core adds Content-Length, and ServerOptions::default_headers for any name not
@@ -59,6 +61,7 @@ struct Response {
 namespace detail {
 struct Connection;
 }
+class UpgradedStream;
 
 /// One request and its answer (0.13.0). Every member may be called from any thread; the work is
 /// done on the connection's strand, and every completion is posted there, never called inline.
@@ -76,18 +79,18 @@ struct Connection;
 ///
 /// Once answered, an exchange touches nothing of the connection's next request (0.14.1): a later
 /// respond() or begin() does nothing, write() is told false, a read fails, and its release does
-/// nothing. head(), client() and scheme() read the connection's request: call them while the
-/// exchange is in flight.
+/// nothing. head(), client() and scheme() are the exchange's own, taken when its head was read: they
+/// stay readable after the answer, while the connection serves the next request (0.15.0).
 ///
 /// While an answer is streamed nothing is read from the connection, so a client that closes it is
 /// not told to the handler as it happens: a later write() is told false (the first after the
 /// close may still be taken by the kernel's buffer). A handler that writes nothing more is ended by the route's idle deadline (30 s unless set) or its total,
 /// which close the connection; a route with neither waits for the handler to write, end or drop it.
-class Exchange : public std::enable_shared_from_this<Exchange> {
+class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
  public:
   /// Made by the server.
-  Exchange(std::shared_ptr<detail::Connection> connection, std::string path, std::map<std::string, std::string> parameters,
-           std::multimap<std::string, std::string> query, uint64_t body_limit);
+  Exchange(std::shared_ptr<detail::Connection> connection, Request head, boost::asio::ip::address client, std::string scheme, std::string path,
+           std::map<std::string, std::string> parameters, std::multimap<std::string, std::string> query, uint64_t body_limit);
   /// Answers 500, or closes the connection, when it was never answered.
   ~Exchange();
   /// Not copyable.
@@ -96,7 +99,7 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
   Exchange& operator=(const Exchange&) = delete;
 
   /// The request's head.
-  const Request& head() const noexcept;
+  const Request& head() const noexcept { return _head; }
   /// The path, its segments decoded, without the query.
   const std::string& path() const noexcept { return _path; }
   /// The route's {name} and {name...} captures, decoded.
@@ -105,10 +108,10 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
   const std::multimap<std::string, std::string>& query() const noexcept { return _query; }
   /// The client: the peer, or, when the peer is a trusted proxy (ServerOptions::trusted_proxies),
   /// the address the forwarded fields name (RFC 7239 Forwarded, then X-Forwarded-For).
-  boost::asio::ip::address client() const;
+  const boost::asio::ip::address& client() const noexcept { return _client; }
   /// "https" or "http": the forwarded protocol from a trusted proxy (Forwarded proto=, then
   /// X-Forwarded-Proto), or the listener's own.
-  std::string scheme() const;
+  const std::string& scheme() const noexcept { return _scheme; }
   /// The certificate the client presented, on a listener that asks for one.
   const std::optional<listen::ClientCertificate>& peer_certificate() const noexcept;
   /// The name of the listener it arrived on.
@@ -135,9 +138,29 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
   /// Ends a streamed answer.
   void end();
 
+  /// Answers 101 Switching Protocols and hands the connection over to `protocol`, one the request
+  /// offered (0.15.0; dannan/http/upgrade.h, RFC 9110 7.8). `headers` go with the 101, and the default
+  /// headers; its Upgrade and Connection are the core's. `done` is posted to `executor` once, and so
+  /// is every completion of the stream it is given. Bytes the client sent after its request are the
+  /// stream's first.
+  ///
+  /// Refused, nothing has been sent and the exchange is still to be answered: Fault::invalid when the
+  /// request is not HTTP/1.1, its Connection does not say Upgrade, or it did not offer `protocol`;
+  /// Fault::refused when its body has not been read to the end, or it was answered already;
+  /// Fault::unavailable when the server is stopping. Fault::unavailable too when the 101 could not be
+  /// written, and the connection is then gone.
+  ///
+  /// Once changed, the connection is no longer among ServerOptions::in_flight and the route's bounds
+  /// are over: the stream's reads and writes have deadlines of their own. Server::stop() ends it.
+  void upgrade(std::string protocol, Headers headers, boost::asio::any_io_executor executor,
+               std::function<void(contract::Outcome<std::shared_ptr<UpgradedStream>>)> done);
+
  private:
   friend struct detail::Connection;
   const std::shared_ptr<detail::Connection> _connection;
+  const Request _head;
+  const boost::asio::ip::address _client;
+  const std::string _scheme;
   const std::string _path;
   const std::map<std::string, std::string> _parameters;
   const std::multimap<std::string, std::string> _query;
@@ -148,7 +171,7 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
 using Handler = std::function<void(std::shared_ptr<Exchange>)>;
 
 /// A route's bounds.
-struct RouteOptions {
+struct DANNAN_API RouteOptions {
   /// The most body read_body() reads in all, decoded (chunked or not): past it, 413.
   uint64_t body_limit = 64 * 1024;
   /// No progress either way (a byte read or written) for this long: the connection closes.
@@ -160,7 +183,7 @@ struct RouteOptions {
 /// The routes. Patterns are split on '/': `{name}` matches one segment, `{name...}` the rest of
 /// the path and only as the last segment, anything else itself. The first route added that matches
 /// wins.
-class Router {
+class DANNAN_API Router {
  public:
   /// A route.
   /// @throws std::invalid_argument for a pattern not starting with '/', an empty or repeated
@@ -190,7 +213,7 @@ class Router {
 };
 
 /// The server's bounds and policy. Nothing is refused or added that is not asked for here.
-struct ServerOptions {
+struct DANNAN_API ServerOptions {
   /// The request head's bytes at most: past it, 431.
   size_t header_bytes = 16 * 1024;
   /// The request head's fields at most: past it, 431.
@@ -208,7 +231,7 @@ struct ServerOptions {
   /// and a reason; none: the reason as plain text.
   std::function<Response(Status status, const std::string& reason)> error_body;
   /// The time deadlines are kept on.
-  const contract::TimeSource* time = &contract::steady_time_source();
+  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
 };
 
 /// An HTTP/1.1 server over Dannan's listeners (plain or TLS, as each is set). Thread-safe.
@@ -218,20 +241,18 @@ struct ServerOptions {
 /// router.add(http::Verb::get, "/repos/{name}", [](std::shared_ptr<http::Exchange> exchange) {
 ///   exchange->respond_json(http::Status::ok, json::object{{"name", exchange->parameters().at("name")}});
 /// });
-/// http::Server server(executor, {}, std::move(router), &context.readiness());
+/// http::Server server(executor, {}, std::move(router), &context.readiness(), context.logger("http"));
 /// server.serve(listener);
 /// // ... at the end:
 /// server.stop([] { /* every connection has finished */ });
 /// @endcode
-class Server {
+class DANNAN_API Server {
  public:
   /// @param readiness when given, GET or HEAD /health answers 200 while the health is ready or
   ///   degraded and 503 otherwise, with a JSON body naming the health and every check that is not
   ///   ready (never a reason: the route is unauthenticated). It must outlive the server.
-  Server(boost::asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness = nullptr);
-  /// As above, logging through `logger` (0.14.1): a WARN for each exchange dropped unanswered or
-  /// before its answer ended, naming the method and the path, never the query or a field. The
-  /// constructor without one logs nothing.
+  /// @param logger where it logs: a WARN for each exchange dropped unanswered or before its answer
+  ///   ended, naming the method and the path, never the query or a field.
   Server(boost::asio::any_io_executor executor, ServerOptions options, Router router, status::Readiness* readiness, status::ScopedLogger logger);
   /// Stops, if not stopped.
   ~Server();
@@ -259,23 +280,5 @@ class Server {
  private:
   std::shared_ptr<Shared> _shared;
 };
-
-/// @cond internal
-namespace detail {
-// The path and query of a request target, split and decoded strictly: the path's segments (each
-// decoded), the decoded path, and the query. Throws std::invalid_argument for a malformed escape or
-// a target that is not origin-form.
-struct Target {
-  std::vector<std::string> segments;
-  std::string path;
-  std::multimap<std::string, std::string> query;
-};
-Target parse_target(std::string_view target);
-// The client a request names when its peer is trusted, or the peer.
-boost::asio::ip::address forwarded_client(const Request& head, const boost::asio::ip::address& peer, const std::vector<listen::Prefix>& trusted);
-// The scheme the same way, or `own`.
-std::string forwarded_scheme(const Request& head, const boost::asio::ip::address& peer, const std::vector<listen::Prefix>& trusted, std::string own);
-}  // namespace detail
-/// @endcond
 
 }  // namespace dannan::http

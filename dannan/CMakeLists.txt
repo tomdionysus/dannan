@@ -10,6 +10,7 @@
 # "dannan/<subsystem>/x.h".
 add_library(dannan SHARED
   config/config.cpp
+  config/environment.cpp
   config/node_settings.cpp
   encoding/base.cpp
   encoding/percent.cpp
@@ -18,6 +19,9 @@ add_library(dannan SHARED
   contract/hlc.cpp
   contract/thread_safety.cpp
   contract/time_wait.cpp
+  crypto/openssl/adapters.cpp
+  crypto/ports.cpp
+  crypto/relaxation.cpp
   identity/argon2.cpp
   identity/certificate.cpp
   identity/cluster_key.cpp
@@ -28,6 +32,7 @@ add_library(dannan SHARED
   identity/node_identity.cpp
   identity/password.cpp
   identity/sealed_counters.cpp
+  identity/clock_ceiling.cpp
   identity/revocations.cpp
   identity/secure_memory.cpp
   identity/signing.cpp
@@ -59,7 +64,9 @@ add_library(dannan SHARED
   agree/caspaxos.cpp
   agree/memory_store.cpp
   agree/operations.cpp
+  agree/admission.cpp
   agree/registers.cpp
+  agree/transaction.cpp
   agree/wire.cpp
   listen/carrier.cpp
   listen/certificates.cpp
@@ -70,8 +77,10 @@ add_library(dannan SHARED
   listen/listener.cpp
   listen/rate_limiter.cpp
   listen/stream.cpp
+  http/carried_stream.cpp
   http/client.cpp
   http/forms.cpp
+  http/head.cpp
   http/server.cpp
   http/static_site.cpp
   dns/resolver.cpp
@@ -93,6 +102,7 @@ add_library(dannan SHARED
   status/surface.cpp
   status/telemetry.cpp
   status/thread_cpu.cpp
+  storage/faulting_file_system.cpp
   storage/file_system.cpp
   supervise/command.cpp
   supervise/node_program.cpp
@@ -119,7 +129,9 @@ target_sources(dannan PRIVATE $<TARGET_OBJECTS:dannan_sha1dc>)
 # The SONAME is major.minor: a patch release keeps the ABI (tools/ci.sh abi checks
 # it against the minor's last release), so a host built against 0.5.x loads any
 # later 0.5 patch. An ABI change is a minor release, with its own SONAME and package.
-set_target_properties(dannan PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR} EXPORT_NAME dannan)
+set_target_properties(dannan PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR} EXPORT_NAME dannan
+                      # What a header marks DANNAN_API is the interface (dannan/export.h); the rest is the library's own.
+                      CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_library(dannan::dannan ALIAS dannan)
 
 # Installed for Dagda, Lugh and Lir: find_package(dannan 0.6.0 CONFIG), the minimum patch, then
@@ -152,7 +164,9 @@ include(CMakePackageConfigHelpers)
 install(TARGETS dannan dannan_sim_checkers dannan_testing EXPORT dannanTargets LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/dannan FILES_MATCHING PATTERN "*.h"
-        PATTERN "include" EXCLUDE PATTERN "fuzz" EXCLUDE PATTERN "test/plugins" EXCLUDE PATTERN "test/interop" EXCLUDE)
+        PATTERN "include" EXCLUDE PATTERN "fuzz" EXCLUDE PATTERN "test/plugins" EXCLUDE PATTERN "test/interop" EXCLUDE
+        # Internal to the HTTP server and client, and to the listener.
+        PATTERN "carried_stream.h" EXCLUDE PATTERN "http/head.h" EXCLUDE PATTERN "listen/detail.h" EXCLUDE)
 # The fuzz harness's header, without the targets' sources.
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/dannan/fuzz)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/dannan/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/dannan FILES_MATCHING PATTERN "*.h")
@@ -168,4 +182,5 @@ configure_package_config_file(${PROJECT_SOURCE_DIR}/cmake/dannanConfig.cmake.in 
                               INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/dannan PATH_VARS DANNAN_TSAN_SUPPRESSIONS_INSTALLED)
 # As the SONAME: any later patch of the same minor is compatible.
 write_basic_package_version_file(${PROJECT_BINARY_DIR}/dannanConfigVersion.cmake COMPATIBILITY SameMinorVersion)
-install(FILES ${PROJECT_BINARY_DIR}/dannanConfig.cmake ${PROJECT_BINARY_DIR}/dannanConfigVersion.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/dannan)
+install(FILES ${PROJECT_BINARY_DIR}/dannanConfig.cmake ${PROJECT_BINARY_DIR}/dannanConfigVersion.cmake ${PROJECT_SOURCE_DIR}/cmake/DannanBoostCheck.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/dannan)

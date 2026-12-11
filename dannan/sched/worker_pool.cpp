@@ -80,7 +80,7 @@ bool WorkerPool::Turn::should_yield() {
   return _gate && _gate->should_yield();
 }
 
-WorkerPool::WorkerPool(WorkerPoolConfig config, ClassGates& gates, supervise::SupervisedThreads* threads, const contract::TimeSource* time,
+WorkerPool::WorkerPool(WorkerPoolConfig config, ClassGates& gates, const contract::TimeSource* time, supervise::SupervisedThreads* threads,
                        ThreadCpu thread_cpu)
     : _config(checked(std::move(config))),
       _gates(gates),

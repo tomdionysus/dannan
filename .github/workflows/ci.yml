@@ -8,18 +8,16 @@
 # check; release builds and the installed package's consumer on x86-64 and on
 # arm64, as a Pi builds them; clang with its thread-safety analysis; ASan and
 # UBSan on both, TSan; coverage to Codecov; the ABI against the minor's last
-# release on both; the Debian packages on both, linted; and a build and test on
-# macOS. The Docker NAT bed (test/compose) and the runs
-# on the nodes stay by hand.
+# release on both; and the Debian packages on both, linted. The Docker NAT bed
+# (test/compose) and the runs on the nodes stay by hand.
 name: CI
 
-# develop and main only: a feature branch's gate runs on the build cluster. The notes and the
+# develop and main only, and no pull requests (Dependabot's run on other branches): a feature
+# branch's gate runs on the build cluster. The notes and the
 # top-level Markdown build nothing; the guides under docs/ are the docs step's, so they run it.
 on:
   push:
     branches: [develop, main]
-    paths-ignore: ["TODO/**", "*.md"]
-  pull_request:
     paths-ignore: ["TODO/**", "*.md"]
 
 # A newer push to the same ref replaces the run in progress.

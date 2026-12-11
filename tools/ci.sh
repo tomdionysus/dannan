@@ -9,11 +9,13 @@
 # container; .github/workflows/ci.yml runs each as its own job.
 #
 #   tools/ci.sh check      the header block on every source, and clang-format
-#   tools/ci.sh release    g++ release build, warnings as errors, and the tests
+#   tools/ci.sh release    g++ release build, warnings as errors, the exported symbols
+#                          (tools/check-exports.sh), and the tests
 #   tools/ci.sh clang      the same with clang++ (and -Wthread-safety)
 #   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer
 #   tools/ci.sh tsan       ThreadSanitizer, with dannan/test/tsan-suppressions.txt
-#   tools/ci.sh package    install, then build and run a consumer (test/package)
+#   tools/ci.sh package    install, then build and run a consumer (test/package), and check that
+#                          a consumer's earlier Boost::headers on another Boost is refused
 #   tools/ci.sh coverage   a coverage build's tests; lcov report build-ci/coverage.info
 #   tools/ci.sh abi        the library against the minor's last release, by abidiff
 #   tools/ci.sh docs       the API reference and guides by Doxygen, warnings as errors: an
@@ -64,6 +66,21 @@ instrumented() {
   echo "$library: $count $2 symbols"
 }
 
+# The library exports its interface and nothing else (tools/check-exports.sh).
+exports() {
+  "$top/tools/check-exports.sh" "$(find "$1" -maxdepth 2 -name 'libdannan.so*' -type f | head -n 1)"
+}
+
+# The sources the check reads, by git's list. An empty one is a failure: in a tree without its .git
+# there is nothing to list, and a check of no files would pass.
+sources() {
+  files=$(git ls-files "$@" ':!:third_party/*') || files=""
+  if [ -z "$files" ]; then
+    echo "check: git lists no source in $top, so nothing would be checked" >&2
+    exit 1
+  fi
+}
+
 # The stack's Boost at the version a tree's CMakeLists.txt pins, from dannan-boost's tag of that
 # version, unless that package is installed already.
 install_boost() {
@@ -88,21 +105,27 @@ case "$step" in
     cd "$top"
     missing=0
     # third_party/ is vendored unmodified under its own licence: neither header block nor format.
-    for f in $(git ls-files '*.h' '*.cpp' '*.h.in' ':!:third_party/*'); do
+    sources '*.h' '*.cpp' '*.h.in'
+    for f in $files; do
       if ! head -3 "$f" | grep -qx '// Dannan - The Distributed Substrate'; then
         echo "no header block: $f"
         missing=1
       fi
     done
     [ "$missing" = 0 ]
-    git ls-files '*.h' '*.cpp' ':!:third_party/*' | xargs clang-format --dry-run -Werror
+    echo "check: the header block is on all $(echo "$files" | wc -l) files"
+    sources '*.h' '*.cpp'
+    echo "$files" | xargs clang-format --dry-run -Werror
+    echo "check: $(echo "$files" | wc -l) files are formatted"
     ;;
   release)
     configure release -DCMAKE_BUILD_TYPE=Release
+    exports "$out/release"
     "$out/release/dannan_tests"
     ;;
   clang)
     CXX=clang++ configure clang -DCMAKE_BUILD_TYPE=Release
+    exports "$out/clang"
     "$out/clang/dannan_tests"
     ;;
   asan)
@@ -139,6 +162,23 @@ case "$step" in
       echo "package: DANNAN_BUILD_TESTING without DANNAN_BUILD_TOOLS was not refused" >&2
       exit 1
     fi
+    # The Boost pin holds the headers, not only the config: the check's own cases, then a consumer
+    # whose Boost::headers is another Boost before Dannan's, refused both installed and fetched.
+    cmake -S "$top/cmake/test/boost-check" -B "$out/package/boost-check"
+    for how in installed source; do
+      source=""
+      [ "$how" = source ] && source="$top"
+      if cmake -S "$top/test/package/boost-first" -B "$out/package/boost-first-$how" -G Ninja \
+        -DCMAKE_PREFIX_PATH="$out/package/prefix" -DDANNAN_SOURCE="$source" > "$out/package/boost-first-$how.log" 2>&1; then
+        echo "package: a Boost::headers on another Boost was not refused ($how)" >&2
+        exit 1
+      fi
+      if ! grep -q "is Boost 1.83.0 from" "$out/package/boost-first-$how.log"; then
+        echo "package: the refusal ($how) did not name the other Boost:" >&2
+        cat "$out/package/boost-first-$how.log" >&2
+        exit 1
+      fi
+    done
     ;;
   coverage)
     configure coverage -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage

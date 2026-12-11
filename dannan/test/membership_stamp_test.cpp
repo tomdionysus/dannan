@@ -33,7 +33,7 @@ NodeRecord self_record() {
 struct Fixture {
   test::SteppedTime steady;
   test::SteppedWall wall;
-  Membership members{self_record(), 30s, {}, std::chrono::milliseconds::max(), &steady, &wall};
+  Membership members{self_record(), 30s, &steady, &wall, {}, std::chrono::milliseconds::max()};
 
   uint64_t stamp() { return members.self().seen_unix_ms; }
 };

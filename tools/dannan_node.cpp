@@ -31,7 +31,7 @@
 //   dannan-node --cluster-state DIR --init-custody CUSTODY
 //   dannan-node --cluster-state DIR --show-identity CUSTODY
 //
-// Certificates (wire version 2): --init-custody makes the node's key custody (under a
+// Certificates: --init-custody makes the node's key custody (under a
 // credential, printing the new root, hex, for `systemd-creds encrypt`); --show-identity
 // prints its node id and public key as JSON, for `dannan-ca issue`; the identity settings run
 // it on the certificate dannan-ca issued, no_cluster_key by certificate alone. CUSTODY is
@@ -64,7 +64,12 @@
 
 #include "dannan/config/config.h"
 #include "dannan/config/node_settings.h"
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
+#include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 namespace {
 
@@ -119,9 +124,10 @@ struct Options {
 // Every setting, its flag and its variable by docs/config.md's rule (DANNAN_ and the key in
 // capitals), read through the stack's one reader: defaults, the file (--config,
 // $DANNAN_CONFIG), secrets.yaml beside it, the environment, then the flags.
-config::Reader reader() {
+config::Reader reader(const config::Environment& environment) {
   using Kind = config::Setting::Kind;
   config::Reader out;
+  out.environment = &environment;
   config::add_node_settings(out, "DANNAN");
   const auto add = [&](std::string key, Kind kind, std::string what) {
     std::string flag = "--";
@@ -143,13 +149,13 @@ config::Reader reader() {
   return out;
 }
 
-Options parse(int argc, char** argv) {
+Options parse(int argc, char** argv, const config::Environment& environment, const config::ClusterKeyReader& read_key) {
   Options out;
-  out.settings = reader().read(std::vector<std::string>(argv + 1, argv + argc));
+  out.settings = reader(environment).read(std::vector<std::string>(argv + 1, argv + argc));
   const auto& settings = out.settings;
   if (!settings.positional.empty()) throw std::runtime_error("unexpected argument " + settings.positional.front());
   for (const auto& warning : settings.warnings) std::cerr << "dannan-node: " << warning << "\n";
-  out.node = config::node_config(settings);
+  out.node = config::node_config(settings, environment, read_key);
   if (const auto status = settings.number("status_ms", 1, 86400000)) out.status = std::chrono::milliseconds(*status);
   if (const auto echo = settings.number("echo_ms", 0, 86400000)) out.echo = std::chrono::milliseconds(*echo);
   if (const auto deadline = settings.number("echo_deadline_ms", 1, 86400000)) out.echo_deadline = std::chrono::milliseconds(*deadline);
@@ -251,9 +257,21 @@ std::string status_json(Node& node, EchoResults& results) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  // The root: the cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
+  // Node keys are ML-DSA-65, as the CA's.
+  const crypto::openssl::StandardSuite crypto;
+  const auto& suite = crypto.suite();
+  const contract::SteadyTimeSource steady;
+  const contract::SystemWallClock wall;
+  storage::PosixFileSystem files;
+  const config::ProcessEnvironment environment;
+  status::ConsoleSink log(wall);
   Options options;
   try {
-    options = parse(argc, argv);
+    const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
+    const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
+    options = parse(argc, argv, environment,
+                    [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); });
   } catch (const std::exception& error) {
     std::cerr << "dannan-node: " << error.what() << "\n";
     return 2;
@@ -263,14 +281,14 @@ int main(int argc, char** argv) {
       const auto& state = options.node.state_path;
       if (options.init_custody) {
         // The root of a new credential goes to stdout and nowhere else.
-        auto [custody, root] = identity::KeyCustody::create_and_open(state, *options.node.custody);
+        auto [custody, root] = identity::KeyCustody::create_and_open(files, state, *options.node.custody, suite);
         (void)custody;
         if (root) std::printf("%s\n", identity::hex(root->reveal()).c_str());
         return 0;
       }
-      const auto custody = identity::KeyCustody::open(state, *options.node.custody);
-      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state)).c_str(),
-                  identity::hex(custody.node_key().public_key()).c_str());
+      const auto custody = identity::KeyCustody::open(files, state, *options.node.custody, suite);
+      std::printf("{\"id\":\"%s\",\"public_key\":\"%s\"}\n", identity::to_string(identity::load_or_create_node_id(state, files, suite.entropy)).c_str(),
+                  identity::hex(custody.public_key()).c_str());
       return 0;
     } catch (const std::exception& error) {
       std::cerr << "dannan-node: " << error.what() << "\n";
@@ -290,7 +308,8 @@ int main(int argc, char** argv) {
   try {
     auto config = options.node;
     config.version = "dannan-node";
-    Node node(io, config);
+    const Ports ports{steady, wall, environment, files, log, suite};
+    Node node(io, ports, config);
     const auto answer = [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
       return net::Handled::processed({net::message::ok, request.payload, {}});
     };

@@ -15,6 +15,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::sched {
@@ -27,7 +28,7 @@ namespace dannan::sched {
 //
 // Not thread-safe by itself: every call but the two readers' counts is made holding
 // the one lock the caller passes in, which also guards these figures.
-class ClassWaits {
+class DANNAN_API ClassWaits {
  public:
   enum class Outcome {
     admitted,
@@ -49,7 +50,8 @@ class ClassWaits {
     std::chrono::milliseconds cancellation_poll{0};
   };
 
-  explicit ClassWaits(const contract::TimeSource* time = &contract::steady_time_source()) : _time(time) {}
+  /// `time` is required and outlives it.
+  explicit ClassWaits(const contract::TimeSource* time) : _time(time) {}
 
   // Waits until `available()`. A stop, a cancel or a passed deadline is looked at first, so
   // one that has happened gives up even when there is room, as Macha's arbiter does: a

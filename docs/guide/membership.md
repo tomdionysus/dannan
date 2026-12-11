@@ -26,17 +26,55 @@ count it when it asks whether it has a majority. So beside the roster each node 
 roster**: every node seen to join, which only an operator's **retire** takes out
 (dannan::Nodes::retire), never silence.
 
+## Votes
+
+Each member of the agreed roster has a **vote**. Only voting members are counted.
+
+- A node gives up its vote when it **drains** (`Readiness::drain`) and when it **stops cleanly**
+  (`Node::stop` says so before it closes, waiting up to `leave_notice`, one second by default). Its
+  own reading counts it at once; its record carries `dannan.leaving` so peers hear it within a
+  gossip round. A node that starts again votes again.
+- An operator can **stand down** a silent member (dannan::Nodes::stand_down): it stays in the
+  roster, on no side, until it is next seen to join. A member that is reachable is refused: it can
+  drain itself. The answer is evidence: the outcome, how long the member was unheard, and the
+  reading after.
+- A **silence timeout** (`silent_vote_timeout`, `cluster.silent_vote_timeout_ms`) is off by default.
+  Set, a member unheard for longer loses its vote in this node's reading until it is seen again.
+  Its cost: a split that lasts longer than the timeout can give both sides a majority, and nodes set
+  differently can read the same split differently.
+
+So each member is **present** (voting, reachable), **draining** (reachable, not voting),
+**departed** (neither) or **silent** (voting, not reachable). Only a silent member is evidence of a
+split: from inside, a crash and a split look the same.
+
 ## Partitions
 
 When the network splits, each side must know whether it is the majority. dannan::Nodes::partition
-reads the agreed roster: a side is a majority only with more than half of it reachable, this node
-counted. An even split is a minority on both sides, so neither acts as the whole cluster. Every
-hosted system reads the same rule, so they never disagree about which side they are on.
+reads the agreed roster's voting members, and says one of four things:
+
+- **whole**: every voting member is reachable. There is no split.
+- **majority**: some are silent, and this node is with more than half of the voters, itself counted.
+- **minority**: some are silent, and this node is with half or fewer. An even split is a minority on
+  both sides, so neither acts as the whole cluster.
+- **leaving**: this node has given up its vote and acts for nobody.
+
+It names the silent, the departed and the draining. Every hosted system reads the same rule, so they
+never disagree about which side they are on. A crash is read within `dead_after` and one telemetry
+interval; dannan::Nodes::watch_partition hears each change of reading, of the voters, and of who is
+silent or departed.
 
 Why the agreed roster and not the active one: if absence shrank the count, two halves of a split
-could each count only themselves and both call themselves a majority.
+could each count only themselves and both call themselves a majority. Why a vote is given up before
+it is said: a node that leaves while it still counts would turn the rest into an even split.
+
+The limit: a join, or a member's return to voting, is seen at once on the side that sees it, so
+nodes joined or returned during a split can give both sides a majority. Join and return nodes to a
+whole cluster.
+
+The hybrid clock is judged against the members not departed: a departed member's last clock offset
+is no evidence, so a node left alone among departed members still issues stamps.
 
 ## Where to read on
 
-- dannan::Nodes: the roster, adverts, the partition reading, retire.
+- dannan::Nodes: the roster, adverts, the partition reading, retire, stand_down.
 - dannan::RosterChange and dannan::AdvertChange: watching the roster and one advert.

@@ -33,7 +33,7 @@ double seconds(contract::Clock::duration duration) { return std::chrono::duratio
 
 double process_cpu_seconds() noexcept { return static_cast<double>(std::clock()) / CLOCKS_PER_SEC; }
 
-ClassGate::ClassGate(WorkClass work, GateConfig config, const contract::TimeSource* time, ProcessCpu process_cpu)
+ClassGate::ClassGate(WorkClass work, const contract::TimeSource* time, GateConfig config, ProcessCpu process_cpu)
     : _work(work),
       _config(checked(work, config)),
       _time(time),
@@ -127,8 +127,8 @@ std::chrono::milliseconds ClassGate::charge_and_rest(double cpu_seconds) {
   return rest;
 }
 
-ClassGates::ClassGates(GateConfig loader, GateConfig speculative, const contract::TimeSource* time, ProcessCpu process_cpu)
-    : _loader(WorkClass::loader, loader, time, process_cpu), _speculative(WorkClass::speculative, speculative, time, process_cpu) {}
+ClassGates::ClassGates(const contract::TimeSource* time, GateConfig loader, GateConfig speculative, ProcessCpu process_cpu)
+    : _loader(WorkClass::loader, time, loader, process_cpu), _speculative(WorkClass::speculative, time, speculative, process_cpu) {}
 
 ClassGate& ClassGates::gate(WorkClass work) {
   if (work == WorkClass::loader) return _loader;

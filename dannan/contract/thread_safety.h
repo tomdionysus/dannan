@@ -10,6 +10,8 @@
 #include <mutex>
 #include <shared_mutex>
 
+#include "dannan/export.h"
+
 // Clang's thread-safety analysis, checked with -Wthread-safety and ignored by
 // other compilers. Every lock in Dannan is one of the types below, so every
 // lock is checked.
@@ -52,10 +54,10 @@ namespace dannan::contract {
 // A role, not a lock: "this code waits on no I/O". An operation declared to
 // wait on nothing holds a NoIoRegion for its body; whatever waits on I/O is
 // DANNAN_EXCLUDES(no_io), so reaching it inside the region is a compile error.
-class DANNAN_CAPABILITY("no-I/O region") NoIo {};
-extern NoIo no_io;
+class DANNAN_API DANNAN_CAPABILITY("no-I/O region") NoIo {};
+DANNAN_API extern NoIo no_io;
 
-class DANNAN_SCOPED_CAPABILITY NoIoRegion {
+class DANNAN_API DANNAN_SCOPED_CAPABILITY NoIoRegion {
  public:
   NoIoRegion() DANNAN_ACQUIRE(no_io) {}
   ~NoIoRegion() DANNAN_RELEASE() {}
@@ -64,7 +66,7 @@ class DANNAN_SCOPED_CAPABILITY NoIoRegion {
 };
 
 // A mutex never held across I/O: holders do memory work only.
-class DANNAN_CAPABILITY("mutex") Mutex {
+class DANNAN_API DANNAN_CAPABILITY("mutex") Mutex {
  public:
   void lock() DANNAN_ACQUIRE() { _mutex.lock(); }
   void unlock() DANNAN_RELEASE() { _mutex.unlock(); }
@@ -77,7 +79,7 @@ class DANNAN_CAPABILITY("mutex") Mutex {
 
 // A mutex some holder keeps across device or network I/O, so taking it is
 // waiting on that I/O: a no-I/O region may not.
-class DANNAN_CAPABILITY("I/O mutex") IoMutex {
+class DANNAN_API DANNAN_CAPABILITY("I/O mutex") IoMutex {
  public:
   void lock() DANNAN_ACQUIRE() DANNAN_EXCLUDES(no_io) { _mutex.lock(); }
   void unlock() DANNAN_RELEASE() { _mutex.unlock(); }
@@ -90,7 +92,7 @@ class DANNAN_CAPABILITY("I/O mutex") IoMutex {
 };
 
 // A reader-writer mutex never held across I/O.
-class DANNAN_CAPABILITY("shared mutex") SharedMutex {
+class DANNAN_API DANNAN_CAPABILITY("shared mutex") SharedMutex {
  public:
   void lock() DANNAN_ACQUIRE() { _mutex.lock(); }
   void unlock() DANNAN_RELEASE() { _mutex.unlock(); }
@@ -103,7 +105,7 @@ class DANNAN_CAPABILITY("shared mutex") SharedMutex {
 };
 
 // A reader-writer mutex some holder keeps across I/O.
-class DANNAN_CAPABILITY("I/O shared mutex") IoSharedMutex {
+class DANNAN_API DANNAN_CAPABILITY("I/O shared mutex") IoSharedMutex {
  public:
   void lock() DANNAN_ACQUIRE() DANNAN_EXCLUDES(no_io) { _mutex.lock(); }
   void unlock() DANNAN_RELEASE() { _mutex.unlock(); }
@@ -117,7 +119,7 @@ class DANNAN_CAPABILITY("I/O shared mutex") IoSharedMutex {
 
 // Holds a Mutex or IoMutex for its scope; may be released and retaken, and
 // lends its std::unique_lock to a condition variable's wait.
-class DANNAN_SCOPED_CAPABILITY Lock {
+class DANNAN_API DANNAN_SCOPED_CAPABILITY Lock {
  public:
   explicit Lock(Mutex& mutex) DANNAN_ACQUIRE(mutex) : _lock(mutex.native()) {}
   explicit Lock(IoMutex& mutex) DANNAN_ACQUIRE(mutex) : _lock(mutex.native()) {}
@@ -141,7 +143,7 @@ class DANNAN_SCOPED_CAPABILITY Lock {
 // must not hold the mutex (device I/O, a callback) in the middle of a
 // section that does. The analysis knows the mutex is not held inside, so
 // touching what it guards there is a compile error, and held again after.
-class DANNAN_SCOPED_CAPABILITY Unlocked {
+class DANNAN_API DANNAN_SCOPED_CAPABILITY Unlocked {
  public:
   Unlocked(Lock& lock, [[maybe_unused]] Mutex& mutex) DANNAN_RELEASE(mutex) : _lock(lock) { _lock.unlock(); }
   Unlocked(Lock& lock, [[maybe_unused]] IoMutex& mutex) DANNAN_RELEASE(mutex) : _lock(lock) { _lock.unlock(); }
@@ -154,7 +156,7 @@ class DANNAN_SCOPED_CAPABILITY Unlocked {
 };
 
 // Holds a SharedMutex or IoSharedMutex exclusively for its scope.
-class DANNAN_SCOPED_CAPABILITY WriteLock {
+class DANNAN_API DANNAN_SCOPED_CAPABILITY WriteLock {
  public:
   explicit WriteLock(SharedMutex& mutex) DANNAN_ACQUIRE(mutex) : _lock(mutex.native()) {}
   explicit WriteLock(IoSharedMutex& mutex) DANNAN_ACQUIRE(mutex) : _lock(mutex.native()) {}
@@ -167,7 +169,7 @@ class DANNAN_SCOPED_CAPABILITY WriteLock {
 };
 
 // Holds a SharedMutex or IoSharedMutex shared for its scope.
-class DANNAN_SCOPED_CAPABILITY ReadLock {
+class DANNAN_API DANNAN_SCOPED_CAPABILITY ReadLock {
  public:
   explicit ReadLock(SharedMutex& mutex) DANNAN_ACQUIRE_SHARED(mutex) : _lock(mutex.native()) {}
   explicit ReadLock(IoSharedMutex& mutex) DANNAN_ACQUIRE_SHARED(mutex) : _lock(mutex.native()) {}

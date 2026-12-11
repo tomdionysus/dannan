@@ -30,8 +30,11 @@ int main(int argc, char** argv) {
     std::cerr << "usage: dannan-import-macha [--dry-run] <state directory>\n";
     return 2;
   }
+  dannan::storage::PosixFileSystem files;
+  const dannan::contract::SteadyTimeSource time;
+  const dannan::contract::SystemWallClock wall;
   try {
-    const auto report = dannan::tools::import_macha_state(state, options);
+    const auto report = dannan::tools::import_macha_state(files, time, wall, state, options);
     for (const auto& file : report.files) {
       std::cout << file.path << ": " << file.outcome;
       if (!file.detail.empty()) std::cout << " (" << file.detail << ")";

@@ -19,31 +19,23 @@
 #include <string>
 #include <vector>
 
+#include "dannan/config/environment.h"
+#include "dannan/export.h"
+
 namespace dannan::config {
 
 struct Reader;
 
 /// A setting was given that cannot be used, or a layer could not be read. The message names the
 /// source (the file, the variable or the flag) and the key.
-class ConfigError : public std::runtime_error {
+class DANNAN_API ConfigError : public std::runtime_error {
  public:
   /// With the message, naming the source and the key.
   using std::runtime_error::runtime_error;
 };
 
-/// The process environment, from outside, so a reader is tested without setting variables on the
-/// test process.
-class Environment {
- public:
-  virtual ~Environment() = default;
-  /// A variable's value: nothing when unset; set but empty is an empty string.
-  virtual std::optional<std::string> get(const std::string& name) const = 0;
-};
-/// The real process environment.
-const Environment& process_environment() noexcept;
-
 /// One setting a binary takes.
-struct Setting {
+struct DANNAN_API Setting {
   /// Its shape.
   enum class Kind : uint8_t {
     /// One scalar.
@@ -71,7 +63,7 @@ struct Setting {
 };
 
 /// A setting's value, with the layer that gave it.
-struct Value {
+struct DANNAN_API Value {
   /// Its items: one for a value or toggle, any number for a list.
   std::vector<std::string> items;
   /// Where it came from: the file's path, the variable's name or the flag.
@@ -80,7 +72,7 @@ struct Value {
 
 /// What the layers said. Only settings some layer gave are present, so a binary tells "not given"
 /// from a default.
-class Settings {
+class DANNAN_API Settings {
  public:
   /// The configuration file read; empty when none was.
   std::string path;
@@ -142,14 +134,16 @@ class Settings {
 /// variable made from the YAML key.
 ///
 /// @code
+/// const config::ProcessEnvironment environment;
 /// config::Reader reader;
+/// reader.environment = &environment;
 /// config::add_node_settings(reader, "MIMIR");
 /// reader.settings.push_back({"resp.port", config::Setting::Kind::value, "--resp-port", "MIMIR_RESP_PORT", "a port"});
 /// reader.config_variable = "MIMIR_CONFIG";
 /// const auto settings = reader.read({argv + 1, argv + argc});  // throws ConfigError
 /// const auto port = settings.number("resp.port", 0, 65535).value_or(6379);
 /// @endcode
-struct Reader {
+struct DANNAN_API Reader {
   /// The settings the binary takes.
   std::vector<Setting> settings;
   /// The variable that names the file when the command line does not (--config PATH, -c PATH);
@@ -160,13 +154,14 @@ struct Reader {
   /// The secrets file read beside the configuration file, if it exists, in the same shape and
   /// winning over it (0.13.0: the binary's to name); empty: none is read.
   std::string secrets_name = "secrets.yaml";
-  /// Where variables are read; the process's by default.
-  const Environment* environment = &process_environment();
+  /// Where variables are read: the root's, required, and outliving the reader's reads.
+  const Environment* environment = nullptr;
 
   /// Layers the settings from `arguments` (argv without the program name). --name value and
   /// --name=value both work.
   /// @throws ConfigError for a file that is named but missing or cannot be parsed, a value of the
   ///   wrong shape, an unknown flag, or one missing its value.
+  /// @throws std::invalid_argument for a reader with no environment.
   Settings read(const std::vector<std::string>& arguments) const;
   /// The flags, their settings and variables, for a usage text.
   std::string describe() const;

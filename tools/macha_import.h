@@ -14,6 +14,9 @@
 #include <string>
 #include <vector>
 
+#include "dannan/contract/time_source.h"
+#include "dannan/storage/file_system.h"
+
 // One Macha state directory into Dannan's formats, once, at the first cutover:
 // the roster, the inbound answer and the last-known telemetry. Macha's bytes live
 // here and nowhere else in Dannan, whose own loaders keep refusing what is not
@@ -28,7 +31,8 @@ class ImportRefused : public std::runtime_error {
 
 struct ImportOptions {
   bool dry_run = false;
-  // The wall time a roster older than MACHMEM4 is taken to have last been heard.
+  // The wall time a roster older than MACHMEM4 is taken to have last been heard; the wall clock's
+  // reading when not given.
   std::function<uint64_t()> now_unix_ms;
 };
 
@@ -47,7 +51,9 @@ struct ImportReport {
 // Reads everything before changing anything. Each original is kept beside its
 // replacement as `<name>.macha`, which is what a rollback to Macha restores, and a
 // second run changes nothing. Throws ImportRefused for a running node (either
-// lock held), no node id, or a roster that cannot be trusted.
-ImportReport import_macha_state(const std::filesystem::path& state, const ImportOptions& options = {});
+// lock held), no node id, a state file there that cannot be read, or a roster that cannot be
+// trusted. Reads and writes through `files`; checks a converted roster on `time` and `wall`.
+ImportReport import_macha_state(storage::FileSystem& files, const contract::TimeSource& time, const contract::WallClock& wall,
+                                const std::filesystem::path& state, const ImportOptions& options = {});
 
 }  // namespace dannan::tools

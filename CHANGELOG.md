@@ -1,5 +1,355 @@
 # Current release
 
+## 0.15.0: crypto behind ports, post-quantum by default
+
+- Breaking: nodes speak wire version 3 alone, so every node of a cluster stops and restarts on
+  0.15.0 together: one left on 0.14 or earlier is refused, and refuses (docs/upgrading.md). Session keys come from
+  X25519MLKEM768 and HKDF-SHA384. A node proves itself by an ML-DSA-65 certificate or the cluster key
+  (HMAC-SHA384), both in the one version. Frames are sealed with AES-256-GCM as before.
+- Breaking: `Node(io, ports, config)` takes a `dannan::Ports` (`dannan/ports.h`), which the root builds
+  and keeps alive past the node: the steady clock, the wall clock, the environment, the files, the log
+  and the `crypto::Suite`. `NodeConfig::time`, `wall` and `log` are gone.
+  In a simulated cluster a `SimNodes::configure` hook reads its node's clocks from `SimNodes::clock(i)`.
+  `run_node_program(argc, argv, suite, spec, host)` takes the Suite and makes the other ports itself.
+  `crypto::openssl::StandardSuite` is the stack's: ML-DSA-65, X25519MLKEM768, AES-256-GCM, HKDF, HMAC
+  and SHA-384, Argon2id. README.md has a whole root.
+- Breaking: no component has a clock of its own. `contract::steady_time_source()` and
+  `system_wall_clock()` are gone, with every default argument and option that named them. A root makes
+  one `contract::SteadyTimeSource` and one `contract::SystemWallClock` and hands them on; they outlive
+  what they are handed to. A null clock is `std::invalid_argument`, naming it.
+  - A required option, null until set: `time` in `http::ServerOptions`, `net::ClientOptions`,
+    `net::ServerOptions`, `net::SessionOptions`, `dns::ResolverOptions`, `net::Fanout::Hooks`,
+    `supervise::SupervisorOptions`, `supervise::SubsystemContext` and
+    `supervise::StartupWatch::Options`; `wall` in `net::Credentials`.
+  - An argument without its default, in the same place: `agree::Agreement`, `agree::Registers`,
+    `listen::StreamConnector`, `listen::StreamListener`, `net::CallHandle`, `net::RequestScheduler`,
+    `reach::DialBackResponder`, `reach::PublicConnectivity`, `sched::WorkerPool`,
+    `status::ObservedDuration`.
+  - A new argument, last: the clock of `sched::RetainedMemoryLedger`, which reads a wait's deadline on it.
+  - An argument that moved: `listen::Limits(time, config)`, `sched::ClassGate(work, time, config)`,
+    `sched::ClassGates(time, loader, speculative)`, `http::Client(executor, resolver, time, options)`,
+    `status::Readiness(wall, planes)`, `status::TelemetryStore(self, boot, time, wall, ...)`,
+    `supervise::SupervisedThreads(wall, time, log, ...)`,
+    `membership::Membership(self, dead_after, time, wall, known, ...)`.
+- Breaking: no component has a file system of its own. `storage::posix_file_system()` is gone: a root
+  makes a `storage::PosixFileSystem` and hands it on. It is required, without a default, by the
+  `identity::durable_*` functions, `StateLock`, `load_node_id`, `load_or_create_node_id`,
+  `load_cluster_key`, `NodeIdentity`, `SealedCounters`, every static function of `KeyCustody` (its
+  first argument), `reach::InboundResolver` and `status::ObservationLog`.
+  `membership::Membership`, `membership::AgreedRoster` and `status::TelemetryStore` take a
+  `storage::Location`, the files and a path on them, where they took a path, and
+  `supervise::SupervisorOptions::plugin_dir` is `plugins`, a `Location` too.
+- Added: `storage::FaultingFileSystem`, which fails chosen operations under a path, for a test of what a
+  program does when its disk does.
+- Breaking: key custody is version 2 (`DNNKEY02`), sealed and signed through the Suite, its node key
+  ML-DSA-65. `KeyCustody::create`, `adopt`, `open` and `create_and_open` take the files and the Suite;
+  `public_key()` and `sign()` are on the custody, `node_key()` is the PKCS#8.
+  `KeySource::node_key_algorithm` is gone: the Suite's identity signer is the node key's algorithm.
+- Version 1 custody is refused at open, saying to run `dannan-custody upgrade` once with the node
+  stopped: the seal root and id are kept, a new node key is made, and the sealed counters are
+  re-sealed. A hosted system that sealed its own data under `derive()` re-seals it: `derive(kdf,
+  label)` gives the version 1 derivation through an HKDF-SHA256 Kdf.
+- `identity::counters_label` names the sealed counters' derivation.
+- Breaking: `dannan-ca` makes the CA, issues and revokes through the Suite's `Certificates`.
+  Revocations are signed under "dannan/revocation/2"; one from an earlier `dannan-ca` is refused.
+  `identity::RevocationStore` takes the Suite's `Certificates` and `Verifier`, and a node checks its
+  own certificate and every revocation through them.
+- Breaking: a node's revocation set is version 2 (`DNNREV02`), its signatures up to 32 KiB, room for
+  every signer the Suite offers (SLH-DSA-SHA2-256s's are 29,792 bytes). A 0.14 set (`DNNREV01`) is
+  not read; `dannan-custody upgrade` moves it to `identity/revocations.v1` and says so.
+- Breaking: `Certificate::fingerprint(hash)` is a `Digest48`, the Suite's hash (SHA-384) over the
+  DER, in place of SHA-256; `dannan-ca show` prints it so.
+- Breaking: `identity::cluster_id_of(ca, hash)` takes the Suite's hash: the first 16 bytes of
+  SHA-384 over the CA's key, the id handshake v3 proves. `dannan-ca` printed a SHA-256 id before.
+- Breaking: the cluster key is version 2. `ClusterKey(master, kdf, labels)` and
+  `load_cluster_key(files, path, hash, kdf, labels)` take the root's Hash and Kdf (SHA-384 and
+  HKDF-SHA384 in the stack's Suite) and `identity::cluster_key_v2`'s labels, "dannan/auth/2" and
+  "dannan/cluster-id/2": the auth key and the key's cluster id change with it. `cluster_key_v1`,
+  given the SHA-256 adapters, opens a store's v1 data for 0.15.0 only, logging WARN once at
+  startup; the release after deletes it. A `ClusterKey` keeps its Kdf alive.
+  It is a class now: the constructor takes the place of `ClusterKey::from_master()`, `master()`, `auth()` and
+  `cluster_id()` that of the fields, and `derive(label, size)` takes the size and returns a `Secret`.
+  `cluster_auth_label` and `cluster_id_label` are gone: the labels are `cluster_key_v2`'s.
+  `NodeConfig::key` and `NodeIdentity::key` are optional, as a node may prove itself by certificate alone.
+- Breaking: `net::Credentials(suite, key or certificate)` takes the Suite every handshake and frame is made with;
+  one without it is `std::logic_error`, and a `ClusterKey` no longer converts to one.
+  `net::CertificateCredential::key` is the node key's PKCS#8 as a shared `Secret`, which is what
+  `KeyCustody::node_key()` gives, where it was a `SigningKey`.
+- Changed: `net::max_handshake_blob` is 64 KiB, from 16: post-quantum keys, certificates and signatures are larger.
+- **Breaking:** Dannan needs OpenSSL 3.5 or later (ML-KEM, ML-DSA and SLH-DSA). CMake and
+  the consumer's `find_package(dannan)` refuse an older one, and the packages depend on
+  `libssl-dev (>= 3.5)` (Ilmarinen's audit).
+- Breaking: the library exports its interface alone, which its headers mark `DANNAN_API`, and the
+  Boost.JSON it carries for the stack (`dannan/json/json.h`); every other symbol is hidden. A program
+  that uses what the documentation describes links as before. One that named something in a `detail`
+  namespace does not, and `dannan/listen/detail.h` and the request target's checks in `http::detail`
+  are no longer installed (docs/packaging.md, "The ABI").
+- `identity::free_of_rsa`, and so TLS's chain check, accepts ML-DSA and SLH-DSA keys and
+  signatures (the pure parameter sets) beside ECDSA, Ed25519 and Ed448.
+- Fixed: a certificate of an algorithm the stack does not take was refused as RSA, whatever it was.
+  The refusal now names the key's or the signature's algorithm, and RSA only where it is RSA, at
+  loading, from the connector under every verify mode and in the external IP lookup. Added:
+  `identity::refused_algorithm(certificate)`, which says it (Aonbharr).
+- Fixed: a node-local counter's advance whose write failed threw and yet was read back as taken, and
+  the same advance tried again returned as durable with nothing written, so a restart went back to
+  the old value. The hybrid clock's ceiling is kept there on a node with custody, and a raise tried
+  again within the millisecond could be taken for done. `Context::advance_counter` and
+  `advance_counters` now move nothing until the write is durable (Manannan).
+  **Known faults of 0.8.0 to 0.14.2** (the clock's, with key custody, from 0.9.0). What leads there is
+  any write of the state directory that fails: refused, an I/O error, or a full disk that later has
+  room. For the clock, a restart then within the few seconds a node's stamps may run ahead of its own
+  wall can repeat a stamp; no clock set back is needed. A counter of a hosted system's own has no wall
+  behind it: one that goes on after a failed advance is given the same numbers again after any restart.
+- Added: `dannan-custody ceiling`, which prints how far ahead of the machine's clock a node's hybrid
+  clock may already have stamped. It writes nothing, needs no node stopped, and reads the state
+  directory of any release from 0.9.0, with or without custody. Its parts are
+  `identity::read_clock_ceiling` and `KeyCustody::counters`.
+- Changed: the hybrid clock's ceiling is kept at most 2 s ahead of the stamps. It was two fifths of
+  `cluster.hlc_max_ahead_ms` however long that was, so each restart could move a node's stamps on by
+  minutes.
+- **Known fault, from 0.10.0 and still in 0.15.0:** a clock offset has no age. A node whose clock was wrong
+  and has been put right still judges it against members that went silent meanwhile, by the offsets it
+  measured while it was wrong. While those are more than half of the roster it issues no stamp, though
+  its clock is right. Restarting the node clears it. To be mended in 0.16.0 (Lugh).
+- `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and
+  node keys are ML-DSA-65.
+- Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it
+  (HKDF-SHA256), for re-sealing once; `crypto::Suite::kdf_v1` supplies it. Both go in 0.16.0.
+- Breaking: TLS takes the Suite's lists at both ends. `listen::TlsTuning::groups` and
+  `signature_algorithms` are required (the root sets them from `suite.tls`); an empty one is
+  refused when the context is built, which for `StreamListener` is `start()`. Anything classical
+  is under a named `crypto::Relaxation` in `TlsTuning::classical` (`ClassicalTls`: `groups`,
+  `certificate`, `peer`, and the logger they WARN through): a classical group, an own ECDSA or
+  Ed25519 certificate, or a classical peer leaf is refused unless its Relaxation admits it, and an
+  admitted one is WARNed at each handshake with the peer's address. `allow_rsa` needs `peer`,
+  and the tuning's `signature_algorithms` name the RSA ones that system signs with.
+  `Stream::group()` names the negotiated group.
+- Breaking: the built-in external IP lookup offers the Suite's hybrid group alone and takes the
+  service's classical (WebPKI ECDSA) certificate under the Relaxation `reach.external_ip`, WARNed
+  at each lookup; `cluster.tls.relaxations.reach.external_ip.refuse` refuses it.
+  `reach::checkip_external_ip` takes a `LookupTls`.
+- Added: `supervise::add_relaxation_setting` and `relaxation_setting`, a program's
+  `tls.relaxations.<name>.refuse` toggle and the `crypto::Relaxation` it reads as.
+- Fixed: without key custody, a hybrid clock's ceiling (`clock/hlc-ceiling`) that is there and
+  cannot be read, or is no number, refuses the node's start, naming the file. It was taken as no
+  ceiling, and a node whose wall clock had gone back could repeat a stamp.
+- Fixed: an observation log whose rotation the disk refuses warns, once per run of refusals. It grew
+  past its bound and said nothing.
+- Breaking: `crypto::PasswordHash::verify` answers a `PasswordCheck`, true for a match alone, in
+  place of a bool: a stored password that is unreadable, or whose costs are past the ceiling, is
+  told from a wrong password, with the costs and the ceiling (`reason()`, for the log).
+  `crypto::openssl::StandardSuite` takes the ceiling, an `identity::Argon2Limits` (by default 2 GiB,
+  64 passes, 64 lanes), and `Argon2Limits::none()` is no ceiling, for reading costs to report them.
+- Breaking: the partition reading counts votes (docs/guide/membership.md, "Votes"). A member
+  drained, stopped cleanly, stood down or past the silence timeout gives up its vote and is on no
+  side; only a silent voting member is evidence of a split. `membership::Partition` gains
+  `reading` (whole, majority, minority, leaving), `voting`, `departed` and `draining`; `majority`
+  stays, true for whole and majority. A cluster whose member left on purpose no longer reads
+  minority. `membership::read_partition(self, members, voting, active, unix_ms)` takes this node's id and
+  the members that vote.
+- Breaking: the agreed roster file is `DNNAGR02`, the ids and their votes; a `DNNAGR01` reads as
+  every member voting.
+- Breaking: `Node::stop()` gives up the vote and says so before it closes, waiting up to
+  `NodeConfig::leave_notice` (1 s, `cluster.leave_notice_ms`; 0 says nothing).
+- Added: `Nodes::stand_down(node)`, an operator's word that a silent member has gone for now,
+  answered with `membership::StandDown` evidence; a reachable member is refused.
+- Added: `NodeConfig::silent_vote_timeout` (`cluster.silent_vote_timeout_ms`), none by default.
+- Breaking: every random byte a node draws comes from its root's `crypto::Entropy`.
+  `identity::load_or_create_node_id`, `NodeIdentity`, `SealedCounters` and
+  `reach::simultaneous_open` take it, and `status::TelemetryStore` takes its boot id, required,
+  after the node's.
+- Breaking: `dns::ResolverOptions::entropy` and `files` are required, beside `time`: the resolver
+  draws each question's id from the one and reads `resolv_conf` through the other. One left null is
+  `std::invalid_argument`, naming it.
+- Breaking: the process environment is the root's to pass. `config::process_environment()` is gone:
+  a root makes a `config::ProcessEnvironment` (`dannan/config/environment.h`) and gives it to
+  `Ports`, to `Reader::environment` (null by default now, and refused as `std::invalid_argument`),
+  to `config::node_config(settings, environment, read_key)`, where it must outlive the NodeConfig,
+  and to `listen::inherited_socket(name, environment)`.
+- Breaking: `identity::KeySource::systemd_credential` takes its directory, or the environment that
+  names it. Added: `KeySource::passphrase_variable(environment, variable)`.
+- Breaking: no TLS connection trusts the system's CAs by default. `listen::ClientTrust()` is gone;
+  the system's are `listen::ClientTrust(environment)`. A `ClientTls` (https in `http::Client`
+  included) that checks the chain and names no trust is refused, saying so.
+- Breaking: `reach::LookupTls` gains `trust`, and `checkip_external_ip` without one is refused
+  before it connects. The node's own lookup reads the CAs its root's environment names, at each
+  lookup; it had let OpenSSL read the process's SSL_CERT_FILE for itself.
+- Fixed: a wait (`contract::TimeWait`) on the simulation's clocks ended by real time, so the
+  simulated world stepped past its point; a slow peer's bound, for one, was never told in the
+  world's time (Lir). It is now an event in the world. A simulated test that had passed over such a
+  wait may change its timing. `test::sim::Time` and `NodeClock` take a `World&` that is not const.
+- Breaking: every component requires its log sink, and `status::null_sink()` is gone: a root that
+  wants no log makes a `status::NullSink`. A null sink is `std::invalid_argument`, naming the
+  option or the scope: `net::ClientOptions::log`, `net::ServerOptions::log`,
+  `net::SessionOptions::log`, `supervise::SupervisorOptions::log`, and the last argument, now
+  without a default, of `reach::PublicConnectivity`, `reach::DialBackResponder` and
+  `status::ObservationLog`. The log follows the clock in
+  `net::RequestScheduler(routes, limits, handler, time, log, memory, threads)` and
+  `supervise::SupervisedThreads(wall, time, log, initial, ceiling)`. `http::Server` always takes a
+  `status::ScopedLogger`: its constructor without one is gone.
+- Breaking: the log sinks tell the time by the root's wall clock:
+  `status::ConsoleSink(wall, level, out)`, `status::JsonSink(wall, level, out)`,
+  `status::AsyncSink(inner, wall, capacity, on_full)` and `status::console_sink(format, level, wall)`.
+  The clock outlives the sink.
+- Added: several nodes in one process, of one cluster or of several, are supported and tested
+  (docs/guide/nodes.md).
+- Breaking: `reach::PathsConfig::time` is required: the level 0 paths' waits and ages are on the
+  node's clock. Null is `std::invalid_argument`.
+- Breaking: `status::ThreadCpuReporter` takes the clock it reports on and the reader of a thread's
+  CPU time (`status::thread_cpu_ns`), in its constructor.
+- Fixed: `Agreement::recover()` took a slot's names from the first replica that answered, so a
+  register, or a promise, that only another replica held was missed and the node then voted as if it
+  had never known it. It asks as many replicas as make every majority meet one of them, takes the
+  union of their names, promises included, and asks a silent replica again until its deadline, also
+  when none has answered yet.
+- Fixed: a promise an acceptor forgot in a restart could still be counted by a proposer that had asked
+  for it before, so a recovered node could help two values commit. A proposer drops promises older
+  than `agree::promise_life` (10 s) and one handled past its call's deadline, and
+  `Agreement::recover()` waits `agree::recovery_wait` (11 s) before it reads anything; a cluster of one
+  does not wait. A deadline within the wait is refused at once. Whoever recovers by `catch_up()` alone
+  owes the same wait, from the restart.
+- Fixed: `Agreement::forget()` could delete a newer write. Where the answers to its tombstone were
+  lost and another node wrote the name again before it tried once more, it sent the tombstone over
+  that write and purged the name. It now leaves the newer value, and answers committed, not
+  forgotten, with that value and why.
+- Fixed: `Agreement::recover()` left a slot holding no names, and one moved to a set without this
+  node, with no record, so the node could vote in a set that no longer served the slot. Each slot is
+  caught up once, names or none; a move found committed is recorded, and one left unfinished is
+  finished, by `catch_up()` too.
+- Fixed: a name forgotten while a node was out of a slot's set could come back with that node, its old
+  value counted by the move that returned it or by a later read. A state now counts only for the set it
+  was accepted under. It could also come back from a joining node that alone had taken a move given up
+  since: a move's accept now reaches its joining nodes once a majority of the old set has taken it, one
+  round trip more for a move that brings nodes in. And from a member of the old set that missed a
+  finished move and made it again: once a move is settled, only nodes that have it recorded are counted.
+- Breaking: `agree::AcceptorState` gained `set_version`, last. An acceptor store keeps it with the
+  state, and gives a state stored before it the version of its slot's `served` set: once, durably, for every
+  name of the slot, before the slot's record can change, never again at each load. On a node that a move
+  leaves out it stays the old set's.
+- Breaking: `agree::AcceptorState::replaces`, last, tells an acceptor store that merges the values it is given
+  to replace the one it holds: it is left from before the slot moved, and the name may have been forgotten
+  since. A store that replaces values anyway has only to leave it out of what it keeps. A write made outside
+  agreement counts only on a replica whose state has the `set_version` of the set that serves the slot.
+- Added: `agree_seed` (30) and `agree_seed_reply` (117): a member of a slot's set sends a node that is to
+  join it names, ballots and values ahead of the move, asked first with headers so that only what the
+  node lacks is sent. The move then carries no value the node already holds.
+- Added: `Agreement::seed()`, which sends one node what this one holds of a slot, and answers with what was
+  sent (`Seeded`). It sends only from a settled record of the set it is given.
+- Added: `agree::Admission` (docs/guide/admission.md), one per space on each node: it moves the space's slots
+  onto the sets its caller wants as members join and are retired, catching the joining nodes up first. Until
+  a move commits the recorded set serves, so nodes that want different sets cannot split a name.
+- Fixed: a slot that several nodes wrote to all the time could be moved only after seconds, as each writer
+  passed the move's ballot in turn. An acceptor now holds the slot's other changes back while it sees the move
+  take steps, and for `AgreementTuning::move_hold` (`cluster.agree.move_hold_ms`, 500 ms) after the last, so a
+  move whose driver died holds nobody for longer. Nothing of it is on the wire or kept.
+- Added: `Agreement::recorded()`, this node's own record of one slot.
+- Fixed: a change could send its accepts after its call's deadline, where a fetched value came late or the
+  change function ran past it, and commit after its caller had been told it was not committed. The
+  deadline is read again before each accept is sent. A process stopped between that reading and the
+  send can still send late: a caller that must not have its change applied later uses an operation id.
+- Fixed: `agree::AppliedWindow` could let an operation be applied twice. It took a retry of an id it
+  had dropped as new, so nodes' clocks apart by its horizon (120 s), or a retry that late, were
+  enough. It now remembers the spans of issue times it dropped and refuses an id it does not hold
+  issued within one. An issue time more than `Bounds::ahead` (5 s) past the proposing node's wall
+  clock is refused. One wrong clock does not hold the other nodes off a value.
+- Breaking: `AppliedWindow::note()` takes the proposing node's wall time and answers `agree::Noted`
+  (`noted`, `full`, `too_old`, `ahead`) in place of a bool. `too_old` means the operation may have
+  been applied: tell its caller unknown, never failed. Issue times are wall times too, not hybrid
+  stamps, which stay ahead once a clock has been. A window 0.13.0 to 0.14.1 stored is read, and
+  written in its new form at its first note.
+- Breaking: the answer to `agree.names` says whether the move in its record is known to be committed.
+- Added: `net::no_progress_of`, the no-progress deadline that watches a call, and the fields a
+  transport of the harness's own needs to ask it: `net::TransportHooks::routes`,
+  `control_no_progress` and `data_no_progress`.
+- Breaking: `net::peer_socket_options(fd, options)` takes no logger and returns a
+  `PeerSocketOutcome`: whether the socket has the congestion control asked for, and the errno if not.
+- Breaking: `contract::HlcClock::now()` also throws `ClockOutOfBounds` when its stamp would be more
+  than `max_ahead()` (five seconds by default) past this node's wall time. A node whose wall clock was
+  far fast, and was put right, went on from its fast stamps, through restarts too, and every peer
+  refused them while its health read ready. It now says so at once, until real time catches up:
+  `dannan.clock` reads degraded with the reason, and a WARN is logged. `issuing()` is false then;
+  `HlcClock::out_of_bounds()` is new and says what the peers judge, which `Nodes::clock_in_bounds()`
+  and `Time::true_time()` follow. Whatever implements `HlcClock` supplies it. Peers' stamps are
+  still admitted. Every release from 0.9.0 has the fault.
+- Fixed: a congestion control a peer socket could not have was warned of once per process, so a
+  second node in the process never said so, and a connection made by a punch could use the warning
+  up unseen. Each `net::Server` and `net::Client` now warns once in its own node's log.
+- Added: `contract::TimeSource::wake_at(at, moved)`, for a clock that knows when its time will
+  reach a point; by default it is `watch(moved)`, so a TimeSource of your own needs no change.
+- Fixed: a `listen::ClientTrust` naming a directory that is not there, or cannot be read, was made
+  without a word, and then trusted nothing; it is refused when it is made, naming the directory.
+- Fixed: a DNS question's id came from a generator a stranger could predict from the ids it had
+  seen (RFC 5452); it is now two fresh bytes of the root's entropy.
+- Added: `identity::load_node_id`, which reads a node's id and makes nothing, and
+  `NodeId::random(entropy)` and `RandomId::random(entropy)`.
+- Removed: `net::FrameSealer::use_nonces_for_test`; a test gives the sealer its own entropy.
+- Fixed: the partition reading, and the roster's "left" changes, follow `dead_after`: a crash was
+  heard only when the membership pass ended, after waiting `exchange_budget` (30 s) on each peer
+  that did not answer.
+- Fixed: the hybrid clock is judged against the members not departed, so a node alone among
+  departed members still issues stamps.
+- Fixed: an `http::Exchange` keeps its own head, client and scheme, taken when its head was read,
+  so they stay right after its answer while the connection serves the next request. `client()` and
+  `scheme()` now return references; the constructor, made only by the server, takes them.
+- Fixed: a read whose `Expect: 100-continue` answer cannot be written fails, once, saying why; it
+  was left waiting.
+- Fixed: `http::Client` gave an interim answer (100, 103) as the answer to its request, so the real one
+  was lost and the connection was closed on it. It passes over any status from 100 to 199 but 101, the
+  request's deadline still running (RFC 9110 15.2). In every release with the client, from 0.13.0.
+- Added: HTTP/1.1 Upgrade (RFC 9110 7.8). `http::Exchange::upgrade()` answers 101 and hands the
+  connection over as an `http::UpgradedStream`, with its TLS session and any bytes that came after the
+  head; `http::Client::upgrade()`, behind the `http::Upgrader` port, asks a server for one and gives
+  its answer, with the stream if it changed protocol. Every read and write has its own deadline, and
+  nothing is read until it is asked for. An upgraded connection stays under its listener's limits and
+  ends when its server or client does. Dannan authenticates nobody: check the caller before the
+  upgrade.
+- Changed: a 101 that answers `http::Client::send()`, which asked for no upgrade, is `Fault::invalid`.
+- Added: atomic commit, several names in any slots changed together, all or none
+  (docs/guide/transactions.md). `agree::Registers::transact()` by name, given an `agree::TxnClock`;
+  `Agreement::transact()` by slot; and for a hosted system whose values are not registers,
+  `Agreement::txn_begin()`, `Transaction::commit()` and `abort()`, each slot resolved by a `Resolver`
+  of its own. `txn_state()`, `txn_abort()`, `txn_revoke()` and `txn_finish()` are what a system that
+  meets an intent needs, a snapshot's floor included. `Agreement::txn_sweep()` finishes the records that owners
+  died and left, and forgets the names of cleared ones: a host whose space has transactions calls it on every
+  member after a start and now and again. `AgreementTuning::txn_cleared_batch` and `txn_cleared_max` bound the
+  cleared names a node keeps before it has them forgotten.
+- Breaking: a register may hold a transaction's intent. `Registers` never shows one; a system that
+  reads by `Agreement::read()` names that others transact on checks `agree::is_intent()`.
+  Names beginning `0xFF 0x00 "dannan.txn/"` (`agree::reserved_prefix()`) are the transactions' records.
+  No notice, repair or `recover()` hands one to the host.
+- `Agreement::forget()` declines a name that a transaction has locked.
+- Fixed: a change of a name this node wrote last was told as `unknown` whenever the name's slot had moved since. The first
+  refusal naming the newer set ended it with the other answers unheard. It hears them out, a round at most, and where no node
+  took the change `Registers` makes it on the newer set.
+- Added: `AgreementTuning::lock_retry` and `resolve_wait`.
+
+### Adopting 0.15.0
+
+- **The whole cluster moves at once, and not back.** docs/upgrading.md has the steps in order: what to do
+  before the outage, the restart, and what to check after it.
+- **Rebuild.** The library package is libdannan0.15, and a program moves its pin to 0.15.0 in one step.
+  The entries marked Breaking above are what may need a change; most are a port or a Suite that the
+  composition root now passes.
+- **The hybrid clock can refuse.** `Context::hlc().now()` throws `contract::ClockOutOfBounds` while this
+  node's stamps are more than `cluster.hlc_max_ahead_ms` (5000) ahead of its own wall clock, as it
+  already did while its clock was out of bounds against its peers. It comes of a wall clock set back:
+  by more than 5 s, or by about 3 s with a restart. The node still starts, votes, reads and takes
+  its peers' stamps; only what needs a new stamp fails there, and `dannan.clock` reads degraded. Catch
+  it where you stamp and fail that operation as unavailable. It ends when real time catches up, and a
+  restart does not shorten it. "When a node refuses to stamp" in docs/guide/clocks.md has the limits
+  and what an operator does.
+- **Read the ceiling on every node before the upgrade.** It is kept through it, so a node whose stamps are
+  far ahead, in any release from 0.9.0, says so for the first time when it starts on 0.15.0.
+  `dannan-custody ceiling --state <dir>` tells beforehand: it only reads, runs beside the old release
+  from unpacked packages (man dannan-custody), and exits 3 for a node that would refuse. Begin with the
+  nodes that ran 0.9 to 0.11 or have crash-looped.
+  - One node far ahead: retire it and join a new one, with a new id, an empty state directory, and no
+    data by file copy.
+  - Every node far ahead: wait, or raise `cluster.hlc_max_ahead_ms` on all of them past the largest
+    reading until real time catches up. docs/guide/clocks.md, "How far ahead a node already is".
+- **A `cluster.hlc_max_ahead_ms` above 5000** no longer lengthens the ceiling's margin, which is at most
+  2 s. It is still written once a second under load; a write later than 2 s now makes a stamp wait.
+
 ## 0.14.2: an HTTP server no longer loses its places, and an answer no longer crosses a 100 Continue
 
 A patch: the ABI is 0.14.1's, and nothing is added to it. **Every service that uses `http::Server`
@@ -54,7 +404,7 @@ at the end of this entry.
   Dannan's installed CMake configuration finds that exact version there, so a consumer needs
   nothing more. Boost's types are in Dannan's ABI, so this is a minor's change.
   `tools/ci.sh boost` installs it from dannan-boost's tag; `install-debs` does so first.
-- **Bulk transfers can no longer starve the control lane** (law 1; Ilmarinen's node-two,
+- **Bulk transfers can no longer starve the control lane** (law 1; on a node of Ilmarinen's,
   2026-12-03). In 0.13.x, a fragment the node's retained-memory ledger could not hold at once was
   refused, and its session ended. Twenty 16 MiB replies filled a 384 MiB node's share, so the
   control lane's next heads or lease frame was refused, and the control session was redialled

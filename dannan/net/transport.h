@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 
+#include "dannan/export.h"
 #include "dannan/net/client.h"
 #include "dannan/net/server.h"
 
@@ -27,7 +28,7 @@
 namespace dannan::net {
 
 // What a node gives a transport of the harness's own (NodeConfig::transport).
-struct TransportHooks {
+struct DANNAN_API TransportHooks {
   // The node's own record, read at each message it sends.
   std::function<membership::NodeRecord()> local;
   // A peer's request or notification, served as the server would serve it: answered by
@@ -35,9 +36,14 @@ struct TransportHooks {
   DeferringHandler serve;
   // A peer heard from directly, its record as it sent it: what a handshake tells a real node.
   std::function<void(const membership::NodeRecord&)> heard;
+  /// The node's message types, and its no-progress deadline for a call on each lane: what
+  /// no_progress_of() asks, so the transport ends a call that makes no progress as Client does.
+  std::shared_ptr<const RouteTable> routes;
+  std::chrono::milliseconds control_no_progress{0};  ///< The control lane's deadline; zero: none.
+  std::chrono::milliseconds data_no_progress{0};     ///< The data lane's deadline; zero: none.
 };
 
-class Transport {
+class DANNAN_API Transport {
  public:
   virtual ~Transport() = default;
 
@@ -81,7 +87,7 @@ class Transport {
 
 // The client and the server over sockets, as the node has always had them: every call
 // forwarded, nothing added.
-class RealTransport final : public Transport {
+class DANNAN_API RealTransport final : public Transport {
  public:
   RealTransport(Client& client, Server& server) noexcept : _client(client), _server(server) {}
 

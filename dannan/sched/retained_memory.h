@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/sched/class_waits.h"
 #include "dannan/sched/work.h"
 
@@ -43,8 +44,22 @@ enum class MemoryOwner : uint16_t {
   hosted_first = 256,
 };
 
+/// Each hosted system's range of owners, registered here before it numbers one, so two systems in
+/// one process never take the same number (Dagda's ask, 2026-12-06; the lowest project every
+/// system reaches keeps the record). A system casts its own numbers to MemoryOwner; Dannan never
+/// reads meaning into them. A new system takes the next range after the last one here.
+inline constexpr uint16_t hosted_owner_base = static_cast<uint16_t>(MemoryOwner::hosted_first);
+/// Dagda's first: hosted_first + 1, its object payloads.
+inline constexpr uint16_t dagda_owners_first = hosted_owner_base + 1;
+/// Dagda's last: hosted_first + 15.
+inline constexpr uint16_t dagda_owners_last = hosted_owner_base + 15;
+/// Ilmarinen: from hosted_first + 16 (its piece cache), open at the top until a later system
+/// registers after it.
+inline constexpr uint16_t ilmarinen_owners_first = hosted_owner_base + 16;
+static_assert(dagda_owners_first > hosted_owner_base && dagda_owners_last < ilmarinen_owners_first, "hosted owner ranges overlap");
+
 /// The ledger as it stands, for Status.
-struct RetainedMemoryStats {
+struct DANNAN_API RetainedMemoryStats {
   /// The total budget.
   uint64_t capacity_bytes = 0;
   /// Headroom only control may use.
@@ -103,7 +118,7 @@ struct RetainedMemoryStats {
 /// heads, leases and calls (law 1).
 /// Reclaimable memory may borrow idle headroom only with a shed callback, which a higher class that
 /// would otherwise wait calls before waiting. Thread-safe.
-class RetainedMemoryLedger {
+class DANNAN_API RetainedMemoryLedger {
   /// @cond internal
   struct Anchor;
   /// @endcond
@@ -144,9 +159,10 @@ class RetainedMemoryLedger {
   /// @param capacity_bytes the total.
   /// @throws std::invalid_argument unless the control and reassembly reserves are nonzero and
   ///   every reserve fits inside the total: control, then foreground, then loader, then the
-  ///   reassembly reserve. Foreground's and loader's may be 0 (0.13.0).
+  ///   reassembly reserve. Foreground's and loader's may be 0 (0.13.0); or without `time`.
+  /// @param time the clock a wait's deadline is read on; outlives the ledger.
   RetainedMemoryLedger(uint64_t capacity_bytes, uint64_t control_reserve_bytes, uint64_t foreground_reserve_bytes, uint64_t loader_reserve_bytes,
-                       uint64_t reassembly_reserve_bytes);
+                       uint64_t reassembly_reserve_bytes, const contract::TimeSource* time);
   /// Leases still held go quiet: their release does nothing. Waits for a release in flight on
   /// another thread.
   ~RetainedMemoryLedger();

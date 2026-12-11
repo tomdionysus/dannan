@@ -3,7 +3,7 @@
 ## From source
 
 Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.92.0 exactly (headers
-only: Asio, Beast and Boost.JSON's source), OpenSSL 3, yaml-cpp and zlib; GoogleTest
+only: Asio, Beast and Boost.JSON's source), OpenSSL 3.5 or later, yaml-cpp and zlib; GoogleTest
 for the tests. The stack's Boost is the package `dannan-boost1.92-dev`
 ([dannan-boost](https://github.com/tomdionysus/dannan-boost)), which installs it under
 `/opt/dannan/boost-1.92.0`, beside Debian's own Boost; the build and Dannan's installed
@@ -47,7 +47,7 @@ A project that fetches Dannan sets it before the fetch, from its own option:
 
 ```cmake
 set(DANNAN_SANITIZE address)   # or thread; a plain variable wins over the cache entry (CMP0126)
-FetchContent_Declare(dannan GIT_REPOSITORY https://github.com/tomdionysus/dannan.git GIT_TAG 0.14.2)
+FetchContent_Declare(dannan GIT_REPOSITORY https://github.com/tomdionysus/dannan.git GIT_TAG 0.15.0)
 FetchContent_MakeAvailable(dannan)
 ```
 
@@ -59,7 +59,7 @@ To check that a build is instrumented, look for the runtime's symbols among the
 library's undefined ones:
 
 ```
-nm -D --undefined-only build/dannan/libdannan.so.0.14.2 | grep -c __asan_    # or __tsan_
+nm -D --undefined-only build/dannan/libdannan.so.0.15.0 | grep -c __asan_    # or __tsan_
 ```
 
 `tools/ci.sh asan` and `tools/ci.sh tsan` build through `DANNAN_SANITIZE` and make

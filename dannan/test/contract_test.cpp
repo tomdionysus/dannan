@@ -29,7 +29,7 @@ namespace dannan::contract {
 namespace {
 
 TEST(SteadyTimeSource, NeverGoesBackwards) {
-  const auto& source = steady_time_source();
+  const SteadyTimeSource source;
   auto last = source.now();
   for (int i = 0; i < 1000; ++i) {
     const auto now = source.now();

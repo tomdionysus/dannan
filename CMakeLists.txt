@@ -8,7 +8,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 # One number for the repository: both libraries, the tag and --version.
-project(dannan VERSION 0.14.2 LANGUAGES C CXX)
+project(dannan VERSION 0.15.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,7 +59,14 @@ endif()
 set(DANNAN_BOOST_VERSION 1.92.0)
 set(DANNAN_BOOST_PREFIX /opt/dannan/boost-${DANNAN_BOOST_VERSION})
 find_package(Boost ${DANNAN_BOOST_VERSION} EXACT CONFIG REQUIRED COMPONENTS headers HINTS ${DANNAN_BOOST_PREFIX})
-find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
+# EXACT holds the config found, not a Boost::headers a consumer's find_package(Boost) made first.
+include(${PROJECT_SOURCE_DIR}/cmake/DannanBoostCheck.cmake)
+dannan_boost_headers_problem(Boost::headers ${DANNAN_BOOST_VERSION} DANNAN_BOOST_PROBLEM)
+if(DANNAN_BOOST_PROBLEM)
+  message(FATAL_ERROR "Dannan: ${DANNAN_BOOST_PROBLEM}")
+endif()
+# 3.5: ML-KEM, ML-DSA and SLH-DSA (0.15.0); an older one fails here, not at a handshake.
+find_package(OpenSSL 3.5 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 # The configuration file reader's YAML (dannan/config; the maintainer, 2026-11-04).
 find_package(yaml-cpp 0.7 CONFIG REQUIRED)

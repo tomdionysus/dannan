@@ -1,650 +1,899 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-03, 0.14.0 released.
-`COMPLETED.md` is the record; move items across as they land, with what shipped and the gate
-counts. The Cluster Stack's items are numbered as in [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md);
-the library's design is the maintainer's, 2026-11-02, in [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md).
-These copies are the masters (the maintainer, 2026-11-04); the Claude Docs the projects started from
-are never read for direction or edited. The history this file carried until 2026-12-02 (the 0.12
-and 0.13 plans, the documentation order, earlier outcomes) is in `COMPLETED.md`, "Moved here from
-ACTIVE at the 2026-12-02 rationalisation".
+Last updated: 2026-12-11, 13:09Z by the build machines' clock.
 
-## Resume here (2026-12-03: 0.14.0 released, then pause again)
+**In progress:**
+- **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
+- **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
+  against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
+- **The gate has passed** on c8eda8e's code, and the rewritten history is on GitHub since 13:06Z (COMPLETED.md). The forge follows at the
+  coordinating session's word, as its nodes are in maintenance.
 
-**0.14.0 is cut** (COMPLETED.md, with the gate): the stack's Boost 1.92.0 and the reassembly
-backpressure fix (a bulk data lane pauses its reads on a full ledger instead of ending the session,
-and never takes the control lane's reassembly reserve). Tag `0.14.0` on main.
+**Next, in order:**
+1. 0.15.0 squashed onto develop and pushed to GitHub; CI must pass there.
+2. Main, and the tag, on GitHub; CI and CodeQL must pass on main.
+3. The forge, at the coordinating session's word: `build/rewrite/push.py forge` (checks), then `--do`; then develop, main and the new tag on
+   top. A fresh clone of it searched with `build/rewrite/names.py`. Its "checkout-7" branch is compared with GitHub's again.
+4. The debs built from the tag, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
+   `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told (draft:
+   `build/wt-land/build/tag-note-0.15.0.md`).
 
-**Done for the release:** Dagda and Ilmarinen told the tag (Dagda gates its 0.7.0 on it; Ilmarinen
-repins with Dagda). The debs for both architectures are staged in
-`../tomcully-apt/incoming/dannan/0.14.0/` and the coordinating session has their location; the
-maintainer signs and uploads. Main's CI failed one test's flake (COMPLETED.md); develop has the fix.
+**Open questions:**
+- Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
+  cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
+  the maintainer. The causes are in COMPLETED.md ("How a clock's ceiling gets far ahead"), the remedies in docs/guide/clocks.md.
 
-**Next:** paused. No new work until the maintainer or the coordinating session calls it.
+**For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
+`HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
+tests record what the code does already, so none was red first; clang marks 24 classes' type information and vtables strong where g++ marks
+them weak, so it counts 1519 exported symbols for g++'s 1447, of the same names.
 
-**Open, unproven (2026-12-03 evening):** node-two on 0.13 re-dials its control lane to node-one
-about 22 times a minute (867 from 22:55Z) while Ilmarinen's 4b run clones through it, and no data
-lane is up. Ilmarinen had filed this under the 0.13 starvation bug that 0.14.0 fixes, then withdrew
-that: the timing matches but there is no close reason. It is asked to run node-two with debug for
-scope "net", which logs the close reason, and to log `context.budget().stats()` (ledger owners and
-used bytes). A full ledger means it is the known bug, fixed by 0.14.0. A ledger with room means
-something new: report it to the maintainer before any change.
+**LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
 
-**Who waits:** Ilmarinen's live nodes stay on its mitigation (at most two pieces in flight per
-fetch, `ReaderLimits::pieces_in_flight`) until it repins. Dagda 0.6.0 is tagged on Dannan 0.13.0
-and moves to 0.14.0 first thing, then cuts its next minor. Ilmarinen's check_openapi test waits for
-0.15.0.
+**0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
+in.
 
-**Paused otherwise (2026-12-03).** The cluster's one focus is an operational Ilmarinen cluster; the
-scheduler's priority is Dagda, Ilmarinen and Manannan, and Dannan's claims yield to them.
+- This file is the plan: the current state, the open items, and the decisions that still govern
+  work.
+- `COMPLETED.md` is the record. Finished items move there, with their gate counts.
+- History and superseded text are in git.
+- The masters are the repository's own copies:
+  - the design: [`2026-11-02-dannan-plan.md`](2026-11-02-dannan-plan.md);
+  - the stack's items: [`2026-11-20-stack-plan.md`](2026-11-20-stack-plan.md);
+  - the crypto design: [`2026-12-06-crypto-ports.md`](2026-12-06-crypto-ports.md);
+  - the IoC audit: `build/ioc-audit/report.md`.
+- The Claude Docs the projects started from are never read for direction.
 
-**State.**
-- **0.14.0 is the last release**: develop 623c11a, merged to main and tagged.
-- **0.13.x** stays on Debian's Boost 1.83; a 0.13.x patch is cut from the `0.13.1` tag if one is
-  ever needed.
-- **The laws** (the maintainer's ask, 2026-12-02): `docs/principles-and-laws.md` restated in full
-  for the network layer (f434d8a), with the principle behind the laws the style document requires,
-  Dannan's conceptual boundary, what non-recoverable means for a node, and fuller review gates.
-  The local CLAUDE.md still points at Macha's copy; it changes only on the maintainer's word.
-- **On apt** (the maintainer's upload, 2026-12-02): Dannan 0.13.0 and 0.13.1 (main's run
-  46872658761 built 0.13.1 from the tag's commit 69d6fdc) and `dannan-boost1.92-dev` 1.92.0-1, on
-  both architectures. Checked against the served Packages files: every file in the pool, the
-  InRelease signature good.
-- **Worktrees.** Work from `build/wt-fix` (develop). `build/wt-main` is on main. The main checkout
-  is on `feature/stream-carrier`, a leftover from 2026-11-20 whose work shipped; basemind indexes
-  that checkout, so for develop's code use `basemind -q code ...` from `build/wt-fix` or Read.
-- **The Pis.** build-3 and build-1 have `dannan-boost1.92-dev` installed. A 0.14 build on another Pi installs it
-  first (one core claimed, a board note, `apt-get install ./<deb>` from
-  `../dannan-boost/build-deb/`). The 0.13.x line still builds on Debian's 1.83.
+## Resume here
 
-**After the pause, in order (0.15.0):**
-1. Atomic commit (item 26): `feature/atomic-commit` has four commits (b586a63 to 56c5b07,
-   2026-11-29) on a develop before the register layer's last changes; bring it onto develop, then
-   continue from the design ([`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), its
-   proof section first).
+**Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
+"Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
+until it is done: read whole against this release's code, documents and packages; corrected, added to,
+cut; every path and link resolving; validated, committed, and said in the release report. No gate is
+rerun for it. It names another project only when that project's repository is public. Detail: "Before
+every release" in `../private-project/build/llms-yaml-order.md`.
 
-**Owed:** Lir's review of slow peers. Louhi (its tokens, padded base64url) and Kvasir (its
-credentials) still need telling that decoding is lenient by default from 0.13.0 (a token must pass
-`encoding::Strictness::canonical`; a caller relying on a malformed percent escape throwing passes
-`MalformedEscape::refuse`): the coordinating session relays when they are next up. The CLAUDE.md
-update relayed as authorised stays undone until the maintainer says it directly in the session.
+**Standing order, branches (the maintainer, 2026-12-10, relayed by the coordinating session):** every
+commit on GitHub is also on the forge, and a completely merged branch is removed from both servers; part
+of every merge. A squash-merged one goes too, after a check that its work is in develop by content (the
+maintainer's ruling, the same day). Both clean-outs are in COMPLETED.md; Dependabot's checkout-7 branch differs on the
+forge, and is compared again after the history rewrite.
 
-## The plan
+**The cluster (the maintainer, 2026-12-07, relayed by the coordinating session):** priority is
+Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
+waits in the queue. Sync to a Pi with `rsync -rlpc` (not `-a`), or ninja may rebuild nothing.
 
-Each minor changes the ABI; within one, only additions (`tools/ci.sh abi`). The order is the
-coordinator's survey (2026-11-23) of who waits on what, with the maintainer's reprioritisations.
+**Resumed (the maintainer, 2026-12-10: "Complete all TODO autonomously please. Commit and push
+when required. Flag me to publish apt.").** Tell the coordinating session before the tag; keep the
+gate whole; the debs are staged and the maintainer is told, and nothing is published to apt by
+this session.
 
-1. **0.14.0** shipped 2026-12-03 (COMPLETED.md): the stack's Boost 1.92.0 and the reassembly fix.
-2. **The next minor (0.15.0)**, when Dannan is called again:
-   - Atomic commit across replica sets (26): Kvasir step 3 and every multi-key write in Mimir. Its
-     intents live in register values (item 2, shipped in 0.13.0). The design is Mimir's proposal
-     with Kvasir's corrections.
-   - As additions, the crypto an SSH server needs, as wrappers over OpenSSL (Ilmarinen, the
-     maintainer's yes, 2026-11-29): ML-KEM-768 for the mlkem768x25519-sha256 hybrid key exchange,
-     SHA-512 and HMAC-SHA-512, OpenSSH's chacha20-poly1305 (its two-key construction, not RFC
-     8439), and SSH key-format helpers (Ed25519 and P-256 public keys and signatures to and from
-     SSH's wire forms; RSA only where an external client forces it, per the no-RSA rule).
-     Kept with no consumer (see 0.15.0 below).
-   - As additions, OpenAPI against the route table (stack plan item 24's notes; Ilmarinen, the
-     maintainer's yes, 2026-12-02): a documented read-only route table on `http::Router` (method
-     and pattern per route; `Router::routes` stays internal), and
-     `http::check_openapi(const json::value& document, const Router&, prefix)` reporting each route
-     under the prefix missing from the document's `paths`, and each documented path and method with
-     no route. `{name}` segments compare by position, not name; a `{name...}` tail is one templated
-     segment; no `servers[].url` prefix and no HEAD implied by GET (Ilmarinen confirmed the shape).
-     Ilmarinen's item 10 test waits for it.
-3. **Then: the SSH server listener** (Ilmarinen, the maintainer's yes,
-   2026-11-29), generic, beside listen/ and the HTTP core: the transport (RFC 4253) and key exchange
-   with rekeying, user authentication by public key decided by a callback into the hosted system
-   (Dannan keeps no key list), and the connection protocol (channels, windows, exec requests, exit
-   status); the carrier's limits and RateLimiter and Backoff for failed sign-ins. Ilmarinen keeps
-   what is git's. No libssh (its own event loop breaks the executor rule). The interface goes to
-   Ilmarinen to read against its design before any of it is written.
-   Ilmarinen no longer needs it or 0.14.0's SSH crypto (2026-12-02): SSH is shared on every host
-   and the hosts' own must keep working, so Ilmarinen serves git over each node's own OpenSSH
-   (a git user, an AuthorizedKeysCommand asking ilmarinend, a forced command). No other project
-   has asked for either. The maintainer keeps both in the plan (2026-12-02), for a later consumer.
-3. **Then:** selective channel interest (31: Lir), and the stack plan's third minor (3, 4, 5, 22).
-   After those, unless a waiting project says one blocks it: DTLS and UDP for `dannan::listen`;
-   the peer-witnessed high-water mark (it also covers the hybrid clock's restore without custody);
-   loader promotion at the peer (its design to Macha first); Kvasir's sync-free current read
-   (needs its simulator run of crashes between the read's promise and a lower-ballot accept).
-4. **Documentation**, the maintainer's gate (2026-11-23): no release is tagged without Doxygen
-   comments, guides and examples for everything it adds or changes; the backfill of the rest of the
-   public API continues header by header, each joining the gate's input (docs/CMakeLists.txt) as it
-   is done.
+**0.15.0 (P0)** is on branch `feature/crypto-ports`, in `build/wt-crypto`, pushed to origin and forge.
 
-**Open, each pinned before anything is changed:**
-- A retiring session can close "peer closed" instead of "retired" (found 2026-11-30, present in
-  0.12.x): once both ends have retired, the peer closes as our notice lands, and our read can take
-  the EOF before our write's completion settles us as retired. Likely fix: an EOF after both
-  retired closes "retired". Wants a deterministic test (the order of two handlers on one strand)
-  and the maintainer's word. (The other half, a close read before our own retire write completed,
-  was fixed on 2026-12-01.)
-- Seen once each, unseen since: LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound
-  (CI run 43900791401) and ChildProcess.ChildrenStartOnManyThreadsAtOnce's TSan hang (CI run
-  44116803795).
-- Dannan's two Dependabot pull requests (actions/checkout 4 to 7, codecov-action 5 to 7), held.
-  (dannan-boost's own were landed on the maintainer's word, 2026-12-02.)
+**Recovery and `forget()`: done (COMPLETED.md).** What remains:
+- `fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is held, has no version, and becomes a release only if Mimir
+  needs a change here. Mimir's 0.3.0 stays on 0.14.x; it moves to `recover()` when it repins to 0.15.0.
+- Known limits, documented: a machine suspended clock and all can still count a stale promise; two moves out of one set that each
+  hold one acceptor block each other.
+- **Owed to the gate report: all members restarting together**, with the tests that show it: `Recovery.MembersThatKeptTheirState*`
+  and `Recovery.MembersThatAllLostTheirState*` (confirm in the head's log that they ran). The upgrade page
+  says that a member that recovers takes at least 11 s longer to vote, that a shorter deadline is refused, and in one sentence that
+  with every member's state lost `recover()` ends at its deadline, and what the operator does then.
 
-## Standing rulings
+- Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
+  when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
+  in two copies detects a damaged tail (its option 2), as treating every dropped tail as lost state
+  would leave a whole cluster unready after a power cut: `recover()` needs a majority of ready peers.
+- **Told (2026-12-10):** Mimir (ask both peers; list names holding only a promise, which
+  `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
+  the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
+  recovery). All three know that B has landed (4372dbd).
 
-**Gates** (the maintainer, 2026-12-01; CLAUDE-STYLE-2026.md under Tests):
-- A branch or a patch gets a release build and the suite on the cluster; its sanitizers run on
-  hosted CI. The full local matrix (ASan, UBSan, TSan, fuzz) runs once per minor release, plus
-  reruns until a finding from that run is fixed, and to hunt a bug; never on branches or to confirm.
-- No test is run more than 10 times; a suspected flake is made deterministic by reading the code.
-- No patch release until a downstream project needs one (0.13.1 was Macha's).
-- Context (the maintainer, 2026-12-03, replacing the 200k hand-off rule): auto-compaction runs at
-  200k; a hook asks once, at about 170k and again after a compaction, to "Rationalise TODO and
-  docs, and prepare for compaction". Then bring this file to the current state with a short
-  "Resume here", move finished items to COMPLETED.md, update the docs the work touched, record
-  decisions, and carry on.
+**Then the rest of 0.15.0, in order. Each step is test first.**
+Steps 1 to 7 are done (COMPLETED.md). Left of them:
+- The partition's note to Lugh and Macha is owed (the text is in COMPLETED.md's entry).
+- The audit's items that the IoC check does not cover, still open: raw sockets (6), `Session::create` (9, needs a ruling), the hosted
+  Context (10, 11, the maintainer's call), `std::mutex` beside `contract::Lock` (12), the lifecycle audit (14). The threads components
+  start themselves (5) are on its list as debt.
+- Reported to the maintainer and left as it is: `supervised_loop` without `SupervisedThreads` never resets its backoff, which
+  supervised.h says; a Node's own loops all have them.
+- Argon2's `failed` verdict has no test: only a failed allocation reaches it.
+- The atomic commit's design is [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), admission's
+  [`2026-12-10-admission.md`](2026-12-10-admission.md).
+- If the HTTP upgrade's stream changes shape, Ilmarinen is told first.
 
-**Where things are built and tested:**
-- The Pi 5 cluster only (build-1, build-2, build-3, build-4; `ssh root@<ip>`, the claim board names
-  them). No builds or tests on the Mac without asking the maintainer first (2026-11-17, the macOS
-  gate included); editing, git, gh, reading CI logs and clang-format are fine.
-- No preferred node (see Workflow below). All four boot a 4K-page 48-bit kernel, so ASan, UBSan and
-  TSan run everywhere. Docker on build-1 remaps container users: a bind-mounted tree needs
-  `--userns=host`.
-- Hosted CI (`.github/workflows/ci.yml`) runs on develop and main only: release, clang, ASan, TSan,
-  coverage, abi, deb, package and docs, on Debian x86-64 and arm64. To run it on a feature branch,
-  add a temporary commit putting the branch in `on.push.branches`, and drop it before the merge.
-  Its logs come down with `curl` and `gh auth token` into `build/ci/`. CodeQL is a separate run.
-- node-one and node-two, which run Macha: anything on them needs the maintainer's word.
+8. **The docs, the restart-together procedure, and the gate.**
+   - The malformed-DER branches of `X509Certificates` are covered (COMPLETED.md). For the report: `der_header`'s other refusals cannot be
+     reached through `Certificate`, which has parsed the bytes already.
+   - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
+     reading, or also Agreement's and Registers' quorums? From the code, only the reading: CASPaxos
+     counts its own replica sets. `SimNodes.ADrainThenASplit*` shows it. (2) Which test shows a node that gave notice, then
+     returned during a split unseen? It can vote on its own side, the documented return limit.
+     `SimNodes.VotesTakenBackDuringASplit*` shows it. The design's other two promised tests are there too (a split longer than the
+     silence timeout; a node left alone by two that drained): `ASplitLongerThan*`, `ANodeLeftByTwo*`. All green 2026-12-11.
+   - **The headers' documentation: done for 0.15.0** (COMPLETED.md). What 0.15.0 neither adds nor changes is the backfill, 1489
+     declarations in the older headers (`build/docs-remote.sh list` in `build/wt-land` counts them on a Pi).
+   - **docs/upgrading.md** is written and its commands tried in order on 0.14.2's state (COMPLETED.md).
+   - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
+     `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
+     of 2026-12-10, relayed by the coordinating session; the steps are in
+     `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step.
+     0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. The wire, the algorithms and the
+     standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. What steps 4 to 7 add is in,
+     and it is read whole against 0.15.0. Left: a last look before the tag, if the gate changes anything.
+     Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
+     integration route, contract, outside standard with honest conformance (the cryptographic
+     ones included), package, dependency, component and document, with real limits and non-goals,
+     each claim taken from the code or docs. Its path goes to the coordinating session before the tag.
+     It points, it does not embed (the maintainer's later ruling, relayed by the LLMS.yaml
+     session): one `interfaces` entry per contract a consumer would choose to build against, a
+     sentence or two and a `specification` naming the full reference, never classes or members.
+     Where no reference exists, point to the public header directory and report the gap. At most
+     1,000,000 bytes (the maintainer; its specification 0.2.0, section 6.4 for the rule above).
+     Standing from then on: a schema improvement found here is suggested to that session (what it
+     is, a real example, who would use it), never holding work for an answer; a field of our own
+     begins with `x-` until the maintainer has reviewed it.
+   - **amd64 packages, straight after the tag, not holding arm64** (the maintainer, 2026-12-10: "we need
+     intel versions of all the packages - and all the versions of all the packages"; relayed, rules in
+     `../private-project/build/intel-packages-order.md`). Dannan's published versions all have them.
+     The workflow is written (`.github/workflows/packages.yml`, docs/packaging.md) and has never run: its
+     commands are tried in a debian:trixie container on a claimed Pi before the tag (done for arm64, COMPLETED.md; the script
+     wants a bundle with a branch `trial` beside it, and leaves the tests to the gate), and it can be
+     started only once it is on the default branch. Its artifact is copied to tomcully-apt/incoming.
+   - The repin notes say that other projects' simulated tests may change timing (efe1126).
+   - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
+     the maintainer to publish apt, and tell every consumer.
 
-**Release rules and mechanics:**
-- Tags, `main` and the apt upload need the maintainer's word; develop and feature branches are
-  pushed freely. Features land on develop as one squash commit.
-- A patch is a `fix/<name>-<minor>` branch off main, merged to main as "Merge fix/... for x.y.z",
-  tagged there, then squashed onto develop.
-- The version commit changes CMake, README, CHANGELOG, COMPLETED and ACTIVE, and
-  `debian/control`'s library package when a minor starts.
-- The `.deb`s CI builds before the tag exists come out versioned `<last>+gitN`. After pushing the
-  tag, re-run main's whole run (`gh run rerun <id>`), then download that attempt's artifacts by id
-  into `debs-<version>/ci/`.
+   - **Hosted CI exists, runs on develop and main only, and passes** (the maintainer, 2026-12-10, as
+     corrected: "There absolutely should be Github CI. But it should work properly."; relayed by the
+     coordinating session, whose order file holds the rules). ci.yml's `pull_request` is gone on this
+     branch; check every trigger against the order when 0.15.0 lands (push to the two branches, and a
+     schedule that passes; sanitizers, fuzzing and the matrix stay on the Pis). CI and CodeQL pass at
+     main's tip, and CI must pass on develop when 0.15.0 lands (CodeQL has no develop trigger); Hunt stays disabled. A failing workflow is
+     off only until its cause is fixed. Every workflow is disabled before the rewrite's force push,
+     and CI and CodeQL enabled after it. Then report each one's runs to the coordinating session.
+   - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three", relayed by the
+     coordinating session). Rehearsed clean (COMPLETED.md); `build/rewrite/full.sh` does it all again in about 12 minutes: `rewrite.py`, then the
+     proofs `verify.py`, `treediff.py` and `spellings.py`. One pass over every ref, names by `replace.txt` in every file and message, cited ids replaced.
+     Commits added later leave the new ids of the older ones as they are; a changed rule does not. The rules hold the live hosts, their aliases, the build
+     machines, example.net (to example.net) and the projects that are not public, from the coordinating session's list (2026-12-11); no
+     private address is in the history; git.tomcully.com stays. 1) The current files are cleaned by the same pass; check their format after it. 2) Keep a local bundle of the old history,
+     never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
+     notes change with it (`rewrite.py`). Both servers' refs as of 12:04Z are bundled under
+     `../backups`; made again just before the push. 3) Compare every branch tip and tag with the old (`treediff.py`: the trees may differ in
+     notes, comments and cited ids alone; a line of code goes to the coordinating session first), and search every version, commit message and
+     tag text (`verify.py`, `spellings.py`). Then check and docs once on the rewritten head; no suite again (agreed 2026-12-11). 4) The maintainer has approved the force push to both servers (2026-12-11). 5) Within the hour of the push, send Manannan and Lir the
+     map, and the coordinating session the old and new ids of 0.14.0,
+     0.14.1, 0.14.2 and the 0.15.0 commit. Outside the notes the names stood in comments
+     alone (three tests and cmake/DannanBoostCheck.cmake), read 2026-12-11; they are out of the head.
 
-**Boost:** the stack's Boost is 1.92.0 exactly, from `dannan-boost1.92-dev` (Dannan owns
-`../dannan-boost`; a new Boost is taken there first, `docs/packaging.md`). `dannan/json/json.h` is
-public and is Boost.JSON's own types: a consumer uses the Boost Dannan was built with and links
-Boost.JSON's compiled part only from libdannan, never its own copy.
+**Lugh's 0.15.0 needs** (answered 2026-12-07): everything from step (c) and step 3 is on the
+branch (the Evp signers, verifiers, hash, HMAC, AEAD and HKDF ports, Argon2id with `verify`,
+SystemEntropy, `dannan-custody upgrade`, ML-DSA-65 identity and handshake v3, the TLS group list
+at both ends). The free identity functions stay as kept code. The sanitized -dev packages are
+0.16.0's.
 
-**Dependencies:** read Boost's, OpenSSL's and yaml-cpp's newer releases against Dannan's code (the
-maintainer, 2026-11-20).
+**0.16.0, after the 0.15.0 tag:**
+- To decide: a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read the steady clock; and
+  Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
+- `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
+- `agree::Registers` takes a caller's slot function, defaulting to `slot_of` (Mimir's ask; the
+  maintainer, 2026-12-08).
+- Lir's prefix guard, after transact: write or clear one register only if nothing under a name
+  prefix changed since revision R, absent names and phantoms included (ruled 2026-12-07).
+- **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
+  reports: each route under the prefix missing from `paths`, and each documented path and method
+  with no route. `{name}` segments compare by position; a `{name...}` tail is one segment; no
+  servers prefix; GET does not imply HEAD. Ilmarinen's item 10 test waits for it.
+- **D11 constants**, if ready: Aonbharr's `MemoryOwner` range (beside Dagda's 257-271 and
+  Ilmarinen's from 272) and its block of message types from 512, in the registry header.
+- **A clock offset has an age** (Lugh, through the coordinating session, 2026-12-11; by reading, not reproduced). `judge_clock()` counts a
+  silent member by its last offset, measured with this node's clock as it then was, so a mended clock stays out of bounds until enough peers
+  return, and a host that writes alone cannot stamp. Nothing calls `ClockOffsets::forget`. Wanted: the red test first; samples that expire or
+  go when a peer is no longer active; the age readable by a host, as Lugh must refuse to sign on a wrong clock.
+- **`http::Client` takes `localhost` and literal addresses** (the coordinating session, 2026-12-11; Louhi needs it). The hosts file only if a
+  second project asks.
+- **`sim::Disk`: a failed sync whose bytes stay readable** (Dagda, 2026-12-11; proposed, to confirm). Linux may mark the pages clean: reads
+  return them, the next sync succeeds and writes nothing, a power cut loses them. The fixture only drops them or keeps them dirty. The rule: a
+  later sync keeps only what was written again, by byte range. Dagda wraps its own until then.
+  - By reading, Dannan's files are not exposed: `durable_file.cpp` renames a temporary only once its sync succeeded, and nothing durable is
+    an appended log opened again. Not settled: a directory's sync that fails after the rename, as a restart in the same boot then reads a
+    name that may not be durable. The clock is not exposed, as a restart issues no stamp before it has written a new ceiling; the sealed
+    counters' `read()` is open. To be tested with the mode; proven to lose data
+    before the tag, it is 0.15.0's.
+- Lir: DTLS and UDP for `dannan::listen` stay unscheduled until a consumer needs them; the
+  helper's retire command (`lir-node --retire` carries it until then).
 
-**From the maintainer's rulings (2026-11-15):** anything that can use agreement waits for it (no
-stack project builds its own consensus); the `ack_level` names are ephemeral, persisted, decided,
-replicated; the sim harness is built once, in Dannan.
+- **Agreement: different slots of one space served at once** (Dagda, 2026-12-10; for Kvasir and Ath;
+  proposed, the maintainer to confirm). Read, not measured: `Space::next` runs one request at a
+  time, so a space has one keep in flight and a durable store cannot share a sync.
+  - Shape: offered only to a store that says it allows it, off by default; order kept within a slot.
+    A virtual on `AcceptorStore` changes the ABI, hence a minor.
+  - Each request touches one slot, so none found needs the space quiet. A store must raise its floor,
+    never assign it; `MemoryStore::keep` assigns, so it changes before it may opt in.
+  - Today's way round: keys split over several served spaces whose stores share one log.
+- **Fanout: dropping many subscriptions costs the square of their number** (Lir, 2026-12-10; proposed, the maintainer to confirm).
+  Measured by Lir on 0.14.1: 10,000 subscriptions on one channel take more than 45 s to drop, with every io thread in
+  `Fanout::unsubscribe`. Confirmed by reading: each subscribe and unsubscribe copies, sorts and encodes every prefix left on the channel,
+  under `_advertising` (`Fanout::readvertise`). Proposed: one advert for a burst of changes, so no caller changes; what a returned
+  `subscribe()` promises about the advert is to be kept. A test that counts the adverts first.
+- **Agreement: a message too large to send is told as silence** (the same question). An accept over the
+  session's outbound bound (120 MiB at the defaults) is refused before it is sent, `send_accept_to`
+  drops the reason, and the change retries to its deadline. Report it at once, naming the bound; a
+  failing test first. `max_value` (256 MiB) is above what a default session carries, and a transfer's
+  accept has no byte bound. Proposed, the maintainer to confirm.
 
-## The one rule
+**Who waits on what**
+- **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
+- **Ilmarinen, Manannan, Aonbharr**: 0.14.2 on apt.
+- **Lir**: atomic commit (0.15.0), then the prefix guard and the fanout item (0.16.0; it builds nothing until they ship); the
+  helper's retire command and DTLS/UDP after them.
+- **Mimir**: atomic commit and node admission (0.15.0); the Registers slot function (0.16.0);
+  repins at 0.15.0 as a whole-cluster restart.
+- **Macha**: starts its PQC step 4 from the 0.15.0 tag.
+- **Dagda**:
+  - its 0.9.0 takes the clock removal (05d2a0f) and the Ports commit (6d8b2ca), after its 0.8.3;
+    its gate waits on the 0.15.0 tag;
+  - its v2 store-key pin comes with its v20 migration.
+- **Ilmarinen**: U1 in 0.15.0; check_openapi in 0.16.0.
+- **Manannan**: moves `dnssec.nsec3` onto `crypto::Relaxation` (on 54be95c).
+- **Aonbharr**:
+  - D11 in 0.16.0;
+  - after 0.15.0, the D-list below. Its `rfc9110_cases.h` are the acceptance cases for D1 to D3.
 
-**Macha is ported onto Dannan and Dagda with no loss of function.** Not
-"no regression a test catches": every behaviour Macha has today, whether
-a test names it or not, is still there once it runs on the two libraries,
-and a Macha user, operator or client cannot tell. "Unchanged" is defined,
-not felt: the correctness gates in `macha/VALIDATION.md`, the crash matrix
-in `macha/docs/durability.md`, every route in `macha/docs/api.md` and
-every contract in `macha/TODO/CLIENT-CONTRACTS.md`, the config schema as
-`macha.yaml.example` and the config golden define it, every field of
-`GET /api/v1/status` and its sub-resources (the Status golden), the FUSE
-behaviour, the tools, the plugin loading and build-identity refusal,
-`build/deploy.sh` and the rollback directories. The inventory lists the
-rest, with how each is proven, and a port step that cannot name the proof
-for a behaviour it touches does not happen.
+**Owed to others**
+- **Lir**: a review of slow peers.
+- **Louhi and Kvasir**: they must be told that decoding has been lenient by default since 0.13.0.
+  - A token must pass `encoding::Strictness::canonical`.
+  - A caller that relied on a malformed percent escape throwing passes
+    `MalformedEscape::refuse`.
+  - The coordinating session relays this when they are next up.
+- **Macha**: D1's design note, after 0.15.0.
 
-**Dannan is written from the design, not transcribed from Macha.** Its
-shape, names, namespaces, style and tests are its own from the first file.
-Macha's code is read for what it does, where the inventory points, and
-never copied; a Dannan test comes from the design, the laws and the
-inventory row, and is written before the code. Where the design and
-Macha's behaviour differ, the behaviour is the plan (the maintainer, 2026-11-05).
+**Waiting on the maintainer**
+- **0.16.0's two agreement items** above, Aonbharr's Host and absolute-form work, and `sim::Disk`'s new mode: confirm.
+- **Dependabot:** Dannan's two pull requests (actions/checkout 4 to 7, codecov-action 5 to 7) are
+  held.
+- **The open defect:** a retiring session can close "peer closed" instead of "retired".
+  - Once both ends have retired, our read can take the EOF before our write's completion settles
+    us as retired.
+  - The likely fix: an EOF after both ends have retired closes "retired".
+  - It needs a deterministic test of two handlers ordered on one strand, and the maintainer's word.
+- **Held until the maintainer says:**
+  - anything on node-one or node-two, the cutover included;
+  - the Pi baselines;
+  - the real IGD run;
+  - the AthenaSIP port (step 11);
+  - cloud spend for a chaos cluster;
+  - Dannan's RetainedMemoryLedger beside Dagda's arbiter and IoReserve.
 
-The wire is Dannan's own, versioned from 1 (Decisions, 2026-11-03 night):
-nothing of protocol 23 or layout v18 binds it, and "No byte moves" and the
-protocol-23 two-process test went with that decision. What must not move
-now is Dannan's own wire across its releases: a cluster upgraded node by
-node mixes versions, as the 0.5.3 and 0.9.2 window does.
+**Seen once each, not since:**
+- LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound (CI run 43900791401);
+- ChildProcess.ChildrenStartOnManyThreadsAtOnce, a TSan hang (CI run 44116803795).
 
-## Waiting on the maintainer
+**Told by or owed to other sessions**
+- The coordinating session: 0.14.2's sha256s, then the readiness answer's design, then word of a green head.
+- Mimir: **an answer on values of 512 MiB**, the maintainer's word being that Mimir takes what Redis takes. `max_value` is 256 MiB,
+  compiled in (agree/wire.h); a session's `max_message_bytes` is 128 MiB and its outbound bound 120 MiB, the node's to set; an accept
+  goes whole, a fetch in 1 MiB pieces; a space serves one request at a time. So settings alone cannot do it. On 0.14.1, 8 MiB commits
+  in 0.6 s on loopback and 64 to 512 MiB fail at its deadline, cause unknown. Large values are to go into
+  Dagda in pieces, so the run with a longer `agree.first_round` is not needed (Mimir, 2026-12-11).
+- Dagda, Kvasir and Mimir were told on 2026-12-11 of `set_version` (given once, durably: corrected the same day), `replaces`, `txn_sweep()` and
+  `out_of_bounds()`. Dagda writes each slot's `served` version down at its first open on 0.15.0, and reads a state without one as having it. Mimir was told
+  to ask `Nodes::clock_in_bounds()` where it issues no stamp. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
 
-Each stops something; a session that has lost its context sees them first. "Resume here" lists
-the current asks; these stand longer:
+## After 0.15.0
 
-- **Held until he says:** anything on node-one or node-two, the cutover included; the Pi baselines and
-  measurements; the real IGD run. Each push and release is his word too (`origin` is
-  `git@github.com:tomdionysus/dannan.git`).
-- **The AthenaSIP port (step 11): not yet** (the maintainer, 2026-11-04). AthenaSIP is a direct consumer
-  meanwhile (2026-11-23: a dagda:// datastore and a dannan:// event system, one Dannan per node).
-- **Cloud providers and budget for the chaos cluster**, when level 0 is ready to be tried for real. Until then: the
-  compose cluster only (the maintainer, 2026-11-03), and no cloud spend.
-- **Under discussion with the Macha session, from the maintainer's 2026-11-05 ruling on disk limits:** Dannan's
-  `sched::RetainedMemoryLedger` and Dagda's `DataResourceArbiter` and `IoReserve` look like one admission mechanism
-  written three times, with different policies. It is not for now.
+0. **0.16.0 is the first minor after 0.15.0** (2026-12-07, the audit): the packaging below
+   first, then the prefix guard (Lir's, ruled by the maintainer 2026-12-07: write or clear one
+   register only if nothing under a name prefix was written or cleared since revision R, phantoms
+   and clears included; refused with the current revision, checked where the write applies),
+   then Aonbharr's D-list, then Kvasir's four asks behind it. `dannan::ssh`, on hold, takes
+   no number until it is taken up.
+   **CORS and Bearer tokens are asked for by more projects now** (the coordinating session, 2026-12-11): each admin UI becomes a Tir
+   Admin plugin, and every HTTP API needs both. They stay in 0.16.0. Dannan has no admin UI of its own and plans none.
+   **CORS in the HTTP core, proposed for 0.16.0** (the maintainer, relayed by the coordinating
+   session, 2026-12-10: "Every API needs to do CORS"; the console is a static page on its own origin
+   that calls each API with a Bearer token). `ServerOptions::cors`: allowed origins (empty by default,
+   which changes nothing; `*` or anything that is not an origin is refused at construction), request
+   headers allowed (Authorization, Content-Type, If-Match), methods allowed (PUT, PATCH and DELETE
+   included), headers exposed (ETag, and WWW-Authenticate, which carries Lugh's step-up challenge, RFC 9470),
+   the preflight's max age. The core puts the matching origin on every answer, a 401 and its own errors, /health and streams included, adds
+   `Vary: Origin` to what the handler set, and answers a preflight before any route, so without
+   authentication. No Allow-Credentials. Until then a service with one console origin can do it on
+   0.14.x: both headers in `default_headers`, and a preflight answered in `Router::fallback`.
+   The lists are Tir Admin's, from reading its client (2026-12-10); it is to try them in a browser
+   and say if they change.
+   **Bearer tokens, for 0.16.0's design** (the coordinating session, 2026-12-10). Each service accepts
+   its cluster's Lugh access tokens beside the session cookie. It leans to the header's parsing and a
+   verifier port in Dannan, the verifier in Lugh's client library, and the scopes in each service. It
+   asks which part belongs where; to be answered with the design.
+   **The check makes a service state its own scope**, beside the signature and the audience, with no way
+   to leave it out by accident (the coordinating session, 2026-12-10, from Tir Admin, confirmed by Lugh):
+   each token Lugh gives the console names the audiences of all the console's services, so only the scope
+   keeps a token fetched for one service's plugin out of another. So the required scope is an argument
+   without a default, and a route that needs none says so in words. The rule is in tir-admin's
+   docs/plugins.md, "Serving it". Nothing seen against its living in the HTTP core.
+   **An IoC check helper in the testing library, for 0.16.0** (the same). Lugh and Louhi each wrote the
+   mechanism (comments blanked, forbidden names matched, the root and adapters exempt), and Dannan's
+   `ioc_check_test.cpp` is a third. One copy here; each project keeps its rules and exemptions.
+   Mimir will bring a design on `agree::AppliedWindow`'s bounds (1,024 operations in 120 s on one key)
+   after its 0.2.1.
+   **A bound on exchanges in flight per client** (Aonbharr's D14, 2026-12-11; placed in 0.16.0 by the coordinating session). Off unless
+   set, refused before any handler, the place given back however the exchange ends. Behind a proxy every client has one address, so a
+   forwarded one counts only from a proxy the service names; the server's own 503s, from either limit, can be counted by the
+   service. Open: an IPv6 address or its /64, and 503 or 429.
+   **A readiness answer beside `/health`** (from Ilmarinen, the same day). `/health` is answered before the limit is checked, so a
+   full server stays up in a load balancer. Proposal owed: `/health` stays liveness, as one that failed under plain load would take
+   every node out at once; a separate answer says whether the server has room.
+   **A counter of requests refused at the in-flight limit** (Ilmarinen's figures, through the coordinating session, 2026-12-11),
+   readable beside the in-flight count and the limit. Done with the bound per client and the readiness answer.
+1. **`dannan::ssh`. On hold, with no consumer.**
+   - What it would be:
+     - RFC 4253 transport;
+     - RFC 4252 publickey authentication, with the decision left to the host;
+     - RFC 4254 session channels;
+     - kex `mlkem768x25519-sha256` only, AEAD ciphers, no RSA.
+   - The SSH crypto would come as adapters behind the ports: ML-KEM-768, SHA-512 and its HMAC,
+     OpenSSH's chacha20-poly1305, and the key formats.
+   - Already agreed with Ilmarinen:
+     - Ed25519 and P-256 client keys are relaxations, with a WARN on each sign-in and a refuse
+       setting;
+     - the host key is passed in by the hosted system;
+     - bounds on the auth deadline and attempts, rekeying, channels, packet and window sizes, and
+       keepalive;
+     - `authorize` takes a Deadline;
+     - Channel adds `exit_signal` and the peer's address.
+   - Why it is on hold: the maintainer chose sshd's AuthorizedKeysCommand plus a forced command,
+     which U1 serves.
+2. **Aonbharr's requests**, in order, each with a design note first. The full list is
+   `../aonbharr/TODO/2026-12-06-requests.md`, section "Dannan".
+   - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. A read answers
+     `contract::Outcome<Bytes>`, and empty means the end.
+   - **D2**: RFC 9110 13.2.2 and `evaluate()`.
+   - **D1**: ranges, multipart and If-Range. It follows Macha 0.97.2's rules, with the range bound
+     a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
+   - **Host and the absolute form** (found 2026-12-10, read in `http/server.cpp`, `headed()` and
+     `parse_target()`; not yet proven by a test; proposed beside D1 to D3, the maintainer to
+     confirm as it changes what is accepted). RFC 9112 3.2: an HTTP/1.1 request with no Host, or
+     any request with several or an invalid one, is answered 400; today it is served. RFC 9112
+     3.2.2: an absolute-form target is accepted and its authority replaces Host; today it is 400.
+     `Exchange` gains the effective host.
+   - **D5**: Accept-Encoding.
+   - **D7**: `UrlSigner` on the Mac and Kdf ports.
+   - **D4**: `listen::CertificateSet` by SNI.
+   - **D6**: the pooled, streamed client behind `http::Requester`, with `BodySource` request
+     bodies. It absorbs the old step "G1: `http::Client` streaming", which was mislabelled: G1 is
+     Dagda's large objects, and Aonbharr's pull-through needs D6, not a separate client stream.
+   - **D10**: strict reads from a non-voter.
+   - **D9**: an observer role, with its proof first.
+   - **D8**: HTTP/2 by nghttp2.
+3. **Selective channel interest** (31, for Lir), and the stack plan's third minor (3, 4, 5, 22).
+   Also for Lir: a retire command in the node-program helper (`<name> retire NODE_ID` over a
+   stopped node's state, refused while it runs), asked 2026-11-25. It retires membership only.
+   Dagda's node retirement (its plan, 2026-12-07) removes canonical hosting and leaves membership
+   alone, so a node that hosted runs Dagda's retirement first, then this.
+   **D13, a record of each exchange once it has ended** (Aonbharr, 2026-12-10, for its access log; the
+   maintainer to confirm, as it is new API): checked, the server has no such hook, the core's own answers
+   reach no handler, and a handler cannot learn what was sent after `respond()`. Asked of Aonbharr: a
+   head that never parsed has no method or target, and "whole" means handed to the socket.
+4. **Kvasir's four asks** (2026-12-07), behind the D-list:
+   - named subcommands in `run_node_program` (`kvasir serve`, `kvasir check-config`);
+   - a default listener port declared in a hosted system's spec, overridable by config;
+   - what a drain past its deadline does, documented and tested: which connections are cut, which
+     completions are called with what status, in what order;
+   - PTR lookup with forward confirmation in `dns::Resolver`.
+5. **Unless a waiting project says one of these blocks it:**
+   - DTLS and UDP for `dannan::listen`;
+   - the peer-witnessed high-water mark;
+   - loader promotion at the peer, with its design going to Macha first;
+   - Kvasir's sync-free current read, after its simulator run.
+6. **Placement with transfer** (the membership ruling, 2026-12-08; unscheduled, not started).
+   Placement today is computed: rendezvous hashing over the roster, so a join changes the replica
+   set it names for a slot at once, and nothing moves the slot's state first. Needed: a placement
+   change that is staged, so the new replicas get the state, the old set is fenced, and only
+   then is the new set named, with evidence and a deadline. Mimir's requirement (confirmed
+   2026-12-08): the new replicas hold the slot's state before they are named, and no write commits
+   on both sets. Mimir is auditing what Dannan and Dagda already do so that it can drop its own
+   copies; any gap it finds comes through the coordinator. Design note first, and settle with
+   Dagda which half is whose (likely Dannan the staged, fenced placement and its notice; Dagda
+   the data movement for what it stores). Its release falls after 0.16.0's frozen list unless the
+   maintainer puts it earlier.
+7. Mimir's notice ceiling (2026-12-08): no change needed; `agree.notice_ceiling` is a node setting
+   (16 KiB is only its default), so Mimir sets 64 KiB alike on every node.
 
-The first cutover's settled rulings (2026-11-05: deadlines, thread rows, DIAG lines, bounds, disk limits) and the
-earlier settled questions are in `COMPLETED.md` ("Moved here from ACTIVE at the 2026-11-19 rationalisation", and
-"Settled questions moved from ACTIVE, 2026-11-18").
+**After the mission (0.15.0), first:** link, don't copy (Decisions). Package sha1dc as
+`libsha1dc-dev` (its own stack repository) and link it. Rewrite test/package/boost-first to use an
+installed prefix, and remove FetchContent from docs/building.md and docs/packaging.md. Ship
+`libdannan-asan-dev` and `libdannan-tsan-dev`. Tell Dagda, Macha, Aonbharr and Ath the package names
+once they are on apt.
 
-## How to prove it
+## State
 
-Two gates, and both are run.
-
-**Dannan's own gate**, every commit here.
-- Hosted CI on every push: Debian 13 x86-64 and arm64, with release, clang, ASan, TSan, coverage, abi, deb and
-  package jobs.
-- Locally, on a claimed Pi: `dannan_tests` (`-DDANNAN_BUILD_TESTING=ON`; run the binary, not `ctest`), with the
-  counts recorded in `COMPLETED.md` and never lower. A test is never deleted. Time is injected and nothing sleeps.
-- Sanitizers before a release, or to hunt a bug that cannot be pinned any other way: ASan with
-  `ASAN_OPTIONS=detect_container_overflow=0`, TSan with
-  `TSAN_OPTIONS=suppressions=$PWD/dannan/test/tsan-suppressions.txt`.
-- A wire change is also run against the previous release's `dannan-node`, as `build/mixed-version.sh` does for 0.5.3
-  against 0.9.2.
-
-**The port gate** is Macha's, in `../macha` on the Pis: its suite with counts equal or above, the config golden,
-the Status golden, the route list, the plugins, the install, the diff reviewed with every content change named, and
-the inventory updated. The live nodes are never both down at once. Macha's runbook adds the two-version smoke test
-before the first node.
-
-For AthenaSIP (step 11, not yet): `./build-tests/athenasip_tests` with Redis and MQTT set, then
-`test/e2e/cluster.sh` with the second node behind CGNAT and no public address (`docs/testing.md` there).
-
-## Principles
-
-1. **Dannan is the network layer, the virtual PHY and MAC.** It owns
-   reachability, lanes and channels, membership and capabilities, node
-   identity and scope, placement as a pure function, work classes and
-   budgets, supervision, time and status. It stores nothing for anyone.
-2. **Dagda is a separate library and a peer**, one hosted system among
-   the others, not a floor under them: objects, claims, GC, the trie,
-   opaque heads, leases, domains. A node may run Dannan alone.
-3. **The membership test**: a thing is Dannan only if every hosted system
-   needs it identically and none needs it in its own shape. What fails
-   stays out permanently.
-4. **Hosted systems never address one another**; they share objects, heads
-   and channels. HTTP and client protocols are theirs.
-5. **The four laws and five disciplines** (`docs/principles-and-laws.md`,
-   stated in Dannan's own words for a network layer since 0.13.0, the
-   stack's numbering kept) apply, cited by number. "Viewer" is a
-   hosted-system word; Dannan says foreground.
-6. **Every call carries a work class, a deadline and a principal, and
-   returns evidence**, never a boolean; no call waits without a deadline;
-   every completion is posted to the caller's executor, never run inline.
-7. **Limits are boundaries, not gaps**: no consensus, quorum, leader,
-   lock, transaction, uniqueness guarantee, global clock, exactly-once
-   delivery or cross-origin ordering; trusted non-Byzantine peers only.
-8. **Written here from the design; proven on Macha first, then
-   AthenaSIP**, which pulls from the opposite side; the door is right when
-   the next hosted system needs no core edit. A boundary is pulled on from
-   both sides as early as the plan allows: Macha links Dannan's transport
-   (step 3) before the rest of Dannan exists.
+- **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
+  1.83, and a patch to it would be cut from the `0.13.1` tag.
+- **Worktrees,** under `build/`: `wt-land` (`feature/exports`, landed; its `build/` holds the scripts); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-0142` (the held
+  recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
+- **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
+  run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
+- **The forge:** after each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
 
-Dated, from the design documents unless marked here, and not reopened
-without asking. A superseded decision stays listed, struck through in
-words, so a session does not re-derive it.
+- **Nodes whose clocks all disagree all stop stamping (2026-12-11, agreed with the coordinating session).** No majority says which clock is
+  right, and a reader that relies on the bound (`agree/operations.h`) would be wrong on every one of them. A host that would rather go on,
+  as Lugh's signing does, decides so for itself from the offsets and their ages. The clocks guide says what an operator sees and does.
+- **The export check is told Asio's names (2026-12-11),** rather than the library hiding them: they are Boost's and weak, and Dannan and its
+  host must share one copy. A strong symbol of the same name is still refused.
+- **An unreleased fix for a fault usable against a running service stays on this machine until its release (2026-12-11, from the coordinating
+  session),** with a bundle under `../backups`: the forge can be read without signing in, so a branch there is as public as on GitHub.
+- **The rewritten history is pushed to both servers before the tag (the maintainer, 2026-12-11)**, rather than 0.15.0 tagged on the old one
+  and its ids changed under whoever pins it. Dependabot's pull requests are left as they are.
+- **The rewrite is done by our own script, not filter-repo (2026-12-11, after Ilmarinen's):** filter-repo carries cited ids in messages
+  alone, and the notes cite over a thousand. A commit that cites another is rewritten after it, whichever branch that one is on.
+- **Private projects are "a private project" in the history, example.net is example.net, and git.tomcully.com stays (2026-12-11, the
+  coordinating session).** tomcully.com is a public site and stays; only its repository's name goes.
+- **The container that stands for hosted CI is given SYS_NICE and the host's user namespace (2026-12-11),** rather than its steps running
+  at nice 0 or the test being changed: the cluster's rule is nice 19, and `Command.ItRunsAtItsNiceValue` has to lower that to 7. The kernel
+  looks for the capability in the host's namespace, so under Docker's remapped root the capability alone does nothing (tried).
+- **An upgraded stream lets its connection go once that has ended (2026-12-11),** rather than the guide telling a route not to keep its
+  streams: keeping them is what a service with sessions does, and its destructors would never run.
+- **TSan's and ASan's whole suites run again on the final code (2026-12-11),** not only the 382 related tests: few files are built anew, and a
+  whole run on the tagged code needs no argument about what the last two commits reach.
+- **`SimNodes` gives a node's clock by an accessor (2026-12-11),** not by a wider `configure` hook: the hook's shape stays as its users have it,
+  and the clocks are there before any node starts. Into 0.15.0, as it is 0.15.0 that took the clocks out of `NodeConfig`.
+- **A transaction's record is told to no hosted system (2026-12-11),** by notice, repair or recovery alike: the design says so of notices, and a
+  host cannot read it. Recovery still catches the acceptor up on it. The mend goes into 0.15.0, whose fault it is, before the suite runs.
+- **`.clang-format` names `DANNAN_API` under `AttributeMacros` (2026-12-11),** rather than the two lines being rewritten: clang-format 19 took
+  `struct DANNAN_API X {` for a braced initialiser, 22 does not, and with it both accept all 396 files as they stand. The format check is
+  run with 19, CI's version; the Mac's alone proves nothing.
+- **The gate's fuzzing is by libFuzzer with the library instrumented too, 5 minutes a target (2026-12-11).** Built with GCC a target is a replay
+  driver that finds nothing new, and with only the target instrumented libFuzzer has no coverage of the parsers to steer by.
+- **The docs gate takes new headers whole, and in older ones only what 0.15.0 adds or changes (2026-12-11)**, as 0.13.0 and 0.14.0 were
+  tagged. `storage/file_system.h` is on the gate whole although older, as the fault injector's overrides take their text from it.
+  `http/carried_stream.h` is not: it is internal and not installed.
+- **Atomic commit and admission land as two commits split by file, not by history (2026-12-11).** Their mends are interleaved, and only
+  `Admission`'s own files stand apart. The fixes to moves and former members go with the first, as transactions rest on them too.
+- **A constructor's documentation claims an exception only where the code throws one (2026-12-11).** Most components require their time
+  source and do not check it, so their headers say "required", and no check was added to make a sentence true.
+- **An internal function that a test calls is compiled into the tests, not exported for them (2026-12-11):** `http/head.cpp`, as
+  `macha_import.cpp` already is. An export made for a test would be interface a patch may not change.
+- **The ABI suppressions stay (2026-12-11):** std's and Boost's template instances are still exported, weakly, as the interface is marked
+  without a version script, so both are still noise to abidiff.
+- **The export check runs in CI's `release` and `clang` steps, not in a step of its own (2026-12-11)**: both build the library
+  anyway, and the two compilers may emit different instances.
+- **Doxygen reads `DANNAN_API` as nothing (`PREDEFINED`, 2026-12-11)**: expanded, it broke the parsing of every marked function.
+- **An upgraded stream may outlive its server or client, but not the io context they ran on (2026-12-11).** upgrade.h states it as the
+  contract, with no guard. Reason: its socket and strand are the context's own objects, as with any Asio stream.
+- **The upgrade page promises no way back from 0.15.0 (2026-12-11).** 0.14 cannot open a version 2 custody, and putting back an older
+  copy of the sealed counters could repeat a stamp. So docs/upgrading.md offers no rollback, rather than one nobody has tried.
+- **`dannan-custody ceiling` takes no lock (2026-12-11).** Every state file is replaced whole by a rename, so a read beside a running node
+  sees whole files; taking the lock would write to the directory, and refusing would hide the ceiling of the node asked about.
+- **The HTTP client's connection shares its exchange's strand (2026-12-11)**, `ConnectorConfig::strand_per_stream` off. Reason: everything of
+  one exchange is then in one order, and an upgraded connection is told why it ends before the connector closes it.
+- **A joining node that asks for a value after a finished move is not waited for (2026-12-11).** The run's own change goes out at once, above
+  the move's ballot; the node lags like any minority until a read, a catch-up or a change gives it the value. Sending the value whole
+  at first would undo what the catch-up before a move is for.
+- **NIST's vectors are kept as they were generated, outside the formatter** (2026-12-11): folded, each case is hundreds of lines that no
+  one reads and every later change of a formatter touches.
+- **A refused certificate is named for what it is** (2026-12-11, agreed with the coordinating session). `identity::free_of_rsa` stays the
+  one judgement, and `identity::refused_algorithm` only words it, so the two cannot come to differ on what is taken. Reason: an ML-DSA
+  certificate refused as "RSA" sent Aonbharr looking for RSA that was not there.
+- **A sealed counter's held value moves only once its write is durable** (2026-12-11, agreed with the coordinating session), and a re-seal
+  keeps the old key until then. Reason: a caller refuses older state, or issues stamps, on the counter's word, and a value that is only in
+  memory is lost at the next start. A note stays readable at once, by its own contract.
+- **A check that finds nothing to check fails** (2026-12-11). Reason: `git ls-files` in a tree without its .git lists nothing, and the
+  format step passed on it.
+- **The HTTP upgrade's shape** (settled 2026-12-10). `http::UpgradedStream` is a port, as `Requester` is, so a consumer tests against
+  its own, and `http::Upgrader` is apart from `Requester`, whose fakes stay whole. No bytes is the peer's end. A read past its deadline
+  loses nothing, what arrives later being the next read's; a write past its deadline ends the stream, as part of it may have gone.
+  One read and one write at a time, a second refused. Letting the stream go closes it, a write in hand first. An upgrade that cannot
+  be leaves the exchange unanswered, so the handler answers as it likes. An upgraded stream is no longer an exchange: it leaves
+  `in_flight`, the idle deadline and the total, and the listener's limits hold. `Server::stop()` and `~Client` end it, so neither
+  waits for ever on one.
+- **One object owns an HTTP exchange's place and gives it back once, however the exchange ends** (2026-12-11), rather than a release
+  added to each way it can end. 5af5355, which describes the fault and is on both servers, stays as it is, with no rewrite for it (the
+  coordinating session).
+- **0.14.2 carries the HTTP server's two fixes alone, ahead of 0.15.0's work** (the coordinating session, 2026-12-11), because services
+  on 0.14.1 are exposed to the first. For the same reason nothing about it was pushed before its gate had passed.
+- **The `AppliedWindow` rework keeps its spans in 0.15.0** (2026-12-11): every rule of it has a test that fails without it. Its limit, a
+  false "unknown" and never a double apply, is documented; Mimir's count of drops is weighed for 0.16.0.
+- **The hybrid clock refuses once it is too far ahead** (the maintainer, 2026-12-11: "Refuse (Recommended)"). Once its stamp would be
+  more than `max_ahead` (5 s by default) past the machine's clock, `now()` throws `ClockOutOfBounds` until real time catches up. Such
+  stamps are refused by every peer anyway, so the node says so at once. Reads and other nodes go on. In 0.15.0.
+  As built: `issuing()` is false then too, but `clock_in_bounds()` and `true_time()` keep the peers' judgement alone, as the
+  clock itself is right again. The check `dannan.clock` reads degraded, not not_ready: such a node serves everything that needs no
+  new stamp, and clocks set fast together and corrected together would otherwise take every node out at once. A stamp received
+  in that state is still judged by the wall and admitted; the receipt carries the last stamp made, and none is issued.
+- **The agreement reads its deadline again before each thing it sends** (2026-12-11): when a value has been fetched, after the change
+  function has run, and before an accept is sent again whole. An answer already on its way that completes a majority still
+  counts, as it sends nothing new and tells the truth. A transfer's further sends are left as they are.
+- **Leftover transaction records are finished by a call, not a timer** (2026-12-11). Only an owner's death between its last give-back
+  and its clear leaves one, so it is rare; a timer would cost every space a listing of its names.
+- **The acceptor, not the writer, judges whether a move is making progress** (2026-12-11), by the steps it sees itself, in memory only.
+  The slot's promise outlives a settled move, so it cannot tell a live move from an old one; a writer that never met the move
+  would pass it anyway; and nothing on the wire or kept has to change. Each step renews one hold (`move_hold`, 500 ms, a setting;
+  0 turns it off), so a dead driver's move is passed once it is over. A move that takes no step holds the slot once in eight
+  holds, so one that gets nowhere cannot keep writers out.
+- **Cleared transaction records are purged in bounded batches, by a purge that declines a name holding a value** (2026-12-11).
+  Deleting a committed record before its intents are resolved would lose the commit. 64 names to a slot alone would be a large
+  bound over 8192 slots, hence the cap for the space; both are settings, as a host may want others. A batch that fails is left to
+  `txn_sweep()`, so a node's memory stays bounded while a replica is away. The sweep leaves a state that holds only a promise, as
+  an owner may be laying that record at that moment.
+- **Symbols are hidden by default and the interface marked `DANNAN_API`; no linker version script** (2026-12-10). An io context
+  passes between libdannan and its host, so Asio's service ids and per-thread call stacks must be one copy; a script that kept
+  only Dannan's names would split them. The export check allows weak std, Boost and yaml-cpp instances for the same reason.
+- **`Agreement::seed()` sends one slot to one joining node, and retries nothing** (2026-12-10). Several nodes go side by side as
+  several calls; a call made again sends only what is still lacked, so `Admission` can be what decides when. It loads each
+  lacked value alone, as no header says how large one is, and its batch is the wire's `max_piece`, not a setting.
+- **A seed is sent only from a settled record** (2026-12-10). While a move is not known to be committed, the older set may still
+  serve, and the node being seeded may be one of it, holding states that count.
+- **A finished move made again is not refused, but counts only the new set's nodes** (2026-12-10). A proposer that did not hear
+  its commit must be able to make the move again, and a refusal would leave it unable to tell; what must not count is a
+  straggler's old state, which may name what the new set has forgotten.
+- **Admission's catching up is pushed by the driver from its own acceptor, not read from a majority** (2026-12-10). A
+  seeded state is only ever compared by ballot and summary, so a stale one costs a resend and no safety; and a pull
+  would need a fetch by a node outside the set, whose refusal is what keeps a space founded onto some nodes theirs.
+- **The wanted set is placement over the agreed roster, `members()`, not over who is live** (2026-12-10): absence never takes
+  a node out of it, so a restart moves nothing. Who is live only chooses who drives.
+- 2026-12-10, a store that merges is told when to replace (`AcceptorState::replaces`) rather than left to work it out: only the
+  acceptor knows which set the held state must count for. Never kept nor loaded, as `delta` is not.
+- 2026-12-10, `Admission`'s drivers take turns: the first live node of the set, then each after it one `deadline` later. Two
+  drivers are safe, and a node that does nothing must not hold a slot. `live` should be false for a node out of the agreed roster.
+- 2026-12-10, `Admission::Wanted` is fed the agreed roster with health ignored, and answers none until every member's record is
+  known, so neither a restart nor a drain moves a slot. Retirement is per node, so rosters that differ can move a slot back and
+  forth until they agree; the guide says to retire on every node.
+- 2026-12-10, a transaction's step follows a move even when it may have been taken where it was, since a step made twice is made
+  once. A caller's own change is not known to be repeatable, so there the attempt first hears out the answers still due (a round at
+  most) and is followed only where nobody took it.
+- 2026-12-10, a move's accept goes to the old set first, and to its joining nodes once a majority of the old set has taken it.
+  From then on the old set serves no change, so it can forget nothing a joining node holds from that move. It costs one
+  more round trip per move that brings nodes in. The other ways need the ballot of the committed move in every slot record
+  and on the wire, or a forget() that knows of nodes outside its set.
+- **A state stored before 0.15.0 gets its `set_version` once, durably, before its slot's record can change (2026-12-11, Dagda's question).**
+  Worked out at each load it would take a later set's version after a move and count again, the fault the version is there to stop; and
+  at a name's first load is too late for a name not loaded before the move. The contract and the CHANGELOG say so.
+- **libdannan exports Boost.JSON (2026-12-11)**: `json.h` promises its compiled part to the whole stack, and a second copy in a host is what
+  that avoids. `encoding::detail`'s three helpers are exported too, as public templates call them from the host.
+- 2026-12-10, a name's state counts only for the set it was accepted under (`AcceptorState::set_version`). Safe, as a
+  committed move puts every live name on a majority of its new set. A version on the state, not a ballot on the slot's
+  record: a write taken by a node cut off on the old set may have a ballot above the move's. The acceptor applies it, so the
+  wire is unchanged. In a move, a joining node's states give a value only if its record already names the new set: a move
+  repeated after it committed may find the newest write on the joining nodes alone, so they cannot simply be left out.
 
-- (2026-12-03, the maintainer) **The control lane is never starved by bulk data, fixed as
-  backpressure plus a reserve**: a session the ledger cannot serve pauses its reads rather than
-  ending, and a data lane's memory (`MemoryOwner::bulk_frame`) never takes the reassembly
-  reserve. Chosen over a reserve alone (bulk transfers would keep failing on small nodes) and
-  backpressure alone (control could still wait behind bulk).
-- (2026-12-03, the maintainer) **The fix ships as an early 0.14.0, not a 0.13.x patch.** Every
-  header is installed, so the patch ABI gate fails on the new members in `net::Session`,
-  `net::MessageAssembler` and the ledger; suppressing those internal types was declined. 0.14.0
-  is develop as it stands plus the fix; atomic commit, check_openapi and the SSH crypto move to
-  the next minor. Dagda and Ilmarinen move to it.
-- (2026-12-03, the maintainer, relayed) **No release dates**: tag when the gate passes.
-- (2026-12-02, the maintainer) The SSH crypto and listener stay planned with no consumer, after
-  Ilmarinen moved git to the hosts' own OpenSSH.
-- (2026-12-02, the maintainer) check_openapi and a read-only route table were planned for 0.14.0;
-  moved to the next minor on 2026-12-03 (above).
+- **A `Registers` facade holds the agreement's core weakly, and each call holds it strongly while it runs** (2026-12-10).
+  An idle facade so keeps nothing alive past the node, whose io context must outlast the core's strand. A call made once
+  the Agreement has gone is refused at once, saying so. `found_on()` alone keeps the reference.
+- **A change committed under a lock is told as committed, with the value the lock kept, and is not tried again**
+  (2026-12-10). The caller's function is never shown an intent, and returning one fails the change, so a committed change or
+  forget whose value is an intent was accepted before the lock was laid. Tried again it would be applied twice. Only a
+  declined change, or a read, that finds an intent waits and tries again. Where the lock cannot be read, the answer is
+  committed with no values, saying why. Test: `RegistersTxn.AChangeUnderALockLaidSinceIsNotAppliedAgain`, the `forget()`
+  test's shape with a live intent in place of "v2".
+- **The refusal of a proposer outside the named set says which set serves the slot** (2026-12-10), so that a facade that
+  learnt a set without its node hears at once that the slot came back. In `admitted()` (caspaxos.cpp), only where the
+  request is no transfer, the slot's record is as new as the set named, and it is not the same set still pending: that one
+  keeps the plain refusal, as the move is not settled. Goes in with the `Registers` calls, with a red test at the
+  acceptor and for a plain `change()`.
+- **The `Registers` calls wait for a lock by one path** (2026-12-10): a change and a forget decline on a lock and a
+  read returns it, so one follow-up finishes the transaction and tries again for all three. After a look, a
+  deadline's reason says a transaction had the name; its pause never outlasts the deadline.
+- **A facade's transaction whose clock gives no stamp is refused in its answer** (2026-12-10), not thrown: it may
+  begin after a read, on the executor, where nobody could catch it.
+- **A finisher's early answer is the result of the slot it was met in, and nothing else** (2026-12-10): what
+  became of another slot is nothing to one who waits for this name. A finisher told at the end still
+  reports every slot.
+- **A step of a transaction follows at most `registers_moves` moves of its slot** (2026-12-10), the bound
+  the `Registers` facade already has, so one tuning governs both.
+- **A transaction and a finisher step on a strand of the agreement's executor; the caller's only gets the
+  answers** (2026-12-10). The caller's may have many threads or be busy, and neither may touch the locks.
+- **An older transaction revokes a younger one's record in the call that finishes it**, not in two, as one
+  change of one register decides both (2026-12-10).
+- **`txn_finish()` is told where the intent was met, and every `Registers` facade looks for intents**
+  (2026-12-10). An aborted record names no parts, so only that place can be given back; and the
+  transaction may be another node's, so a facade that never transacts can still meet its lock.
+- **A transaction's record is measured, not encoded twice** (2026-12-10): `record_size()` gives its
+  size, since a record may be as large as one value, 256 MiB.
+- **A value so near `max_value` that its intent passes the bound is left as it is** (2026-12-10): its
+  lock waits out the deadline, like any accept too large, until 0.16.0's item that tells one at once.
+- **The recovery fixes go into 0.15.0, not a 0.14.x patch** (the coordinating session, 2026-12-10): no
+  product calls `recover()` yet, and Mimir can fix its own recovery on 0.14.1.
+- **The simulated clock is made thread-safe** (settled 2026-12-10; Dagda and the coordinating session
+  agree): its port promises it, and a rule that every wait be cancelled on the stepping thread would
+  be a new one for every caller.
+- **The CMake version is raised when a minor opens, not at its release** (2026-12-10, asked by the
+  coordinating session after Manannan met it). A branch with 0.15.0's API that calls itself 0.14.1
+  refuses the consumer that asks rightly and accepts the one it cannot serve. `develop` keeps
+  0.14.1 until 0.15.0's API lands on it. The pins in README.md and docs/ name the last release
+  until the docs step.
+- **The IoC check lists its leave by rule and by file, each with its reason, and leave nothing
+  needs fails the test** (settled 2026-12-10). A list that can only be too long hides debt; this one
+  says what is true. `ThreadCpuReporter` is given its `TimeSource` and its CPU reading, with no
+  defaults, for the same reason as the rest: a hidden clock is a clock the root cannot replace.
+- **The reach paths' bounds are on the node's clock; their waits on real sockets are not** (settled
+  2026-12-10, under the maintainer's IoC rule). On it: the finish bounds at the relay and the far
+  end, the move-up interval, and the wait for a DATA lane. On real timers, as the client's dials
+  are: the observation's timeout, a punch's attempts, pauses and window, and a full queue's
+  retries, since a clock that stands still would otherwise hold a worker, and `stop()` with it.
+  `Paths` holds its waits and cancels them in `stop()`: a wait must not outlive the root's clock.
+- **Every component requires a log sink; a root that wants none makes a `status::NullSink`**
+  (settled 2026-12-10, under the maintainer's IoC rule): the old default was a function-static, and
+  a component left without a log was silent with nothing to say so.
+- **A component that cannot apply a socket option returns what happened, and its owner logs it**
+  (settled 2026-12-10, under the maintainer's IoC rule): a process-wide "already warned" flag is
+  static state, and it hid the warning from every node but the first.
+- **A clock that knows when its time will reach a point says so through `TimeSource::wake_at`**
+  (settled 2026-12-10). It defaults to `watch`, so other projects' clocks build unchanged. The
+  simulated world keeps its nodes' clocks until it ends, since a call lost in it may still hold a
+  wait on one.
+- **The process environment is read through the root's `ProcessEnvironment` alone** (settled
+  2026-12-10, under the maintainer's IoC rule).
+  - It is a public class the root makes, since a function-static is forbidden, and has its own
+    light header, so `listen` and `identity` do not take in yaml-cpp.
+  - `Reader::environment` stays a field and is refused when null, so a caller that sets it still
+    builds.
+  - No connection trusts the system's CAs unless told to. One that checks a chain and names no
+    trust is refused: that fails closed.
+  - The external IP lookup's trust is made at each lookup, so nothing is read while it is off, a
+    renewed bundle is seen, and a bad one is the lookup's own failure.
+- **Dannan's own random draws take the injected Entropy; the free functions stay** (settled
+  2026-12-08 from the crypto design, lines 240-245, which keeps `identity::random_bytes` and the
+  rest for consumers to move in their own time). The components that draw take `Entropy&` as a
+  required argument, since a default would be a hidden draw: their signatures change in 0.15.0,
+  which every consumer rebuilds for anyway, and the CHANGELOG names each. No free function goes. The IoC
+  check forbids the free draws in Dannan's own code outside the adapters and the kept
+  `identity/crypto.cpp`.
+- **0.15.0 grows** (the maintainer, 2026-12-08, asked interactively): this replaces the 2026-12-07
+  scope ruling for these items.
+  - **Atomic commit across replica sets goes into 0.15.0**, after the partition work (4a). It
+    resumes `feature/atomic-commit`, so Mimir can lift its ruling 35 and a private project's multi-key
+    MULTI stops being refused. Mimir is told the API shape when it is settled.
+  - **Node admission over `Agreement::transfer()` (item 7) goes into 0.15.0.**
+  - **Argon2 costs: a caller-set ceiling with a documented default** on memory, time and
+    parallelism, always enforced on stored PHC strings given to verify, refused with evidence,
+    test first (item 4b). In 0.15.0.
+  - **`agree::Registers` takes a caller's slot function**, defaulting to `slot_of`, in 0.16.0.
+- **Admitting a node is Dannan's, a thin policy over `Agreement::transfer()`** (the maintainer,
+  2026-12-08, relayed by Mimir). When placement changes a slot's replica set, Dannan catches up the
+  new acceptors and then calls transfer() for that slot; proposers keep the slot's recorded set
+  until then. Without it, following placement's live answer lets two disjoint majorities decide
+  one key. This is not item 6's staged placement; it is item 5 of 0.15.0. Mimir drops
+  its own copies (operation ids, the applied list for AppliedWindow, commit notices for
+  on_committed, recover(), run_node_program, add_node_settings) when it moves to 0.15.0, and takes
+  the repin as a whole-cluster restart with ML-DSA-65 certificates.
+- **The cluster wire's hybrid is already 0.15.0's** (answered to the coordinator, 2026-12-08, after
+  Mimir's audit of 0.14.1 found it classical): step (c1) made the wire version 3 only, with
+  X25519MLKEM768 and ML-DSA-65 through the Suite, and refuses any other key exchange. No classical
+  path is kept on the cluster wire: it is internal, and the maintainer accepts non-PQC "for
+  external systems only". The classical code stays in the library as adapters. Every cluster
+  (Macha, Mimir, Lir, Dagda's peers) moves to 0.15.0 together, as already decided.
+- **Membership belongs to Dannan and Dagda** (the maintainer, 2026-12-08, relayed by Mimir and the
+  coordinator: "membership should be handled by dannan and dagda"). Mimir drops its own slot
+  moves and replica picking and follows the replica set Dannan's placement names for a slot. So
+  a node can join a running Mimir cluster only once placement moves a slot's state to its new
+  replica set before naming that set (item 6 under "After 0.15.0"). Until then a Mimir cluster is
+  its founding nodes.
+- **http is not in Ports** (step 4, 2026-12-07): `http::Requester` is the port and
+  `http::Client` its adapter, but a Node root would have to build a `dns::Resolver` (which reads
+  resolv.conf and can throw) for a port Node never uses. It joins the network port and io runner
+  when the network work comes; ports.h says so.
+- **0.15.0's scope** (the coordinator for the maintainer, 2026-12-07; grown by the maintainer
+  2026-12-08, above): the post-quantum work, TLS policy, IoC ports, U1, docs and gate, plus the
+  partition vote, the Argon2 ceiling, atomic commit and node admission. check_openapi and D11 go
+  to 0.16.0 rather than hold 0.15.0 back.
+- **Dannan's own external IP lookup is a Relaxation** (step 3, 2026-12-07): icanhazip's chain is
+  WebPKI ECDSA, an external system we cannot change, so it is accepted under
+  `reach.external_ip` with a WARN per lookup and a refuse setting, as the maintainer's rule asks;
+  its key exchange is the Suite's hybrid alone.
+- **listen_test keeps the ES256 PKI** (step 3): it tests the kept classical code under test
+  Relaxations; the post-quantum path is the policy test's.
+- **A prefix guard after transact** (the maintainer, 2026-12-07, relayed by Lir): one register
+  written or cleared only if nothing under a name prefix changed since revision R, phantoms and
+  clears included, refused with the current revision. Placed in 0.16.0 after the packaging (0.15.0
+  is the crypto mission, and Lir builds nothing until it ships, so nothing waits in 0.15.0).
+- **Tags without asking** (the maintainer, 2026-12-07, relayed): a minor or patch is tagged as soon
+  as its full gate passes; a major bump is still the maintainer's. Each tag is reported to the coordinating
+  session and its debs staged to tomcully-apt/incoming; the maintainer is told what to sign. Every consumer is
+  told when 0.15.0 is on apt.
+- **A listener's classical certificate is a Relaxation, WARNed per connection** (the maintainer,
+  2026-12-07, step 3; first a WARN at load, then: "Actually no, WARN per connection").
+  WebPKI issues no ML-DSA certificate, so a browser-facing listener serves the operator's ECDSA or
+  Ed25519 one. Its policy names a Relaxation for it: each handshake that served it logs one WARN
+  naming the case and the peer. Set to refuse, the listener will not start or reload with a
+  classical certificate. A classical group is the same, per connection.
+- **Both architectures again** (2026-12-10, replacing "arm64 only for now"): every release gets amd64
+  packages after its tag, from the hand-started Packages workflow, and arm64 does not wait for them.
+  The sanitized -dev packages stay arm64 only.
 
-- (2026-11-02, design) **Name: Dannan.** Two libraries: Dannan (network)
-  and Dagda (the store). Dagda links Dannan and is a hosted system.
-- (2026-11-02, design; **superseded 2026-11-03 evening, the maintainer**) ~~In-tree
-  first: Dannan starts in Macha as a CMake target and becomes its own
-  repository only after AthenaSIP runs on it.~~ Replaced by **Here
-  first**: Dannan and Dagda are written in this repository from the
-  design, and Macha is ported onto them piece by piece, each piece
-  linked as a tag of this repository. The boundary is still pulled on
-  from two sides: Macha at every port step, AthenaSIP at step 11.
-- (2026-11-02, design) **Harness before seams** becomes: Dannan's own
-  test fixtures (the in-process cluster, the gate, the stepped clock)
-  are step 0; the compose cluster gates level 0; the local suites gate
-  every commit.
-- (2026-11-02, design) **Strangler order, cheapest first, the snapshot
-  last**, now as port steps: transport, then the control plane, then the
-  store, the opaque heads last; one step per session and branch; gates
-  green before and after.
-- (2026-11-02, design) **Grandfathering.** The FS owner's codec for its
-  opaque head state is the existing SM15 to SM18 and DLT9/DLT10
-  encodings, so Dagda's generic head is byte-compatible with 0.91 by
-  construction. The first generic format is FS-shaped and that is
-  accepted; a layout bump (v18 to v19) and protocol bump (23 to 24) with
-  a `macha-namespace-migrate`-style one-shot are reserved for the first
-  state the FS encoding cannot carry.
-- (2026-11-02, design) **Head stays in the core**: Dagda knows what
-  divergence is and calls the owner's merge; it never merges itself.
-- (2026-11-02, design) **Identity is the certificate, never the address.**
-  AthenaSIP's cluster CA (EC P-256, two-year node certs with SANs, mutual
-  TLS, `ca.key` offline) is the model; Macha's single shared key is the
-  degenerate case, a CA with one node class. Users and services are Lugh
-  principals. Until protocol 25 Dannan's identity is the shared cluster
-  key, exactly as Macha's handshake uses it.
-- (2026-11-02, design) **Four channel contracts and no more**: notify,
-  stream, bulk, retained. Subscription is node-local; fan-out follows
-  gossip. The event system's broker is built on top, not in.
-- (2026-11-02, design) **CONTROL relay is unconditional, DATA relay is
-  budgeted**; a path change is a reconnect under the same identity.
-- (2026-11-02, design; the maintainer, 2026-11-23) **Dannan serves no DNS.** Manannan is a full
-  cluster DNS server, its own project; no project depends on it. Dannan does get a **DNS client**,
-  better than the system's lookup calls, that works with any DNS servers (the system's configured
-  ones by default, or servers named) and never relies on Manannan.
-- (2026-11-02, design) **The hosted-system ABI is the C++ ABI with a build
-  identity check**, as both repositories do today. No C ABI is promised.
-- (2026-11-02, design) **One wire protocol number for the whole cluster**,
-  owned by Dannan; mismatch fails the handshake; fresh-genesis state.
-- (2026-11-03, this plan) **HTTP route registration is Macha-internal, off
-  the critical path.** `HttpServer` and its route classifier stay in
-  Macha; the seam is kept in Parked for when two hosted systems share one
-  listener.
-- (2026-11-03, this plan; **superseded 2026-11-03 evening**) ~~Two seams
-  the designs assume but do not name come first: the config split and the
-  `NodeRuntime` split.~~ They are no longer prerequisites for anything
-  here: Dannan's transport takes its parameters by constructor, as
-  Macha's does today, so Macha links it (step 3) with `Config` and
-  `NodeRuntime` as they are. Both splits are Macha-side work at step 6,
-  when Macha's control plane becomes Dannan's node, and their text in the
-  extraction document (seams 1 and 2) still says what they are.
-- (2026-11-03, this plan; **superseded 2026-11-03 evening**) ~~Namespaces
-  stay `macha` in-tree; the rename and the reformat are one mechanical
-  commit at the split.~~ There is no split. Namespaces are
-  `dannan::<subsystem>` and `dagda::<subsystem>` and the style is
-  Dannan's from the first file.
-- (2026-11-03, this plan; **superseded 2026-11-03 evening**) ~~The route
-  table must widen before it opens.~~ Dannan's route table is open from
-  the first commit: a 16-bit type number, registered with lane, class,
-  whether it is a notification and its handler; Dannan reserves its own
-  numbers (the extraction document, seam 4, lists them); Macha's table is
-  not widened, it is replaced at step 3 by registrations of Macha's
-  numbers.
-- (2026-11-03, this plan; **superseded 2026-11-03 evening**) ~~Macha's
-  own test runner carries the moved tests through the split.~~ No test
-  moves. Dannan's tests are GoogleTest from the first file, written from
-  the design and the inventory; Macha's tests stay Macha's and are the
-  port gate. `TestCluster`, `TestNode`, `TestGate` and `SteppedTime` are
-  the model for Dannan's fixtures (`test/`), written fresh.
-- (2026-11-03, the maintainer) **Status is a Dannan noun.** One Status surface per
-  node: `publish(key, value)` and `counter(name)` on the context, every
-  hosted system publishing into it, the parked state and the counters of
-  Dannan itself beside them. Macha's `GET /api/v1/status` reads Dannan's
-  surface plus its own and stays byte-identical (the Status golden);
-  AthenaSIP's `GET /api/v1/nodes` reads the same surface. The telemetry
-  record's generic shape at protocol 25 is this surface's gossip.
-- (2026-11-03, the maintainer) **The laptop is MacPorts for everything.** Done.
-- (2026-11-03, the maintainer) **Extraction proceeds on the laptop now.** The pause
-  on Macha development does not cover it; deployment to the live nodes is the gate
-  it already is, taken when convenient.
-- (2026-11-03, the maintainer) **The store is Dagda.** Target `dagda`, directory
-  `dagda/`, namespace `dagda`. The Dagda's cauldron never runs empty.
-- (2026-11-03, the maintainer; applied from the first file, not at a split)
-  **AthenaSIP's mechanics are Dannan's style**: Google base, 160 columns,
-  two-space indent, `.h`, the header block, `_name` members,
-  `dannan::<subsystem>` namespaces. Macha itself stays in its own style.
-- (2026-11-03, the maintainer) **Boost.Asio from the start.** The transport is
-  Dannan's first substantial piece (step 2), on Asio, speaking protocol
-  23 byte for byte, with every transport behaviour in the inventory kept
-  and the executor rule native. Macha replaces `cluster/net.cpp` with it
-  at step 3, before anything else of Dannan exists, because the thread
-  model is what the single live node exercises hardest.
-- (2026-11-03, the maintainer) **Head spaces carry a replica policy from the start.**
-  `replicas: N` is accepted at `open()` in v1, with CONTROL placement per
-  space and forwarded reads over CONTROL that say so in the evidence.
-  Macha's own space is opened every-node.
-- (2026-11-03, the maintainer) **Scope is looked up in the Lugh head at write time**,
-  by every replica that counts toward the floor; a node that has lost the
-  Lugh space accepts a short-lived credential's scope instead.
-- (2026-11-03, the maintainer) **TCP simultaneous open first; UDP later.** Level 0
-  ships with TCP punching and relay; the lanes, `SecureChannel`, fragments
-  and BBR are untouched. A UDP lane is a later step.
-- (2026-11-03, the maintainer) **Two protocol bumps**: 24 for level 0 (path classes,
-  relay, the punch broker's messages), 25 for identity (certificates in
-  the handshake). Level 0 is proven on a cluster before the handshake
-  changes.
-- (2026-11-03, the maintainer) **The compose cluster only, for now.** One machine,
-  docker networks for NAT, a scenario runner for terminate, partition and
-  clock skew. No cloud spend until level 0 is ready to be tried for real.
-- (2026-11-03, the maintainer) **Write every owed transport proof before the
-  transport is rewritten.** Done in Macha (21 cases, `c71370e`); they are
-  the model for Dannan's transport tests and the port gate for step 3.
-- (2026-11-03 evening, this plan) **One version number for the
-  repository**, both libraries: `project(dannan VERSION x.y.z)`, the tag
-  and `--version` agree. The first tag is cut when Macha first links
-  Dannan (step 3); Macha and later AthenaSIP pin a tag, and
-  `kBuildIdentity` there includes it.
-- (2026-11-03 evening, this plan) **Dannan's transport exposes what its
-  tests need.** Two behaviours could not be proven in Macha for want of a
-  seam (best-effort broadcast skipping a busy route table; session
-  reaping). Dannan is new code: a session count in the server's work
-  stats (kept out of the Status JSON) and a test-only hook on the client's
-  route table are part of the design, not a retrofit.
-- (2026-11-03 night, the maintainer) **Macha is the first customer. The design is not
-  complete until Macha can be refactored to use it.** Every call Macha
-  makes into its network layer must map to a `dannan::Context` operation
-  before step 5 counts as done; the audit is
-  `TODO/2026-11-03-macha-on-context-audit.md`, and its gaps are work, not
-  questions. Macha's move to the new wire is a flag day (no protocol 23
-  mode), noted for the Macha agent.
-- (2026-11-03 night, the maintainer) **Dannan is a new project with its own wire,
-  versioned from 1.** It is not an extension of Macha; Macha is refactored
-  to use it. This supersedes "the one rule"'s byte-for-byte protocol 23 and
-  "No byte moves": nothing of protocol 23 binds Dannan (versions, labels,
-  magics, record layouts, message numbers). Dannan does everything to
-  maintain the PHY (reachability included). Level 0's wire is
-  `TODO/2026-11-03-dannan-wire-v1.md`. Docker is used for the compose test
-  bed and nothing else. Identity (step 10) waits.
-- (2026-11-03 night, the maintainer: "Continue please" on the draft) **Wire v1 as
-  drafted, with the draft's recommendations.** The Macha interop suite
-  (`dannan_interop_tests`), `tools/macha_types.h` and `dannan-node`'s Macha
-  script go with protocol 23; "a test is never deleted" is set aside for
-  them by this decision, and a Dannan-only two-process test replaces the
-  cross-process proof. A punched or relayed connection proves its token
-  inside the hello (a purpose byte and a 16-byte token), so a stray
-  connection fails the handshake.
-- (2026-11-03 night, the maintainer) **Dagda is its own project, with its own agent.**
-  Steps 7 and 8 leave this plan; the `dagda/` stub here goes when that
-  project starts. **Macha is not moving yet:** the port steps (3, 6) are
-  the main Macha agent's, later. This plan finishes Dannan's own code:
-  steps 4 and 5, then Dannan's part of 9 and 10. Dannan's API is not
-  stable and nothing uses it yet: change it freely.
-- (2026-11-03 night, the maintainer) **Core message types, and user types under the
-  user's control.** Dannan's own types (`with_dannan_types`) are core:
-  their rules are Dannan's and cannot be redefined. Every other number is
-  a user type: its lanes, classes, notification flag and handling are the
-  registrant's. A user type nobody on this node registered is not
-  policed (either lane, any class) and goes to the user's handler, a
-  notification included, so a peer is never cut off for traffic this node
-  does not host. Supersedes protocol 23's default (control lane, control
-  frame only) for unknown numbers; no byte changes. Follows from it, the maintainer's
-  question the same night: a handler reports whether it processed the
-  message, failed, or does not recognise it.
-- (2026-11-04, the maintainer, asked in turn) **The stack's open questions, settled:**
-  - Tag `0.2.0` (wire v1, level 0, channels, the roster feed, the
-    foundations) with CMake install and export targets, so Dagda, Lugh
-    and Lir use `find_package(dannan)` and pin a tag.
-  - Message numbers: Dannan's core types are 1 to 511; user types start at
-    512 and are registered freely, with no blocks per system; a clash
-    shows at registration.
-  - Scope: Dannan declares `contract::ScopeSource` and `Identity::verify`;
-    Lugh installs the source; Dagda's write-floor replicas and every other
-    hosted system check through it.
-  - Lugh's data is two domains: `lugh/scope` (every node a member) and
-    `lugh/secrets` (Lugh nodes members, others blind at most).
-  - One process per node: a product binary links Dannan (and Dagda) and is
-    a node; several may share a machine; each advertises what it hosts.
-  - Node revocation in step 10: a CA-signed, grow-only revocation record,
-    gossiped and persisted, refused at every handshake, sessions closed.
-  - Authentication in Lir is pluggable, as everywhere else; a Lugh plugin
-    depends on Lugh. Token verification does not move into Dannan.
-  - HTTP stays each hosted system's (the plan's rule); no shared HTTPS
-    stack.
-- (2026-11-04, the maintainer, asked in turn) **Identity (step 10)**: certificates
-  are X.509 through OpenSSL; they are wire version 2 beside version 1 (a
-  node with both speaks both, so a cluster moves node by node); the CA key
-  is offline, used through a `dannan-ca` tool, never on a node. The design
-  is `TODO/2026-11-04-identity.md`.
-- (2026-11-03 night, the maintainer) **One stack, no duplicated code.** Dagda and
-  Lugh use Dannan as their network layer; Lugh uses Dagda as its
-  datastore. No code is duplicated between the three projects: what more
-  than one needs (crypto primitives, durable files, the thread-safety
-  contract, time sources, logging, the Status surface) lives once, in the
-  lowest project that needs it, and the others link it.
-- (2026-11-03 night, the maintainer) **Identical styles, conventions and layouts** in
-  all three: one `.clang-format`, one header block form, one naming scheme,
-  one repository layout (`<project>/<subsystem>/`, `<project>/include/`,
-  `<project>/test/`, `tools/`, `docs/`, `TODO/`), one branch and tag
-  scheme, one set of rules in `CLAUDE.md` and `CONTRIBUTING.md`.
-- (2026-11-03 night, the maintainer, in Lugh's session, as Lugh reported it) **Lugh
-  goes callback style**, Dannan's shape (deadline, caller's executor,
-  completion posted there): no completion-token wrappers are needed by
-  anyone now. **Lugh links Dannan now**, by FetchContent of this tree pinned
-  to `feature/wire-v1` at `785e393`, moving to a tag once one carries the
-  Context. Lugh adopts Dannan's conventions; its header is "Lugh - The
-  Directory".
-- (2026-11-03 night) **The stack has one document**:
-  `../dagda/TODO/2026-11-03-stack.md`, kept by the Dagda session, checked
-  by the Dannan and Lugh sessions. What each of Dannan, Dagda and Lugh owns,
-  the seams (the scope source Dannan declares and Lugh installs, Lugh's two
-  domains, one process per node, node revocation) and what is proposed for
-  the maintainer are there, not restated here.
-- (2026-11-03 evening, this plan) **0.91.3's reply rule is a transport
-  behaviour Dannan keeps.** A reply to an admitted request is never
-  dropped for capacity: refused by the outbound limits or the memory
-  lease, it is replaced by a 503 `transport_busy` error reply allowed past
-  the cap, up to `max_pending_rpc_requests` extra; past that the
-  connection closes, which answers every pending call. In the inventory's
-  transport table.
+These are not reopened without asking. Each has its reason.
 
-- (2026-11-03 evening, this plan; step 2's open design points) **How a
-  request is executed is a property of its type's registration**, beside
-  its lanes and classes: `fast_control` (answered by the small pool that
-  never queues behind storage-backed control work; Dannan's `ping` and
-  `members`) and `ordered` (one job per peer at a time, in arrival order,
-  across a small bounded pool; Macha registers its three metadata
-  mutations so). The server's per-class queue byte bounds and worker
-  counts are Dannan's, as `ServerLimits`; the ordered class's job and
-  byte bounds are the registering hosted system's to size, defaulting to
-  Macha's.
-- (2026-11-15, the maintainer) **Agreement has no root except at genesis, and a
-  genesis root may be a single node.** Names hash to a fixed slot table.
-  Every slot is touched at founding on the genesis set, and from then on
-  each slot's set is recorded in its own acceptors and moved only by
-  `transfer()`. No node or operator holds a role after genesis
-  (`TODO/2026-11-15-agreement-design.md`, "Reconfiguration").
+**Dependencies (the maintainer, 2026-12-07)**
+- **Link dependencies, never copy their sources in** ("You should be linking dependecies, NOT
+  copying in their sources", relayed by Lir). Audit: one copied-in library, `third_party/sha1dc`;
+  zlib, OpenSSL, yaml-cpp, Boost and GoogleTest are already `find_package`.
+- **sha1dc is packaged** (asked: "Package it"): a stack deb, `libsha1dc-dev`, built from the
+  upstream tag in its own repository like dannan-boost; Dannan finds it and drops `third_party/`.
+  Plain SHA-1 would lose collision detection for Ilmarinen.
+- **The FetchContent route for consumers goes** (asked: "Remove it"): the docs name the apt
+  packages and `find_package(dannan x.y.z)`, or a sibling's install prefix in development;
+  `test/package/boost-first` is rewritten to install Dannan into a prefix and `find_package` it
+  (not deleted).
+- **After the mission** (the maintainer's rulings, relayed by Lir): sha1dc and the sanitized
+  packages come after 0.15.0, in the release after it. Consumers' sanitizer steps build Dannan from
+  source until those packages are on apt. Macha asked for asan backports to 0.12.4 and 0.13.1 (the
+  maintainer said yes), then withdrew the request: it moves to 0.15.0. So there are no backports.
+- **Dannan ships sanitized -dev packages** (the maintainer's choice, relayed by Dagda):
+  `libdannan-asan-dev` (GCC, ASan with UBSan) and `libdannan-tsan-dev` (clang), in
+  `/opt/dannan/asan` and `/opt/dannan/tsan`, each with its CMake config and
+  `tsan-suppressions.txt`, so a consumer's sanitizer build links a matching libdannan.
 
-## Standing rules
+**Partition (the maintainer, 2026-12-08, from a private project's report)**
+- With no split there is no minority. A member that left on purpose is on no side. The reading
+  counts voting members only; a drain gives up the vote before it is announced. The reason and
+  the counterexample are in `TODO/2026-12-08-partition-presence.md`.
+- The reading is whole, majority, minority or leaving. `majority` stays as a field.
+- It ships in 0.15.0, which already restarts every cluster together.
+- A silent member: `retire()`, an optional silence timeout (off by default), and a stood-down
+  command. A return during a split is the join limit of 2026-11-14, documented only.
+- Settled in building it (2026-12-08): "silent too long" is computed in the reading, not kept
+  as a roster mark, so it needs no write and ends when the member is seen. A stood-down member's
+  old record cannot give its vote back, since that record is still known while it is silent;
+  only a join does. The node reads its own drain synchronously from `Readiness::draining()`; the
+  advert follows on the health step, so Readiness posts nothing that names the node.
+- The hybrid clock is judged against the members not departed (step 8, 2026-12-08): no code
+  forgets a peer's clock offset, so a departed member's last offset kept a node left alone among
+  departed members from ever issuing. A draining member is still reachable and still counts; a
+  silent one counts with its last offset, as before.
+- `Nodes::stand_down` stands beside `retire()` and is API only, like it (found in step 7,
+  2026-12-08): Dannan has no admin command line, so the verb is the hosted system's to give its
+  operators, as `retire()` is. It answers with evidence (`membership::StandDown`: the outcome, how
+  long the member was unheard, the reading after), and refuses a member heard within `dead_after`.
+- The reading follows `dead_after`, not the membership pass (found in step 6, 2026-12-08): the
+  health step re-reads the roster on every pass. The pass alone re-read only when it ended, after
+  waiting up to `exchange_budget` (30 s) on each peer that does not answer, so a crash of two of
+  three read whole for a minute; the sim test with no timeout proves it at 3 s.
 
-### Style
+**Crypto (0.15.0)**
+- **The cluster id under a CA is the Suite's hash of the CA's key** (the maintainer, 2026-12-07,
+  asked: "Suite's hash"). `identity::cluster_id_of(ca, hash)` takes the first 16 bytes of SHA-384,
+  as handshake v3 already proved it; `dannan-ca` had printed a SHA-256 id that no handshake used.
+- **All cryptography moves to post-quantum algorithms behind IoC ports.** (the maintainer,
+  2026-12-06, P0)
+  - The algorithms:
+    - ML-DSA-65 for node keys and the CA;
+    - X25519MLKEM768 for key exchange;
+    - 256-bit symmetric crypto;
+    - HKDF-SHA384;
+    - SHA-384 fingerprints.
+  - OpenSSL 3.5's own providers, never hand-rolled.
+  - Handshake v3 only: every cluster restarts together, and there is no v2 path.
+  - Dannan owns the stack's crypto ports.
+  - The RSA and ECC code is kept as adapters, and nothing in `identity::` is removed.
+  - Why: the maintainer's order. The rest of the system must not care what the algorithms are.
+- **Post-quantum is never weakened for brevity or compatibility.** Our nodes and listeners use
+  X25519MLKEM768 and ML-DSA-65 only. Why: "You shall accept non PCE for external systems only."
+- **Every relaxation for an external system is a named `crypto::Relaxation`.**
+  - It is accepted by default and has a refuse setting.
+  - Each use logs one WARN: each classical TLS connection, and each classical signature verified
+    through `RelaxedVerifier`.
+  - Why: the maintainer's words, "logged WARN, and there shall be config to reject it".
+- **Ilmarinen's relaxations: "Accept, logged"** (2026-12-06). Each is its own Relaxation:
+  - `git-https-classical-key-exchange`: X25519 ranked after the hybrid; the WARN names the client
+    and User-Agent; the refuse setting is `https.refuse_classical_key_exchange`;
+  - `webpki-ecdsa-certificate`;
+  - certbot's ACME;
+  - Ed25519 and ECDSA SSH user keys;
+  - the SSH host key.
 
-Dannan's own, from the first file; `CLAUDE.md` and `CONTRIBUTING.md`
-state it and `.clang-format` enforces the mechanics. C++20; Google base
-at 160 columns, two-space indent, braces on the same line, `clang-format
--i` on the files you changed; headers `.h`, `#pragma once`, the header
-block, includes relative to the repository root (`dannan/net/channel.h`);
-`snake_case` for functions, methods, variables and files, `PascalCase`
-for types, `_name` for private and protected members; namespaces
-`dannan::<subsystem>` (`net`, `membership`, `placement`, `sched`,
-`supervise`, `identity`, `reach`, `status`) and `dagda::<subsystem>`
-(`domain`, `store`, `ledger`, `heads`, `lease`); no emoji anywhere;
-comments sparse and about intent; collaborators by constructor reference
-or `std::shared_ptr`, no frameworks, no DI containers, the io context the
-only process global; each component logs through its own scoped logger
-with a short scope name; prefer writing a thing by hand over adding a
-library and say so when a dependency really is right (the stack's Boost,
-OpenSSL, yaml-cpp, zlib and GoogleTest are the dependencies); version and document every
-public, wire and on-disk format; time is injected and no test sleeps past
-an interval; tests from the design, the laws and the inventory, never
-from current behaviour; `main` the last stable state, `develop` where
-work happens, `feature/<name>` off `develop`; tags exactly `x.y.z`,
-annotated, no `v`, cut from `main`; commit subjects short imperative
-prose, unrelated changes in separate commits, no ticket prefixes, no
-Claude or Anthropic attribution anywhere; GPLv3.
+  Why: Debian's git (GnuTLS 3.8.9) and the WebPKI and SSH tools cannot yet do post-quantum.
+- **The cluster key v2 is the Suite's Hash and Kdf over the same file** (agreed with Macha,
+  2026-12-06).
+  - The master is SHA-384 of the file, with trailing CR and LF stripped.
+  - Each subkey is HKDF-SHA384(master, label, size).
+  - Dannan's labels are "dannan/auth/2" and "dannan/cluster-id/2".
+  - Why: one derivation cannot split a cluster. v1 is the same code built with the SHA-256
+    adapters.
+- **A `ClusterKey` holds its Kdf by `shared_ptr<const crypto::Kdf>`.** Why: the key is a value
+  copied through NodeConfig, Credentials, NodeIdentity and Macha's bridge, and a reference to the
+  Kdf would dangle.
+- **The cluster key is passed by type, not queried** (Lir, 2026-12-06).
+  - Whatever needs it takes a `const ClusterKey&`, or the Kdf or StorageKey made from it, in its
+    constructor.
+  - Only the root unwraps `NodeConfig::key`, and throws `config::ConfigError` without it.
+  - A node with no key derives nothing: `derive_key` throws `logic_error`.
+  - Why: the IoC ruling. The compiler answers whether there is a key.
+- **The v1 store key is a bridge, for 0.15.0 only** (the maintainer, 2026-12-06).
+  - Each use logs WARN once at startup.
+  - Dagda's v20 migration re-encrypts under `dagda/storage/2`, and Louhi's under
+    `louhi/storage/2`.
+  - The release after deletes the v1 path.
+  - Pinned by ClusterKeyTest.StoreKeysCarryOverThroughV1Only and StoreKeysMoveToTheseV2Keys.
+- **Custody v2 comes before handshake v3** (2026-12-07).
+  - Why: the v3 certificate proof signs with the node's ML-DSA-65 key, which only custody v2
+    holds.
+  - A v1 custody is upgraded with `dannan-custody upgrade`. The upgrade keeps the seal root and
+    makes a new node key. A 0.15.0 node never opens v1.
+- **Node-local keys move to HKDF-SHA384, and consumers re-seal** (the maintainer, 2026-12-07:
+  "SHA-384, consumers re-seal").
+  - The hosted Identity offers `derive_local_v1(label)` for 0.15.x only. It goes in 0.16.0.
+  - **The custody upgrade moves 0.14 revocations aside** (the maintainer, 2026-12-07). It renames
+    `<state>/identity/revocations` to `revocations.v1`. Why: the old CA's revocations cover no
+    certificate that survives (c), and the store stays strict, so a file it cannot verify still
+    stops a node.
+  - Its HKDF-SHA256 is `crypto::Suite::kdf_v1`, built in StandardSuite. Why: the node names no
+    adapter, and every root gets it with no change; it goes with derive_local_v1.
+  - Dannan's own sealed counters are re-sealed by the upgrade.
+- **The crypto root helper is `crypto::openssl::StandardSuite`.** It is made once per
+  composition root, and the IoC check allows it. Why: the stack's choice of algorithms is written
+  in one place.
+- **`identity::Certificate::alt_names()`** gives DNS, IP and URI names (the maintainer,
+  2026-12-07). Matching stays the caller's job.
+- **`identity::Digest48` is Dannan's.** It is named for its size, not its algorithm. Why: Dannan
+  is the lowest project that needs a 48-byte value.
 
-Kept from Macha, because they are substance: thread-safety annotations
-(`dannan/contract/thread_safety.h`, `DANNAN_GUARDED_BY` and the rest,
-checked by clang `-Wthread-safety`) on every guarded member with the lock
-order stated where two locks nest; contracts that declare their waits and
-thread safety beside each operation (`static constexpr Waits x_waits`,
-`ThreadSafety x_safety`) with the wait guard as the runtime check; the
-executor rule (a completion is posted to the executor the caller passed,
-never called inline, even when the answer is already known); the
-contract versioned and async from its first version, a hosted system
-reporting the version it was built against and a mismatch refused;
-registries keyed by name; a read that finds nothing succeeds with an
-empty value and failure means the operation could not happen; every call
-returning evidence for anything that happened on more than one node; no
-call waiting without a deadline. The habits of Macha's runner (`TestCluster`
-and `TestGate` over sleeps, `SteppedTime` over the clock, case names that
-state the invariant) as GoogleTest fixtures under `test/`.
+**Structure**
+- **Inversion of control by plain code** (`~/.claude/CLAUDE.md`).
+  - External adapters come in as one ports struct from the root, with no defaults.
+  - Node builds its own domain parts.
+  - `Session::create` becomes a constructor.
+  - Hosted classes take the one service they use, not the Context.
+- **Dannan stays a shared library with the ABI gate** (the maintainer, 2026-12-06: "Shared,
+  hidden symbols").
+  - The build uses `-fvisibility=hidden`, explicit export macros, and a check on the export list.
+  - Patches keep their ABI. A minor may change it, with additions only within a minor
+    (`tools/ci.sh abi`).
+- **Dannan's HTTP client is a port, `http::Requester`**, with `http::Client` as its adapter. Why:
+  consumers fake the port instead of each writing a curl adapter.
+- **No Unix-domain listener** (the maintainer, 2026-12-07: "weirdo design, brittle and needlessly
+  complex"). A forced command reaches its daemon over the TCP listener on loopback.
+- **nghttp2 is an approved dependency**, for D8 only (the maintainer, 2026-12-06). CLAUDE.md
+  gains it in the commit that adds it.
+- **One stack, no duplicated code.** What more than one project needs lives once, in the lowest
+  project that needs it.
+- **Dagda is a separate peer.** A node may run Dannan alone.
+- **Hosted systems never address one another.**
+- **Dannan serves no DNS.** Manannan does that. Dannan does have a DNS client.
+- **The hosted-system ABI is C++, with a build identity check.** No C ABI is promised.
+- **Dannan's wire is its own, versioned from 1.** Nothing of protocol 23 binds it. Its own wire
+  must not break across releases, except at a declared restart-together, as in 0.15.0.
+- **Message types:** Dannan's core types are 1 to 511, and their rules cannot be redefined. User
+  types start at 512 and belong to whoever registers them. An unregistered user type is not
+  policed.
+- **Four channel contracts:** notify, stream, bulk and retained.
+- **Anything that can use agreement waits for it.** Agreement has no root except at genesis.
+  The `ack_level` names are ephemeral, persisted, decided and replicated. The sim harness is
+  built once, in Dannan.
+- **The control lane is never starved by bulk data.** This is done by backpressure plus a reserve
+  (2026-12-03).
+- **Macha is the first customer, and is ported with no loss of function.** CLAUDE.md's "one rule"
+  defines unchanged.
 
-Macha's style is Macha's: a port step in `../macha` matches the file it
-lands in (`.hpp`, the SPDX line, `name_`, LLVM base at 100 columns) and
-changes nothing it does not have to.
-
-### Workflow
-
-- **No preferred node** (the maintainer, 2026-11-23, through the coordinating session). A job takes
-  whichever Pi has the cores free now, never queues for one because it holds a warm build tree or
-  an earlier build: rsync the tree there and build from scratch. A missing build tool, compiler
-  or -dev package is installed there (one core claimed, `nice -n 19 apt-get install -y`, a board
-  note naming the package and the Pi). Wait only when no machine has the cores, naming every
-  machine (`claim-board wait --any`). The one exception is a job that must run on one machine (a
-  service or instance that lives there, or build-1 for TSan with clang 19), said in the claim's
-  job text.
-- **Two kinds of session.** A *build session* takes one step here, on
-  `feature/<step>` off this repository's `develop`, writes the tests from
-  the inventory rows and the design first, watches them fail, builds the
-  piece, leaves `dannan_tests` and `dagda_tests` green with the counts in
-  `COMPLETED.md`. A *port session* takes one port step in `../macha`, on
-  `feature/dannan-port-<piece>` off Macha's `develop`, pins this
-  repository's tag, swaps the piece, leaves the port gate green with its
-  counts in `COMPLETED.md` here and in the "Dannan extraction" section of
-  `../macha/TODO/ACTIVE.md`, and deploys to the live nodes when convenient.
-- **Report findings before fixing; prove a mechanism before editing.**
-  Design questions go to the maintainer with a recommendation. Decisions above are
-  not reopened without asking.
-- **A port is reviewed as a swap**: the Macha diff removes a file or a
-  class and adds a registration or an adapter; a content change beyond
-  that is named in its commit, and a port whose diff touches a codec is
-  wrong.
-- **Every step ends with the inventory updated**: each row it covered
-  gains the Dannan or Dagda case that proves it here; each row a port
-  touched keeps its Macha case as the port's gate.
-- **Nothing is published.** The design is in this folder, and these
-  copies are the masters (the maintainer, 2026-11-04). Pushing is a separate,
-  explicit request.
-- Code lookups in Macha and AthenaSIP go through basemind when it is up
-  (all three trees carry `basemind.toml`); rescan after edits.
-- The Macha session (another Claude session on this machine, "Macha
-  Server") works in `../macha` on the maintainer's Macha asks; tell it before a port
-  session touches that tree, and it tells this one.
-
----
-
-## Parked
-
-Kept in the design or the tree, not on any list:
-
-- **HTTP route registration** (`HttpServer::register_route`, the prefix
-  list at `macha/src/service/service.cpp:73`): Macha-internal; wanted only
-  when two hosted systems share one listener.
-- **A stable C ABI for hosted systems**: not promised; a hosted system is
-  rebuilt with Dannan.
-- **A UDP lane and UDP punching**: after level 0, when the relay-only
-  count on real clusters says it is worth it.
-- **The relay as an anonymity property**: it is not one and will not be.
-- **A many-tenant public service**: a different trust and placement model.
-- **The blind domain role in practice**: specified at step 7, exercised
-  when a cloud node is first asked to hold what it cannot read.
+**Process**
+- **No release dates.** A tag is cut when the gate passes.
+- **No patch release** until a downstream project needs one.
+- **Gates** (the maintainer, 2026-12-01):
+  - a branch or patch gets a release build and the suite on the cluster;
+  - its sanitizers run on the cluster with the minor's full matrix, or for a patch on the suites it touches;
+  - the full matrix (ASan, UBSan, TSan, fuzz) runs once per minor;
+  - no test is run more than 10 times;
+  - a flake is made deterministic by reading the code.
+- **Where things build:**
+  - The Pi 5 cluster only, through the claim board. Any machine with free cores will do; rsync
+    the tree and build cold.
+  - No builds or tests on the Mac without asking.
+  - Docker on build-1 needs `--userns=host` for a bind-mounted tree.
+- **Hosted CI runs on develop and main, and passes** (the maintainer, 2026-12-10: "There absolutely should be Github CI. But it
+  should work properly."). It replaces the ruling of 2026-12-07 that it was off. The rules are in step 8. The full sanitizer matrix,
+  fuzzing and coverage stay on the Pis.
+- **Releases:**
+  - A minor or patch is tagged, and `main` moved, when its full gate passes (2026-12-07); a major
+    needs the maintainer's word. The debs are staged to tomcully-apt/incoming, and the maintainer signs them.
+  - A patch is `fix/<name>-<minor>` off main, merged as "Merge fix/... for x.y.z", tagged, then
+    squashed onto develop.
+  - After pushing a tag, rerun main's run and take that attempt's debs into `debs-<version>/ci/`.
+  - No release is tagged without Doxygen comments, guides and examples for what it adds.
+- **Boost is 1.92.0 exactly**, from `dannan-boost1.92-dev` (`../dannan-boost`, which Dannan owns).
+  A consumer links Boost.JSON only through libdannan.
+- **Context** (the maintainer, 2026-12-03, sharpened 2026-12-07): the compaction hook warns from
+  170k. When it does, cut this file to the current state before anything else. The same after every compaction, before any
+  other work, however current the summary says this file is (the maintainer, 2026-12-11).

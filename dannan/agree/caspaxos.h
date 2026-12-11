@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/export.h"
 #include "dannan/identity/node_id.h"
 
 // Leaderless per-key agreement's rules (TODO/2026-11-15-agreement-design.md): CASPaxos
@@ -34,7 +35,7 @@ using Name = Bytes;
 
 // Totally ordered, never reused by any node across restarts: a counter, then the node's
 // id, then its durability epoch (fresh every process start).
-struct Ballot {
+struct DANNAN_API Ballot {
   uint64_t counter = 0;
   identity::NodeId node{};
   identity::NodeId epoch{};
@@ -43,7 +44,7 @@ struct Ballot {
 };
 
 // The nodes a slot's acceptors are, and the configuration's version. Sorted and unique.
-struct ReplicaSet {
+struct DANNAN_API ReplicaSet {
   std::vector<identity::NodeId> nodes;
   uint64_t version = 0;
   auto operator<=>(const ReplicaSet&) const = default;
@@ -62,7 +63,7 @@ using Slot = uint32_t;
 inline constexpr uint32_t default_slots = 256;
 inline constexpr uint32_t max_slots = 8192;
 // Throws std::invalid_argument for a count of zero or above max_slots.
-Slot slot_of(std::span<const uint8_t> name, uint32_t count);
+DANNAN_API Slot slot_of(std::span<const uint8_t> name, uint32_t count);
 
 // The owner's summary of one name's value: at most this many bytes, the store's to choose (a
 // version, a length, a digest of merge state). Dannan carries it and never reads it.
@@ -74,11 +75,11 @@ inline constexpr size_t max_summary = 64;
 // is in the value it found, so a change is applied once and a contended one still commits.
 inline constexpr size_t max_ancestry = 16;
 // The ancestry of a value derived from a base accepted at `ballot` whose own ancestry is `of`.
-std::vector<Ballot> descend(const Ballot& ballot, const std::vector<Ballot>& of);
+DANNAN_API std::vector<Ballot> descend(const Ballot& ballot, const std::vector<Ballot>& of);
 
 // What one acceptor keeps for one name: the hosted system's to hold, in memory or
 // durably, and the protocol's to change.
-struct AcceptorState {
+struct DANNAN_API AcceptorState {
   Ballot promised;
   Ballot accepted;
   // Empty either when nothing is held or when the state was loaded value-less;
@@ -100,14 +101,29 @@ struct AcceptorState {
   Ballot base{};
   // The accepted value's ancestry (max_ancestry). Kept with the state, as the ballots are.
   std::vector<Ballot> ancestry{};
+  /// The version of the replica set it was accepted under, kept with the state. One of an older set
+  /// than the slot is served by counts as never accepted: a committed move puts every live name on a
+  /// majority of its new set, so what only a former member or a laggard still holds was forgotten,
+  /// or never committed. A node that a move leaves out keeps the old set's version on what it accepts
+  /// of the move: it is in no newer set. A store that held states before 0.15.0 gives each its slot's `served`
+  /// version, once and durably (AcceptorStore::keep()).
+  uint64_t set_version = 0;
+  /// Only in what is given to keep() with a value, never loaded: the value held is one that no longer
+  /// counts, and may be of a name forgotten since. A store that merges a value into the one it holds
+  /// puts this one in its place instead.
+  bool replaces = false;
   auto operator<=>(const AcceptorState&) const = default;
 };
+/// Whether a state counts for the set of `version`: accepted under it, or under a newer one.
+inline bool counts_for(const AcceptorState& state, uint64_t version) noexcept { return state.set_version >= version; }
 // Whether a state holds a value, whether it was loaded with it or not.
 inline bool holds_value(const AcceptorState& state) noexcept { return state.has_value || state.value.has_value(); }
+/// Whether what is held is replaced, never merged, by a value taken for the set of `version`.
+inline bool replaced_by(const AcceptorState& held, uint64_t version) noexcept { return holds_value(held) && !counts_for(held, version); }
 
 // What one acceptor keeps for one slot. Unrecorded (no `served`) until a change or a
 // transfer is accepted for it.
-struct SlotState {
+struct DANNAN_API SlotState {
   // The set the slot is served by.
   std::optional<ReplicaSet> served;
   // The set it is moving from while a transfer is not known to be committed; cleared by
@@ -122,7 +138,7 @@ struct SlotState {
 // highest ballot any name this acceptor has forgotten held), and the names' states, one per
 // name. For a transfer, `names` is the request's names and then every other name held in
 // the slot.
-struct Held {
+struct DANNAN_API Held {
   SlotState slot;
   Ballot floor;
   std::vector<Name> names;
@@ -131,7 +147,7 @@ struct Held {
 
 // One name's state as a prepare answer carries it: the value only when the prepare wanted
 // values, and always whether one is held and the store's summary of it.
-struct NameState {
+struct DANNAN_API NameState {
   Ballot accepted;
   std::optional<Bytes> value;
   Ballot changed_at;
@@ -143,10 +159,12 @@ struct NameState {
   bool past = false;
   // The accepted value's ancestry.
   std::vector<Ballot> ancestry{};
+  /// Field by field.
+  bool operator==(const NameState&) const = default;
 };
 
 // A plain change names `set`; a transfer names the set it moves from as `set`, and `to`.
-struct Prepare {
+struct DANNAN_API Prepare {
   ReplicaSet set;
   std::optional<ReplicaSet> to;
   Slot slot = 0;
@@ -160,14 +178,14 @@ struct Prepare {
 
 // A refusal names why: a higher ballot to pass, or the set this acceptor serves the slot by
 // (and, while a transfer is unfinished, the set it is moving from).
-struct Refusal {
+struct DANNAN_API Refusal {
   std::string why;
   std::optional<Ballot> higher;
   std::optional<ReplicaSet> serving;
   std::optional<ReplicaSet> pending_from;
 };
 
-struct PrepareAnswer {
+struct DANNAN_API PrepareAnswer {
   std::optional<Refusal> refused;
   // The slot's record at this acceptor: the proposer's proof of which set serves it.
   std::optional<ReplicaSet> served;
@@ -178,7 +196,7 @@ struct PrepareAnswer {
   std::vector<NameState> states;
 };
 
-struct Accept {
+struct DANNAN_API Accept {
   ReplicaSet set;
   std::optional<ReplicaSet> to;
   Slot slot = 0;
@@ -215,13 +233,13 @@ struct Accept {
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
 // delta's base, or the store's own check), the names it needs whole, by their index in the
 // accept, and nothing kept. Otherwise accepted.
-struct AcceptAnswer {
+struct DANNAN_API AcceptAnswer {
   std::optional<Refusal> refused;
   std::vector<size_t> need_whole{};
 };
 
 // After a transfer committed on majorities of both sets: the slot's move is settled.
-struct Settle {
+struct DANNAN_API Settle {
   ReplicaSet from;
   ReplicaSet to;
   Slot slot = 0;
@@ -230,7 +248,8 @@ struct Settle {
 
 // The acceptor's rules. Given what is held for the request and who sent it, the answer and
 // what to keep: the hosted system keeps it, durably if it is durable, before the answer
-// goes. Refused, and nothing kept: a request from a node outside the set, or to one; a
+// goes. Refused, and nothing kept: a request from a node outside the set (a plain one is told
+// which set serves the slot, where that is known and no older than the one named), or to one; a
 // plain request for a slot served by another set or moving away from it; a transfer
 // from a set the slot is not served by (or, for a slot recorded nowhere, from any set but
 // `genesis`); a ballot not above every promise held, naming the highest (Lugh's and
@@ -238,20 +257,21 @@ struct Settle {
 //
 // Every request must be above the floor, so a forgotten name behaves as though still
 // promised at the floor and no stale proposer brings a forgotten value back.
-struct Step {
+struct DANNAN_API Step {
   // None: refused, and nothing is to be kept.
   std::optional<Held> keep;
 };
-struct PrepareStep : Step {
+struct DANNAN_API PrepareStep : Step {
   PrepareAnswer answer;
 };
-struct AcceptStep : Step {
+struct DANNAN_API AcceptStep : Step {
   AcceptAnswer answer;
 };
-PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& from, const Prepare& request, const Held& held, const ReplicaSet& genesis);
-AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from, const Accept& request, const Held& held, const ReplicaSet& genesis);
+DANNAN_API PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& from, const Prepare& request, const Held& held,
+                                  const ReplicaSet& genesis);
+DANNAN_API AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from, const Accept& request, const Held& held, const ReplicaSet& genesis);
 // Clears a pending move to `to` from `from`. A record already elsewhere is left alone.
-AcceptStep on_settle(const identity::NodeId& self, const identity::NodeId& from, const Settle& request, const Held& held);
+DANNAN_API AcceptStep on_settle(const identity::NodeId& self, const identity::NodeId& from, const Settle& request, const Held& held);
 
 // Forgetting names (the design's "Deleting a name", Dagda's review), once a tombstone (no
 // value) was committed at `ballot` and every acceptor of the set was seen to hold it. Each
@@ -259,24 +279,51 @@ AcceptStep on_settle(const identity::NodeId& self, const identity::NodeId& from,
 // acceptor that missed the tombstone, keeps its state. `keep` holds a default state for each
 // name forgotten (a store may drop such entries) and the rest unchanged, and the floor
 // raised past every ballot a forgotten name held.
-struct Purge {
+struct DANNAN_API Purge {
   ReplicaSet set;
   Slot slot = 0;
   Ballot ballot;
   std::vector<Name> names;
 };
-struct PurgeStep {
+struct DANNAN_API PurgeStep {
   std::optional<Refusal> refused;
   Held keep;
   size_t forgotten = 0;
 };
-PurgeStep on_purge(const identity::NodeId& self, const identity::NodeId& from, const Purge& request, const Held& held);
+DANNAN_API PurgeStep on_purge(const identity::NodeId& self, const identity::NodeId& from, const Purge& request, const Held& held);
+
+/// What a member of a slot's set sends a node that is to join it, ahead of the move, so that the move
+/// itself carries little (admission's design note): names with what the sender's acceptor holds. A
+/// state that says a value is held and carries none is a header, and the answer lists the headers
+/// whose value is needed, by their index. The sender's record of `set` must be settled: until a move
+/// is known to be committed the older set may still serve, with states here that count, and this
+/// acceptor cannot tell.
+struct DANNAN_API Seed {
+  ReplicaSet set;                 ///< The set the slot is served by, as the sender holds it.
+  Slot slot = 0;                  ///< The slot.
+  std::vector<Name> names;        ///< The names, at most max_names.
+  std::vector<NameState> states;  ///< One state per name, in their order.
+};
+/// What a Seed is answered with.
+struct DANNAN_API SeedAnswer {
+  std::optional<Refusal> refused;  ///< Why nothing was kept; none when the seed was taken.
+  std::vector<size_t> lacks{};     ///< The headers whose value is needed, by their index in the seed, ascending.
+};
+/// What on_seed() decided: what is to be kept, and the answer once it is.
+struct DANNAN_API SeedStep : Step {
+  SeedAnswer answer;  ///< The answer to the sender.
+};
+/// Kept as accepted under `set`, so a later move compares it and a name forgotten since counts for
+/// nothing; the slot's record is left alone. A name held here at a higher ballot that counts, or at
+/// the same ballot with the same summary, stays as it is. Refused, and nothing kept: from a node
+/// outside the set, to one in it, or where the slot is recorded under another set no older.
+DANNAN_API SeedStep on_seed(const identity::NodeId& self, const identity::NodeId& from, const Seed& request, const Held& held);
 
 // What a change makes of the current values: the new values, one per name (none: absent),
 // and an opaque result for the caller (a popped element, SET NX's answer). It may run more
 // than once across retries; only the committed attempt's result is the caller's (Mimir's
 // review). Deterministic over its input.
-struct Changed {
+struct DANNAN_API Changed {
   std::vector<std::optional<Bytes>> values;
   Bytes result;
   // Optional, one per name: the owner's delta from the value it was given to `values[i]`, sent
@@ -286,9 +333,10 @@ struct Changed {
   // Whether this change may be applied to a value that may already hold it: a read, a
   // compare-and-set on a version, a write that recognises its own mark. A retry that cannot
   // tell whether another proposer built on an earlier accept of this change runs a repeatable
-  // change again; any other ends not committed, its outcome unknown (the maintainer, 2026-11-17). A
-  // repeatable change is always run again on the retry's own base, never handed an earlier
-  // one, so an owner's own mark check sees the value its result is applied to (Kvasir's review).
+  // change again, on the retry's own base; any other ends not committed, its outcome unknown (the
+  // maintainer, 2026-11-17). Where an earlier accept is known to be under every base, the change is
+  // in it already: it is not run again, repeatable or not, and the outcome's values are those found,
+  // which another may have written since. An owner that needs its own mark there looks for it.
   bool repeatable = false;
   // The owner declines (0.13.0, Lugh's): nothing is written, and `values` and `result` are
   // ignored. The attempt still commits its read as an identity change, so the value the decline
@@ -299,7 +347,7 @@ using Change = std::function<Changed(std::span<const std::optional<Bytes>> curre
 
 // What a reduction makes of one name's answers: its value (none: absent); or, before it can
 // say, the answers whose values it needs.
-struct Reduced {
+struct DANNAN_API Reduced {
   // One answer's value, by its index in `answers`: whole, or with `since` (a summary, the
   // owner's) only what the holder keeps past it, in the owner's own form (Mimir: the merge
   // operations past a frontier).
@@ -326,7 +374,7 @@ using Reduce = std::function<Reduced(const NameState& base, std::span<const Name
 // such a change, with no value. `local`: this node's own acceptor answered holding exactly it
 // (on the fast path: this node took the last commit), so the owner may read it in place; the
 // owner checks its own state still is that base before relying on it.
-struct Base {
+struct DANNAN_API Base {
   Ballot ballot;
   Bytes summary{};
   bool has_value = false;
@@ -337,7 +385,7 @@ struct Base {
 // `summaries`, per name: the summary the owner's keep() will set for the base and its delta
 // (or the base unchanged). A name without one takes no fast path. A summary that differs from
 // what keep() then sets is the owner's bug, costing a slow round, never safety.
-struct Deltas {
+struct DANNAN_API Deltas {
   std::vector<std::optional<Bytes>> deltas;
   Bytes result;
   bool decline = false;
@@ -357,7 +405,7 @@ using DeltaChange = std::function<Deltas(std::span<const Base> bases)>;
 //
 // A transfer moves a whole slot: prepare and accept must each reach a majority of both
 // sets, and its accept carries every name the promisers hold, reduced, unchanged.
-class Attempt {
+class DANNAN_API Attempt {
  public:
   enum class Phase : uint8_t { preparing, fetching, accepting, committed, refused };
 
@@ -442,8 +490,8 @@ class Attempt {
   const std::optional<Accept>& accept() const noexcept { return _accept; }
   // Every node the attempt's messages go to: the set, or both sets of a transfer.
   const std::vector<identity::NodeId>& recipients() const noexcept { return _recipients; }
-  // An answer to the prepare; the accept to send to every recipient once enough have
-  // promised, and only then.
+  // An answer to the prepare; the accept, once enough have promised and only then, to be sent to
+  // the nodes due() names.
   std::optional<Accept> on_prepare(const identity::NodeId& from, const PrepareAnswer& answer);
   // Fetching: the values still to fetch.
   const std::vector<Wanted>& wanted() const noexcept { return _wanted; }
@@ -459,6 +507,11 @@ class Attempt {
   // the delta if the change gave one, each with the base's ballot and summary. A node not heard
   // from is sent these too, and asks for what it lacks whole. Everything else whole.
   Accept accept_for(const identity::NodeId& node, Accept accept) const;
+  /// The recipients the accept is to be sent to now, each named once: ask again after each answer. A
+  /// plain change's go at once. A transfer's joining nodes wait until a majority of the old set has
+  /// accepted: from then on that set serves no change, so it forgets nothing that a joining node
+  /// holds from this move, were the move given up and made again.
+  std::vector<identity::NodeId> due();
   // An answer to the accept. An acceptor that needs names whole is not counted: the accept to
   // send it again, with those names whole. One that needs whole a name it was sent whole is
   // counted as refusing.
@@ -476,6 +529,9 @@ class Attempt {
   const std::optional<ReplicaSet>& serving() const noexcept { return _serving; }
   // Refused because a transfer to this set from the set named is unfinished.
   const std::optional<ReplicaSet>& unfinished() const noexcept { return _unfinished; }
+  /// Refused by an acceptor holding an unfinished transfer from this set: the set it goes to. None
+  /// once a settled record names another set.
+  const std::optional<ReplicaSet>& moving() const noexcept { return _moving; }
   // Evidence: who promised or accepted, who refused.
   const std::vector<identity::NodeId>& accepted() const noexcept { return _accepted; }
   const std::vector<identity::NodeId>& refused() const noexcept { return _refusers; }
@@ -556,6 +612,7 @@ class Attempt {
   std::vector<identity::NodeId> _need_whole_nodes;
   std::vector<std::optional<Bytes>> _new_summaries;
   std::vector<identity::NodeId> _accepted;
+  std::vector<identity::NodeId> _sent;  // named by due()
   std::vector<identity::NodeId> _refusers;
   std::optional<Accept> _accept;
   Bytes _result;
@@ -563,6 +620,7 @@ class Attempt {
   std::optional<Ballot> _higher;
   std::optional<ReplicaSet> _serving;
   std::optional<ReplicaSet> _unfinished;
+  std::optional<ReplicaSet> _moving;
   std::vector<std::optional<Bytes>> _none;
   std::vector<Ballot> _no_ballots;
 };

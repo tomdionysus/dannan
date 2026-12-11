@@ -20,6 +20,11 @@
 #include "dannan/sched/retained_memory.h"
 #include "dannan/test/fixtures/gate.h"
 
+namespace {
+// The ledgers here wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource ledger_clock;
+}  // namespace
+
 namespace dannan::sched {
 namespace {
 
@@ -28,7 +33,7 @@ using namespace std::chrono_literals;
 constexpr auto hosted = static_cast<MemoryOwner>(256);
 
 // 1000 bytes: control reserve 100, foreground 200, loader 100, reassembly 50.
-RetainedMemoryLedger ledger() { return RetainedMemoryLedger(1000, 100, 200, 100, 50); }
+RetainedMemoryLedger ledger() { return RetainedMemoryLedger(1000, 100, 200, 100, 50, &ledger_clock); }
 
 // Lir's TSan finding: a call completion still on a shared io context held a lease after
 // its node, and so its ledger, was destroyed, and the release read freed memory. A lease
@@ -51,18 +56,21 @@ TEST(RetainedMemory, ALeaseThatOutlivesItsLedgerReleasesNothing) {
 }
 
 TEST(RetainedMemory, RefusesReservesThatDoNotFitTheTotal) {
-  EXPECT_THROW(RetainedMemoryLedger(0, 1, 1, 1, 1), std::invalid_argument);
-  EXPECT_THROW(RetainedMemoryLedger(100, 0, 1, 1, 1), std::invalid_argument);
-  EXPECT_THROW(RetainedMemoryLedger(100, 50, 40, 20, 1), std::invalid_argument);
-  EXPECT_THROW(RetainedMemoryLedger(100, 10, 10, 10, 0), std::invalid_argument);
-  EXPECT_THROW(RetainedMemoryLedger(100, 50, 30, 20, 1), std::invalid_argument);  // no room left for reassembly
-  EXPECT_NO_THROW(RetainedMemoryLedger(100, 50, 30, 10, 1));
+  EXPECT_THROW(RetainedMemoryLedger(0, 1, 1, 1, 1, &ledger_clock), std::invalid_argument);
+  EXPECT_THROW(RetainedMemoryLedger(100, 0, 1, 1, 1, &ledger_clock), std::invalid_argument);
+  EXPECT_THROW(RetainedMemoryLedger(100, 50, 40, 20, 1, &ledger_clock), std::invalid_argument);
+  EXPECT_THROW(RetainedMemoryLedger(100, 10, 10, 10, 0, &ledger_clock), std::invalid_argument);
+  EXPECT_THROW(RetainedMemoryLedger(100, 50, 30, 20, 1, &ledger_clock), std::invalid_argument);  // no room left for reassembly
+  EXPECT_NO_THROW(RetainedMemoryLedger(100, 50, 30, 10, 1, &ledger_clock));
 }
+
+// The clock a wait's deadline is read on comes from the root; there is no default to fall back to.
+TEST(RetainedMemory, RefusesToBeBuiltWithoutAClock) { EXPECT_THROW(RetainedMemoryLedger(100, 50, 30, 10, 1, nullptr), std::invalid_argument); }
 
 // Foreground's and loader's reserves may be 0 (0.13.0, the audit): nothing kept back from the
 // classes below, so speculative work may hold all that control and reassembly leave.
 TEST(RetainedMemory, ForegroundAndLoaderReservesMayBeZero) {
-  RetainedMemoryLedger ledger(100, 10, 0, 0, 1);
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 1, &ledger_clock);
   auto speculative = ledger.try_acquire(WorkClass::speculative, hosted, 90);
   ASSERT_TRUE(speculative);
   EXPECT_FALSE(ledger.try_acquire(WorkClass::foreground, hosted, 1));
@@ -294,7 +302,7 @@ TEST(MemoryLimit, TheFloorIsTheCallers) {
 // reassembly out of it, a queued foreground does, and it is bounded, not absolute.
 TEST(RetainedMemory, ReassemblyUsesItsReserveBesideALowerWaiter) {
   constexpr auto other_owner = static_cast<MemoryOwner>(static_cast<uint16_t>(MemoryOwner::hosted_first) + 1);
-  RetainedMemoryLedger ledger(100, 10, 30, 10, 5);
+  RetainedMemoryLedger ledger(100, 10, 30, 10, 5, &ledger_clock);
   auto publication = ledger.try_acquire(WorkClass::loader, other_owner, 60);
   ASSERT_TRUE(publication.has_value());
   std::atomic_bool cancel_lower{false};
@@ -325,12 +333,12 @@ TEST(RetainedMemory, ReassemblyUsesItsReserveBesideALowerWaiter) {
   EXPECT_EQ(ledger.stats().used_bytes, 0u);
 }
 
-// Law 1 for the control lane (Ilmarinen's node-two, 2026-12-03): a data lane's reassembly never
+// Law 1 for the control lane (on a node of Ilmarinen's, 2026-12-03): a data lane's reassembly never
 // takes the reassembly reserve, so however full the data lane runs, the control lane's
 // foreground frames still have room. Total 100: control 10, reassembly 20, so a data lane's
 // foreground stops at 70 and the control lane's goes on to 90.
 TEST(RetainedMemory, ADataLaneLeavesTheReassemblyReserveToTheControlLane) {
-  RetainedMemoryLedger ledger(100, 10, 0, 0, 20);
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 20, &ledger_clock);
   auto data = ledger.try_acquire(WorkClass::foreground, MemoryOwner::bulk_frame, 70);
   ASSERT_TRUE(data.has_value());
   EXPECT_FALSE(ledger.try_acquire(WorkClass::foreground, MemoryOwner::bulk_frame, 1).has_value());
@@ -345,7 +353,7 @@ TEST(RetainedMemory, ADataLaneLeavesTheReassemblyReserveToTheControlLane) {
 // A data lane's reassembly is bounded by the transport's own limits, as the control lane's is:
 // it is exempt from the durable-lower budget, never from the reserves above it.
 TEST(RetainedMemory, ADataLanesLowerFramesSkipTheDurableLowerBudget) {
-  RetainedMemoryLedger ledger(100, 10, 30, 10, 5);
+  RetainedMemoryLedger ledger(100, 10, 30, 10, 5, &ledger_clock);
   // Loader's durable budget is 60 (100 less control's 10 and foreground's 30); a data lane's
   // loader frames go past it, to 85: 100 less control's 10 and the reassembly reserve's 5.
   auto data = ledger.try_acquire(WorkClass::loader, MemoryOwner::bulk_frame, 85);
@@ -356,7 +364,7 @@ TEST(RetainedMemory, ADataLanesLowerFramesSkipTheDurableLowerBudget) {
 // Never waits and never blocks a thread: what cannot be held now is told to try again, once,
 // when memory is released (a session's reader pauses on it rather than failing).
 TEST(RetainedMemory, WhatCannotBeHeldNowIsToldWhenMemoryIsReleased) {
-  RetainedMemoryLedger ledger(100, 10, 0, 0, 20);
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 20, &ledger_clock);
   auto first = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 70, [] { FAIL() << "admitted: no retry"; });
   ASSERT_TRUE(first.lease.has_value());
   EXPECT_FALSE(first.refused);
@@ -379,7 +387,7 @@ TEST(RetainedMemory, WhatCannotBeHeldNowIsToldWhenMemoryIsReleased) {
 // What a class could never hold is refused at once and never waited for: more than the data
 // lane's share, or anything once the ledger stops. A waiter is told when it stops.
 TEST(RetainedMemory, WhatCouldNeverBeHeldIsRefusedAndAStopTellsTheWaiters) {
-  RetainedMemoryLedger ledger(100, 10, 0, 0, 20);
+  RetainedMemoryLedger ledger(100, 10, 0, 0, 20, &ledger_clock);
   bool called = false;
   auto too_big = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 71, [&] { called = true; });
   EXPECT_FALSE(too_big.lease.has_value());
