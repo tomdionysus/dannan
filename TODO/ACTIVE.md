@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 02:35Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 02:40Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
@@ -12,7 +12,7 @@ not yet built, and so are the closed-core helper, all the tests' corrections (B2
 and the purge of cleared records are written with their tests (`agree_transaction_sweep_test.cpp`), and the facade's test for an
 ended agreement; not built. The sweep's documents are written (the guide, the CHANGELOG, the design). The seed 611 test and the
 give-way rule (`AgreementTuning::move_hold`, `cluster.agree.move_hold_ms`, its tests and documents) are written too, not built.
-Next there: the rule's last tests, then all of it built together.
+Every mend is written; next there, all of it built together.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
@@ -22,7 +22,7 @@ Next there: the rule's last tests, then all of it built together.
    tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. With the
    fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`):
    the whole suite in release passed (1447, and one root skip, still to be run once as nobody); the ASan
-   build was at 188 of 240 objects at 02:32Z; ASan's run, TSan and abidiff follow.
+   build was at 205 of 240 objects at 02:37Z; ASan's run, TSan and abidiff follow (the claim runs to 06:00Z).
    - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
      replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
@@ -229,8 +229,10 @@ found to call it.
        first driver on every seed, over at least 100 seeds in simulated time, and the writers finish too. A new field on a
        refusal, if one is needed, goes into wire v3 now.
        **Written 2026-12-11, not built:** the acceptor judges the move (Decisions); no wire or stored change was needed. Tests:
-       `Admission.AMoveEndsByItsFirstDriverWhateverIsWritten` (seeds 742 to 841, the pass mark) and `GivingWay.*` (612 to 614).
-       Still to write: a fetch counts as a step; no wait after a settled move; a `move_hold` of 0 holds nothing back. Nodes that
+       `Admission.AMoveEndsByItsFirstDriverWhateverIsWritten` (seeds 742 to 841, the pass mark) and `GivingWay.*` (612 to 616).
+       A fetch is no step: only the node asked sees it, never a majority, so it could hold nobody back. So a move whose values take
+       longer than the hold to fetch or send can still be passed; seeding keeps them out of it. An accept on the new set ends
+       the hold, as it proves the move is over, even where its settle was lost. Nodes that
        finish another's move are not held back; a rule for them only if the 100 seeds ask for it.
      - Ruled with it: the sweep's documents say when a host must call it and what grows if it never does; the tombstones' test is
        seen to fail first, then bounded, as 0.15.0 brings them in; a test is changed only where the rule changed, with 5d53cb5's
