@@ -129,6 +129,66 @@ struct Swept {
   }
 };
 
+// A node that lost its state needs the records to vote on them; its hosted system is handed its own names only.
+TEST(RecordsLeft, AreCaughtUpByRecoveryAndNotHandedOver) {
+  Swept t(135);
+  t.set(2, bytes("mine"), bytes("1"));
+  t.leave(id_at(10), TxnState::committed);
+  t.set(2, t.leave(id_at(11), TxnState::pending), std::nullopt);
+  ASSERT_EQ(t.states(2), 2u);
+  t.cluster.crash(2);
+  t.cluster.restart(2, true, false);
+  ASSERT_EQ(t.states(2), 0u);
+  std::vector<Name> handed;
+  std::optional<Outcome> out;
+  t.cluster.agreement(2).recover(
+      Cluster::space, 60000ms, t.world.io.get_executor(), [&](Slot, const Name& name, const std::optional<Bytes>&, const Bytes&) { handed.push_back(name); },
+      [&](Outcome o) { out = std::move(o); });
+  t.world.run_until([&] { return out.has_value(); }, 20'000'000);
+  ASSERT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+  EXPECT_EQ(handed, std::vector<Name>{bytes("mine")});
+  EXPECT_EQ(t.states(2), 2u);
+}
+
+// Notices never tell of a record, so one that stands is no difference, and a repair made for another reason does
+// not tell of it either.
+TEST(RecordsLeft, AreNoDifferenceToAntiEntropyAndNotToldByARepair) {
+  Swept t(136);
+  t.set(2, bytes("mine"), bytes("1"));
+  t.leave(id_at(10), TxnState::committed);
+  std::vector<Notice> told;
+  t.cluster.options_for = [&](size_t i) {
+    ServeOptions options;
+    if (i != 1) return options;
+    options.on_committed = [&](Notice notice) { told.push_back(std::move(notice)); };
+    options.executor = t.world.io.get_executor();
+    options.anti_entropy = 1000ms;
+    return options;
+  };
+  for (size_t i = 0; i < t.cluster.size(); ++i) {
+    t.cluster.crash(i);
+    t.cluster.restart(i);
+  }
+  const auto run_for = [&](uint64_t ms) {
+    const auto until = t.world.now_ms() + ms;
+    t.world.run_until([&] { return t.world.now_ms() >= until; }, 20'000'000);
+  };
+  // A start knows nothing of any slot, so each is repaired once.
+  run_for(5000);
+  ASSERT_EQ(told.size(), 1u);
+  EXPECT_EQ(told[0].name, bytes("mine"));
+  EXPECT_TRUE(told[0].repair);
+  const auto before = *t.cluster.agreement(1).anti_entropy(Cluster::space);
+  EXPECT_EQ(before.names_repaired, 1u);
+  t.leave(id_at(11), TxnState::committed);
+  run_for(10000);
+  const auto after = *t.cluster.agreement(1).anti_entropy(Cluster::space);
+  EXPECT_GT(after.rounds, before.rounds);
+  EXPECT_EQ(after.mismatches, before.mismatches);
+  EXPECT_EQ(after.repairs, before.repairs);
+  EXPECT_EQ(told.size(), 1u);
+}
+
 // Every transaction clears its record, and a cleared record is a name without a value on every replica.
 TEST(ClearedRecords, AreForgottenABatchAtATime) {
   Swept t(116, 4, 100);
