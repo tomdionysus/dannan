@@ -86,7 +86,7 @@ class DANNAN_API Commands {
   ///   for a program that cannot be started (named), timed_out, or cancelled, each failure with the
   ///   output so far.
   /// @return an id for cancel().
-  /// @throws std::invalid_argument for an empty argument list or a nice value outside 0 to 19.
+  /// @throws std::invalid_argument for an empty argument list or a nice value outside -20 to 19.
   virtual uint64_t run(Invocation invocation, contract::Deadline deadline, contract::Executor executor, contract::Done<CommandOutcome> done) = 0;
   /// Kills the run's process group; it fails cancelled. Nothing for a run already answered.
   virtual void cancel(uint64_t id) = 0;
