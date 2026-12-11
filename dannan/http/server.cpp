@@ -245,6 +245,19 @@ struct Server::Shared : std::enable_shared_from_this<Shared> {
 
 namespace detail {
 
+// An exchange's place among those in flight, taken as it is made and given back as it goes: the one
+// thing that changes the count, so each is given back once, however the exchange ends.
+class Place {
+ public:
+  explicit Place(std::atomic<size_t>& in_flight) : _in_flight(in_flight) { ++_in_flight; }
+  ~Place() { --_in_flight; }
+  Place(const Place&) = delete;
+  Place& operator=(const Place&) = delete;
+
+ private:
+  std::atomic<size_t>& _in_flight;
+};
+
 // One connection: its requests one after another, each an exchange. Everything here runs on the
 // stream's strand.
 struct Connection : std::enable_shared_from_this<Connection> {
@@ -261,9 +274,9 @@ struct Connection : std::enable_shared_from_this<Connection> {
   std::shared_ptr<contract::TimeWait> total_wait;
   contract::TimePoint last_progress{};
   std::chrono::milliseconds idle{0};
-  // The exchange in flight, if any.
   bool waiting_head = false;
-  bool exchanging = false;
+  // The exchange in flight, if any: it holds its place until it ends.
+  std::optional<Place> place;
   bool answered = false;
   bool begun = false;
   bool ended = false;
@@ -287,13 +300,14 @@ struct Connection : std::enable_shared_from_this<Connection> {
   ~Connection() {
     for (auto* wait : {&head_wait, &idle_wait, &total_wait})
       if (*wait) (*wait)->cancel();
+    place.reset();
     shared->gone(this);
   }
 
   asio::any_io_executor executor() { return stream->get_executor(); }
   const Request& head() const { return parser->get().base(); }
 
-  bool current(uint64_t of) const { return exchanging && serial == of; }
+  bool current(uint64_t of) const { return place && serial == of; }
 
   // An exchange's serial, from any thread; 0, never current, once it is forgotten.
   uint64_t serial_of(const Exchange* exchange) {
@@ -385,15 +399,14 @@ struct Connection : std::enable_shared_from_this<Connection> {
     } else {
       return core_answer(Status::not_found, "nothing is here");
     }
-    ++shared->in_flight;
-    exchanging = true;
+    place.emplace(shared->in_flight);
     ++serial;
     idle = options.idle;
     progress();
     arm_idle();
     if (options.total)
       total_wait = contract::TimeWait::start(executor(), time, time.now() + *options.total, [self = shared_from_this()] {
-        if (self->exchanging) self->abort();
+        if (self->place) self->abort();
       });
     auto exchange =
         std::make_shared<Exchange>(shared_from_this(), std::move(target.path), std::move(matched.parameters), std::move(target.query), options.body_limit);
@@ -411,14 +424,16 @@ struct Connection : std::enable_shared_from_this<Connection> {
   void arm_idle() {
     if (idle.count() <= 0) return;
     idle_wait = contract::TimeWait::start(executor(), time, last_progress + idle, [self = shared_from_this()] {
-      if (!self->exchanging || self->closing) return;
+      if (!self->place || self->closing) return;
       if (self->time.now() - self->last_progress >= self->idle) return self->abort();
       self->arm_idle();
     });
   }
 
+  // Ends the exchange too, so its place is given back before the client can see the end.
   void abort() {
     closing = true;
+    finish_exchange();
     for (auto* wait : {&head_wait, &idle_wait, &total_wait})
       if (*wait) (*wait)->cancel();
     stream->abort();
@@ -505,9 +520,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
   }
 
   void finish_exchange() {
-    if (!exchanging) return;
-    exchanging = false;
-    --shared->in_flight;
+    if (!place) return;
+    place.reset();
     for (auto* wait : {&idle_wait, &total_wait})
       if (*wait) (*wait)->cancel();
   }
