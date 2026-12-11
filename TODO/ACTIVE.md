@@ -79,7 +79,8 @@ A first search of our tests (loops named by round, attempt or seed; others not y
   - One order for each case of the protocol, red with its rule taken out: each rule that keeps two proposers from both winning; each point
     where a message is lost, doubled, late or overtaken; each restart between a promise and an accept; a move met half done; a member
     added or gone in between. A rule that no order turns red without is itself a finding, and is told.
-  - The list of orders goes to the coordinating session before any is written.
+  - The list of orders goes to the coordinating session before any is written. Its draft is
+    [`2026-12-11-named-orders.md`](2026-12-11-named-orders.md): the protocol's core is listed, the rest is still to be read.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
 - `Hlc.ManyThreads...` becomes two threads made to meet at the step where a stamp is taken; TSan covers the rest.
