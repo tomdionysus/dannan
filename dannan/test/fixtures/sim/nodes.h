@@ -43,7 +43,7 @@ class NodeClock final : public WorldClock, public contract::WallClock {
  public:
   NodeClock(World& world, int64_t offset_ms, int64_t drift_ppm) : WorldClock(world), _offset(offset_ms), _drift(drift_ppm) {}
   contract::TimePoint now() const noexcept override { return contract::TimePoint(std::chrono::milliseconds(local())); }
-  uint64_t unix_ms() const noexcept override { return 1'790'000'000'000ull + local(); }
+  uint64_t unix_ms() const noexcept override { return 1'790'000'000'000ull + local() + static_cast<uint64_t>(_wall_offset.load(std::memory_order_relaxed)); }
   // Moves this node's clocks on by `by_ms`, at once, as a clock stepped by NTP or an operator.
   // Forward only: the steady clock moves with the wall, and a steady clock must never go back.
   // The waits it brought to their points end now.
@@ -52,6 +52,9 @@ class NodeClock final : public WorldClock, public contract::WallClock {
     _offset.fetch_add(by_ms, std::memory_order_relaxed);
     set_on();
   }
+  // Moves the wall alone, either way, as a wall clock set wrong and put right again. A steady clock
+  // knows nothing of it, so no wait ends.
+  void step_wall(int64_t by_ms) { _wall_offset.fetch_add(by_ms, std::memory_order_relaxed); }
 
  private:
   uint64_t world_ms(uint64_t remaining) const noexcept override {
@@ -64,6 +67,7 @@ class NodeClock final : public WorldClock, public contract::WallClock {
   }
   // Atomic: a node's own threads read it while a test steps it.
   std::atomic<int64_t> _offset;
+  std::atomic<int64_t> _wall_offset{0};
   int64_t _drift;
 };
 
@@ -423,6 +427,8 @@ class SimNodes {
   SimNetwork& network() noexcept { return _network; }
   // Steps node `i`'s clocks forward by `by_ms` (NodeClock::step).
   void step_clock(size_t i, int64_t by_ms) { _clocks.at(i)->step(by_ms); }
+  // Steps node `i`'s wall clock alone, forward or back (NodeClock::step_wall).
+  void step_wall(size_t i, int64_t by_ms) { _clocks.at(i)->step_wall(by_ms); }
 
   // What node `i` is configured with; a test may change it before a restart.
   NodeConfig config(size_t i) {

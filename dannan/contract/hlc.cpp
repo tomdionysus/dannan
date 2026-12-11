@@ -27,6 +27,12 @@ Next settled(uint64_t physical, uint32_t logical) {
   return Next{physical, logical};
 }
 
+// The stamp after `last` at `wall`.
+Next following(HlcStamp last, uint64_t wall) {
+  if (wall > last.unix_ms()) return Next{wall, 0};
+  return settled(last.unix_ms(), last.logical() + 1u);
+}
+
 }  // namespace
 
 std::array<uint8_t, 8> encode(HlcStamp stamp) noexcept {
@@ -65,11 +71,27 @@ void HybridClock::allow(uint64_t unix_ms, bool on_loop) {
 
 HlcStamp HybridClock::now() {
   if (_out_of_bounds.load()) throw ClockOutOfBounds("this node's clock is out of bounds against its peers: it issues no stamp until it is back");
+  uint64_t ahead_ms = 0;
+  if (const auto stamp = issue(ahead_ms)) return *stamp;
+  throw ClockOutOfBounds("this node's stamps are " + std::to_string(ahead_ms) + " ms ahead of its clock, past the " + std::to_string(_max_ahead.count()) +
+                         " ms allowed: it issues none until real time catches up");
+}
+
+bool HybridClock::issuing() const {
+  if (_out_of_bounds.load()) return false;
+  const auto wall = _wall.unix_ms();
+  return following(HlcStamp{_last.load()}, wall).physical <= limit(wall);
+}
+
+std::optional<HlcStamp> HybridClock::issue(uint64_t& ahead_ms) {
   for (;;) {
     auto previous = _last.load();
-    const HlcStamp last{previous};
     const auto wall = _wall.unix_ms();
-    const auto next = wall > last.unix_ms() ? Next{wall, 0} : settled(last.unix_ms(), last.logical() + 1u);
+    const auto next = following(HlcStamp{previous}, wall);
+    if (next.physical > limit(wall)) {
+      ahead_ms = next.physical - wall;
+      return std::nullopt;
+    }
     allow(next.physical, false);
     const auto stamp = HlcStamp::of(next.physical, static_cast<uint16_t>(next.logical));
     if (_last.compare_exchange_weak(previous, stamp.value)) {
@@ -83,14 +105,18 @@ HlcStamp HybridClock::now() {
 HlcReceipt HybridClock::merge(HlcStamp remote) {
   const auto wall = _wall.unix_ms();
   const auto offset = std::chrono::milliseconds(static_cast<int64_t>(remote.unix_ms()) - static_cast<int64_t>(wall));
-  if (remote.unix_ms() > wall + static_cast<uint64_t>(_max_ahead.count())) {
+  if (remote.unix_ms() > limit(wall)) {
     ++_not_merged;
-    // Out of bounds, this node issues nothing, so the receipt carries the last stamp it made.
-    return HlcReceipt{_out_of_bounds.load() ? HlcStamp{_last.load()} : now(), false, offset};
+    // While this node issues nothing, the receipt carries the last stamp it made.
+    uint64_t ahead_ms = 0;
+    const auto local = _out_of_bounds.load() ? std::nullopt : issue(ahead_ms);
+    return HlcReceipt{local.value_or(HlcStamp{_last.load()}), false, offset};
   }
   for (;;) {
     auto previous = _last.load();
     const HlcStamp last{previous};
+    // This node's last stamp is past what it may issue, and so after the received one already.
+    if (last.unix_ms() > limit(wall)) return HlcReceipt{last, true, offset};
     const auto physical = std::max({last.unix_ms(), remote.unix_ms(), wall});
     uint32_t logical = 0;
     if (physical == last.unix_ms() && physical == remote.unix_ms())

@@ -13,6 +13,7 @@
 #include <atomic>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -103,6 +104,8 @@ TEST(Hlc, ALogicalOverflowMovesThePhysicalPartAndNeverWraps) {
 }
 
 // The wall set back across a restart: the clock begins at the ceiling, after every stamp before.
+// Changed for 0.15.0's rule (the maintainer, 2026-12-11): set back past max_ahead, it issues none
+// until real time is near enough, and then later ones.
 TEST(Hlc, ARestartAfterTheWallWasSetBackStillIssuesLaterStamps) {
   SteppedWall wall(t0);
   MemoryCeiling ceiling;
@@ -113,7 +116,51 @@ TEST(Hlc, ARestartAfterTheWallWasSetBackStillIssuesLaterStamps) {
   }
   wall.step(-60'000);
   HybridClock again(wall, ceiling);
+  EXPECT_THROW((void)again.now(), ClockOutOfBounds);
+  // The ceiling was the last stamp and the reserve of 2 s, and the bound is 5 s.
+  wall.step(57'000);
+  EXPECT_THROW((void)again.now(), ClockOutOfBounds);
+  wall.step(1);
   EXPECT_GT(again.now(), before);
+}
+
+// A clock once far fast and then corrected: every peer would refuse its stamps as ahead, so it
+// issues none, saying how far it is ahead, until real time is within max_ahead of the last one.
+TEST(Hlc, AClockWhoseStampsAreTooFarAheadOfTheWallIssuesNoneUntilItCatchesUp) {
+  SteppedWall wall(t0 + 60'000);
+  MemoryCeiling ceiling;
+  HybridClock clock(wall, ceiling);
+  const auto fast = clock.now();
+  EXPECT_TRUE(clock.issuing());
+  wall.set(t0);
+  EXPECT_FALSE(clock.issuing());
+  const auto held = ceiling.value;
+  try {
+    (void)clock.now();
+    ADD_FAILURE() << "a stamp every peer would refuse was issued";
+  } catch (const ClockOutOfBounds& error) {
+    const std::string why = error.what();
+    EXPECT_NE(why.find("60000 ms ahead"), std::string::npos) << why;
+    EXPECT_NE(why.find("5000 ms"), std::string::npos) << why;
+  }
+  EXPECT_EQ(ceiling.value, held) << "a stamp refused raises nothing";
+  wall.set(t0 + 54'999);
+  EXPECT_THROW((void)clock.now(), ClockOutOfBounds);
+  EXPECT_FALSE(clock.issuing());
+  wall.set(t0 + 55'000);
+  EXPECT_TRUE(clock.issuing());
+  EXPECT_GT(clock.now(), fast);
+}
+
+// The bound is the clock's own max_ahead, whatever it was made with.
+TEST(Hlc, TheRefusalFollowsMaxAhead) {
+  SteppedWall wall(t0 + 60'000);
+  MemoryCeiling ceiling;
+  HybridClock clock(wall, ceiling, 2min);
+  const auto fast = clock.now();
+  wall.set(t0);
+  EXPECT_TRUE(clock.issuing());
+  EXPECT_GT(clock.now(), fast);
 }
 
 // Dagda's and Lir's test: a receive 30 s ahead, then a crash before the roster loop's next raise.
@@ -214,8 +261,12 @@ TEST(Hlc, ARestartThatIssuesNothingLeavesTheCeilingAndStaysAfter) {
   }
   EXPECT_EQ(ceiling.value, left);
   EXPECT_EQ(ceiling.raises, raises);
+  // Changed for 0.15.0's rule: none while the wall is set back past max_ahead.
   wall.step(-60'000);
   HybridClock again(wall, ceiling);
+  EXPECT_THROW((void)again.now(), ClockOutOfBounds);
+  EXPECT_EQ(ceiling.raises, raises);
+  wall.step(60'000);
   EXPECT_GT(again.now(), before);
 }
 
