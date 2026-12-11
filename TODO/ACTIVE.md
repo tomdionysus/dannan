@@ -1,26 +1,19 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 09:22Z by the build machines' clock.
+Last updated: 2026-12-11, 09:31Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-- **Waiting for Dagda's link check, part 2,** the real link of every target, before the suite and the tag. Part 1 passed (08:20Z): of 187
-  symbols needed 178 are exported, none is hidden, 9 are gone by a change of the API.
-- **The changelog against the code: done** (COMPLETED.md). `net::max_handshake_blob`'s entry is written with the mend below.
-- **A fault 0.15.0 brings in, found by reading (08:48Z), being mended test first in `build/wt-land`, uncommitted:** a transaction's record is
-  never told by a notice (`notify()`, agreement.cpp:757), but `recover()` hands it to the host's `on_register` (`Recovering::caught()`, :2151)
-  and anti-entropy folds it into the page's digest and tells it as a repair notice (`Repair::round()`, :2408). So a hosted system is given
-  Dannan's own records, and a record that stands makes a whole slot repaired every other round. No value is lost. The mend: both leave reserved
-  names out of the digest and of what is handed over; the acceptor is still caught up on them.
-  - Seen to fail without the mend (build-4, 09:20Z: two records handed over, two repairs told for one); the mend builds there (claim
-    "records", `c-recgreen.log`). The tests `RecordsLeft.AreCaughtUpByRecoveryAndNotHandedOver` and
-    `RecordsLeft.AreNoDifferenceToAntiEntropyAndNotToldByARepair` (agree_transaction_sweep_test.cpp, seeds 135 and 136), the mend, agreement.h's
-    comments (an intent may reach the host too), the guide and the changelog. Next: see them pass with the agree suites; land and push.
-  - Build in `/root/dannan-crypto`, **not build-1's `/root/dannan-exports`, which Dagda links against until 10:42Z**.
-  - The sanitizer runs under way have the code without it: once they end, their trees are synced, built on, and the agree, transaction and
-    simulation suites run again in each.
+- **Dagda's link check passed** (09:18Z; COMPLETED.md), so the suite waits for it no more. Its fuzzers still build; their result is to come.
+- **The changelog against the code: done** (COMPLETED.md).
+- **A transaction's record told to the host by recovery and repair: mended, landed** (feb38f9; COMPLETED.md). The sanitizer runs had the code
+  without it: once ASan ends, both trees are synced with the final code and the agree, recovery, transaction and simulation suites (the filter
+  is in build-4's `c-recgreen-run.log`, 382 tests) run again in each.
+- **`SimNodes::clock(i)`, in `build/wt-land`, uncommitted, not yet built** (Dagda's ask, 09:29Z): `NodeConfig` lost its clocks, so a `configure`
+  hook had none to issue a certificate by. Test: `SimClock.ConfigureReadsTheClockOfTheNodeItConfigures` (seed 19). Next: build and run it on build-4
+  (claim "records", until 10:22Z; `/root/dannan-crypto`), its changelog line, land, tell Dagda.
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
 - **The gate on this branch's head is under way** (code of 3be8e1f; since then comments in `ports.h`, `node.h` and `context.h`, and `.clang-format`). Trees `/root/dannan-0150-gate` on
@@ -28,7 +21,7 @@ Last updated: 2026-12-11, 09:22Z by the build machines' clock.
   - running: ASan with UBSan on build-3 ("asan", `gate-asan.log`);
   - passed (COMPLETED.md): TSan, 1949 tests; the six fuzz targets; the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
     19 and 22;
-  - to run: the full suite, arm64 release, warnings as errors, after part 2 of Dagda's link; the CI steps in a trixie container;
+  - to run: the full suite, arm64 release, warnings as errors, once, on the final code; the CI steps in a trixie container;
   - then the report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
   After it: the private names out of this file and COMPLETED.md, the history rewrite, put to the maintainer before any force push, and the
   tag (step 8).
@@ -57,7 +50,7 @@ Last updated: 2026-12-11, 09:22Z by the build machines' clock.
      - What was agreed for 0.15.0 is built and landed (COMPLETED.md); its remainder is above.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. The records told to the host (above). Then step 8: the gate, the rewrite, the tag. `Agreement::Repair` is read: a page that lacks a
+3. `SimNodes::clock` (above). Then step 8: the gate, the rewrite, the tag. `Agreement::Repair` is read: a page that lacks a
    name costs a notice, never a commit, and waits for 0.16.0 as listed.
 
 **LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
@@ -458,6 +451,8 @@ once they are on apt.
 
 ## Decisions
 
+- **`SimNodes` gives a node's clock by an accessor (2026-12-11),** not by a wider `configure` hook: the hook's shape stays as its users have it,
+  and the clocks are there before any node starts. Into 0.15.0, as it is 0.15.0 that took the clocks out of `NodeConfig`.
 - **A transaction's record is told to no hosted system (2026-12-11),** by notice, repair or recovery alike: the design says so of notices, and a
   host cannot read it. Recovery still catches the acceptor up on it. The mend goes into 0.15.0, whose fault it is, before the suite runs.
 - **`.clang-format` names `DANNAN_API` under `AttributeMacros` (2026-12-11),** rather than the two lines being rewritten: clang-format 19 took
