@@ -4,6 +4,16 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0: the changelog, the docs target and the format check (2026-12-11)
+
+- **The changelog against the code.** The 0.15.0 section was compared with what 0.14.2 exports and declares and this tree does not:
+  functions by name and signature, types, constants and fields. Five breaking changes were not named and now are: `ClusterKey` a class,
+  `RetainedMemoryLedger`'s clock, `read_partition`'s arguments, `net::Credentials` with its Suite and the certificate's key, and
+  `KeySource::node_key_algorithm`. Four comments in node.h and context.h that spoke of wire versions 1 and 2 are corrected (8ccce8b, 545e6d5).
+- **The docs target** passed with no warning at 2c906ff.
+- **The format check** passed on 396 files, by clang-format 19 (Debian 13's, which CI runs) and 22 (the Mac's), once `.clang-format` named
+  `DANNAN_API` an attribute (49f78a3): 19 had refused `agree/wire.h` and `contract/thread_safety.h`, and CI would have failed on them.
+
 ## The landed local branches removed (2026-12-11)
 
 `feature/admission` (f4c1e09) and `feature/transact` (6e34e3b), never pushed, with `build/wt-atomic`. Checked against
