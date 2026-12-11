@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 01:57Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 02:10Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
@@ -8,8 +8,9 @@ are known and reported to the coordinating session, grouped. The eleven reds sti
 prove nothing before it. In `build/wt-crypto`, uncommitted: the `AppliedWindow` rework, green and each rule's red seen, and the two
 HTTP server fixes, green, their tests seen red.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
-not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep and the
-give-way rule come next there.
+not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep's
+and the purge's tests (`agree_transaction_sweep_test.cpp`) and `txn_sweep()`'s declaration are written; their code, then the
+give-way rule, come next there.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
@@ -18,7 +19,8 @@ give-way rule come next there.
    99d28d2), and so is the release text (e29872a: the CHANGELOG, the version numbers, `LLMS.yaml` checked); all local only. The
    tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. With the
    fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`):
-   the whole suite in release passed (1447, and one root skip, still to be run once as nobody); ASan, TSan and abidiff follow.
+   the whole suite in release passed (1447, and one root skip, still to be run once as nobody); the ASan
+   build was a third done at 02:07Z; TSan and abidiff follow.
    - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
      replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
@@ -207,8 +209,9 @@ found to call it.
        The purge declines a batch in which any name holds a value again.
      - **The sweep's shape:** it lists each slot's reserved names from this node's own store. A majority holds every record, so a call
        on each member finds them all. One record at a time, one deadline for the whole, evidence of what was finished, left and not read.
-       A state with only a promise is left alone. Nothing of it is written yet; its tests come first.
-     - **The purge's details (settled 2026-12-11, not written):** the core keeps the cleared names by space and slot under a mutex
+       A state with only a promise is left alone. Its tests and its declaration are written
+       (seeds 116 to 132); its code is not.
+     - **The purge's details (settled 2026-12-11; tests written, code not):** the core keeps the cleared names by space and slot under a mutex
        of their own, each slot's with the newest set seen; a batch whose slot has moved fails and is left to the sweep, as
        `forget_on()` follows no move. A batch of 0 forgets nothing here and leaves all to `txn_sweep()`. A name is added wherever a
        clear has committed, and wherever a record is read as gone (`txn_state()`, `txn_abort()`, `txn_revoke()`, a finisher), as
