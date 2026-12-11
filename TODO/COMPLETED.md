@@ -3,6 +3,22 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.14.2, 2026-12-11: an HTTP server no longer loses its places
+
+A patch over 0.14.1, from main at 1127f40: 9a802aa, 99d28d2, and the release commit e29872a. Tagged `0.14.2` on e29872a (tag object
+8fb5fe5); tag and main pushed together to both remotes at 03:35Z, nothing of it before its gate had passed.
+- **An exchange that ended badly kept its place** in `http::Server` until a restart (0.13.0 to 0.14.1, all on apt). One object now
+  holds the place and gives it back once. **An answer given while the 100 Continue was being written** crossed it (Aonbharr, the same
+  releases); it now follows. A read whose 100 Continue could not be written is now answered.
+- Red on 0.14.1's code: 13 of 40 `HttpServer.*`, as expected. Green: 40 of 40.
+- Gate, arm64, build-2: the release suite 1447 passed, and its one root skip
+  (`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`) passed run as nobody; `Http*` once under ASan and once under TSan (49), both
+  libraries instrumented.
+- The ABI against 0.14.1, both built there: soname `libdannan.so.0.14` in both, abidiff exit 0 with the suppressions (0 removed, 0
+  changed, 0 added). 8227 exported symbols became 8318; every one that went is a template instance made from the private
+  `Connection`'s lambdas, or `std::string`'s destructor.
+- `LLMS.yaml` was brought up to date before the tag.
+
 ## 0.15.0: the agreement's deadline, and the hybrid clock's refusal, 2026-12-11
 
 6bc90cb and ad38dc1, on `feature/crypto-ports`.
