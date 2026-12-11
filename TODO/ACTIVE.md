@@ -16,7 +16,7 @@ Last updated: 2026-12-11, 12:33Z by the build machines' clock.
 
 **Next, in order:**
 1. The container's deb step read (docs passed in it, 12:10Z); 1953 of 1953, none left out. Then, in the same claim, check and docs on the rewritten
-   head: `build/ci-rewritten.bundle` sent to build-1's `/root/dannan-ci/` as `ci.bundle`, `ci-container.sh feature/crypto-ports check docs`.
+   head: queued on build-1 behind it, `/root/dannan-ci2/ci-container.log` (the bundle is `build/rewrite/ci-rewritten.bundle`).
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The history rewrite, put to the maintainer before any force push (step 8), with a second question that is in
    `build/rewrite/README.txt`. It takes the private names out of these notes too.
