@@ -5,6 +5,11 @@ left green. `ACTIVE.md` is the plan and this is the record.
 
 ## 0.14.2, 2026-12-11: an HTTP server no longer loses its places
 
+**Staged and reported, 2026-12-11.** Ten debs, arm64 and amd64, in `tomcully-apt/incoming/dannan/0.14.2/`; the sums checked by the
+coordinating session. CI 48706809203 and CodeQL 48706809177 green on e29872a. The packaged arm64 libraries of 0.14.1 (apt) and 0.14.2
+compared as the gate does, headers given: abidiff exit 0, nothing removed, changed or added. Without the headers it exits 4 for the private
+`http::detail::Connection`, which grew. The shipped arm64 library's sha256 begins 7f7f59b3. main merged into `develop` at 789abbf.
+
 A patch over 0.14.1, from main at 1127f40: 9a802aa, 99d28d2, and the release commit e29872a. Tagged `0.14.2` on e29872a (tag object
 8fb5fe5); tag and main pushed together to both remotes at 03:35Z, nothing of it before its gate had passed.
 - **An exchange that ended badly kept its place** in `http::Server` until a restart (0.13.0 to 0.14.1, all on apt). One object now
