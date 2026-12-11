@@ -93,7 +93,6 @@ this session.
 
 **Then the rest of 0.15.0, in order. Each step is test first.**
 Steps 1 to 7 are done (COMPLETED.md). Left of them:
-- The partition's note to Lugh and Macha is owed (the text is in COMPLETED.md's entry).
 - The audit's items that the IoC check does not cover, still open: raw sockets (6), `Session::create` (9, needs a ruling), the hosted
   Context (10, 11, the maintainer's call), `std::mutex` beside `contract::Lock` (12), the lifecycle audit (14). The threads components
   start themselves (5) are on its list as debt.
