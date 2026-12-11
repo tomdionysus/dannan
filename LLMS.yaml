@@ -120,7 +120,7 @@ stack:
     - name: AthenaSIP
       description: A SIP server.
       relationship: foundation-of
-      repository: https://github.com/blackravenltd/athenasip
+      repository: https://github.com/tomdionysus/athenasip
 
 integration:
   - kind: package

@@ -250,7 +250,7 @@ them: a piece needed by more than one lives in exactly one.
 - [Kvasir](https://github.com/tomdionysus/kvasir): a distributed SQL database
   speaking the MySQL protocol.
 - [Macha](https://github.com/tomdionysus/macha): a media filesystem.
-- [AthenaSIP](https://github.com/blackravenltd/athenasip): a SIP server.
+- [AthenaSIP](https://github.com/tomdionysus/athenasip): a SIP server.
 
 Hosted systems never address one another. They exchange frames through
 Dannan and, where they share state, share it through Dagda.
