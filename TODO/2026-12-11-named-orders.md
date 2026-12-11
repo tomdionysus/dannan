@@ -248,3 +248,13 @@ stopped together and none of them had synced. The contract (`contract/ack_level.
 on A, B and C, and B and C losing it, B, C and D are a majority that never heard of it. The fixture would call that loss a defect. The test is written first,
 against the contract; then the fixture's rule is brought to it. `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` has one line that holds the stricter rule and
 changes with it: the specification did not change, the line misread it.
+
+### Asked for by the coordinating session (they belong to section 8)
+
+Read in the code before order 87's mend is shaped; their tests wait until after the tag.
+
+| # | Order | Rule taken out | Has |
+|---|---|---|---|
+| 132 | The owner's commit and another's abort meet at the record, in both orders, and once with the loser's answers lost | The record is decided once, and the loser is told what was decided. By reading it holds: each change leaves a decided record as it is (`abort_record()`, `decide()`); a commit that finds no record writes none, and is told as aborted if it never proposed, as unknown if it had | 85, 88 and 89 are beside it |
+| 133 | A resolve of a finished transaction, delayed or repeated, arrives after a later transaction has locked the name | A resolve touches only its own transaction's intent. By reading it holds: `give_back()` changes a name only where `own()` finds this id, and an old accept is below the ballot the later lock was taken at | None seen |
+| 134 | A lock's accept, delayed, arrives after the record is cleared and forgotten, and its owner does not try again | It lays nothing. By reading it holds: the names given back and the record's tombstone are at higher ballots, and forgetting a name raises the slot's floor above its tombstone's (`on_purge()`), at or below which no accept is taken | None seen |
