@@ -13,8 +13,7 @@
 /// default: the root names every adapter, and a test names every fake. The root owns them and
 /// keeps them alive past everything it hands them to.
 ///
-/// 0.15.0: the network port (with http::Requester) and the io-context runner join it with the
-/// IoC step's network work; until then a component that speaks HTTP takes a Requester itself.
+/// The network is not among them: a component that speaks HTTP takes an http::Requester itself.
 
 #include "dannan/config/config.h"
 #include "dannan/contract/time_source.h"

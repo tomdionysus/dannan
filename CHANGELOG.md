@@ -6,11 +6,41 @@
   0.15.0 together: one left on 0.14 or earlier is refused, and refuses (docs/upgrading.md). Session keys come from
   X25519MLKEM768 and HKDF-SHA384. A node proves itself by an ML-DSA-65 certificate or the cluster key
   (HMAC-SHA384), both in the one version. Frames are sealed with AES-256-GCM as before.
-- Breaking: `Node(io, suite, config)` and `run_node_program(argc, argv, suite, spec, host)` take a
-  `crypto::Suite`, the composition root's choice of algorithms. `crypto::openssl::StandardSuite` is
-  the stack's: ML-DSA-65, X25519MLKEM768, AES-256-GCM, HKDF, HMAC and SHA-384, Argon2id.
+- Breaking: `Node(io, ports, config)` takes a `dannan::Ports` (`dannan/ports.h`), which the root builds
+  and keeps alive past the node: the steady clock, the wall clock, the environment, the files, the log
+  and the `crypto::Suite`. `NodeConfig::time`, `wall` and `log` are gone.
+  `run_node_program(argc, argv, suite, spec, host)` takes the Suite and makes the other ports itself.
+  `crypto::openssl::StandardSuite` is the stack's: ML-DSA-65, X25519MLKEM768, AES-256-GCM, HKDF, HMAC
+  and SHA-384, Argon2id. README.md has a whole root.
+- Breaking: no component has a clock of its own. `contract::steady_time_source()` and
+  `system_wall_clock()` are gone, with every default argument and option that named them. A root makes
+  one `contract::SteadyTimeSource` and one `contract::SystemWallClock` and hands them on; they outlive
+  what they are handed to. A null clock is `std::invalid_argument`, naming it.
+  - A required option, null until set: `time` in `http::ServerOptions`, `net::ClientOptions`,
+    `net::ServerOptions`, `net::SessionOptions`, `dns::ResolverOptions`, `net::Fanout::Hooks`,
+    `supervise::SupervisorOptions`, `supervise::SubsystemContext` and
+    `supervise::StartupWatch::Options`; `wall` in `net::Credentials`.
+  - An argument without its default, in the same place: `agree::Agreement`, `agree::Registers`,
+    `listen::StreamConnector`, `listen::StreamListener`, `net::CallHandle`, `net::RequestScheduler`,
+    `reach::DialBackResponder`, `reach::PublicConnectivity`, `sched::WorkerPool`,
+    `status::ObservedDuration`.
+  - An argument that moved: `listen::Limits(time, config)`, `sched::ClassGate(work, time, config)`,
+    `sched::ClassGates(time, loader, speculative)`, `http::Client(executor, resolver, time, options)`,
+    `status::Readiness(wall, planes)`, `status::TelemetryStore(self, boot, time, wall, ...)`,
+    `supervise::SupervisedThreads(wall, time, log, ...)`,
+    `membership::Membership(self, dead_after, time, wall, known, ...)`.
+- Breaking: no component has a file system of its own. `storage::posix_file_system()` is gone: a root
+  makes a `storage::PosixFileSystem` and hands it on. It is required, without a default, by the
+  `identity::durable_*` functions, `StateLock`, `load_node_id`, `load_or_create_node_id`,
+  `load_cluster_key`, `NodeIdentity`, `SealedCounters`, every static function of `KeyCustody` (its
+  first argument), `reach::InboundResolver` and `status::ObservationLog`.
+  `membership::Membership`, `membership::AgreedRoster` and `status::TelemetryStore` take a
+  `storage::Location`, the files and a path on them, where they took a path, and
+  `supervise::SupervisorOptions::plugin_dir` is `plugins`, a `Location` too.
+- Added: `storage::FaultingFileSystem`, which fails chosen operations under a path, for a test of what a
+  program does when its disk does.
 - Breaking: key custody is version 2 (`DNNKEY02`), sealed and signed through the Suite, its node key
-  ML-DSA-65. `KeyCustody::create`, `adopt`, `open` and `create_and_open` take the Suite;
+  ML-DSA-65. `KeyCustody::create`, `adopt`, `open` and `create_and_open` take the files and the Suite;
   `public_key()` and `sign()` are on the custody, `node_key()` is the PKCS#8.
 - Version 1 custody is refused at open, saying to run `dannan-custody upgrade` once with the node
   stopped: the seal root and id are kept, a new node key is made, and the sealed counters are
