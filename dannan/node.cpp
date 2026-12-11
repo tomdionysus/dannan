@@ -14,7 +14,6 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
-#include <charconv>
 #include <future>
 #include <mutex>
 #include <set>
@@ -24,7 +23,7 @@
 
 #include "dannan/agree/wire.h"
 #include "dannan/contract/time_wait.h"
-#include "dannan/identity/durable_file.h"
+#include "dannan/identity/clock_ceiling.h"
 #include "dannan/identity/signing.h"
 #include "dannan/reach/external_ip.h"
 
@@ -83,33 +82,23 @@ namespace {
 // has no counters, and keeps it in a durable file, as safe across a crash and not sealed.
 class NodeCeiling final : public contract::HlcCeiling {
  public:
-  NodeCeiling(identity::SealedCounters* counters, storage::FileSystem& files, std::filesystem::path file)
-      : _counters(counters), _files(files), _file(std::move(file)) {}
+  NodeCeiling(identity::SealedCounters* counters, storage::FileSystem& files, std::filesystem::path state)
+      : _counters(counters), _files(files), _state(std::move(state)) {}
+  // Absent is no ceiling yet. One that is there and cannot be told refuses the start, as the sealed
+  // counters do: beginning at the wall could issue a stamp this node has issued before.
   uint64_t load() override {
-    if (_counters) return _counters->read(label);
-    // Absent is no ceiling yet. One that is there and cannot be told refuses the start, as the
-    // sealed counters do: beginning at the wall could issue a stamp this node has issued before.
-    const auto held = storage::read_whole(_files, _file);
-    if (!held && held.error().kind == storage::ErrorClass::absent) return 0;
-    if (!held) throw std::runtime_error("the hybrid clock's ceiling at " + _file.string() + " cannot be read: " + storage::describe(held.error()));
-    uint64_t value = 0;
-    const auto* begin = reinterpret_cast<const char*>(held.value().data());
-    const auto* end = begin + held.value().size();
-    const auto [after, error] = std::from_chars(begin, end, value);
-    if (error != std::errc() || std::string_view(after, end) != "\n")
-      throw std::runtime_error("the hybrid clock's ceiling at " + _file.string() + " is not a ceiling this node wrote");
-    return value;
+    if (_counters) return _counters->read(identity::clock_ceiling_label);
+    return identity::read_clock_ceiling(_files, _state).value_or(0);
   }
   void raise(uint64_t unix_ms) override {
-    if (_counters) return _counters->advance(label, unix_ms);
-    identity::durable_replace_file(_file, std::to_string(unix_ms) + "\n", _files);
+    if (_counters) return _counters->advance(identity::clock_ceiling_label, unix_ms);
+    identity::write_clock_ceiling(_files, _state, unix_ms);
   }
 
  private:
-  static constexpr std::string_view label = "dannan/hlc";
   identity::SealedCounters* const _counters;
   storage::FileSystem& _files;
-  const std::filesystem::path _file;
+  const std::filesystem::path _state;
 };
 
 // The node's worker pool, on the node's schedule when it has one (the simulation harness's).
@@ -674,7 +663,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _counters(_custody ? std::optional<identity::SealedCounters>(std::in_place, _files, _config.state_path, _custody->derive(identity::counters_label),
                                                                    _suite.entropy)
                          : std::nullopt),
-      _hlc_ceiling(std::make_unique<NodeCeiling>(_counters ? &*_counters : nullptr, _files, _config.state_path / "clock" / "hlc-ceiling")),
+      _hlc_ceiling(std::make_unique<NodeCeiling>(_counters ? &*_counters : nullptr, _files, _config.state_path)),
       _hlc(std::make_unique<contract::HybridClock>(*_wall, *_hlc_ceiling, _config.hlc_max_ahead)),
       _inbound(_config.inbound, _files, _config.state_path, _wall, _config.reprobe_while_capable, _config.reprobe_while_incapable, _config.heartbeat),
       _members(initial_self(_config, _identity.id, _identity.durability_epoch, _inbound.capable()), _config.dead_after, _steady, _wall,

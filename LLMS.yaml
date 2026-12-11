@@ -297,8 +297,8 @@ interfaces:
     direction: provides
     description: >-
       dannan-ca, dannan-custody, dannan-import-macha and dannan-version: a
-      cluster's certificates, a node's sealed key, moving a node over from
-      Macha, and the installed version.
+      cluster's certificates, a node's sealed key and its clock's ceiling,
+      moving a node over from Macha, and the installed version.
     specification:
       path: docs/man/
       authority: reference

@@ -43,6 +43,7 @@ add_executable(dannan_tests
   identity_crypto_test.cpp
   identity_durable_directories_test.cpp
   identity_durable_file_test.cpp
+  identity_clock_ceiling_test.cpp
   identity_key_custody_test.cpp
   identity_node_identity_test.cpp
   identity_password_test.cpp
