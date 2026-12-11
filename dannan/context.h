@@ -421,7 +421,8 @@ class Identity {
   /// directory restored alone, not a whole state restored together.
   /// @throws std::logic_error without custody.
   virtual uint64_t counter(std::string_view label) const = 0;
-  /// Advances a counter, durable before it returns. Waits on the state device.
+  /// Advances a counter, durable before it returns. Waits on the state device. One that cannot be
+  /// written throws std::runtime_error and moves nothing: counter() says what it said before.
   /// @throws std::invalid_argument for a lower value, naming the label.
   /// @throws std::logic_error without custody.
   virtual void advance_counter(std::string_view label, uint64_t value) = 0;

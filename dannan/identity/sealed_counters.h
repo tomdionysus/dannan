@@ -50,7 +50,9 @@ class SealedCounters {
   // Zero for a label never advanced.
   uint64_t read(std::string_view label) const;
   // Raises `label` to `value`, durably. Equal is nothing to do; lower throws
-  // std::invalid_argument naming the label, never a value. An empty label is refused.
+  // std::invalid_argument naming the label, never a value. An empty label is refused. One that
+  // cannot be written throws and moves nothing: read() says what it said before, and the same
+  // advance tried again is written (0.15.0). So with several at once.
   void advance(std::string_view label, uint64_t value);
   // Several at once, in one durable write; checked all before any is taken.
   void advance(const std::map<std::string, uint64_t>& values);
@@ -59,21 +61,24 @@ class SealedCounters {
   // Writes what was noted; false when there was nothing to write.
   bool flush();
   // Re-seals every value, the noted ones included, under `key`, durably: afterwards only `key`
-  // opens the file (custody's upgrade, when the key's derivation changes).
+  // opens the file (custody's upgrade, when the key's derivation changes). One that cannot be
+  // written throws and leaves the old key in use.
   void rekey(Secret key);
 
   const std::filesystem::path& path() const noexcept { return _path; }
 
  private:
+  using Values = std::map<std::string, uint64_t, std::less<>>;
   void check(std::string_view label, uint64_t value) const DANNAN_REQUIRES(_mutex);
-  void write() DANNAN_REQUIRES(_mutex);
+  // Makes `values` durable under `key`, and only then what is held.
+  void write(Values values, const Secret& key) DANNAN_REQUIRES(_mutex);
 
   storage::FileSystem& _files;
   crypto::Entropy& _entropy;
   const std::filesystem::path _path;
   mutable contract::Mutex _mutex;
   Secret _key DANNAN_GUARDED_BY(_mutex);
-  std::map<std::string, uint64_t, std::less<>> _values DANNAN_GUARDED_BY(_mutex);
+  Values _values DANNAN_GUARDED_BY(_mutex);
   bool _dirty DANNAN_GUARDED_BY(_mutex) = false;
 };
 
