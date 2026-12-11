@@ -646,7 +646,7 @@ steps are `2026-12-08-partition-presence.md`.
   issues (`SimClock.ANodeAloneAmongDepartedMembersIssues`, seen to fail without it).
 - Docs: docs/guide/membership.md ("Votes", "Partitions"), docs/config.md, the CHANGELOG.
 - Gate: build-4, release, 1574 tests ran, 1574 passed (225 s).
-- Told: Lir and a private project. Owed to Lugh and Macha, when their sessions run: the reading's new
+- Told: Lir and a private project, and on 2026-12-11 Lugh and Macha: the reading's new
   fields with `majority` kept, a member that left on purpose on no side, `stand_down`, the
   timeout and its cost, the clean stop's notice, the crash fix, DNNAGR02, and that a test of
   "minority after a peer stops" now reads whole.
