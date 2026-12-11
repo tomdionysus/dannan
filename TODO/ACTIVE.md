@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 07:12Z by the build machines' clock.
+Last updated: 2026-12-11, 07:15Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -16,7 +16,8 @@ Last updated: 2026-12-11, 07:12Z by the build machines' clock.
     (`dannan/json/json.h`), exported. `build/unmarked.py` lists the functions left unmarked: only `detail`, templates and the fuzz harness.
   - Building again on build-1 since 07:07Z, warnings as errors (claim "exports", `/root/dannan-exports/build/exports.log`, ending DONE;
     script `build/exports-run.sh <filter>`): every target, the check, then the concerned tests.
-  - Left, in order: what that run shows; the fuzz targets' build; the package step, whose consumer links the installed library; then the
+  - Left, in order: what that run shows; `build/exports-more.sh` in the same tree (the fuzz targets' build, the check against small libraries
+    that each export one wrong thing, and the package step, whose consumer links the installed library; log `build/more.log`); then the
     commits made one, landed, and Dagda told: it links all its targets, tests and fuzzers against the branch and sends any symbol missing
     before the tag. It uses no `detail`, no listen or http header and no Boost.JSON. `build/wt-atomic` can go once this has landed.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
@@ -153,7 +154,8 @@ and the rest).
    - **The headers' documentation: done for 0.15.0** (COMPLETED.md). What 0.15.0 neither adds nor changes is the backfill, 1489
      declarations in the older headers (`build/docs-remote.sh list` in `build/wt-land` counts them on a Pi).
    - **docs/upgrading.md** is written, the ceiling read first included. Left: a try of its commands, in order, on a 0.14.2
-     state directory before the tag.
+     state directory before the tag: after the packages' trial, with its packages unpacked beside 0.14.2's, on the machine that has
+     0.14.2's `dannan-node` built (`/root/dannan-0142-abi/new/build`). That try is also the ceiling's remainder above.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
      `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
      of 2026-12-10, relayed by the coordinating session; the steps are in
@@ -177,7 +179,8 @@ and the rest).
      intel versions of all the packages - and all the versions of all the packages"; relayed, rules in
      `../private-project/build/intel-packages-order.md`). Dannan's published versions all have them.
      The workflow is written (`.github/workflows/packages.yml`, docs/packaging.md) and has never run: its
-     commands are tried in a debian:trixie container on a claimed Pi before the tag, and it can be
+     commands are tried in a debian:trixie container on a claimed Pi before the tag (`build/wt-land/build/packages-trial.sh 0.15.0`, written,
+     not run: wants a bundle with a branch `trial` beside it, leaves the tests to the gate), and it can be
      started only once it is on the default branch. Its artifact is copied to tomcully-apt/incoming.
    - The repin notes say that other projects' simulated tests may change timing (efe1126).
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
