@@ -88,6 +88,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.agree.first_round_ms", Kind::value, "milliseconds (250)");
   add("cluster.agree.round_doublings", Kind::value, "0 to 30 (16)");
   add("cluster.agree.retry_jitter_ms", Kind::value, "milliseconds, 0: none (50)");
+  add("cluster.agree.move_hold_ms", Kind::value, "milliseconds, 0: none (500)");
   add("cluster.agree.notice_wait_ms", Kind::value, "milliseconds (2000)");
   add("cluster.agree.page_wait_ms", Kind::value, "milliseconds (1000)");
   add("cluster.agree.found_window", Kind::value, "slots at once (16)");
@@ -250,6 +251,7 @@ NodeConfig node_config(const Settings& settings, const Environment& environment,
   if (const auto first = ms("cluster.agree.first_round_ms")) tuning.first_round = *first;
   if (const auto doublings = settings.number("cluster.agree.round_doublings", 0, 30)) tuning.round_doublings = static_cast<uint32_t>(*doublings);
   if (const auto jitter = settings.number("cluster.agree.retry_jitter_ms", 0, longest_ms)) tuning.retry_jitter = std::chrono::milliseconds(*jitter);
+  if (const auto hold = settings.number("cluster.agree.move_hold_ms", 0, longest_ms)) tuning.move_hold = std::chrono::milliseconds(*hold);
   if (const auto wait = ms("cluster.agree.notice_wait_ms")) tuning.notice_wait = *wait;
   if (const auto wait = ms("cluster.agree.page_wait_ms")) tuning.page_wait = *wait;
   if (const auto window = settings.number("cluster.agree.found_window", 1, std::numeric_limits<uint32_t>::max()))

@@ -147,6 +147,29 @@
   node, with no record, so the node could vote in a set that no longer served the slot. Each slot is
   caught up once, names or none; a move found committed is recorded, and one left unfinished is
   finished, by `catch_up()` too.
+- Fixed: a name forgotten while a node was out of a slot's set could come back with that node, its old
+  value counted by the move that returned it or by a later read. A state now counts only for the set it
+  was accepted under. It could also come back from a joining node that alone had taken a move given up
+  since: a move's accept now reaches its joining nodes once a majority of the old set has taken it, one
+  round trip more for a move that brings nodes in. And from a member of the old set that missed a
+  finished move and made it again: once a move is settled, only nodes that have it recorded are counted.
+- Breaking: `agree::AcceptorState` gained `set_version`, last. An acceptor store keeps it with the
+  state, and gives a state stored before it the version of its slot's `served` set. On a node that a move
+  leaves out it stays the old set's.
+- Breaking: `agree::AcceptorState::replaces`, last, tells an acceptor store that merges the values it is given
+  to replace the one it holds: it is left from before the slot moved, and the name may have been forgotten
+  since. A store that replaces values anyway has only to leave it out of what it keeps. A write made outside
+  agreement counts only on a replica whose state has the `set_version` of the set that serves the slot.
+- Added: `agree_seed` (30) and `agree_seed_reply` (117): a member of a slot's set sends a node that is to
+  join it names, ballots and values ahead of the move, asked first with headers so that only what the
+  node lacks is sent. The move then carries no value the node already holds.
+- Added: `Agreement::seed()`, which sends one node what this one holds of a slot, and answers with what was
+  sent (`Seeded`). It sends only from a settled record of the set it is given.
+- Fixed: a slot that several nodes wrote to all the time could be moved only after seconds, as each writer
+  passed the move's ballot in turn. An acceptor now holds the slot's other changes back while it sees the move
+  take steps, and for `AgreementTuning::move_hold` (`cluster.agree.move_hold_ms`, 500 ms) after the last, so a
+  move whose driver died holds nobody for longer. Nothing of it is on the wire or kept.
+- Added: `Agreement::recorded()`, this node's own record of one slot.
 - Fixed: a change could send its accepts after its call's deadline, where a fetched value came late or the
   change function ran past it, and commit after its caller had been told it was not committed. The
   deadline is read again before each accept is sent. A process stopped between that reading and the
@@ -208,6 +231,23 @@
   ends when its server or client does. Dannan authenticates nobody: check the caller before the
   upgrade.
 - Changed: a 101 that answers `http::Client::send()`, which asked for no upgrade, is `Fault::invalid`.
+- Added: atomic commit, several names in any slots changed together, all or none
+  (docs/guide/transactions.md). `agree::Registers::transact()` by name, given an `agree::TxnClock`;
+  `Agreement::transact()` by slot; and for a hosted system whose values are not registers,
+  `Agreement::txn_begin()`, `Transaction::commit()` and `abort()`, each slot resolved by a `Resolver`
+  of its own. `txn_state()`, `txn_abort()`, `txn_revoke()` and `txn_finish()` are what a system that
+  meets an intent needs, a snapshot's floor included. `Agreement::txn_sweep()` finishes the records that owners
+  died and left, and forgets the names of cleared ones: a host whose space has transactions calls it on every
+  member after a start and now and again. `AgreementTuning::txn_cleared_batch` and `txn_cleared_max` bound the
+  cleared names a node keeps before it has them forgotten.
+- Breaking: a register may hold a transaction's intent. `Registers` never shows one; a system that
+  reads by `Agreement::read()` names that others transact on checks `agree::is_intent()`.
+  Names beginning `0xFF 0x00 "dannan.txn/"` (`agree::reserved_prefix()`) are the transactions' records.
+- `Agreement::forget()` declines a name that a transaction has locked.
+- Fixed: a change of a name this node wrote last was told as `unknown` whenever the name's slot had moved since. The first
+  refusal naming the newer set ended it with the other answers unheard. It hears them out, a round at most, and where no node
+  took the change `Registers` makes it on the newer set.
+- Added: `AgreementTuning::lock_retry` and `resolve_wait`.
 
 ### Adopting 0.15.0
 

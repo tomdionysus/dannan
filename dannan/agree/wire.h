@@ -51,6 +51,11 @@ struct SettleMessage {
   Settle settle;
   uint64_t table = 0;
 };
+struct SeedMessage {
+  std::string space;
+  Seed seed;
+  uint64_t table = 0;
+};
 
 // A value-less prepare's base, or an answer the owner's reduction asked for, fetched from a
 // promiser that holds it (the design's "Value-less prepare and deltas"): the value of `name`
@@ -107,6 +112,9 @@ struct NamesAnswer {
 // keeps. Written out because GCC 14 at -O2 misreads std::vector's operator< (a memcmp whose bound
 // it cannot see) as reading past an object (-Wstringop-overread), in release builds only.
 bool name_before(std::span<const uint8_t> a, std::span<const uint8_t> b) noexcept;
+struct NameBefore {
+  bool operator()(const Name& a, const Name& b) const noexcept { return name_before(a, b); }
+};
 
 // The most names one page carries, whatever a request asks for.
 inline constexpr uint32_t max_names_page = 1024;
@@ -118,8 +126,10 @@ net::Bytes encode(const PrepareMessage& message);
 net::Bytes encode(const AcceptMessage& message);
 net::Bytes encode(const PurgeMessage& message);
 net::Bytes encode(const SettleMessage& message);
+net::Bytes encode(const SeedMessage& message);
 net::Bytes encode(const PrepareAnswer& answer);
 net::Bytes encode(const AcceptAnswer& answer);
+net::Bytes encode(const SeedAnswer& answer);
 net::Bytes encode(const FetchMessage& message);
 net::Bytes encode(const FetchAnswer& answer);
 net::Bytes encode(const NamesMessage& message);
@@ -130,8 +140,12 @@ AcceptMessage decode_accept(std::span<const uint8_t> bytes);
 // A purge and a settle are answered as an accept is: refused, or done.
 PurgeMessage decode_purge(std::span<const uint8_t> bytes);
 SettleMessage decode_settle(std::span<const uint8_t> bytes);
+// Refuses names out of byte order (so none is there twice), or a count of states not the names'.
+SeedMessage decode_seed(std::span<const uint8_t> bytes);
 PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes);
 AcceptAnswer decode_accept_answer(std::span<const uint8_t> bytes);
+// Refuses indices past max_names or out of order, or a refusal that lacks anything.
+SeedAnswer decode_seed_answer(std::span<const uint8_t> bytes);
 FetchMessage decode_fetch(std::span<const uint8_t> bytes);
 // Refuses an answer whose piece lies outside its total, is over max_piece, or comes with
 // "not held".

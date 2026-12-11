@@ -70,7 +70,8 @@ class MemoryStore final : public AcceptorStore {
   // The store's lock is held across the walk, so `visit` must not call into the store. The order
   // is stable while nothing is kept, so a caller pages by the last name it was given (0.10.1,
   // Mimir's: filling a view of the keyspace). Not the names a node that lost its state must catch
-  // up: one holding only a promise, or a tombstone, is left out here. load() with `every` gives those.
+  // up: one holding only a promise, or a tombstone, is left out here, and so is one accepted under
+  // an older set than serves the slot. load() with `every` gives those.
   void each_held(Slot slot, const std::optional<Name>& after, const std::function<bool(const Name&, const AcceptorState&)>& visit) const;
 
  private:

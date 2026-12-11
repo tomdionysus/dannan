@@ -17,7 +17,7 @@ set(DANNAN_DOC_HEADERS
   agree/operations.h
   agree/registers.h
   config/config.h
-    config/environment.h
+  config/environment.h
   config/node_settings.h
   context.h
   crypto/algorithm.h
@@ -63,6 +63,7 @@ set(DANNAN_DOC_GUIDES
   guide/nodes.md
   guide/membership.md
   guide/founding.md
+  guide/transactions.md
   guide/clocks.md
   guide/delivery.md
   guide/faults.md

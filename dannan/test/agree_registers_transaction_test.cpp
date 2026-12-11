@@ -1,0 +1,592 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// Atomic commit through the register facade (TODO/2026-11-29-atomic-commit.md): transactions by name,
+// and what change(), read() and forget() do with a name that another node's transaction holds.
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <boost/asio/io_context.hpp>
+#include <stdexcept>
+
+#include "dannan/agree/registers.h"
+#include "dannan/agree/transaction.h"
+#include "dannan/test/fixtures/sim/agreement.h"
+
+namespace dannan::agree {
+namespace {
+
+using namespace std::chrono_literals;
+using test::sim::Cluster;
+using test::sim::NetworkFaults;
+using test::sim::World;
+
+Bytes bytes(std::string_view text) { return Bytes(text.begin(), text.end()); }
+
+identity::NodeId node(uint8_t b) {
+  identity::NodeId out;
+  out.bytes.fill(b);
+  return out;
+}
+
+// The `nth` name whose slot is `slot`.
+Name in(Slot slot, int nth = 0) {
+  for (int i = 0;; ++i) {
+    auto name = bytes("name " + std::to_string(i));
+    if (slot_of(name, Cluster::slots) == slot && nth-- == 0) return name;
+  }
+}
+
+// The slot every record a test leaves behind is in, and one name in each of two others.
+constexpr Slot home = 3;
+const Name a = in(0);
+const Name b = in(1);
+
+// Appends "+": what each change and each transaction here does, so a value counts them.
+Bytes plus(const std::optional<Bytes>& value) {
+  auto out = value.value_or(Bytes{});
+  out.push_back('+');
+  return out;
+}
+Changed appended(std::optional<Bytes> current) { return Changed{{plus(current)}, {}}; }
+Changed all_appended(std::span<const std::optional<Bytes>> current) {
+  Changed made;
+  for (const auto& value : current) made.values.push_back(plus(value));
+  return made;
+}
+
+struct Bench {
+  World world;
+  Cluster cluster;
+  uint64_t clock = 1'000'000;
+
+  explicit Bench(uint64_t seed, size_t nodes = 3) : world(seed), cluster(world, nodes, NetworkFaults{}) {}
+
+  boost::asio::any_io_executor executor() { return world.io.get_executor(); }
+  // Node `at`'s facade, with a clock and without one.
+  Registers on(size_t at) {
+    return Registers(cluster.agreement(at), Cluster::space, cluster.time(), TxnClock{[this] { return ++clock; }, 60'000});
+  }
+  Registers plain(size_t at) { return Registers(cluster.agreement(at), Cluster::space, cluster.time()); }
+
+  template <class Call>
+  Outcome ran(Call call) {
+    std::optional<Outcome> out;
+    call([&](Outcome outcome) { out = std::move(outcome); });
+    world.run_until([&] { return out.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out);
+    return out ? *out : Outcome{};
+  }
+  Outcome change(Registers& registers, const Name& name, Registers::Fn fn = appended, std::chrono::milliseconds within = 5000ms) {
+    return ran([&](auto done) { registers.change(name, fn, within, executor(), done); });
+  }
+  Outcome read(Registers& registers, const Name& name) {
+    return ran([&](auto done) { registers.read(name, 5000ms, executor(), done); });
+  }
+  Outcome forget(Registers& registers, const Name& name, std::chrono::milliseconds within = 5000ms) {
+    return ran([&](auto done) { registers.forget(name, within, executor(), done); });
+  }
+  // A transaction's answer, and how its resolving ended.
+  std::pair<Outcome, std::string> transact(Registers& registers, std::vector<Name> names, Change fn = all_appended) {
+    std::optional<Outcome> out;
+    std::optional<std::string> resolved;
+    registers.transact(
+        std::move(names), std::move(fn), 10000ms, executor(), [&](Outcome outcome) { out = std::move(outcome); },
+        [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out && resolved);
+    return {out ? *out : Outcome{}, resolved.value_or("never")};
+  }
+
+  // What a slot's register holds, as it is: an intent is seen as one.
+  std::optional<Bytes> raw(Slot slot, const Name& name) {
+    const auto out = ran([&](auto done) {
+      cluster.agreement(1).read(Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version, {}, 5000ms, executor(), done);
+    });
+    EXPECT_TRUE(out.committed) << out.why;
+    return out.committed ? out.values.at(0) : std::nullopt;
+  }
+  void put(Slot slot, const Name& name, std::optional<Bytes> value, size_t at = 0) {
+    const auto out = ran([&](auto done) {
+      cluster.agreement(at).change(
+          Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version,
+          [value](std::span<const std::optional<Bytes>>) { return Changed{{value}, {}}; }, {}, 5000ms, executor(), done);
+    });
+    ASSERT_TRUE(out.committed) << out.why;
+  }
+  ReplicaSet move(size_t at, Slot slot, const ReplicaSet& from, std::vector<identity::NodeId> nodes) {
+    const auto to = ReplicaSet::of(std::move(nodes), from.version + 1);
+    const auto out =
+        ran([&](auto done) { cluster.agreement(at).transfer(Cluster::space, slot, from.nodes, from.version, to.nodes, to.version, 5000ms, executor(), done); });
+    EXPECT_TRUE(out.committed) << out.why;
+    return to;
+  }
+  // Until nothing is left to run but what waits on a time to come.
+  void quiet() {
+    world.run_until([] { return false; }, 20'000);
+  }
+};
+
+// What a dead owner leaves: its record, unless it is gone, and an intent on `a` and on `b`.
+struct LeftOver {
+  Bench& t;
+  TxnId id = TxnId::of(10, node(7), node(7));
+  TxnRecord record;
+
+  LeftOver(Bench& bench, TxnState state, uint64_t expiry = 100, std::vector<Slot> slots = {0, 1}) : t(bench) {
+    record.state = state;
+    record.expiry_stamp = expiry;
+    if (state == TxnState::committed) {
+      record.commit_stamp = 50;
+      record.slots = std::move(slots);
+      record.names = {{a}, {b}};
+      record.values = {{bytes("new a")}, {bytes("new b")}};
+    }
+    if (state != TxnState::gone) t.put(home, record_name(id), encode_record(record));
+    t.put(0, a, lock("old a"));
+    t.put(1, b, lock("old b"));
+  }
+  Bytes lock(const std::string& kept) const { return encode_intent(Intent{id, home, bytes(kept)}); }
+  std::optional<Bytes> held() { return t.raw(home, record_name(id)); }
+};
+constexpr uint64_t live = 2'000'000;
+
+// A reader of a name a committed transaction still holds gets its new value, and leaves nothing of it.
+TEST(RegistersTxn, AReadFinishesACommittedTransaction) {
+  Bench t(301);
+  LeftOver left(t, TxnState::committed);
+  auto registers = t.plain(2);
+  const auto out = t.read(registers, a);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.values.at(0), bytes("new a"));
+  t.quiet();
+  EXPECT_EQ(t.raw(1, b), bytes("new b"));
+  EXPECT_FALSE(left.held());
+}
+
+// Undecided, the value it kept is the value: the reader does not wait, and the lock stays.
+TEST(RegistersTxn, AReadOfALiveTransactionsNameIsItsKeptValue) {
+  Bench t(302);
+  LeftOver left(t, TxnState::pending, live);
+  auto registers = t.on(2);
+  const auto out = t.read(registers, a);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.values.at(0), bytes("old a"));
+  EXPECT_EQ(out.changed_at.size(), 1u);
+  EXPECT_EQ(t.raw(0, a), left.lock("old a"));
+  EXPECT_EQ(left.held(), encode_record(left.record));
+}
+
+// Past its expiry it is aborted by whoever can judge that: not by a facade with no clock, nor with one
+// that gives no stamp.
+TEST(RegistersTxn, OnlyAClockJudgesAnExpiry) {
+  Bench t(303);
+  LeftOver left(t, TxnState::pending, 100);
+  auto without = t.plain(2);
+  Registers refusing(t.cluster.agreement(2), Cluster::space, t.cluster.time(),
+                     TxnClock{[]() -> uint64_t { throw std::runtime_error("out of bounds"); }, 60'000});
+  for (auto* registers : {&without, &refusing}) {
+    const auto out = t.read(*registers, a);
+    ASSERT_TRUE(out.committed) << out.why;
+    EXPECT_EQ(out.values.at(0), bytes("old a"));
+    EXPECT_EQ(t.raw(0, a), left.lock("old a"));
+  }
+  auto with = t.on(2);
+  const auto out = t.read(with, a);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.values.at(0), bytes("old a"));
+  EXPECT_EQ(t.raw(0, a), bytes("old a"));
+  t.quiet();
+  EXPECT_FALSE(left.held());
+}
+
+// Work under way keeps an Agreement's state past its end: a call made after that says the node's has ended,
+// and starts nothing on what is left of it.
+TEST(RegistersTxn, AFacadeSaysItsAgreementHasEndedWhileWorkIsUnderWay) {
+  Bench t(319);
+  auto registers = t.on(0);
+  ASSERT_TRUE(t.change(registers, a).committed);
+  for (const size_t to : {1, 2}) t.cluster.block(0, to);
+  std::optional<Outcome> under_way;
+  registers.change(b, appended, 60'000ms, t.executor(), [&](Outcome out) { under_way = std::move(out); });
+  t.world.run_until([] { return false; }, 5);
+  t.cluster.crash(0);
+  const auto read = t.read(registers, a);
+  const auto changed = t.change(registers, a);
+  const auto forgot = t.forget(registers, a);
+  const auto [together, resolved] = t.transact(registers, {a, b});
+  EXPECT_FALSE(under_way) << "nothing was under way";
+  for (const auto* out : {&read, &changed, &forgot, &together}) {
+    EXPECT_FALSE(out->committed);
+    EXPECT_FALSE(out->unknown);
+    EXPECT_EQ(out->why, "this node's agreement has ended");
+  }
+  EXPECT_EQ(resolved, "");
+}
+
+// An intent whose record is gone was never decided committed.
+TEST(RegistersTxn, ALockWithNoRecordIsGivenBack) {
+  Bench t(304);
+  LeftOver left(t, TxnState::gone);
+  auto registers = t.plain(2);
+  EXPECT_EQ(t.read(registers, a).values.at(0), bytes("old a"));
+  EXPECT_EQ(t.raw(0, a), bytes("old a"));
+  const auto out = t.change(registers, b);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.values.at(0), bytes("old b+"));
+}
+
+// A change builds on what the transaction decided, and its function is never shown a lock.
+TEST(RegistersTxn, AChangeFollowsACommittedTransaction) {
+  Bench t(305);
+  LeftOver left(t, TxnState::committed);
+  auto registers = t.plain(2);
+  bool shown = false;
+  const auto out = t.change(registers, a, [&](std::optional<Bytes> current) {
+    shown = shown || (current && is_intent(*current));
+    return appended(current);
+  });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.values.at(0), bytes("new a+"));
+  EXPECT_FALSE(shown);
+}
+
+// A live one is waited for, and no longer than the caller allows. That is not its decline, nor in doubt.
+TEST(RegistersTxn, AChangeWaitsForALiveTransactionWithinItsDeadline) {
+  Bench t(306);
+  LeftOver left(t, TxnState::pending, live);
+  auto registers = t.on(2);
+  bool asked = false;
+  const auto out = t.change(
+      registers, a,
+      [&](std::optional<Bytes> current) {
+        asked = true;
+        return appended(current);
+      },
+      500ms);
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.declined);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_FALSE(asked);
+  EXPECT_NE(out.why.find("a transaction has the name locked"), std::string::npos) << out.why;
+  EXPECT_TRUE(out.values.empty());
+  const auto kept = t.forget(registers, a, 500ms);
+  EXPECT_FALSE(kept.committed);
+  EXPECT_FALSE(kept.declined);
+  EXPECT_NE(kept.why.find("a transaction has the name locked"), std::string::npos) << kept.why;
+  EXPECT_EQ(t.raw(0, a), left.lock("old a"));
+  EXPECT_EQ(left.held(), encode_record(left.record));
+}
+
+TEST(RegistersTxn, AChangeGoesOnOnceTheTransactionIsDecided) {
+  Bench t(307);
+  LeftOver left(t, TxnState::pending, live);
+  auto registers = t.on(2);
+  std::optional<Outcome> out;
+  registers.change(a, appended, 5000ms, t.executor(), [&](Outcome o) { out = std::move(o); });
+  // By time: while it waits there is little else to step through, and a count of steps could reach its deadline.
+  bool waited = false;
+  t.world.after(500, [&] { waited = true; });
+  t.world.run_until([&] { return waited || out.has_value(); }, 8'000'000);
+  ASSERT_FALSE(out) << "it did not wait";
+  auto aborted = left.record;
+  aborted.state = TxnState::aborted;
+  t.put(home, record_name(left.id), encode_record(aborted));
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  ASSERT_TRUE(out->committed) << out->why;
+  EXPECT_EQ(out->values.at(0), bytes("old a+"));
+}
+
+// The caller's own decline is told as one, on the value the transaction left.
+TEST(RegistersTxn, TheCallersDeclineIsStillItsOwn) {
+  Bench t(308);
+  LeftOver left(t, TxnState::committed);
+  auto registers = t.plain(2);
+  const auto out = t.change(registers, a, [](std::optional<Bytes>) {
+    Changed made;
+    made.decline = true;
+    return made;
+  });
+  EXPECT_TRUE(out.declined);
+  EXPECT_FALSE(out.committed);
+  EXPECT_EQ(out.values.at(0), bytes("new a"));
+}
+
+TEST(RegistersTxn, AForgetFollowsACommittedTransaction) {
+  Bench t(309);
+  LeftOver left(t, TxnState::committed);
+  auto registers = t.plain(2);
+  const auto out = t.forget(registers, a);
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(out.forgotten) << out.why;
+  t.quiet();
+  // The transaction was finished before it, so nothing writes the name again.
+  EXPECT_FALSE(t.raw(0, a));
+  EXPECT_FALSE(left.held());
+  EXPECT_EQ(t.raw(1, b), bytes("new b"));
+}
+
+// A lock, or a record, that this build cannot read is told at once, and nothing is written over it.
+TEST(RegistersTxn, WhatCannotBeReadIsToldAtOnceAndLeft) {
+  Bench t(310);
+  LeftOver left(t, TxnState::gone);
+  auto later = left.lock("old a");
+  later.at(5) = 2;
+  t.put(0, a, later);
+  t.put(home, record_name(left.id), Bytes{99, 1, 2});
+  auto registers = t.on(2);
+  for (const auto& name : {a, b}) {
+    const auto began = t.world.now_ms();
+    for (const auto& out : {t.read(registers, name), t.change(registers, name), t.forget(registers, name)}) {
+      EXPECT_FALSE(out.committed);
+      EXPECT_FALSE(out.declined);
+      EXPECT_FALSE(out.unknown);
+      EXPECT_NE(out.why.find("format"), std::string::npos) << out.why;
+    }
+    EXPECT_LT(t.world.now_ms() - began, 3000u) << "waited for a deadline";
+  }
+  EXPECT_EQ(t.raw(0, a), later);
+  EXPECT_EQ(t.raw(1, b), left.lock("old b"));
+}
+
+// Another slot of the transaction that cannot be resolved, here one past the table, fails neither the
+// read nor the change of a name that can.
+TEST(RegistersTxn, AnotherSlotsFailureIsNotThisNames) {
+  Bench t(311);
+  LeftOver left(t, TxnState::committed, 100, {0, 900});
+  auto registers = t.plain(2);
+  const auto read = t.read(registers, a);
+  ASSERT_TRUE(read.committed) << read.why;
+  EXPECT_EQ(read.values.at(0), bytes("new a"));
+  t.put(0, a, left.lock("old a"));
+  const auto out = t.change(registers, a);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(out.values.at(0), bytes("new a+"));
+  // The record stays for the one it could not resolve.
+  t.quiet();
+  EXPECT_EQ(left.held(), encode_record(left.record));
+}
+
+// A value that looks like a lock would be taken for one, and a record's name is Dannan's own.
+TEST(RegistersTxn, NeitherALockNorARecordIsTheCallersToWrite) {
+  Bench t(312);
+  t.put(0, a, bytes("1"));
+  auto registers = t.on(0);
+  const auto lock = encode_intent(Intent{TxnId::of(5, node(9), node(9)), home, std::nullopt});
+  const auto wrote = t.change(registers, a, [&](std::optional<Bytes>) { return Changed{{lock}, {}}; });
+  EXPECT_FALSE(wrote.committed);
+  EXPECT_NE(wrote.why.find("itself an intent"), std::string::npos) << wrote.why;
+  const auto both = t.transact(registers, {a, b}, [&](std::span<const std::optional<Bytes>>) { return Changed{{bytes("2"), lock}, {}}; });
+  EXPECT_FALSE(both.first.committed);
+  EXPECT_NE(both.first.why.find("itself an intent"), std::string::npos) << both.first.why;
+  EXPECT_EQ(t.raw(0, a), bytes("1"));
+
+  const auto reserved = record_name(TxnId::of(5, node(9), node(9)));
+  const auto slot = slot_of(reserved, Cluster::slots);
+  t.put(slot, reserved, bytes("kept"));
+  for (const auto& out : {t.change(registers, reserved), t.forget(registers, reserved), t.transact(registers, {a, reserved}).first}) {
+    EXPECT_FALSE(out.committed);
+    EXPECT_NE(out.why.find("reserved"), std::string::npos) << out.why;
+  }
+  EXPECT_EQ(t.raw(slot, reserved), bytes("kept"));
+}
+
+// Names in any order and any slots: the function and the answer have them in the caller's.
+TEST(RegistersTxn, ATransactionIsInTheOrderItsNamesWereGiven) {
+  Bench t(313);
+  const auto a2 = in(0, 1);
+  const std::vector<Name> names{b, a2, in(2), a};
+  for (size_t i = 0; i < names.size(); ++i)
+    if (i != 2) t.put(slot_of(names[i], Cluster::slots), names[i], bytes(std::to_string(i)));
+  auto registers = t.on(0);
+  std::vector<std::optional<Bytes>> seen;
+  const auto [out, resolved] = t.transact(registers, names, [&](std::span<const std::optional<Bytes>> current) {
+    seen.assign(current.begin(), current.end());
+    auto made = all_appended(current);
+    made.values[3] = std::nullopt;
+    made.result = bytes("done");
+    return made;
+  });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(resolved, "");
+  using Values = std::vector<std::optional<Bytes>>;
+  EXPECT_EQ(seen, (Values{bytes("0"), bytes("1"), std::nullopt, bytes("3")}));
+  EXPECT_EQ(out.values, (Values{bytes("0+"), bytes("1+"), bytes("+"), std::nullopt}));
+  EXPECT_EQ(out.result, bytes("done"));
+  for (size_t i = 0; i < names.size(); ++i) EXPECT_EQ(t.raw(slot_of(names[i], Cluster::slots), names[i]), out.values[i]) << i;
+}
+
+TEST(RegistersTxn, ATransactionThatCannotBeginOrWriteSaysWhy) {
+  Bench t(314);
+  t.put(0, a, bytes("1"));
+  auto registers = t.on(0);
+  auto without = t.plain(0);
+  const auto ignored = [](Outcome) {};
+  EXPECT_THROW(without.transact({a}, all_appended, 1000ms, t.executor(), ignored), std::invalid_argument);
+  EXPECT_THROW(registers.transact({a}, {}, 1000ms, t.executor(), ignored), std::invalid_argument);
+
+  const auto refused = [&](std::vector<Name> names, Change fn = all_appended) {
+    const auto [out, resolved] = t.transact(registers, std::move(names), std::move(fn));
+    EXPECT_FALSE(out.committed);
+    EXPECT_FALSE(out.unknown);
+    EXPECT_EQ(resolved, "");
+    EXPECT_EQ(t.raw(0, a), bytes("1"));
+    return out;
+  };
+  EXPECT_NE(refused({}).why.find("no name"), std::string::npos);
+  EXPECT_NE(refused({a, b, a}).why.find("twice"), std::string::npos);
+  EXPECT_NE(refused({a, b}, [](std::span<const std::optional<Bytes>>) { return Changed{{bytes("2")}, {}}; }).why.find("1 values for 2 names"),
+            std::string::npos);
+  EXPECT_NE(refused({a}, [](std::span<const std::optional<Bytes>>) -> Changed { throw std::runtime_error("no such field"); }).why.find("no such field"),
+            std::string::npos);
+  const auto declined = refused({a, b}, [](std::span<const std::optional<Bytes>>) {
+    Changed made;
+    made.decline = true;
+    return made;
+  });
+  EXPECT_TRUE(declined.declined);
+  EXPECT_EQ(declined.values, (std::vector<std::optional<Bytes>>{bytes("1"), std::nullopt}));
+
+  Registers refusing(t.cluster.agreement(0), Cluster::space, t.cluster.time(),
+                     TxnClock{[]() -> uint64_t { throw std::runtime_error("out of bounds"); }, 60'000});
+  const auto [out, resolved] = t.transact(refusing, {a});
+  EXPECT_FALSE(out.committed);
+  EXPECT_EQ(resolved, "");
+  EXPECT_NE(out.why.find("out of bounds"), std::string::npos) << out.why;
+}
+
+// Only the answer needs the caller: a transaction without one for its resolving is resolved all the same.
+TEST(RegistersTxn, ItsResolvingNeedNotBeAskedAfter) {
+  Bench t(315);
+  auto registers = t.on(0);
+  const auto out = t.ran([&](auto done) { registers.transact({a, b}, all_appended, 5000ms, t.executor(), done); });
+  ASSERT_TRUE(out.committed) << out.why;
+  t.quiet();
+  EXPECT_EQ(t.raw(0, a), bytes("+"));
+  EXPECT_EQ(t.raw(1, b), bytes("+"));
+}
+
+// A slot that has moved is followed, and the facade begins there the next time. One moved to a set without
+// this node is refused, at once, until the facade hears that it has come back.
+TEST(RegistersTxn, ATransactionLearnsWhereItsSlotsAre) {
+  Bench t(316, 5);
+  auto registers = t.on(0);
+  const auto first = t.move(1, 0, t.cluster.genesis(), t.cluster.ids({0, 1, 2}));
+  const auto [followed, resolved] = t.transact(registers, {a, b});
+  ASSERT_TRUE(followed.committed) << followed.why;
+  EXPECT_EQ(resolved, "");
+  EXPECT_EQ(registers.serving(0), first);
+
+  const auto away = t.move(1, 0, first, t.cluster.ids({1, 2, 3}));
+  for (int i = 0; i < 2; ++i) {
+    const auto began = t.world.now_ms();
+    const auto refused = t.transact(registers, {a, b}).first;
+    EXPECT_FALSE(refused.committed);
+    EXPECT_EQ(refused.serving, away) << i;
+    EXPECT_NE(refused.why.find("not in the"), std::string::npos) << refused.why;
+    EXPECT_LT(t.world.now_ms() - began, 2000u) << "waited for a deadline";
+    EXPECT_EQ(registers.serving(0), away);
+  }
+
+  const auto back = t.move(1, 0, away, t.cluster.ids({0, 1, 2}));
+  const auto again = t.transact(registers, {a, b}).first;
+  ASSERT_TRUE(again.committed) << again.why;
+  EXPECT_EQ(registers.serving(0), back);
+  EXPECT_EQ(again.values.at(0), bytes("++"));
+  EXPECT_EQ(again.values.at(1), bytes("++"));
+}
+
+// Changes and transactions of the same names from every node at once: each that commits is in every name
+// it changed, once.
+TEST(RegistersTxn, ChangesAndTransactionsOfTheSameNamesAllCount) {
+  for (uint64_t seed = 400; seed < 420; ++seed) {
+    Bench t(seed);
+    auto transacting = t.on(0);
+    auto crossing = t.on(1);
+    auto changing = t.plain(2);
+    std::array<std::optional<Outcome>, 3> out;
+    const auto into = [&](size_t i) { return [&out, i](Outcome o) { out[i] = std::move(o); }; };
+    transacting.transact({a, b}, all_appended, 10000ms, t.executor(), into(0));
+    crossing.transact({b, a}, all_appended, 10000ms, t.executor(), into(1));
+    changing.change(a, appended, 10000ms, t.executor(), into(2));
+    t.world.run_until([&] { return out[0] && out[1] && out[2]; }, 8'000'000);
+    ASSERT_TRUE(out[0] && out[1] && out[2]) << seed;
+    EXPECT_TRUE(out[0]->committed) << seed << ": " << out[0]->why;
+    EXPECT_TRUE(out[2]->committed) << seed << ": " << out[2]->why;
+    const size_t both = size_t(out[0]->committed) + size_t(out[1]->committed);
+    auto reading = t.plain(2);
+    EXPECT_EQ(t.read(reading, a).values.at(0), Bytes(both + size_t(out[2]->committed), '+')) << seed;
+    EXPECT_EQ(t.read(reading, b).values.at(0), Bytes(both, '+')) << seed;
+  }
+}
+
+// A change that was taken before the lock was laid over it, its answers lost: it is in the value the lock
+// kept, so it is told as committed, and tried again it would be applied twice.
+TEST(RegistersTxn, AChangeUnderALockLaidSinceIsNotAppliedAgain) {
+  for (const bool readable : {true, false}) {
+    Bench t(318);
+    const auto id = TxnId::of(10, node(7), node(7));
+    TxnRecord record;
+    record.state = TxnState::pending;
+    record.expiry_stamp = live;
+    t.put(home, record_name(id), encode_record(record));
+    const auto taken = [&](size_t at) {
+      const auto state = t.cluster.store(at).state(0, a);
+      return state && state->has_value;
+    };
+    auto registers = t.on(0);
+    std::optional<Outcome> out;
+    registers.change(a, appended, 20000ms, t.executor(), [&](Outcome o) { out = std::move(o); });
+    t.world.run_until([&] { return taken(0); }, 100'000);
+    ASSERT_TRUE(taken(0));
+    t.cluster.block(1, 0);
+    t.cluster.block(2, 0);
+    t.world.run_until([&] { return taken(1); }, 100'000);
+    ASSERT_TRUE(taken(1));
+    ASSERT_FALSE(out) << "its answers were not lost";
+    auto lock = encode_intent(Intent{id, home, bytes("+")});
+    if (!readable) lock.at(5) = 2;
+    t.put(0, a, lock, 1);
+    ASSERT_FALSE(out);
+    t.cluster.unblock_all();
+    t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+    ASSERT_TRUE(out);
+    EXPECT_TRUE(out->committed) << out->why;
+    if (readable) {
+      ASSERT_EQ(out->values.size(), 1u);
+      EXPECT_EQ(out->values.at(0), bytes("+"));
+    } else {
+      EXPECT_TRUE(out->values.empty());
+      EXPECT_NE(out->why.find("format"), std::string::npos) << out->why;
+    }
+    EXPECT_EQ(t.raw(0, a), lock);
+  }
+}
+
+// The node goes while a call waits for a lock: the call still ends, and says it did not commit.
+TEST(RegistersTxn, ACallWaitingWhenTheNodeGoesStillEnds) {
+  Bench t(317);
+  LeftOver left(t, TxnState::pending, live);
+  auto registers = t.on(0);
+  std::optional<Outcome> out;
+  registers.change(a, appended, 2000ms, t.executor(), [&](Outcome o) { out = std::move(o); });
+  // By time: while it waits there is little else to step through, and a count of steps could reach its deadline.
+  bool waited = false;
+  t.world.after(500, [&] { waited = true; });
+  t.world.run_until([&] { return waited || out.has_value(); }, 8'000'000);
+  ASSERT_FALSE(out);
+  t.cluster.crash(0);
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->why.empty());
+}
+
+}  // namespace
+}  // namespace dannan::agree

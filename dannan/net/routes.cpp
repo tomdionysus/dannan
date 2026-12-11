@@ -70,6 +70,8 @@ RouteTable RouteTable::with_dannan_types() {
   // slot's names for recovery and repair, bounded by its limit.
   table.add_core(message::agree_notice, {"agree_notice", control, control_only, false});
   table.add_core(message::agree_names, {"agree_names", control, control_only, false});
+  // Values ahead of a slot's move, in batches its sender bounds.
+  table.add_core(message::agree_seed, {"agree_seed", control, control_only, false});
   // A clock probe is timed: answered by the fast pool, never behind other control work.
   table.add_core(message::clock_probe, {"clock_probe", control, control_only, false, true});
   // Replies inherit their request's class.
@@ -90,6 +92,7 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::agree_fetch_reply, {"agree_fetch_reply", control, control_only, false});
   table.add_core(message::clock_probe_reply, {"clock_probe_reply", control, control_only, false});
   table.add_core(message::agree_names_reply, {"agree_names_reply", control, control_only, false});
+  table.add_core(message::agree_seed_reply, {"agree_seed_reply", control, control_only, false});
   table.add_core(message::error, {"error", both, any, false});
   return table;
 }
