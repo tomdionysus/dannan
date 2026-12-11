@@ -3,6 +3,15 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: a refused certificate says what it was refused for, 2026-12-11
+
+a16d425, pushed to both remotes (Aonbharr, through the coordinating session). `identity::refused_algorithm` names the key's or the
+signature's algorithm, and RSA only where it is RSA; at loading, from the connector under every verify mode and in the external IP lookup.
+Red on build-3 with the old code: `Certificate.ARefusedAlgorithmIsNamedForWhatItIs`, `Certificates.RefuseAnyRsa*` and
+`StreamConnector.RefusesAServerWithRsa*` alone, 22 others passing. Green: step `refgreen`, 95 pass, the 4 that fail being the counters' new
+tests, whose mend was not applied. A server with nothing but RSA ends the handshake before a certificate comes, so there the reason stays the
+alert. A TLS handshake with ML-DSA-65 certificates and X25519MLKEM768 was covered already (`listen_tls_policy_test.cpp:242`).
+
 ## 0.14.2, 2026-12-11: an HTTP server no longer loses its places
 
 **Staged and reported, 2026-12-11.** Ten debs, arm64 and amd64, in `tomcully-apt/incoming/dannan/0.14.2/`; the sums checked by the
