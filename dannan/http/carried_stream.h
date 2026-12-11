@@ -77,7 +77,9 @@ class CarriedStream : public std::enable_shared_from_this<CarriedStream> {
   void finished();
   std::string take(size_t max);
 
-  const std::shared_ptr<listen::Stream> _stream;
+  // Let go once the connection has finished: it holds its listener, whose server's routes may hold the
+  // caller's handle.
+  std::shared_ptr<listen::Stream> _stream;
   const boost::asio::any_io_executor _strand;
   const contract::TimeSource& _time;
   const boost::asio::any_io_executor _caller;
