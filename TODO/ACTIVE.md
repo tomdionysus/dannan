@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 08:36Z by the build machines' clock.
+Last updated: 2026-12-11, 08:38Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -8,9 +8,12 @@ Last updated: 2026-12-11, 08:36Z by the build machines' clock.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
 - **Waiting for Dagda's link check, part 2,** the real link of every target, before the suite and the tag. Part 1 passed (08:20Z): of 187
   symbols needed 178 are exported, none is hidden, 9 are gone by a change of the API.
-- **The changelog against the code:** its largest gap is closed (2c906ff). Under way: every function that 0.14.2's library exports and this one's
-  does not, against the 0.15.0 section (`build/wt-land/build/gone.sh`, list in `gone-lib.txt`: 1315 names then, 1217 now). Most are members of
-  classes no header shows; the public ones that the section does not name are to be read one by one.
+- **The changelog against the code:** its largest gap is closed (2c906ff). Every function 0.14.2's library exports and this one's does not, by
+  name and by signature (`build/wt-land/build/gone.sh`, `sigs.sh`), has been read against the 0.15.0 section: three breaking changes were not
+  named and now are (`ClusterKey` a class, `RetainedMemoryLedger`'s clock, `read_partition`'s arguments). **Left:** what symbols do not show, the
+  types, constants and fields that are gone or changed. Copies of both releases' headers without `DANNAN_API`, which hides a class's name from
+  basemind's outline, are in `build/strip/old` and `build/strip/new`, indexed (`wt-land/build/strip.py`); compare their outlines, then
+  delete `build/strip`.
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
 - **The gate on this branch's head is under way** (code of 3be8e1f; since then one comment in `ports.h` and `.clang-format`). Trees `/root/dannan-0150-gate` on
