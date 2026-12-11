@@ -1,46 +1,35 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 02:55Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
-hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
-only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
-also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
-are known and reported to the coordinating session, grouped. The eleven reds still to run wait for a green head, as they
-prove nothing before it. In `build/wt-crypto`, committed and local only until 0.14.2's gate has passed: the
-`AppliedWindow` rework (b07a20b), green and each rule's red seen, and 0.14.2's two HTTP server fixes (a122250, 8a13734), to be
-built and run on this branch.
-The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
-not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep
-and the purge of cleared records are written with their tests (`agree_transaction_sweep_test.cpp`), and the facade's test for an
-ended agreement; not built. The sweep's documents are written (the guide, the CHANGELOG, the design). The seed 611 test and the
-give-way rule (`AgreementTuning::move_hold`, `cluster.agree.move_hold_ms`, its tests and documents) are written too, not built.
-Every mend is written; next there, all of it built together.
+Last updated: 2026-12-11, 03:15Z by the build machines' clock.
 
-**Next, in order (agreed with the coordinating session, 2026-12-10):**
-1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
-   Branch `fix/http-places`, from main (1127f40: 0.14.1 and its `LLMS.yaml`, which adds no product code), in `build/wt-http`.
-   Until it is staged it comes before all other work, the mends included. The fixes and their tests are committed there (9a802aa,
-   99d28d2), and so is the release text (e29872a: the CHANGELOG, the version numbers, `LLMS.yaml` checked); all local only. The
-   tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. With the
-   fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`):
-   the whole suite in release passed (1447, and one root skip, still to be run once as nobody); the HTTP tests
-   passed under ASan (02:46Z); TSan and abidiff follow (the claim runs to 06:00Z).
-   - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
-     replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
-   - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
-   - One owner gives an exchange's place back exactly once. Tests: more than 256 exchanges ended in each way, then a normal
-     answer; the count never below zero.
-   - Gate: the red tests green, the whole suite once in release, the HTTP tests once each under ASan and TSan, the soname and
-     exported symbols compared with 0.14.1's. `LLMS.yaml` and the CHANGELOG (the versions with the fault, the workaround).
-   - **Nothing about it is pushed, this branch included, until that gate has passed**; then push, tag and packages in one go.
-     Both architectures staged, the sha256s to the coordinating session, the maintainer flagged to publish apt.
-2. The mends of the eleven, in `build/wt-atomic`, with the record sweep and the tombstones' bound (step 4), tests first; all built
-   together, the tests concerned run, then the full suite once; the coordinating session told when the head is green.
-3. The deadline before an accept, the once-fast clock's refusal and readiness (step 4);
-   `Http*` run on this branch at the same build.
-4. The reds; then the squash of step 4.
+**In progress, two jobs on cores we hold:**
+- 0.14.2's gate, build-2 (claim to 06:00Z), `/root/dannan-0142-gate.sh`, log `/root/dannan-0142-gate.log` (ends in DONE). The
+  release suite passed (1447, one root skip) and `Http*` under ASan passed (02:46Z); `Http*` under TSan is building; the comparison
+  with 0.14.1's library follows.
+- The red run of the agreement's deadline and the hybrid clock's refusal, build-3 (claim to 04:26Z), tests only, in
+  `/root/dannan-crypto`, log `build/c-clockred.log` there. Nothing is synced into that directory until it ends.
+
+**Next, in order (the coordinating session, confirmed 2026-12-11: the gate, the staging, then 0.15.0):**
+1. **0.14.2**, the HTTP server's two faults alone. Branch `fix/http-places` (e29872a, local only) in `build/wt-http`, from main at
+   1127f40. Fixes, tests, CHANGELOG, version numbers and `LLMS.yaml` are done; red as expected on 0.14.1's code (13 of 40
+   `HttpServer.*`), 40 of 40 with the fixes.
+   - Left of the gate: TSan; that both sanitized libraries are instrumented; abidiff, the soname and the exported symbols against
+     0.14.1's; the one root skip run once as nobody. Then release the cores.
+   - **Nothing about it is pushed until the gate has passed, `feature/crypto-ports` and `feature/http-upgrade` included**, as both
+     hold its commits. Then in one go: push to both remotes, tag (the message is in `build/wt-http/build/tag-0.14.2.txt`, and says the
+     ABI is 0.14.1's, so abidiff first), main forward. The packages come from ci.yml's `deb` jobs, which take the version from the
+     tag, so the tag goes with main or before it.
+   - Stage both architectures in `tomcully-apt/incoming/dannan/0.14.2/`; send the sha256s and the comparison to the coordinating
+     session; flag the maintainer to publish apt; tell Aonbharr; merge main into develop and this branch; record it in COMPLETED.md;
+     remove the merged branch from both servers.
+2. **The deadline and the clock** (step 4 below): judge the red, build green, two commits here, then both onto `build/wt-atomic`.
+   The two HTTP fixes are built and run on this branch in the same build (a122250, 8a13734: not yet built in this form).
+3. **The mends in `build/wt-atomic`**, all written: built together, the tests concerned run, the full suite once, and the
+   coordinating session told when the head is green. Then the reds, then step 4 lands here as one commit.
+4. Steps 5 to 8. Step 7's tests are written while the machines are busy.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
-in. Step 7 (the HTTP upgrade) is designed and is written while the machines are busy.
+in.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -78,26 +67,20 @@ gate whole; the debs are staged and the maintainer is told, and nothing is publi
 this session.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; pushed
-to origin and forge (2026-12-10, 20:30Z). Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
+to origin and forge up to 5af5355, the rest local until 0.14.2 is out. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
 4's Ports commit, the partition reading (a4ef1b9), and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
 
-**Recovery: done (COMPLETED.md, "0.15.0: recovery").** What remains of it:
-- The patch that was to be 0.14.2 is held and has no number now: no product calls `recover()`. `fix/recover-every-name` (from
-  the 0.14.1 tag, `build/wt-0142`) becomes a release only if Mimir needs a change here. Mimir's 0.3.0 stays on
-  0.14.x, and it moves to `recover()` when it repins to 0.15.0.
-- Known limits, documented: a machine suspended clock and all can still count a stale promise; two moves out of
-  one set that each hold one acceptor block each other, as they do today.
-- **Owed to the gate report (the coordinating session, 2026-12-10): all members restarting together.** The tests are
-  written on `feature/admission`, not yet run: `Recovery.MembersThatKeptTheirState*` (two of three commit at once) and
-  `Recovery.MembersThatAllLostTheirState*` (each ends at its deadline saying why, none made ready). 0.15.0's upgrade page
-  says that a member that recovers takes at least 11 s longer to vote, and that a shorter deadline is refused. It also
-  says, in one sentence, that with every member's state lost `recover()` ends at its deadline, and what the operator does
-  then (the coordinating session, 2026-12-10: a sentence, not new code for 0.15.0).
-
-**`forget()` deleting a newer write: fixed and proven (COMPLETED.md).** 0.14.x has the defect; no hosted system was
-found to call it.
+**Recovery and `forget()`: done (COMPLETED.md).** What remains:
+- `fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is held, has no version, and becomes a release only if Mimir
+  needs a change here. Mimir's 0.3.0 stays on 0.14.x; it moves to `recover()` when it repins to 0.15.0.
+- Known limits, documented: a machine suspended clock and all can still count a stale promise; two moves out of one set that each
+  hold one acceptor block each other.
+- **Owed to the gate report: all members restarting together**, with the tests that show it: `Recovery.MembersThatKeptTheirState*`
+  and `Recovery.MembersThatAllLostTheirState*` (on `feature/admission`; confirm in the head's log that they ran). The upgrade page
+  says that a member that recovers takes at least 11 s longer to vote, that a shorter deadline is refused, and in one sentence that
+  with every member's state lost `recover()` ends at its deadline, and what the operator does then.
 
 - Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
   when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
@@ -107,10 +90,6 @@ found to call it.
   `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
   the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
   recovery). All three know that B has landed (4372dbd).
-- Mimir's large values on 0.14.1, three nodes on loopback: 8 MiB commits in 0.6 s; 64 to 512 MiB fail
-  at its deadline (19 to 33 s), the writer's memory reaching 4.9 GiB. Cause unknown; Mimir is asked to
-  try 64 MiB with `agree.first_round` at 10 s, since an attempt slower than its round sends the value
-  again from the start. Dagda: one object is at most 16 MiB by default, 128 MiB on the wire.
 
 **Then the rest of 0.15.0, in order. Each step is test first.**
 1. **Partition: who has a vote** (4a). Done (COMPLETED.md). Owed: its note to Lugh and Macha,
@@ -135,158 +114,47 @@ found to call it.
      resets its backoff, which supervised.h says, and a Node's own loops all have them.
 3. **Argon2 costs** (4b): done, 5ed0e12. `identity::from_phc` and `verify_password` are unchanged, as Lugh
    and Kvasir use them. The `failed` verdict has no test (only a failed allocation reaches it).
-4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows").
-   Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), newer on that branch.
-   Customers: Mimir (lifts
-   its ruling 35 for a private project), Kvasir, Ath (a one-shot `transact()` over 2 to 4 registers,
-   the slot named, sometimes across slots) and Lir (whose prefix guard follows in 0.16.0).
-   The first slice's four commits are on this line as `feature/transact` (local, not built), in
-   `build/wt-atomic`; work goes on there.
-   - Written: the one-shot `transact()`, finishing and older wins, following a moved slot, the `Registers` calls, the stepwise
-     `Transaction`, the proof section's tests, docs/guide/transactions.md and the CHANGELOG's entry. What was found by
-     reading on the way is in that branch's commits and the design.
-   - Judged on build-3, red and green as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red. p3green was 93
-     passed and 7 failed, all found by reading and mended on `feature/admission`:
-     - `Moves.*` (three): a name this node wrote last goes out in one round, and the first refusal naming the newer set ended the
-       attempt with the other accepts unanswered, so `unknown`, which was not followed. 960c588 follows it, as every change a
-       transaction makes is repeatable.
-     - The same cause told a plain change of a name just written as unknown after every move of its slot. 541b43d hears out the
-       answers still due, each within its round. A member that is silent, or that took it, still makes it unknown.
-     - The tests' own: `Agreement.ASenderOutsideTheSet*` (a version), `RegistersTxn` (two) and `OlderWins.AnOlder*` (9b18ccc)
-       bounded by steps, now by time.
-   - **The proof of steps 4 and 5.** `queue14.sh` and `queue15.sh` were stopped when d1green (cdf52b2) did not build:
-     `Seed` stood in the middle of agreement.cpp's `Request`, so its positional initialisers no longer fitted. Every red tree
-     since ab300c9 has the fault, and `build/fix_request.py <tree>` mends it there. A new queue runs the head first, then the
-     same reds. Trees in `/root/dannan-txn-src/<step>/`, results in `/root/dannan-txn/build/t-<step>.log` (`-build`, `-run`
-     beside it), ending with DONE. Reds from before 960c588 also show p3green's failures.
-     - p4red (done): the 17 `Stepwise.*` red, and p3green's seven. **The head**: all green, no warnings.
+4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows"). Customers: Mimir, Kvasir, Ath, Lir.
+   Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), whose newest copy is in `build/wt-atomic`, as is the agreement
+   design's. Both hold the reasons for what follows.
+   - **On this branch, uncommitted, tests first, the red run under way:**
+     - the agreement's deadline read again before each send (Mimir's reading): four `CallDeadline.*` red without it, and
+       `CallDeadline.AnAcceptTakenInTimeButHeardPastItStillCounts` green either way;
+     - the hybrid clock's refusal (every release from 0.9.0 has the fault): red without it are
+       `Hlc.AClockWhoseStampsAreTooFarAhead*`, `HlcAdmit.ANodeWhoseOwnStamps*`, `SimClock.ANodeOnceFarFast*`, and three tests whose
+       rule changed, to be named to the coordinating session with the fix's size: `Hlc.ARestartAfterTheWallWasSetBack*`,
+       `Hlc.ARestartThatIssuesNothing*`, `Node.ItsHybridClockIssuesLaterStamps*`. `Hlc.TheRefusalFollowsMaxAhead` is green either way.
+   - **Written, documented and merged, local only:** `transact()`, `Transaction`, finishing, older wins, the `Registers` calls and the
+     proof, in `feature/transact` (6e34e3b) and, with later fixes, `feature/admission` (d5deebd), in `build/wt-atomic`.
+   - **d5deebd is not green: 256 passed, 11 failed.** Every cause is known and its mend written there, uncommitted and not built:
+     - a merging store and a move: a late `need_whole` is answered after the commit; a node a move leaves out keeps the old set's
+       version; only members of the new set vouch for a settled move. The seed 611 test is to be seen red without the kept attempt;
+     - an ended agreement is refused at once by `Transaction` and the `Registers` facade (`open_core()`);
+     - a record whose owner died before clearing it, and the tombstone each cleared record leaves: `Agreement::txn_sweep()` and the
+       purge in batches (`agree_transaction_sweep_test.cpp`, seeds 116 to 133). The tombstones' test is to be seen red first;
+     - a slot's move starved by several writers: the give-way rule (`move_hold`). Pass mark:
+       `Admission.AMoveEndsByItsFirstDriverWhateverIsWritten`, 100 seeds (742 to 841), the writers finishing too; with `GivingWay.*`. Nodes
+       that finish another's move are not held back: a rule for them only if those seeds ask for it;
+     - tests at fault or stating the rule 5d53cb5 changed, each with its reason in it. The test count must not drop.
+     - Look for an unused `met` in agreement.cpp in the green build's log.
+   - **The reds, once the head is green** (trees in `/root/dannan-txn-src/<step>/` on build-3, remade with the head's mends;
+     `build/fix_request.py <tree>` mends the old ones' `Request`; runner `/root/dannan-txn-run.sh <step> <filter>`). Expected:
      - d1red: `Admission.AFirstNodeThatLeavesTheSlotBe*` alone. m2red: `Registers.AChangeInOneRoundFollowsAMove` alone.
-     - adbroken (the driver names the wanted set as the one that serves): `Admission.TwoSidesThatWant*`, and tests that expect a move.
-     - s3red: `SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone. s2broken, s1broken: the `SeedSending.*` and
-       `Seeding.*` of the rules taken out.
+     - adbroken: `Admission.TwoSidesThatWant*`, and tests that expect a move.
+     - s3red: `SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone. s2broken, s1broken: the `SeedSending.*` and `Seeding.*` of
+       the rules taken out.
      - a3red: the two straggler tests alone. a2broken: `FormerMember` 601-603, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`,
        `EachHeldLeavesOut*`, `NamesPage.*`. a2red: `FormerMember.AMoveGivenUp*` alone. a1red: `FormerMember.*` 601-603.
-     - p5broken: the three `TransactionProof.*`.
-   - **The head's eleven failures (t-head-run.log on the build machine), the tests and the code read, nothing changed yet:**
-     `Admission.ASlotMovesOntoANodeThatJoins`, `Admission.TwoSidesThatWant*`, `FormerMember.AMergingStore*IntoAMove` and
-     `*IntoASeed`, `FormerMember.AMoveGivenUp*`, `OlderWins.AnOlderTransactionInTheWayIsWaitedFor`,
-     `Reconfiguration.AnUnfinishedTransferIsNeither*`, `Simulation.AMovedSlotIsFoundFromTheAdverts*`,
-     `Stepwise.AnUnknownOutcomeIsSettled*`, `Stepwise.OneThatOutlivesItsAgreement*`, `TransactionProof.AnOwnerThatDies*`.
-     What reading says (no run has proved it yet):
-     - **Tests that state the old rule** (5d53cb5: a move reaches a joining node only once the old set has taken it):
-       `Reconfiguration.AnUnfinishedTransfer*` (put the pending record on node 4 by hand, as an older build's state can hold it) and
-       `Simulation.AMovedSlotIsFound*` (let the world run on before the hint is read). Nothing else in them changes.
-     - **Tests at fault:** `FormerMember.AMoveGivenUp*` waits for a fetch that goes to the mover's own acceptor, which is never recorded;
-       `Clients::check()` in sim_admission_test.cpp writes from node 0 after it has left the set (`TwoSidesThatWant*`, and the first
-       failure of `ASlotMovesOnto*`).
-     - **The code, `*IntoAMove`:** a joining node whose promise came late is sent the ballot only, answers `need_whole` after the move
-       has committed, and is never sent the value. Reads stay right, as its old state does not count; the replica lacks the value.
-     - **The code, `*IntoASeed`:** a node that leaves by a move takes that move's accept with the new set's version, though it is not in
-       that set, so what it holds later counts as the new set's.
-     - **The code, no test yet:** `transfer_accept()`, told that a move has settled, lets a leaving node of the old set vouch for a name
-       the new set may have forgotten. Only members of the new set should. A test first.
-     - **The code, `OneThatOutlivesItsAgreement*`:** slow, not unsafe. The core is held by finished runs' timers, so a transaction takes
-       an ended agreement for a live one until its deadline. Written in `build/wt-atomic`, uncommitted and not built: `Transaction`
-       and the `Registers` facade both ask whether the core is closed (`open_core()`). The facade's two places need a test.
-     - **Test at fault, `AnUnknownOutcome*`** (its healing case, read through `decide()`, `decided()` and `settle()`): node 0 is cut off from
-       the others but its own acceptor still takes the decision, so once healed the record is found committed, and committed is the right
-       answer. The test is to assert that the slots are told what the record says, with the aborted side covered by a case of its own.
-     - **Run alone with their reasons printed (2026-12-11, 16 passed, 5 failed):** three new tests of the faults above are red
-       on the old code, as wanted (`Reconfiguration.AFinishedMoveMadeAgainTakesNothingFromANodeItLeftOut`,
-       `ANodeAMoveLeavesOutKeepsItsStatesAsTheOldSets`, `AJoiningNodeThatAsksWholeAfterTheCommitIsSentTheValue`; uncommitted in
-       `build/wt-atomic`), and the mended `AnUnfinishedTransfer*` is green.
-     - **Test at fault, proved, `OlderWins.AnOlder*`:** its plain write of the record ended unknown, "an earlier accept of this change
-       may be in the value found". An owner's decide is repeatable, so the test's write is to be too.
-     - **The code, the record left when the owner dies (`AnOwnerThatDies*`, 91 to 108 steps), found by reading:** the owner had told
-       its caller and sent the last give-back of its intents, then died before clearing the record. What it had sent still arrives, so
-       no intent is left, nobody meets the transaction, and its record stays for ever. A committed record carries every new value
-       of the transaction (up to `max_value`), not the 70 bytes the design's known limit says. **Decided:** an explicit call that
-       finishes every record in the slots this node serves (`Agreement::txn_sweep()`): a decided one is finished and cleared, a
-       pending one only past its expiry, a live one left. The hosted system says when. No timer of Dannan's own, as that would
-       list every name of every slot for systems that never transact. The test keeps its expectation, made after a sweep; the
-       design's limit, the guide and the CHANGELOG say it.
-     - **The code, a cleared record leaves a tombstone (confirmed by reading, 2026-12-11; a test first):** clearing is a plain change to
-       no value, and only a purge drops the state, so every transaction leaves its record's name and ballots on every replica, without
-       bound. 0.15.0 brings it in. **Decided:** records are purged in batches, as a purge raises the space's floor and makes other
-       names' next one-round change miss: the owner forgets its cleared records 64 to a slot at a time, and `txn_sweep()` the rest.
-       The names waiting are capped for the space too (4096; past it the slot with the most goes), both as `AgreementTuning` fields.
-       The purge declines a batch in which any name holds a value again.
-     - **The sweep's shape:** it lists each slot's reserved names from this node's own store. A majority holds every record, so a call
-       on each member finds them all. One record at a time, one deadline for the whole, evidence of what was finished, left and not read.
-       A state with only a promise is left alone. Its tests (seeds 116 to 133), code and
-       documents are written; nothing is built.
-     - **The purge's details (settled 2026-12-11; tests and code written, not built):** the core keeps the cleared names by space and slot under a mutex
-       of their own, each slot's with the newest set seen; a batch whose slot has moved fails and is left to the sweep, as
-       `forget_on()` follows no move. A batch of 0 forgets nothing here and leaves all to `txn_sweep()`. A name is added wherever a
-       clear has committed, and wherever a record is read as gone (`txn_state()`, `txn_abort()`, `txn_revoke()`, a finisher), as
-       that strict read leaves a valueless state too. `forget_on()` is told to decline on any value, not only on an intent.
-       Why it is safe: a late accept of the owner's laying is below the raised floor; a laying ordered before the tombstone
-       makes the batch decline; one ordered after it changes the state's ballot, so the purge refuses.
-     - **The code, `ASlotMovesOnto*`: a move is starved by several writers** (measured 2026-12-11, ten seeds, a temporary test): no
-       writers 154 to 177 ms; one writer 185 to 360 ms; three writers 307 to 4230 ms and up to 693 prepares. A longer retry pause
-       does not cure it. Without 5d53cb5's extra round trip, three writers: 326 to 2565 ms, up to 383 prepares. So the weakness is
-       older than 0.15.0, which may make it somewhat worse. Slow, not unsafe: the second driver's turn finishes the move.
-       **Ruled (the coordinating session, 2026-12-11): mended in 0.15.0.** A writer gives way to a move that is making progress; it
-       does not sleep a set time. A move whose driver died is still contested. Pass mark: with three writers the move ends by its
-       first driver on every seed, over at least 100 seeds in simulated time, and the writers finish too. A new field on a
-       refusal, if one is needed, goes into wire v3 now.
-       **Written 2026-12-11, not built:** the acceptor judges the move (Decisions); no wire or stored change was needed. Tests:
-       `Admission.AMoveEndsByItsFirstDriverWhateverIsWritten` (seeds 742 to 841, the pass mark) and `GivingWay.*` (612 to 616).
-       A fetch is no step: only the node asked sees it, never a majority, so it could hold nobody back. So a move whose values take
-       longer than the hold to fetch or send can still be passed; seeding keeps them out of it. An accept on the new set ends
-       the hold, as it proves the move is over, even where its settle was lost. Nodes that
-       finish another's move are not held back; a rule for them only if the 100 seeds ask for it.
-     - Ruled with it: the sweep's documents say when a host must call it and what grows if it never does; the tombstones' test is
-       seen to fail first, then bounded, as 0.15.0 brings them in; a test is changed only where the rule changed, with 5d53cb5's
-       reason in it, and what the old one guarded that is still true stays; both sides of `AnUnknownOutcomeIsSettled*` as two cases.
-     - Decided for the mends: a joining node that answers `need_whole` is sent the value after the commit too, rather than every
-       silent joining node being sent it whole, which would lose the saving for the nodes `seed()` has filled. A node that a move
-       leaves out keeps the old set's version on its states, and an unfinished move asks it by that version, or the value it holds
-       would be missed when the move is made again. The facade and `Transaction` both ask whether the core is closed.
-     - Decided: a finished move's attempt is kept through the rest of its run, by generation, so that a late `need_whole` is
-       answered even when the run has gone on to its own change.
-     Two warnings to mend: an unused `bytes()` at agree_stepwise_test.cpp:31, a dangling else at sim_admission_test.cpp:194.
-   - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
-   - Open, to decide: Mimir's other shape for `AppliedWindow` (one bar and a count of the writes that dropped an id, the proposal
-     remembering the lowest count it saw). It refuses no first try, where the spans can tell one unknown while a fast node writes. The
-     spans stay for 0.15.0, with that limit documented; the count is considered for 0.16.0, on Mimir's
-     condition that it never starts over: whatever first removes a record keeps it (`Record::drops` in its `cluster/register.h`).
-   - Next: judge; fix; squash it onto this branch, push, and move this step to COMPLETED.md. Then
-     `git rebase --onto` puts `feature/admission` on the result.
-   - **The shape is confirmed by Mimir and Kvasir (2026-12-10)**, by reading, with additions, all taken:
-     the design's "Confirmed by Mimir and Kvasir" on that branch is what is built. In short: the size
-     bound told; an unreadable intent an error; no notice for a record's name; a floor in the record
-     for readers at a snapshot; a hosted system's own intents and asynchronous resolver; only the
-     record's set must include the node; `txn_revoke()` apart from `txn_finish()`; no `extend()`.
-     Kvasir would not ship transactions across ranges without the floor. Its ranges
-     remember resolved ids and a floor of begin stamps, and refuse a lay at or below either (2026-12-10).
-     It relies on two things, both promised: `TxnId` begins with the begin stamp, read by `stamp()`
-     (say so in the header); and a hosted resolver is called for every part given, one whose lay
-     never arrived included, committed or aborted (its own test). Resolver calls may repeat.
-   - **`AppliedWindow` could take one operation twice (Mimir's reading, 2026-12-10; in 0.13.0 to 0.14.1): fixed (b07a20b), green,
-     each rule seen red without it.** An unheld id is refused (`too_old`, told unknown) when its issue time lies in a span of times the
-     window dropped; times are wall times, at most 8 spans, and past that the two lowest are joined. The shape and its limits are in
-     the register layer's design and `operations.h`. Mimir and Kvasir are told. Left: say in the docs that the window is lost with
-     its value on `forget()`.
-   - **An accept can go out after its call's deadline (Mimir's reading, 2026-12-10; confirmed in the code).** The tests
-     (`CallDeadline.*`) are written, to be seen red; the fix is ready in `build/edit_deadline2.py`, not applied. `prepared()`
-     checks the deadline on this branch; `fetched_piece()`, `send_accept()` (after a slow change function) and the accept sent
-     again whole in `accepted()` do not. **Decided:** 0.15.0 checks in all three, on the injected time; nothing is then sent and the call ends,
-     unknown only if an earlier accept may have been taken. Tests on the `Alone` fixture of agree_registers_test.cpp (as
-     `PromiseLife.APromiseHandledPastTheCallsDeadlineEndsIt`). It narrows the gap and cannot close it: a process may
-     stop between the check and the send.
-     - Read for Mimir, so no longer open: a decline on a later attempt is never told over an accept that may be in the value
-       (caspaxos.cpp `change_bases`): `unknown` instead, unless the change says it is repeatable.
-   - **A clock that counts a suspend: not in 0.15.0.** Asio's timers and many components read the steady clock directly, so
-     changing `SteadyTimeSource` alone would mix two clocks. Proposed for 0.16.0: a `TimeSource` on CLOCK_BOOTTIME given to the
-     agreement alone, which would also close "a suspended machine can still count a stale promise". For the maintainer.
-   - **A node once far ahead stamps far ahead after its clock is corrected, through a restart too (Mimir, 2026-12-10; confirmed
-     by reading, hlc.cpp `now()` and the constructor; every release with `HybridClock`).** Its peers refuse its stamps as
-     `ahead` until real time catches up, while its readiness says its clock is fine; its transactions' records expire that much
-     late, and as a finisher it finds others' expired early (an abort, never a split). To do for 0.15.0 if small: readiness
-     `dannan.clock` says so when the last stamp is more than `max_ahead` past the wall (`Node::health_step`), a test, and the limit in
-     docs/guide/clocks.md. **Ruled (Decisions): `now()` refuses too.** The coordinating session asks for a simulated test, the size
-     of the fix, and which releases have it. Being written, tests first.
+     - p5broken: the three `TransactionProof.*`. g1red: step 5's.
+     - New: the seed 611 test's, the sweep's, the purge's, the facade's and the give-way rule's.
+     - Judged already, as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red, p3green, p4red.
+   - Then squash it onto this branch, build green, push, move this step to COMPLETED.md, and put `feature/admission` on the result
+     with `git rebase --onto`.
+   - **Confirmed by Mimir and Kvasir (2026-12-10)**, the additions in the design. Promised to Kvasir: `TxnId` begins with the begin
+     stamp (say so in the header), and a hosted resolver is called for every part given, one whose lay never arrived included (its
+     own test). It would not ship transactions across ranges without the snapshot floor.
+   - **For 0.16.0, to decide:** a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read
+     the steady clock; and Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
 5. **Node admission over `Agreement::transfer()`** (Decisions). The design, its 12 tests and the order of work:
    `TODO/2026-12-10-admission.md` on `feature/admission`. The disjoint-majorities case is the red test.
    - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
@@ -295,7 +163,7 @@ found to call it.
      the agreement design say so.
    - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
      (`SeedSending.*`). Step 3, `Agreement::recorded()` and `Admission`: f96949d and 27716ba, 19 tests (`Admission.*`), the
-     note's 12 among them; **not compiled yet**. What building it settled is in the note, "How `Admission` is built".
+     note's 12 among them; built in d5deebd, see step 4. What building it settled is in the note, "How `Admission` is built".
      Step 4, the guide's page (docs/guide/admission.md) and the CHANGELOG: cdf52b2. Left: rule by rule, break `Admission` for the
      tests adbroken does not show red.
    - Found while writing the page: the first live node drove and the rest left it to that node for good, so one that wants
@@ -325,27 +193,12 @@ found to call it.
    - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
      answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-   - On `feature/http-upgrade` (local, `build/wt-upgrade`), tests first. Settled while reading (2026-12-10):
-     - `http::UpgradedStream` is a port, as `Requester` is, so a consumer tests against its own; `http::Upgrader` is the client's,
-       apart from `Requester`, whose fakes stay whole. The executor is given once, at the upgrade.
-     - A read answered with no bytes is the peer's end. A read past its deadline loses nothing: what arrives later is the next
-       read's. A write past its deadline ends the stream, as part of it may have gone.
-     - One read and one write at a time, each independent of the other; a second is refused. Letting the stream go closes it, a
-       write in hand first.
-     - An upgrade that cannot be (HTTP/1.0, a protocol the client did not name, a body unread) is told in `done`, the exchange
-       unanswered still, so the handler answers as it likes. A bodiless request's `Expect: 100-continue` gets its 100 first.
-     - An upgraded stream is no longer an exchange: it leaves `in_flight`, the idle deadline and the total; the listener's limits
-       hold. `Server::stop()` closes it and waits for it, and it ends with its `Client`, so neither can wait for ever on one.
-     - **Found (Aonbharr, confirmed by reading, since 0.13.0):** an answer given while the 100 Continue is being written starts a
-       second write on the stream (`respond()`, `begin()`, a dropped exchange's 500). Mended with this step, its own commit, test
-       first: the answer waits for the 100, the read is told the exchange is over, and `http/server.h` says that answering during a
-       read is allowed.
-     - **Found by reading, since 0.13.0, a test first:** only `finish_exchange()` lowers `in_flight`, and only a completed answer
-       calls it, so an exchange ended by a deadline, an abort or a failed write keeps its place for good. After `in_flight` of
-       them (256 by default) the server answers 503 to everything. Its own commit.
-     - Both go out first as 0.14.2, where one object owns the place; this branch has 0.14.2's commits. 5af5355, which describes the
-       second, is on both servers already and stays as it is (the coordinating session).
-     - **Found:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same step.
+   - On `feature/http-upgrade` (0356843, local, `build/wt-upgrade`). Designed; nothing written yet. Tests first, in a new
+     `dannan/test/http_upgrade_test.cpp`; then `dannan/http/upgrade.h` (the ports), an internal carried stream, and the two sides. Tell
+     Ilmarinen of the shape before it lands: the executor given once, no bytes for the peer's end, and the extra `protocol` and
+     `headers` arguments differ from its ask. The rules, settled 2026-12-10, are under Decisions.
+   - **Found by reading:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same
+     step, its own commit and test.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`.
    - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
@@ -442,8 +295,9 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
-- **Lir**: the simulated clocks are pushed and its slow-peer tests pass; waits for the clock's locks to land, atomic commit (0.15.0), then the prefix guard (0.16.0; Lir builds nothing until it
-  ships); the helper's retire command and DTLS/UDP after it.
+- **Ilmarinen, Manannan, Aonbharr**: 0.14.2.
+- **Lir**: atomic commit (0.15.0), then the prefix guard and the fanout item (0.16.0; it builds nothing until they ship); the
+  helper's retire command and DTLS/UDP after them.
 - **Mimir**: atomic commit and node admission (0.15.0); the Registers slot function (0.16.0);
   repins at 0.15.0 as a whole-cluster restart.
 - **Macha**: starts its PQC step 4 from the 0.15.0 tag.
@@ -487,20 +341,15 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - LevelZero.AChunkLostWithTheSendersSessionEndsTheCircuitWithinTheBound (CI run 43900791401);
 - ChildProcess.ChildrenStartOnManyThreadsAtOnce, a TSan hang (CI run 44116803795).
 
-**With other sessions, 2026-12-10.**
-- The coordinating session: the version is 0.15.0 on this branch (365dab6; Decisions); tell it, and it
-  tells Manannan, once that commit is pushed with the sinks' step.
-- Dagda: told that 0.14.1's TimeWait ended by real time on simulated clocks, fixed by efe1126; its
-  package build's failure is not shown to be that.
-- Mimir: its restore from checkpoints is dropped (the maintainer, through Mimir: 0.3.0 waits for
-  Dagda's DurableStore), so its questions on that are closed. **Answer owed: values of 512 MiB**, the
-  maintainer's word being that Mimir takes what Redis takes. Read so far: `max_value` is 256 MiB,
-  compiled in (agree/wire.h); a session's `SessionLimits::max_message_bytes` is 128 MiB and its
-  outbound bound 120 MiB, both the node's to set; an accept goes whole, a fetch in 1 MiB pieces; a
-  space serves one request at a time. So settings alone cannot do it. It will send a run of 8 to 512
-  MiB on real nodes.
-- The stack on Dannan and Dagda is **the Tir stack** (the maintainer, 2026-12-10); every dependent
-  project was told that day, and the released CHANGELOG entries keep the old name.
+**Told by or owed to other sessions**
+- The coordinating session: the 0.14.2 report (item 1 above), then the readiness answer's design, then word of a green head.
+- Mimir: **an answer on values of 512 MiB**, the maintainer's word being that Mimir takes what Redis takes. `max_value` is 256 MiB,
+  compiled in (agree/wire.h); a session's `max_message_bytes` is 128 MiB and its outbound bound 120 MiB, the node's to set; an accept
+  goes whole, a fetch in 1 MiB pieces; a space serves one request at a time. So settings alone cannot do it. On 0.14.1, 8 MiB commits
+  in 0.6 s on loopback and 64 to 512 MiB fail at its deadline, cause unknown; it was asked to try 64 MiB with `agree.first_round` at 10 s.
+- Dagda, Kvasir and Mimir, once proven: a store keeps `AcceptorState::set_version` and gives states stored before 0.15.0 their slot's
+  `served` version. Hosted systems that transact: when to call `txn_sweep()`. All: `HlcClock::now()` can refuse, an `HlcClock` of their
+  own supplies `out_of_bounds()`, and `move_hold`.
 
 ## After 0.15.0
 
@@ -510,6 +359,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    and clears included; refused with the current revision, checked where the write applies),
    then Aonbharr's D-list, then Kvasir's four asks behind it. `dannan::ssh`, on hold, takes
    no number until it is taken up.
+   **CORS and Bearer tokens are asked for by more projects now** (the coordinating session, 2026-12-11): each admin UI becomes a Tir
+   Admin plugin, and every HTTP API needs both. They stay in 0.16.0. Dannan has no admin UI of its own and plans none.
    **CORS in the HTTP core, proposed for 0.16.0** (the maintainer, relayed by the coordinating
    session, 2026-12-10: "Every API needs to do CORS"; the console is a static page on its own origin
    that calls each API with a Bearer token). `ServerOptions::cors`: allowed origins (empty by default,
@@ -626,20 +477,27 @@ once they are on apt.
 
 ## State
 
-- **Releases:**
-  - 0.14.1 is the last release. It is on apt for both architectures.
-  - 0.13.x stays on Debian's Boost 1.83. A patch would be cut from the `0.13.1` tag.
-- **Worktrees:**
-  - `build/wt-crypto` is on `feature/crypto-ports`;
-  - `build/wt-main` is on main;
-  - the main checkout is on develop, and basemind indexes it.
-- **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim
-  one core, post a board note, and run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
-- **The forge:** `forge` is set up in dannan and dannan-boost, with a credential helper that reads
-  the token file. After each origin push, push the same named branches and `--tags` to forge.
+- **Releases:** 0.14.1 is the last release, on apt for both architectures; 0.14.2 is at its gate. 0.13.x stays on Debian's Boost
+  1.83, and a patch to it would be cut from the `0.13.1` tag.
+- **Worktrees,** under `build/`: `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`, local past 5af5355 until 0.14.2 is
+  out); `wt-atomic` (`feature/admission`, local only, uncommitted mends); `wt-upgrade` (`feature/http-upgrade`); `wt-0142` (the held
+  recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
+- **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
+  run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
+- **The forge:** after each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
 
+- **The HTTP upgrade's shape** (settled 2026-12-10). `http::UpgradedStream` is a port, as `Requester` is, so a consumer tests against
+  its own, and `http::Upgrader` is apart from `Requester`, whose fakes stay whole. No bytes is the peer's end. A read past its deadline
+  loses nothing, what arrives later being the next read's; a write past its deadline ends the stream, as part of it may have gone.
+  One read and one write at a time, a second refused. Letting the stream go closes it, a write in hand first. An upgrade that cannot
+  be leaves the exchange unanswered, so the handler answers as it likes. An upgraded stream is no longer an exchange: it leaves
+  `in_flight`, the idle deadline and the total, and the listener's limits hold. `Server::stop()` and `~Client` end it, so neither
+  waits for ever on one.
+- **One object owns an HTTP exchange's place and gives it back once, however the exchange ends** (2026-12-11), rather than a release
+  added to each way it can end. 5af5355, which describes the fault and is on both servers, stays as it is, with no rewrite for it (the
+  coordinating session).
 - **0.14.2 carries the HTTP server's two fixes alone, ahead of 0.15.0's work** (the coordinating session, 2026-12-11), because services
   on 0.14.1 are exposed to the first. For the same reason nothing about it is pushed before its gate has passed.
 - **The `AppliedWindow` rework keeps its spans in 0.15.0** (2026-12-11): every rule of it has a test that fails without it. Its limit, a
@@ -737,7 +595,7 @@ once they are on apt.
   size, since a record may be as large as one value, 256 MiB.
 - **A value so near `max_value` that its intent passes the bound is left as it is** (2026-12-10): its
   lock waits out the deadline, like any accept too large, until 0.16.0's item that tells one at once.
-- **The recovery fixes go into 0.15.0, not a 0.14.2** (the coordinating session, 2026-12-10): no
+- **The recovery fixes go into 0.15.0, not a 0.14.x patch** (the coordinating session, 2026-12-10): no
   product calls `recover()` yet, and Mimir can fix its own recovery on 0.14.1.
 - **The simulated clock is made thread-safe** (settled 2026-12-10; Dagda and the coordinating session
   agree): its port promises it, and a rule that every wait be cancelled on the stepping thread would
@@ -1014,8 +872,7 @@ These are not reopened without asking. Each has its reason.
 - **No patch release** until a downstream project needs one.
 - **Gates** (the maintainer, 2026-12-01):
   - a branch or patch gets a release build and the suite on the cluster;
-  - its sanitizers ran on hosted CI; with no hosted CI (2026-12-07) they run with the minor's
-    full matrix on the cluster;
+  - its sanitizers run on the cluster with the minor's full matrix, or for a patch on the suites it touches;
   - the full matrix (ASan, UBSan, TSan, fuzz) runs once per minor;
   - no test is run more than 10 times;
   - a flake is made deterministic by reading the code.
@@ -1024,8 +881,9 @@ These are not reopened without asking. Each has its reason.
     the tree and build cold.
   - No builds or tests on the Mac without asking.
   - Docker on build-1 needs `--userns=host` for a bind-mounted tree.
-- **Hosted CI** is off for now (the maintainer, 2026-12-07: arm64 only, no hosted CI). The
-  workflow files stay; nothing waits on a hosted run.
+- **Hosted CI runs on develop and main, and passes** (the maintainer, 2026-12-10: "There absolutely should be Github CI. But it
+  should work properly."). It replaces the ruling of 2026-12-07 that it was off. The rules are in step 8. The full sanitizer matrix,
+  fuzzing and coverage stay on the Pis.
 - **Releases:**
   - A minor or patch is tagged, and `main` moved, when its full gate passes (2026-12-07); a major
     needs the maintainer's word. The debs are staged to tomcully-apt/incoming and he signs them.
@@ -1036,4 +894,5 @@ These are not reopened without asking. Each has its reason.
 - **Boost is 1.92.0 exactly**, from `dannan-boost1.92-dev` (`../dannan-boost`, which Dannan owns).
   A consumer links Boost.JSON only through libdannan.
 - **Context** (the maintainer, 2026-12-03, sharpened 2026-12-07): the compaction hook warns from
-  170k. When it does, cut this file to the current state before anything else.
+  170k. When it does, cut this file to the current state before anything else. The same after every compaction, before any
+  other work, however current the summary says this file is (the maintainer, 2026-12-11).
