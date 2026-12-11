@@ -14,8 +14,7 @@ Last updated: 2026-12-11, 09:57Z by the build machines' clock.
     `ci-c-<step>.log` each; the script is `build/wt-crypto/build/ci-container.sh`);
   - passed (COMPLETED.md): the release step on the final code, 1952 tests; TSan on 3be8e1f's code, 1949; the six fuzz targets; the format
     check, by clang-format 19 and 22;
-  - to run: `Supervisor.ADirectoryThatCannotBeListedIsWarnedOf` as nobody, as it passes in 0 ms as root (COMPLETED.md has how); the docs
-    target again if a later commit changes a header or a guide.
+  - to run: the docs target again, if a later commit changes a header or a guide.
 
 **Next, in order:**
 1. A finding of the gate is reported, proven and mended, test first; then that code is the final code.
