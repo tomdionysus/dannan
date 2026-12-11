@@ -9,7 +9,7 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
 - Each is shown red once with its rule taken out of the code, and green with it. The rule taken out is named in the test's comment.
 - "Has" names a test that looks, by its title, to force the order already. **None has been checked against its rule taken out.** That check
   is the first step: one that stays green does not cover the order, and the order is written.
-- Of the 54, 26 have such a test, in part at least; 28 have none, or only a sweep. Numbers are never reused, so later rows are out of order.
+- Of the core's 54, 26 have such a test, in part at least; 28 have none, or only a sweep. Numbers are never reused, so later rows are out of order.
 - "None seen" means no title suggests it. The test file is read before anything is written.
 - **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then sections 7 to 9.
 - **An order that is red on the code as it is stops the work** and is told to the coordinating session before any mend.
@@ -19,7 +19,7 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
 - A rule that no order turns red without is a finding: either it is not needed, or an order is missing. It is told, not removed.
 
 The cases come from `dannan/agree/caspaxos.cpp` at develop, read from `admitted()` to `Attempt::on_accept()`. The runtime's part
-(`agreement.cpp`) and the transactions' are still to be read for theirs; those lists below are a start, not complete.
+and the transactions' (sections 7 and 8) come from `agreement.cpp`, read from line 432 to its end.
 
 A, B, C are acceptors, P and Q proposers; P's ballot is below Q's unless said.
 
@@ -172,7 +172,7 @@ and lets the next recovery through. To be shown in a test before anything is men
 
 ## 9. Still to be listed
 
-- Transactions: the lock, the decide and the apply, each with its owner stopped between, and a slot moved between.
+- `agreement.cpp` before line 432 (its small helpers), not yet read for orders.
 - Admission, the decided store, merge writes, isolation, and the node simulations: each has a sweep, and each sweep's cases are read from its
   own code before they are listed.
 - The checkers: each "TheCheckersCatch..." test finds its fault by seeds now. Each gets the one order that shows its fault, from the tables.
