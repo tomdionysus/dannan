@@ -13,6 +13,7 @@ namespace dannan::contract {
 namespace {
 
 constexpr uint32_t logical_limit = 0xFFFF;
+constexpr std::chrono::milliseconds most_reserve = std::chrono::seconds(2);
 
 // (physical, logical) with a logical part that may have overflowed: moved on a millisecond,
 // never wrapped.
@@ -48,7 +49,7 @@ HlcStamp decode(std::span<const uint8_t, 8> bytes) noexcept {
 }
 
 HybridClock::HybridClock(const WallClock& wall, HlcCeiling& ceiling, std::chrono::milliseconds max_ahead)
-    : _wall(wall), _store(ceiling), _max_ahead(max_ahead), _reserve(std::max(std::chrono::milliseconds(1), max_ahead * 2 / 5)) {
+    : _wall(wall), _store(ceiling), _max_ahead(max_ahead), _reserve(std::clamp(max_ahead * 2 / 5, std::chrono::milliseconds(1), most_reserve)) {
   if (max_ahead.count() <= 0) throw std::invalid_argument("a hybrid clock's max_ahead must be positive");
   // Every stamp a run before issued had a physical part at most the ceiling it persisted, so
   // beginning past the ceiling, or at a wall already past it, is after them all.

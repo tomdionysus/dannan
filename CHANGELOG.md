@@ -53,6 +53,13 @@
   room. For the clock, a restart then within the few seconds a node's stamps may run ahead of its own
   wall can repeat a stamp; no clock set back is needed. A counter of a hosted system's own has no wall
   behind it: one that goes on after a failed advance is given the same numbers again after any restart.
+- Added: `dannan-custody ceiling`, which prints how far ahead of the machine's clock a node's hybrid
+  clock may already have stamped. It writes nothing, needs no node stopped, and reads the state
+  directory of any release from 0.9.0, with or without custody. Its parts are
+  `identity::read_clock_ceiling` and `KeyCustody::counters`.
+- Changed: the hybrid clock's ceiling is kept at most 2 s ahead of the stamps. It was two fifths of
+  `cluster.hlc_max_ahead_ms` however long that was, so each restart could move a node's stamps on by
+  minutes.
 - `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and
   node keys are ML-DSA-65.
 - Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it
@@ -272,9 +279,17 @@
   it where you stamp and fail that operation as unavailable. It ends when real time catches up, and a
   restart does not shorten it. "When a node refuses to stamp" in docs/guide/clocks.md has the limits
   and what an operator does.
-- **Check every node's wall clock before the upgrade.** The ceiling is kept through it, so a node whose
-  clock was once far fast, in any release from 0.9.0, says so for the first time when it starts on
-  0.15.0.
+- **Read the ceiling on every node before the upgrade.** It is kept through it, so a node whose stamps are
+  far ahead, in any release from 0.9.0, says so for the first time when it starts on 0.15.0.
+  `dannan-custody ceiling --state <dir>` tells beforehand: it only reads, runs beside the old release
+  from unpacked packages (man dannan-custody), and exits 3 for a node that would refuse. Begin with the
+  nodes that ran 0.9 to 0.11 or have crash-looped.
+  - One node far ahead: retire it and join a new one, with a new id, an empty state directory, and no
+    data by file copy.
+  - Every node far ahead: wait, or raise `cluster.hlc_max_ahead_ms` on all of them past the largest
+    reading until real time catches up. docs/guide/clocks.md, "How far ahead a node already is".
+- **A `cluster.hlc_max_ahead_ms` above 5000** no longer lengthens the ceiling's margin, which is at most
+  2 s. It is still written once a second under load; a write later than 2 s now makes a stamp wait.
 
 ## 0.14.2: an HTTP server no longer loses its places, and an answer no longer crosses a 100 Continue
 

@@ -23,12 +23,22 @@ There is no way back for a node once it has started on 0.15.0: 0.14 cannot open 
 ### Before the outage
 
 1. **OpenSSL 3.5 or later** is on every node (Debian 13 has it).
-2. **Every node's wall clock is right**, and kept so by time synchronisation. A node whose clock was once
+2. **Every node's clock ceiling has been read**, with 0.15.0's `dannan-custody`, before any other step. Read
+   first the nodes that ran 0.9 to 0.11 or have restarted over and over:
+
+   ```
+   dannan-custody ceiling --state /path/to/state
+   ```
+
+   It only reads, and 0.15.0's own runs from unpacked packages beside the older release (man
+   dannan-custody). 0 is well, 3 is a node that would refuse to stamp: what to do with it is in
+   [the clocks](guide/clocks.md), "How far ahead a node already is".
+3. **Every node's wall clock is right**, and kept so by time synchronisation. A node whose clock was once
    far fast keeps its fast stamps through the upgrade, and from 0.15.0 refuses to issue more until real
    time catches up ([the clocks](guide/clocks.md), "When a node refuses to stamp").
-3. **Each hosted system's own notes** are read: what it sealed under a node-local key it re-seals once, on
+4. **Each hosted system's own notes** are read: what it sealed under a node-local key it re-seals once, on
    its first start.
-4. **With certificates, the new CA is made**, on the operator's machine and in a new directory, as
+5. **With certificates, the new CA is made**, on the operator's machine and in a new directory, as
    `dannan-ca` never replaces a CA:
 
    ```

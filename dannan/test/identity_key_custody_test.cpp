@@ -622,6 +622,79 @@ TEST(KeyCustody, UpgradeRunsAgainAfterACrash) {
   EXPECT_TRUE(custody.derive(counters_label) == v2_key);
 }
 
+// counters() reads them where custody is of either version, the half-done upgrade included, and
+// writes nothing: what dannan-custody ceiling reads beside a node of any release.
+TEST(KeyCustody, CountersAreReadUnderEitherVersionAndNothingIsWritten) {
+  storage::PosixFileSystem files;
+  const crypto::openssl::StandardSuite crypto;
+  const V1Crypto old;
+  const auto root = Secret::random(32);
+  const auto seal_root = Secret::random(32);
+  test::TempDir elsewhere;
+  put_credential(elsewhere.path(), "k", root);
+  const auto source = KeySource::systemd_credential("k", elsewhere.path());
+  const auto read = [&](const test::TempDir& dir, const KeySource& from) {
+    const auto custody_before = file_bytes(custody_file(dir.path()));
+    const auto counters_before = file_bytes(dir.path() / "identity" / "counters");
+    const auto value = KeyCustody::counters(files, dir.path(), from, crypto.suite(), old.v1).read("dagda/space");
+    EXPECT_EQ(file_bytes(custody_file(dir.path())), custody_before);
+    EXPECT_EQ(file_bytes(dir.path() / "identity" / "counters"), counters_before);
+    return value;
+  };
+  {
+    SCOPED_TRACE("version 1, and no counters yet");
+    test::TempDir dir;
+    write_v1(dir.path(), seal_root, &root);
+    EXPECT_EQ(read(dir, source), 0u);
+    EXPECT_FALSE(std::filesystem::exists(dir.path() / "identity" / "counters"));
+  }
+  {
+    SCOPED_TRACE("version 1");
+    test::TempDir dir;
+    write_v1(dir.path(), seal_root, &root);
+    SealedCounters(files, dir.path(), hkdf_sha256_secret(seal_root.reveal(), {}, text(counters_label)), crypto.suite().entropy).advance("dagda/space", 7);
+    EXPECT_EQ(read(dir, source), 7u);
+  }
+  {
+    SCOPED_TRACE("version 1, its counters re-sealed by an upgrade that went no further");
+    test::TempDir dir;
+    write_v1(dir.path(), seal_root, &root);
+    SealedCounters(files, dir.path(), crypto.suite().kdf.derive(seal_root.reveal(), {}, text(counters_label), 32), crypto.suite().entropy)
+        .advance("dagda/space", 8);
+    EXPECT_EQ(read(dir, source), 8u);
+  }
+  {
+    SCOPED_TRACE("version 2");
+    test::TempDir dir;
+    const auto typed = KeySource::typed_passphrase([] { return phrase("p"); }, light);
+    (void)KeyCustody::create(files, dir.path(), typed, crypto.suite());
+    SealedCounters(files, dir.path(), KeyCustody::open(files, dir.path(), typed, crypto.suite()).derive(counters_label), crypto.suite().entropy)
+        .advance("dagda/space", 9);
+    EXPECT_EQ(read(dir, typed), 9u);
+  }
+}
+
+// What counters() cannot read it refuses: no custody, another root, counters under neither key.
+TEST(KeyCustody, CountersThatDoNotOpenAreRefused) {
+  test::TempDir dir;
+  storage::PosixFileSystem files;
+  const crypto::openssl::StandardSuite crypto;
+  const V1Crypto old;
+  const auto root = Secret::random(32);
+  const auto seal_root = Secret::random(32);
+  test::TempDir elsewhere;
+  put_credential(elsewhere.path(), "k", root);
+  put_credential(elsewhere.path(), "other", Secret::random(32));
+  const auto read = [&](const char* credential) {
+    return KeyCustody::counters(files, dir.path(), KeySource::systemd_credential(credential, elsewhere.path()), crypto.suite(), old.v1).read("dagda/space");
+  };
+  EXPECT_THROW((void)read("k"), std::runtime_error);
+  write_v1(dir.path(), seal_root, &root);
+  EXPECT_THROW((void)read("other"), std::runtime_error);
+  SealedCounters(files, dir.path(), Secret::random(32), crypto.suite().entropy).advance("dagda/space", 7);
+  EXPECT_THROW((void)read("k"), std::runtime_error);
+}
+
 // Custody there but unreadable (a permission, a disk error) is never taken as absent: exists, open
 // and create each refuse, naming the file, and create makes nothing over it.
 TEST(KeyCustody, AFileThatCannotBeReadIsNotTakenAsAbsent) {

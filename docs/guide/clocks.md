@@ -70,7 +70,8 @@ the process or retry in a tight loop: a restart does not cure it.
 - by less, if a peer's clock was ahead: taking in that peer's stamps had already moved this node's on,
   by up to the same five seconds.
 
-The five seconds are `cluster.hlc_max_ahead_ms`, and the two are two fifths of it. A clock that is
+The five seconds are `cluster.hlc_max_ahead_ms`. The two are two fifths of it, and never more than two
+seconds however long it is made. A clock that is
 fast now is the second rule's business: past two seconds (`cluster.clock_offset_ms`) off more than half
 of the roster, the node is not ready and `now()` throws the same error, with another message. Putting
 that clock right can then bring on the third rule, if the node stamped while it was fast.
@@ -83,6 +84,37 @@ degraded until it ends.
    error's message says how far ahead the stamps are.
 3. Do not set the clock forward again, and do not delete the ceiling: the first spreads the fault, and
    the second lets stamps repeat or go back.
+
+## How far ahead a node already is
+
+`dannan-custody ceiling --state <dir>` prints the ceiling and how far it is ahead of the machine's clock.
+It exits 0 when the node could stamp if it started now, 3 when it is too far ahead, and 1 when it cannot
+tell, saying why. It changes nothing, runs beside the node, and reads a directory of any release from
+0.9.0, so it tells before an upgrade which nodes would refuse. A node with key custody needs its
+credential or passphrase given, as `show` does. man dannan-custody shows how to run it from unpacked
+packages beside an older release.
+
+**How a node gets far ahead.** A wall clock once far fast. In 0.9.0 to 0.11, the ceiling followed the
+wall clock each second, stamps or none, so on those an idle node has it too. And in 0.9.0 to 0.14.2, a
+crash loop: each start that stamped past a ceiling ahead of the wall moved it two seconds on, without
+end. From 0.15.0 restarts alone go no further than the limit and two seconds.
+
+**One node is far ahead.** Its peers refuse its stamps, so it has moved none of them past the five
+seconds. If it is too far to wait for, retire it and join a new node in its place: **a new id, an empty
+state directory, and no data by file copy**. What the node held comes back from its peers, as for any
+node that joins. A copied ceiling, or a copied store whose stamps are days ahead, brings the fault along.
+
+**Every node is far ahead** (one wrong time source for them all). There are two ways, and no tool:
+
+- Wait, if it is minutes: nothing that stamps works until real time catches up.
+- Raise `cluster.hlc_max_ahead_ms` on every node past the largest `ahead_ms`, restart them together, and
+  put it back once real time is past the ceilings. Until then the third rule guards nothing as far as
+  the new limit reaches, so this is poor for days.
+
+**What the ceiling costs.** While stamps are issued it is written once a second, however many there are
+and whatever `cluster.hlc_max_ahead_ms` is. A stamp waits for a write only when it passes the ceiling:
+the first after a start, or when that second's write is late by the two seconds. With a limit above five
+seconds that margin was longer before 0.15.0. `HlcStats::raises_off_loop` counts them.
 
 ## Where to read on
 
