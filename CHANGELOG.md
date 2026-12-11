@@ -165,6 +165,9 @@
   node lacks is sent. The move then carries no value the node already holds.
 - Added: `Agreement::seed()`, which sends one node what this one holds of a slot, and answers with what was
   sent (`Seeded`). It sends only from a settled record of the set it is given.
+- Added: `agree::Admission` (docs/guide/admission.md), one per space on each node: it moves the space's slots
+  onto the sets its caller wants as members join and are retired, catching the joining nodes up first. Until
+  a move commits the recorded set serves, so nodes that want different sets cannot split a name.
 - Fixed: a slot that several nodes wrote to all the time could be moved only after seconds, as each writer
   passed the move's ballot in turn. An acceptor now holds the slot's other changes back while it sees the move
   take steps, and for `AgreementTuning::move_hold` (`cluster.agree.move_hold_ms`, 500 ms) after the last, so a
