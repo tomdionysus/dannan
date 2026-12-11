@@ -291,6 +291,8 @@ TEST(HttpUpgrade, TheServerAnswers101NamingTheProtocolAndTheBytesGoBothWays) {
   Headers more;
   more.set("X-Session", "7");
   more.set(bhttp::field::connection, "close");
+  more.set(bhttp::field::content_length, "0");
+  more.set(bhttp::field::transfer_encoding, "chunked");
   Router router;
   router.add(Verb::get, "/up", changing(told, io.context.get_executor(), "echo", more));
   ServerOptions options;
@@ -750,6 +752,56 @@ TEST(HttpUpgrade, AServerThatIsStoppingChangesNoProtocol) {
   exchange->respond(std::move(response));
   EXPECT_TRUE(peer.head().starts_with("HTTP/1.1 503 "));
   exchange.reset();
+}
+
+// A server asked to change over a link that holds ten bytes: its first byte has come, and the rest of
+// what it writes waits for the peer.
+struct Going {
+  Io io;
+  Told<Upgraded> told;
+  std::unique_ptr<Served> served;
+  listen::StreamListener::Injected injected;
+  explicit Going(const std::string& request) {
+    Router router;
+    router.add(Verb::get, "/up", changing(told, io.context.get_executor()));
+    served = std::make_unique<Served>(io, std::move(router));
+    listen::MemoryOptions narrow;
+    narrow.capacity = 10;
+    injected = served->listener.inject(io.context.get_executor(), narrow);
+    std::promise<void> sent;
+    asio::async_write(*injected.client, asio::buffer(request), [&sent](boost::system::error_code, size_t) { sent.set_value(); });
+    sent.get_future().wait();
+    EXPECT_EQ(next(1), "H");
+  }
+  // The next `size` bytes, or fewer if the connection ends first.
+  std::string next(size_t size) {
+    std::string text(size, '\0');
+    std::promise<size_t> read;
+    asio::async_read(*injected.client, asio::buffer(text), [&read](boost::system::error_code, size_t got) { read.set_value(got); });
+    text.resize(read.get_future().get());
+    return text;
+  }
+};
+
+TEST(HttpUpgrade, AServerThatStopsWhileThe101GoesKeepsNoStream) {
+  Going going(asking());
+  EXPECT_FALSE(going.told.ready());
+  going.served->server->stop();
+  const auto rest = going.next(1000);
+  EXPECT_TRUE(rest.starts_with("TTP/1.1 101 ")) << rest;
+  const auto out = going.told.get();
+  EXPECT_EQ(out.fault, Fault::unavailable) << out.message;
+  EXPECT_FALSE(out.value);
+}
+
+TEST(HttpUpgrade, AConnectionThatFailsWhileThe100GoesChangesNothing) {
+  Going going(asking("Connection: Upgrade\r\nUpgrade: echo\r\nExpect: 100-continue\r\n"));
+  EXPECT_FALSE(going.told.ready());
+  going.injected.link->sever();
+  const auto out = going.told.get();
+  EXPECT_EQ(out.fault, Fault::unavailable) << out.message;
+  EXPECT_FALSE(out.value);
+  EXPECT_EQ(going.served->server->in_flight(), 0u);
 }
 
 // --- The client -----------------------------------------------------------------
