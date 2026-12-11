@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 14:11Z by the build machines' clock.
+Last updated: 2026-12-11, 14:15Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -86,7 +86,7 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     coordinating session as the plan), the rest is still to be read and is sent before its tests are written.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
-- **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), in four test files, uncommitted and
+- **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), all seven, in five test files, uncommitted and
   **not yet built, so none is yet seen green or red**. None needed a new seam in the product. What each forces, and the rule to take out
   for its red run:
   - `Completion.AFinishRacingTheDeadline...`: `late` finishes between the two steps. Rule: the one `exchange` in `Completion::answer()`.
@@ -98,9 +98,11 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     keeps the lower id's at both ends.
   - `Client.ACallInASimultaneousConnect...`: the peer's session arrives through `established` (the dial not yet in its place) and
     through `place_hook` (the call about to be written). Rules: the reconcile in `dialled()`, and the second routing in `place()`.
-- **Still to force, both in `node_test.cpp`:** `Node.NodesJoinWhileAdvertsChange...` (it was written to look for a race Lir reported and never
-  found one: 78eafb15 was clean at once, so what it would catch must be settled first) and `Node.ARestartOnASharedIoContext...` (the rule is
-  c7065464's, nothing is delivered after a session closes; a frame read before the stop is to be handed over after it).
+  - `Node.ARestartOnASharedIoContext...`: the opening of a frame lets another thread stop the node, and goes on once the session is closed.
+    Rule: `Session::admit()` looks whether the session closed.
+  - `Node.NodesJoinWhileAdvertsChange...`: each node's advert changes while it signs its half of the handshake, its record already in it.
+    Rule: the handshake carries a copy, taken under the roster's lock (`Membership::self()`); its red run is under TSan. The old test was
+    written to look for a race Lir reported and never found one (78eafb15).
 - Fuzzing at a release stays, once, with its time limit.
 - **When:** the first work after 0.15.0's tag, which it does not hold. The mend of the moved names comes first and shares no commit with it.
   A real fault found by a forced test is told to the coordinating session before 0.16.0 goes on.
