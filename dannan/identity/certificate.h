@@ -39,11 +39,13 @@ namespace dannan::identity {
 inline constexpr std::chrono::hours default_node_validity{24 * 365 * 2};
 inline constexpr std::chrono::hours default_ca_validity{24 * 365 * 10};
 
-// A subjectAltName: a DNS name, an IP address (text) or a URI.
+/// A subjectAltName: a DNS name, an IP address (text) or a URI.
 struct AltName {
+  /// What the name is.
   enum class Kind : uint8_t { dns, ip, uri };
-  Kind kind = Kind::dns;
-  std::string value;
+  Kind kind = Kind::dns;  ///< What `value` is.
+  std::string value;      ///< The name as text.
+  /// The same kind and the same text.
   bool operator==(const AltName&) const = default;
 };
 
@@ -66,13 +68,13 @@ class Certificate {
   bool is_ca() const;
   // As "CN=name".
   std::string subject() const;
-  // `hash` (the Suite's: SHA-384) over the DER. A hash of other than 48 bytes makes none
-  // (std::invalid_argument).
+  /// `hash` (the Suite's: SHA-384) over the DER. A hash of other than 48 bytes makes none
+  /// (std::invalid_argument).
   Digest48 fingerprint(const crypto::Hash& hash) const;
-  // The subjectAltNames it carries that are DNS names, IP addresses or URIs, in its order: an
-  // address as text (dotted IPv4, RFC 5952 IPv6), the others as written. Other kinds, and an
-  // address of neither 4 nor 16 octets, are not listed. Matching a name against them is the
-  // caller's.
+  /// The subjectAltNames it carries that are DNS names, IP addresses or URIs, in its order: an
+  /// address as text (dotted IPv4, RFC 5952 IPv6), the others as written. Other kinds, and an
+  /// address of neither 4 nor 16 octets, are not listed. Matching a name against them is the
+  /// caller's.
   std::vector<AltName> alt_names() const;
 
   // This library's own checks (signatures) need it; not for hosted systems.
@@ -84,8 +86,8 @@ class Certificate {
   std::shared_ptr<x509_st> _x509;
 };
 
-// The cluster's id: the first 16 bytes of `hash` (the Suite's: SHA-384) over the CA's
-// SubjectPublicKeyInfo, as the handshake proves it. Every node of one CA is one cluster.
+/// The cluster's id: the first 16 bytes of `hash` (the Suite's: SHA-384) over the CA's
+/// SubjectPublicKeyInfo, as the handshake proves it. Every node of one CA is one cluster.
 std::array<uint8_t, 16> cluster_id_of(const Certificate& ca, const crypto::Hash& hash);
 
 // Why `node` is not a certificate this cluster accepts at `now_unix_ms`
@@ -101,9 +103,9 @@ std::string check_node_certificate(const Certificate& node, const Certificate& c
 // prehashed ones). False for a null certificate.
 bool free_of_rsa(const x509_st* certificate) noexcept;
 
-// Why free_of_rsa refuses a certificate, for a message that reads "it has ..." (0.15.0): its key or
-// its signature, as RSA only where it is RSA, otherwise by the algorithm's name. Empty when it is
-// taken.
+/// Why free_of_rsa refuses a certificate, for a message that reads "it has ..." (0.15.0): its key or
+/// its signature, as RSA only where it is RSA, otherwise by the algorithm's name. Empty when it is
+/// taken.
 std::string refused_algorithm(const x509_st* certificate);
 
 // What every TLS context of this library is given, either end: no static RSA key exchange
@@ -132,8 +134,8 @@ struct Revocation {
 
 // Whether `ca` signed it, unaltered.
 bool verify_revocation(const Revocation& revocation, const Certificate& ca) noexcept;
-// The largest revocation signature a set carries: room for every signer the crypto ports offer
-// (SLH-DSA-SHA2-256s, 29792 bytes).
+/// The largest revocation signature a set carries: room for every signer the crypto ports offer
+/// (SLH-DSA-SHA2-256s, 29792 bytes).
 inline constexpr size_t max_revocation_signature = 32 * 1024;
 // A set as gossiped and persisted (DNNREV02). Decoding throws
 // net::DecodeError; it does not check signatures.

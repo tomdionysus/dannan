@@ -34,8 +34,8 @@ struct SupervisorOptions {
   SupervisedThreads* threads = nullptr;
   // Where the plugins and their faults are journalled. Required; null is std::invalid_argument.
   std::shared_ptr<status::LogSink> log;
-  // Where plugins (.so, .dylib) are found, listed through its file system; empty, or a missing
-  // directory, loads none.
+  /// Where plugins (.so, .dylib) are found, listed through its file system; empty, or a missing
+  /// directory, loads none.
   storage::Location plugins;
   // The hosted system's names: the entry symbol its plugins export, and the
   // build identity they must carry.
@@ -45,7 +45,7 @@ struct SupervisorOptions {
   std::string system_name;
   std::string build_identity;
   sched::RetryPolicy policy;
-  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
 };
 
 // Owns every subsystem's lifecycle, plugin or built in: loads plugins and

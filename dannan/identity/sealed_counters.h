@@ -20,7 +20,7 @@
 
 namespace dannan::identity {
 
-// The label custody derives the counters' key under (KeyCustody::derive).
+/// The label custody derives the counters' key under (KeyCustody::derive).
 inline constexpr std::string_view counters_label = "dannan/counter/1";
 
 // Counters that only go up, beside custody (the maintainer, 2026-11-14: node-local rollback,
@@ -39,10 +39,10 @@ inline constexpr std::string_view counters_label = "dannan/counter/1";
 // writes wait on the state device, one at a time.
 class SealedCounters {
  public:
-  // Opens the file, or begins an empty one, through `files`. Each write's nonce is drawn
-  // from `entropy`. Both must outlive this. Throws
-  // std::runtime_error for a file that does not open under `key` (another key, or altered), or
-  // cannot be read, naming the path.
+  /// Opens the file, or begins an empty one, through `files`. Each write's nonce is drawn
+  /// from `entropy`. Both must outlive this. Throws
+  /// std::runtime_error for a file that does not open under `key` (another key, or altered), or
+  /// cannot be read, naming the path.
   SealedCounters(storage::FileSystem& files, std::filesystem::path state, Secret key, crypto::Entropy& entropy);
   SealedCounters(const SealedCounters&) = delete;
   SealedCounters& operator=(const SealedCounters&) = delete;
@@ -60,9 +60,9 @@ class SealedCounters {
   void note(std::string_view label, uint64_t value);
   // Writes what was noted; false when there was nothing to write.
   bool flush();
-  // Re-seals every value, the noted ones included, under `key`, durably: afterwards only `key`
-  // opens the file (custody's upgrade, when the key's derivation changes). One that cannot be
-  // written throws and leaves the old key in use.
+  /// Re-seals every value, the noted ones included, under `key`, durably: afterwards only `key`
+  /// opens the file (custody's upgrade, when the key's derivation changes). One that cannot be
+  /// written throws and leaves the old key in use.
   void rekey(Secret key);
 
   const std::filesystem::path& path() const noexcept { return _path; }

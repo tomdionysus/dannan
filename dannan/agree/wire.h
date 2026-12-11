@@ -51,10 +51,11 @@ struct SettleMessage {
   Settle settle;
   uint64_t table = 0;
 };
+/// A Seed as the wire carries it.
 struct SeedMessage {
-  std::string space;
-  Seed seed;
-  uint64_t table = 0;
+  std::string space;   ///< The space the slot is of.
+  Seed seed;           ///< What is sent.
+  uint64_t table = 0;  ///< The sender's table_fingerprint() of the space.
 };
 
 // A value-less prepare's base, or an answer the owner's reduction asked for, fetched from a
@@ -102,7 +103,7 @@ struct NamesMessage {
 struct NamesAnswer {
   std::optional<Refusal> refused;
   std::optional<ReplicaSet> served;
-  bool pending = false;
+  bool pending = false;  ///< Whether the move that `served` records is not known to be committed.
   std::vector<Name> names;
   std::vector<Ballot> changed_at;
   std::vector<uint8_t> has_value;
@@ -112,7 +113,9 @@ struct NamesAnswer {
 // keeps. Written out because GCC 14 at -O2 misreads std::vector's operator< (a memcmp whose bound
 // it cannot see) as reading past an object (-Wstringop-overread), in release builds only.
 bool name_before(std::span<const uint8_t> a, std::span<const uint8_t> b) noexcept;
+/// name_before() as the order of a set or a map keyed by Name.
 struct NameBefore {
+  /// Whether `a` sorts before `b`.
   bool operator()(const Name& a, const Name& b) const noexcept { return name_before(a, b); }
 };
 
@@ -126,9 +129,11 @@ net::Bytes encode(const PrepareMessage& message);
 net::Bytes encode(const AcceptMessage& message);
 net::Bytes encode(const PurgeMessage& message);
 net::Bytes encode(const SettleMessage& message);
+/// The message's bytes, as decode_seed() reads them.
 net::Bytes encode(const SeedMessage& message);
 net::Bytes encode(const PrepareAnswer& answer);
 net::Bytes encode(const AcceptAnswer& answer);
+/// The answer's bytes, as decode_seed_answer() reads them.
 net::Bytes encode(const SeedAnswer& answer);
 net::Bytes encode(const FetchMessage& message);
 net::Bytes encode(const FetchAnswer& answer);
@@ -140,11 +145,11 @@ AcceptMessage decode_accept(std::span<const uint8_t> bytes);
 // A purge and a settle are answered as an accept is: refused, or done.
 PurgeMessage decode_purge(std::span<const uint8_t> bytes);
 SettleMessage decode_settle(std::span<const uint8_t> bytes);
-// Refuses names out of byte order (so none is there twice), or a count of states not the names'.
+/// Refuses names out of byte order (so none is there twice), or a count of states not the names'.
 SeedMessage decode_seed(std::span<const uint8_t> bytes);
 PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes);
 AcceptAnswer decode_accept_answer(std::span<const uint8_t> bytes);
-// Refuses indices past max_names or out of order, or a refusal that lacks anything.
+/// Refuses indices past max_names or out of order, or a refusal that lacks anything.
 SeedAnswer decode_seed_answer(std::span<const uint8_t> bytes);
 FetchMessage decode_fetch(std::span<const uint8_t> bytes);
 // Refuses an answer whose piece lies outside its total, is over max_piece, or comes with

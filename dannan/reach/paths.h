@@ -178,7 +178,7 @@ void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::En
                        std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {}, PunchOptions options = {});
 
 struct PathsConfig {
-  // What the bounds below are told by: the node's; required, and it outlives the Paths.
+  /// What the bounds below are told by: the node's; required, and it outlives the Paths.
   const contract::TimeSource* time = nullptr;
   // Where the workers' faults are recorded; none, nowhere readable.
   supervise::SupervisedThreads* threads = nullptr;

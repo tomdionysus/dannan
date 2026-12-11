@@ -127,6 +127,7 @@ class Observations {
 // and I/O times and the like. Not thread-safe; one span, one owner.
 class ObservedDuration {
  public:
+  /// Starts the span, for the histogram `series`. `observations` outlives it. `time` is required and outlives it.
   ObservedDuration(Observations& observations, std::string_view series, const contract::TimeSource* time)
       : _observations(&observations), _series(series), _time(time), _started(time->now()) {}
   ~ObservedDuration() { stop(); }
@@ -168,6 +169,7 @@ std::string render_event(const ObservationEvent& event);
 // the file.
 class ObservationLog {
  public:
+  /// Opens nothing until the first line. `files` outlives it; `journal` is told of failures, and a null one is std::invalid_argument.
   ObservationLog(storage::FileSystem& files, std::filesystem::path path, uint64_t max_bytes, std::shared_ptr<LogSink> journal)
       : _files(files), _path(std::move(path)), _max_bytes(max_bytes), _journal(std::move(journal), "observation") {}
   const std::filesystem::path& path() const noexcept { return _path; }

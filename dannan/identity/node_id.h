@@ -28,7 +28,7 @@ struct NodeId {
   auto operator<=>(const NodeId&) const = default;
 
   static NodeId random();
-  // Drawn from `entropy`, the root's: what every component of Dannan's uses.
+  /// Drawn from `entropy`, the root's: what every component of Dannan's uses.
   static NodeId random(crypto::Entropy& entropy);
   // Thirty-two hex digits, either case; empty on anything else.
   static std::optional<NodeId> parse(const std::string& text);

@@ -49,19 +49,19 @@ enum class Reading {
 // during a split, which seeds its roster from the few it knows. Join and return
 // nodes to a whole cluster.
 struct Partition {
-  Reading reading = Reading::minority;
+  Reading reading = Reading::minority;  ///< Which side of a split this node is on.
   // True for whole and majority: the side that may act.
   bool majority = false;
   // The agreed roster, this node included; how many of it vote; and how many
   // voting members are reachable, this node counted if it votes.
   size_t members = 0;
-  size_t voting = 0;
+  size_t voting = 0;  ///< How many of the members vote.
   size_t reachable = 0;
   // The evidence: the silent (voting, not reachable), the departed (not
   // voting, not reachable) and the draining (not voting, still reachable).
   std::vector<identity::NodeId> unreachable;
-  std::vector<identity::NodeId> departed;
-  std::vector<identity::NodeId> draining;
+  std::vector<identity::NodeId> departed;  ///< Not voting and not reachable.
+  std::vector<identity::NodeId> draining;  ///< Not voting, still reachable.
   // When it was read, on the wall clock.
   uint64_t unix_ms = 0;
   bool operator==(const Partition&) const = default;
@@ -73,19 +73,20 @@ struct Partition {
 Partition read_partition(const identity::NodeId& self, const std::set<identity::NodeId>& members, const std::set<identity::NodeId>& voting,
                          const std::set<identity::NodeId>& active, uint64_t unix_ms);
 
-// What an operator's stand-down did (the partition design, 2026-12-08, step 7): its outcome, how
-// long the member had been unheard, and the reading after it.
+/// What an operator's stand-down did (the partition design, 2026-12-08, step 7): its outcome, how
+/// long the member had been unheard, and the reading after it.
 struct StandDown {
+  /// How a stand-down ended.
   enum class Outcome {
     stood_down,          // marked departed, kept in the roster, written at once
     not_a_member,        // not in the agreed roster: nothing to stand down
     already_stood_down,  // marked before: nothing changed
     reachable,           // heard of within dead_after: refused, since it can still say so itself
   };
-  Outcome outcome = Outcome::not_a_member;
-  // How long it had been unheard, on this node's steady clock; none when reachable or not known.
+  Outcome outcome = Outcome::not_a_member;  ///< How it ended.
+  /// How long it had been unheard, on this node's steady clock; none when reachable or not known.
   std::optional<std::chrono::milliseconds> silent_for;
-  Partition partition;
+  Partition partition;  ///< The reading after it.
 };
 
 // A member's vote in the partition reading (the maintainer, 2026-12-08).
@@ -115,8 +116,8 @@ bool leaving_of(const NodeRecord& node);
 // is written at once. Thread-safe.
 class AgreedRoster {
  public:
-  // Throws std::runtime_error if the file exists and cannot be read. An empty
-  // location persists nothing.
+  /// Throws std::runtime_error if the file exists and cannot be read. An empty
+  /// location persists nothing.
   AgreedRoster(identity::NodeId self, storage::Location at);
   AgreedRoster(const AgreedRoster&) = delete;
   AgreedRoster& operator=(const AgreedRoster&) = delete;
@@ -127,21 +128,22 @@ class AgreedRoster {
   // Adds those not members, voting, and gives a stood-down member seen to join
   // its vote back; true if anything changed. Waits on nothing.
   bool join(const std::vector<identity::NodeId>& ids);
-  // A member's own word, as its record says it: leaving, or voting again. A
-  // stood-down member keeps that mark (its last record is known while it is
-  // silent) until it is seen to join. False if `id` is not a member, is stood
-  // down, or nothing changed. Waits on nothing.
+  /// A member's own word, as its record says it: leaving, or voting again. A
+  /// stood-down member keeps that mark (its last record is known while it is
+  /// silent) until it is seen to join. False if `id` is not a member, is stood
+  /// down, or nothing changed. Waits on nothing.
   bool set_leaving(const identity::NodeId& id, bool leaving);
-  // Marks a member as stood down and writes at once; false if it was not a
-  // member or already stood down. Whether it is reachable is the caller's to
-  // check. Throws std::invalid_argument for this node. Waits on the state device.
+  /// Marks a member as stood down and writes at once; false if it was not a
+  /// member or already stood down. Whether it is reachable is the caller's to
+  /// check. Throws std::invalid_argument for this node. Waits on the state device.
   bool stand_down(const identity::NodeId& id);
   // Takes `id` out and writes at once; false if it was not a member. Throws
   // std::invalid_argument for this node. Waits on the state device.
   bool retire(const identity::NodeId& id);
   std::set<identity::NodeId> members() const;
-  // The members that vote, and every member's vote.
+  /// The members that vote, and every member's vote.
   std::set<identity::NodeId> voting() const;
+  /// Every member, with its vote.
   std::map<identity::NodeId, Vote> votes() const;
   // Writes what joins and votes left unwritten. Waits on the state device;
   // throws if it cannot, leaving it still to be written.

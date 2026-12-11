@@ -66,16 +66,17 @@
 // sequence is refused.
 namespace dannan::net {
 
-// The wire versions this build speaks. Rolling upgrades: a node speaks a
-// range, the server picks the highest common version, and nothing is
-// negotiated below a node's own minimum.
+/// The wire versions this build speaks. Rolling upgrades: a node speaks a
+/// range, the server picks the highest common version, and nothing is
+/// negotiated below a node's own minimum.
 inline constexpr uint16_t min_wire_version = 3;
+/// The newest wire version this build speaks.
 inline constexpr uint16_t max_wire_version = 3;
 inline constexpr size_t min_frame_size = 4 * 1024;
 inline constexpr size_t max_frame_size = 4 * 1024 * 1024;
-// A hello or an ack: a post-quantum certificate (about 5.6 KB for ML-DSA-65), its signature (3309
-// bytes), the key exchange's key or ciphertext and the node record, with room for a larger
-// signature algorithm (SLH-DSA).
+/// A hello or an ack: a post-quantum certificate (about 5.6 KB for ML-DSA-65), its signature (3309
+/// bytes), the key exchange's key or ciphertext and the node record, with room for a larger
+/// signature algorithm (SLH-DSA).
 inline constexpr size_t max_handshake_blob = 64 * 1024;
 inline constexpr size_t frame_header_size = 28;
 inline constexpr size_t frame_overhead = frame_header_size + 12 + 16;
@@ -111,11 +112,11 @@ struct Expected {
 struct CertificateCredential {
   identity::Certificate ca;
   identity::Certificate own;
-  // The node key, PKCS#8 for the Suite's identity signer (key custody's), shared by copies.
+  /// The node key, PKCS#8 for the Suite's identity signer (key custody's), shared by copies.
   std::shared_ptr<const identity::Secret> key;
   // Whether a peer's certificate is revoked; null: none is.
   std::function<bool(const identity::Certificate&)> revoked;
-  const contract::WallClock* wall = nullptr;  // Required: the root's clock; null is std::invalid_argument.
+  const contract::WallClock* wall = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
 };
 
 // How a node proves itself and checks its peers: a cluster key, a certificate,
@@ -123,11 +124,13 @@ struct CertificateCredential {
 // handshake and frame is made with.
 struct Credentials {
   Credentials() = default;
+  /// A cluster key alone. `crypto` outlives what is made with these.
   Credentials(const crypto::Suite& crypto, identity::ClusterKey cluster_key) : suite(&crypto), key(std::move(cluster_key)) {}
+  /// A certificate alone. `crypto` outlives what is made with these.
   Credentials(const crypto::Suite& crypto, CertificateCredential certificate_credential) : suite(&crypto), certificate(std::move(certificate_credential)) {}
 
-  // Must outlive every handshake and session made with these; a handshake without one is
-  // std::logic_error.
+  /// Must outlive every handshake and session made with these; a handshake without one is
+  /// std::logic_error.
   const crypto::Suite* suite = nullptr;
   std::optional<identity::ClusterKey> key;
   std::optional<CertificateCredential> certificate;
@@ -178,7 +181,7 @@ struct Established {
   // The peer's certificate, checked, when it proved itself by one.
   std::optional<identity::Certificate> peer_certificate;
   SessionKeys keys;
-  // The Suite the handshake was made with; the frames are sealed and opened under it.
+  /// The Suite the handshake was made with; the frames are sealed and opened under it.
   const crypto::Suite* suite = nullptr;
 };
 

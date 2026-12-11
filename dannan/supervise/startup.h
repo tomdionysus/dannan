@@ -82,7 +82,7 @@ class StartupWatch {
     // What the startup is waiting for, for the line.
     std::function<std::string()> describe;
     std::function<void(const std::string& diagnostic)> stalled;
-    const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
+    const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
     // Where a fault in the watch itself is recorded; none, nowhere readable.
     SupervisedThreads* threads = nullptr;
   };

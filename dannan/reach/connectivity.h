@@ -44,8 +44,8 @@ struct ConnectivityConfig {
     AddressFamily family = AddressFamily::any;
     // The service the built-in lookup asks (0.13.0, the audit); empty: icanhazip.com.
     std::string host;
-    // Refuses the built-in lookup's classical certificate (cluster.tls.relaxations.reach.external_ip.refuse,
-    // 0.15.0); false: taken, and WARNed at each lookup.
+    /// Refuses the built-in lookup's classical certificate (cluster.tls.relaxations.reach.external_ip.refuse,
+    /// 0.15.0); false: taken, and WARNed at each lookup.
     bool refuse_classical = false;
   } external_ip;
   struct Check {
