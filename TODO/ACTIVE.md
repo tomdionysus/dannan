@@ -19,8 +19,9 @@ Last updated: 2026-12-11, 08:26Z by the build machines' clock.
   - running: TSan on build-2 (claim "tsan", `gate-tsan.log`); ASan with UBSan on build-3 ("asan", `gate-asan.log`); the six fuzz targets on
     build-1 ("fuzz", `gate-fuzz.sh 300`, `gate-fuzz.log`): clang's libFuzzer, the library instrumented too, 5 minutes each;
   - passed: the docs target, no warning, at 2c906ff (build-1, 08:27Z);
-  - to run: the format check with clang-format 19, which Debian 13 has (`build/format-files.txt` lists the files; on build-1 the program is
-    `clang-format-19`); the full suite, arm64 release, warnings as errors, after part 2 of Dagda's link; the CI steps in a trixie container;
+  - passed: the format check, 396 files, by clang-format 19 (Debian 13's; `clang-format-19` on build-1) and by the Mac's 22, once `.clang-format`
+    names `DANNAN_API` an attribute: 19 had refused `agree/wire.h` and `contract/thread_safety.h`, and CI would have failed on them;
+  - to run: the full suite, arm64 release, warnings as errors, after part 2 of Dagda's link; the CI steps in a trixie container;
   - then the report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
   After it: the private names out of this file and COMPLETED.md, the history rewrite, put to the maintainer before any force push, and the
   tag (step 8).
