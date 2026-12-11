@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 12:01Z by the build machines' clock.
+Last updated: 2026-12-11, 12:03Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -12,14 +12,16 @@ Last updated: 2026-12-11, 12:01Z by the build machines' clock.
     build; the container's check, docs, abi and package.
   - Running: build-1 ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released), the container's deb step again. The
     first run failed on `Command.ItRunsAtItsNiceValue` alone, 1952 of 1953 passed, for the container's sake (COMPLETED.md).
-  - Running on the Mac, no build: the rewrite's third rehearsal, `build/rewrite/rewrite.log` and `verify.log` (ends DONE).
+  - Running on the Mac, no build: the rewrite's third rehearsal, by `build/rewrite/rehearse.sh`, begun again at 12:02Z with every
+    branch of both servers in it (127 refs); `rewrite.log`, and `verify.log`, which ends DONE.
 
 **Next, in order:**
 1. The container's deb step read. The docs step once more, for the clocks guide's new section (seconds, 2 cores).
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The history rewrite, put to the maintainer before any force push (step 8). It takes the private names out of these notes too.
 4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
-   `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told.
+   `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told (draft:
+   `build/wt-land/build/tag-note-0.15.0.md`).
 
 **Open questions:**
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
@@ -165,7 +167,8 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
      private address is in the history; git.tomcully.com stays. 1) The current files are cleaned by the same pass; check their format after it. 2) Keep a local bundle of the old history,
      never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
      notes change with it (`rewrite.py`). 3) Compare every branch tip and tag with the old,
-     and search every version and message. 4) **Ask the maintainer here before any force push**, listing
+     and search every version and message. 4) **Ask the maintainer here before any force push**, for
+     both servers in one question, as the forge is public too and serves the old commits until then, listing
      the refs, the moved tags (0.14.0, 0.14.1, 0.14.2), any releases and pull request refs, and that GitHub may
      go on serving old commits by id. 5) Send the coordinating session the old and new ids of 0.14.0,
      0.14.1, 0.14.2 and the 0.15.0 commit. Outside the notes the names stood in comments
@@ -428,6 +431,8 @@ once they are on apt.
   as Lugh's signing does, decides so for itself from the offsets and their ages. The clocks guide says what an operator sees and does.
 - **The export check is told Asio's names (2026-12-11),** rather than the library hiding them: they are Boost's and weak, and Dannan and its
   host must share one copy. A strong symbol of the same name is still refused.
+- **An unreleased fix for a fault usable against a running service stays on this machine until its release (2026-12-11, from the coordinating
+  session),** with a bundle under `../backups`: the forge can be read without signing in, so a branch there is as public as on GitHub.
 - **The container that stands for hosted CI is given SYS_NICE and the host's user namespace (2026-12-11),** rather than its steps running
   at nice 0 or the test being changed: the cluster's rule is nice 19, and `Command.ItRunsAtItsNiceValue` has to lower that to 7. The kernel
   looks for the capability in the host's namespace, so under Docker's remapped root the capability alone does nothing (tried).
