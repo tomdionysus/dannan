@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 01:43Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 01:50Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
@@ -8,16 +8,16 @@ are known and reported to the coordinating session, grouped. The eleven reds sti
 prove nothing before it. In `build/wt-crypto`, uncommitted: the `AppliedWindow` rework, green and each rule's red seen, and the two
 HTTP server fixes, green, their tests seen red.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
-not yet built, and so are the closed-core helper and the tests' corrections B2, C1, C2 and the two warnings. C3, C4, the sweep and
-the give-way rule come next there.
+not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep and the
+give-way rule come next there.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
    Branch `fix/http-places`, from main (1127f40: 0.14.1 and its `LLMS.yaml`, which adds no product code), in `build/wt-http`.
    Until it is staged it comes before all other work, the mends included. The fixes and their tests are committed there (9a802aa,
    99d28d2), and so is the release text (e29872a: the CHANGELOG, the version numbers, `LLMS.yaml` checked); all local only. The
-   tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. The green
-   run is building on build-2 (`/root/dannan-http-run.sh`). Then the gate.
+   tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. With the
+   fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`).
    - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
      replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
