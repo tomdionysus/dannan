@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:25Z by the build machines' clock.
+Last updated: 2026-12-11, 15:32Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on two mends (2026-12-11): the moved names, below, and a transaction's lost floor
 (order 87, under "No proof by repetition").** The relayed calls no longer hold
@@ -125,18 +125,27 @@ A first search of our tests (loops named by round, attempt or seed; others not y
       paragraph to it on the mend's cause and shape, with its three questions answered; then the mend, in its own commit; then develop
       to GitHub, the hosted jobs once for both. 87 is no part of the question to the maintainer.
     - Branch `fix/floor-kept` in `build/wt-floor`, on top of `fix/move-high-bytes`; built on build-1 in `/root/dannan-move/build-plain`
-      (claim "debs"), with the two cores the ruling keeps. Its tests are being written; none is yet built.
-    - **By reading, four ways lead to a new record with floor 0, each to be a forced test beside `Snapshots` in `agree_transaction_test.cpp`:**
-      the same change tried again; tried again and declined for another's intent, so that `look_again()` starts a new change that knows
-      nothing of the first; its aborted record still there while it waits for another's intent, and forgotten before that ends; and the slot
-      moved, as `change_followed()` starts a new change too.
-    - The tests' shape: the owner's first round is 4 s; the accept is taken by all and its answers lost; node 1 reads at S, revokes,
-      finishes and forgets, all before the owner tries again. The transaction must end aborted, and known to be.
-    - The mend's shape, not tried: `lock(0)` looks at its record before the names. There and decided: declined as aborted. Seen once and now
-      missing: the same. Missing and never seen: laid, but the change is not `repeatable`, so a try again whose ancestry cannot tell writes
-      nothing. `change_followed()` does the same for a change that may have been taken where the slot was. Its cost: a first accept
-      lost or beaten on a fresh record aborts the transaction where it was tried again before. `begin()` needs nothing: it lays a record
-      alone, before any intent, so no reader can have raised its floor.
+      (claim "debs", 2 cores) by `/root/floor-run.sh <filter>`, log `/root/floor-red.log`.
+    - **Red, 2026-12-11, each forced and run once:** four tests, `Snapshots.AFloorOutlives...` in `agree_transaction_test.cpp`, uncommitted. The first
+      lock is taken by all and heard by none; another node reads at 5000000, revokes, finishes, and all forget the record; the owner then
+      commits at 1000002 or 1000003. The ways: tried again; tried again while another has the name; the record forgotten while its owner
+      waits for another's intent; the slot moved.
+    - **The mend's shape, accepted by the coordinating session, not yet written.** In `Transacting::lock(0)` (agreement.cpp:2700): (a) the record is
+      looked at before the names, and a decided one declines as aborted; (b) a record seen once and now missing is aborted, by a flag
+      the lock's change shares over its tries; (c) where no record is, the change is not `repeatable`, so a try whose earlier accept may have
+      been taken is refused as unknown and the transaction aborts; (d) `change_followed()` (3240) does not follow a moved slot
+      for this change when its outcome is `unknown`. `Run::may_be_taken()` (879) already leaves out an accept every recipient refused.
+    - **Its four points, to be settled in comments or docs:** 1. the memory is set before the accept is handed out (`Run::sent`: check it);
+      2. a try that certainly laid nothing goes on as today, with a fifth test: refused everywhere, it goes on and commits above any floor
+      raised meanwhile; and a line in the docs that one begun again is younger, as its id is its stamp; 3. say that the state is one
+      object, never copied, and that the other parts are locked only after the first; 4. say what an aborted owner does (`give_up()` resolves at
+      once) and why "not committed, unknown false" holds: only the owner's decide commits, and it has not begun.
+    - Then: the five green, the whole suite once, the format check, CHANGELOG; land on develop and go on to GitHub without waiting, unless
+      one of the four points turned out otherwise: then tell it first.
+  - **Order 114, read:** the row in the orders file misquoted the test: its comment is about a live peer on the same side, dropped before it is
+    reached. A finding beside it: the members answer carries every known record, and one heard for the first time counts as heard now, so a new
+    or wiped node names a dead node active for `dead_after` from then. Written nowhere. After the tag: the text (saying so plainly,
+    as hosts count majorities and rosters by it) and a forced test.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
 - **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), all seven, in five test files, uncommitted and
