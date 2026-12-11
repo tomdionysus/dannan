@@ -633,6 +633,139 @@ TEST(SimNodes, AnAdvertSetBeforeAPeerIsMetReachesItAtFirstContact) {
   }
 }
 
+// Who may act, end to end (the partition design's simulation tests): five nodes that serve one
+// agreement space over all five, settled until each has reached every other.
+struct Voters {
+  World world;
+  SimNodes nodes;
+  std::vector<std::shared_ptr<Store>> stores;
+  explicit Voters(uint64_t seed, size_t count = 5, std::optional<std::chrono::milliseconds> timeout = std::nullopt)
+      : world(seed), nodes(world, count, {}, 0, 0, false) {
+    for (size_t i = 0; i < count; ++i) stores.push_back(std::make_shared<Store>(true));
+    nodes.configure = [this, timeout](size_t, NodeConfig& config) {
+      config.agreement_genesis = nodes.ids();
+      config.agreement_slots = 4;
+      config.silent_vote_timeout = timeout;
+    };
+    nodes.host = [this](size_t i, Node& node, bool) {
+      node.context().agreement().serve("sim", "sim", stores[i]);
+      node.context().nodes().advertise("sim", {});
+    };
+    nodes.start_all();
+    EXPECT_TRUE(until([&] { return everyone_knows_everyone(nodes) && all(0, count, membership::Reading::whole, count); }));
+    run_for(1'000);
+  }
+  bool until(const std::function<bool()>& done) {
+    const auto end = world.now_ms() + 60'000;
+    world.run_until([&] { return done() || world.now_ms() >= end; }, 20'000'000);
+    return done();
+  }
+  void run_for(uint64_t ms) {
+    const auto end = world.now_ms() + ms;
+    world.run_until([&] { return world.now_ms() >= end; }, 20'000'000);
+  }
+  membership::Partition side(size_t i) { return nodes.node(i).context().nodes().partition(); }
+  // Whether each of the nodes [first, last) reads `reading`, with that many voters.
+  bool all(size_t first, size_t last, membership::Reading reading, size_t voting) {
+    for (size_t i = first; i < last; ++i)
+      if (const auto mine = side(i); mine.reading != reading || mine.voting != voting) return false;
+    return true;
+  }
+  bool majority(size_t first, size_t last) {
+    for (size_t i = first; i < last; ++i)
+      if (!side(i).majority) return false;
+    return true;
+  }
+  void drain(size_t first, size_t last, bool on) {
+    for (size_t i = first; i < last; ++i) nodes.node(i).context().readiness().drain(on);
+  }
+  // Whether a change that node `i` makes over every node of the space commits.
+  bool commits(size_t i) {
+    auto told = std::make_shared<std::optional<bool>>();
+    nodes.node(i).context().agreement().change(
+        "sim", 0, {agree::Name{'c'}}, nodes.ids(), 0, [](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{1}}, {}}; }, {},
+        3000ms, world.io.get_executor(), [told](const agree::Outcome& outcome) { *told = outcome.committed; });
+    EXPECT_TRUE(until([&] { return told->has_value(); })) << "never told";
+    return told->value_or(false);
+  }
+};
+
+// Three of five give up their votes, then are split from the other two: one side only may act for the
+// cluster. The vote given up is the reading's alone. Agreement counts its own replica sets, so the three
+// still carry a change, and the two, though they read whole, cannot.
+TEST(SimNodes, ADrainThenASplitGivesOneSideOnlyAndAgreementStillCountsItsReplicas) {
+  Voters five(12);
+  five.drain(0, 3, true);
+  ASSERT_TRUE(five.until([&] { return five.all(3, 5, membership::Reading::whole, 2); })) << "the two hear it";
+  EXPECT_TRUE(five.commits(0)) << "drained, and not split";
+  five.nodes.network().partition({{0, 1, 2}, {3, 4}});
+  ASSERT_TRUE(five.until([&] { return !knows(five.nodes.node(0), five.nodes.id(3)) && !knows(five.nodes.node(3), five.nodes.id(0)); }));
+  five.run_for(5'000);
+  for (const size_t i : {0, 1, 2}) {
+    EXPECT_EQ(five.side(i).reading, membership::Reading::leaving) << i;
+    EXPECT_FALSE(five.side(i).majority) << i;
+  }
+  EXPECT_TRUE(five.all(3, 5, membership::Reading::whole, 2));
+  EXPECT_TRUE(five.majority(3, 5));
+  EXPECT_TRUE(five.commits(0)) << "three of the five replicas";
+  EXPECT_FALSE(five.commits(3)) << "two of the five replicas";
+}
+
+// The limit docs/guide/membership.md states, recorded and not mended (the maintainer, 2026-12-08): votes
+// taken back during a split are seen on their own side alone, so both sides read a majority. It is over
+// once the split heals; and agreement, which counts its own replica sets, never had two sides.
+TEST(SimNodes, VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals) {
+  Voters five(13);
+  five.drain(0, 3, true);
+  ASSERT_TRUE(five.until([&] { return five.all(3, 5, membership::Reading::whole, 2); }));
+  five.nodes.network().partition({{0, 1, 2}, {3, 4}});
+  ASSERT_TRUE(five.until([&] { return !knows(five.nodes.node(0), five.nodes.id(3)) && !knows(five.nodes.node(3), five.nodes.id(0)); }));
+  five.drain(0, 3, false);
+  ASSERT_TRUE(five.until([&] { return five.all(0, 3, membership::Reading::majority, 5); })) << "three of five, as they see it";
+  EXPECT_TRUE(five.all(3, 5, membership::Reading::whole, 2)) << "two of two, as they see it";
+  EXPECT_TRUE(five.majority(0, 5)) << "both sides at once: the limit";
+  EXPECT_TRUE(five.commits(0));
+  EXPECT_FALSE(five.commits(3));
+  five.nodes.network().heal();
+  EXPECT_TRUE(five.until([&] { return five.all(0, 5, membership::Reading::whole, 5); }));
+}
+
+// The silence timeout's stated cost: a split that outlasts it gives both sides a majority.
+TEST(SimNodes, ASplitLongerThanTheSilenceTimeoutGivesBothSidesAMajority) {
+  Voters five(14, 5, 10s);
+  five.nodes.network().partition({{0, 1, 2}, {3, 4}});
+  ASSERT_TRUE(five.until([&] { return five.all(0, 3, membership::Reading::majority, 5) && five.all(3, 5, membership::Reading::minority, 5); }))
+      << "within the timeout, one side only";
+  EXPECT_FALSE(five.side(3).majority);
+  five.run_for(12'000);
+  EXPECT_TRUE(five.all(0, 3, membership::Reading::whole, 3));
+  EXPECT_TRUE(five.all(3, 5, membership::Reading::whole, 2));
+  EXPECT_TRUE(five.majority(0, 5)) << "the cost";
+  EXPECT_FALSE(five.commits(3)) << "agreement's own sets do not shrink";
+  five.nodes.network().heal();
+  EXPECT_TRUE(five.until([&] { return five.all(0, 5, membership::Reading::whole, 5); }));
+}
+
+// The night the design began with: two of three say they go, then stop. The one left is the whole
+// cluster, for as long as they are away, and counts them again once they are back.
+TEST(SimNodes, ANodeLeftByTwoThatDrainedReadsWholeUntilTheyReturn) {
+  Voters three(15, 3);
+  three.drain(1, 3, true);
+  ASSERT_TRUE(three.until([&] { return three.all(0, 1, membership::Reading::whole, 1); }));
+  three.nodes.stop(1);
+  three.nodes.stop(2);
+  for (int i = 0; i < 60; ++i) {
+    three.run_for(1'000);
+    ASSERT_TRUE(three.all(0, 1, membership::Reading::whole, 1)) << "second " << i;
+  }
+  EXPECT_TRUE(three.side(0).majority);
+  EXPECT_EQ(three.side(0).departed.size(), 2u);
+  // A drain is not kept across a start: both vote again.
+  three.nodes.start(1);
+  three.nodes.start(2);
+  EXPECT_TRUE(three.until([&] { return three.all(0, 3, membership::Reading::whole, 3); }));
+}
+
 // The fixed seeds, or DANNAN_SIM_SEEDS for a longer run by hand.
 uint64_t seeds(uint64_t fallback) {
   const char* set = std::getenv("DANNAN_SIM_SEEDS");
