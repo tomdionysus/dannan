@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:35Z by the build machines' clock.
+Last updated: 2026-12-11, 04:37Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -28,7 +28,8 @@ Last updated: 2026-12-11, 04:35Z by the build machines' clock.
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   is on build-3 (step `ctrgreen`). Red and green go to the coordinating session. It lands here as its own commit after atomic commit. No
   0.14.3 for it alone; one made for another reason takes it along.
-- **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only): the header and all the tests are written, the code is being written.
+- **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only): the header, all the tests and the stream both ends share
+  (`carried_stream`) are written, none of it built. Next the server's `Exchange::upgrade`, then the client's, the build lists, the docs.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: CI on develop, and the maintainer's publishing.
