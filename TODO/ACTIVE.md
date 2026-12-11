@@ -29,8 +29,10 @@ Last updated: 2026-12-11, 04:50Z by the build machines' clock.
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
   alone; one made for another reason takes it along.
 - **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): the header, the shared stream, the server's and the client's
-  parts, the build lists and the tests are written; nothing is compiled. The client's connection shares its exchange's strand. The tests of
-  the interim answers are written, their mend is not, so that the first build shows them red. Then the docs, LLMS.yaml and the CHANGELOG.
+  parts, the build lists, the tests, the guide's line, LLMS.yaml and the CHANGELOG are written; nothing is compiled. The tree is on build-3 and
+  waits in the queue for two cores (claim `upgrade`), then step `upgrade1` with `Http*`. The tests of the interim answers are written, their
+  mend is not, so that the first build shows them red; the mend is a commit of its own. Ilmarinen is told the shape before it lands.
+- **The ceiling command** (below, agreed for 0.15.0): the code it touches is read; nothing is written.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
@@ -515,6 +517,8 @@ once they are on apt.
 
 ## Decisions
 
+- **The HTTP client's connection shares its exchange's strand (2026-12-11)**, `ConnectorConfig::strand_per_stream` off. Reason: everything of
+  one exchange is then in one order, and an upgraded connection is told why it ends before the connector closes it.
 - **A joining node that asks for a value after a finished move is not waited for (2026-12-11).** The run's own change goes out at once, above
   the move's ballot; the node lags like any minority until a read, a catch-up or a change gives it the value. Sending the value whole
   at first would undo what the catch-up before a move is for.
