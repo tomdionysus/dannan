@@ -101,9 +101,14 @@ std::string check_node_certificate(const Certificate& node, const Certificate& c
 // prehashed ones). False for a null certificate.
 bool free_of_rsa(const x509_st* certificate) noexcept;
 
+// Why free_of_rsa refuses a certificate, for a message that reads "it has ..." (0.15.0): its key or
+// its signature, as RSA only where it is RSA, otherwise by the algorithm's name. Empty when it is
+// taken.
+std::string refused_algorithm(const x509_st* certificate);
+
 // What every TLS context of this library is given, either end: no static RSA key exchange
-// and no RSA-authenticated suite, and only ECDSA, Ed25519 and Ed448 handshake signatures, so
-// neither side can sign with an RSA key. Throws std::runtime_error naming `who`.
+// and no RSA-authenticated suite, and only ML-DSA, ECDSA, Ed25519 and Ed448 handshake
+// signatures, so neither side can sign with an RSA key. Throws std::runtime_error naming `who`.
 void refuse_rsa(ssl_ctx_st* context, const std::string& who);
 
 // An OpenSSL verify callback: the chain as built is accepted only if OpenSSL accepted it and

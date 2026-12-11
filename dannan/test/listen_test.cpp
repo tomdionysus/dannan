@@ -1056,6 +1056,19 @@ TEST(Certificates, RefuseAnyRsaInTheChainOrTheClientBundle) {
   EXPECT_THROW(Certificates({at("under.crt", under_rsa.pem + rsa_ca.pem), at("under.key", key_pem(leaf_key)), {}}), std::runtime_error);
   // The chain alone, without the RSA CA's own certificate: the leaf's signature is RSA.
   EXPECT_THROW(Certificates({at("leaf.crt", under_rsa.pem), at("leaf.key", key_pem(leaf_key)), {}}), std::runtime_error);
+  // What is not RSA is not called RSA (Aonbharr, 2026-12-11).
+  const PkeyPointer agreement(EVP_PKEY_Q_keygen(nullptr, nullptr, "X25519"), EVP_PKEY_free);
+  const auto over_agreement = made(agreement.get(), leaf_key.native_handle(), nullptr, true);
+  auto unlisted = pki.server("unlisted");
+  unlisted.client_ca = at("unlisted-ca.pem", pki.ca.certificate().pem() + over_agreement.pem);
+  try {
+    Certificates refused(unlisted);
+    ADD_FAILURE() << "an X25519 key was taken";
+  } catch (const std::runtime_error& error) {
+    EXPECT_EQ(std::string(error.what()), unlisted.client_ca.string() +
+                                             ": certificate 2 has a key of X25519, which is not on the list the stack takes (EC, Ed25519, Ed448, "
+                                             "ML-DSA, SLH-DSA)");
+  }
   auto good = pki.server();
   EXPECT_NO_THROW(Certificates{good});
   good.client_ca = at("mixed-ca.pem", pki.ca.certificate().pem() + rsa_ca.pem);
@@ -1093,8 +1106,12 @@ TEST(StreamConnector, RefusesAServerWithRsaAnywhereInItsChain) {
     tls.verify = verify;
     const auto rsa_leaf = connect_now(connector, io, "127.0.0.1", rsa_server.port(), tls);
     EXPECT_FALSE(rsa_leaf.stream) << static_cast<int>(verify);
+    // No RSA signature is offered, so a server with nothing else ends it before any certificate.
+    EXPECT_NE(rsa_leaf.why.find("handshake failure"), std::string::npos) << static_cast<int>(verify) << ": " << rsa_leaf.why;
     const auto rsa_root = connect_now(connector, io, "127.0.0.1", rsa_rooted.port(), tls);
     EXPECT_FALSE(rsa_root.stream) << static_cast<int>(verify);
+    // Here it does arrive, and under every mode the refusal says what was found in it.
+    EXPECT_NE(rsa_root.why.find("RSA"), std::string::npos) << static_cast<int>(verify) << ": " << rsa_root.why;
     refused += 2;
     const auto ec = connect_now(connector, io, "127.0.0.1", ec_rooted.port(), tls);
     EXPECT_TRUE(ec.stream) << static_cast<int>(verify) << ": " << ec.why;

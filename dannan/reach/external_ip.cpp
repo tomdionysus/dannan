@@ -115,8 +115,8 @@ std::string checkip_external_ip(std::chrono::milliseconds timeout, AddressFamily
           return fail("handshake", asio::error::no_permission);
         } else {
           for (int i = 0; i < sk_X509_num(chain); ++i)
-            if (!identity::free_of_rsa(sk_X509_value(chain, i))) {
-              failure = "external IP lookup failed (handshake): the server's chain uses RSA, which the stack takes from no one";
+            if (const auto refused = identity::refused_algorithm(sk_X509_value(chain, i)); !refused.empty()) {
+              failure = "external IP lookup failed (handshake): the server's chain has " + refused;
               done = true;
               return;
             }

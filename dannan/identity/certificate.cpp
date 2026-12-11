@@ -231,18 +231,45 @@ bool post_quantum_key(const EVP_PKEY* key) noexcept {
   return std::any_of(post_quantum_signers.begin(), post_quantum_signers.end(), [key](int nid) { return EVP_PKEY_is_a(key, OBJ_nid2sn(nid)) == 1; });
 }
 
+bool taken_key(const EVP_PKEY* key) noexcept {
+  return EVP_PKEY_is_a(key, "EC") || EVP_PKEY_is_a(key, "ED25519") || EVP_PKEY_is_a(key, "ED448") || post_quantum_key(key);
+}
+
 }  // namespace
 
 bool free_of_rsa(const X509* certificate) noexcept {
   if (!certificate) return false;
   const EVP_PKEY* key = X509_get0_pubkey(certificate);
-  if (!key || !(EVP_PKEY_is_a(key, "EC") || EVP_PKEY_is_a(key, "ED25519") || EVP_PKEY_is_a(key, "ED448") || post_quantum_key(key))) return false;
+  if (!key || !taken_key(key)) return false;
   const int signature = X509_get_signature_nid(certificate);
   if (std::find(post_quantum_signers.begin(), post_quantum_signers.end(), signature) != post_quantum_signers.end()) return true;
   int digest = NID_undef;
   int signer = NID_undef;
   if (OBJ_find_sigid_algs(X509_get_signature_nid(certificate), &digest, &signer) != 1) return false;
   return signer == NID_X9_62_id_ecPublicKey || signer == NID_ED25519 || signer == NID_ED448;
+}
+
+std::string refused_algorithm(const X509* certificate) {
+  if (!certificate) return "no certificate";
+  if (free_of_rsa(certificate)) return {};
+  const std::string from_no_one = ", which the stack takes from no one";
+  const std::string unlisted = ", which is not on the list the stack takes (EC, Ed25519, Ed448, ML-DSA, SLH-DSA)";
+  const EVP_PKEY* key = X509_get0_pubkey(certificate);
+  if (!key) {
+    ERR_clear_error();
+    return "a key that cannot be read";
+  }
+  if (EVP_PKEY_is_a(key, "RSA") || EVP_PKEY_is_a(key, "RSA-PSS")) return "an RSA key" + from_no_one;
+  if (!taken_key(key)) {
+    const char* name = EVP_PKEY_get0_type_name(key);
+    return std::string("a key of ") + (name ? name : "an unknown algorithm") + unlisted;
+  }
+  const int signature = X509_get_signature_nid(certificate);
+  int digest = NID_undef;
+  int signer = NID_undef;
+  OBJ_find_sigid_algs(signature, &digest, &signer);
+  if (signature == NID_rsassaPss || signer == NID_rsaEncryption || signer == NID_rsassaPss) return "an RSA signature" + from_no_one;
+  return std::string("a signature by ") + (signature == NID_undef ? "an unknown algorithm" : OBJ_nid2sn(signature)) + unlisted;
 }
 
 void refuse_rsa(SSL_CTX* context, const std::string& who) {
