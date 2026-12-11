@@ -3,6 +3,29 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: the atomic commit head is green, 2026-12-11 (not landed yet)
+
+`build/wt-atomic`, a7ce0ba, on build-3, release build. The tests concerned: 458 of 458 (step `headgreen`). The full suite once (step
+`headfull`): 1870 ran, 1869 passed. The one failure, `Scheduler.ATimingRecordsItsWaitAndHandlerTime`, was not atomic commit's: the test gave
+its scheduler no log sink, which every component has needed since ae49d4e, and no full suite had run since. Mended (34b1c8d on
+`feature/crypto-ports`, e0651e5 on `feature/admission`); the 28 `Scheduler.*` pass. No sanitizer has run on this tree.
+
+The head before it, 070897f, passed 433 of 439. The six, and their mends:
+1. `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary`: the specification changed (a stored state counts only for its set,
+   `set_version`), and the state built by hand had none. The test gives it the set's version.
+2. `Sweep.EndsToldWhenItsAgreementGoes`: the test's timing. `leave()` returns on a majority, so node 1 need not hold the record yet. It
+   settles first.
+3. `Admission.ASlotMovesOntoANodeThatJoins`: `status()` is as new as the node's last look, every `look_every` (2 s), and the test looked
+   sooner. It waits for a look, and `status()`'s doc says so.
+4. `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver`: the test's timing; the mover crashed before it had sent a prepare. It runs
+   until both other stores hold the promise, then crashes the mover.
+5. `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode`: the specification changed with 5d53cb5 (a move's accept goes to the
+   old set first), so the joining node alone can no longer hold it. What must still hold is tested: the tombstone outlives the move made
+   again, and a forget on the new set is complete.
+6. `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate`, now `...HidesNoValueItWasNotGiven`: the finishing run's own change
+   goes out at once, above the move's ballot, so the joining node rightly refuses the late value (Decisions). `Run::moves` gave nothing
+   and is taken out; the test says what must hold.
+
 ## 0.15.0: a refused certificate says what it was refused for, 2026-12-11
 
 a16d425, pushed to both remotes (Aonbharr, through the coordinating session). `identity::refused_algorithm` names the key's or the

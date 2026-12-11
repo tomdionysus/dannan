@@ -1,29 +1,17 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:00Z by the build machines' clock.
+Last updated: 2026-12-11, 05:10Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop (48711961755, all 15 jobs).
   CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
-- **The atomic commit head, `build/wt-atomic` (a7ce0ba and a docs commit on it, local only), is green** on build-3 (step `headgreen`:
-  458 of 458 concerned tests). Its one full suite runs now (step `headfull`); then the reds, then it lands. The head before it, 070897f,
-  passed 433 of 439. On build-3: tree `/root/dannan-txn`, runner `/root/dannan-txn-run.sh <step> <filter or ->`, logs
-  `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes go to the coordinating session with the mends, once the head is green:**
-  1. `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary`: the specification changed (a stored state counts only for its set,
-     `set_version`), and the state built by hand had none. The test gives it the set's version.
-  2. `Sweep.EndsToldWhenItsAgreementGoes`: the test's timing. `leave()` returns on a majority, so node 1 need not hold the record yet. It
-     settles first.
-  3. `Admission.ASlotMovesOntoANodeThatJoins`: `status()` is as new as the node's last look, every `look_every` (2 s), and the test looked
-     sooner. It waits for a look, and `status()`'s doc says so.
-  4. `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver`: the test's timing; the mover crashed before it had sent a prepare. It runs
-     until both other stores hold the promise, then crashes the mover.
-  5. `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode`: the specification changed with 5d53cb5 (a move's accept goes to the
-     old set first), so the joining node alone can no longer hold it. What must still hold is tested: the tombstone outlives the move made
-     again, and a forget on the new set is complete.
-  6. `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate`, now `...HidesNoValueItWasNotGiven`: the finishing run's own change
-     goes out at once, above the move's ballot, so the joining node rightly refuses the late value (Decisions). `Run::moves` gave nothing
-     and is taken out; the test says what must hold.
+- **The atomic commit head, `build/wt-atomic` (e0651e5, local only), is green**; counts and the six causes are in COMPLETED.md, and the
+  coordinating session has them (2026-12-11, 05:05Z). **Now: the reds, on build-3.** Each is the head with one rule taken out: the
+  difference of the rule's old green and red trees, put on the head as a patch (`build/make_reds.sh`; trees in
+  `/root/dannan-txn-src/reds/<name>`), and all 458 concerned tests run on each (`red_queue.sh <queue> <red>...`, log
+  `/root/dannan-txn/build/q-<queue>.log`). d1red, s3red, a2red and p5broken run as queue `one`. The patches of m2red, s1broken, a3red,
+  a2broken and g1red do not go on whole and are put on by hand (the patches: `build/wt-atomic/build/red-patches/`).
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
@@ -33,10 +21,12 @@ Last updated: 2026-12-11, 05:00Z by the build machines' clock.
   waits in the queue for two cores (claim `upgrade`), then step `upgrade1` with `Http*`. The tests of the interim answers are written, their
   mend is not, so that the first build shows them red; the mend is a commit of its own. Ilmarinen is told the shape before it lands.
 - **The ceiling work** (below, agreed for 0.15.0): `build/wt-ceiling`, branch `feature/ceiling`, local only, on the counters' mend
-  (cherry-picked; the mend lands first). Written, uncommitted, not compiled: the reserve's bound of 2 s, the plain file's reading shared by
+  (cherry-picked; the mend lands first). Written, uncommitted: the reserve's bound of 2 s, the plain file's reading shared by
   the node and the tool (`identity/clock_ceiling`), `KeyCustody::counters`, which reads sealed counters under either custody version
-  and converts nothing, the command, and the tests of the command and the clock. Left: unit tests of the two identity parts, the docs,
-  the build (build-2), the creep test seen red on 0.14.2's code, the run from an unpacked package. One test changed as the specification
+  and converts nothing, the command, all the tests, and the docs (the man page, README, clocks.md, CHANGELOG, LLMS.yaml). Building on
+  build-2 (step `c1`, logs `/root/dannan-ceiling/build/l-c1*.log`); `ClockCeiling.*` and the two `KeyCustody.Counters*` were written after
+  that sync and go in step `c2`. Left: both green, the creep test seen red on 0.14.2's code, the docs target, the run from an unpacked
+  package (at packaging), the commit. The coordinating session has the reserve's cost and the changed test. One test changed as the specification
   did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
@@ -63,8 +53,7 @@ Last updated: 2026-12-11, 05:00Z by the build machines' clock.
           ceiling on every node first, those that ran 0.9 to 0.11 or have crash-looped before any other.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. **The atomic commit head**: built, the tests concerned run, the full suite once, and the coordinating session told when it is green. Then the
-   reds, then step 4 lands here as one commit, then `fix/sealed-counters`, then the ceiling work above.
+3. **Atomic commit**: the reds, then step 4 lands here as one commit, then `fix/sealed-counters`, then the ceiling work above.
 4. Steps 5 to 8.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
@@ -170,8 +159,7 @@ and the rest).
        that finish another's move are not held back: a rule for them only if those seeds ask for it;
      - tests at fault or stating the rule 5d53cb5 changed, each with its reason in it. The test count must not drop.
      - Look for an unused `met` in agreement.cpp in the green build's log.
-   - **The reds, once the head is green** (trees in `/root/dannan-txn-src/<step>/` on build-3, remade with the head's mends;
-     `build/fix_request.py <tree>` mends the old ones' `Request`; runner `/root/dannan-txn-run.sh <step> <filter>`). Expected:
+   - **The reds** (how they are made and run: "In progress", at the top). Expected:
      - d1red: `Admission.AFirstNodeThatLeavesTheSlotBe*` alone. m2red: `Registers.AChangeInOneRoundFollowsAMove` alone.
      - adbroken: `Admission.TwoSidesThatWant*`, and tests that expect a move.
      - s3red: `SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone. s2broken, s1broken: the `SeedSending.*` and `Seeding.*` of
