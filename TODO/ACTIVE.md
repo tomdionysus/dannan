@@ -177,9 +177,9 @@ and the rest).
    - **The deadline and the hybrid clock's refusal: done** (COMPLETED.md); the coordinating session is told.
    - **Written, documented and merged, local only:** `transact()`, `Transaction`, finishing, older wins, the `Registers` calls and the
      proof, in `feature/transact` (6e34e3b) and, with later fixes, `feature/admission` (d5deebd), in `build/wt-atomic`.
-   - **d5deebd is not green: 256 passed, 11 failed.** Every cause is known and its mend written there, uncommitted and not built:
+   - **d5deebd was not green: 256 passed, 11 failed.** Its mends are 07cdeab, built at 070897f (433 of 439, "In progress"):
      - a merging store and a move: a late `need_whole` is answered after the commit; a node a move leaves out keeps the old set's
-       version; only members of the new set vouch for a settled move. The seed 611 test is to be seen red without the kept attempt;
+       version; only members of the new set vouch for a settled move. The move a run finished on its way is not kept (Decisions);
      - an ended agreement is refused at once by `Transaction` and the `Registers` facade (`open_core()`);
      - a record whose owner died before clearing it, and the tombstone each cleared record leaves: `Agreement::txn_sweep()` and the
        purge in batches (`agree_transaction_sweep_test.cpp`, seeds 116 to 133). The tombstones' test is to be seen red first;
@@ -197,7 +197,7 @@ and the rest).
      - a3red: the two straggler tests alone. a2broken: `FormerMember` 601-603, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`,
        `EachHeldLeavesOut*`, `NamesPage.*`. a2red: `FormerMember.AMoveGivenUp*` alone. a1red: `FormerMember.*` 601-603.
      - p5broken: the three `TransactionProof.*`. g1red: step 5's.
-     - New: the seed 611 test's, the sweep's, the purge's, the facade's and the give-way rule's.
+     - New: the sweep's, the purge's, the facade's and the give-way rule's.
      - Judged already, as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red, p3green, p4red.
    - Then squash it onto this branch, build green, push, move this step to COMPLETED.md, and put `feature/admission` on the result
      with `git rebase --onto`.
