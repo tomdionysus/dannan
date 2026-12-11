@@ -99,8 +99,8 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     added or gone in between. A rule that no order turns red without is itself a finding, and is told.
   - The list of orders goes to the coordinating session before any is written. Its draft is
     [`2026-12-11-named-orders.md`](2026-12-11-named-orders.md): the protocol's core is listed (54 orders, accepted by the
-    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` and `admission.cpp` read whole (55 to 108, not yet sent);
-    its section 10 is still to be read. Order 78 (a recovery that meets a slot's second move unsettled) may be red on the code as it is: by
+    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` and `admission.cpp` read whole, with isolation and the node simulations (55 to 117, not yet sent);
+    the decided store, merge writes and the checkers are still to be read (its section 11). Order 78 (a recovery that meets a slot's second move unsettled) may be red on the code as it is: by
     reading, the recovery fails at its deadline and loses nothing. **Agreed with the coordinating session: it does not hold 0.15.0;** it is a known limit in the changelog and the first
     test after the tag, red before any mend, ending with the node voting again. 87 needs a reading.
     All of it is sent before its tests are written.
