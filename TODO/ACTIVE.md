@@ -4,7 +4,7 @@ Last updated: 2026-12-11, 03:55Z by the build machines' clock (about).
 
 **In progress:**
 - 0.14.2's packages: CI run 48706809203 on main (CodeQL 48706809177).
-- The mends' first build, build-1, 2 cores claimed until 05:12Z: d8310d6 in `/root/dannan-txn`, by `/root/dannan-txn-run.sh <step> <filter or ->`
+- The mends' first build, build-1, 2 cores claimed until 05:12Z: d8310d6 did not compile (`NameBefore` in registers.cpp), being mended; in `/root/dannan-txn`, by `/root/dannan-txn-run.sh <step> <filter or ->`
   (logs `build/t-<step>.log`, `-build.log`, `-run.log`; the step is `mends`, a build only). Next there: the tests concerned, then the whole suite.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
@@ -23,8 +23,18 @@ Last updated: 2026-12-11, 03:55Z by the build machines' clock (about).
      - Remedy for one node: retire it, join a new id on an empty state directory, never with the old one's files. For all: raise
        `cluster.hlc_max_ahead_ms` everywhere, poor for days, as the reserve is two fifths of it.
      - Reading it on 0.14: `<state>/clock/hlc-ceiling` without custody; sealed in `identity/counters` with it, and no tool reads that.
-     - **Proposed for 0.15.0, after step 4, waiting for the coordinating session's word:** `dannan-custody ceiling` (read-only, on a 0.14
-       directory too); tests of the new id, the restarts and the peers' bound; the reserve held to at most 2 s; the text in clocks.md and the upgrade notes.
+     - **Agreed for 0.15.0, after step 4 and before the gate (the coordinating session, 2026-12-11):**
+       1. `dannan-custody ceiling`: opens everything read-only, converts nothing, reads a 0.12, 0.13 or 0.14 state directory with and
+          without custody; a test compares every file before and after. The credential as the other commands take it, never printed. In use
+          by a running node: read safely, or say "stop the node first", never as if unreadable. Runs from an unpacked package beside an
+          older installed libdannan. Exit statuses apart: normal, ahead past the limit, could not tell.
+       2. Tests: the new id against the old stamps, the peers' bound, and the restart creep seen red on 0.14.2's code, on the injected clock.
+       3. The reserve held to at most 2 s; the notes say how often the ceiling is then written under load. If that is a write per stamp
+          anywhere, ask the coordinating session first.
+       4. clocks.md and the upgrade notes: the two cluster-wide ways, "new id, empty state directory, no data by file copy", and read the
+          ceiling on every node first, those that ran 0.9 to 0.11 or have crash-looped before any other.
+     - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
+       node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
 3. **The mends in `build/wt-atomic`**, all written and committed locally (07cdeab): built together, the tests concerned run, the full suite once, and the
    coordinating session told when the head is green. Then the reds, then step 4 lands here as one commit.
 4. Steps 5 to 8. Step 7's tests are written, but for TLS, and its code is begun while the machines are busy (`build/wt-upgrade`, not built).
