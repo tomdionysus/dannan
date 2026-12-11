@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:50Z by the build machines' clock.
+Last updated: 2026-12-11, 04:55Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -32,13 +32,16 @@ Last updated: 2026-12-11, 04:50Z by the build machines' clock.
   parts, the build lists, the tests, the guide's line, LLMS.yaml and the CHANGELOG are written; nothing is compiled. The tree is on build-3 and
   waits in the queue for two cores (claim `upgrade`), then step `upgrade1` with `Http*`. The tests of the interim answers are written, their
   mend is not, so that the first build shows them red; the mend is a commit of its own. Ilmarinen is told the shape before it lands.
-- **The ceiling command** (below, agreed for 0.15.0): the code it touches is read; nothing is written.
+- **The ceiling work** (below, agreed for 0.15.0): `build/wt-ceiling`, branch `feature/ceiling`, local only, on the counters' mend
+  (cherry-picked; the mend lands first). Written, uncommitted, not compiled: the reserve's bound of 2 s, the plain file's reading shared by
+  the node and the tool (`identity/clock_ceiling`), and `KeyCustody::counters`, which reads sealed counters under either custody version
+  and converts nothing. Left: the command, its tests, the docs; the creep test seen red on 0.14.2's code.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
 2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md), and merged into `build/wt-atomic` (d8310d6, with the
    applied window and the HTTP fixes; built there, 070897f).
-   - **A ceiling far ahead (the coordinating session's question, 2026-12-11; read, answered, nothing built):**
+   - **A ceiling far ahead (the coordinating session's question, 2026-12-11; read and answered; its work is begun, above):**
      - One node's stamps move a peer at most `max_ahead` past the peer's own wall (60 s in 0.9.x, 5 s from 0.10.0), and the reserve.
      - A whole cluster can still have far ceilings: one wrong time source for all; in 0.9.0 to 0.11.x the ceiling followed the wall
        each second, stamps or none; and in 0.9.0 to 0.14.2 restarts alone, as each one past a ceiling ahead of the wall raises it 2 s
@@ -517,6 +520,8 @@ once they are on apt.
 
 ## Decisions
 
+- **`dannan-custody ceiling` takes no lock (2026-12-11).** Every state file is replaced whole by a rename, so a read beside a running node
+  sees whole files; taking the lock would write to the directory, and refusing would hide the ceiling of the node asked about.
 - **The HTTP client's connection shares its exchange's strand (2026-12-11)**, `ConnectorConfig::strand_per_stream` off. Reason: everything of
   one exchange is then in one order, and an upgraded connection is told why it ends before the connector closes it.
 - **A joining node that asks for a value after a finished move is not waited for (2026-12-11).** The run's own change goes out at once, above
