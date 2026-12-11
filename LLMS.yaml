@@ -61,6 +61,11 @@ project:
       - The nodes of a cluster trust one another and share its key or its certificate authority.
       - Where agreement or the hybrid clock is used, the nodes' wall clocks are kept close to one another.
     constraints:
+      - >-
+        A node whose wall clock was set back by more than about three to five
+        seconds may issue no hybrid-clock stamp until real time catches up. The
+        call throws ClockOutOfBounds, the node otherwise runs on, and its health
+        reads degraded.
       - Interfaces may change between minor releases. Within a minor release the ABI is kept.
       - Every node of a cluster must speak a wire version the others accept.
       - >-
