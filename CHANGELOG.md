@@ -404,7 +404,7 @@ at the end of this entry.
   Dannan's installed CMake configuration finds that exact version there, so a consumer needs
   nothing more. Boost's types are in Dannan's ABI, so this is a minor's change.
   `tools/ci.sh boost` installs it from dannan-boost's tag; `install-debs` does so first.
-- **Bulk transfers can no longer starve the control lane** (law 1; Ilmarinen's node-two,
+- **Bulk transfers can no longer starve the control lane** (law 1; on a node of Ilmarinen's,
   2026-12-03). In 0.13.x, a fragment the node's retained-memory ledger could not hold at once was
   refused, and its session ended. Twenty 16 MiB replies filled a 384 MiB node's share, so the
   control lane's next heads or lease frame was refused, and the control session was redialled

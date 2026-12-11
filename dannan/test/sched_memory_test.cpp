@@ -333,7 +333,7 @@ TEST(RetainedMemory, ReassemblyUsesItsReserveBesideALowerWaiter) {
   EXPECT_EQ(ledger.stats().used_bytes, 0u);
 }
 
-// Law 1 for the control lane (Ilmarinen's node-two, 2026-12-03): a data lane's reassembly never
+// Law 1 for the control lane (on a node of Ilmarinen's, 2026-12-03): a data lane's reassembly never
 // takes the reassembly reserve, so however full the data lane runs, the control lane's
 // foreground frames still have room. Total 100: control 10, reassembly 20, so a data lane's
 // foreground stops at 70 and the control lane's goes on to 90.
