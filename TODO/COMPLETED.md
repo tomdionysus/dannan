@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0: a transaction's record is told to no host (2026-12-11)
+
+feb38f9. Found by reading; 0.15.0's own fault. `recover()` handed transactions' records to `on_register`, and anti-entropy counted them in a
+slot's digest and told them as repair notices, where a commit notice never does. Both pass over reserved names now; the acceptor is still caught
+up on them. Red on build-4 without the mend: `RecordsLeft.AreCaughtUpByRecoveryAndNotHandedOver` (two records beside the host's one name) and
+`RecordsLeft.AreNoDifferenceToAntiEntropyAndNotToldByARepair` (two told for one). Green with it, with the agree, recovery, transaction, register,
+admission and simulation suites: 382 tests ran, 382 passed (release, GCC).
+
+## 0.15.0: Dagda's link check (2026-12-11)
+
+Against the installed export build of 3be8e1f. Symbols: of 187 needed 178 exported, none hidden, 9 gone by a change of the API. The link, GCC
+release on build-1: every library, test, example and tool, 206 of 206 steps, no undefined reference; its install and its packaged consumer too.
+It shows that the symbols are there, no more: a scratch branch with a shim for the defaults 0.15.0 removed, its suite not run.
+
 ## 0.15.0: the gate's TSan run (2026-12-11)
 
 build-2, the code of 3be8e1f: 1949 tests of 234 suites ran, 1949 passed, no warning of ThreadSanitizer's. `SimClock.WaitsMayBe*`, which only TSan
