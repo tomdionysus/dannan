@@ -139,6 +139,16 @@
   node, with no record, so the node could vote in a set that no longer served the slot. Each slot is
   caught up once, names or none; a move found committed is recorded, and one left unfinished is
   finished, by `catch_up()` too.
+- Fixed: `agree::AppliedWindow` could let an operation be applied twice. It took a retry of an id it
+  had dropped as new, so nodes' clocks apart by its horizon (120 s), or a retry that late, were
+  enough. It now remembers the spans of issue times it dropped and refuses an id it does not hold
+  issued within one. An issue time more than `Bounds::ahead` (5 s) past the proposing node's wall
+  clock is refused. One wrong clock does not hold the other nodes off a value.
+- Breaking: `AppliedWindow::note()` takes the proposing node's wall time and answers `agree::Noted`
+  (`noted`, `full`, `too_old`, `ahead`) in place of a bool. `too_old` means the operation may have
+  been applied: tell its caller unknown, never failed. Issue times are wall times too, not hybrid
+  stamps, which stay ahead once a clock has been. A window 0.13.0 to 0.14.1 stored is read, and
+  written in its new form at its first note.
 - Breaking: the answer to `agree.names` says whether the move in its record is known to be committed.
 - Added: `net::no_progress_of`, the no-progress deadline that watches a call, and the fields a
   transport of the harness's own needs to ask it: `net::TransportHooks::routes`,
