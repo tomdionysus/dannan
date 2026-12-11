@@ -774,7 +774,7 @@ TEST(Scheduler, ATimingRecordsItsWaitAndHandlerTime) {
         time.advance(7ms);
         return Handled::processed({message::ok, {}, {}});
       },
-      &time, nullptr);
+      &time, std::make_shared<status::NullSink>());
   auto answer = ask(scheduler, peer(1), 1, have_object, FrameType::control);
   ASSERT_TRUE(answered_within(answer, 5s));
   ASSERT_TRUE([&] {
