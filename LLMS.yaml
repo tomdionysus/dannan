@@ -590,7 +590,7 @@ documentation:
   - title: Packaging and the ABI
     path: docs/packaging.md
     kind: guide
-    description: The packages, what the library exports, and what stays compatible within a minor release.
+    description: The packages, what the library exports (its marked interface, and Boost.JSON), and what stays compatible within a minor release.
   - title: The operator tools' manual pages
     path: docs/man/
     kind: reference
