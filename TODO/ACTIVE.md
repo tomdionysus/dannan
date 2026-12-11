@@ -9,12 +9,16 @@ Last updated: 2026-12-11, 10:02Z by the build machines' clock.
 - **The gate is under way.** The final code is 0da54da. Trees `/root/dannan-0150-gate` on each machine, logs in its `build/`, ending DONE;
   each claim is released when its log ends:
   - running: TSan's whole suite again, on the final code (build-2, "tsan", `gate-tsan.log`; the first run's are `gate-tsan-first*.log`);
-    the hosted CI's steps check, docs, package, clang, abi and deb in a trixie container, on a clone of 154227a (build-1, "ci", `/root/dannan-ci/ci-container.log`, one
-    `ci-c-<step>.log` each; the script is `build/wt-crypto/build/ci-container.sh`);
+    the hosted CI's steps check, docs, package, clang, abi and deb in a trixie container, on a clone of 154227a (build-1, "ci",
+    `/root/dannan-ci/ci-container.log`, one `ci-c-<step>.log` each; the script is `build/wt-crypto/build/ci-container.sh`);
   - **found: ASan with UBSan on 3be8e1f's code passed its 1949 tests, then LeakSanitizer reported 466265 bytes in 1160 allocations at the
     end** (10:01Z), all that names a test from http_upgrade_test.cpp: upgraded streams with their listener and server. Indirect leaks only,
-    so a cycle of owners; a route that holds its own stream is the suspect. To settle: the test's cycle alone, or one the library should
-    break. The log is build-3's `gate-asan-run.log`, its report `build/wt-crypto/build/asan/leak.txt`. ASan runs whole again after the mend;
+    so a cycle of owners, read in the code and not yet proven by a test: the listener's `accepted` holds the server, its router, the
+    route's handler and what that captured; where that is an `UpgradedStream`, its handle holds the `CarriedStream`, whose `_stream` holds
+    the listener for good, after the connection has ended too. A route that keeps its sessions is ordinary use, so the library is at
+    fault, and 0.15.0 brings it in. The mend, test first: `CarriedStream::finished()` lets `_stream` go before `_keeps` (a server's stop
+    waits for that), and `abort()` after it does nothing. The report is `build/wt-crypto/build/asan/leak.txt`. Then the final code is new,
+    and the release step, ASan and TSan run whole on it;
   - passed (COMPLETED.md): the release step on the final code, 1952 tests; TSan on 3be8e1f's code, 1949; the six fuzz targets; the format
     check, by clang-format 19 and 22;
   - to run: the docs target again, if a later commit changes a header or a guide.
@@ -415,6 +419,8 @@ once they are on apt.
 
 ## Decisions
 
+- **An upgraded stream lets its connection go once that has ended (2026-12-11),** rather than the guide telling a route not to keep its
+  streams: keeping them is what a service with sessions does, and its destructors would never run.
 - **TSan's and ASan's whole suites run again on the final code (2026-12-11),** not only the 382 related tests: few files are built anew, and a
   whole run on the tagged code needs no argument about what the last two commits reach.
 - **`SimNodes` gives a node's clock by an accessor (2026-12-11),** not by a wider `configure` hook: the hook's shape stays as its users have it,
