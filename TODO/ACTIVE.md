@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 02:10Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 02:35Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
@@ -10,8 +10,9 @@ HTTP server fixes, green, their tests seen red.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
 not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep
 and the purge of cleared records are written with their tests (`agree_transaction_sweep_test.cpp`), and the facade's test for an
-ended agreement; not built. The sweep's documents are written (the guide, the CHANGELOG, the design). Next there: the seed 611
-test, then the give-way rule.
+ended agreement; not built. The sweep's documents are written (the guide, the CHANGELOG, the design). The seed 611 test and the
+give-way rule (`AgreementTuning::move_hold`, `cluster.agree.move_hold_ms`, its tests and documents) are written too, not built.
+Next there: the rule's last tests, then all of it built together.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
@@ -21,7 +22,7 @@ test, then the give-way rule.
    tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. With the
    fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`):
    the whole suite in release passed (1447, and one root skip, still to be run once as nobody); the ASan
-   build was over half done at 02:15Z; TSan and abidiff follow.
+   build was at 188 of 240 objects at 02:32Z; ASan's run, TSan and abidiff follow.
    - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
      replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
@@ -227,6 +228,10 @@ found to call it.
        does not sleep a set time. A move whose driver died is still contested. Pass mark: with three writers the move ends by its
        first driver on every seed, over at least 100 seeds in simulated time, and the writers finish too. A new field on a
        refusal, if one is needed, goes into wire v3 now.
+       **Written 2026-12-11, not built:** the acceptor judges the move (Decisions); no wire or stored change was needed. Tests:
+       `Admission.AMoveEndsByItsFirstDriverWhateverIsWritten` (seeds 742 to 841, the pass mark) and `GivingWay.*` (612 to 614).
+       Still to write: a fetch counts as a step; no wait after a settled move; a `move_hold` of 0 holds nothing back. Nodes that
+       finish another's move are not held back; a rule for them only if the 100 seeds ask for it.
      - Ruled with it: the sweep's documents say when a host must call it and what grows if it never does; the tombstones' test is
        seen to fail first, then bounded, as 0.15.0 brings them in; a test is changed only where the rule changed, with 5d53cb5's
        reason in it, and what the old one guarded that is still true stays; both sides of `AnUnknownOutcomeIsSettled*` as two cases.
@@ -648,6 +653,11 @@ once they are on apt.
   stamps are refused by every peer anyway, so the node says so at once. Reads and other nodes go on. In 0.15.0.
 - **Leftover transaction records are finished by a call, not a timer** (2026-12-11). Only an owner's death between its last give-back
   and its clear leaves one, so it is rare; a timer would cost every space a listing of its names.
+- **The acceptor, not the writer, judges whether a move is making progress** (2026-12-11), by the steps it sees itself, in memory only.
+  The slot's promise outlives a settled move, so it cannot tell a live move from an old one; a writer that never met the move
+  would pass it anyway; and nothing on the wire or kept has to change. Each step renews one hold (`move_hold`, 500 ms, a setting;
+  0 turns it off), so a dead driver's move is passed once it is over. A move that takes no step holds the slot once in eight
+  holds, so one that gets nowhere cannot keep writers out.
 - **Cleared transaction records are purged in bounded batches, by a purge that declines a name holding a value** (2026-12-11).
   Deleting a committed record before its intents are resolved would lose the commit. 64 names to a slot alone would be a large
   bound over 8192 slots, hence the cap for the space; both are settings, as a host may want others. A batch that fails is left to
