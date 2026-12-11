@@ -43,6 +43,7 @@
 - Breaking: key custody is version 2 (`DNNKEY02`), sealed and signed through the Suite, its node key
   ML-DSA-65. `KeyCustody::create`, `adopt`, `open` and `create_and_open` take the files and the Suite;
   `public_key()` and `sign()` are on the custody, `node_key()` is the PKCS#8.
+  `KeySource::node_key_algorithm` is gone: the Suite's identity signer is the node key's algorithm.
 - Version 1 custody is refused at open, saying to run `dannan-custody upgrade` once with the node
   stopped: the seal root and id are kept, a new node key is made, and the sealed counters are
   re-sealed. A hosted system that sealed its own data under `derive()` re-seals it: `derive(kdf,
@@ -68,6 +69,11 @@
   It is a class now: the constructor takes the place of `ClusterKey::from_master()`, `master()`, `auth()` and
   `cluster_id()` that of the fields, and `derive(label, size)` takes the size and returns a `Secret`.
   `cluster_auth_label` and `cluster_id_label` are gone: the labels are `cluster_key_v2`'s.
+  `NodeConfig::key` and `NodeIdentity::key` are optional, as a node may prove itself by certificate alone.
+- Breaking: `net::Credentials(suite, key or certificate)` takes the Suite every handshake and frame is made with;
+  one without it is `std::logic_error`, and a `ClusterKey` no longer converts to one.
+  `net::CertificateCredential::key` is the node key's PKCS#8 as a shared `Secret`, which is what
+  `KeyCustody::node_key()` gives, where it was a `SigningKey`.
 - **Breaking:** Dannan needs OpenSSL 3.5 or later (ML-KEM, ML-DSA and SLH-DSA). CMake and
   the consumer's `find_package(dannan)` refuse an older one, and the packages depend on
   `libssl-dev (>= 3.5)` (Ilmarinen's audit).
