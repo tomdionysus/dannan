@@ -163,7 +163,7 @@ TEST(Assembler, RefusesWhatTheMemoryLedgerCannotHold) {
   EXPECT_THROW(assembler.push(fragment(3, true, false, 1800)), FrameRefused);
 }
 
-// A session's reader takes a fragment's memory before pushing it (Ilmarinen's node-two,
+// A session's reader takes a fragment's memory before pushing it (on a node of Ilmarinen's,
 // 2026-12-03): what the ledger cannot hold now is not a refusal, the reader waits to be told
 // memory was released, and the fragment it held back then goes in, charged as it would have been.
 TEST(Assembler, AFragmentTheLedgerCannotHoldNowWaitsForARelease) {

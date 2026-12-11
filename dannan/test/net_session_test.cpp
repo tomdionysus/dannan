@@ -830,7 +830,7 @@ TEST(Session, BytesLeavingCountAsProgressOnACall) {
   EXPECT_TRUE(moved);
 }
 
-// Law 1 for the control lane (Ilmarinen's node-two, 2026-12-03: twenty 16 MiB replies filled the
+// Law 1 for the control lane (on a node of Ilmarinen's, 2026-12-03: twenty 16 MiB replies filled the
 // ledger and the control session was refused and redialled 286 times in 15 minutes). A data
 // lane whose fragment the ledger cannot hold now stops reading, so its sender backs off, and
 // goes on when memory is released: the session lives and the call is answered. Its bytes are
