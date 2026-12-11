@@ -1,64 +1,37 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:45Z by the build machines' clock (about).
+Last updated: 2026-12-11, 04:35Z by the build machines' clock.
 
 **In progress:**
-- 0.14.2 is staged, reported and checked by the coordinating session, which asks the maintainer for the signature (COMPLETED.md). main is
-  merged into `develop` (789abbf, both remotes); CI 48711961755 runs there and must pass. **Left:** merge main into `feature/crypto-ports`,
-  once the refusal is committed. Eight files conflict (CHANGELOG.md, CMakeLists.txt, LLMS.yaml, README.md, docs/building.md,
-  `http/server.{h,cpp}`, `http_server_test.cpp`); the HTTP fixes are here already, so the code to keep is this branch's, after a look at the
-  differences, and 0.14.2's CHANGELOG section goes in below 0.15.0's.
-- The mends in `build/wt-atomic` (070897f) are built, 205 of 205, and the tests concerned ran on build-1 (step `concerned`, claim
-  released): **433 of 439 pass, the move that ends by its first driver on all 100 seeds among them; 6 fail.** Tree `/root/dannan-txn`, runner
-  `/root/dannan-txn-run.sh <step> <filter or ->`, logs `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes, by reading. The first
-  five tests are mended in the tree (`build/six_tests.py`, applied; not committed, not built); the sixth is open. The causes go to the
-  coordinating session with the mends, once the head is green:**
-  - `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary` (agree_caspaxos_test.cpp:300): the specification changed
-    (`set_version`), and the state built by hand has none. Mend the test: `stored.set_version = three.version`, as at :1173.
-  - `Sweep.EndsToldWhenItsAgreementGoes` (agree_transaction_sweep_test.cpp:398): the test's timing. `leave()` returns on a majority, so node 1
-    need not hold the record yet; with none, the sweep of 4 slots is over in the 5 steps run before the crash. Mend the test: `settle()` after
-    `leave()`, and crash while the record is being finished.
-  - `Admission.ASlotMovesOntoANodeThatJoins` (sim_admission_test.cpp:247): `status()` is as new as the node's last look, every `look_every` (2 s);
-    the test looks 1 s after the move. Nodes 1 and 2 first listed the slot when it was wanted elsewhere. Red in an earlier head's run too.
-    Mend the test: let `look_every` pass first; say it in `status()`'s doc.
-  - `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver` (sim_agreement_test.cpp:2243): the mover is crashed before any of its steps has
-    run, so no prepare was sent. Mend the test: run until both other stores hold the move's promise (asserted), then crash.
-  - `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode` (:2070): the specification changed with 5d53cb5 (a move's accept goes to
-    the old set first). The joining node alone can no longer hold it; here the mover's own acceptor does, so its record names the new set,
-    it refuses the old set's tombstone, and the forget rightly says not every replica holds it. What must still hold: the tombstone is above
-    the move's ballot, so the move made again carries no value. Mend the test: the forget is committed and not complete, the move is made
-    again, the name reads absent, then a forget on the new set is complete and it still reads absent.
-  - `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate` (:2210, mend A1's own), by reading: a run that finishes a move goes on
-    to its own change at once, so the joining node has promised that higher ballot before the value it asked for comes, and rightly
-    refuses it. Keeping the finished move (`Run::moves`) therefore gives nothing. **Decided:** take `moves` out again. The joining node lags
-    as any minority may: the value is on a majority of the new set. The test then says what must hold: the own change commits, and a read whose only
-    other answer is the joining node's still finds the value and leaves it there. Not sent whole at first, as a node caught up before the
-    move would be sent every value of a large slot again.
-  Two warnings to mend with them: `telemetry.cpp:308/319` (a shadowed `held`) and `sim_agreement_test.cpp:2335` (an ambiguous else).
-- The format check, mended at aaa8f30, passes over 0.14.2's tree: 345 files with the header block, 344 formatted (the 345th is
-  `version.h.in`; only `third_party/` is left out). Over 0.15.0's it failed on five files, now mended: `membership.{h,cpp}`,
-  `class_gate.h`, `worker_pool.h`, and `nist_acvp.h`, whose vectors are kept a case to a line by `clang-format off`.
-- The refusal that names what it found is done: a16d425, pushed (COMPLETED.md).
-- In `build/wt-crypto`, not committed:
-  - Node-local counters whose write fails (Manannan, by reading, 2026-12-11; confirmed by reading): `SealedCounters::advance` throws and
-    yet reads back as moved; the same advance tried again returns as durable with nothing written; `rekey` keeps the new key. In every
-    release from 0.8.0 to 0.14.2 (the file is the same in all). Our own caller is the hybrid clock's ceiling on a node with custody,
-    where `keep_ahead()` asks for the same value again each second while no stamp is issued. Four tests are in the tree, the clock's among them, the mend in
-    `build/counter_code.py`, not applied: **red, all four, on build-3 (step `refgreen`, 2026-12-11)**; green next. **Agreed with the coordinating session: its
-    own commit, after atomic commit, red and green to it, and with it:**
-    - a test at the clock: a raise fails on the disk, is tried again for the same millisecond, and no stamp past the ceiling on disk is
-      issued; the same with a restart and the wall set back, no stamp twice;
-    - a test of a restart after a failed re-seal: the old key opens the file;
-    - asked for by the coordinating session, still to write: a test at the clock with a faster peer, a refused raise, and a restart before the
-      wall has passed the stamps given; and the CHANGELOG says no clock set back is needed. Only Manannan calls `advance_counter`; its
-      0.6.0 is safe with a failed advance, so no 0.14.3;
-    - harm does not need the wall set back (told to the coordinating session, by reading): a clock ahead of its wall by a peer's stamps and
-      back within those seconds can repeat one, and a hosted system's own counter has no wall behind it;
-    - the releases each fault is in, as known faults in the CHANGELOG, and what failed write leads there (a refused write, a full disk that
-      later has room). No 0.14.3 for it alone; one made for another reason takes it along.
+- **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
+  (789abbf) and into this branch (f318ec2), both on both remotes. CI 48711961755 runs on develop and must pass, CodeQL too; both are then
+  reported to the coordinating session.
+- **The atomic commit head, `build/wt-atomic` (a7ce0ba, local only), is committed and not built.** The last built head, 070897f, passed 433
+  of the 439 tests concerned (step `concerned`), the move that ends by its first driver on all 100 seeds among them. The six failures are
+  mended in a7ce0ba. Next on build-3: tree `/root/dannan-txn`, runner `/root/dannan-txn-run.sh <step> <filter or ->`, logs
+  `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes go to the coordinating session with the mends, once the head is green:**
+  1. `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary`: the specification changed (a stored state counts only for its set,
+     `set_version`), and the state built by hand had none. The test gives it the set's version.
+  2. `Sweep.EndsToldWhenItsAgreementGoes`: the test's timing. `leave()` returns on a majority, so node 1 need not hold the record yet. It
+     settles first.
+  3. `Admission.ASlotMovesOntoANodeThatJoins`: `status()` is as new as the node's last look, every `look_every` (2 s), and the test looked
+     sooner. It waits for a look, and `status()`'s doc says so.
+  4. `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver`: the test's timing; the mover crashed before it had sent a prepare. It runs
+     until both other stores hold the promise, then crashes the mover.
+  5. `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode`: the specification changed with 5d53cb5 (a move's accept goes to the
+     old set first), so the joining node alone can no longer hold it. What must still hold is tested: the tombstone outlives the move made
+     again, and a forget on the new set is complete.
+  6. `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate`, now `...HidesNoValueItWasNotGiven`: the finishing run's own change
+     goes out at once, above the move's ballot, so the joining node rightly refuses the late value (Decisions). `Run::moves` gave nothing
+     and is taken out; the test says what must hold.
+- **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
+  step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
+  is on build-3 (step `ctrgreen`). Red and green go to the coordinating session. It lands here as its own commit after atomic commit. No
+  0.14.3 for it alone; one made for another reason takes it along.
+- **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only): the header and all the tests are written, the code is being written.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
-1. **0.14.2: staged and reported** (COMPLETED.md). Left: the merge into this branch, and the maintainer's publishing.
+1. **0.14.2: staged and reported** (COMPLETED.md). Left: CI on develop, and the maintainer's publishing.
 2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md), and merged into `build/wt-atomic` (d8310d6, with the
    applied window and the HTTP fixes; built there, 070897f).
    - **A ceiling far ahead (the coordinating session's question, 2026-12-11; read, answered, nothing built):**
@@ -81,9 +54,9 @@ Last updated: 2026-12-11, 04:45Z by the build machines' clock (about).
           ceiling on every node first, those that ran 0.9 to 0.11 or have crash-looped before any other.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. **The mends in `build/wt-atomic`**, all written and committed locally (07cdeab): built together, the tests concerned run, the full suite once, and the
-   coordinating session told when the head is green. Then the reds, then step 4 lands here as one commit.
-4. Steps 5 to 8. Step 7's header and all its tests are written, TLS's included, and its code is next while the machines are busy (`build/wt-upgrade`, not built).
+3. **The atomic commit head**: built, the tests concerned run, the full suite once, and the coordinating session told when it is green. Then the
+   reds, then step 4 lands here as one commit, then `fix/sealed-counters`, then the ceiling work above.
+4. Steps 5 to 8. `docs/guide/admission.md` is still to say that `status()` is as of the node's last look.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
 in.
@@ -177,7 +150,7 @@ and the rest).
    - **The deadline and the hybrid clock's refusal: done** (COMPLETED.md); the coordinating session is told.
    - **Written, documented and merged, local only:** `transact()`, `Transaction`, finishing, older wins, the `Registers` calls and the
      proof, in `feature/transact` (6e34e3b) and, with later fixes, `feature/admission` (d5deebd), in `build/wt-atomic`.
-   - **d5deebd was not green: 256 passed, 11 failed.** Its mends are 07cdeab, built at 070897f (433 of 439, "In progress"):
+   - **d5deebd was not green: 256 passed, 11 failed.** Its mends are 07cdeab, built at 070897f (433 of 439), and a7ce0ba ("In progress"):
      - a merging store and a move: a late `need_whole` is answered after the commit; a node a move leaves out keeps the old set's
        version; only members of the new set vouch for a settled move. The move a run finished on its way is not kept (Decisions);
      - an ended agreement is refused at once by `Transaction` and the `Registers` facade (`open_core()`);
