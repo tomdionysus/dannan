@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:06Z by the build machines' clock.
+Last updated: 2026-12-11, 15:08Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -99,9 +99,9 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     added or gone in between. A rule that no order turns red without is itself a finding, and is told.
   - The list of orders goes to the coordinating session before any is written. Its draft is
     [`2026-12-11-named-orders.md`](2026-12-11-named-orders.md): the protocol's core is listed (54 orders, accepted by the
-    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` read whole (55 to 94, not yet sent);
+    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` read from line 432 on (55 to 94, not yet sent);
     its section 9 is still to be read. Order 78 (a recovery that meets a slot's second move unsettled) may be red on the code as it is: by
-    reading, the recovery fails at its deadline and loses nothing. The coordinating session is told, and it is tested first. 87 needs a reading.
+    reading, the recovery fails at its deadline and loses nothing. The coordinating session is told (15:09Z), with 0.16.0 proposed for it; it is tested first. 87 needs a reading.
     All of it is sent before its tests are written.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
