@@ -74,6 +74,7 @@
   one without it is `std::logic_error`, and a `ClusterKey` no longer converts to one.
   `net::CertificateCredential::key` is the node key's PKCS#8 as a shared `Secret`, which is what
   `KeyCustody::node_key()` gives, where it was a `SigningKey`.
+- Changed: `net::max_handshake_blob` is 64 KiB, from 16: post-quantum keys, certificates and signatures are larger.
 - **Breaking:** Dannan needs OpenSSL 3.5 or later (ML-KEM, ML-DSA and SLH-DSA). CMake and
   the consumer's `find_package(dannan)` refuse an older one, and the packages depend on
   `libssl-dev (>= 3.5)` (Ilmarinen's audit).
@@ -310,6 +311,7 @@
 - Breaking: a register may hold a transaction's intent. `Registers` never shows one; a system that
   reads by `Agreement::read()` names that others transact on checks `agree::is_intent()`.
   Names beginning `0xFF 0x00 "dannan.txn/"` (`agree::reserved_prefix()`) are the transactions' records.
+  No notice, repair or `recover()` hands one to the host.
 - `Agreement::forget()` declines a name that a transaction has locked.
 - Fixed: a change of a name this node wrote last was told as `unknown` whenever the name's slot had moved since. The first
   refusal naming the newer set ended it with the other answers unheard. It hears them out, a round at most, and where no node

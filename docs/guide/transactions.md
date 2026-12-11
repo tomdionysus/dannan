@@ -45,6 +45,9 @@ resolver, on any node.
 A snapshot read at a stamp that meets an intent asks `Agreement::txn_state` with that stamp: a transaction
 still pending is then made to commit above it, so the snapshot never sees one of its writes without the rest.
 
+What a hosted system is told of its names, by a commit notice, a repair or `Agreement::recover`, may be an intent
+too: check `is_intent` before taking a value. It is never told of a transaction's record.
+
 ## The sweep: what nobody meets
 
 Two things can be left that no reader or writer comes across:
