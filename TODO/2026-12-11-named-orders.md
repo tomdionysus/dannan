@@ -11,7 +11,7 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
   is the first step: one that stays green does not cover the order, and the order is written.
 - Of the core's 54, 26 have such a test, in part at least; 28 have none, or only a sweep. Numbers are never reused, so later rows are out of order.
 - "None seen" means no title suggests it. The test file is read before anything is written.
-- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then sections 7 to 10. Order 78 comes before them all.
+- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then sections 7 to 11. Order 78 comes before them all.
 - **An order that is red on the code as it is stops the work** and is told to the coordinating session before any mend.
 - **Cost:** for each rule only the changed file is compiled, into a small program of the agreement's tests, on one claimed core, and only that
   order's test is run. The changes are patches under `build/`, never a switch in the product. The whole suite runs once, at the end.
@@ -195,8 +195,29 @@ A draft, not yet sent. "Has" is by title.
 | 107 | `changed()` is called while a slot's record is being read | everything is looked at again after it | None seen |
 | 108 | The node ahead dies during its turn | the next one's turn is worked out again | `Admission.AFirstNodeThatLeavesTheSlotBeIsPassedOver`, for a live one |
 
-## 10. Still to be listed
+## 10. The isolation checker's stores and the node simulations (`sim_isolation_test.cpp` from line 196, `sim_nodes_test.cpp` from line 400)
 
-- The decided store, merge writes, isolation, and the node simulations: each has a sweep, and each sweep's cases are read from its
+A draft, not yet sent. Both tests' bodies were read; "Has" is from them.
+
+| # | Order | Rule taken out | Has |
+|---|---|---|---|
+| 109 | Two snapshot transactions each read both names and append to the one the other read | the checker tells write skew above snapshot | The history by hand: `Isolation.WriteSkewIsG2AllowedAtSnapshot`; from a store, by 40 seeds |
+| 110 | A read-committed transaction reads one name before and one after another's commit | the checker tells read skew above read committed | By hand: `Isolation.ReadSkewIsGSingleAllowedOnlyAtReadCommitted`; from a store, by 40 seeds |
+| 111 | A dirty store's append is read, then taken back | the checker tells an aborted read | By hand: `Isolation.ReadingAnAbortedWriteIsG1a`; from a store, by 40 seeds |
+| 112 | Two snapshot transactions append to one name | the store's first committer wins, so the history keeps its level | By 40 seeds only |
+| 113 | Five nodes split three and two, each having reached every other; then healed | a peer not heard from is dropped, and met again | `SimNodes.ACleanSplitIsSeenFromBothSidesAndHealed`, the same order on 10 seeds |
+| 114 | The split comes while a peer is known only through gossip | that peer is dropped too, though later: the test's own comment says so and steps round it | None |
+| 115 | An advert is set before the node has met any peer | the first contact carries the newest record | `SimNodes.AnAdvertSetBeforeAPeerIsMetReachesItAtFirstContact`, the same order on 4 seeds |
+| 116 | Under a split, each side proposes to the genesis set and to the set of its own roster | a set that does not serve the slot is refused; a minority commits nothing | `SimNodes.TwoRostersNamingDifferentSetsNeverBothCommit`, by 10 seeds |
+| 117 | A node restarts with its store during a change; another loses its store and votes only once caught up | the store is not ready until then | `SimNodes.AgreementOverRealMembershipStaysLinearizableUnderFaults`, by 10 seeds |
+
+- The replay tests (`ASeedReplaysExactly`, `ASeedReplaysExactlyWithAgreementOverTheNodes`, `AClientsRunReplaysFromItsSeed`) prove that a seed gives
+  the same run twice. That is their subject, not a search; one seed each is enough.
+- In 117 the lost store is caught up by `catch_up()` with no wait first, which the changelog says owes `recovery_wait`. The order is written
+  with the wait, or with `recover()`.
+
+## 11. Still to be listed
+
+- The decided store and merge writes: each has a sweep, and each sweep's cases are read from its
   own code before they are listed.
 - The checkers: each "TheCheckersCatch..." test finds its fault by seeds now. Each gets the one order that shows its fault, from the tables.
