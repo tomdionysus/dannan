@@ -1,57 +1,36 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 09:34Z by the build machines' clock.
+Last updated: 2026-12-11, 09:53Z by the build machines' clock.
 
 **In progress:**
-- **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
-  (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
-- **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-- **Dagda's link check is complete** (09:52Z; COMPLETED.md): nothing of Dagda's stands before the tag.
-- **The changelog against the code: done** (COMPLETED.md).
-- **A transaction's record told to the host by recovery and repair: mended, landed** (feb38f9; COMPLETED.md). The sanitizer runs had the code
-  without it: once ASan ends, both trees are synced with the final code and the agree, recovery, transaction and simulation suites (the filter
-  is in build-4's `c-recgreen-run.log`, 382 tests) run again in each.
-- **`SimNodes::clock(i)`: landed** (0da54da; COMPLETED.md).
-- **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
-  `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
-- **The gate on this branch's head is under way.** The final code is 0da54da. Trees `/root/dannan-0150-gate` on each machine, logs in its
-  `build/`, ending DONE; each claim is released when its log ends:
+- **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
+- **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
+  against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
+- **The gate is under way.** The final code is 0da54da. Trees `/root/dannan-0150-gate` on each machine, logs in its `build/`, ending DONE;
+  each claim is released when its log ends:
   - running: the release step with the whole suite, on the final code (build-4, claim "records", `gate-release.log`); TSan's whole suite again,
     on the final code (build-2, "tsan", `gate-tsan.log`; the first run's are `gate-tsan-first*.log`); ASan with UBSan on the code of 3be8e1f
     (build-3, "asan", `gate-asan.log`), then again on the final code;
-  - passed (COMPLETED.md): TSan, 1949 tests; the six fuzz targets; the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
-    19 and 22;
-  - to run: the docs target on the final commit; the CI steps in a trixie container;
-  - then the report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
-  After it: the private names out of this file and COMPLETED.md, the history rewrite, put to the maintainer before any force push, and the
-  tag (step 8).
-- **The history rewrite is rehearsed** on a local clone without remotes, `build/rewrite/` (`replace.txt`, `rehearse.sh`, `compare.py`): 1456
-  commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed. Outside TODO/ it changes one comment each in
-  placement-vectors.txt and membership_agreed_test.cpp. Left: the strings the coordinating session's search found in four more files (asked),
-  and how Ilmarinen carried the commit ids that the notes cite (asked), as filter-repo maps those in messages alone.
-- **Step 7's shape** (the HTTP upgrade): Ilmarinen answers only if it does not suit (told 05:35Z).
-- **The gate report's draft:** `build/wt-land/build/gate-report-0.15.0.md`, its figures to be filled from the run. For it: `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
-  `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
-  tests record what the code does already, so none was red first.
-- **The ceiling command ran from unpacked packages** beside 0.14.2 nodes (COMPLETED.md; the coordinating session told). Not tried from the
-  packages: a ceiling that a 0.14.2 node sealed.
+  - passed (COMPLETED.md): TSan on 3be8e1f's code, 1949 tests; the six fuzz targets; the format check, by clang-format 19 and 22;
+  - to run: the docs target on the final commit; the other CI steps in a trixie container.
 
-**Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
-1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
-2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md).
-   - **A ceiling far ahead (the coordinating session's question, 2026-12-11; answered):**
-     - One node's stamps move a peer at most `max_ahead` past the peer's own wall (60 s in 0.9.x, 5 s from 0.10.0), and the reserve.
-     - A whole cluster can still have far ceilings: one wrong time source for all; in 0.9.0 to 0.11.x the ceiling followed the wall
-       each second, stamps or none; and in 0.9.0 to 0.14.2 restarts alone, as each one past a ceiling ahead of the wall raises it 2 s
-       more (reproduced on 0.14.2's clock, above). 0.15.0 bounds the last at the limit and the reserve.
-     - Remedy for one node: retire it, join a new id on an empty state directory, never with the old one's files. For all: raise
-       `cluster.hlc_max_ahead_ms` everywhere, poor for days, as the reserve is two fifths of it.
-     - Reading it on 0.14: `<state>/clock/hlc-ceiling` without custody; sealed in `identity/counters` with it, and no tool reads that.
-     - What was agreed for 0.15.0 is built and landed (COMPLETED.md); its remainder is above.
-     - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
-       node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. Step 8: the gate, the rewrite, the tag. `Agreement::Repair` is read: a page that lacks a
-   name costs a notice, never a commit, and waits for 0.16.0 as listed.
+**Next, in order:**
+1. A finding of the gate is reported, proven and mended, test first; then that code is the final code.
+2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
+3. The private names out of this file and COMPLETED.md; the history rewrite, put to the maintainer before any force push (step 8).
+4. The coordinating session told; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
+   `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told.
+
+**Open questions:**
+- To the coordinating session, for the rewrite: the strings its search found in four files (step 8).
+- To Ilmarinen, for the rewrite: how it carried the commit ids that the notes cite, as filter-repo maps those in messages alone.
+- Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
+  cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
+  the maintainer. The causes are in COMPLETED.md ("How a clock's ceiling gets far ahead"), the remedies in docs/guide/clocks.md.
+
+**For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
+`HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
+tests record what the code does already, so none was red first; a ceiling that a 0.14.2 node sealed was not tried from the packages.
 
 **LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
 
@@ -80,8 +59,8 @@ every release" in `../private-project/build/llms-yaml-order.md`.
 
 **Standing order, branches (the maintainer, 2026-12-10, relayed by the coordinating session):** every
 commit on GitHub is also on the forge, and a completely merged branch is removed from both servers; part
-of every merge. A squash-merged one goes too, after a check that its work is in develop by content (his
-ruling, the same day). Both clean-outs are in COMPLETED.md; Dependabot's checkout-7 branch differs on the
+of every merge. A squash-merged one goes too, after a check that its work is in develop by content (the
+maintainer's ruling, the same day). Both clean-outs are in COMPLETED.md; Dependabot's checkout-7 branch differs on the
 forge, and is compared again after the history rewrite.
 
 **The cluster (the maintainer, 2026-12-07, relayed by the coordinating session):** priority is
@@ -93,11 +72,7 @@ when required. Flag me to publish apt.").** Tell the coordinating session before
 gate whole; the debs are staged and the maintainer is told, and nothing is published to apt by
 this session.
 
-**In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; pushed
-to origin and forge. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
-4's Ports commit, the partition reading (a4ef1b9), and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
-Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
-and the rest).
+**0.15.0 (P0)** is on branch `feature/crypto-ports`, in `build/wt-crypto`, pushed to origin and forge.
 
 **Recovery and `forget()`: done (COMPLETED.md).** What remains:
 - `fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is held, has no version, and becomes a release only if Mimir
@@ -119,42 +94,21 @@ and the rest).
   recovery). All three know that B has landed (4372dbd).
 
 **Then the rest of 0.15.0, in order. Each step is test first.**
-1. **Partition: who has a vote** (4a). Done (COMPLETED.md). Owed: its note to Lugh and Macha,
-   whose sessions were not running (the text is in COMPLETED.md's entry).
-2. **The rest of step 4, the IoC fixes and the IoC check test.**
-   - Done (COMPLETED.md): the entropy (85fd271); the process environment (8c63632); the
-     simulation's clocks (efe1126, Lir told).
-   - `build/step-all.sh <name> <filter>` on build-3 builds every target and runs the filter; the
-     result is `build/<name>.log` (ends with DONE), with `<name>-build.log` and `<name>-run.log`.
-     build-4 has the older `step.sh` (`dannan_tests` alone).
-   - **Proven, committed and pushed 2026-12-10** (COMPLETED.md, "0.15.0: the audit's fixes"): the log sinks', the
-     paths' and the CPU reporter's clocks, the IoC check, several nodes in one process, the simulated clock and
-     transport, the clock ceiling, the rotation's warning, and the password evidence. Left: the
-     simulated clock's tests under TSan before the gate.
-   - `Agreement::Repair` pages one replica too. A wrong page there misses a notice, not a commit; it
-     is looked at next to the docs step.
-   - The audit's items the IoC check does not cover, still open: raw sockets (6), `Session::create`
-     (9, needs a ruling), the hosted Context (10, 11, the maintainer's call), `std::mutex` beside
-     `contract::Lock` (12), the lifecycle audit (14). The threads components start themselves (5) are
-     on its list as debt.
-   - A finding left as it is, reported to the maintainer: `supervised_loop` without `SupervisedThreads` never
-     resets its backoff, which supervised.h says, and a Node's own loops all have them.
-3. **Argon2 costs** (4b): done, 5ed0e12. `identity::from_phc` and `verify_password` are unchanged, as Lugh
-   and Kvasir use them. The `failed` verdict has no test (only a failed allocation reaches it).
-4. **Atomic commit across replica sets: done** (COMPLETED.md). The design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md).
-   - **For 0.16.0, to decide:** a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read
-     the steady clock; and Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
-5. **Node admission: done** (COMPLETED.md). The design: [`2026-12-10-admission.md`](2026-12-10-admission.md).
-6. **Hidden symbol visibility: done** (COMPLETED.md).
-7. **U1: HTTP/1.1 Upgrade: done** (COMPLETED.md; its rules are under Decisions). If the stream's shape changes, tell Ilmarinen first.
+Steps 1 to 7 are done (COMPLETED.md). Left of them:
+- The partition's note to Lugh and Macha is owed (the text is in COMPLETED.md's entry).
+- The audit's items that the IoC check does not cover, still open: raw sockets (6), `Session::create` (9, needs a ruling), the hosted
+  Context (10, 11, the maintainer's call), `std::mutex` beside `contract::Lock` (12), the lifecycle audit (14). The threads components
+  start themselves (5) are on its list as debt.
+- Reported to the maintainer and left as it is: `supervised_loop` without `SupervisedThreads` never resets its backoff, which
+  supervised.h says; a Node's own loops all have them.
+- Argon2's `failed` verdict has no test: only a failed allocation reaches it.
+- The atomic commit's design is [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), admission's
+  [`2026-12-10-admission.md`](2026-12-10-admission.md).
+- If the HTTP upgrade's stream changes shape, Ilmarinen is told first.
+
 8. **The docs, the restart-together procedure, and the gate.**
-   - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
-     crypto_openssl_certificates_test.cpp (written, green, and red without their rules: COMPLETED.md), each through `check_node` and each "not issued by this cluster's CA"
-     unless said: the two AlgorithmIdentifiers differ; parameters in both; unused bits in the signature; an ES256 signature that is
-     not DER; a TBSCertificate whose length is indefinite, or written in more than four digits (both BER that OpenSSL may read:
-     `der_header` refuses them); a key OpenSSL cannot read ("the certificate's key is not the verifier's algorithm"); and, signed by
-     the CA itself, a time that cannot be read (the caught error's words). `der_header`'s other refusals cannot be reached through
-     `Certificate`, which has parsed the bytes already: say so in the gate report.
+   - The malformed-DER branches of `X509Certificates` are covered (COMPLETED.md). For the report: `der_header`'s other refusals cannot be
+     reached through `Certificate`, which has parsed the bytes already.
    - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
      reading, or also Agreement's and Registers' quorums? From the code, only the reading: CASPaxos
      counts its own replica sets. `SimNodes.ADrainThenASplit*` shows it. (2) Which test shows a node that gave notice, then
@@ -202,7 +156,9 @@ and the rest).
      main's tip, and CI must pass on develop when 0.15.0 lands (CodeQL has no develop trigger); Hunt stays disabled. A failing workflow is
      off only until its cause is fixed. Every workflow is disabled before the rewrite's force push,
      and CI and CodeQL enabled after it. Then report each one's runs to the coordinating session.
-   - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three",
+   - **The history rewrite, after the gate and before the tag.** Rehearsed on a local clone without remotes, `build/rewrite/` (`replace.txt`,
+     `rehearse.sh`, `compare.py`): 1456 commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed; outside TODO/ it
+     changes one comment each in placement-vectors.txt and membership_agreed_test.cpp. (The maintainer's "Rewrite all three",
      relayed by the coordinating session). Live host names, lab and public addresses, private domains
      and a private repository's name leave the history as well as the files; no more are added now.
      1) Clean the current files in a commit before the gate (the code is clean; the designs since cf596a7; left are this file and
@@ -210,9 +166,9 @@ and the rest).
      never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
      notes change with it (Ilmarinen has the method). 3) Compare every branch tip and tag with the old,
      and search every version and message. 4) **Ask the maintainer here before any force push**, listing
-     the refs, the moved tags (0.14.0, 0.14.1), any releases and pull request refs, and that GitHub may
+     the refs, the moved tags (0.14.0, 0.14.1, 0.14.2), any releases and pull request refs, and that GitHub may
      go on serving old commits by id. 5) Send the coordinating session the old and new ids of 0.14.0,
-     0.14.1 and the 0.15.0 commit. Touched outside the notes, by its count: sched_memory_test.cpp,
+     0.14.1, 0.14.2 and the 0.15.0 commit. Touched outside the notes, by its count: sched_memory_test.cpp,
      net_session_test.cpp, net_assembler_test.cpp and cmake/DannanBoostCheck.cmake; if any line is more
      than a comment, it is told before the gate.
 
@@ -223,6 +179,9 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 0.16.0's.
 
 **0.16.0, after the 0.15.0 tag:**
+- To decide: a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read the steady clock; and
+  Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
+- `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - `agree::Registers` takes a caller's slot function, defaulting to `slot_of` (Mimir's ask; the
   maintainer, 2026-12-08).
 - Lir's prefix guard, after transact: write or clear one register only if nothing under a name
@@ -290,8 +249,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   - Once both ends have retired, our read can take the EOF before our write's completion settles
     us as retired.
   - The likely fix: an EOF after both ends have retired closes "retired".
-  - It needs a deterministic test of two handlers ordered on one strand, and his word.
-- **Held until he says:**
+  - It needs a deterministic test of two handlers ordered on one strand, and the maintainer's word.
+- **Held until the maintainer says:**
   - anything on node-one or node-two, the cutover included;
   - the Pi baselines;
   - the real IGD run;
@@ -451,6 +410,8 @@ once they are on apt.
 
 ## Decisions
 
+- **TSan's and ASan's whole suites run again on the final code (2026-12-11),** not only the 382 related tests: few files are built anew, and a
+  whole run on the tagged code needs no argument about what the last two commits reach.
 - **`SimNodes` gives a node's clock by an accessor (2026-12-11),** not by a wider `configure` hook: the hook's shape stays as its users have it,
   and the clocks are there before any node starts. Into 0.15.0, as it is 0.15.0 that took the clocks out of `NodeConfig`.
 - **A transaction's record is told to no hosted system (2026-12-11),** by notice, repair or recovery alike: the design says so of notices, and a
@@ -703,11 +664,11 @@ once they are on apt.
   clears included, refused with the current revision. Placed in 0.16.0 after the packaging (0.15.0
   is the crypto mission, and Lir builds nothing until it ships, so nothing waits in 0.15.0).
 - **Tags without asking** (the maintainer, 2026-12-07, relayed): a minor or patch is tagged as soon
-  as its full gate passes; a major bump is still his. Each tag is reported to the coordinating
-  session and its debs staged to tomcully-apt/incoming; he is told what to sign. Every consumer is
+  as its full gate passes; a major bump is still the maintainer's. Each tag is reported to the coordinating
+  session and its debs staged to tomcully-apt/incoming; the maintainer is told what to sign. Every consumer is
   told when 0.15.0 is on apt.
 - **A listener's classical certificate is a Relaxation, WARNed per connection** (the maintainer,
-  2026-12-07, step 3; he first chose a WARN at load, then: "Actually no, WARN per connection").
+  2026-12-07, step 3; first a WARN at load, then: "Actually no, WARN per connection").
   WebPKI issues no ML-DSA certificate, so a browser-facing listener serves the operator's ECDSA or
   Ed25519 one. Its policy names a Relaxation for it: each handshake that served it logs one WARN
   naming the case and the peer. Set to refuse, the listener will not start or reload with a
@@ -898,7 +859,7 @@ These are not reopened without asking. Each has its reason.
   fuzzing and coverage stay on the Pis.
 - **Releases:**
   - A minor or patch is tagged, and `main` moved, when its full gate passes (2026-12-07); a major
-    needs the maintainer's word. The debs are staged to tomcully-apt/incoming and he signs them.
+    needs the maintainer's word. The debs are staged to tomcully-apt/incoming, and the maintainer signs them.
   - A patch is `fix/<name>-<minor>` off main, merged as "Merge fix/... for x.y.z", tagged, then
     squashed onto develop.
   - After pushing a tag, rerun main's run and take that attempt's debs into `debs-<version>/ci/`.
