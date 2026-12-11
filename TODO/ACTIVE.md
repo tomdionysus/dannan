@@ -1,27 +1,21 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 10:02Z by the build machines' clock.
+Last updated: 2026-12-11, 10:37Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
 - **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
   against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
-- **The gate is under way.** The final code is 0da54da. Trees `/root/dannan-0150-gate` on each machine, logs in its `build/`, ending DONE;
-  each claim is released when its log ends:
-  - running: TSan's whole suite again, on the final code (build-2, "tsan", `gate-tsan.log`; the first run's are `gate-tsan-first*.log`);
-    the hosted CI's steps check, docs, package, clang, abi and deb in a trixie container, on a clone of 154227a (build-1, "ci",
-    `/root/dannan-ci/ci-container.log`, one `ci-c-<step>.log` each; the script is `build/wt-crypto/build/ci-container.sh`);
-  - **found: ASan with UBSan on 3be8e1f's code passed its 1949 tests, then LeakSanitizer reported 466265 bytes in 1160 allocations at the
-    end** (10:01Z), all that names a test from http_upgrade_test.cpp: upgraded streams with their listener and server. Indirect leaks only,
-    so a cycle of owners, read in the code and not yet proven by a test: the listener's `accepted` holds the server, its router, the
-    route's handler and what that captured; where that is an `UpgradedStream`, its handle holds the `CarriedStream`, whose `_stream` holds
-    the listener for good, after the connection has ended too. A route that keeps its sessions is ordinary use, so the library is at
-    fault, and 0.15.0 brings it in. The mend, test first: `CarriedStream::finished()` lets `_stream` go before `_keeps` (a server's stop
-    waits for that), and `abort()` after it does nothing. The report is `build/wt-crypto/build/asan/leak.txt`. Then the final code is new,
-    and the release step, ASan and TSan run whole on it;
-  - passed (COMPLETED.md): the release step on the final code, 1952 tests; TSan on 3be8e1f's code, 1949; the six fuzz targets; the format
-    check, by clang-format 19 and 22;
-  - to run: the docs target again, if a later commit changes a header or a guide.
+- **The gate is under way.** The final code was 0da54da; two findings since have moved it, so the release step, TSan and ASan run whole on the
+  new one. Trees `/root/dannan-0150-gate` on each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
+  - mended (COMPLETED.md): the upgraded stream's leak, 0d74ad3;
+  - **found by the container's clang step: `crypto_openssl_test.cpp` does not compile with clang** (four `EXPECT_THROW(EvpHash(alg::x), ...)`
+    are read as declarations; g++ takes them). Written with braces, the same test; not committed until clang has built everything;
+  - running: the whole clang build past its errors, then its suite (build-2, "clang", `clang-all.log`, ending FINISHED); ASan's whole suite on
+    both mends (build-3, "asan", `gate-asan.log`; the first run's are `gate-asan-first*.log`); the container's last step, deb, on 154227a
+    (build-1, "ci", `/root/dannan-ci/ci-container.log`; its check, docs, package and abi steps passed);
+  - then, on the final code: the release step, TSan whole, the format check;
+  - passed on earlier code (COMPLETED.md): the release step and TSan on 0da54da, 1952 each; the six fuzz targets.
 
 **Next, in order:**
 1. A finding of the gate is reported, proven and mended, test first; then that code is the final code.
