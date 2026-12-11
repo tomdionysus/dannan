@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:25Z by the build machines' clock (about).
+Last updated: 2026-12-11, 04:30Z by the build machines' clock (about).
 
 **In progress:**
 - 0.14.2 is staged, reported and checked by the coordinating session, which asks the maintainer for the signature (COMPLETED.md). main is
@@ -10,8 +10,9 @@ Last updated: 2026-12-11, 04:25Z by the build machines' clock (about).
   differences, and 0.14.2's CHANGELOG section goes in below 0.15.0's.
 - The mends in `build/wt-atomic` (070897f) are built, 205 of 205, and the tests concerned ran on build-1 (step `concerned`, claim
   released): **433 of 439 pass, the move that ends by its first driver on all 100 seeds among them; 6 fail.** Tree `/root/dannan-txn`, runner
-  `/root/dannan-txn-run.sh <step> <filter or ->`, logs `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes, by reading so far;
-  nothing is edited yet, and the causes go to the coordinating session with the mends:**
+  `/root/dannan-txn-run.sh <step> <filter or ->`, logs `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes, by reading. The first
+  five tests are mended in the tree (`build/six_tests.py`, applied; not committed, not built); the sixth is open. The causes go to the
+  coordinating session with the mends, once the head is green:**
   - `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary` (agree_caspaxos_test.cpp:300): the specification changed
     (`set_version`), and the state built by hand has none. Mend the test: `stored.set_version = three.version`, as at :1173.
   - `Sweep.EndsToldWhenItsAgreementGoes` (agree_transaction_sweep_test.cpp:398): the test's timing. `leave()` returns on a majority, so node 1
