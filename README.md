@@ -14,6 +14,7 @@ it carries frames between nodes and knows who the nodes are, and it stores
 nothing.
 
 [`docs/overview.md`](docs/overview.md) says why Dannan exists and what it does.
+[`LLMS.yaml`](LLMS.yaml) is a map of the project for people, AI agents and other software.
 
 ## Install
 
