@@ -32,7 +32,7 @@ refused everywhere once the revocation has spread. A cluster can move from the k
 certificates while running, with both accepted meanwhile (`use_cluster_key`).
 
 Both are proofs within wire version 3, the only one 0.15.0 speaks. A node of 0.14 or earlier cannot talk
-to one of 0.15.0, so every node of a cluster stops and restarts together.
+to one of 0.15.0, so every node of a cluster stops and restarts together (docs/upgrading.md).
 
 ## Crypto is the root's choice
 

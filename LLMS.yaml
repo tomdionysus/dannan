@@ -565,6 +565,10 @@ documentation:
   - title: Running a node program
     path: docs/running.md
     kind: guide
+  - title: Upgrading a cluster
+    path: docs/upgrading.md
+    kind: guide
+    description: What moving to 0.15.0 takes, every node restarting together.
   - title: Building from source
     path: docs/building.md
     kind: guide
