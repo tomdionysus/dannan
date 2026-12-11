@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 08:46Z by the build machines' clock.
+Last updated: 2026-12-11, 08:50Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -8,13 +8,26 @@ Last updated: 2026-12-11, 08:46Z by the build machines' clock.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
 - **Waiting for Dagda's link check, part 2,** the real link of every target, before the suite and the tag. Part 1 passed (08:20Z): of 187
   symbols needed 178 are exported, none is hidden, 9 are gone by a change of the API.
-- **The changelog against the code: done** (COMPLETED.md). Left, without cores: a default value changed since 0.14.2 that it does not name.
+- **The changelog against the code: done** (COMPLETED.md). Defaults compared too: only `net::max_handshake_blob` (16 KiB, now 64 KiB) is not
+  named; to add.
+- **A fault 0.15.0 brings in, found by reading (08:48Z), being mended test first in `build/wt-land`, uncommitted:** a transaction's record is
+  never told by a notice (`notify()`, agreement.cpp:757), but `recover()` hands it to the host's `on_register` (`Recovering::caught()`, :2151)
+  and anti-entropy folds it into the page's digest and tells it as a repair notice (`Repair::round()`, :2408). So a hosted system is given
+  Dannan's own records, and a record that stands makes a whole slot repaired every other round. No value is lost. The mend: both leave reserved
+  names out of the digest and of what is handed over; the acceptor is still caught up on them.
+  - Tests written, not yet run: `RecordsLeft.AreCaughtUpByRecoveryAndNotHandedOver` and `RecordsLeft.AreNoDifferenceToAntiEntropyAndNotToldByARepair`
+    (agree_transaction_sweep_test.cpp, seeds 135 and 136). Next: see both fail, mend, see them pass, with the agree suites; say it in
+    agreement.h (`Recovered`, `ServeOptions::anti_entropy`), the changelog's transactions entry and docs/guide/transactions.md.
+  - Build in `/root/dannan-crypto`, **not build-1's `/root/dannan-exports`, which Dagda links against until 10:42Z**.
+  - The sanitizer runs under way have the code without it: once they end, their trees are synced, built on, and the agree, transaction and
+    simulation suites run again in each.
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
 - **The gate on this branch's head is under way** (code of 3be8e1f; since then comments in `ports.h`, `node.h` and `context.h`, and `.clang-format`). Trees `/root/dannan-0150-gate` on
   each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
   - running: TSan on build-2 (claim "tsan", `gate-tsan.log`); ASan with UBSan on build-3 ("asan", `gate-asan.log`); the six fuzz targets on
-    build-1 ("fuzz", `gate-fuzz.sh 300`, `gate-fuzz.log`): clang's libFuzzer, the library instrumented too, 5 minutes each; dns (2,386,032 runs) and agree (710,265) ended with no finding;
+    build-1 ("fuzz", `gate-fuzz.sh 300`, `gate-fuzz.log`): clang's libFuzzer, the library instrumented too, 5 minutes each; dns (2,386,032
+    runs), agree (710,265), handshake (232,784) and level0 (530,999) ended with no finding, records and zlib run;
   - passed (COMPLETED.md): the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
     19 and 22;
   - to run: the full suite, arm64 release, warnings as errors, after part 2 of Dagda's link; the CI steps in a trixie container;
@@ -46,7 +59,8 @@ Last updated: 2026-12-11, 08:46Z by the build machines' clock.
      - What was agreed for 0.15.0 is built and landed (COMPLETED.md); its remainder is above.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. Step 8: the gate, the rewrite, the tag. Beside it, without cores: a look at `Agreement::Repair`.
+3. The records told to the host (above). Then step 8: the gate, the rewrite, the tag. `Agreement::Repair` is read: a page that lacks a
+   name costs a notice, never a commit, and waits for 0.16.0 as listed.
 
 **LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
 
@@ -446,6 +460,8 @@ once they are on apt.
 
 ## Decisions
 
+- **A transaction's record is told to no hosted system (2026-12-11),** by notice, repair or recovery alike: the design says so of notices, and a
+  host cannot read it. Recovery still catches the acceptor up on it. The mend goes into 0.15.0, whose fault it is, before the suite runs.
 - **`.clang-format` names `DANNAN_API` under `AttributeMacros` (2026-12-11),** rather than the two lines being rewritten: clang-format 19 took
   `struct DANNAN_API X {` for a braced initialiser, 22 does not, and with it both accept all 396 files as they stand. The format check is
   run with 19, CI's version; the Mac's alone proves nothing.
