@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:35Z by the build machines' clock.
+Last updated: 2026-12-11, 05:29Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -36,11 +36,10 @@ Last updated: 2026-12-11, 05:35Z by the build machines' clock.
   (cherry-picked; the mend lands first). Written, uncommitted: the reserve's bound of 2 s, the plain file's reading shared by
   the node and the tool (`identity/clock_ceiling`), `KeyCustody::counters`, which reads sealed counters under either custody version
   and converts nothing, the command, all the tests, and the docs (the man page, README, clocks.md, CHANGELOG, LLMS.yaml). **Green:**
-  step `c1` on build-2, 105 of 105. **Red, on 0.14.2's clock** (build-2 `/root/dannan-creep`, the same tests over its hlc.cpp): 6 failed,
+  on build-2, step `c1`, 105 of 105, and step `c2`, with `ClockCeiling.*` and the two `KeyCustody.Counters*`, 112 of 112. **Red, on 0.14.2's clock** (build-2 `/root/dannan-creep`, the same tests over its hlc.cpp): 6 failed,
   13 passed; 100 restarts alone put the ceiling 200 s ahead of the wall (the bound is 7 s), so the creep is proven, no longer only read.
-  Running: step `c2` (build-2, `/root/dannan-ceiling/build/l-c2*.log`), with `ClockCeiling.*` and the two `KeyCustody.Counters*`. Left:
-  c2, the docs target, the commit, the run from an unpacked package (at packaging), telling the coordinating session. One test changed as the specification
-  did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
+  Left: the docs target, the commit, telling the coordinating session, the run from an unpacked package (at packaging). One test changed
+  as the specification did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
