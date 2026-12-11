@@ -207,7 +207,10 @@ and the rest).
      `crypto/` (7), `ports.h`, `http/requester.h`, `storage/faulting_file_system.h`, `agree/transaction.h`, `identity/clock_ceiling.h`; with the
      few gaps left in `agree/admission.h` and `agree/agreement.h`, about 160 declarations. In an older header that is not on it, each declaration
      0.15.0 adds or changes is documented; the rest of it is the backfill, as it was for 0.13.0 and 0.14.0 (41 such headers, some 1750
-     declarations: counted by the docs target over all of them, 2026-12-11). After the landing, on top of it.
+     declarations: counted by the docs target over all of them, 2026-12-11). Under way on this branch, not on the
+     landing (which touches none of them but docs/CMakeLists.txt): `build/doc_crypto.py` writes the crypto ports', `ports.h`'s and `requester.h`'s;
+     then `file_system.h` (the fault injector's overrides take their text from it), `faulting_file_system.h`, the adapters' constructors, the list
+     in docs/CMakeLists.txt, and the docs target. An override takes its base's text once the base is on the list. The rest after the landing.
    - **docs/upgrading.md** is written. Left: `dannan-custody ceiling` on every node first, in its "Before the outage", with the
      ceiling work; a try of its commands, in order, on a 0.14.2 state directory before the tag.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
