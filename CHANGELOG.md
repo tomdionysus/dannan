@@ -43,6 +43,16 @@
   The refusal now names the key's or the signature's algorithm, and RSA only where it is RSA, at
   loading, from the connector under every verify mode and in the external IP lookup. Added:
   `identity::refused_algorithm(certificate)`, which says it (Aonbharr).
+- Fixed: a node-local counter's advance whose write failed threw and yet was read back as taken, and
+  the same advance tried again returned as durable with nothing written, so a restart went back to
+  the old value. The hybrid clock's ceiling is kept there on a node with custody, and a raise tried
+  again within the millisecond could be taken for done. `Context::advance_counter` and
+  `advance_counters` now move nothing until the write is durable (Manannan).
+  **Known faults of 0.8.0 to 0.14.2** (the clock's, with key custody, from 0.9.0). What leads there is
+  any write of the state directory that fails: refused, an I/O error, or a full disk that later has
+  room. For the clock, a restart then within the few seconds a node's stamps may run ahead of its own
+  wall can repeat a stamp; no clock set back is needed. A counter of a hosted system's own has no wall
+  behind it: one that goes on after a failed advance is given the same numbers again after any restart.
 - `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and
   node keys are ML-DSA-65.
 - Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it
