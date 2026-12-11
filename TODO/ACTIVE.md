@@ -22,10 +22,16 @@ Last updated: 2026-12-11, 04:25Z by the build machines' clock (about).
     Mend the test: let `look_every` pass first; say it in `status()`'s doc.
   - `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver` (sim_agreement_test.cpp:2243): the mover is crashed before any of its steps has
     run, so no prepare was sent. Mend the test: run until both other stores hold the move's promise (asserted), then crash.
-  - `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode` (:2070): red in an earlier head's run too. Lead: the mover took its own
-    accept, so its record says the new set with the move pending; it refuses the old set's forget, which then cannot have every replica.
-    To be settled: whether a forget should finish such a move first, or the test should.
-  - `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate` (:2210): not looked at yet; the joining node never has the value.
+  - `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode` (:2070): the specification changed with 5d53cb5 (a move's accept goes to
+    the old set first). The joining node alone can no longer hold it; here the mover's own acceptor does, so its record names the new set,
+    it refuses the old set's tombstone, and the forget rightly says not every replica holds it. What must still hold: the tombstone is above
+    the move's ballot, so the move made again carries no value. Mend the test: the forget is committed and not complete, the move is made
+    again, the name reads absent, then a forget on the new set is complete and it still reads absent.
+  - `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate` (:2210, mend A1's own): lead, by reading: the value is sent at the
+    move's ballot, but the run's own change has by then been promised at the joining node at a higher one, and `on_accept` refuses a
+    transfer's accept where anything in the slot holds a higher ballot (caspaxos.cpp:201). If so, mend A1 does nothing in the order it was
+    written for. Safe as it is (a majority holds the value); to be settled is how the joining node gets it: by the repair, or the own
+    change waiting. Log or step it before changing code.
   Two warnings to mend with them: `telemetry.cpp:308/319` (a shadowed `held`) and `sim_agreement_test.cpp:2335` (an ambiguous else).
 - The format check, mended at aaa8f30, passes over 0.14.2's tree: 345 files with the header block, 344 formatted (the 345th is
   `version.h.in`; only `third_party/` is left out). Over 0.15.0's it failed on five files, now mended: `membership.{h,cpp}`,
@@ -46,6 +52,9 @@ Last updated: 2026-12-11, 04:25Z by the build machines' clock (about).
     - a test at the clock: a raise fails on the disk, is tried again for the same millisecond, and no stamp past the ceiling on disk is
       issued; the same with a restart and the wall set back, no stamp twice;
     - a test of a restart after a failed re-seal: the old key opens the file;
+    - asked for by the coordinating session, still to write: a test at the clock with a faster peer, a refused raise, and a restart before the
+      wall has passed the stamps given; and the CHANGELOG says no clock set back is needed. Only Manannan calls `advance_counter`; its
+      0.6.0 is safe with a failed advance, so no 0.14.3;
     - harm does not need the wall set back (told to the coordinating session, by reading): a clock ahead of its wall by a peer's stamps and
       back within those seconds can repeat one, and a hosted system's own counter has no wall behind it;
     - the releases each fault is in, as known faults in the CHANGELOG, and what failed write leads there (a refused write, a full disk that
