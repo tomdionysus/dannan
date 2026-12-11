@@ -314,7 +314,7 @@ standards:
     identifier: RFC 5246
     url: https://www.rfc-editor.org/rfc/rfc5246
     relationship: uses
-    conformance: The lowest version a program may allow. It has no post-quantum key exchange, so it serves outside systems only.
+    conformance: The default floor, which a program may raise or lower. It has no post-quantum key exchange, so only a connection whose program admits a classical one can use it.
   - name: X.509
     title: Internet X.509 Public Key Infrastructure Certificate and CRL Profile
     publisher: IETF
