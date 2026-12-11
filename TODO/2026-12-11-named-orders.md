@@ -9,8 +9,12 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
 - Each is shown red once with its rule taken out of the code, and green with it. The rule taken out is named in the test's comment.
 - "Has" names a test that looks, by its title, to force the order already. **None has been checked against its rule taken out.** That check
   is the first step: one that stays green does not cover the order, and the order is written.
-- Of the 46, 26 have such a test, in part at least; 20 have none, or only a sweep.
+- Of the 54, 26 have such a test, in part at least; 28 have none, or only a sweep. Numbers are never reused, so later rows are out of order.
 - "None seen" means no title suggests it. The test file is read before anything is written.
+- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then section 7's lists.
+- **An order that is red on the code as it is stops the work** and is told to the coordinating session before any mend.
+- **Cost:** for each rule only the changed file is compiled, into a small program of the agreement's tests, on one claimed core, and only that
+  order's test is run. The changes are patches under `build/`, never a switch in the product. The whole suite runs once, at the end.
 - The sweeps stay as they are until every order is in place. Then each sweep's test keeps its name and holds the orders of its part.
 - A rule that no order turns red without is a finding: either it is not needed, or an order is missing. It is told, not removed.
 
@@ -34,6 +38,9 @@ A, B, C are acceptors, P and Q proposers; P's ballot is below Q's unless said.
 | 9 | A prepare at exactly the ballot promised arrives | a prepare passes the promise, never equals it | None seen |
 | 10 | P's accept, taken, is delivered again after Q is promised | an accept already taken is answered as taken | `Agreement.AnAcceptAlreadyTakenIsAnsweredAsTakenAgain` |
 | 11 | P's accept, never taken at A, reaches A after Q committed there | as 1, with a value chosen | None seen |
+| 47 | P's accept is taken by A alone; a read over A and B returns it; a second read over B and C follows | a read commits what it found at a majority before it answers | None seen |
+| 48 | As 47, for a value-less read, which may answer from the promises alone | it does so only where every promiser of the majority answered the same ballot, summary and value | None seen |
+| 49 | P and Q with the same counter and different nodes, reaching the acceptors in opposite orders | a ballot is ordered by its node as well, the same way everywhere | None seen; `AgreementWire.ABallotsBytesOrderAsItDoes` is the encoding only |
 
 ## 2. A change retried
 
@@ -42,6 +49,7 @@ A, B, C are acceptors, P and Q proposers; P's ballot is below Q's unless said.
 | 12 | P's accept is taken by A alone; P tries again over A and B | an earlier accept in every base is not applied again | `Agreement.ARetryAfterAPartialAcceptAppliesTheChangeOnce` |
 | 13 | As 12, but Q built on it before P tries again | the ancestry, not the last ballot alone, is looked at | `Agreement.ARetryDoesNotApplyItsChangeAgainOnAValueThatAdoptedItsPartialAccept` |
 | 14 | So many built on it that the ancestry no longer reaches it | unknown is told, and not applied again | `Agreement.ARetryThatCannotTellEndsUnknownUnlessRepeatable` |
+| 50 | P's change is taken by A and B and every answer to P is lost; Q writes on top; P tries again | as 13, the change having been chosen and not only taken by A | None seen; 13 has A alone |
 | 15 | Two names; the earlier accept is in one's base and not in the other's | found in every base, or not at all | None seen |
 | 16 | As 12 and 14, for a value-less change | the same rules in `delta_bases()` | None seen |
 | 17 | A delta reaches an acceptor whose value is at another ballot | a delta needs its base | `Deltas.TheRuleAsksWholeOffTheBaseAndNeverAppliesADeltaTwice` |
@@ -82,6 +90,10 @@ A, B, C are acceptors, P and Q proposers; P's ballot is below Q's unless said.
 | 32 | A plain accept, promised before the move was, arrives after the move's promise | the same, for an accept | The same, to be read |
 | 33 | A name written above the move's ballot after the move's promise to others | a move passes everything held in the slot, named or not | None seen |
 | 34 | A majority of the new set accepts, and a minority of the old | a move needs a majority of both | None seen |
+| 51 | 34 turned round: a majority of the old set accepts, and a minority of the new | the same; 34 alone stays green if only the old set is counted | None seen |
+| 52 | A node stops after it answered the move's promise and before its store has it; a plain change below that ballot comes | a move's promise is kept before it is answered | None seen |
+| 53 | The same, for the move's accept; the old set is asked again | a move's accept is kept before it is answered | None seen |
+| 54 | The same, for the settle; a change then comes to each set | a settle is kept before it is answered, or its loss leaves only an unfinished move | None seen |
 | 35 | The move's accept is taken by the new set's nodes first | they are sent it only once the old set has taken it | `Reconfiguration.AMovesAcceptReachesTheJoiningNodesOnceTheOldSetHasTakenIt` |
 | 36 | The mover stops after its accept, before the settle; a plain change comes to each set | an unfinished move is finished first | `Reconfiguration.AnUnfinishedTransferIsNeitherTakenFromItsHintNorLost` |
 | 37 | Two moves out of one set, to different sets; one loses | the loser's pending record is dead | `Reconfiguration.ATransferThatLostDoesNotLeaveAnAcceptorRefusingTheSetThatWon` |
