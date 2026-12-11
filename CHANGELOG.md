@@ -3,7 +3,7 @@
 ## 0.15.0 (in progress): crypto behind ports, post-quantum by default
 
 - Breaking: nodes speak wire version 3 alone, so every node of a cluster stops and restarts on
-  0.15.0 together: one left on 0.14 or earlier is refused, and refuses. Session keys come from
+  0.15.0 together: one left on 0.14 or earlier is refused, and refuses (docs/upgrading.md). Session keys come from
   X25519MLKEM768 and HKDF-SHA384. A node proves itself by an ML-DSA-65 certificate or the cluster key
   (HMAC-SHA384), both in the one version. Frames are sealed with AES-256-GCM as before.
 - Breaking: `Node(io, suite, config)` and `run_node_program(argc, argv, suite, spec, host)` take a
