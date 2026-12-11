@@ -250,9 +250,9 @@ TEST(Partition, EveryVoterReachableIsWhole) {
   EXPECT_TRUE(side.unreachable.empty());
 }
 
-// a private project's night (2026-12-08 design): build-3 (1) alone, build-2 (2) and build-4 (3) gone on purpose,
-// build-1 (4) never heard from. build-1 is silent, so it may be across a split: one of two voters,
-// a minority. Once build-1 has said it goes too, build-3 is the whole cluster.
+// A real night's case (2026-12-08 design): node 1 alone, 2 and 3 gone on purpose, 4 never heard
+// from. Node 4 is silent, so it may be across a split: one of two voters, a minority. Once it has
+// said it goes too, node 1 is the whole cluster.
 TEST(Partition, MembersThatLeftOnPurposeAreOnNoSide) {
   const std::set<identity::NodeId> four{id(1), id(2), id(3), id(4)};
   auto side = read_partition(id(1), four, {id(1), id(4)}, {id(1)}, 5);
