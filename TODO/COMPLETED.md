@@ -7,8 +7,8 @@ left green. `ACTIVE.md` is the plan and this is the record.
 
 1127f40, one commit: `LLMS.yaml` (578 lines, describing 0.14.1 and nothing unreleased) and its link in README.md. On main on both
 remotes by the maintainer's word for that commit alone ("Push it now (Recommended)"); the format's checker passes. Brought into
-`feature/crypto-ports` as 714ef4b. The coordinating session and the LLMS.yaml session are told. Its CodeQL run on main
-passed; its CI run was in progress at 00:33Z.
+`feature/crypto-ports` as 714ef4b. The coordinating session and the LLMS.yaml session are told. Its CodeQL run
+(48678896651) and its CI run (48678896870) on main both passed.
 
 ## 0.15.0: `forget()` left a newer write alone, 2026-12-10
 
