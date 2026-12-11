@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:10Z by the build machines' clock.
+Last updated: 2026-12-11, 15:12Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -40,7 +40,7 @@ the tag (COMPLETED.md).
     a byte of 0xBB at a number's start for 0 where `char` is signed; its one caller is under precise number parsing, which we never ask for, and
     hands it only text already scanned as a number. What was read in each file: `build/wt-move/build/char-sign-read.md`.
 - **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the whole suite as plain arm64 (`/root/dannan-plain.log`, ends in
-  DONE, 1955 expected); then the format check of the changed files.
+  DONE, 1955 expected). The changed files pass the format check.
 - **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
   four CI failures on arm64; it is a step of every gate from now on. If all is clean, 0.15.0 goes on without another word: main and the tag to
   GitHub only until the forge is released, and the packages made again.
@@ -353,6 +353,7 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 
 ## After 0.15.0
 
+- **Order 78's mend (0.16.0):** a recovery that meets a slot's second or later move unsettled; see Decisions.
 - **`tools/ci.sh signed-char`:** the release step with `-DCMAKE_CXX_FLAGS=-fsigned-char`, for the gate on arm64; CONTRIBUTING.md then names it.
 - **Small calls behind bulk on a relayed session (0.16.0).** In 0.14.2 and 0.15.0 alike, bytes already in the circuit, up to 2 MiB a direction,
   go ahead of a small call whatever its class; and a circuit that starts with no DATA lane to the relay carries its bulk on CONTROL for life.
@@ -504,6 +505,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A recovery that cannot finish a slot's second move does not hold 0.15.0 (2026-12-11, with the coordinating session; order 78, by reading):**
+  the node goes on refusing to vote, so no value is lost, and any other call on the slot ends it. 0.14.2 finishes no such move either: it
+  passes to the next slot and votes with no record of the move, so 0.15.0 is the safer, though 0.14.2 comes back where 0.15.0 may not.
+  It is a known limit in the changelog. Its test is the first order after the tag, red before any mend, and ends with the node voting again;
+  with it, every place that asks under the genesis set for want of a record is looked at.
 - **No clang or sanitizer run on the build machines for the move's mend (the coordinating session, 2026-12-11):** 0.15.0 has had its one of each,
   the maintainer's rule is once per release, and a finding is checked by the configuration that found it. The hosted jobs run theirs.
 - **The gate's signed-char run is CONTRIBUTING.md's command for now (2026-12-11):** a step of its own in `tools/ci.sh` would cost a whole build to
