@@ -1,18 +1,18 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 07:14Z by the build machines' clock.
+Last updated: 2026-12-11, 07:12Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, on this branch's head, head 68b1a45. Commits: 3e814ee and 619edd1, marked work
-  in progress, to become one with fbbc08a (Doxygen told that `DANNAN_API` is nothing); 96a0be1, LLMS.yaml with transactions, admission and the
-  exports; 68b1a45, no machine named in the tests' comments.
+- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, rebased on b325a8e's successor, head f7861db and after. Commits: a6288ef, 273726a and f7861db, marked work
+  in progress, to become one with 4fcf9d2 (Doxygen told that `DANNAN_API` is nothing); d25935b, LLMS.yaml with transactions, admission and the
+  exports; 7bb3256, no machine named in the tests' comments.
   - Done: the interface marked and the rest hidden; the check, called by `tools/ci.sh`'s `release` and `clang` steps; docs/packaging.md,
     the CHANGELOG, LLMS.yaml (its checker passes); `head.cpp` read; the docs target passes without a warning.
   - The first whole build (113 of 225) failed to link four programs, and the check failed on real internals, so it is seen red. Mended in
-    cfb97ef: 24 functions the marking had missed (a defaulted `{}`, a `span<.., N>`), and Boost.JSON, which libdannan carries for the stack
+    f7861db: 24 functions the marking had missed (a defaulted `{}`, a `span<.., N>`), and Boost.JSON, which libdannan carries for the stack
     (`dannan/json/json.h`), exported. `build/unmarked.py` lists the functions left unmarked: only `detail`, templates and the fuzz harness.
   - Building again on build-1 since 07:07Z, warnings as errors (claim "exports", `/root/dannan-exports/build/exports.log`, ending DONE;
     script `build/exports-run.sh <filter>`): every target, the check, then the concerned tests.
@@ -23,8 +23,8 @@ Last updated: 2026-12-11, 07:14Z by the build machines' clock.
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
   tests record what the code does already, so none was red first.
-- **The ceiling's remainder:** the run from an unpacked package beside an older libdannan, at packaging, and word of it. To tell the
-  coordinating session: `Hlc.TheReserveFollowsMaxAhead` changed as the specification did, 20 s to 2 s.
+- **The ceiling's remainder:** the run from an unpacked package beside an older libdannan, at packaging, and word of it. The
+  coordinating session has been told that `Hlc.TheReserveFollowsMaxAhead` changed as the specification did, 20 s to 2 s.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
@@ -298,7 +298,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   compiled in (agree/wire.h); a session's `max_message_bytes` is 128 MiB and its outbound bound 120 MiB, the node's to set; an accept
   goes whole, a fetch in 1 MiB pieces; a space serves one request at a time. So settings alone cannot do it. On 0.14.1, 8 MiB commits
   in 0.6 s on loopback and 64 to 512 MiB fail at its deadline, cause unknown; it was asked to try 64 MiB with `agree.first_round` at 10 s.
-- Dagda, Kvasir and Mimir were told on 2026-12-11 of `set_version`, `replaces`, `txn_sweep()` and `out_of_bounds()`. Mimir still owes the 64 MiB
+- Dagda, Kvasir and Mimir were told on 2026-12-11 of `set_version` (given once, durably: corrected the same day), `replaces`, `txn_sweep()` and
+  `out_of_bounds()`. Dagda writes each slot's `served` version down at its first open on 0.15.0, and reads a state without one as having it. Mimir still owes the 64 MiB
   run. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
 
 ## After 0.15.0
