@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <span>
 
+#include "dannan/export.h"
 #include "dannan/identity/secure_memory.h"
 
 // Argon2id (RFC 9106), for the whole stack: Dannan stretches a typed
@@ -21,7 +22,7 @@ namespace dannan::identity {
 // What one evaluation costs: memory in KiB, passes over it, and lanes.
 // The default is RFC 9106's second recommended option (64 MiB, 3 passes,
 // 4 lanes).
-struct Argon2Costs {
+struct DANNAN_API Argon2Costs {
   uint32_t memory_kib = 64 * 1024;
   uint32_t iterations = 3;
   uint32_t lanes = 4;
@@ -43,7 +44,7 @@ struct Argon2Costs {
 
 // The ceiling on costs read from a record or a file, the caller's to set (0.13.0, the audit):
 // a store whose records were made with costs past the default raises it to match.
-struct Argon2Limits {
+struct DANNAN_API Argon2Limits {
   uint32_t max_memory_kib = Argon2Costs::max_memory_kib;
   uint32_t max_iterations = Argon2Costs::max_iterations;
   uint32_t max_lanes = Argon2Costs::max_lanes;
@@ -60,7 +61,7 @@ struct Argon2Limits {
 // std::invalid_argument for a short salt or costs that are not well_formed(),
 // std::runtime_error if the computation fails. Waits on the CPU and memory
 // it is told to spend, so it runs on a worker.
-Secret argon2id(std::span<const uint8_t> password, std::span<const uint8_t> salt, const Argon2Costs& costs, size_t length = 32,
-                std::span<const uint8_t> secret = {}, std::span<const uint8_t> associated = {});
+DANNAN_API Secret argon2id(std::span<const uint8_t> password, std::span<const uint8_t> salt, const Argon2Costs& costs, size_t length = 32,
+                           std::span<const uint8_t> secret = {}, std::span<const uint8_t> associated = {});
 
 }  // namespace dannan::identity

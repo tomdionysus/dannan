@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "dannan/crypto/ports.h"
+#include "dannan/export.h"
 #include "dannan/identity/secure_memory.h"
 #include "dannan/storage/file_system.h"
 
@@ -20,7 +21,7 @@ namespace dannan::identity {
 
 /// The labels Dannan derives its own two keys under. A host never repeats them: it takes the keys
 /// from a ClusterKey, so a change of label cannot split a cluster.
-struct ClusterKeyLabels {
+struct DANNAN_API ClusterKeyLabels {
   std::string_view auth;        ///< The authentication key's.
   std::string_view cluster_id;  ///< The cluster id's.
 };
@@ -44,7 +45,7 @@ inline constexpr ClusterKeyLabels cluster_key_v1{"dannan/auth/1", "dannan/cluste
 /// Dannan names none of them, and the host names no algorithm. Copies share one key and the Kdf,
 /// which a copy keeps alive: the key is a value, carried in a NodeConfig, the channel's credentials
 /// and a host's bridge. Thread-safe: nothing in it changes.
-class ClusterKey {
+class DANNAN_API ClusterKey {
  public:
   /// Derives the two keys from `master`. @throws std::invalid_argument without a `kdf`.
   ClusterKey(Secret master, std::shared_ptr<const crypto::Kdf> kdf, ClusterKeyLabels labels);
@@ -71,7 +72,7 @@ class ClusterKey {
 
 /// Reads the key file through `files`. Throws std::runtime_error when it cannot be read or holds
 /// nothing but line ends. Waits on the state device.
-ClusterKey load_cluster_key(storage::FileSystem& files, const storage::Path& path, const crypto::Hash& hash, std::shared_ptr<const crypto::Kdf> kdf,
-                            ClusterKeyLabels labels);
+DANNAN_API ClusterKey load_cluster_key(storage::FileSystem& files, const storage::Path& path, const crypto::Hash& hash, std::shared_ptr<const crypto::Kdf> kdf,
+                                       ClusterKeyLabels labels);
 
 }  // namespace dannan::identity

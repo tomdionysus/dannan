@@ -24,6 +24,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::contract {
 
@@ -34,7 +35,7 @@ namespace dannan::contract {
 /// Why: it never goes backwards (across restarts too), stays within a bound of wall time, and
 /// orders causally related events, so a last-writer-wins register or a commit order can trust it.
 /// A stamp with its node's id is a total order.
-struct HlcStamp {
+struct DANNAN_API HlcStamp {
   /// The packed stamp: physical milliseconds above, logical counter in the low 16 bits.
   uint64_t value = 0;
   /// The stamp for `unix_ms` and `logical`.
@@ -48,12 +49,12 @@ struct HlcStamp {
 };
 
 /// The one encoding every system writes: 8 bytes, big-endian (Mimir's review: one form, stack-wide).
-std::array<uint8_t, 8> encode(HlcStamp stamp) noexcept;
+DANNAN_API std::array<uint8_t, 8> encode(HlcStamp stamp) noexcept;
 /// The stamp 8 big-endian bytes hold.
-HlcStamp decode(std::span<const uint8_t, 8> bytes) noexcept;
+DANNAN_API HlcStamp decode(std::span<const uint8_t, 8> bytes) noexcept;
 
 /// What HlcClock::receive() did with a peer's stamp.
-struct HlcReceipt {
+struct DANNAN_API HlcReceipt {
   /// This node's stamp for the receipt: after the received one when it was merged. While this node
   /// issues none, it is the last one it made.
   HlcStamp local;
@@ -65,7 +66,7 @@ struct HlcReceipt {
 };
 
 /// The largest offsets seen in one peer's stamps: the skew an operator needs (Mimir's review).
-struct PeerSkew {
+struct DANNAN_API PeerSkew {
   /// The furthest ahead of local wall time.
   std::chrono::milliseconds ahead{0};
   /// The furthest behind.
@@ -83,10 +84,10 @@ enum class AdmitVerdict : uint8_t {
   self_out_of_bounds,
 };
 /// "admitted", "ahead" or "self_out_of_bounds".
-const char* admit_verdict_name(AdmitVerdict verdict) noexcept;
+DANNAN_API const char* admit_verdict_name(AdmitVerdict verdict) noexcept;
 
 /// HlcClock::admit()'s answer.
-struct Admission {
+struct DANNAN_API Admission {
   /// What receive() did.
   HlcReceipt receipt;
   /// The verdict.
@@ -100,14 +101,14 @@ struct Admission {
 /// What HlcClock::now() throws while this node issues no stamp: its clock is out of bounds against
 /// its peers, or its last stamp is further ahead of its clock than max_ahead() (0.15.0). The message
 /// says which. It issues none until that is over, and never waits for it.
-class ClockOutOfBounds : public std::runtime_error {
+class DANNAN_API ClockOutOfBounds : public std::runtime_error {
  public:
   /// With a message for a person.
   using std::runtime_error::runtime_error;
 };
 
 /// What a clock has done, for Status.
-struct HlcStats {
+struct DANNAN_API HlcStats {
   /// Stamps not merged, being too far ahead.
   uint64_t not_merged = 0;
   /// Logical parts that overflowed, moving the physical part on.
@@ -144,7 +145,7 @@ struct HlcStats {
 /// const auto admitted = hlc.admit(their_stamp, peer_id_text);
 /// if (!admitted.admitted()) return refuse(admitted.reason);  // retry later for self_out_of_bounds
 /// @endcode
-class HlcClock {
+class DANNAN_API HlcClock {
  public:
   virtual ~HlcClock() = default;
   /// A stamp for an event here: after every stamp this node has made or received.
@@ -179,7 +180,7 @@ class HlcClock {
 
 /// Where a clock's ceiling is kept: durable before raise() returns. The node's are its sealed
 /// counters (label "dannan/hlc"), or a durable file when it has no key custody.
-class HlcCeiling {
+class DANNAN_API HlcCeiling {
  public:
   virtual ~HlcCeiling() = default;
   /// The ceiling persisted, Unix milliseconds; zero if never raised.
@@ -191,7 +192,7 @@ class HlcCeiling {
 };
 
 /// Dannan's HlcClock, over a WallClock and an HlcCeiling.
-class HybridClock final : public HlcClock {
+class DANNAN_API HybridClock final : public HlcClock {
  public:
   /// Begins after every stamp a run before could have issued: at the wall, or past the ceiling if
   /// the wall is not. Writes nothing (0.12.0): the first stamp raises the ceiling past itself

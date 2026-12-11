@@ -21,6 +21,8 @@
 #include <string>
 #include <utility>
 
+#include "dannan/export.h"
+
 namespace dannan::contract {
 
 /// The executor a caller passes, where its completion is posted.
@@ -68,10 +70,10 @@ enum class Fault : uint8_t {
 };
 
 /// "none", "not_found", "conflict", and so on: the enumerator's name.
-const char* fault_name(Fault fault) noexcept;
+DANNAN_API const char* fault_name(Fault fault) noexcept;
 
 /// The value of an operation that returns nothing but that it happened.
-struct Nothing {
+struct DANNAN_API Nothing {
   /// Every Nothing is equal.
   bool operator==(const Nothing&) const = default;
 };

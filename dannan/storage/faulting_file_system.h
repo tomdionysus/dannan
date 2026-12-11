@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/storage/file_system.h"
 
 namespace dannan::storage {
@@ -58,7 +59,7 @@ enum Operations : uint32_t {
 /// One refusal: each operation in `operations` on a path at or under `under` fails with `code`
 /// (an errno), reported as the POSIX adapter reports it, with its ErrorClass. Without one given,
 /// an I/O error.
-struct Fault {
+struct DANNAN_API Fault {
   /// The path it is at, with everything under it.
   Path under;
   /// What it refuses: Operations, or-ed.
@@ -70,7 +71,7 @@ struct Fault {
 /// Passes every call to `inner` unless an armed fault refuses it. Paths are compared lexically,
 /// component by component, after lexically_normal(): `a/b` is under `a`, `ab` is not. Faults may
 /// be armed and cleared from any thread while the file system is in use. Thread-safe.
-class FaultingFileSystem final : public FileSystem {
+class DANNAN_API FaultingFileSystem final : public FileSystem {
  public:
   /// `inner` outlives this.
   explicit FaultingFileSystem(FileSystem& inner);

@@ -5,9 +5,13 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
+// Boost.JSON's compiled part, once for the whole stack: every project links it from here, so what it
+// declares BOOST_JSON_DECL is exported, as its own shared library would.
+#define BOOST_JSON_SOURCE
+#define BOOST_JSON_DYN_LINK
+
 #include "dannan/json/json.h"
 
-// Boost.JSON's compiled part, once for the whole stack: every project links it from here.
 #include <boost/json/src.hpp>
 
 namespace dannan::json {

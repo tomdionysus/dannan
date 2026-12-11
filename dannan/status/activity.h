@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::status {
@@ -23,7 +24,7 @@ namespace dannan::status {
 // is present whether it moved bytes or not, and the loader is kept apart so
 // an import neither looks like a user nor leaves maintenance believing the
 // node idle. Lock-free; never waits; safe from any thread.
-class ActivityClocks {
+class DANNAN_API ActivityClocks {
  public:
   /// `time` is required and outlives it.
   explicit ActivityClocks(const contract::TimeSource* time) : _time(time) {}

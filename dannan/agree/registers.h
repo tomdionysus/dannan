@@ -22,11 +22,12 @@
 #include "dannan/agree/agreement.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::agree {
 
 /// What a facade's transactions are stamped by, and what it judges another's expiry by.
-struct TxnClock {
+struct DANNAN_API TxnClock {
   /// The hybrid clock's stamp now (HlcClock::now()). What it throws refuses a transaction at its
   /// beginning and aborts it at its decide; meanwhile no expiry is judged.
   std::function<uint64_t()> now = {};
@@ -69,7 +70,7 @@ struct TxnClock {
 ///   accepted();
 /// });
 /// @endcode
-class Registers {
+class DANNAN_API Registers {
  public:
   /// A change's function: the name's current value (none: absent) in, the new value out
   /// (`values` of one), or Changed::decline. It may run more than once (a retry on a newer set,

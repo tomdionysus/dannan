@@ -15,6 +15,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/crypto/ports.h"
+#include "dannan/export.h"
 #include "dannan/identity/secure_memory.h"
 #include "dannan/storage/file_system.h"
 
@@ -37,7 +38,7 @@ inline constexpr std::string_view counters_label = "dannan/counter/1";
 // nothing it should accept): durable at the next flush(), which the node makes at
 // least once a second and at stop. read() includes what was noted. Thread-safe;
 // writes wait on the state device, one at a time.
-class SealedCounters {
+class DANNAN_API SealedCounters {
  public:
   /// Opens the file, or begins an empty one, through `files`. Each write's nonce is drawn
   /// from `entropy`. Both must outlive this. Throws

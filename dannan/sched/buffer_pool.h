@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/sched/retained_memory.h"
 
 namespace dannan::sched {
@@ -24,7 +25,7 @@ namespace dannan::sched {
 using Bytes = std::vector<uint8_t>;
 
 /// What a BufferPool has done since it was made, for Status.
-struct BufferPoolStats {
+struct DANNAN_API BufferPoolStats {
   /// Bytes held for reuse now (their capacities).
   uint64_t held_bytes = 0;
   /// Buffers held for reuse now.
@@ -76,7 +77,7 @@ struct BufferPoolStats {
 /// // ... fill it, send it, and when done:
 /// pool->give(std::move(buffer));
 /// @endcode
-class BufferPool {
+class DANNAN_API BufferPool {
  public:
   /// @param bound_bytes the most bytes (capacities) it holds for reuse.
   /// @param floor_bytes buffers smaller than this are never kept.

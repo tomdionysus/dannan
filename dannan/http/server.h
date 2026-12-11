@@ -29,6 +29,7 @@
 
 #include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/limits.h"
 #include "dannan/listen/listener.h"
@@ -47,7 +48,7 @@ using Headers = boost::beast::http::fields;
 using Request = boost::beast::http::request_header<>;
 
 /// A whole answer: its status, its fields and its body (any bytes).
-struct Response {
+struct DANNAN_API Response {
   /// The status.
   Status status = Status::ok;
   /// The fields; the core adds Content-Length, and ServerOptions::default_headers for any name not
@@ -85,7 +86,7 @@ class UpgradedStream;
 /// not told to the handler as it happens: a later write() is told false (the first after the
 /// close may still be taken by the kernel's buffer). A handler that writes nothing more is ended by the route's idle deadline (30 s unless set) or its total,
 /// which close the connection; a route with neither waits for the handler to write, end or drop it.
-class Exchange : public std::enable_shared_from_this<Exchange> {
+class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
  public:
   /// Made by the server.
   Exchange(std::shared_ptr<detail::Connection> connection, Request head, boost::asio::ip::address client, std::string scheme, std::string path,
@@ -170,7 +171,7 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
 using Handler = std::function<void(std::shared_ptr<Exchange>)>;
 
 /// A route's bounds.
-struct RouteOptions {
+struct DANNAN_API RouteOptions {
   /// The most body read_body() reads in all, decoded (chunked or not): past it, 413.
   uint64_t body_limit = 64 * 1024;
   /// No progress either way (a byte read or written) for this long: the connection closes.
@@ -182,7 +183,7 @@ struct RouteOptions {
 /// The routes. Patterns are split on '/': `{name}` matches one segment, `{name...}` the rest of
 /// the path and only as the last segment, anything else itself. The first route added that matches
 /// wins.
-class Router {
+class DANNAN_API Router {
  public:
   /// A route.
   /// @throws std::invalid_argument for a pattern not starting with '/', an empty or repeated
@@ -212,7 +213,7 @@ class Router {
 };
 
 /// The server's bounds and policy. Nothing is refused or added that is not asked for here.
-struct ServerOptions {
+struct DANNAN_API ServerOptions {
   /// The request head's bytes at most: past it, 431.
   size_t header_bytes = 16 * 1024;
   /// The request head's fields at most: past it, 431.
@@ -245,7 +246,7 @@ struct ServerOptions {
 /// // ... at the end:
 /// server.stop([] { /* every connection has finished */ });
 /// @endcode
-class Server {
+class DANNAN_API Server {
  public:
   /// @param readiness when given, GET or HEAD /health answers 200 while the health is ready or
   ///   degraded and 503 otherwise, with a JSON body naming the health and every check that is not
@@ -279,23 +280,5 @@ class Server {
  private:
   std::shared_ptr<Shared> _shared;
 };
-
-/// @cond internal
-namespace detail {
-// The path and query of a request target, split and decoded strictly: the path's segments (each
-// decoded), the decoded path, and the query. Throws std::invalid_argument for a malformed escape or
-// a target that is not origin-form.
-struct Target {
-  std::vector<std::string> segments;
-  std::string path;
-  std::multimap<std::string, std::string> query;
-};
-Target parse_target(std::string_view target);
-// The client a request names when its peer is trusted, or the peer.
-boost::asio::ip::address forwarded_client(const Request& head, const boost::asio::ip::address& peer, const std::vector<listen::Prefix>& trusted);
-// The scheme the same way, or `own`.
-std::string forwarded_scheme(const Request& head, const boost::asio::ip::address& peer, const std::vector<listen::Prefix>& trusted, std::string own);
-}  // namespace detail
-/// @endcond
 
 }  // namespace dannan::http

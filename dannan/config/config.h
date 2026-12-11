@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "dannan/config/environment.h"
+#include "dannan/export.h"
 
 namespace dannan::config {
 
@@ -27,14 +28,14 @@ struct Reader;
 
 /// A setting was given that cannot be used, or a layer could not be read. The message names the
 /// source (the file, the variable or the flag) and the key.
-class ConfigError : public std::runtime_error {
+class DANNAN_API ConfigError : public std::runtime_error {
  public:
   /// With the message, naming the source and the key.
   using std::runtime_error::runtime_error;
 };
 
 /// One setting a binary takes.
-struct Setting {
+struct DANNAN_API Setting {
   /// Its shape.
   enum class Kind : uint8_t {
     /// One scalar.
@@ -62,7 +63,7 @@ struct Setting {
 };
 
 /// A setting's value, with the layer that gave it.
-struct Value {
+struct DANNAN_API Value {
   /// Its items: one for a value or toggle, any number for a list.
   std::vector<std::string> items;
   /// Where it came from: the file's path, the variable's name or the flag.
@@ -71,7 +72,7 @@ struct Value {
 
 /// What the layers said. Only settings some layer gave are present, so a binary tells "not given"
 /// from a default.
-class Settings {
+class DANNAN_API Settings {
  public:
   /// The configuration file read; empty when none was.
   std::string path;
@@ -142,7 +143,7 @@ class Settings {
 /// const auto settings = reader.read({argv + 1, argv + argc});  // throws ConfigError
 /// const auto port = settings.number("resp.port", 0, 65535).value_or(6379);
 /// @endcode
-struct Reader {
+struct DANNAN_API Reader {
   /// The settings the binary takes.
   std::vector<Setting> settings;
   /// The variable that names the file when the command line does not (--config PATH, -c PATH);

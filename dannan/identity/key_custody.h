@@ -15,6 +15,7 @@
 
 #include "dannan/config/environment.h"
 #include "dannan/crypto/suite.h"
+#include "dannan/export.h"
 #include "dannan/identity/argon2.h"
 #include "dannan/identity/secure_memory.h"
 #include "dannan/storage/file_system.h"
@@ -43,7 +44,7 @@ namespace dannan::identity {
 
 class SealedCounters;
 
-struct KeySource {
+struct DANNAN_API KeySource {
   enum class Kind : uint8_t { credential = 1, passphrase = 2 };
 
   /// A systemd credential `name`, read from `directory` when the custody is opened.
@@ -70,7 +71,7 @@ struct KeySource {
 
 /// What a version 1 custody was sealed and derived with, for upgrade(): HKDF-SHA256 and
 /// AES-256-GCM, from the root.
-struct CustodyV1 {
+struct DANNAN_API CustodyV1 {
   const crypto::Kdf& kdf;    ///< HKDF-SHA256; outlives the call it is given to.
   const crypto::Aead& seal;  ///< AES-256-GCM; outlives the call it is given to.
 };
@@ -78,7 +79,7 @@ struct CustodyV1 {
 // A node's custody, open. Immutable; thread-safe. It signs and derives through the Suite it was
 // opened with, which must outlive it. Every file it reads or writes, the credential included, goes
 // through the FileSystem each call is given.
-class KeyCustody {
+class DANNAN_API KeyCustody {
  public:
   /// Whether `state` holds custody, of either version. Throws std::runtime_error when that cannot be
   /// told. Waits on the state device.

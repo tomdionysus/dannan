@@ -15,6 +15,7 @@
 #include <string_view>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::supervise {
 
@@ -29,11 +30,11 @@ enum class SubsystemState : uint8_t {
   disabled,  // failed too often, or refused at load: needs an operator
 };
 
-const char* state_name(SubsystemState state) noexcept;
+DANNAN_API const char* state_name(SubsystemState state) noexcept;
 
 // What a subsystem is built with. `host` is the hosted system's own
 // context, opaque to Dannan (any_cast it to what was passed to start()).
-struct SubsystemContext {
+struct DANNAN_API SubsystemContext {
   std::any host;
   const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
   // Cancels a construction that may block (waiting for the first namespace,
@@ -43,7 +44,7 @@ struct SubsystemContext {
 
 // A subsystem run by the Supervisor, as a plugin or built in. A faulted
 // instance is destroyed and a fresh one built in its place.
-class Subsystem {
+class DANNAN_API Subsystem {
  public:
   // Reports a fault found after start(); the reason becomes the status's
   // last fault.
@@ -65,7 +66,7 @@ class Subsystem {
 // symbol's name is the hosted system's: SupervisorOptions::entry_symbol).
 // Core and plugins are built together from one commit, so a C++ interface
 // across dlopen is safe once the build identity matches.
-struct PluginEntry {
+struct DANNAN_API PluginEntry {
   // Must equal the loading build's identity; a mismatch (a partial deploy)
   // is refused before any other call in.
   std::string_view build_identity;

@@ -37,6 +37,10 @@
 - **Breaking:** Dannan needs OpenSSL 3.5 or later (ML-KEM, ML-DSA and SLH-DSA). CMake and
   the consumer's `find_package(dannan)` refuse an older one, and the packages depend on
   `libssl-dev (>= 3.5)` (Ilmarinen's audit).
+- Breaking: the library exports its interface alone, which its headers mark `DANNAN_API`; every other
+  symbol is hidden. A program that uses what the documentation describes links as before. One that
+  named something in a `detail` namespace does not, and `dannan/listen/detail.h` is no longer
+  installed (docs/packaging.md, "The ABI").
 - `identity::free_of_rsa`, and so TLS's chain check, accepts ML-DSA and SLH-DSA keys and
   signatures (the pure parameter sets) beside ECDSA, Ed25519 and Ed448.
 - Fixed: a certificate of an algorithm the stack does not take was refused as RSA, whatever it was.

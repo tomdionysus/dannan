@@ -15,6 +15,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::sched {
@@ -27,7 +28,7 @@ namespace dannan::sched {
 //
 // Not thread-safe by itself: every call but the two readers' counts is made holding
 // the one lock the caller passes in, which also guards these figures.
-class ClassWaits {
+class DANNAN_API ClassWaits {
  public:
   enum class Outcome {
     admitted,

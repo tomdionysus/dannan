@@ -12,6 +12,7 @@
 #include <optional>
 #include <vector>
 
+#include "dannan/export.h"
 #include "dannan/sched/work.h"
 
 // One cursor, one budget, one page: every bounded walk is
@@ -44,7 +45,7 @@ struct Page {
 
 // Decides when background work gives way (a weighted share, a higher class
 // active). Injected: its answers depend on node-level state.
-class YieldSource {
+class DANNAN_API YieldSource {
  public:
   virtual ~YieldSource() = default;
   virtual bool should_yield() const = 0;
@@ -52,7 +53,7 @@ class YieldSource {
 
 // What a walk may spend, and who is spending it. An absent bound never stops
 // a walk. The yield source must outlive the budget. Single owner.
-class Budget {
+class DANNAN_API Budget {
  public:
   explicit Budget(WorkContext context = WorkContext{}) noexcept : _context(context) {}
 

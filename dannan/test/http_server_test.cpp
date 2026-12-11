@@ -31,6 +31,7 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/http/head.h"
 #include "dannan/http/server.h"
 #include "dannan/listen/listener.h"
 #include "dannan/listen/memory.h"

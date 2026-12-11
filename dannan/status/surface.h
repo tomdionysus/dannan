@@ -15,6 +15,7 @@
 #include <variant>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 
 namespace dannan::status {
 
@@ -22,7 +23,7 @@ namespace dannan::status {
 // its counters, read back as one snapshot for the Status page. Keys are the
 // publisher's; prefixing them with the system's name keeps them apart.
 // Thread-safe; nothing here waits.
-class Surface {
+class DANNAN_API Surface {
  public:
   using Value = std::variant<bool, int64_t, uint64_t, double, std::string>;
 

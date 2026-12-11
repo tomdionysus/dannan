@@ -16,6 +16,8 @@
 #include <functional>
 #include <utility>
 
+#include "dannan/export.h"
+
 namespace dannan::contract {
 
 /// The steady clock every injected TimeSource's points are on.
@@ -32,7 +34,7 @@ using TimePoint = Clock::time_point;
 ///
 /// Ownership: handed to a component at construction and owned by whoever constructed it, which
 /// keeps it alive for the component's lifetime. Every member is thread-safe.
-class TimeSource {
+class DANNAN_API TimeSource {
  public:
   virtual ~TimeSource() = default;
 
@@ -80,7 +82,7 @@ class TimeSource {
 
 /// The process's steady clock: exact, so each wait on it is one timer. Stateless. A root makes
 /// one and hands it to what it builds; there is no shared instance.
-class SteadyTimeSource final : public TimeSource {
+class DANNAN_API SteadyTimeSource final : public TimeSource {
  public:
   /// The steady clock's reading.
   TimePoint now() const noexcept override { return Clock::now(); }
@@ -92,7 +94,7 @@ class SteadyTimeSource final : public TimeSource {
 /// was last heard of, when a reset was made, a stored row's timestamp. Never used to decide a
 /// deadline: the wall can be set back, and the steady TimeSource cannot. Tests hand in a stepped
 /// one (test::SteppedWall). Every member waits on nothing and is thread-safe.
-class WallClock {
+class DANNAN_API WallClock {
  public:
   virtual ~WallClock() = default;
   /// Milliseconds since the Unix epoch.
@@ -104,7 +106,7 @@ class WallClock {
 };
 
 /// The system's wall clock. A root makes one and hands it to what it builds.
-class SystemWallClock final : public WallClock {
+class DANNAN_API SystemWallClock final : public WallClock {
  public:
   /// The system clock in milliseconds.
   uint64_t unix_ms() const noexcept override {

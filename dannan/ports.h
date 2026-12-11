@@ -19,13 +19,14 @@
 #include "dannan/config/config.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/suite.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 #include "dannan/storage/file_system.h"
 
 namespace dannan {
 
 /// The ports to everything outside the process.
-struct Ports {
+struct DANNAN_API Ports {
   /// Steady time, for deadlines and timers.
   const contract::TimeSource& time;
   /// The time of day.

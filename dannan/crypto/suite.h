@@ -16,6 +16,7 @@
 
 #include "dannan/crypto/certificates.h"
 #include "dannan/crypto/ports.h"
+#include "dannan/export.h"
 
 namespace dannan::crypto {
 
@@ -23,7 +24,7 @@ namespace dannan::crypto {
 /// signature algorithms "mldsa65", with no classical fallback (post-quantum is never weakened for
 /// compatibility). A connection to an external system that forces classical crypto gets its own,
 /// named in the root.
-struct TlsAlgorithms {
+struct DANNAN_API TlsAlgorithms {
   /// The key exchange groups, separated by colons, the preferred first.
   std::string groups;
   /// The signature algorithms, likewise.
@@ -32,7 +33,7 @@ struct TlsAlgorithms {
 
 /// The ports a program runs with, one for each use. It owns none of them: the root that built them keeps
 /// them alive while anything holds the Suite (openssl::StandardSuite does both).
-struct Suite {
+struct DANNAN_API Suite {
   /// Random bytes.
   Entropy& entropy;
   /// Key exchange.

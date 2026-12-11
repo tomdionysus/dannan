@@ -23,6 +23,8 @@
 #include <variant>
 #include <vector>
 
+#include "dannan/export.h"
+
 namespace dannan::storage {
 
 /// A path.
@@ -47,7 +49,7 @@ enum class ErrorClass : uint8_t {
 };
 
 /// Why an operation failed.
-struct Error {
+struct DANNAN_API Error {
   /// What was being done ("open", "sync", ...), and to what.
   std::string operation;
   /// Its path.
@@ -59,14 +61,14 @@ struct Error {
 };
 
 /// The class of an errno.
-ErrorClass class_of(int errno_value) noexcept;
+DANNAN_API ErrorClass class_of(int errno_value) noexcept;
 /// A class's name, in words.
-const char* class_name(ErrorClass) noexcept;
+DANNAN_API const char* class_name(ErrorClass) noexcept;
 /// An error in words: the operation, the path, what the errno says and its class.
-std::string describe(const Error& error);
+DANNAN_API std::string describe(const Error& error);
 
 /// What or_throw() raises: the error, kept.
-class StorageError : public std::runtime_error {
+class DANNAN_API StorageError : public std::runtime_error {
  public:
   /// Keeps `error`; what() is describe() of it.
   explicit StorageError(Error error) : std::runtime_error(describe(error)), _error(std::move(error)) {}
@@ -131,7 +133,7 @@ class [[nodiscard]] Result<void> {
 };
 
 /// How FileSystem::open() opens.
-struct OpenMode {
+struct DANNAN_API OpenMode {
   /// For reading.
   bool read = true;
   /// For writing.
@@ -157,7 +159,7 @@ struct OpenMode {
 enum class EntryType : uint8_t { file, directory, other };
 
 /// A directory entry.
-struct Entry {
+struct DANNAN_API Entry {
   /// Its name, without the directory.
   std::string name;
   /// What it is.
@@ -167,7 +169,7 @@ struct Entry {
 };
 
 /// statvfs's view, in bytes.
-struct Space {
+struct DANNAN_API Space {
   /// What this process may still write.
   uint64_t available = 0;
   /// The whole.
@@ -175,7 +177,7 @@ struct Space {
 };
 
 /// An open file. Not thread-safe: one user at a time.
-class File {
+class DANNAN_API File {
  public:
   virtual ~File() = default;
   /// Bytes read, fewer at the end of the file.
@@ -200,14 +202,14 @@ class File {
 };
 
 /// An advisory lock (flock), held for the handle's life.
-class Lock {
+class DANNAN_API Lock {
  public:
   virtual ~Lock() = default;
 };
 
 /// A file system as the stack writes it. Every operation names its path and returns what
 /// happened. Thread-safe.
-class FileSystem {
+class DANNAN_API FileSystem {
  public:
   virtual ~FileSystem() = default;
   /// Opens `path` as `mode` says.
@@ -236,11 +238,11 @@ class FileSystem {
 };
 
 /// The whole of the file at `path`, read through `fs` (an absent file is an `absent` error).
-Result<std::vector<uint8_t>> read_whole(FileSystem& fs, const Path& path);
+DANNAN_API Result<std::vector<uint8_t>> read_whole(FileSystem& fs, const Path& path);
 
 /// A path on a file system, or nowhere: what a component persists to when persisting is its
 /// caller's choice. Empty (the default), nothing is read or written.
-struct Location {
+struct DANNAN_API Location {
   /// The file system; null: nowhere.
   FileSystem* files = nullptr;
   /// The path on it.
@@ -256,7 +258,7 @@ struct Location {
 
 /// The device: POSIX. A program's root makes one and hands it to whatever writes (0.15.0, the IoC
 /// step: no process-wide instance). Holds no state of its own, so one serves every component.
-class PosixFileSystem final : public FileSystem {
+class DANNAN_API PosixFileSystem final : public FileSystem {
  public:
   Result<std::unique_ptr<File>> open(const Path& path, OpenMode mode) override;
   Result<void> rename(const Path& from, const Path& to) override;

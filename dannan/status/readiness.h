@@ -22,6 +22,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/status/telemetry.h"
 
@@ -40,10 +41,10 @@ enum class Health : uint8_t {
   not_ready = 3,
 };
 /// "ready", "degraded", "draining" or "not_ready".
-const char* health_name(Health) noexcept;
+DANNAN_API const char* health_name(Health) noexcept;
 
 /// One check's verdict, as Readiness::checks() reports it.
-struct CheckState {
+struct DANNAN_API CheckState {
   /// The check's name: "dannan.clock", "louhi.runtime".
   std::string name;
   /// What it says.
@@ -60,9 +61,9 @@ struct CheckState {
 inline constexpr const char* health_advert = "dannan.health";
 /// A peer's advertised health, from its record. A record without the advert (a node before
 /// 0.12.0), or with one of another width or value, reads ready: it did not say.
-Health health_of(const membership::NodeRecord& node);
+DANNAN_API Health health_of(const membership::NodeRecord& node);
 /// Sets `node`'s health advert to `health`, or removes it for ready.
-void set_health_advert(membership::NodeRecord& node, Health health);
+DANNAN_API void set_health_advert(membership::NodeRecord& node, Health health);
 
 /// A node's readiness, as Context::readiness().
 ///
@@ -92,7 +93,7 @@ void set_health_advert(membership::NodeRecord& node, Health health);
 /// // Told of each change, on its executor:
 /// readiness.on_change(executor, [](status::Health now) { /* rewrite a record, refuse clients */ });
 /// @endcode
-class Readiness {
+class DANNAN_API Readiness {
  public:
   /// @param planes planes declared from the start.
   /// @param wall the wall clock times and expiries are read on; it must outlive this.

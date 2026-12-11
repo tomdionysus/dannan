@@ -19,21 +19,22 @@
 #include <vector>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/export.h"
 
 namespace dannan::agree {
 
 /// A ballot as 40 bytes whose byte order is the ballot's order: the counter (8 bytes,
 /// big-endian), then the node, then the epoch. A register's version is version_of(changed_at),
 /// so two versions compare as bytes, without decoding (Mimir 2d).
-Bytes version_of(const Ballot& ballot);
+DANNAN_API Bytes version_of(const Ballot& ballot);
 
 /// The ballot a version names, or nothing for anything not exactly 40 bytes.
-std::optional<Ballot> ballot_of(std::span<const uint8_t> version);
+DANNAN_API std::optional<Ballot> ballot_of(std::span<const uint8_t> version);
 
 /// An operation's id, unique across the cluster and every restart: the issuing node's id (16
 /// bytes), its durability epoch (16), and a counter (8, big-endian). Issued by
 /// Agreement::operation_id(). Ordered as bytes.
-struct OperationId {
+struct DANNAN_API OperationId {
   /// The id's bytes.
   std::array<uint8_t, 40> bytes{};
   /// Ordered as bytes.
@@ -42,7 +43,7 @@ struct OperationId {
 
 /// How much an AppliedWindow keeps. At namespace scope so it can be a default argument inside the
 /// class (GCC refuses a nested one with member defaults there).
-struct AppliedWindowBounds {
+struct DANNAN_API AppliedWindowBounds {
   /// Ids kept at most.
   size_t count = 1024;
   /// How long after its issue an id is kept, and so the latest a retry can be answered.
@@ -102,7 +103,7 @@ enum class Noted : uint8_t {
 /// }
 /// return changed_with(new_value, window.encode(), reply);
 /// @endcode
-class AppliedWindow {
+class DANNAN_API AppliedWindow {
  public:
   /// How much a window keeps.
   using Bounds = AppliedWindowBounds;

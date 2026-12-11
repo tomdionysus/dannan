@@ -13,6 +13,7 @@
 #include <typeindex>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 
 namespace dannan::supervise {
 
@@ -20,7 +21,7 @@ namespace dannan::supervise {
 // "not loaded" is a null lookup. Lookups return shared_ptr: a faulted
 // subsystem is rebuilt in place, and a caller's copy keeps the old instance
 // alive until it is done. Thread-safe.
-class Registry {
+class DANNAN_API Registry {
  public:
   template <class T>
   void publish(const std::string& name, std::shared_ptr<T> offered) {

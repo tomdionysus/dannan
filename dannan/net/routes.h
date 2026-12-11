@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 
+#include "dannan/export.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::net {
@@ -42,7 +43,7 @@ enum class Lane : uint8_t {
 };
 
 /// The lane's name for logs and evidence ("control", "data" or "probe"). Never null.
-const char* lane_name(Lane) noexcept;
+DANNAN_API const char* lane_name(Lane) noexcept;
 
 /// Dannan's own message types, with their wire v1 numbers: requests from 1, replies from 100.
 ///
@@ -136,7 +137,7 @@ enum class Frames : uint8_t {
 /// put.frames = net::Frames::not_control;
 /// put.ordered = true;
 /// @endcode
-struct Registration {
+struct DANNAN_API Registration {
   /// The type's name in logs and evidence.
   std::string name;
   /// The lanes it may travel on.
@@ -168,7 +169,7 @@ struct Registration {
 /// Built once at start, before any session, then only read: a session checks every frame
 /// against it. Registration (add(), retire()) is not thread-safe and happens before the node
 /// starts; every const member is safe from any thread once it has, and waits on nothing.
-class RouteTable {
+class DANNAN_API RouteTable {
  public:
   /// A table holding Dannan's core types, which keep Dannan's rules.
   ///

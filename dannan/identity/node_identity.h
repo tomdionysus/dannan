@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "dannan/crypto/ports.h"
+#include "dannan/export.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/storage/file_system.h"
@@ -23,7 +24,7 @@ namespace dannan::identity {
 // before any state file is read, so two processes never share one. Throws
 // std::runtime_error if the path is already in use. Taken through `fs` (the simulated disk in the
 // harness). A node's is named ".dannan.lock".
-class StateLock {
+class DANNAN_API StateLock {
  public:
   /// Takes the lock `name` in `root`, which is made if missing. Waits on the state device, never for the lock. `fs` outlives it.
   StateLock(const std::filesystem::path& root, std::string_view name, storage::FileSystem& fs);
@@ -38,14 +39,14 @@ class StateLock {
 /// The node's durable id, from `state`/node-id (thirty-two hex digits), read through `fs`; nothing
 /// when there is none, and nothing is made. Throws std::runtime_error for a file that is not an
 /// id, or one that cannot be read.
-std::optional<NodeId> load_node_id(const std::filesystem::path& state, storage::FileSystem& fs);
+DANNAN_API std::optional<NodeId> load_node_id(const std::filesystem::path& state, storage::FileSystem& fs);
 /// As above, and on first start created with an id drawn from `entropy`, owner-only and durably.
-NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy);
+DANNAN_API NodeId load_or_create_node_id(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy);
 
 // Who this node is: the cluster key, its durable id, and this process's
 // durability epoch, fresh on every start, so peers can tell a restart from
 // a reconnect. Built while the state lock is held; read-only afterwards.
-struct NodeIdentity {
+struct DANNAN_API NodeIdentity {
   /// `epoch`: the durability epoch; none, a fresh one drawn from `entropy`.
   NodeIdentity(const std::filesystem::path& state, storage::FileSystem& fs, crypto::Entropy& entropy, std::optional<ClusterKey> key,
                std::optional<NodeId> epoch = {});

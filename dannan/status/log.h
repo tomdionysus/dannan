@@ -20,21 +20,22 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::status {
 
 enum class LogLevel : unsigned char { all = 0, debug = 1, info = 2, warn = 3, error = 4 };
 
 // "ALL", "DEBUG", "INFO", "WARN", "ERROR".
-std::string_view log_level_name(LogLevel) noexcept;
+DANNAN_API std::string_view log_level_name(LogLevel) noexcept;
 // Case-insensitive; WARNING is accepted for WARN. Throws std::invalid_argument
 // naming the accepted spellings.
-LogLevel parse_log_level(std::string_view);
+DANNAN_API LogLevel parse_log_level(std::string_view);
 
 // Where records go. One per node, handed to every component; there is no
 // process-wide logger. enabled() is the filter; write() writes an approved
 // record and must not filter again.
-class LogSink {
+class DANNAN_API LogSink {
  public:
   virtual ~LogSink() = default;
   virtual bool enabled(LogLevel) const noexcept = 0;
@@ -52,7 +53,7 @@ class LogSink {
 // stderr, one line per record: "2026-11-03 18:40:01Z WARN scope: message".
 // UTC, because nodes run in different timezones and their journals are
 // compared side by side. `wall` tells a record's time and outlives the sink. `out` is for tests.
-class ConsoleSink final : public LogSink {
+class DANNAN_API ConsoleSink final : public LogSink {
  public:
   /// Writes records of `level` and above, to `out` or, when null, to stderr.
   explicit ConsoleSink(const contract::WallClock& wall, LogLevel level = LogLevel::info, std::ostream* out = nullptr) : _wall(wall), _level(level), _out(out) {}
@@ -74,7 +75,7 @@ class ConsoleSink final : public LogSink {
 // JSON requires, control characters included. Every node of the stack runs
 // under systemd and is shipped alike, so this is the stack's, not one
 // project's. `wall` as for ConsoleSink. `out` is for tests.
-class JsonSink final : public LogSink {
+class DANNAN_API JsonSink final : public LogSink {
  public:
   /// Writes records of `level` and above, to `out` or, when null, to stderr.
   explicit JsonSink(const contract::WallClock& wall, LogLevel level = LogLevel::info, std::ostream* out = nullptr) : _wall(wall), _level(level), _out(out) {}
@@ -101,7 +102,7 @@ class JsonSink final : public LogSink {
 // Each record keeps the time write() took it and goes to the inner sink by
 // write_at, so a line's time is its record's, not the queue's wait after it.
 // Destruction writes what is queued and joins the thread. Thread-safe.
-class AsyncSink final : public LogSink {
+class DANNAN_API AsyncSink final : public LogSink {
  public:
   // What a record that finds the queue full does.
   enum class OnFull : uint8_t { drop, block };
@@ -150,7 +151,7 @@ class AsyncSink final : public LogSink {
 
 /// A sink that takes nothing: what a root makes and hands out when it wants no log. Every
 /// component requires a sink, so none is silent without its root having said so.
-class NullSink final : public LogSink {
+class DANNAN_API NullSink final : public LogSink {
  public:
   /// False, always.
   bool enabled(LogLevel) const noexcept override { return false; }
@@ -165,7 +166,7 @@ class NullSink final : public LogSink {
 // the sink at set(), so it never locks or allocates; a sink whose own filter changes is set
 // again. write() holds the sink it writes to, so a swap never frees a sink a write is still in.
 // Thread-safe.
-class SwappableSink final : public LogSink {
+class DANNAN_API SwappableSink final : public LogSink {
  public:
   explicit SwappableSink(std::shared_ptr<LogSink> initial);
 
@@ -191,13 +192,13 @@ class SwappableSink final : public LogSink {
 // How a node writes its log: "text" (ConsoleSink) or "json" (JsonSink), in
 // any case. Throws std::invalid_argument naming the accepted spellings.
 enum class LogFormat : unsigned char { text, json };
-LogFormat parse_log_format(std::string_view);
+DANNAN_API LogFormat parse_log_format(std::string_view);
 /// A ConsoleSink or a JsonSink on stderr, as `format` says. `wall` outlives it.
-std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level, const contract::WallClock& wall);
+DANNAN_API std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level, const contract::WallClock& wall);
 
 // A component's logger: the node's sink and the component's short scope
 // name, so every line says which component wrote it. Cheap to copy.
-class ScopedLogger {
+class DANNAN_API ScopedLogger {
  public:
   // A null sink is std::invalid_argument, naming the scope.
   ScopedLogger(std::shared_ptr<LogSink> sink, std::string scope);

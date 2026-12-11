@@ -17,12 +17,13 @@
 #include <vector>
 
 #include "dannan/crypto/ports.h"
+#include "dannan/export.h"
 #include "dannan/identity/certificate.h"
 
 namespace dannan::crypto {
 
 /// When a certificate is valid.
-struct Validity {
+struct DANNAN_API Validity {
   /// From when, in milliseconds since 1970; kept to the second.
   uint64_t not_before_unix_ms = 0;
   /// For how long.
@@ -35,7 +36,7 @@ using AltName = identity::AltName;
 /// Issues certificates and revocations, and checks them. Each call that makes a certificate throws
 /// std::invalid_argument for a key that is not of the signer's algorithm, a signer X.509 has no identifier
 /// for, or a negative validity.
-class Certificates {
+class DANNAN_API Certificates {
  public:
   virtual ~Certificates() = default;
   /// A CA certificate (CA:TRUE, pathlen 0) over `ca_key`, signed by itself.

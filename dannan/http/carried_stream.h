@@ -28,13 +28,6 @@
 
 namespace dannan::http::detail {
 
-// The items of a comma-separated list, trimmed; an empty one stays.
-std::vector<std::string> list_items(std::string_view list);
-// The items of a list field, over every line of it.
-std::vector<std::string> field_values(const Headers& headers, std::string_view name);
-// Whether `values` has `name`, whatever the case of either.
-bool names(const std::vector<std::string>& values, std::string_view name);
-
 // A connection handed over to another protocol: the state behind an UpgradedStream. Its state is
 // touched on the connection's strand alone, and every answer is posted to the caller's executor.
 class CarriedStream : public std::enable_shared_from_this<CarriedStream> {

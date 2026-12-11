@@ -13,6 +13,8 @@
 #include <optional>
 #include <string>
 
+#include "dannan/export.h"
+
 namespace dannan::crypto {
 class Entropy;
 }  // namespace dannan::crypto
@@ -23,7 +25,7 @@ namespace dannan::identity {
 // under the state path. Until protocol 25 it is self-chosen; from then it is
 // the certificate's. Ordered, because a simultaneous dial is settled by
 // which node id is lower.
-struct NodeId {
+struct DANNAN_API NodeId {
   std::array<uint8_t, 16> bytes{};
   auto operator<=>(const NodeId&) const = default;
 
@@ -35,9 +37,9 @@ struct NodeId {
 };
 
 // Thirty-two lowercase hex digits.
-std::string to_string(const NodeId&);
+DANNAN_API std::string to_string(const NodeId&);
 
-struct NodeIdHash {
+struct DANNAN_API NodeIdHash {
   size_t operator()(const NodeId& id) const noexcept;
 };
 

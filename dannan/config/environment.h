@@ -13,11 +13,13 @@
 #include <optional>
 #include <string>
 
+#include "dannan/export.h"
+
 namespace dannan::config {
 
 /// The process environment, from outside, so whatever reads a variable is tested without setting
 /// one on the test process. The root makes one and passes it to each thing that reads a variable.
-class Environment {
+class DANNAN_API Environment {
  public:
   virtual ~Environment() = default;
   /// A variable's value: nothing when unset; set but empty is an empty string.
@@ -25,7 +27,7 @@ class Environment {
 };
 
 /// The process's own variables: the real adapter, the root's to make.
-class ProcessEnvironment final : public Environment {
+class DANNAN_API ProcessEnvironment final : public Environment {
  public:
   std::optional<std::string> get(const std::string& name) const override;
 };

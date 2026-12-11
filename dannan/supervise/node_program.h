@@ -23,6 +23,7 @@
 #include "dannan/contract/completion.h"
 #include "dannan/crypto/relaxation.h"
 #include "dannan/crypto/suite.h"
+#include "dannan/export.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/node.h"
@@ -33,7 +34,7 @@ class Program;
 
 /// What a node binary is (0.12.0; TODO/2026-11-23-node-program.md, agreed with Lugh, Mimir, Kvasir
 /// and Louhi). Every hook is optional.
-struct ProgramSpec {
+struct DANNAN_API ProgramSpec {
   /// "lugh-node": in messages, --version and the log scope.
   std::string name;
   /// "LUGH": the prefix of every variable (LUGH_CLUSTER_LISTEN_PORT), and LUGH_CONFIG names the file.
@@ -76,7 +77,7 @@ struct ProgramSpec {
 };
 
 /// What the hosted root is given once its node has started. Every member is thread-safe.
-class Program {
+class DANNAN_API Program {
  public:
   virtual ~Program() = default;
   /// The helper's io context: a second listener (HTTPS, MySQL, RESP) runs on it.
@@ -115,7 +116,7 @@ class Program {
 /// node.drain_ms, node.status_ms and node.seconds, and the toggles init_custody, show_identity,
 /// version and help. The helper calls it itself; a binary's tests call it to declare exactly what
 /// the helper reads (Lugh's ask, 0.13.0).
-void add_program_settings(config::Reader& reader, const std::string& prefix);
+DANNAN_API void add_program_settings(config::Reader& reader, const std::string& prefix);
 
 /// Runs a node binary.
 ///
@@ -167,16 +168,16 @@ void add_program_settings(config::Reader& reader, const std::string& prefix);
 /// The node signs, seals and derives through `suite` (the binary's root makes it); the program
 /// builds the node's other ports (the clocks, the disk, the log sink) and outlives the node.
 /// @return the process's exit code.
-int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramSpec spec, std::function<void(Program&)> host);
+DANNAN_API int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramSpec spec, std::function<void(Program&)> host);
 
 /// Adds a listener's settings under `name`, so each program names its listeners alike:
 /// name.listen.address, name.listen.port, name.tls.certificate, name.tls.key and name.tls.ca, with
 /// their flags and variables under `prefix`.
 /// @param default_port the port when none is given, as listener_settings() is told too.
-void add_listener_settings(config::Reader& reader, const std::string& prefix, const std::string& name, uint16_t default_port);
+DANNAN_API void add_listener_settings(config::Reader& reader, const std::string& prefix, const std::string& name, uint16_t default_port);
 
 /// A listener's settings, as read.
-struct ListenerSettings {
+struct DANNAN_API ListenerSettings {
   /// The address to listen on; empty: the listener's own default.
   std::string address;
   /// The port.
@@ -188,13 +189,13 @@ struct ListenerSettings {
 /// Reads a listener's settings under `name`.
 /// @throws config::ConfigError for a port out of range, a certificate without its key or a key
 ///   without its certificate, or a ca without either.
-ListenerSettings listener_settings(const config::Settings& settings, const std::string& name, uint16_t default_port);
+DANNAN_API ListenerSettings listener_settings(const config::Settings& settings, const std::string& name, uint16_t default_port);
 
 /// Adds the toggle that refuses one of the program's Relaxations (0.15.0, the maintainer: "there
 /// shall be config to reject it"): `refuse` in the section tls.relaxations, under `name`; default no,
 /// with its flag and variable under `prefix`. `allows` is what the case lets through, for --help.
-void add_relaxation_setting(config::Reader& reader, const std::string& prefix, const std::string& name, const std::string& allows);
+DANNAN_API void add_relaxation_setting(config::Reader& reader, const std::string& prefix, const std::string& name, const std::string& allows);
 /// The Relaxation as read: `name` and `allows` as given, refused when its toggle says so.
-crypto::Relaxation relaxation_setting(const config::Settings& settings, const std::string& name, const std::string& allows);
+DANNAN_API crypto::Relaxation relaxation_setting(const config::Settings& settings, const std::string& name, const std::string& allows);
 
 }  // namespace dannan::supervise

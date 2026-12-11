@@ -23,6 +23,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::listen {
 
@@ -49,7 +50,7 @@ namespace dannan::listen {
 /// if (identity::verify_password(given, stored)) backoff.succeeded(key);
 /// else backoff.failed(key, time.now());
 /// @endcode
-class Backoff {
+class DANNAN_API Backoff {
  public:
   /// How the wait grows.
   struct Rules {

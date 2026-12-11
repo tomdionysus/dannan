@@ -18,6 +18,7 @@
 #include <string>
 
 #include "dannan/contract/completion.h"
+#include "dannan/export.h"
 #include "dannan/http/requester.h"
 
 namespace dannan::http {
@@ -32,7 +33,7 @@ namespace dannan::http {
 ///
 /// Letting the last reference go closes it, as close() does. It may outlive its server or client, but
 /// not the io context they ran on: let every reference go before that context.
-class UpgradedStream {
+class DANNAN_API UpgradedStream {
  public:
   virtual ~UpgradedStream() = default;
 
@@ -54,7 +55,7 @@ class UpgradedStream {
 };
 
 /// What a server answered to an upgrade asked for.
-struct ClientUpgrade {
+struct DANNAN_API ClientUpgrade {
   /// The answer's head; its body too where the server did not change protocol, held to
   /// ClientOptions::answer_limit.
   ClientResponse response;
@@ -63,7 +64,7 @@ struct ClientUpgrade {
 };
 
 /// Asks servers to change protocol. A port beside Requester, implemented by Client.
-class Upgrader {
+class DANNAN_API Upgrader {
  public:
   virtual ~Upgrader() = default;
   /// Sends `request` with `Upgrade: protocol` and `Connection: Upgrade`, all within `deadline`, which

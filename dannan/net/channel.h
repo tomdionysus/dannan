@@ -19,6 +19,7 @@
 
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/suite.h"
+#include "dannan/export.h"
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/identity/crypto.h"
@@ -81,13 +82,13 @@ inline constexpr size_t max_handshake_blob = 64 * 1024;
 inline constexpr size_t frame_header_size = 28;
 inline constexpr size_t frame_overhead = frame_header_size + 12 + 16;
 
-struct Endpoint {
+struct DANNAN_API Endpoint {
   std::string host;
   uint16_t port = 0;
   auto operator<=>(const Endpoint&) const = default;
 };
 
-struct WireVersions {
+struct DANNAN_API WireVersions {
   uint16_t min = min_wire_version;
   uint16_t max = max_wire_version;
 };
@@ -97,19 +98,19 @@ struct WireVersions {
 // broker or relay handed both ends, so a stray connection fails the
 // handshake rather than after it.
 enum class Purpose : uint8_t { ordinary = 0, punched = 1, relayed = 2 };
-const char* purpose_name(Purpose) noexcept;
+DANNAN_API const char* purpose_name(Purpose) noexcept;
 using PathToken = std::array<uint8_t, 16>;
 
 // What an acceptor of a punched or relayed connection expects of its
 // hello: the purpose, the token and who is at the other end.
-struct Expected {
+struct DANNAN_API Expected {
   Purpose purpose = Purpose::punched;
   PathToken token{};
   identity::NodeId peer;
 };
 
 // A node certificate and what it is checked against.
-struct CertificateCredential {
+struct DANNAN_API CertificateCredential {
   identity::Certificate ca;
   identity::Certificate own;
   /// The node key, PKCS#8 for the Suite's identity signer (key custody's), shared by copies.
@@ -122,7 +123,7 @@ struct CertificateCredential {
 // How a node proves itself and checks its peers: a cluster key, a certificate,
 // or both while a cluster moves from one to the other; and the Suite every
 // handshake and frame is made with.
-struct Credentials {
+struct DANNAN_API Credentials {
   Credentials() = default;
   /// A cluster key alone. `crypto` outlives what is made with these.
   Credentials(const crypto::Suite& crypto, identity::ClusterKey cluster_key) : suite(&crypto), key(std::move(cluster_key)) {}
@@ -150,26 +151,26 @@ struct Credentials {
 };
 
 // A handshake that did not authenticate or did not agree; the session ends.
-class HandshakeRefused : public std::runtime_error {
+class DANNAN_API HandshakeRefused : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
 };
 
 // A frame that is malformed, out of sequence, off its lane or class, or
 // fails authentication; the session ends.
-class FrameRefused : public std::runtime_error {
+class DANNAN_API FrameRefused : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
 };
 
-struct SessionKeys {
+struct DANNAN_API SessionKeys {
   std::array<uint8_t, 32> tx{};
   std::array<uint8_t, 32> rx{};
   std::array<uint8_t, 32> session_id{};
 };
 
 // A completed handshake, from one end.
-struct Established {
+struct DANNAN_API Established {
   membership::NodeRecord peer;
   Lane lane = Lane::control;
   size_t max_frame = 0;
@@ -186,12 +187,12 @@ struct Established {
 };
 
 // Throws std::invalid_argument unless 4 KiB <= size <= 4 MiB.
-void validate_frame_limit(size_t size);
+DANNAN_API void validate_frame_limit(size_t size);
 
 // The client's half. Construct, send hello_blob(), read the server's blob
 // (its u32 length checked against max_handshake_blob by the transport), and
 // pass its body to finish(). Single owner.
-class ClientHandshake {
+class DANNAN_API ClientHandshake {
  public:
   // Throws std::invalid_argument for a frame limit outside 4K..4M, a version
   // range this build does not speak, or a token without a purpose that takes
@@ -221,7 +222,7 @@ class ClientHandshake {
   Bytes _blob;
 };
 
-struct ServerReply {
+struct DANNAN_API ServerReply {
   // The ack as it goes on the wire, its u32 length first.
   Bytes response_blob;
   Established session;
@@ -236,10 +237,10 @@ struct ServerReply {
 // hello that does not authenticate or agree, std::invalid_argument for a
 // frame limit outside 4K..4M, std::logic_error for credentials without a
 // Suite.
-ServerReply server_handshake(const Credentials& credentials, const membership::NodeRecord& local, size_t max_frame, std::span<const uint8_t> hello,
-                             const Endpoint& remote, const Expected* expected = nullptr, std::optional<WireVersions> versions = std::nullopt);
+DANNAN_API ServerReply server_handshake(const Credentials& credentials, const membership::NodeRecord& local, size_t max_frame, std::span<const uint8_t> hello,
+                                        const Endpoint& remote, const Expected* expected = nullptr, std::optional<WireVersions> versions = std::nullopt);
 
-struct WireFragment {
+struct DANNAN_API WireFragment {
   uint64_t request_id = 0;
   sched::FrameType frame = sched::FrameType::control;
   MessageType type{};
@@ -249,7 +250,7 @@ struct WireFragment {
 };
 
 // Seals one direction's frames. Single owner: the session's writer.
-class FrameSealer {
+class DANNAN_API FrameSealer {
  public:
   // The table is the node's, shared by every session. Throws std::invalid_argument for a session
   // without a Suite or a table.
@@ -276,7 +277,7 @@ inline constexpr size_t pooled_frame_least = 16 * 1024;
 
 // Opens the other direction's frames, header first, so a bad frame is
 // refused before its body is read. Single owner: the session's reader.
-class FrameOpener {
+class DANNAN_API FrameOpener {
  public:
   // `buffers`, if given, is where an opened frame's bytes come from. Throws std::invalid_argument
   // for a session without a Suite or a table.

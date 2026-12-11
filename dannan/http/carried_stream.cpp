@@ -13,7 +13,6 @@
 #include <boost/asio/error.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/write.hpp>
-#include <boost/beast/core/string.hpp>
 #include <utility>
 
 namespace dannan::http::detail {
@@ -24,12 +23,6 @@ using contract::Fault;
 namespace {
 
 constexpr size_t max_piece = 64 * 1024;
-
-std::string_view trimmed(std::string_view text) {
-  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
-  while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.remove_suffix(1);
-  return text;
-}
 
 // What the caller holds: its going closes the connection, while the state lives on until the last
 // operation has ended.
@@ -55,28 +48,6 @@ class Handle final : public UpgradedStream {
 };
 
 }  // namespace
-
-std::vector<std::string> list_items(std::string_view list) {
-  std::vector<std::string> out;
-  for (;;) {
-    const auto comma = list.find(',');
-    out.emplace_back(trimmed(list.substr(0, comma)));
-    if (comma == std::string_view::npos) return out;
-    list.remove_prefix(comma + 1);
-  }
-}
-
-std::vector<std::string> field_values(const Headers& headers, std::string_view name) {
-  std::vector<std::string> out;
-  const auto range = headers.equal_range(name);
-  for (auto field = range.first; field != range.second; ++field)
-    for (auto& item : list_items(field->value())) out.push_back(std::move(item));
-  return out;
-}
-
-bool names(const std::vector<std::string>& values, std::string_view name) {
-  return std::any_of(values.begin(), values.end(), [name](const std::string& value) { return boost::beast::iequals(value, name); });
-}
 
 CarriedStream::CarriedStream(std::shared_ptr<listen::Stream> stream, const contract::TimeSource& time, asio::any_io_executor caller, std::string protocol,
                              std::string held, std::shared_ptr<void> keeps)

@@ -31,6 +31,7 @@
 
 #include "dannan/contract/time_source.h"
 #include "dannan/contract/unique_function.h"
+#include "dannan/export.h"
 #include "dannan/listen/carrier.h"
 
 namespace dannan::listen {
@@ -38,7 +39,7 @@ namespace dannan::listen {
 // A client certificate the peer presented, whatever its chain: the hosted system
 // judges it. `verified` says whether its chain checked out against the listener's
 // client bundle, and `reason` why not when it did not.
-struct ClientCertificate {
+struct DANNAN_API ClientCertificate {
   // SHA-256 over the certificate's DER: RFC 8705's x5t#S256.
   std::array<uint8_t, 32> thumbprint{};
   // RFC 2253.
@@ -58,7 +59,7 @@ struct ServerTls;
 // executor its listener was started with, and like a socket is used there: every
 // member but send(), close(), abort() and the readers of what was negotiated is
 // called on its executor. send(), close() and abort() may be called from anywhere.
-class Stream : public std::enable_shared_from_this<Stream> {
+class DANNAN_API Stream : public std::enable_shared_from_this<Stream> {
  public:
   using executor_type = boost::asio::any_io_executor;
   using Socket = boost::asio::ip::tcp::socket;

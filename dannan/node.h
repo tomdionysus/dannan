@@ -24,6 +24,7 @@
 
 #include "dannan/context.h"
 #include "dannan/crypto/suite.h"
+#include "dannan/export.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/identity/sealed_counters.h"
 #include "dannan/membership/agreed_roster.h"
@@ -52,7 +53,7 @@ namespace dannan {
 
 /// Everything a Node is built with. Every field has a working default but the state path and a key
 /// (or a certificate); config::node_config() makes one from the shared cluster.* settings.
-struct NodeConfig {
+struct DANNAN_API NodeConfig {
   /// The node's state directory: the lock, the node id, the roster, telemetry, the inbound answer.
   std::filesystem::path state_path;
   /// The cluster key every node shares (version 1 of the wire), loaded by the root
@@ -334,7 +335,7 @@ struct NodeConfig {
 /// `hosted`, the parts only the hosted system knows of (its caches), which shrink with them. A hosted
 /// system with such parts calls this first, before building anything sized from them; without any,
 /// the node calls it for itself. The node logs the warning.
-void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPart>& hosted);
+DANNAN_API void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPart>& hosted);
 
 /// Dannan's node: the control plane assembled, and the hosted system's Context.
 ///
@@ -365,7 +366,7 @@ void fit_memory_limit(NodeConfig& config, std::vector<sched::MemoryPart>& hosted
 /// // ... run io on its threads; at the end:
 /// node.stop();
 /// @endcode
-class Node final : public Context {
+class DANNAN_API Node final : public Context {
  public:
   /// Takes the state lock and reads the node's state.
   /// @throws std::runtime_error if the path is in use or a state file is corrupt.

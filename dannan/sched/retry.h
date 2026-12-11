@@ -15,6 +15,7 @@
 #include <optional>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::sched {
 
@@ -22,7 +23,7 @@ namespace dannan::sched {
 // exponential backoff to a ceiling, a failure budget over a window, and a
 // terminal parked outcome that hands the item to an operator instead of
 // retrying for ever (discipline 2). The policy is data; the state is per item.
-struct RetryPolicy {
+struct DANNAN_API RetryPolicy {
   // More than this many failures inside `failure_window` parks the item.
   size_t max_failures_in_window = 5;
   std::chrono::milliseconds failure_window = std::chrono::minutes(10);
@@ -44,7 +45,7 @@ struct RetryPolicy {
 
 // One item's retry state. Time comes from the caller's injected source.
 // Single owner.
-class RetryState {
+class DANNAN_API RetryState {
  public:
   using TimePoint = contract::TimePoint;
 

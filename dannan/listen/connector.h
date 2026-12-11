@@ -25,6 +25,7 @@
 #include "dannan/config/environment.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/listen/stream.h"
 
@@ -42,7 +43,7 @@ struct ConnectAttempt;
 // The CAs a connection's server is checked against, read once and kept in memory, so
 // a bad bundle is found when this is made, not at the first connection, and no
 // handshake reads a file (Lugh's review). Thread-safe.
-class ClientTrust {
+class DANNAN_API ClientTrust {
  public:
   /// A PEM bundle of the CAs trusted, and or a hashed directory of them (c_rehash's). Throws
   /// std::invalid_argument when neither is named, and std::runtime_error naming the path when
@@ -92,7 +93,7 @@ enum class ServerVerify : uint8_t {
 // `server_name` (a DNS name with one wildcard label at most; an IP literal against the
 // certificate's IP addresses, and then no SNI is sent, RFC 6066 section 3); every check is
 // the caller's to change. No OCSP or CRL check (Lugh's review).
-struct ClientTls {
+struct DANNAN_API ClientTls {
   // The CAs a chain is checked against, the caller's to name: the system's are
   // ClientTrust(environment), made once and shared. None under chain_and_name or chain_only
   // refuses the connection, saying so; under record_only and none it may be left out.
@@ -126,7 +127,7 @@ struct ClientTls {
   std::vector<std::string> alpn;
 };
 
-struct ConnectorConfig {
+struct DANNAN_API ConnectorConfig {
   // Names the connector in its counters and its streams (Stream::listener()).
   std::string name;
   // How long a clean close may take before the socket goes anyway.
@@ -155,7 +156,7 @@ struct ConnectorConfig {
 // refused_connect, handshakes_failed and timed_out (a handshake cut short by the
 // deadline is timed out); one refused before it starts (its TLS could not be set up) or
 // told that the connector closed is in none.
-struct ConnectorCounters {
+struct DANNAN_API ConnectorCounters {
   uint64_t attempts = 0;
   uint64_t connected = 0;
   uint64_t refused_resolve = 0;
@@ -170,7 +171,7 @@ struct ConnectorCounters {
 
 // Connects out. Connecting only: reconnect policy and backoff are the caller's protocol
 // state. Thread-safe.
-class StreamConnector {
+class DANNAN_API StreamConnector {
  public:
   using Connected = std::function<void(std::shared_ptr<Stream>, std::string)>;
 

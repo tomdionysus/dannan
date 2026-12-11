@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/sched/class_waits.h"
 #include "dannan/sched/work.h"
 
@@ -58,7 +59,7 @@ inline constexpr uint16_t ilmarinen_owners_first = hosted_owner_base + 16;
 static_assert(dagda_owners_first > hosted_owner_base && dagda_owners_last < ilmarinen_owners_first, "hosted owner ranges overlap");
 
 /// The ledger as it stands, for Status.
-struct RetainedMemoryStats {
+struct DANNAN_API RetainedMemoryStats {
   /// The total budget.
   uint64_t capacity_bytes = 0;
   /// Headroom only control may use.
@@ -117,7 +118,7 @@ struct RetainedMemoryStats {
 /// heads, leases and calls (law 1).
 /// Reclaimable memory may borrow idle headroom only with a shed callback, which a higher class that
 /// would otherwise wait calls before waiting. Thread-safe.
-class RetainedMemoryLedger {
+class DANNAN_API RetainedMemoryLedger {
   /// @cond internal
   struct Anchor;
   /// @endcond
