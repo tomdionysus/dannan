@@ -35,14 +35,10 @@ the tag (COMPLETED.md).
   - The comparison was tried on the old `caspaxos.cpp`: it finds the fault, but as the library's
     `std::__equal<false>::equal<unsigned char const*, char const*>`, not as our line 902. So our lines alone prove nothing, and the library's
     functions are read too. No other file has a compare that mixes the two types.
-  - Read and harmless: copies of a byte and `std::regex` (which `reach/upnp.cpp` alone uses, with ASCII ranges only) in the standard library; most of
-    Beast's HTTP parser; the string hash; Asio's `getaddrinfo`; Boost.JSON's serializer, UTF-8, pointer, small string, number formatting and most
-    of its parser, its SSE2 code included, which only x86-64 compiles and so was read, not compared.
-  - **One place in Boost.JSON does depend on the sign:** `detail/charconv/detail/parser.hpp:94` compares with `-capital_exp_char`, so a byte of 0xBB
-    where a number begins is taken for 0 if `char` is signed. To be read: whether the JSON parser can hand it such a byte.
-  - **Left to read** (headers in `build/wt-move/build/boost-read/`): that caller, `basic_parser_impl.hpp` 724, 978 and 2876, Beast's `basic_parser.ipp`
-    340-440 and 600-690. The list for the coordinating session, `build/wt-move/build/char-sign-read.md`, claims more than was opened in a few
-    lines (streams, `to_chars`, `char_traits`, regex's classes) and is corrected before it is sent.
+  - The library's places are all read too (the standard library, Beast, Asio, Boost.JSON and its SSE2 code, which only x86-64 compiles and so was
+    read, not compared): harmless. One depends on the sign and cannot be reached by us: Boost.JSON's `detail/charconv/detail/parser.hpp:94` takes
+    a byte of 0xBB at a number's start for 0 where `char` is signed; its one caller is under precise number parsing, which we never ask for, and
+    hands it only text already scanned as a number. What was read in each file: `build/wt-move/build/char-sign-read.md`.
 - **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the whole suite as plain arm64 (`/root/dannan-plain.log`, ends in
   DONE, 1955 expected). The coordinating session then gets every file that differs and what was read in each, the harmless ones too.
 - **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
