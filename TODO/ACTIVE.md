@@ -4,8 +4,18 @@ Last updated: 2026-12-11, 03:55Z by the build machines' clock (about).
 
 **In progress:**
 - 0.14.2's packages: CI run 48706809203 on main (CodeQL 48706809177).
-- The mends' first build, build-1, 2 cores claimed until 05:12Z: d8310d6 did not compile (`NameBefore` in registers.cpp), being mended; in `/root/dannan-txn`, by `/root/dannan-txn-run.sh <step> <filter or ->`
-  (logs `build/t-<step>.log`, `-build.log`, `-run.log`; the step is `mends`, a build only). Next there: the tests concerned, then the whole suite.
+- The mends' build, build-1, 2 cores claimed until 05:12Z: 070897f in `/root/dannan-txn` (d8310d6 lacked an include), by
+  `/root/dannan-txn-run.sh <step> <filter or ->` (logs `build/t-<step>.log`, `-build.log`, `-run.log`; the step is `mends`, a build only).
+  Next there: the tests concerned, then the whole suite.
+- In `build/wt-crypto`, not committed, two commits to be:
+  - `tools/ci.sh check` passed on an empty file list, as in a tree without its .git (Louhi's finding; ours had the fault). An empty list
+    now fails and the counts are printed. To show: a tree without .git, old green and new red (`build/ci/nogit`), and the real tree.
+    0.14.2's gate on the Pi never ran this step, so its format rests on hosted CI, whose log has no count: run the mended check over
+    0.14.2's tree and give the coordinating session the number with the staging report.
+  - A refused certificate says what was found, RSA only where it is RSA (Aonbharr through the coordinating session, 2026-12-11):
+    `identity::refused_algorithm`. The tests are in the tree (`Certificate.ARefusedAlgorithmIsNamedForWhatItIs`,
+    `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`); the code is in `build/refusal_code.py`, not applied, so that
+    they can be seen red first (with a stub that returns nothing). Then the CHANGELOG.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2 is tagged** (e29872a; tag and main on both remotes, 03:35Z; COMPLETED.md). Left: take the two `deb` artefacts, stage both
