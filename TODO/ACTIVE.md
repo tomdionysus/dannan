@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:55Z by the build machines' clock.
+Last updated: 2026-12-11, 13:57Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -72,13 +72,22 @@ A first search of our tests (loops named by round, attempt or seed; others not y
 - **Real races run in rounds and not forced, to be made forced tests, each red without its rule:** `Completion.AFinishRacingTheDeadlineAnswersExactlyOnce`
   (200), `Client.SimultaneousDialsSettleOnTheLowerIdsSession` (5), `Client.ACallInASimultaneousConnectComesThrough` (10),
   `Session.ClosingFromAnotherThreadMidTransferIsSafe` (20), the churn test at `node_test.cpp:355` (12),
-  `Node.ARestartOnASharedIoContextLeavesNothingBehind` (3); `Hlc.ManyThreadsGetDistinctStampsEachIncreasing` (8 threads, 20,000 each) is to be judged.
+  `Node.ARestartOnASharedIoContextLeavesNothingBehind` (3); `Hlc.ManyThreadsGetDistinctStampsEachIncreasing` (8 threads, 20,000 each).
 - **Sweeps over seeds in the simulations** (each seed another fixed order of messages and faults, the same every time):
-  `Agreement.RacingProposersNeverBothWin` (3000), the rest 4 to 150. Whether they stay is the maintainer's to say; nothing is cut before that.
-- The mend of the moved names does not wait on this and shares no commit with it.
+  `Agreement.RacingProposersNeverBothWin` (3000), the rest 4 to 150. They give way to named orders: asked by another project about the
+  same kind of test, the maintainer said "No, do some actual engineering please" (relayed by the coordinating session, 2026-12-11).
+  - One order for each case of the protocol, red with its rule taken out: each rule that keeps two proposers from both winning; each point
+    where a message is lost, doubled, late or overtaken; each restart between a promise and an accept; a move met half done; a member
+    added or gone in between. A rule that no order turns red without is itself a finding, and is told.
+  - The list of orders goes to the coordinating session before any is written.
+  - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
+    deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
+- `Hlc.ManyThreads...` becomes two threads made to meet at the step where a stamp is taken; TSan covers the rest.
+- Fuzzing at a release stays, once, with its time limit.
+- **When:** the first work after 0.15.0's tag, which it does not hold. The mend of the moved names comes first and shares no commit with it.
+  A real fault found by a forced test is told to the coordinating session before 0.16.0 goes on.
 
 **Open questions:**
-- Whether the simulations' seed sweeps stay, are cut, or give way to named orders: asked with the 0.14.3 question.
 - Whether 0.14.3 is made for the moved names: the maintainer is asked once the mend is proven.
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
   cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
