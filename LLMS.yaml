@@ -202,18 +202,31 @@ interfaces:
       Linearizable registers, changed by a function of their present value and
       committed by a majority of a named set of nodes, with no leader (CASPaxos). The
       hosted system gives the store that keeps each node's part, or uses the
-      one in memory.
+      one in memory. Several names, in any slots, can be changed together, all or
+      none. Admission keeps the sets that serve the slots in step with the
+      cluster's members.
     requirements:
       - A majority of the set can be reached. The minority side of a split is told that it cannot commit.
     limits:
       - name: Slots
         value: 8192
         description: The most a cluster's table may have.
+      - name: Parts of one transaction
+        value: 256
+        description: The most names one atomic change may take.
     specification:
       - path: dannan/agree/agreement.h
         authority: normative
       - path: dannan/agree/registers.h
         authority: normative
+      - path: dannan/agree/transaction.h
+        authority: normative
+      - path: dannan/agree/admission.h
+        authority: normative
+      - path: docs/guide/transactions.md
+        authority: informative
+      - path: docs/guide/admission.md
+        authority: informative
       - path: TODO/2026-11-15-agreement-design.md
         authority: informative
   - name: Node wire protocol
@@ -505,7 +518,7 @@ components:
     path: dannan/identity/
     interfaces: [Operator tools]
   - name: Agreement
-    description: Registers agreed by a majority, with no leader.
+    description: Registers agreed by a majority with no leader, atomic changes over several, and the sets that serve them.
     path: dannan/agree/
     interfaces: [Agreement]
   - name: Placement
@@ -554,7 +567,7 @@ documentation:
     path: docs/guide/index.md
     kind: guide
     authority: informative
-    description: Nodes, membership, founding, the clocks, delivery, faults and settings, each on a page of its own.
+    description: Nodes, membership, founding, the clocks, delivery, transactions, admission, faults and settings, each on a page of its own.
   - title: Principles and laws
     path: docs/principles-and-laws.md
     kind: design
@@ -577,6 +590,7 @@ documentation:
   - title: Packaging and the ABI
     path: docs/packaging.md
     kind: guide
+    description: The packages, what the library exports, and what stays compatible within a minor release.
   - title: The operator tools' manual pages
     path: docs/man/
     kind: reference
