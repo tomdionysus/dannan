@@ -38,9 +38,10 @@
   the consumer's `find_package(dannan)` refuse an older one, and the packages depend on
   `libssl-dev (>= 3.5)` (Ilmarinen's audit).
 - Breaking: the library exports its interface alone, which its headers mark `DANNAN_API`, and the
-  Boost.JSON it carries for the stack (`dannan/json/json.h`); every other symbol is hidden. A program that uses what the documentation describes links as before. One that
-  named something in a `detail` namespace does not, and `dannan/listen/detail.h` is no longer
-  installed (docs/packaging.md, "The ABI").
+  Boost.JSON it carries for the stack (`dannan/json/json.h`); every other symbol is hidden. A program
+  that uses what the documentation describes links as before. One that named something in a `detail`
+  namespace does not, and `dannan/listen/detail.h` and the request target's checks in `http::detail`
+  are no longer installed (docs/packaging.md, "The ABI").
 - `identity::free_of_rsa`, and so TLS's chain check, accepts ML-DSA and SLH-DSA keys and
   signatures (the pure parameter sets) beside ECDSA, Ed25519 and Ed448.
 - Fixed: a certificate of an algorithm the stack does not take was refused as RSA, whatever it was.
@@ -276,6 +277,11 @@
 
 ### Adopting 0.15.0
 
+- **The whole cluster moves at once, and not back.** docs/upgrading.md has the steps in order: what to do
+  before the outage, the restart, and what to check after it.
+- **Rebuild.** The library package is libdannan0.15, and a program moves its pin to 0.15.0 in one step.
+  The entries marked Breaking above are what may need a change; most are a port or a Suite that the
+  composition root now passes.
 - **The hybrid clock can refuse.** `Context::hlc().now()` throws `contract::ClockOutOfBounds` while this
   node's stamps are more than `cluster.hlc_max_ahead_ms` (5000) ahead of its own wall clock, as it
   already did while its clock was out of bounds against its peers. It comes of a wall clock set back:
