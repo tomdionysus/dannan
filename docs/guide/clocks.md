@@ -29,7 +29,7 @@ and a counter, packed into one number. A stamp is always after every stamp the n
 received, stays close to wall time, and is never repeated, not even across a restart. So a
 last-writer-wins register, or a commit order, can trust it.
 
-Two rules keep it honest:
+Three rules keep it honest:
 
 - **Admit before applying.** A node that receives a stamp from a peer calls `admit` before it
   applies what the stamp carries. A stamp more than five seconds ahead of this node's wall time is
@@ -38,9 +38,16 @@ Two rules keep it honest:
   If its own clock is more than two seconds off more than half of the agreed roster, it stops
   issuing stamps (`now()` throws), and its health reads not ready, until it is back. One or two nodes
   can never form that majority against themselves.
+- **A node whose stamps are too far ahead issues nothing.** Stamps never go back, so a node whose wall
+  clock was a minute fast, and is then put right, would go on from its fast stamps, and every peer would
+  refuse them. So when its next stamp would be more than five seconds past its own wall time, `now()`
+  throws at once, saying by how much, until real time catches up (0.15.0). Whatever needs a new stamp,
+  a transaction for one, fails on that node for that long. Reads go on, its peers' stamps are still
+  judged and taken, the other nodes notice nothing, and its health reads degraded, saying why.
 
 Why a persisted ceiling: a stamp is never issued past a ceiling written to disk, so a node that
-restarts begins after every stamp it issued before, even if the wall was set back meanwhile. The
+restarts begins after every stamp it issued before, even if the wall was set back meanwhile. So a
+restart does not shorten the third rule's wait: deleting the ceiling would, and would let stamps repeat. The
 ceiling is written only while stamps are issued: an idle node writes nothing.
 
 ## Where to read on

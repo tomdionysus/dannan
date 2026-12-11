@@ -162,7 +162,8 @@ class Nodes {
   /// Whether this node's clock is within bounds: false while its offset is past
   /// NodeConfig::clock_offset_bound against more than half of the agreed roster, itself counted at
   /// zero, and then it issues no hybrid-clock stamp (hlc().now() throws
-  /// contract::ClockOutOfBounds).
+  /// contract::ClockOutOfBounds). True says the clock is right, not that stamps are issued: a node
+  /// that was far fast issues none for a while after (contract::HlcClock::issuing()).
   virtual bool clock_in_bounds() const = 0;
   /// The identity association resets held.
   virtual std::vector<membership::IdentityReset> identity_resets() const = 0;

@@ -646,6 +646,8 @@ class Node final : public Context {
   status::Health _advertised_health = status::Health::ready;
   // Whether this node's record says it is leaving (dannan.leaving): the same step's own.
   bool _advertised_leaving = false;
+  // Whether its stamps were too far ahead of its clock to issue one: the same step's own.
+  bool _stamps_ahead = false;
   std::optional<contract::TimePoint> _worse_since;
   status::ActivityClocks _activity;
   status::Observations _observations;

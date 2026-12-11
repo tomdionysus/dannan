@@ -2473,7 +2473,8 @@ TEST(Node, TheOthersCarryOnWithoutTheSeed) {
 
 // The node's hybrid clock (the HLC design): on the Context, its ceiling in a durable file when the
 // node has no key custody, its counts on Diagnostics, and every stamp after a restart later than
-// every stamp before, the wall set back between.
+// every stamp before, the wall set back between. Changed for 0.15.0's rule (the maintainer,
+// 2026-12-11): set back past hlc_max_ahead, none is issued until the wall is near enough.
 TEST(Node, ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack) {
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
@@ -2494,6 +2495,8 @@ TEST(Node, ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack) {
   Io io;
   auto settings = config(dir.path() / "a", key);
   Node node(io.context, io.root.ports({.wall = &wall}), settings);
+  EXPECT_THROW((void)node.context().hlc().now(), contract::ClockOutOfBounds);
+  wall.advance(60s);
   EXPECT_GT(node.context().hlc().now(), before);
 }
 
