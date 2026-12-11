@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 14:50Z by the build machines' clock.
+Last updated: 2026-12-11, 14:52Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -33,8 +33,13 @@ the tag (COMPLETED.md).
   - Our 133 lines are read: each compares with an ASCII constant, copies a char, or casts it to `unsigned char` first. Harmless. The constant data told
     as different in five files is the compiler's own numbering of its constants (`C.77.0` against `C.76.0`), seen in the part printed for each.
   - The comparison was tried on the old `caspaxos.cpp`: it finds the fault, but as the library's
-    `std::__equal<false>::equal<unsigned char const*, char const*>`, not as our line 902. **So our lines alone prove nothing: each library function that
-    mixes the two types is to be read by its callers.** That, `std::regex`, and Boost's JSON, HTTP and hash functions are what is left to read.
+    `std::__equal<false>::equal<unsigned char const*, char const*>`, not as our line 902. So our lines alone prove nothing, and the library's
+    functions are read too. No other file has a compare that mixes the two types.
+  - Read and harmless: the standard library's (copies of a byte; `std::regex`, which `reach/upnp.cpp` alone uses, with ASCII ranges only), Beast's
+    HTTP parser, the string hash, Boost.JSON's `digest` (a hash inside one process). What was read in each file:
+    `build/wt-move/build/char-sign-read.md`, which is the list the coordinating session asked for.
+  - **Left to read:** Boost.JSON's parser, serializer, pointer and small string, and Asio's `getaddrinfo` (copies of the headers in
+    `build/wt-move/build/boost-read/`). The x86-64-only code (Boost.JSON's SSE2) is not in an arm64 comparison: the hosted jobs' suites cover it.
 - **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the whole suite as plain arm64 (`/root/dannan-plain.log`, ends in
   DONE, 1955 expected). The coordinating session then gets every file that differs and what was read in each, the harmless ones too.
 - **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
