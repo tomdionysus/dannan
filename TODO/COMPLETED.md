@@ -4,6 +4,12 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0: the gate's fuzzing (2026-12-11)
+
+clang 19's libFuzzer with AddressSanitizer and UBSan, the library instrumented too, 5 minutes a target, two at a time, on the code of
+3be8e1f: all six ended with exit 0 and no finding. Runs: dns 2,386,032, agree 710,265, handshake 232,784, level0 530,999, records 562,407,
+zlib 1,430,924.
+
 ## 0.15.0: the changelog, the docs target and the format check (2026-12-11)
 
 - **The changelog against the code.** The 0.15.0 section was compared with what 0.14.2 exports and declares and this tree does not:
