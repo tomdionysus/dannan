@@ -6,6 +6,8 @@ only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `f
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
 are known but for one (`ASlotMovesOnto*`). The eleven reds still to run wait for a green head, as they prove nothing before it. A
 timing run of a slot's move against its writers (`Duel.*`, a temporary test) is on build-3, under a claim of two cores.
+The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
+not yet built; the closed-core helper and the sweep come next there.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. The last cause, from the timing run; then all eleven reported to the coordinating session in one message, grouped; then the mends,
