@@ -11,9 +11,11 @@ Last updated: 2026-12-11, 13:20Z by the build machines' clock.
   choice, and whether it can slow or lose a relayed call with one new end; (2) how B and C find each other again through A after B restarts, and
   whether a stale session or route at C or A can live on, how long, and what ends it; (3) whether the relay has a limit that a restarted
   end uses up and does not give back; (4) which metric or log line, readable without a restart, tells these apart; and the same for 0.15.0.
-- Known: from 0.14.0 to 0.14.2 the library changed in the HTTP server alone (changes of three lines or fewer still to check). From 0.13.1 to
-  0.14.0: `net/assembler`, `net/session`, `net/outbound.h`, `sched/retained_memory`, and Boost 1.83 to 1.92. 0.15.0 changes `reach/paths`,
-  `net/channel`, `net/client`, `net/server` and `node.cpp` as well.
+- Versions (Ilmarinen, 13:25Z): A and C run 0.14.1; B ran 0.14.1 and runs 0.14.2 since 12:13Z, that library alone replaced (Dagda 0.7.0's library
+  and the host program unchanged, built against 0.14.1's headers). Processes running since: A 12-10 11:25Z, B 12-11 12:13Z, C 12-06 20:53Z.
+- So (1) is settled: 0.14.1 to 0.14.2 changes `http/server.cpp`, `http/server.h` and the version alone; nothing of sessions, relaying, credit,
+  priorities, timers or paths. Left: B's restart (2, 3), the metrics (4), and whether 0.15.0 makes any of it worse. 0.15.0 changes
+  `reach/paths`, `net/channel`, `net/client`, `net/server` and `node.cpp`. Read 0.14.2 in `build/wt-http`.
 
 **In progress:**
 - **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 is under way. The gate
