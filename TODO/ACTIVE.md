@@ -3,7 +3,6 @@
 Last updated: 2026-12-11, 13:13Z by the build machines' clock.
 
 **In progress:**
-- **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
 - **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 is under way. The gate
   passed whole on c8eda8e's code (COMPLETED.md).
 - **Main is merged on this machine only** (53315683, `build/wt-main`, its tree develop's); neither it nor a tag is pushed.
@@ -189,7 +188,6 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
-- **Ilmarinen, Manannan, Aonbharr**: 0.14.2 on apt.
 - **Lir**: atomic commit (0.15.0), then the prefix guard and the fanout item (0.16.0; it builds nothing until they ship); the
   helper's retire command and DTLS/UDP after them.
 - **Mimir**: atomic commit and node admission (0.15.0); the Registers slot function (0.16.0);
@@ -236,7 +234,7 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - ChildProcess.ChildrenStartOnManyThreadsAtOnce, a TSan hang (CI run 44116803795).
 
 **Told by or owed to other sessions**
-- The coordinating session: 0.14.2's sha256s, then the readiness answer's design, then word of a green head.
+- The coordinating session: the readiness answer's design, then word of a green head.
 - Mimir: **an answer on values of 512 MiB**, the maintainer's word being that Mimir takes what Redis takes. `max_value` is 256 MiB,
   compiled in (agree/wire.h); a session's `max_message_bytes` is 128 MiB and its outbound bound 120 MiB, the node's to set; an accept
   goes whole, a fetch in 1 MiB pieces; a space serves one request at a time. So settings alone cannot do it. On 0.14.1, 8 MiB commits
@@ -374,7 +372,7 @@ once they are on apt.
 
 ## State
 
-- **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
+- **Releases:** 0.14.2 is the last release and the newest on apt, for both architectures. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
 - **Worktrees,** under `build/`: `wt-land` (`feature/exports`, landed; its `build/` holds the scripts); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-0142` (the held
   recovery patch); `wt-main` (main, merged for 0.15.0 and not pushed). The main checkout is on develop.

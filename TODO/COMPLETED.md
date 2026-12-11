@@ -281,6 +281,8 @@ alert. A TLS handshake with ML-DSA-65 certificates and X25519MLKEM768 was covere
 
 ## 0.14.2, 2026-12-11: an HTTP server no longer loses its places
 
+**On apt, seen 2026-12-11:** all ten packages are in the live index with the staged sums.
+
 **Staged and reported, 2026-12-11.** Ten debs, arm64 and amd64, in `tomcully-apt/incoming/dannan/0.14.2/`; the sums checked by the
 coordinating session. CI 48706809203 and CodeQL 48706809177 green on e29872a. The packaged arm64 libraries of 0.14.1 (apt) and 0.14.2
 compared as the gate does, headers given: abidiff exit 0, nothing removed, changed or added. Without the headers it exits 4 for the private
