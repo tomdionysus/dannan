@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 08:50Z by the build machines' clock.
+Last updated: 2026-12-11, 08:53Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -8,16 +8,16 @@ Last updated: 2026-12-11, 08:50Z by the build machines' clock.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
 - **Waiting for Dagda's link check, part 2,** the real link of every target, before the suite and the tag. Part 1 passed (08:20Z): of 187
   symbols needed 178 are exported, none is hidden, 9 are gone by a change of the API.
-- **The changelog against the code: done** (COMPLETED.md). Defaults compared too: only `net::max_handshake_blob` (16 KiB, now 64 KiB) is not
-  named; to add.
+- **The changelog against the code: done** (COMPLETED.md). `net::max_handshake_blob`'s entry is written with the mend below.
 - **A fault 0.15.0 brings in, found by reading (08:48Z), being mended test first in `build/wt-land`, uncommitted:** a transaction's record is
   never told by a notice (`notify()`, agreement.cpp:757), but `recover()` hands it to the host's `on_register` (`Recovering::caught()`, :2151)
   and anti-entropy folds it into the page's digest and tells it as a repair notice (`Repair::round()`, :2408). So a hosted system is given
   Dannan's own records, and a record that stands makes a whole slot repaired every other round. No value is lost. The mend: both leave reserved
   names out of the digest and of what is handed over; the acceptor is still caught up on them.
-  - Tests written, not yet run: `RecordsLeft.AreCaughtUpByRecoveryAndNotHandedOver` and `RecordsLeft.AreNoDifferenceToAntiEntropyAndNotToldByARepair`
-    (agree_transaction_sweep_test.cpp, seeds 135 and 136). Next: see both fail, mend, see them pass, with the agree suites; say it in
-    agreement.h (`Recovered`, `ServeOptions::anti_entropy`), the changelog's transactions entry and docs/guide/transactions.md.
+  - Written, not yet built: the tests `RecordsLeft.AreCaughtUpByRecoveryAndNotHandedOver` and
+    `RecordsLeft.AreNoDifferenceToAntiEntropyAndNotToldByARepair` (agree_transaction_sweep_test.cpp, seeds 135 and 136), the mend, agreement.h's
+    comments (an intent may reach the host too), the guide and the changelog. Next: see both fail on `build/red-tree` (the same tree without the
+    mend), then pass in `build/wt-land`, with the agree suites; land and push.
   - Build in `/root/dannan-crypto`, **not build-1's `/root/dannan-exports`, which Dagda links against until 10:42Z**.
   - The sanitizer runs under way have the code without it: once they end, their trees are synced, built on, and the agree, transaction and
     simulation suites run again in each.
@@ -25,10 +25,8 @@ Last updated: 2026-12-11, 08:50Z by the build machines' clock.
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
 - **The gate on this branch's head is under way** (code of 3be8e1f; since then comments in `ports.h`, `node.h` and `context.h`, and `.clang-format`). Trees `/root/dannan-0150-gate` on
   each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
-  - running: TSan on build-2 (claim "tsan", `gate-tsan.log`); ASan with UBSan on build-3 ("asan", `gate-asan.log`); the six fuzz targets on
-    build-1 ("fuzz", `gate-fuzz.sh 300`, `gate-fuzz.log`): clang's libFuzzer, the library instrumented too, 5 minutes each; dns (2,386,032
-    runs), agree (710,265), handshake (232,784) and level0 (530,999) ended with no finding, records and zlib run;
-  - passed (COMPLETED.md): the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
+  - running: TSan on build-2 (claim "tsan", `gate-tsan.log`); ASan with UBSan on build-3 ("asan", `gate-asan.log`);
+  - passed (COMPLETED.md): the six fuzz targets; the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
     19 and 22;
   - to run: the full suite, arm64 release, warnings as errors, after part 2 of Dagda's link; the CI steps in a trixie container;
   - then the report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
