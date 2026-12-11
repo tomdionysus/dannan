@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:20Z by the build machines' clock.
+Last updated: 2026-12-11, 06:24Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -9,8 +9,7 @@ Last updated: 2026-12-11, 06:20Z by the build machines' clock.
 - **The atomic commit head, `build/wt-atomic` (local only), is green** at e0651e5 (COMPLETED.md; the coordinating session has the counts). Since:
   d380d37, a line of a test, and aa7a6bd, the one-round test. **The reds are all judged but for three things** (COMPLETED.md, "each rule
   taken out"), which run on build-3, claim "main":
-  - Queue `seven` (`build/admission_again.sh`): ad2 and ad3 judged, as expected; left is its run on the head, all `Admission.*`. Then commit the
-    sharpened `Admission.NoSetWanted*`.
+  - Queue `seven` is done: ad2 and ad3 as expected, the head 21 of 21; the sharpened `Admission.NoSetWanted*` is committed (fe55fee).
   - **`Sweep.ASlotIsSweptByTheNodes*` stays green without the sweep's membership rule**, as a former member's state does not count either.
     `ASlotTheCallerSaysIsServedElsewhere*` (seed 134, not committed) rests on that rule alone.
   - **Two of the three `TransactionProof.*` stay green on p5broken** (`AStepwiseOwner*`, `ASnapshotOfTwoParts*`), though tests of their own
@@ -21,9 +20,7 @@ Last updated: 2026-12-11, 06:20Z by the build machines' clock.
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
   alone; one made for another reason takes it along.
-- **Step 7, the HTTP upgrade** (`feature/http-upgrade`, `build/wt-upgrade`, local only): green and its reds judged (COMPLETED.md). Three commits,
-  rebased onto this branch at 75160ef: the upgrade, the client's interim answers, the tests of a stop or a failure around the answer. Left: the
-  docs target on the landed tree; land them here and push; Ilmarinen's answer on the shape (told 05:35Z).
+- **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
   tests record what the code does already, so none was red first.
@@ -187,23 +184,7 @@ and the rest).
 6. **Hidden symbol visibility.** Hidden by default, `DANNAN_API` on the interface (Decisions); drop the abi suppressions this
    makes unneeded; a build check that fails on an exported internal name. Prepared, git-ignored, in `build/wt-atomic/build/`
    (`mark_exports.py`, `export-step/`); applied on its own commit once step 4 has landed, and the check seen to fail once.
-7. **U1: HTTP/1.1 Upgrade**, RFC 9110 7.8 and 15.2.2. Ilmarinen's ask; its plan is
-   `ilmarinen TODO/2026-12-07-ssh.md`. If the Stream's shape changes, tell Ilmarinen before it
-   lands.
-   - **Server: `Exchange::upgrade(protocol, done(Stream))`.** Writes the 101 with Upgrade and
-     Connection: Upgrade; hands over the connection, its TLS session and any bytes read past the
-     head; leaves keep-alive and stays under the carrier's limits; `client()`, after PROXY, is
-     still readable.
-   - **Stream.** `read(max, deadline, done(bytes | eof))` and `write(bytes, deadline, done)`;
-     completions posted to the caller's executor; nothing is read unless asked.
-   - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
-     answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
-   - Dannan authenticates nothing; the handler does that before the upgrade.
-   - Written on `feature/http-upgrade`, see "In progress". Ilmarinen has been told the shape: the executor given once, no bytes for the peer's end, and the extra `protocol` and
-     `headers` arguments differ from its ask. The client's `protocol` may be a list, the preferred first. The rules, settled
-     2026-12-10, are under Decisions.
-   - **Found by reading:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in its own
-     commit, with two tests.
+7. **U1: HTTP/1.1 Upgrade: done** (COMPLETED.md; its rules are under Decisions). If the stream's shape changes, tell Ilmarinen first.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
      crypto_openssl_certificates_test.cpp (written, green, and red without their rules: COMPLETED.md), each through `check_node` and each "not issued by this cluster's CA"
