@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:49Z by the build machines' clock.
+Last updated: 2026-12-11, 13:50Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -295,6 +295,13 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - **Small calls behind bulk on a relayed session (0.16.0).** In 0.14.2 and 0.15.0 alike, bytes already in the circuit, up to 2 MiB a direction,
   go ahead of a small call whatever its class; and a circuit that starts with no DATA lane to the relay carries its bulk on CONTROL for life.
   Prove first which, if either, the live nodes meet: a test with a relay under bulk, and `carrier_a`/`carrier_b` in the relay's path statistics.
+  - Read in 0.14.2: the fall to CONTROL is the exception after a restart, not the rule. A node that takes no inbound dials both lanes to the
+    relay together; the opener, the relay and the target each wait up to `connect_timeout` (2.5 s) for DATA. It falls only when DATA takes
+    longer, or its dial is in backoff (`ensure_lane` then returns at once), which a restart of the relay makes likelier than one of an end.
+  - The four carriers (each end's, the relay's two) are chosen apart. Nothing looks again when DATA arrives; a new circuit comes only once the
+    relayed session ends. `Node::diagnostics().paths.circuits` at the relay shows its two; the ends' own are shown nowhere, nor logged.
+  - If it proves to be the live cause, the coordinating session wants the mend earlier than 0.16.0 and asks its size then. Nothing goes into
+    0.15.0 or 0.14.3 without its word. Ilmarinen is asked to read the carriers.
 
 0. **0.16.0 is the first minor after 0.15.0** (2026-12-07, the audit): the packaging below
    first, then the prefix guard (Lir's, ruled by the maintainer 2026-12-07: write or clear one
