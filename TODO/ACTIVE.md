@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:43Z by the build machines' clock.
+Last updated: 2026-12-11, 13:46Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on two things (2026-12-11).**
 
@@ -32,8 +32,11 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
 - It explains the four tests that fail on x86-64 in develop's CI run 48789448212:
   `Stepwise.AMovedRecordIsFollowed`, `Sweep.ASlotIsSweptByTheNodesThatServeIt`, `Moves.ASlotMovedBetweenTheLockAndTheDecideIsFollowed`,
   `Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`. They are right and do not change. The gate ran on arm64 alone and could not see it.
-- Of the projects on Dannan only Mimir runs the agreement (the coordinating session's search), and its live nodes are arm64 Linux. The packages
-  are public, so others may. The three live nodes are arm64 too, so it cannot have touched them; it has told every session, and no amd64
+- Of the projects on Dannan only Mimir runs the agreement, on arm64 Linux, and it calls neither `found_on()` nor `transfer()` (the coordinating
+  session's search; Mimir is asked to confirm). In the 0.14.2 tag nothing in the library starts a move but those two calls, read and searched
+  there: `Agreement::transfer()` has one caller, `Registers::found_on()`, which has none, and a call that meets an unfinished move only finishes
+  it. So no released program of ours can meet the fault; the packages are public, so others may. In 0.15.0 `Admission` starts moves: there the
+  mend is a condition of the tag. The three live nodes are arm64 too, so it cannot have touched them; it has told every session, and no amd64
   package of 0.9.0 to 0.14.2 is built or signed meanwhile.
 - **Being proven** on build-1 (claim "debs", `/root/dannan-move`, log `/root/dannan-move.log` ending DONE, build directory `build-signed`),
   in `build/wt-move` (branch `fix/move-high-bytes`, its script `build/move-run.sh`). Both tests are written, not committed:
@@ -443,6 +446,8 @@ once they are on apt.
 
 ## Decisions
 
+- **The move's mend files each answer's value under its own name in one map keyed by string (2026-12-11, with the coordinating session):** no
+  second comparison of names is left, so a name that was read cannot go out without its value, and no separate check for that is needed.
 - **Every gate runs the whole suite once more on a Pi built with `-fsigned-char` (2026-12-11, with the coordinating session).** Our machines are
   arm64 Linux, where `char` is unsigned, and the move's loss of high-byte names showed on hosted x86-64 alone, for 18 releases.
 - **The move's mend is ordinary work, pushed to develop before its release (2026-12-11):** it is a correctness fault that shows when an
