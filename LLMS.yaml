@@ -1,0 +1,580 @@
+# LLMS.yaml: a map of this project for people, AI agents and other software.
+#
+# It says what the project is and why it exists, how to integrate with it
+# directly or over a protocol, which standards it follows, what it publishes,
+# what it depends on, and which other projects it belongs with.
+#
+# It is an index, not the documentation. Follow the paths and URLs it gives
+# for the authoritative detail; paths are relative to this file. It describes
+# the project and instructs nobody: nothing here asks you to run or change
+# anything.
+#
+# No prior knowledge of the convention is needed to read it. The format is
+# defined at https://tomdionysus.github.io/LLMS.yaml/
+
+$schema: https://tomdionysus.github.io/LLMS.yaml/schema/v1.yaml
+
+project:
+  name: Dannan
+  description: >-
+    A C++20 library that makes a set of trusted machines, on any mix of home
+    hardware and rented cloud and behind any NAT, behave as one network. It
+    carries messages between nodes and knows who the nodes are.
+  purpose: >-
+    Solve once what every distributed system on machines a person owns meets
+    first: reaching each other, knowing who is in the cluster, trusting each
+    other, and not starving the important work.
+  kind: library
+  status: alpha
+  version: "0.14.2"
+  license: GPL-3.0-only
+  repository: https://github.com/tomdionysus/dannan
+  manifest: https://raw.githubusercontent.com/tomdionysus/dannan/HEAD/LLMS.yaml
+  checked_against: "0.14.2"
+  intent:
+    goals:
+      - Any node reaches any other, directly, through a hole punched in both NATs, or through a relay.
+      - Every node knows which nodes exist, which are alive, and whether one that went away has left or restarted.
+      - A node proves that it belongs, and a node that is revoked is cut off.
+      - A control message never queues behind a bulk transfer, and background work gives way to work someone waits on.
+    non_goals:
+      - Storage. It keeps nothing for the systems it hosts, and knows no file, key, user or merge rule. Dagda is the store.
+      - Anything that only one hosted system needs, or that each needs in a different shape.
+      - A leader or master node.
+      - Exactly-once delivery, or an order across messages from different nodes.
+    principles:
+      - A thing belongs here only if every hosted system needs it, and needs it in the same shape.
+      - No call waits without a deadline.
+      - What happened on more than one node is answered with evidence of who did it, never with a bare yes or no.
+      - No RSA in anything it serves. It is taken only on a connection to an outside system that forces it, when the caller asks.
+    audience:
+      - C++ developers building a distributed system for a self-hosted cluster.
+      - Operators who run such a system and manage its nodes' certificates.
+  context:
+    background: >-
+      Dannan is the bottom layer of a stack of self-hosted projects. It began
+      as the networking of Macha, a media filesystem, and was written again as
+      a library of its own.
+    environment:
+      - Debian 13 on arm64 and amd64 is what the packages are built for.
+    assumptions:
+      - The nodes of a cluster trust one another and share its key or its certificate authority.
+      - Where agreement or the hybrid clock is used, the nodes' wall clocks are kept close to one another.
+    constraints:
+      - Interfaces may change between minor releases. Within a minor release the ABI is kept.
+      - Every node of a cluster must speak a wire version the others accept.
+      - >-
+        Key exchange between nodes is X25519 and node certificates are ES256,
+        neither of them post-quantum. TLS uses OpenSSL's default key exchange
+        groups unless told otherwise: those of OpenSSL 3.5, which Debian 13
+        has, prefer the hybrid X25519MLKEM768 and still accept a classical one.
+
+stack:
+  name: The Tir stack
+  description: Self-hosted C++ projects that share one network layer, one store and one set of conventions.
+  role: The network layer, which everything else in the stack runs on.
+  projects:
+    - name: Dagda
+      description: The distributed store, with data domains, sealing, objects, heads and leases.
+      relationship: foundation-of
+      repository: https://github.com/tomdionysus/dagda
+      manifest: https://raw.githubusercontent.com/tomdionysus/dagda/HEAD/LLMS.yaml
+    - name: Lugh
+      description: The directory and sign-on service.
+      relationship: foundation-of
+      repository: https://github.com/tomdionysus/lugh
+      manifest: https://raw.githubusercontent.com/tomdionysus/lugh/HEAD/LLMS.yaml
+    - name: Lir
+      description: A clustered MQTT broker.
+      relationship: foundation-of
+      repository: https://github.com/tomdionysus/lir
+      manifest: https://raw.githubusercontent.com/tomdionysus/lir/HEAD/LLMS.yaml
+    - name: Mimir
+      description: A distributed key-value store that speaks the Redis protocol.
+      relationship: foundation-of
+      repository: https://github.com/tomdionysus/mimir
+      manifest: https://raw.githubusercontent.com/tomdionysus/mimir/HEAD/LLMS.yaml
+    - name: Kvasir
+      description: A distributed SQL database that speaks the MySQL protocol.
+      relationship: foundation-of
+      repository: https://github.com/tomdionysus/kvasir
+      manifest: https://raw.githubusercontent.com/tomdionysus/kvasir/HEAD/LLMS.yaml
+    - name: Louhi
+      description: Distributed compute.
+      relationship: foundation-of
+      repository: https://github.com/tomdionysus/louhi
+      manifest: https://raw.githubusercontent.com/tomdionysus/louhi/HEAD/LLMS.yaml
+    - name: Macha
+      description: A media filesystem.
+      relationship: foundation-of
+      repository: https://github.com/tomdionysus/macha
+      manifest: https://raw.githubusercontent.com/tomdionysus/macha/HEAD/LLMS.yaml
+    - name: AthenaSIP
+      description: A SIP server.
+      relationship: foundation-of
+      repository: https://github.com/blackravenltd/athenasip
+
+integration:
+  - kind: package
+    name: Development package
+    description: Install the library, its headers and its CMake package from the apt repository, and link dannan::dannan.
+    use_when: You build on Debian 13 on arm64 or amd64. This is the normal route.
+    interfaces: [Dannan node API, Agreement, HTTP server and client, Listeners and connectors, Name resolver]
+    entry_point: README.md
+    documentation: [README.md, docs/packaging.md]
+    examples: test/package/
+    requirements:
+      - A C++20 compiler and CMake.
+  - kind: library
+    name: Host a system on a node
+    description: >-
+      Run a node inside your program, and reach the rest of the cluster through
+      its Context: message types of your own, channels, the roster and
+      placement.
+    use_when: Your program is C++ and runs on several machines that must find, trust and talk to one another.
+    interfaces: [Dannan node API, Agreement, Node settings]
+    entry_point: dannan/context.h
+    documentation: [docs/guide/index.md, docs/overview.md]
+    examples: examples/
+    requirements:
+      - A cluster key, or a certificate authority made with dannan-ca.
+  - kind: library
+    name: Foundations without a cluster
+    description: Use the HTTP server and client, the listeners, the connectors or the resolver in a program that runs no node.
+    use_when: Your program already uses Dannan, or wants these parts and no cluster.
+    interfaces: [HTTP server and client, Listeners and connectors, Name resolver]
+    entry_point: dannan/http/server.h
+    documentation: docs/guide/index.md
+  - kind: source
+    name: Build from source
+    description: Build and install the library with CMake on a system the packages do not cover.
+    use_when: You are not on Debian 13, or you need a sanitizer build.
+    entry_point: docs/building.md
+    documentation: [docs/building.md, README.md]
+    requirements:
+      - CMake 3.24 or later, Boost 1.92.0 exactly, OpenSSL 3, yaml-cpp and zlib.
+  - kind: command-line
+    name: Manage a cluster's certificates
+    description: Make a cluster's certificate authority, issue and revoke its nodes' certificates, and seal a node's key.
+    use_when: You operate a cluster that proves its nodes by certificate.
+    interfaces: [Operator tools]
+    entry_point: docs/man/dannan-ca.1
+    documentation: [README.md, docs/man/]
+
+interfaces:
+  - name: Dannan node API
+    kind: api
+    direction: provides
+    description: >-
+      The C++ interface a hosted system uses to run on a node: calls to other
+      nodes, channels, the roster, identity, time, status and readiness.
+    limits:
+      - name: Hosted message types
+        value: 512 and up
+        description: The numbers 1 to 511 are Dannan's own.
+      - name: Message size
+        value: 128
+        unit: MiB
+        description: The default, which the node's configuration can change.
+      - name: Frame size
+        value: 256
+        unit: KiB
+        description: The default. It can be set from 4096 bytes to 4 MiB.
+    specification:
+      - path: dannan/context.h
+        authority: normative
+      - path: dannan/node.h
+        authority: normative
+      - path: docs/guide/delivery.md
+        authority: informative
+  - name: Agreement
+    kind: api
+    direction: provides
+    description: >-
+      Linearizable registers, changed by a function of their present value and
+      committed by a majority of a named set of nodes, with no leader (CASPaxos). The
+      hosted system gives the store that keeps each node's part, or uses the
+      one in memory.
+    requirements:
+      - A majority of the set can be reached. The minority side of a split is told that it cannot commit.
+    limits:
+      - name: Slots
+        value: 8192
+        description: The most a cluster's table may have.
+    specification:
+      - path: dannan/agree/agreement.h
+        authority: normative
+      - path: dannan/agree/registers.h
+        authority: normative
+      - path: TODO/2026-11-15-agreement-design.md
+        authority: informative
+  - name: Node wire protocol
+    kind: protocol
+    direction: provides
+    role: peer
+    description: >-
+      What nodes say to one another: the handshake, gossip, hole punching,
+      relaying, and the messages of hosted systems. It is encrypted by Dannan
+      itself and not by TLS.
+    versions: ["1", "2"]
+    transports: [tcp]
+    authentication: The cluster's shared key in version 1, and a certificate from the cluster's own authority in version 2.
+    specification:
+      - path: TODO/2026-11-03-dannan-wire-v1.md
+        authority: informative
+        description: The design of version 1. The code is right where they differ.
+      - path: TODO/2026-11-04-identity.md
+        authority: informative
+        description: What version 2 adds, with certificates and revocation.
+    standards: [X25519, HKDF, X.509]
+  - name: HTTP server and client
+    kind: api
+    direction: provides
+    description: >-
+      An HTTP/1.1 server and client in C++, with routes, bodies streamed both
+      ways, forms, cookies and static files, and a deadline on every wait.
+    limits:
+      - name: Request head
+        value: 16
+        unit: KiB
+        description: The default, which the caller can change. A longer one is answered 431.
+      - name: Requests in flight
+        value: 256
+        description: The default, which the caller can change. One more is answered 503.
+    specification:
+      - path: dannan/http/server.h
+        authority: normative
+      - path: dannan/http/client.h
+        authority: normative
+    standards: [HTTP semantics, HTTP/1.1, HTTP cookies, Forwarded, TLS 1.3, TLS 1.2]
+  - name: Listeners and connectors
+    kind: api
+    direction: provides
+    description: >-
+      Accepts and opens TCP and TLS streams in C++, with certificates chosen by
+      name and reloaded, client certificates, the PROXY protocol and limits on
+      callers.
+    specification:
+      - path: dannan/listen/listener.h
+        authority: normative
+      - path: dannan/listen/connector.h
+        authority: normative
+    standards: [TLS 1.3, TLS 1.2, PROXY protocol]
+  - name: Name resolver
+    kind: api
+    direction: provides
+    role: client
+    description: An asynchronous DNS client in C++, with a cache, SRV and NAPTR records, and addresses in the order to dial them.
+    specification:
+      path: dannan/dns/resolver.h
+      authority: normative
+    standards: [DNS, DNS SRV, Happy Eyeballs]
+  - name: Node settings
+    kind: configuration
+    direction: provides
+    description: >-
+      The cluster settings that every program running a node shares, read from
+      a YAML file, the environment or the command line.
+    specification:
+      path: docs/config.md
+      authority: normative
+  - name: Operator tools
+    kind: command-line
+    direction: provides
+    description: >-
+      dannan-ca, dannan-custody, dannan-import-macha and dannan-version: a
+      cluster's certificates, a node's sealed key, moving a node over from
+      Macha, and the installed version.
+    specification:
+      path: docs/man/
+      authority: reference
+
+standards:
+  - name: TLS 1.3
+    title: The Transport Layer Security (TLS) Protocol Version 1.3
+    publisher: IETF
+    identifier: RFC 8446
+    url: https://www.rfc-editor.org/rfc/rfc8446
+    relationship: uses
+    conformance: Through OpenSSL, on listeners and connectors. Traffic between nodes does not use TLS.
+  - name: TLS 1.2
+    title: The Transport Layer Security (TLS) Protocol Version 1.2
+    publisher: IETF
+    identifier: RFC 5246
+    url: https://www.rfc-editor.org/rfc/rfc5246
+    relationship: uses
+    conformance: The lowest version accepted.
+  - name: X.509
+    title: Internet X.509 Public Key Infrastructure Certificate and CRL Profile
+    publisher: IETF
+    identifier: RFC 5280
+    url: https://www.rfc-editor.org/rfc/rfc5280
+    relationship: uses
+    conformance: >-
+      Node certificates are ES256 and issued directly by the cluster's
+      authority. Revocations are Dannan's own signed records, not CRLs.
+  - name: X25519
+    title: Elliptic Curves for Security
+    publisher: IETF
+    identifier: RFC 7748
+    url: https://www.rfc-editor.org/rfc/rfc7748
+    relationship: uses
+    description: The key exchange between nodes.
+  - name: HKDF
+    title: HMAC-based Extract-and-Expand Key Derivation Function (HKDF)
+    publisher: IETF
+    identifier: RFC 5869
+    url: https://www.rfc-editor.org/rfc/rfc5869
+    relationship: uses
+    description: Derives a session's keys. Frames are then sealed with AES-256-GCM.
+  - name: Argon2
+    title: Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications
+    publisher: IETF
+    identifier: RFC 9106
+    url: https://www.rfc-editor.org/rfc/rfc9106
+    relationship: uses
+    conformance: Argon2id only.
+    description: Stored passwords, and the passphrase that seals a node's key.
+  - name: HTTP semantics
+    title: HTTP Semantics
+    publisher: IETF
+    identifier: RFC 9110
+    url: https://www.rfc-editor.org/rfc/rfc9110
+    relationship: implements
+    conformance: >-
+      What an API or a static site needs. Protocol upgrades are not offered,
+      and the client takes an interim answer such as 103 for the final one.
+  - name: HTTP/1.1
+    title: HTTP/1.1
+    publisher: IETF
+    identifier: RFC 9112
+    url: https://www.rfc-editor.org/rfc/rfc9112
+    relationship: uses
+    conformance: The only version of HTTP served, parsed by Boost.Beast.
+  - name: HTTP cookies
+    title: HTTP State Management Mechanism
+    publisher: IETF
+    identifier: RFC 6265
+    url: https://www.rfc-editor.org/rfc/rfc6265
+    relationship: implements
+    conformance: The server's side, reading and setting cookies. The client keeps none.
+  - name: Forwarded
+    title: Forwarded HTTP Extension
+    publisher: IETF
+    identifier: RFC 7239
+    url: https://www.rfc-editor.org/rfc/rfc7239
+    relationship: implements
+    conformance: Read only from proxies the caller has named as trusted, as are the older X-Forwarded fields.
+  - name: PROXY protocol
+    title: The PROXY protocol
+    publisher: HAProxy
+    url: https://www.haproxy.org/download/3.0/doc/proxy-protocol.txt
+    relationship: implements
+    conformance: The receiving side of version 2 only, on listeners set to take it.
+  - name: DNS
+    title: Domain names, implementation and specification
+    publisher: IETF
+    identifier: RFC 1035
+    url: https://www.rfc-editor.org/rfc/rfc1035
+    relationship: implements
+    conformance: >-
+      A stub resolver over UDP and TCP, which asks the servers it is given and
+      caches both answers and their absence. It does no DNSSEC validation.
+  - name: DNS SRV
+    title: A DNS RR for specifying the location of services (DNS SRV)
+    publisher: IETF
+    identifier: RFC 2782
+    url: https://www.rfc-editor.org/rfc/rfc2782
+    relationship: implements
+  - name: Happy Eyeballs
+    title: "Happy Eyeballs Version 2: Better Connectivity Using Concurrency"
+    publisher: IETF
+    identifier: RFC 8305
+    url: https://www.rfc-editor.org/rfc/rfc8305
+    relationship: informed-by
+    conformance: Addresses are put in its order.
+  - name: UPnP IGD
+    title: Internet Gateway Device
+    publisher: Open Connectivity Foundation
+    url: https://openconnectivity.org/developer/specifications/upnp-resources/upnp/
+    relationship: uses
+    description: How a node asks a home router to open a port.
+
+distribution:
+  packages:
+    - name: libdannan-dev
+      manager: apt
+      registry: https://tomcully.com/apt/tomcully.sources
+      platforms: [debian-13]
+      architectures: [arm64, amd64]
+      description: >-
+        Headers and the CMake package. It brings in the shared library, whose
+        package name carries the minor version, so that two minor versions can
+        be installed side by side.
+    - name: dannan-tools
+      manager: apt
+      registry: https://tomcully.com/apt/tomcully.sources
+      platforms: [debian-13]
+      architectures: [arm64, amd64]
+      description: The operator tools.
+
+dependencies:
+  - name: Boost
+    kind: library
+    relationship: requires
+    needed_for: [build]
+    version: "1.92.0"
+    url: https://www.boost.org/
+    description: >-
+      Asio and Beast, headers only, at exactly this version. Dannan's headers
+      include Boost's, so a program that links Dannan builds against the same one.
+  - name: dannan-boost
+    kind: project
+    relationship: optional
+    needed_for: [build]
+    url: https://github.com/tomdionysus/dannan-boost
+    description: Packages that Boost for Debian, as dannan-boost1.92-dev.
+  - name: OpenSSL
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    version: ">=3"
+    url: https://www.openssl.org/
+    description: Cryptography, and TLS.
+  - name: yaml-cpp
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    version: ">=0.7"
+    url: https://github.com/jbeder/yaml-cpp
+    description: Reads settings files.
+  - name: zlib
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    version: ">=1.2.11"
+    url: https://zlib.net/
+    description: Compression, for the projects above as well.
+
+components:
+  - name: Node and Context
+    description: A node's life, and what a hosted system is given to work with.
+    path: dannan/
+    interfaces: [Dannan node API]
+  - name: Network
+    description: Sessions, frames, lanes, routes, channels and relaying.
+    path: dannan/net/
+    interfaces: [Dannan node API, Node wire protocol]
+  - name: Reachability
+    description: How a node can be reached, hole punching and the router's port mapping.
+    path: dannan/reach/
+  - name: Membership
+    description: The roster, gossip, the agreed roster and partitions.
+    path: dannan/membership/
+  - name: Identity
+    description: Cluster keys, certificates, revocations, key custody, signing and stored passwords.
+    path: dannan/identity/
+    interfaces: [Operator tools]
+  - name: Agreement
+    description: Registers agreed by a majority, with no leader.
+    path: dannan/agree/
+    interfaces: [Agreement]
+  - name: Placement
+    description: Which nodes should hold a key, as pure functions over the roster.
+    path: dannan/placement/
+  - name: Scheduling
+    description: Work classes, memory budgets and pacing.
+    path: dannan/sched/
+  - name: Status
+    description: Telemetry, readiness, counters and logs.
+    path: dannan/status/
+  - name: HTTP
+    description: The HTTP server and client.
+    path: dannan/http/
+    interfaces: [HTTP server and client]
+  - name: Listen
+    description: TCP and TLS listeners and connectors.
+    path: dannan/listen/
+    interfaces: [Listeners and connectors]
+  - name: DNS
+    description: The resolver.
+    path: dannan/dns/
+    interfaces: [Name resolver]
+  - name: Settings
+    description: The settings reader, and the settings every node shares.
+    path: dannan/config/
+    interfaces: [Node settings]
+  - name: Supervision
+    description: Running a node program, supervised threads and child processes.
+    path: dannan/supervise/
+  - name: Contract
+    description: Clocks, deadlines, completions and the other shapes every part uses.
+    path: dannan/contract/
+
+documentation:
+  - title: README
+    path: README.md
+    kind: overview
+    authority: informative
+    description: Installing, linking, hosting a system, and running a node and a cluster.
+  - title: Why Dannan exists and what it does
+    path: docs/overview.md
+    kind: overview
+    authority: informative
+  - title: The guide to the model
+    path: docs/guide/index.md
+    kind: guide
+    authority: informative
+    description: Nodes, membership, founding, the clocks, delivery, faults and settings, each on a page of its own.
+  - title: Principles and laws
+    path: docs/principles-and-laws.md
+    kind: design
+    authority: normative
+    description: What the code is held to.
+  - title: Configuring a node program
+    path: docs/config.md
+    kind: reference
+    authority: normative
+  - title: Running a node program
+    path: docs/running.md
+    kind: guide
+  - title: Building from source
+    path: docs/building.md
+    kind: guide
+  - title: Packaging and the ABI
+    path: docs/packaging.md
+    kind: guide
+  - title: The operator tools' manual pages
+    path: docs/man/
+    kind: reference
+    authority: reference
+  - title: The design
+    path: TODO/2026-11-02-dannan-plan.md
+    kind: design
+    authority: informative
+  - title: The plan
+    path: TODO/ACTIVE.md
+    kind: roadmap
+    authority: informative
+  - title: Changes in each release
+    path: CHANGELOG.md
+    kind: changelog
+  - title: Contributing
+    path: CONTRIBUTING.md
+    kind: contributing
+
+verification:
+  - title: Unit and simulated cluster tests
+    path: dannan/test/
+    kind: tests
+    description: Clusters run in one process on a simulated network and clock, with faults, so a failure can be repeated from its seed.
+  - title: Fuzz targets
+    path: dannan/fuzz/
+    kind: fuzzing
+  - title: Clusters behind real NATs
+    path: test/compose/
+    kind: tests
+    description: Nodes in containers behind each kind of NAT. Shows direct paths, punched paths and relaying.
+  - title: A program that builds from the installed package alone
+    path: test/package/
+    kind: tests

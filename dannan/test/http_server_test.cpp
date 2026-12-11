@@ -24,12 +24,16 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
 #include "dannan/http/server.h"
 #include "dannan/listen/listener.h"
+#include "dannan/listen/memory.h"
 #include "dannan/status/readiness.h"
 #include "dannan/test/fixtures/recording_sink.h"
 
@@ -356,6 +360,128 @@ TEST(HttpServer, OneHundredContinueComesWithTheFirstReadOnly) {
   EXPECT_TRUE(refused.ended());
 }
 
+// A failed 100 Continue write fails the read that asked for it, once: the handler is told, not left
+// waiting (0.14.1's review). The link is severed before the read, so the write fails every time.
+TEST(HttpServer, AFailedOneHundredContinueFailsTheReadOnce) {
+  // Held weakly: the link must go with the server's io context, not outlive it.
+  auto link = std::make_shared<std::weak_ptr<listen::MemoryLink>>();
+  auto calls = std::make_shared<std::atomic<int>>(0);
+  auto told = std::make_shared<std::promise<bool>>();
+  Router router;
+  router.add(Verb::post, "/push", [link, calls, told](std::shared_ptr<Exchange> exchange) {
+    if (auto held = link->lock()) held->sever();
+    exchange->read_body(16, [calls, told, exchange](std::optional<std::string> piece, std::string) {
+      if (calls->fetch_add(1) == 0) told->set_value(piece.has_value());
+    });
+  });
+  {
+    Served served(std::move(router));
+    auto injected = served.listener.inject(served.io.context.get_executor());
+    *link = injected.link;
+    static const std::string request = "POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n";
+    std::promise<void> sent;
+    asio::async_write(*injected.client, asio::buffer(request), [&sent](boost::system::error_code, size_t) { sent.set_value(); });
+    sent.get_future().wait();
+    auto future = told->get_future();
+    ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
+    EXPECT_FALSE(future.get());
+  }
+  // The server has stopped: nothing more can call it.
+  EXPECT_EQ(calls->load(), 1);
+}
+
+// An answer given while the 100 Continue is still being written (Aonbharr, 2026-12-11: a server that
+// drains answers 503 to a push it has begun to read). The link holds ten bytes, so the interim answer
+// is part written when `answer` runs, every time. What the client is sent in all, and what the read
+// was told.
+struct Overlapped {
+  std::optional<std::string> sent;
+  std::string told;
+};
+Overlapped overlapped(std::function<void(std::shared_ptr<Exchange>)> answer) {
+  auto told = std::make_shared<std::promise<std::string>>();
+  Router router;
+  router.add(Verb::post, "/push", [told, answer = std::move(answer)](std::shared_ptr<Exchange> exchange) {
+    exchange->read_body(16, [told](std::optional<std::string> piece, std::string why) { told->set_value(piece ? "a piece" : why); });
+    answer(std::move(exchange));
+  });
+  Overlapped out;
+  Served served(std::move(router));
+  listen::MemoryOptions narrow;
+  narrow.capacity = 10;
+  auto injected = served.listener.inject(served.io.context.get_executor(), narrow);
+  static const std::string request = "POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n";
+  std::promise<void> asked;
+  asio::async_write(*injected.client, asio::buffer(request), [&asked](boost::system::error_code, size_t) { asked.set_value(); });
+  asked.get_future().wait();
+  auto why = told->get_future();
+  auto text = std::make_shared<std::string>();
+  auto all = std::make_shared<std::promise<void>>();
+  auto ended = all->get_future();
+  // Until the server closes: the body was never read, so it does after its answer.
+  asio::async_read(*injected.client, asio::dynamic_buffer(*text), [text, all](boost::system::error_code, size_t) { all->set_value(); });
+  if (ended.wait_for(10s) == std::future_status::ready) out.sent = *text;
+  if (why.wait_for(10s) == std::future_status::ready) out.told = why.get();
+  return out;
+}
+
+constexpr std::string_view one_hundred = "HTTP/1.1 100 Continue\r\n\r\n";
+
+TEST(HttpServer, AnAnswerGivenWhileTheOneHundredIsWrittenFollowsIt) {
+  const auto got = overlapped([](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    response.status = Status::service_unavailable;
+    response.body = "draining";
+    exchange->respond(std::move(response));
+  });
+  ASSERT_TRUE(got.sent);
+  EXPECT_TRUE(got.sent->starts_with(std::string(one_hundred) + "HTTP/1.1 503 ")) << *got.sent;
+  EXPECT_TRUE(got.sent->ends_with("\r\n\r\ndraining")) << *got.sent;
+  EXPECT_EQ(got.told, "the exchange is over");
+}
+
+TEST(HttpServer, AnAnswerBegunWhileTheOneHundredIsWrittenFollowsIt) {
+  const auto got = overlapped([](std::shared_ptr<Exchange> exchange) {
+    exchange->begin(Status::service_unavailable, {}, 8, [exchange](bool ok) {
+      if (ok) exchange->write("draining", [exchange](bool) { exchange->end(); });
+    });
+  });
+  ASSERT_TRUE(got.sent);
+  EXPECT_TRUE(got.sent->starts_with(std::string(one_hundred) + "HTTP/1.1 503 ")) << *got.sent;
+  EXPECT_TRUE(got.sent->ends_with("\r\n\r\ndraining")) << *got.sent;
+  EXPECT_EQ(got.told, "the exchange is over");
+}
+
+TEST(HttpServer, AnExchangeDroppedWhileTheOneHundredIsWrittenIsAnswered500AfterIt) {
+  const auto got = overlapped([](std::shared_ptr<Exchange>) {});
+  ASSERT_TRUE(got.sent);
+  EXPECT_TRUE(got.sent->starts_with(std::string(one_hundred) + "HTTP/1.1 500 ")) << *got.sent;
+  EXPECT_EQ(got.told, "the exchange is over");
+}
+
+// The 100 Continue cannot be written and an answer waits for it: the handler is told its answer did
+// not go.
+TEST(HttpServer, AnAnswerHeldForAOneHundredThatFailsIsToldSo) {
+  auto link = std::make_shared<std::weak_ptr<listen::MemoryLink>>();
+  auto went = std::make_shared<std::promise<bool>>();
+  Router router;
+  router.add(Verb::post, "/push", [link, went](std::shared_ptr<Exchange> exchange) {
+    if (auto held = link->lock()) held->sever();
+    exchange->read_body(16, [](std::optional<std::string>, std::string) {});
+    exchange->begin(Status::ok, {}, std::nullopt, [went, exchange](bool ok) { went->set_value(ok); });
+  });
+  Served served(std::move(router));
+  auto injected = served.listener.inject(served.io.context.get_executor());
+  *link = injected.link;
+  static const std::string request = "POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n";
+  std::promise<void> sent;
+  asio::async_write(*injected.client, asio::buffer(request), [&sent](boost::system::error_code, size_t) { sent.set_value(); });
+  sent.get_future().wait();
+  auto future = went->get_future();
+  ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
+  EXPECT_FALSE(future.get());
+}
+
 TEST(HttpServer, AnAnswerIsStreamedInPieces) {
   Router router;
   router.add(Verb::get, "/stream", [](std::shared_ptr<Exchange> exchange) {
@@ -528,6 +654,251 @@ TEST(HttpServer, PastTheInFlightBoundIs503WithRetryAfter) {
   EXPECT_EQ(answer[bhttp::field::retry_after], "1");
   exchange->respond({});
   EXPECT_EQ(holder.answer().result(), Status::ok);
+}
+
+// However an exchange ends, its place in the in-flight bound is given back: else every client that
+// goes away in the middle of an answer takes one for good, until the server answers nothing but 503.
+TEST(HttpServer, AnExchangeEndedByItsDeadlineGivesItsPlaceBack) {
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  Router router;
+  RouteOptions quick;
+  quick.idle = 100ms;
+  router.add(Verb::get, "/stall", [held](std::shared_ptr<Exchange> exchange) { *held = exchange; }, quick);
+  router.add(Verb::get, "/quick", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  ServerOptions options;
+  options.in_flight = 1;
+  Served served(std::move(router), options);
+  Client stalled(served.port());
+  stalled.send(get("/stall"));
+  EXPECT_TRUE(stalled.ended());
+  EXPECT_EQ(served.server->in_flight(), 0u);
+  Client next(served.port());
+  next.send(get("/quick"));
+  EXPECT_EQ(next.answer().result(), Status::ok);
+  held->reset();
+}
+
+TEST(HttpServer, AnExchangeWhoseClientWentAwayGivesItsPlaceBack) {
+  auto link = std::make_shared<std::weak_ptr<listen::MemoryLink>>();
+  auto wrote = std::make_shared<std::promise<bool>>();
+  Router router;
+  router.add(Verb::get, "/stream", [link, wrote](std::shared_ptr<Exchange> exchange) {
+    exchange->begin(Status::ok, {}, std::nullopt, [link, wrote, exchange](bool) {
+      if (auto held = link->lock()) held->sever();
+      exchange->write("gone", [wrote, exchange](bool ok) { wrote->set_value(ok); });
+    });
+  });
+  Served served(std::move(router));
+  auto injected = served.listener.inject(served.io.context.get_executor());
+  *link = injected.link;
+  static const std::string request = get("/stream");
+  std::promise<void> sent;
+  asio::async_write(*injected.client, asio::buffer(request), [&sent](boost::system::error_code, size_t) { sent.set_value(); });
+  sent.get_future().wait();
+  auto future = wrote->get_future();
+  ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
+  EXPECT_FALSE(future.get());
+  EXPECT_EQ(served.server->in_flight(), 0u);
+}
+
+TEST(HttpServer, AnAnswerDroppedUnendedGivesItsPlaceBack) {
+  Router router;
+  router.add(Verb::get, "/begun", [](std::shared_ptr<Exchange> exchange) { exchange->begin(Status::ok, {}, std::nullopt, [exchange](bool) {}); });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/begun"));
+  bhttp::response<bhttp::string_body> answer;
+  boost::system::error_code error;
+  bhttp::read(client.socket, client.buffer, answer, error);
+  EXPECT_TRUE(error);
+  EXPECT_EQ(served.server->in_flight(), 0u);
+}
+
+// The same over more exchanges than may be in flight at once, for each way one can end without its
+// whole answer written: the server still answers after. `end_one` ends one, and says whether it did.
+void expect_still_answering(Served& served, const std::function<bool()>& end_one) {
+  constexpr int many = 300;
+  ASSERT_LT(ServerOptions{}.in_flight, static_cast<size_t>(many));
+  for (int i = 0; i < many; ++i) ASSERT_TRUE(end_one()) << "exchange " << i + 1;
+  EXPECT_EQ(served.server->in_flight(), 0u);
+  Client next(served.port());
+  next.send(get("/quick"));
+  EXPECT_EQ(next.answer().result(), Status::ok);
+  // Once every connection has gone, so has everything that could give a place back twice, which would
+  // take the count below zero and lift the bound.
+  std::promise<void> stopped;
+  served.server->stop([&] { stopped.set_value(); });
+  ASSERT_EQ(stopped.get_future().wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(served.server->in_flight(), 0u);
+}
+
+void add_quick(Router& router) {
+  router.add(Verb::get, "/quick", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+}
+
+// An exchange its handler keeps and never answers.
+struct Kept {
+  std::mutex mutex;
+  std::shared_ptr<Exchange> exchange;
+  void keep(std::shared_ptr<Exchange> next) {
+    std::lock_guard lock(mutex);
+    exchange.swap(next);
+  }
+};
+
+void expect_still_answering_after_stalls(RouteOptions bounds) {
+  auto kept = std::make_shared<Kept>();
+  Router router;
+  router.add(Verb::get, "/stall", [kept](std::shared_ptr<Exchange> exchange) { kept->keep(std::move(exchange)); }, bounds);
+  add_quick(router);
+  Served served(std::move(router));
+  expect_still_answering(served, [&] {
+    Client client(served.port());
+    client.send(get("/stall"));
+    const bool ended = client.ended();
+    kept->keep(nullptr);
+    return ended;
+  });
+}
+
+TEST(HttpServer, ManyExchangesEndedByTheirIdleDeadlineLeaveTheServerAnswering) {
+  RouteOptions bounds;
+  bounds.idle = 1ms;
+  expect_still_answering_after_stalls(bounds);
+}
+
+TEST(HttpServer, ManyExchangesEndedByTheirTotalDeadlineLeaveTheServerAnswering) {
+  RouteOptions bounds;
+  bounds.total = 1ms;
+  expect_still_answering_after_stalls(bounds);
+}
+
+// Exchanges one at a time, each on an in-memory link of its own that its handler can sever; the
+// handler calls over() when the exchange has ended.
+struct Severing {
+  std::shared_ptr<std::weak_ptr<listen::MemoryLink>> link = std::make_shared<std::weak_ptr<listen::MemoryLink>>();
+  std::shared_ptr<std::function<void()>> tell = std::make_shared<std::function<void()>>();
+
+  void sever() const {
+    if (auto held = link->lock()) held->sever();
+  }
+  void over() const {
+    const auto told = *tell;
+    told();
+  }
+  // Sends `request` and waits for over(): the client's end, or none when it was never called.
+  std::unique_ptr<listen::Carrier> one(Served& served, const std::string& request, size_t capacity = 256 * 1024) const {
+    auto ended = std::make_shared<std::promise<void>>();
+    auto future = ended->get_future();
+    *tell = [ended] { ended->set_value(); };
+    listen::MemoryOptions options;
+    options.capacity = capacity;
+    auto injected = served.listener.inject(served.io.context.get_executor(), options);
+    *link = injected.link;
+    std::promise<void> sent;
+    asio::async_write(*injected.client, asio::buffer(request), [&sent](boost::system::error_code, size_t) { sent.set_value(); });
+    sent.get_future().wait();
+    if (future.wait_for(10s) != std::future_status::ready) return nullptr;
+    return std::move(injected.client);
+  }
+};
+
+TEST(HttpServer, ManyStreamedAnswersWhoseClientsWentAwayLeaveTheServerAnswering) {
+  const Severing severing;
+  Router router;
+  router.add(Verb::get, "/stream", [severing](std::shared_ptr<Exchange> exchange) {
+    exchange->begin(Status::ok, {}, std::nullopt, [severing, exchange](bool) {
+      severing.sever();
+      exchange->write("gone", [severing, exchange](bool ok) {
+        if (!ok) severing.over();
+      });
+    });
+  });
+  add_quick(router);
+  Served served(std::move(router));
+  expect_still_answering(served, [&] { return severing.one(served, get("/stream")) != nullptr; });
+}
+
+// The client goes before its body has come, and before its 100 Continue could be written.
+TEST(HttpServer, ManyBodiesWhoseClientsWentAwayLeaveTheServerAnswering) {
+  for (const std::string expect : {"", "Expect: 100-continue\r\n"}) {
+    SCOPED_TRACE(expect);
+    const Severing severing;
+    Router router;
+    router.add(Verb::post, "/push", [severing](std::shared_ptr<Exchange> exchange) {
+      severing.sever();
+      exchange->read_body(16, [severing, exchange](std::optional<std::string> piece, std::string) {
+        if (!piece) severing.over();
+      });
+    });
+    add_quick(router);
+    Served served(std::move(router));
+    const auto request = "POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n" + expect + "\r\n";
+    expect_still_answering(served, [&] { return severing.one(served, request) != nullptr; });
+  }
+}
+
+TEST(HttpServer, ManyAnswersDroppedUnendedLeaveTheServerAnswering) {
+  Router router;
+  router.add(Verb::get, "/begun", [](std::shared_ptr<Exchange> exchange) { exchange->begin(Status::ok, {}, std::nullopt, [exchange](bool) {}); });
+  add_quick(router);
+  Served served(std::move(router));
+  expect_still_answering(served, [&] {
+    Client client(served.port());
+    client.send(get("/begun"));
+    bhttp::response<bhttp::string_body> answer;
+    boost::system::error_code error;
+    bhttp::read(client.socket, client.buffer, answer, error);
+    return error && answer.result() == Status::ok;
+  });
+}
+
+// The core's own answers in a handler's place.
+TEST(HttpServer, ManyBodiesTheCoreRefusesLeaveTheServerAnswering) {
+  Router router;
+  RouteOptions small;
+  small.body_limit = 2;
+  const Handler reads = [](std::shared_ptr<Exchange> exchange) { exchange->read_body(16, [exchange](std::optional<std::string>, std::string) {}); };
+  router.add(Verb::post, "/push", reads, small);
+  add_quick(router);
+  Served served(std::move(router));
+  expect_still_answering(served, [&] {
+    Client large(served.port());
+    large.send("POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\nbody");
+    Client malformed(served.port());
+    malformed.send("POST /push HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nnot a size\r\n");
+    return large.answer().result() == Status::payload_too_large && large.ended() && malformed.answer().result() == Status::bad_request && malformed.ended();
+  });
+}
+
+// An exchange with two reasons to end: its client takes ten bytes of the answer and no more, so the
+// idle deadline ends it with a write in hand, and that write then fails. Its place goes back once.
+TEST(HttpServer, AnExchangeThatEndsTwiceGivesItsPlaceBackOnce) {
+  const Severing severing;
+  Router router;
+  RouteOptions quick;
+  quick.idle = 1ms;
+  const Handler whole = [severing](std::shared_ptr<Exchange> exchange) {
+    exchange->respond({});
+    severing.over();
+  };
+  const Handler streamed = [severing](std::shared_ptr<Exchange> exchange) {
+    exchange->begin(Status::ok, {}, std::nullopt, [severing, exchange](bool ok) {
+      if (!ok) severing.over();
+    });
+  };
+  router.add(Verb::get, "/whole", whole, quick);
+  router.add(Verb::get, "/streamed", streamed, quick);
+  Served served(std::move(router));
+  const auto first = severing.one(served, get("/streamed"), 10);
+  EXPECT_TRUE(first);
+  EXPECT_EQ(served.server->in_flight(), 0u);
+  const auto second = severing.one(served, get("/whole"), 10);
+  EXPECT_TRUE(second);
+  std::promise<void> stopped;
+  served.server->stop([&] { stopped.set_value(); });
+  ASSERT_EQ(stopped.get_future().wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(served.server->in_flight(), 0u);
 }
 
 TEST(HttpServer, AnExchangeWithNoProgressForItsIdleDeadlineIsClosed) {

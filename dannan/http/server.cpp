@@ -20,10 +20,14 @@
 #include <boost/beast/http/string_body.hpp>
 #include <boost/beast/http/write.hpp>
 #include <cctype>
+#include <functional>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
@@ -241,6 +245,19 @@ struct Server::Shared : std::enable_shared_from_this<Shared> {
 
 namespace detail {
 
+// An exchange's place among those in flight, taken as it is made and given back as it goes: the one
+// thing that changes the count, so each is given back once, however the exchange ends.
+class Place {
+ public:
+  explicit Place(std::atomic<size_t>& in_flight) : _in_flight(in_flight) { ++_in_flight; }
+  ~Place() { --_in_flight; }
+  Place(const Place&) = delete;
+  Place& operator=(const Place&) = delete;
+
+ private:
+  std::atomic<size_t>& _in_flight;
+};
+
 // One connection: its requests one after another, each an exchange. Everything here runs on the
 // stream's strand.
 struct Connection : std::enable_shared_from_this<Connection> {
@@ -257,13 +274,16 @@ struct Connection : std::enable_shared_from_this<Connection> {
   std::shared_ptr<contract::TimeWait> total_wait;
   contract::TimePoint last_progress{};
   std::chrono::milliseconds idle{0};
-  // The exchange in flight, if any.
   bool waiting_head = false;
-  bool exchanging = false;
+  // The exchange in flight, if any: it holds its place until it ends.
+  std::optional<Place> place;
   bool answered = false;
   bool begun = false;
   bool ended = false;
   bool continued = false;
+  // Whether a 100 Continue is being written, and the answer that waits for it.
+  bool interim = false;
+  std::function<void()> held_answer;
   bool closing = false;
   uint64_t body_read = 0;
   // Each exchange's serial, so that one released or called after its answer touches nothing of
@@ -280,13 +300,14 @@ struct Connection : std::enable_shared_from_this<Connection> {
   ~Connection() {
     for (auto* wait : {&head_wait, &idle_wait, &total_wait})
       if (*wait) (*wait)->cancel();
+    place.reset();
     shared->gone(this);
   }
 
   asio::any_io_executor executor() { return stream->get_executor(); }
   const Request& head() const { return parser->get().base(); }
 
-  bool current(uint64_t of) const { return exchanging && serial == of; }
+  bool current(uint64_t of) const { return place && serial == of; }
 
   // An exchange's serial, from any thread; 0, never current, once it is forgotten.
   uint64_t serial_of(const Exchange* exchange) {
@@ -378,15 +399,14 @@ struct Connection : std::enable_shared_from_this<Connection> {
     } else {
       return core_answer(Status::not_found, "nothing is here");
     }
-    ++shared->in_flight;
-    exchanging = true;
+    place.emplace(shared->in_flight);
     ++serial;
     idle = options.idle;
     progress();
     arm_idle();
     if (options.total)
       total_wait = contract::TimeWait::start(executor(), time, time.now() + *options.total, [self = shared_from_this()] {
-        if (self->exchanging) self->abort();
+        if (self->place) self->abort();
       });
     auto exchange =
         std::make_shared<Exchange>(shared_from_this(), std::move(target.path), std::move(matched.parameters), std::move(target.query), options.body_limit);
@@ -404,14 +424,16 @@ struct Connection : std::enable_shared_from_this<Connection> {
   void arm_idle() {
     if (idle.count() <= 0) return;
     idle_wait = contract::TimeWait::start(executor(), time, last_progress + idle, [self = shared_from_this()] {
-      if (!self->exchanging || self->closing) return;
+      if (!self->place || self->closing) return;
       if (self->time.now() - self->last_progress >= self->idle) return self->abort();
       self->arm_idle();
     });
   }
 
+  // Ends the exchange too, so its place is given back before the client can see the end.
   void abort() {
     closing = true;
+    finish_exchange();
     for (auto* wait : {&head_wait, &idle_wait, &total_wait})
       if (*wait) (*wait)->cancel();
     stream->abort();
@@ -498,18 +520,24 @@ struct Connection : std::enable_shared_from_this<Connection> {
   }
 
   void finish_exchange() {
-    if (!exchanging) return;
-    exchanging = false;
-    --shared->in_flight;
+    if (!place) return;
+    place.reset();
     for (auto* wait : {&idle_wait, &total_wait})
       if (*wait) (*wait)->cancel();
+  }
+
+  // Writes an answer once nothing else is being written.
+  void after_interim(std::function<void()> write_answer) {
+    if (!interim) return write_answer();
+    held_answer = std::move(write_answer);
   }
 
   void respond(uint64_t of, Response response) {
     if (!current(of) || answered || closing) return;
     answered = begun = ended = true;
     progress();
-    write_whole(std::move(response), reusable(), head().version(), head().method() == Verb::head);
+    after_interim(
+        [this, response = std::move(response)]() mutable { write_whole(std::move(response), reusable(), head().version(), head().method() == Verb::head); });
   }
 
   void begin(uint64_t of, Status status, Headers headers, std::optional<uint64_t> length, std::function<void(bool)> ready) {
@@ -527,10 +555,16 @@ struct Connection : std::enable_shared_from_this<Connection> {
     streamed->body().data = nullptr;
     streamed->body().more = true;
     serializer = std::make_unique<bhttp::serializer<false, bhttp::buffer_body>>(*streamed);
-    bhttp::async_write_header(*stream, *serializer, [self = shared_from_this(), ready = std::move(ready)](boost::beast::error_code error, size_t) {
-      self->progress();
-      if (error) self->abort();
-      if (ready) ready(!error);
+    after_interim([this, ready = std::move(ready)]() mutable {
+      if (closing) {
+        if (ready) ready(false);
+        return;
+      }
+      bhttp::async_write_header(*stream, *serializer, [self = shared_from_this(), ready = std::move(ready)](boost::beast::error_code error, size_t) {
+        self->progress();
+        if (error) self->abort();
+        if (ready) ready(!error);
+      });
     });
   }
 
@@ -573,7 +607,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
     if (!answered) {
       shared->logger.warn(what + ": the exchange was dropped unanswered; answered 500");
       answered = begun = ended = true;
-      return write_whole(made(Status::internal_server_error, "the request was not answered"), false, head().version(), false);
+      return after_interim([this] { write_whole(made(Status::internal_server_error, "the request was not answered"), false, head().version(), false); });
     }
     if (!ended) {
       shared->logger.warn(what + ": the exchange was dropped before its answer ended; the connection is closed");
@@ -583,24 +617,35 @@ struct Connection : std::enable_shared_from_this<Connection> {
 
   // --- Bodies --------------------------------------------------------------
 
-  // `Expect: 100-continue` is answered by the first read.
-  void continue_then(std::function<void()> then) {
+  // `Expect: 100-continue` is answered by the first read. `then` is told once: empty, or why there
+  // is no body to read: the interim answer could not be written (the connection is then aborted), or
+  // the exchange was answered meanwhile. An answer that waited for it is written after.
+  void continue_then(std::function<void(std::string why)> then) {
     if (continued || !parser || lowered(std::string(head()[bhttp::field::expect])) != "100-continue") {
       continued = true;
-      return then();
+      return then({});
     }
     continued = true;
-    static const std::string interim = "HTTP/1.1 100 Continue\r\n\r\n";
-    asio::async_write(*stream, asio::buffer(interim), [self = shared_from_this(), then = std::move(then)](boost::system::error_code error, size_t) {
-      if (error) return self->abort();
-      then();
+    interim = true;
+    static constexpr std::string_view one_hundred = "HTTP/1.1 100 Continue\r\n\r\n";
+    asio::async_write(*stream, asio::buffer(one_hundred), [self = shared_from_this(), then = std::move(then)](boost::system::error_code error, size_t) {
+      self->interim = false;
+      const auto held = std::exchange(self->held_answer, nullptr);
+      if (error) {
+        self->abort();
+        then("the 100 Continue could not be written: " + error.message());
+      } else {
+        then(self->answered ? "the exchange is over" : "");
+      }
+      if (held) held();
     });
   }
 
   void read_body(uint64_t of, size_t room, uint64_t limit, std::function<void(std::optional<std::string>, std::string)> done) {
     if (!current(of) || closing || answered) return asio::post(executor(), [done = std::move(done)] { done(std::nullopt, "the exchange is over"); });
     if (parser->is_done()) return asio::post(executor(), [done = std::move(done)] { done(std::string(), {}); });
-    continue_then([self = shared_from_this(), room = std::max<size_t>(room, 1), limit, done = std::move(done)]() mutable {
+    continue_then([self = shared_from_this(), room = std::max<size_t>(room, 1), limit, done = std::move(done)](std::string why) mutable {
+      if (!why.empty()) return done(std::nullopt, std::move(why));
       auto piece = std::make_shared<std::string>(room, '\0');
       self->parser->get().body().data = piece->data();
       self->parser->get().body().size = piece->size();
