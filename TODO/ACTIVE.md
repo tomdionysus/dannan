@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 12:12Z by the build machines' clock.
+Last updated: 2026-12-11, 12:20Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -12,11 +12,13 @@ Last updated: 2026-12-11, 12:12Z by the build machines' clock.
     build; the container's check, docs, abi and package.
   - Running: build-1 ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released), the container's deb step again. The
     first run failed on `Command.ItRunsAtItsNiceValue` alone, 1952 of 1953 passed, for the container's sake (COMPLETED.md).
-  - Running on the Mac, no build: the rewrite's third rehearsal, by `build/rewrite/rehearse.sh`, begun again at 12:02Z with every
-    branch of both servers in it (127 refs); `rewrite.log`, and `verify.log`, which ends DONE.
+  - The rewrite's third rehearsal ended 12:15Z: 1430 commits, no citation left open or ambiguous, 125 refs, and over 76 distinct tips no
+    changed line but notes and comments. Two spellings had no rule; with them `build/rewrite/full.sh` runs it all again on the Mac, no
+    build (`full.log` ends DONE, then `rewrite.log`, `verify.log`, `treediff.log`, `spellings.log`). The ids of old commits do not change when
+    commits are added after them, but they do when a rule changes.
 
 **Next, in order:**
-1. The container's deb step read. The docs step once more, for the clocks guide's new section (seconds, 2 cores).
+1. The container's deb step read (docs passed in it, 12:10Z). Check and docs once on the rewritten head (seconds, 2 cores).
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The history rewrite, put to the maintainer before any force push (step 8). It takes the private names out of these notes too.
 4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs built from the tag on the rewritten history, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
