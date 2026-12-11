@@ -1,30 +1,20 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 12:47Z by the build machines' clock.
+Last updated: 2026-12-11, 13:09Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
 - **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
   against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
-- **The gate is under way. The final code is c8eda8e.** After it only `tools/check-exports.sh` (7e95dbb) and one
-  comment each in three tests and `cmake/DannanBoostCheck.cmake` (a live host's name taken out) change, so the runs stand.
-  - Passed on it (COMPLETED.md): clang's build, export check and suite; TSan, and ASan with UBSan, whole; the release step in a fresh
-    build; the container's check, docs, abi and package.
-  - Running: build-1 ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released), the container's deb step again. The
-    first run failed on `Command.ItRunsAtItsNiceValue` alone, 1952 of 1953 passed, for the container's sake (COMPLETED.md).
-  - The rewrite was made again on 76d050d, 12:46Z: 1439 commits, every proof clean; both servers' refs are as the clone has them (23 and
-    31 branches, 38 tags each), and all 73 local refs and worktrees have a new commit to move to. Not pushed; made once more on this commit.
+- **The gate has passed** on c8eda8e's code, and the rewritten history is on GitHub since 13:06Z (COMPLETED.md). The forge follows at the
+  coordinating session's word, as its nodes are in maintenance.
 
 **Next, in order:**
-1. The container's deb step read (docs passed in it, 12:10Z); 1953 of 1953, none left out. Then, in the same claim, check and docs on the rewritten
-   head: queued on build-1 behind it, `/root/dannan-ci2/ci-container.log` (the bundle is `build/rewrite/ci-rewritten.bundle`).
-2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
-3. The history rewrite's force push to both servers: **approved by the maintainer, 2026-12-11, for when the deb step and the rewritten head's
-   checks have passed.** The branch is frozen at this commit: `full.sh` on it, fresh bundles of both servers under `../backups`, CI and CodeQL
-   disabled, `build/rewrite/push.py <server>` (checks only; `--do` pushes, with a lease on each ref), `build/rewrite/move-local.py` (the same;
-   moves every local branch, tag and worktree here, uncommitted work kept), CI and CodeQL enabled. The map goes to Manannan and Lir within the hour, the ids
-   to the coordinating session. Dependabot's pull requests stay open (the maintainer); `build/rewrite/README.txt` says what to look at after.
-4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs built from the tag on the rewritten history, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
+1. 0.15.0 squashed onto develop and pushed to GitHub; CI must pass there.
+2. Main, and the tag, on GitHub; CI and CodeQL must pass on main.
+3. The forge, at the coordinating session's word: `build/rewrite/push.py forge` (checks), then `--do`; then develop, main and the new tag on
+   top. A fresh clone of it searched with `build/rewrite/names.py`. Its "checkout-7" branch is compared with GitHub's again.
+4. The debs built from the tag, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
    `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told (draft:
    `build/wt-land/build/tag-note-0.15.0.md`).
 

@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0's gate closed, and the rewritten history on GitHub (2026-12-11, 13:06Z)
+
+- The container's deb step: 1953 of 1953 passed, none left out, packages built, lintian clean (12:55Z). Check (397 headers, 396 files formatted)
+  and docs passed on the rewritten head (13:05Z). With that every step of the gate has passed on the final code.
+- The maintainer approved the force push to both servers. The rewrite of the frozen head: 1440 commits, every proof clean. Both servers' refs
+  were bundled again under `../backups` just before.
+- GitHub: 23 branches and 38 tags in one atomic push, a lease on each. The three pull requests moved with their branches, so their refs
+  hold new commits alone. A fresh clone, those refs included: 5922 files, messages and tag texts, no name, no old commit, no old id cited. CI and
+  CodeQL were off for the push and are on again; no run was started. No releases before or after.
+- Every local branch, tag and worktree is at its new commit. Manannan, Lir and the coordinating session have the map
+  (`build/rewrite/commit-map-2026-12-11-final.tsv`). 0.14.0 is 32a58dd775, 0.14.1 2e06d073b4, 0.14.2 e29872a373.
+
 ## The history rewrite rehearsed (2026-12-11, 12:31Z)
 
 In a clone without remotes; nothing is pushed. 1436 commits, 38 tags, every branch of both servers: each commit's author, dates, parents, paths
