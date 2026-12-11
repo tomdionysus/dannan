@@ -56,13 +56,15 @@ struct SlotAdmission {
   identity::NodeId driver{};
   /// Whether this node is moving it now.
   bool moving = false;
-  /// Names and bytes of values sent to joining nodes before its move.
+  /// Names sent to joining nodes before its move.
   size_t names = 0;
+  /// The bytes of their values.
   size_t bytes = 0;
   /// The joining nodes that could not be caught up, and why. Their values went with the move.
   std::vector<std::pair<identity::NodeId, std::string>> unseeded{};
-  /// Moves tried since the set was first wanted, and why the last did not commit.
+  /// Moves tried since the set was first wanted.
   uint32_t attempts = 0;
+  /// Why the last did not commit.
   std::string why;
 };
 
@@ -70,9 +72,11 @@ struct SlotAdmission {
 struct AdmissionStatus {
   /// The slots moving, or still to move, in slot order.
   std::vector<SlotAdmission> slots;
-  /// This node's moves since it started: committed, refused as another set serves the slot, failed.
+  /// This node's moves since it started that committed.
   uint64_t moved = 0;
+  /// Those refused, as another set serves the slot.
   uint64_t refused = 0;
+  /// Those that failed.
   uint64_t failed = 0;
 };
 
@@ -80,8 +84,9 @@ struct AdmissionStatus {
 ///
 /// A slot is served by the set its acceptors record, and only a transfer moves it. This is what makes one
 /// when the two differ: the first live node of the recorded set catches the joining nodes up, then moves
-/// the slot. Where it does not, the next does after a further deadline. Every node of the space runs one. What is wanted is only ever proposed: until a move
-/// commits, the recorded set serves, so two nodes that want different sets, or both drive, cannot split a name.
+/// the slot. Where it does not, the next does after a further deadline. Every node of the space runs one.
+/// What is wanted is only ever proposed: until a move commits, the recorded set serves, so two nodes that
+/// want different sets, or both drive, cannot split a name.
 ///
 /// A set that has lost its majority for good cannot be moved; its slots stay in status() with the reason.
 ///

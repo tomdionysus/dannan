@@ -17,6 +17,7 @@ set(DANNAN_DOC_HEADERS
   agree/agreement.h
   agree/operations.h
   agree/registers.h
+  agree/transaction.h
   config/config.h
   config/environment.h
   config/node_settings.h
@@ -41,6 +42,7 @@ set(DANNAN_DOC_HEADERS
   contract/hlc.h
   contract/time_source.h
   contract/time_wait.h
+  identity/clock_ceiling.h
   identity/password.h
   listen/backoff.h
   listen/rate_limiter.h

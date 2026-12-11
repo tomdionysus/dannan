@@ -167,8 +167,9 @@ struct Seeded {
   std::optional<ReplicaSet> serving;
   /// Names offered to the node.
   size_t names = 0;
-  /// Those it lacked, sent with their values and kept; and the values' bytes.
+  /// Those it lacked, sent with their values and kept.
   size_t sent = 0;
+  /// Those values' bytes.
   size_t bytes = 0;
 };
 
