@@ -1,59 +1,32 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:12Z by the build machines' clock.
+Last updated: 2026-12-11, 06:20Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop (48711961755, all 15 jobs).
   CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
-- **The atomic commit head, `build/wt-atomic` (local only), is green** at e0651e5 (d380d37 since: one
-  line of a test, for a compiler warning; built at landing); counts and the six causes are in COMPLETED.md, and the
-  coordinating session has them (2026-12-11, 05:05Z). **Now: the reds, on build-3.** Each is the head with one rule taken out: the
-  difference of the rule's old green and red trees, put on the head as a patch (`build/make_reds.sh`; trees in
-  `/root/dannan-txn-src/reds/<name>`), and the concerned tests run on each (`red_queue.sh <queue> <red>...`, log
-  `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
-  Judged: d1red and s3red (queue `one`) each fail their one expected test and pass 424; m2red fails
-  `Registers.AChangeInOneRoundFollowsAMove` alone; s1broken fails four `Seeding.*`, and `SeedSending.ANodeWithANewerRecord*` and
-  `Admission.WhatChangesAfterTheSeeding*`, which rest on the same rules; a3red fails the straggler's tests alone (three: one
-  `FormerMember`, two `Reconfiguration`). Queue `two` (ended 06:03Z): a2broken fails 19, all of former members, stragglers and older
-  states; g1red the four `FormerMember.AMergingStore*`, `AnAcceptSays*` and `Seeding.AFormerMembersOlderState*`; gw1
-  `AMoveWhoseDriverDied*`, `Admission.AMoveEndsByItsFirstDriver*` and `ASlotMovesOntoANodeThatJoins`; gw2, gw3, sw1 and sw2 what step 4
-  expects; fac1 `RegistersTxn.AFacadeSays*` and `Stepwise.OneThatOutlivesItsAgreement*`. Two things open:
-  - **gw1 left `GivingWay.AOneRoundChangeGivesWayToAMove` green**: it records the outcome and does not prove that an acceptor holds a
-    one-round change back (agreement.cpp:601). A test that stands on that rule alone is written, not committed
-    (`AOneRoundChangeWaitsForAMoveThatWasOnlyRefused`, seed 617): queue `six` (`build/gw4_red.sh`) runs it without the rule, then with.
-  - **sw3 crashed (139)** after three of its five tests had failed: queue `five` (`build/sw3_again.sh`) runs the sweep's tests each in
-    its own process.
-  Queue `three` (ended 06:08Z): seed1, ad1 and ad4 each fail their expected tests alone; ad2 fails `AnUnfinishedMove*` and
-  `ADriverThatCrashes*`. Open from it:
-  - **ad2 left `Admission.NoSetWanted*` green**: it took any reason, and the refusal of an empty set left `transfer()` to fail instead. It now
-    asks for the rule's own reason and that nothing is counted as failed (not committed).
-  - **ad3 crashed (139)**. Queue `seven` (`build/admission_again.sh`, after `six`) runs all of `Admission.*` on ad2, ad3 and the head, each
-    test in its own process.
-  Queue `four` (ended 06:11Z): a2red fails three `Reconfiguration.*` of whom an accept is due and `FormerMember.AFinishedMovesJoiningNode*`,
-  as expected. p5broken fails 17, `TransactionProof.AnOwnerThatDies*` among them. Open from it:
-  - **Two of the three `TransactionProof.*` passed on p5broken** (`AStepwiseOwner*`, `ASnapshotOfTwoParts*`): find which rules they stand on,
-    and see each red.
-  Running, in turn: `five`, `six`, `seven`; logs `/root/dannan-txn/build/q-<queue>.log`.
+- **The atomic commit head, `build/wt-atomic` (local only), is green** at e0651e5 (COMPLETED.md; the coordinating session has the counts). Since:
+  d380d37, a line of a test, and aa7a6bd, the one-round test. **The reds are all judged but for three things** (COMPLETED.md, "each rule
+  taken out"), which run on build-3, claim "main":
+  - Queue `seven` (`build/admission_again.sh`): ad2 and ad3 judged, as expected; left is its run on the head, all `Admission.*`. Then commit the
+    sharpened `Admission.NoSetWanted*`.
+  - **`Sweep.ASlotIsSweptByTheNodes*` stays green without the sweep's membership rule**, as a former member's state does not count either.
+    `ASlotTheCallerSaysIsServedElsewhere*` (seed 134, not committed) rests on that rule alone.
+  - **Two of the three `TransactionProof.*` stay green on p5broken** (`AStepwiseOwner*`, `ASnapshotOfTwoParts*`), though tests of their own
+    cover its two rules. Not explained yet: a probe prints what each step reaches, and the snapshot's over 40 seeds (`build/probe/`).
+  Queue `eight` (`build/eight.sh`, by itself after `seven`; log `/root/dannan-txn/build/q-eight.log`) runs the probe on p5broken and on the head,
+  and the sweep's tests on the head and without the membership rule (sw4). Expected: sw4 fails the new test alone.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
   alone; one made for another reason takes it along.
-- **Step 7, the HTTP upgrade** (`feature/http-upgrade`, `build/wt-upgrade`, local only): two commits, the upgrade, and the client's interim
-  answers (its two tests red without it in steps `upgrade1` and `upgrade2`). Green with both (build-3, step `upgrade3`, filter
-  `Http*:CryptoOpensslCertificates*:SimNodes*`): 123 of 123. Ilmarinen was told the shape at 05:35Z. Left: its answer; the reds
-  below; the docs target once more on the landed tree (on this branch's base it fails only on the two comments 440cddb mended here); then
-  both commits land here. Not committed yet: tests of a Content-Length and a Transfer-Encoding the caller gives, which do not go out on
-  the 101, and of a server that stops, or a connection that fails, while the 101 or the 100 is being written.
-- **The malformed-certificate and the split's simulation tests** (step 8): committed, green in `upgrade3`. The split's tests record what the
-  code does already, so none was red first.
-- **The reds of step 7 and of the certificate rules** (build-3, claim "upgrade"): each test in a process of its own with a limit
-  (`build/each.sh`, `build/step7-reds2.sh` in `build/wt-upgrade`), since a missing rule can leave a client waiting for good. **r1 judged**
-  (the certificate rules, the server's refusals before a 101, the client's checks of one): 11 red, 92 passed, the 11 those expected.
-  The new stop and failure tests are mended to compile. Running since 06:10Z (log `/root/dannan-crypto/build/q-step7b.log`): r2 (the stream's
-  rules), r3 (a server stopping or a connection closed around the 101; a key of no signature made here), then the code as it is. Not
-  committed here yet: the test of an empty, an X25519 and an RSA key, which `issue_node` refuses. For the gate report:
-  `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept.
+- **Step 7, the HTTP upgrade** (`feature/http-upgrade`, `build/wt-upgrade`, local only): green and its reds judged (COMPLETED.md). Three commits,
+  rebased onto this branch at 75160ef: the upgrade, the client's interim answers, the tests of a stop or a failure around the answer. Left: the
+  docs target on the landed tree; land them here and push; Ilmarinen's answer on the shape (told 05:35Z).
+- **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
+  `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
+  tests record what the code does already, so none was red first.
 - **The ceiling work** (below, agreed for 0.15.0): committed on the local branch `feature/ceiling` (c00f3a8, `build/wt-ceiling`), on the
   counters' mend, which lands first. Green (105 of 105; with the command's tests 112 of 112), red on 0.14.2's clock (6 failed, 13 passed:
   100 restarts alone put the ceiling 200 s ahead, against a bound of 7 s), and the docs target passes. The coordinating session has the
@@ -179,33 +152,9 @@ and the rest).
    - **The deadline and the hybrid clock's refusal: done** (COMPLETED.md); the coordinating session is told.
    - **Written, documented and merged, local only:** `transact()`, `Transaction`, finishing, older wins, the `Registers` calls and the
      proof, in `feature/transact` (6e34e3b) and, with later fixes, `feature/admission` (d5deebd), in `build/wt-atomic`.
-   - **d5deebd was not green: 256 passed, 11 failed.** Its mends are 07cdeab, built at 070897f (433 of 439), and a7ce0ba ("In progress"):
-     - a merging store and a move: a late `need_whole` is answered after the commit; a node a move leaves out keeps the old set's
-       version; only members of the new set vouch for a settled move. The move a run finished on its way is not kept (Decisions);
-     - an ended agreement is refused at once by `Transaction` and the `Registers` facade (`open_core()`);
-     - a record whose owner died before clearing it, and the tombstone each cleared record leaves: `Agreement::txn_sweep()` and the
-       purge in batches (`agree_transaction_sweep_test.cpp`, seeds 116 to 133). The tombstones' test is to be seen red first;
-     - a slot's move starved by several writers: the give-way rule (`move_hold`). Pass mark:
-       `Admission.AMoveEndsByItsFirstDriverWhateverIsWritten`, 100 seeds (742 to 841), the writers finishing too; with `GivingWay.*`. Nodes
-       that finish another's move are not held back: a rule for them only if those seeds ask for it;
-     - tests at fault or stating the rule 5d53cb5 changed, each with its reason in it. The test count must not drop.
-     - Look for an unused `met` in agreement.cpp in the green build's log.
-   - **The reds** (how they are made and run: "In progress", at the top). Expected:
-     - d1red: `Admission.AFirstNodeThatLeavesTheSlotBe*` alone. m2red: `Registers.AChangeInOneRoundFollowsAMove` alone.
-     - adbroken: `Admission.TwoSidesThatWant*`, and tests that expect a move.
-     - s3red: `SeedSending.NothingIsSentFromARecordThatIsNotSettled` alone. s2broken, s1broken: the `SeedSending.*` and `Seeding.*` of
-       the rules taken out.
-     - a3red: the two straggler tests alone. a2broken: `FormerMember` 601-603, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`,
-       `EachHeldLeavesOut*`, `NamesPage.*`. a2red: the `Reconfiguration.*` that name whom an accept is due; perhaps
-       `FormerMember.AMoveGivenUp*`. a1red: `FormerMember.*` 601-603.
-     - p5broken: the three `TransactionProof.*`. g1red: step 5's.
-     - gw1 (no hold at all): `GivingWay.AMoveWhoseDriverDied*`, `AOneRoundChange*` and the starved move's 100 seeds. gw2 (a finished
-       move still holds): `AMoveThatIsOver*`. gw3 (every prepare holds anew): `AMoveThatGetsNowhere*`.
-     - sw1 (a cleared record is never forgotten): `ClearedRecords.*`. sw2 (no stamp judges an expiry): `Sweep.WithoutAStamp*`,
-       `Sweep.FinishesWhat*`. sw3 (five rules of the sweep): `Sweep.ANameOnlyPromised*`, `AStoreStill*`, `ASlotIsSwept*`,
-       `TheCallersSets*`, `OnlyItsAnswer*`. fac1 (an ended agreement still opens): `RegistersTxn.AFacadeSays*`.
-     - Judged already, as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red, p3green, p4red; and d1red, s3red,
-       m2red, s1broken, a3red, and queue `two` but for sw3 ("In progress").
+   - **d5deebd was not green; its mends are 07cdeab and a7ce0ba** (COMPLETED.md). The test count must not drop.
+   - Look for an unused `met` in agreement.cpp in the green build's log.
+   - **The reds:** judged (COMPLETED.md), but for what "In progress" names.
    - Then squash it onto this branch, build green, push, move this step to COMPLETED.md, and put `feature/admission` on the result
      with `git rebase --onto`.
    - **Confirmed by Mimir and Kvasir (2026-12-10)**, the additions in the design. Promised to Kvasir: `TxnId` begins with the begin
@@ -222,8 +171,7 @@ and the rest).
    - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
      (`SeedSending.*`). Step 3, `Agreement::recorded()` and `Admission`: f96949d and 27716ba, 19 tests (`Admission.*`), the
      note's 12 among them; built in d5deebd, see step 4. What building it settled is in the note, "How `Admission` is built".
-     Step 4, the guide's page (docs/guide/admission.md) and the CHANGELOG: cdf52b2. Left: rule by rule, break `Admission` for the
-     tests adbroken does not show red.
+     Step 4, the guide's page (docs/guide/admission.md) and the CHANGELOG: cdf52b2. Its reds: judged (COMPLETED.md).
    - Found while writing the page: the first live node drove and the rest left it to that node for good, so one that wants
      itself kept (a node cannot retire itself) or runs no `Admission` held its slots for ever. Now each node after it takes its
      turn a `deadline` later (cdf52b2, seed 741).
@@ -258,7 +206,7 @@ and the rest).
      commit, with two tests.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
-     crypto_openssl_certificates_test.cpp (written and green; left: each rule taken out once), each through `check_node` and each "not issued by this cluster's CA"
+     crypto_openssl_certificates_test.cpp (written, green, and red without their rules: COMPLETED.md), each through `check_node` and each "not issued by this cluster's CA"
      unless said: the two AlgorithmIdentifiers differ; parameters in both; unused bits in the signature; an ES256 signature that is
      not DER; a TBSCertificate whose length is indefinite, or written in more than four digits (both BER that OpenSSL may read:
      `der_header` refuses them); a key OpenSSL cannot read ("the certificate's key is not the verifier's algorithm"); and, signed by

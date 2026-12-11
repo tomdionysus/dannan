@@ -3,6 +3,27 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: each rule taken out, its tests seen to fail, 2026-12-11
+
+On build-3; each tree is the code with the named rules removed, and nothing else.
+
+**The HTTP upgrade and the certificates** (105 tests, each in its own process): r1, the certificate rules and the checks before and of a 101: 11
+failed, the 11 expected (the run before two tests were added: 92 passed). r2, the stream's rules: 6 failed (completions posted, one read and one
+write at once, a read of nothing, a write's deadline, close, the last reference). r3: `AServerThatStopsWhileThe101Goes*` and
+`CryptoOpensslCertificates.RefusesWhatCannotBeIssued`, for a key no signature is made with. The code as it is: 105 of 105. The interim
+answers' two tests were red in steps `upgrade1` and `upgrade2`; with the split's simulation tests, `upgrade3` passed 123 of 123.
+
+**Atomic commit and admission** (425 tests concerned; landing is in ACTIVE.md). Alone in failing: d1red `Admission.AFirstNodeThatLeavesTheSlotBe*`;
+s3red `SeedSending.NothingIsSentFromARecordThatIsNotSettled`; m2red `Registers.AChangeInOneRoundFollowsAMove`. s1broken: four `Seeding.*`, one
+`SeedSending`, one `Admission`. a3red: the straggler's three. a2red: three `Reconfiguration.*` of whom an accept is due, one `FormerMember`.
+a2broken: 19, of former members, stragglers and older states. g1red: the four `FormerMember.AMergingStore*`, `AnAcceptSays*`,
+`Seeding.AFormerMembersOlderState*`. p5broken: 17, transactions all. gw1, gw2, gw3 (the give-way rule), sw1, sw2, sw3 (the sweep) and fac1 (an
+ended agreement): theirs. seed1, ad1, ad4: theirs; ad2: three `Admission.*`; ad3: five. Earlier: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a,
+7cdf3a2, p3red, p4red.
+
+Three tests had stayed green without their rule, and each now has a sharper one: a one-round change held back by an acceptor (aa7a6bd: 47 ms
+against a hold of 500 without the rule, 22 of 22 with it); no set wanted, which took any reason; the sweep's membership rule.
+
 ## 0.15.0: the docs target builds again, 2026-12-11
 
 440cddb, both remotes. It had failed on `feature/crypto-ports`: `dagda_owners_last` (sched/retained_memory.h) had no comment of its own,
