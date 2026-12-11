@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 14:15Z by the build machines' clock.
+Last updated: 2026-12-11, 14:25Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -25,10 +25,13 @@ the tag (COMPLETED.md).
   `Registers.NamesOfAnyBytesLastThroughAMoveAndARestart`: 130 of 258 names lost, each one that
   holds a byte of 0x80 or more: 128 by the first byte and two longer ones; still lost after a restart) and the four
   above. Log: `/root/dannan-move-red.log` on build-1.
-- **The mend is being proven** on build-1 (claim "debs", `/root/dannan-move`), from `build/wt-move` (branch `fix/move-high-bytes`, uncommitted;
-  its script `build/move-green.sh`), one after the other, each log ending in DONE: the whole suite with `-fsigned-char` (`/root/dannan-move.log`),
-  the both-ways compile (`/root/dannan-char-sign.log`), the whole suite as plain arm64 (`/root/dannan-plain.log`).
-  With the comparison's result the coordinating session gets every file that differs and what was read in each, the harmless ones too.
+- **Green with the mend (14:16Z):** the whole suite once with `-fsigned-char` on build-1: 1955 of 1955. The mend is committed on its branch,
+  `fix/move-high-bytes` (23a2a28b, `build/wt-move`), and not pushed.
+- **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the comparison of every library file compiled both ways
+  (`/root/dannan-char-sign.log`), then the whole suite as plain arm64 (`/root/dannan-plain.log`, 1955 expected). Each log ends in DONE.
+  The comparison is made again without optimisation: with it, 34 files in, hundreds of functions differ, most of them the standard library's
+  and Boost's, as the compiler widens a char by its sign even where it is only copied. Each function left is then read.
+  The coordinating session gets every file that differs and what was read in each, the harmless ones too.
 - **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
   four CI failures on arm64; it is a step of every gate from now on. If all is clean, 0.15.0 goes on without another word: main and the tag to
   GitHub only until the forge is released, and the packages made again.
@@ -44,11 +47,10 @@ the tag (COMPLETED.md).
 - **The mend's shape:** each answer's state is filed under its own name in the string-keyed map, so no second comparison of bytes is left and a
   name read cannot come out without its state. An acceptor cannot object: it may rightly hold a value no majority took.
 - **The rest of the family:** the pattern search of `dannan/` outside the tests, `examples/` and `tools/` is done: line 902 is the only mixed
-  comparison, and no ordering found differs between machines. **The proof of it, to do:** `build/wt-move/build/char-sign.py` compiles every library
-  file with `-fsigned-char` and `-funsigned-char` and compares each function's machine code; what differs is read one by one.
+  comparison, and no ordering found differs between machines. The comparison above (`build/wt-move/build/char-sign.py`) is the check of that.
 - **CI on develop (fb71a36c) has ended:** the six x86-64 jobs that run the suite fail, each on the same four tests and no others (1949 of 1953);
   every arm64 job passed.
-- The coordinating session has been told all of this; and of the red result; it waits for the green runs and the comparison. Ilmarinen has the
+- The coordinating session has been told all of this; and of the red result; it is still to be told of the green run, and waits for the comparison and the plain suite. Ilmarinen has the
   package's compiler and flags.
 - Then the maintainer is asked whether 0.14.3 is made for it; recommended, as 0.15.0 needs a whole cluster to restart. The ML-DSA widening and
   the counters' mend go in it only if they do not lengthen its gate.
