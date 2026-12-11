@@ -22,11 +22,16 @@ the tag (COMPLETED.md).
   package of 0.9.0 to 0.14.2 is built or signed meanwhile.
 - **Red as expected (2026-12-11, 14:11Z):** develop's code and two new tests with `-fsigned-char` on arm64, the whole suite once: 1949 of
   1955 pass; the six that fail are the two new tests (`Reconfiguration.ATransferCarriesANameOfAnyBytes`,
-  `Registers.NamesOfAnyBytesLastThroughAMoveAndARestart`: 130 names lost, from byte 128 on, and still lost after a restart) and the four
+  `Registers.NamesOfAnyBytesLastThroughAMoveAndARestart`: 130 of 258 names lost, each one that
+  holds a byte of 0x80 or more: 128 by the first byte and two longer ones; still lost after a restart) and the four
   above. Log: `/root/dannan-move-red.log` on build-1.
 - **The mend is being proven** on build-1 (claim "debs", `/root/dannan-move`), from `build/wt-move` (branch `fix/move-high-bytes`, uncommitted;
   its script `build/move-green.sh`), one after the other, each log ending in DONE: the whole suite with `-fsigned-char` (`/root/dannan-move.log`),
   the both-ways compile (`/root/dannan-char-sign.log`), the whole suite as plain arm64 (`/root/dannan-plain.log`).
+  With the comparison's result the coordinating session gets every file that differs and what was read in each, the harmless ones too.
+- **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
+  four CI failures on arm64; it is a step of every gate from now on. If all is clean, 0.15.0 goes on without another word: main and the tag to
+  GitHub only until the forge is released, and the packages made again.
 - **Lost values, by reading, to be shown in a test:** the move's accept goes to the old set as well and carries the name with no value, so every
   replica that takes it, the old set's included, replaces its copy at the move's ballot. Only one that missed the accept (down, or cut off) still
   has the value, and no read of Dannan's returns it. A lost name is left as a state with no value and a zero `changed_at`, which
