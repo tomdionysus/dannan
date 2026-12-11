@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:25Z by the build machines' clock.
+Last updated: 2026-12-11, 05:40Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -27,7 +27,8 @@ Last updated: 2026-12-11, 05:25Z by the build machines' clock.
 - **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): the header, the shared stream, the server's and the client's
   parts, the build lists, the tests, the guide's line, LLMS.yaml and the CHANGELOG are written; its first build is on build-3
   (claim `upgrade`, step `upgrade1`, filter `Http*`, logs `/root/dannan-crypto/build/c-upgrade1*.log`). The tests of the interim answers are written, their
-  mend is not, so that the first build shows them red; the mend is a commit of its own. Ilmarinen is told the shape before it lands.
+  mend is `build/interim_mend.py` there, not applied, so that the first build shows them red; it is run once the upgrade is committed, and
+  is a commit of its own. Ilmarinen is told the shape before it lands.
 - **The ceiling work** (below, agreed for 0.15.0): `build/wt-ceiling`, branch `feature/ceiling`, local only, on the counters' mend
   (cherry-picked; the mend lands first). Written, uncommitted: the reserve's bound of 2 s, the plain file's reading shared by
   the node and the tool (`identity/clock_ceiling`), `KeyCustody::counters`, which reads sealed counters under either custody version
@@ -235,12 +236,20 @@ and the rest).
    - **Found by reading:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same
      step, its own commit and test.
 8. **The docs, the restart-together procedure, and the gate.**
-   - The gate includes coverage of the malformed-DER branches of `X509Certificates`.
+   - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
+     crypto_openssl_certificates_test.cpp (none written yet), each through `check_node` and each "not issued by this cluster's CA"
+     unless said: the two AlgorithmIdentifiers differ; parameters in both; unused bits in the signature; an ES256 signature that is
+     not DER; a TBSCertificate whose length is indefinite, or written in more than four digits (both BER that OpenSSL may read:
+     `der_header` refuses them); a key OpenSSL cannot read ("the certificate's key is not the verifier's algorithm"); and, signed by
+     the CA itself, a time that cannot be read (the caught error's words). `der_header`'s other refusals cannot be reached through
+     `Certificate`, which has parsed the bytes already: say so in the gate report.
    - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
      reading, or also Agreement's and Registers' quorums? From the code, only the reading: CASPaxos
      counts its own replica sets. Cite a test. (2) Which test shows a node that gave notice, then
      returned during a split unseen? It can vote on its own side, the documented return limit.
      Cite the sim test that records it, or write it.
+   - **docs/upgrading.md** is written. Left: `dannan-custody ceiling` on every node first, in its "Before the outage", with the
+     ceiling work; a try of its commands, in order, on a 0.14.2 state directory before the tag.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
      `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
      of 2026-12-10, relayed by the coordinating session; the steps are in
@@ -248,8 +257,6 @@ and the rest).
      0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. The wire, the algorithms and the
      standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. Left: what steps 4 to 7 add, the
      version strings (also README, docs/building.md, docs/packaging.md), and the whole read before the tag.
-   - **docs/upgrading.md**, is written. Left: `dannan-custody ceiling` on every node first, in its "Before the outage", with the
-     ceiling work; a try of its commands, in order, on a 0.14.2 state directory before the tag.
      Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
      integration route, contract, outside standard with honest conformance (the cryptographic
      ones included), package, dependency, component and document, with real limits and non-goals,
