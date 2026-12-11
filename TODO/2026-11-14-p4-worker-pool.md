@@ -133,7 +133,7 @@ the node's own gates and pool on the Context.
 - Macha's pacing cases, when Macha's maintenance moves onto the node's gate:
   `test_repair_is_paced_not_stopped_while_higher_classes_stay_busy` and
   `maintenance_trace` stay green unchanged. That move is Macha's port step.
-- A baseline run on the nodes (node-one and node-two need the maintainer's word): repair rate and
+- A baseline run on the nodes (the live nodes need the maintainer's word): repair rate and
   foreground latency before and after, at the same load.
 
 ## Questions for the maintainer
@@ -145,6 +145,6 @@ the node's own gates and pool on the Context.
    in the task's CPU time, while a loop holding a gate keeps scaling its own credit.
    Recommendation: yes; it equals the credit form for byte-bound work, and nothing of
    Macha's changes until its loop moves onto the gate.
-3. **The baseline run on the nodes** needs node-one and node-two. Recommendation: after
+3. **The baseline run on the nodes** needs the live nodes. Recommendation: after
    Macha's maintenance moves onto Dannan's gate, not before; until then Macha's own
    pacing cases are the gate. Macha agrees.

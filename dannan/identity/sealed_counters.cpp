@@ -8,7 +8,6 @@
 #include "dannan/identity/sealed_counters.h"
 
 #include <array>
-#include <fstream>
 #include <stdexcept>
 
 #include "dannan/identity/crypto.h"
@@ -32,15 +31,17 @@ std::span<const uint8_t, 32> key_span(const Secret& key) {
 
 }  // namespace
 
-SealedCounters::SealedCounters(std::filesystem::path state, Secret key) : _path(std::move(state) / "identity" / "counters"), _key(std::move(key)) {
+SealedCounters::SealedCounters(storage::FileSystem& files, std::filesystem::path state, Secret key, crypto::Entropy& entropy)
+    : _files(files), _entropy(entropy), _path(std::move(state) / "identity" / "counters"), _key(std::move(key)) {
   (void)key_span(_key);
-  if (!std::filesystem::exists(_path)) return;
   const auto refused = [&](const std::string& why) { return std::runtime_error("node-local counters at " + _path.string() + " " + why); };
-  const auto size = std::filesystem::file_size(_path);
-  if (size > max_file) throw refused("are not a counters file");
-  net::Bytes bytes(static_cast<size_t>(size));
-  std::ifstream input(_path, std::ios::binary);
-  if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) throw refused("cannot be read");
+  auto stat = _files.stat(_path);
+  if (!stat && stat.error().kind == storage::ErrorClass::absent) return;
+  if (!stat) throw refused("cannot be read: " + storage::describe(stat.error()));
+  if (stat.value().size > max_file) throw refused("are not a counters file");
+  auto held = storage::read_whole(_files, _path);
+  if (!held) throw refused("cannot be read: " + storage::describe(held.error()));
+  const auto& bytes = held.value();
   try {
     net::Reader reader(bytes);
     if (reader.fixed<8>() != magic) throw refused("are not a counters file");
@@ -85,17 +86,19 @@ void SealedCounters::check(std::string_view label, uint64_t value) const {
 void SealedCounters::advance(std::string_view label, uint64_t value) {
   contract::Lock lock(_mutex);
   check(label, value);
-  auto& slot = _values[std::string(label)];
-  if (slot == value && !_dirty) return;
-  slot = value;
-  write();
+  const auto found = _values.find(label);
+  if (!_dirty && (found == _values.end() ? 0 : found->second) == value) return;
+  auto values = _values;
+  values[std::string(label)] = value;
+  write(std::move(values), _key);
 }
 
 void SealedCounters::advance(const std::map<std::string, uint64_t>& values) {
   contract::Lock lock(_mutex);
   for (const auto& [label, value] : values) check(label, value);
-  for (const auto& [label, value] : values) _values[label] = value;
-  write();
+  auto advanced = _values;
+  for (const auto& [label, value] : values) advanced[label] = value;
+  write(std::move(advanced), _key);
 }
 
 void SealedCounters::note(std::string_view label, uint64_t value) {
@@ -110,25 +113,34 @@ void SealedCounters::note(std::string_view label, uint64_t value) {
 bool SealedCounters::flush() {
   contract::Lock lock(_mutex);
   if (!_dirty) return false;
-  write();
+  write(_values, _key);
   return true;
 }
 
-void SealedCounters::write() {
+void SealedCounters::rekey(Secret key) {
+  contract::Lock lock(_mutex);
+  write(_values, key);
+  _key = std::move(key);
+}
+
+void SealedCounters::write(Values values, const Secret& key) {
   net::Writer body;
-  body.u32(static_cast<uint32_t>(_values.size()));
-  for (const auto& [label, value] : _values) {
+  body.u32(static_cast<uint32_t>(values.size()));
+  for (const auto& [label, value] : values) {
     body.u16(static_cast<uint16_t>(label.size()));
     body.raw({reinterpret_cast<const uint8_t*>(label.data()), label.size()});
     body.u64(value);
   }
-  const auto sealed = aes_gcm_seal(key_span(_key), body.data(), magic);
+  std::array<uint8_t, 12> nonce{};
+  _entropy.fill(nonce);
+  const auto sealed = aes_gcm_seal(key_span(key), nonce, body.data(), magic);
   net::Writer file;
   file.raw(magic);
   file.fixed(sealed.nonce);
   file.fixed(sealed.tag);
   file.raw(sealed.ciphertext);
-  durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(file.data().data()), file.data().size()));
+  durable_replace_file(_path, std::string_view(reinterpret_cast<const char*>(file.data().data()), file.data().size()), _files);
+  _values = std::move(values);
   _dirty = false;
 }
 

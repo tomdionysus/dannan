@@ -18,12 +18,13 @@
 #include <string>
 #include <string_view>
 
+#include "dannan/export.h"
 #include "dannan/http/server.h"
 
 namespace dannan::http {
 
 /// A form or cookie that cannot be used, naming why.
-class FormError : public std::invalid_argument {
+class DANNAN_API FormError : public std::invalid_argument {
  public:
   /// With why.
   using std::invalid_argument::invalid_argument;
@@ -33,17 +34,17 @@ class FormError : public std::invalid_argument {
 /// @param limit the most bytes taken: past it, refused.
 /// @throws FormError for a body past `limit`, a malformed escape, an empty name, or a name given
 ///   twice: a form whose meaning would depend on which value wins is refused rather than guessed.
-std::map<std::string, std::string> parse_form(std::string_view body, size_t limit = 64 * 1024);
+DANNAN_API std::map<std::string, std::string> parse_form(std::string_view body, size_t limit = 64 * 1024);
 
 /// The value of cookie `name` in a request's Cookie fields: nothing when it is absent, or present
 /// more than once (which of two would be the browser's is unknowable).
-std::optional<std::string> cookie(const Request& head, std::string_view name);
+DANNAN_API std::optional<std::string> cookie(const Request& head, std::string_view name);
 
 /// SameSite.
 enum class SameSite : uint8_t { none, lax, strict };
 
 /// A Set-Cookie value. The policy is the caller's: nothing is set it does not ask for.
-struct SetCookie {
+struct DANNAN_API SetCookie {
   /// The name: a token (RFC 6265).
   std::string name;
   /// The value: cookie octets, no space, quote, comma, semicolon or backslash.

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/export.h"
 #include "dannan/net/codec.h"
 
 // Agreement's messages on Dannan's wire (an addition to wire version 2): a prepare, an
@@ -31,25 +32,31 @@ inline constexpr size_t max_piece = 1024 * 1024;
 // Each request carries the sender's slot table as its fingerprint (table_fingerprint): a
 // node configured with another count or genesis set is refused by every acceptor, since the
 // rule for an unrecorded slot would differ between them.
-struct PrepareMessage {
+struct DANNAN_API PrepareMessage {
   std::string space;
   Prepare prepare;
   uint64_t table = 0;
 };
-struct AcceptMessage {
+struct DANNAN_API AcceptMessage {
   std::string space;
   Accept accept;
   uint64_t table = 0;
 };
-struct PurgeMessage {
+struct DANNAN_API PurgeMessage {
   std::string space;
   Purge purge;
   uint64_t table = 0;
 };
-struct SettleMessage {
+struct DANNAN_API SettleMessage {
   std::string space;
   Settle settle;
   uint64_t table = 0;
+};
+/// A Seed as the wire carries it.
+struct DANNAN_API SeedMessage {
+  std::string space;   ///< The space the slot is of.
+  Seed seed;           ///< What is sent.
+  uint64_t table = 0;  ///< The sender's table_fingerprint() of the space.
 };
 
 // A value-less prepare's base, or an answer the owner's reduction asked for, fetched from a
@@ -57,7 +64,7 @@ struct SettleMessage {
 // that the acceptor holds at exactly `ballot`, from `offset`; with `since` (a summary, at
 // most max_summary bytes), only what the store keeps past it, in the owner's form. The sender
 // and the acceptor are both in `set`. Changes nothing.
-struct FetchMessage {
+struct DANNAN_API FetchMessage {
   std::string space;
   ReplicaSet set;
   Slot slot = 0;
@@ -72,7 +79,7 @@ struct FetchMessage {
 // Refused; or not held (the acceptor has moved on from that ballot, or never held it); or
 // held, with the answer's whole size and the piece at `offset`. `past`: the answer is only
 // what lies past the fetch's `since`, not the whole value.
-struct FetchAnswer {
+struct DANNAN_API FetchAnswer {
   std::optional<Refusal> refused;
   bool held = false;
   uint64_t total = 0;
@@ -84,18 +91,20 @@ struct FetchAnswer {
 // A page of the names one replica holds in a slot (the register layer, 0.13.0): for recovery and
 // repair, so a slot of any size moves in pieces. Names after `after` (none: from the first), in
 // byte order, at most `limit`. Changes nothing.
-struct NamesMessage {
+struct DANNAN_API NamesMessage {
   std::string space;
   Slot slot = 0;
   uint64_t table = 0;
   std::optional<Name> after{};
   uint32_t limit = 0;
 };
-// The slot's record as this replica holds it (none: unrecorded), and a page of names, each with
-// the ballot that last altered it and whether it holds a value; `more` when names lie past it.
-struct NamesAnswer {
+// The slot's record as this replica holds it (none: unrecorded), and whether the move it records
+// is not known to be committed; and a page of names, each with the ballot that last altered it and
+// whether it holds a value; `more` when names lie past it.
+struct DANNAN_API NamesAnswer {
   std::optional<Refusal> refused;
   std::optional<ReplicaSet> served;
+  bool pending = false;  ///< Whether the move that `served` records is not known to be committed.
   std::vector<Name> names;
   std::vector<Ballot> changed_at;
   std::vector<uint8_t> has_value;
@@ -104,43 +113,56 @@ struct NamesAnswer {
 // Whether `a` sorts before `b` in byte order, compared a byte at a time: the order a names page
 // keeps. Written out because GCC 14 at -O2 misreads std::vector's operator< (a memcmp whose bound
 // it cannot see) as reading past an object (-Wstringop-overread), in release builds only.
-bool name_before(std::span<const uint8_t> a, std::span<const uint8_t> b) noexcept;
+DANNAN_API bool name_before(std::span<const uint8_t> a, std::span<const uint8_t> b) noexcept;
+/// name_before() as the order of a set or a map keyed by Name.
+struct DANNAN_API NameBefore {
+  /// Whether `a` sorts before `b`.
+  bool operator()(const Name& a, const Name& b) const noexcept { return name_before(a, b); }
+};
 
 // The most names one page carries, whatever a request asks for.
 inline constexpr uint32_t max_names_page = 1024;
 
 // FNV-1a 64 over the slot count (4 bytes) and the genesis set as the wire writes it.
-uint64_t table_fingerprint(uint32_t slots, const ReplicaSet& genesis);
+DANNAN_API uint64_t table_fingerprint(uint32_t slots, const ReplicaSet& genesis);
 
-net::Bytes encode(const PrepareMessage& message);
-net::Bytes encode(const AcceptMessage& message);
-net::Bytes encode(const PurgeMessage& message);
-net::Bytes encode(const SettleMessage& message);
-net::Bytes encode(const PrepareAnswer& answer);
-net::Bytes encode(const AcceptAnswer& answer);
-net::Bytes encode(const FetchMessage& message);
-net::Bytes encode(const FetchAnswer& answer);
-net::Bytes encode(const NamesMessage& message);
-net::Bytes encode(const NamesAnswer& answer);
+DANNAN_API net::Bytes encode(const PrepareMessage& message);
+DANNAN_API net::Bytes encode(const AcceptMessage& message);
+DANNAN_API net::Bytes encode(const PurgeMessage& message);
+DANNAN_API net::Bytes encode(const SettleMessage& message);
+/// The message's bytes, as decode_seed() reads them.
+DANNAN_API net::Bytes encode(const SeedMessage& message);
+DANNAN_API net::Bytes encode(const PrepareAnswer& answer);
+DANNAN_API net::Bytes encode(const AcceptAnswer& answer);
+/// The answer's bytes, as decode_seed_answer() reads them.
+DANNAN_API net::Bytes encode(const SeedAnswer& answer);
+DANNAN_API net::Bytes encode(const FetchMessage& message);
+DANNAN_API net::Bytes encode(const FetchAnswer& answer);
+DANNAN_API net::Bytes encode(const NamesMessage& message);
+DANNAN_API net::Bytes encode(const NamesAnswer& answer);
 
-PrepareMessage decode_prepare(std::span<const uint8_t> bytes);
-AcceptMessage decode_accept(std::span<const uint8_t> bytes);
+DANNAN_API PrepareMessage decode_prepare(std::span<const uint8_t> bytes);
+DANNAN_API AcceptMessage decode_accept(std::span<const uint8_t> bytes);
 // A purge and a settle are answered as an accept is: refused, or done.
-PurgeMessage decode_purge(std::span<const uint8_t> bytes);
-SettleMessage decode_settle(std::span<const uint8_t> bytes);
-PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes);
-AcceptAnswer decode_accept_answer(std::span<const uint8_t> bytes);
-FetchMessage decode_fetch(std::span<const uint8_t> bytes);
+DANNAN_API PurgeMessage decode_purge(std::span<const uint8_t> bytes);
+DANNAN_API SettleMessage decode_settle(std::span<const uint8_t> bytes);
+/// Refuses names out of byte order (so none is there twice), or a count of states not the names'.
+DANNAN_API SeedMessage decode_seed(std::span<const uint8_t> bytes);
+DANNAN_API PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes);
+DANNAN_API AcceptAnswer decode_accept_answer(std::span<const uint8_t> bytes);
+/// Refuses indices past max_names or out of order, or a refusal that lacks anything.
+DANNAN_API SeedAnswer decode_seed_answer(std::span<const uint8_t> bytes);
+DANNAN_API FetchMessage decode_fetch(std::span<const uint8_t> bytes);
 // Refuses an answer whose piece lies outside its total, is over max_piece, or comes with
 // "not held".
-FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes);
+DANNAN_API FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes);
 // Refuses a limit of zero or over max_names_page.
-NamesMessage decode_names(std::span<const uint8_t> bytes);
-// Refuses a page over max_names_page, or names out of byte order.
-NamesAnswer decode_names_answer(std::span<const uint8_t> bytes);
+DANNAN_API NamesMessage decode_names(std::span<const uint8_t> bytes);
+// Refuses a page over max_names_page, names out of byte order, or a pending move with no record.
+DANNAN_API NamesAnswer decode_names_answer(std::span<const uint8_t> bytes);
 
 // A ballot as a third party compares it (Louhi's fencing token): the counter, then the
 // node id, then the epoch, 40 bytes big-endian, so byte order is ballot order.
-std::array<uint8_t, 40> encode_ballot(const Ballot& ballot) noexcept;
+DANNAN_API std::array<uint8_t, 40> encode_ballot(const Ballot& ballot) noexcept;
 
 }  // namespace dannan::agree

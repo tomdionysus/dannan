@@ -14,13 +14,25 @@
 #include <array>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ip/udp.hpp>
+#include <boost/asio/read_until.hpp>
+#include <boost/asio/write.hpp>
 #include <future>
 #include <mutex>
 #include <thread>
 
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/http/client.h"
 #include "dannan/http/server.h"
+#include "dannan/storage/file_system.h"
+
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+dannan::crypto::openssl::SystemEntropy real_entropy;
+dannan::storage::PosixFileSystem real_files;
+}  // namespace
 
 namespace dannan::http {
 namespace {
@@ -105,12 +117,14 @@ struct LoopbackDns {
 // Dannan's own server, with a few routes, on loopback.
 struct Site {
   Io io;
-  listen::StreamListener listener{io.context, [] {
+  listen::StreamListener listener{io.context,
+                                  [] {
                                     listen::ListenerConfig config;
                                     config.name = "site";
                                     config.host = "127.0.0.1";
                                     return config;
-                                  }()};
+                                  }(),
+                                  &real_time};
   std::unique_ptr<Server> server;
   // Exchanges never answered, let go before the server stops.
   std::mutex mutex;
@@ -156,7 +170,10 @@ struct Site {
       std::lock_guard lock(mutex);
       held.push_back(exchange);
     });
-    server = std::make_unique<Server>(io.context.get_executor(), ServerOptions{}, std::move(router));
+    ServerOptions options;
+    options.time = &real_time;
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), nullptr,
+                                      status::ScopedLogger(std::make_shared<status::NullSink>(), "http"));
     server->serve(listener);
   }
   ~Site() {
@@ -178,13 +195,16 @@ struct Calling {
   std::unique_ptr<dns::Resolver> resolver;
   explicit Calling() {
     dns::ResolverOptions options;
+    options.time = &real_time;
+    options.entropy = &real_entropy;
+    options.files = &real_files;
     options.servers = {dns.socket.local_endpoint()};
     options.resolv_conf = "/nonexistent";
     options.try_timeout = 500ms;
     resolver = std::make_unique<dns::Resolver>(io.context.get_executor(), options);
   }
   contract::Outcome<ClientResponse> send(ClientOptions options, ClientRequest request, std::chrono::milliseconds deadline = 5s) {
-    Client client(io.context.get_executor(), *resolver, std::move(options));
+    Client client(io.context.get_executor(), *resolver, &real_time, std::move(options));
     std::promise<contract::Outcome<ClientResponse>> promise;
     client.send(std::move(request), deadline, io.context.get_executor(), [&](contract::Outcome<ClientResponse> out) { promise.set_value(std::move(out)); });
     auto future = promise.get_future();
@@ -249,6 +269,53 @@ TEST(HttpClient, EachFaultIsToldApart) {
   EXPECT_EQ(calling.send({}, {Verb::get, "gopher://x/", {}, {}}).fault, Fault::invalid);
   EXPECT_EQ(calling.send({}, {Verb::get, "http://127.0.0.1:1/", {}, {}}).fault, Fault::unavailable);
   EXPECT_EQ(calling.send({}, {Verb::get, site.url("/never"), {}, {}}, 300ms).fault, Fault::timed_out);
+}
+
+// A server that answers one request with the bytes given, whatever was asked, and keeps the
+// connection until it goes.
+struct Scripted {
+  asio::io_context io;
+  asio::ip::tcp::acceptor acceptor{io, {asio::ip::make_address("127.0.0.1"), 0}};
+  std::string url = "http://127.0.0.1:" + std::to_string(acceptor.local_endpoint().port()) + "/";
+  std::promise<void> over;
+  std::thread thread;
+  explicit Scripted(std::string answer) {
+    thread = std::thread([this, answer = std::move(answer)] {
+      asio::ip::tcp::socket socket(io);
+      acceptor.accept(socket);
+      std::string request;
+      asio::read_until(socket, asio::dynamic_buffer(request), "\r\n\r\n");
+      asio::write(socket, asio::buffer(answer));
+      over.get_future().wait();
+    });
+  }
+  ~Scripted() {
+    over.set_value();
+    thread.join();
+  }
+};
+
+// RFC 9110 15.2: any number of interim answers may come before the answer, asked for or not, and a
+// client passes them over.
+TEST(HttpClient, InterimAnswersArePassedOver) {
+  Calling calling;
+  Scripted hints("HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello");
+  const auto got = calling.send({}, {Verb::get, hints.url, {}, {}});
+  ASSERT_TRUE(got.ok()) << got.message;
+  EXPECT_EQ(got.value.status, 200u);
+  EXPECT_EQ(got.value.body, "hello");
+  EXPECT_EQ(got.value.headers.count("Link"), 0u);
+  Scripted several("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n");
+  const auto last = calling.send({}, {Verb::get, several.url, {}, {}});
+  ASSERT_TRUE(last.ok()) << last.message;
+  EXPECT_EQ(last.value.status, 204u);
+}
+
+// An interim answer is not one: the deadline still runs.
+TEST(HttpClient, AnInterimAnswerAloneIsNoAnswer) {
+  Calling calling;
+  Scripted never("HTTP/1.1 102 Processing\r\n\r\n");
+  EXPECT_EQ(calling.send({}, {Verb::get, never.url, {}, {}}, 300ms).fault, Fault::timed_out);
 }
 
 }  // namespace

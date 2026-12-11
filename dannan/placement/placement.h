@@ -20,6 +20,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/export.h"
 #include "dannan/membership/node_record.h"
 
 /// Placement: pure functions of a key and a roster, so every node that knows the same roster
@@ -39,7 +40,7 @@ inline constexpr uint64_t shard_count = uint64_t{1} << 32;
 /// How a hosted system places: the salts capacity placement hashes under, which the system names
 /// (there is no default, so two systems never place alike by accident), and the advert holding
 /// each node's capacity.
-struct Scheme {
+struct DANNAN_API Scheme {
   /// The salt the fallback order is hashed under.
   std::string fallback_salt;
   /// The salt that picks extra copies when there are fewer failure domains than copies.
@@ -60,7 +61,7 @@ struct Scheme {
 };
 
 /// A node's capacity under `advert`; zero without it.
-uint64_t capacity_of(const NodeRecord& node, const std::string& advert);
+DANNAN_API uint64_t capacity_of(const NodeRecord& node, const std::string& advert);
 
 /// Plain rendezvous (highest random weight) over SHA-256(key, node id), for placement that ignores
 /// capacity.
@@ -70,7 +71,7 @@ uint64_t capacity_of(const NodeRecord& node, const std::string& advert);
 /// @param ignore_health false (the default from 0.12.0): nodes advertising draining or not_ready
 ///   are passed over while at least `count` others are ready or degraded.
 /// @return up to `count` nodes, distinct failure domains first, in rendezvous order.
-std::vector<NodeRecord> rendezvous(std::span<const uint8_t> key, const std::vector<NodeRecord>& nodes, size_t count, bool ignore_health = false);
+DANNAN_API std::vector<NodeRecord> rendezvous(std::span<const uint8_t> key, const std::vector<NodeRecord>& nodes, size_t count, bool ignore_health = false);
 
 /// Capacity-aware placement.
 ///
@@ -81,17 +82,17 @@ std::vector<NodeRecord> rendezvous(std::span<const uint8_t> key, const std::vect
 /// demotion are as the Scheme says.
 /// @return every node, preferred owners first; empty for no nodes or no copies.
 /// @throws std::invalid_argument for a scheme without both salts.
-std::vector<NodeRecord> by_capacity(std::span<const uint8_t> key, const std::vector<NodeRecord>& nodes, size_t count, const Scheme& scheme);
+DANNAN_API std::vector<NodeRecord> by_capacity(std::span<const uint8_t> key, const std::vector<NodeRecord>& nodes, size_t count, const Scheme& scheme);
 
 /// The most logical bytes storable as `replicas` copies on distinct nodes, distinct failure domains
 /// where there are enough: what a filesystem reports, not the sum over the replicas.
-uint64_t logical_capacity(const std::vector<NodeRecord>& nodes, size_t replicas, const std::string& capacity_advert);
+DANNAN_API uint64_t logical_capacity(const std::vector<NodeRecord>& nodes, size_t replicas, const std::string& capacity_advert);
 
 /// A critical-path fan-out's order: the local replica first, then peers by measured round trip,
 /// unmeasured last; stable otherwise.
 /// @param latency each peer's measured round trip, or nothing.
-std::vector<NodeRecord> order_commit_replicas(std::vector<NodeRecord> replicas, const identity::NodeId& local,
-                                              const std::function<std::optional<std::chrono::milliseconds>(const identity::NodeId&)>& latency);
+DANNAN_API std::vector<NodeRecord> order_commit_replicas(std::vector<NodeRecord> replicas, const identity::NodeId& local,
+                                                         const std::function<std::optional<std::chrono::milliseconds>(const identity::NodeId&)>& latency);
 
 /// Named slots filled from a candidate set (0.13.0, Manannan's ns1 to ns4): every slot a distinct
 /// node, and a slot moves only when its own node has left `candidates`. A slot whose node left, or
@@ -105,11 +106,11 @@ std::vector<NodeRecord> order_commit_replicas(std::vector<NodeRecord> replicas, 
 /// @param previous the slots as last computed; empty for a first fill.
 /// @param salt names the system, so two systems' slots fall apart.
 /// @return each slot that has a node, by name.
-std::map<std::string, identity::NodeId> named_slots(const std::vector<std::string>& slots, const std::vector<identity::NodeId>& candidates,
-                                                    const std::map<std::string, identity::NodeId>& previous, std::string_view salt);
+DANNAN_API std::map<std::string, identity::NodeId> named_slots(const std::vector<std::string>& slots, const std::vector<identity::NodeId>& candidates,
+                                                               const std::map<std::string, identity::NodeId>& previous, std::string_view salt);
 
 /// The nodes advertising `key`: how a hosted system narrows placement to the nodes that serve it
 /// (a store's "hosts extents").
-std::vector<NodeRecord> with_advert(const std::vector<NodeRecord>& nodes, const std::string& key);
+DANNAN_API std::vector<NodeRecord> with_advert(const std::vector<NodeRecord>& nodes, const std::string& key);
 
 }  // namespace dannan::placement

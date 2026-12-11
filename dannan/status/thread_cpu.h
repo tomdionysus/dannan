@@ -12,15 +12,17 @@
 #include <functional>
 #include <string>
 
+#include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 
 namespace dannan::status {
 
 // CPU this thread has used, in nanoseconds; zero where the platform cannot say.
-uint64_t thread_cpu_ns() noexcept;
+DANNAN_API uint64_t thread_cpu_ns() noexcept;
 
 // When a thread's CPU is reported (0.13.0, the audit: the caller's, these defaults as before).
-struct ThreadCpuThresholds {
+struct DANNAN_API ThreadCpuThresholds {
   // At DEBUG: a thread at or above this percent is hot, reported again every hot_repeat while it
   // stays so, and once more when it falls to recovered_percent or below.
   double hot_percent = 10.0;
@@ -34,15 +36,12 @@ struct ThreadCpuThresholds {
 // here where Macha has a thread per connection. At ALL every period; at DEBUG
 // only a sustained hot thread, again each hot_repeat, and once when it has
 // recovered, so the diagnostic stays quiet. One per thread: not thread-safe.
-class ThreadCpuReporter {
+class DANNAN_API ThreadCpuReporter {
  public:
-  using Clock = std::chrono::steady_clock;
-  ThreadCpuReporter(
-      std::string name, std::chrono::milliseconds interval, ScopedLogger log, bool report_idle = false, std::function<uint64_t()> cpu_ns = thread_cpu_ns,
-      std::function<Clock::time_point()> now = [] { return Clock::now(); }, ThreadCpuThresholds thresholds = {});
-  // This thread's CPU on the steady clock, with `thresholds`.
-  ThreadCpuReporter(std::string name, std::chrono::milliseconds interval, ScopedLogger log, ThreadCpuThresholds thresholds)
-      : ThreadCpuReporter(std::move(name), interval, std::move(log), false, thread_cpu_ns, [] { return Clock::now(); }, thresholds) {}
+  /// `time` says when a period has passed, and outlives this; `cpu_ns` is the thread's CPU, in a
+  /// node thread_cpu_ns.
+  ThreadCpuReporter(std::string name, std::chrono::milliseconds interval, ScopedLogger log, const contract::TimeSource& time, std::function<uint64_t()> cpu_ns,
+                    ThreadCpuThresholds thresholds = {}, bool report_idle = false);
 
   // A unit of work done, or a wake with none: reports if a period has passed.
   void tick(uint64_t iterations = 1);
@@ -53,13 +52,13 @@ class ThreadCpuReporter {
   const ScopedLogger _log;
   const bool _report_idle;
   const std::function<uint64_t()> _cpu_ns;
-  const std::function<Clock::time_point()> _now;
+  const contract::TimeSource& _time;
   const ThreadCpuThresholds _thresholds;
-  Clock::time_point _wall_started;
+  contract::TimePoint _wall_started;
   uint64_t _cpu_started;
   uint64_t _iterations = 0;
   bool _hot = false;
-  Clock::time_point _last_report{};
+  contract::TimePoint _last_report{};
 };
 
 }  // namespace dannan::status

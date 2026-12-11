@@ -24,7 +24,7 @@ Debian (a root container) and arm64 count one fewer.
 | macOS, TSan | 639 of 639, no warnings |
 | Debian 13, g++ 14, plain, ASan with UBSan, TSan | 640 each, no reports, one skipped as root |
 | Compose bed, real NATs | 3 of 3; 418.8, 225.4 and 151.5 MB/s |
-| arm64 (node-two, Pi 5, g++ 14), plain and ASan with UBSan | 640 each, no reports, one skipped as root; run at nice 19 with Macha up |
+| arm64 (a live node, Pi 5, g++ 14), plain and ASan with UBSan | 640 each, no reports, one skipped as root; run at nice 19 with Macha up |
 
 **Found by arm64 at 0.5.1 and fixed in 0.5.2: a stop held by a retiring session.** When two sessions to one peer settled into
 one, the loser left the route tables under the client's lock and joined its retiring list only after the lock was let go. A
@@ -138,12 +138,12 @@ Check these on the nodes:
 5. **Real UPnP through Macha.** Tested with a fake gateway and a test IGD; the one real run is a small separate process.
 6. **BBR chosen on the Pis.** Asserted only as "bbr or a warning"; the Debian container's kernel decides.
 7. **TSan on arm64.** None is possible there with g++ 14 (47-bit VMA); a clang attempt is untried.
-8. **node-one's heap corruption.** It is in Macha's code at 0.93.4, not Dannan's. Dannan's transport is modelled on
+8. **A live node's heap corruption.** It is in Macha's code at 0.93.4, not Dannan's. Dannan's transport is modelled on
    it but shares no code, and I have not looked for a shared cause. Nothing here shows it absent from Dannan.
 
 ## Done at the maintainer's word, after this was written
 
-Tag 0.5.0 and the push. The real gateway run on node-one passed: a mapping made, read back, removed and confirmed gone.
+Tag 0.5.0 and the push. The real gateway run on a live node passed: a mapping made, read back, removed and confirmed gone.
 
 Tag 0.5.1 and the push. The arm64 rerun at 0.5.1 found the three items fixed in 0.5.2 (Gates, above).
 

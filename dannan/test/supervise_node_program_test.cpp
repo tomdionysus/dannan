@@ -16,6 +16,7 @@
 #include <signal.h>
 
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -258,6 +259,30 @@ TEST(NodeProgram, ItsOwnSettingsAreDeclarableAlone) {
     EXPECT_TRUE(find(key)->variable.empty()) << key;
   }
   EXPECT_EQ(find("init_custody")->flag, "--init-custody");
+}
+
+class NoEnvironment final : public config::Environment {
+ public:
+  std::optional<std::string> get(const std::string&) const override { return std::nullopt; }
+};
+
+// A program's Relaxation (0.15.0): one toggle under tls.relaxations, named by the stack's rule,
+// accepted by default and refused when set.
+TEST(NodeProgram, ARelaxationIsAcceptedUnlessItsSettingRefusesIt) {
+  config::Reader reader;
+  NoEnvironment none;
+  reader.environment = &none;
+  add_relaxation_setting(reader, "LUGH", "aws.route53", "an RSA chain");
+  ASSERT_EQ(reader.settings.size(), 1u);
+  EXPECT_EQ(reader.settings[0].key, "tls.relaxations.aws.route53.refuse");
+  EXPECT_EQ(reader.settings[0].kind, config::Setting::Kind::toggle);
+  EXPECT_EQ(reader.settings[0].flag, "--tls-relaxations-aws-route53-refuse");
+  EXPECT_EQ(reader.settings[0].variable, "LUGH_TLS_RELAXATIONS_AWS_ROUTE53_REFUSE");
+  const auto accepted = relaxation_setting(reader.read({}), "aws.route53", "an RSA chain");
+  EXPECT_EQ(accepted.name, "aws.route53");
+  EXPECT_EQ(accepted.allows, "an RSA chain");
+  EXPECT_FALSE(accepted.refuse);
+  EXPECT_TRUE(relaxation_setting(reader.read({"--tls-relaxations-aws-route53-refuse=yes"}), "aws.route53", "an RSA chain").refuse);
 }
 
 }  // namespace

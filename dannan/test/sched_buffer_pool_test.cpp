@@ -18,6 +18,11 @@
 
 #include "dannan/sched/buffer_pool.h"
 
+namespace {
+// The ledgers here wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource ledger_clock;
+}  // namespace
+
 namespace dannan::sched {
 namespace {
 
@@ -101,7 +106,7 @@ TEST(BufferPool, SmallBuffersAreNotKept) {
 
 // Why each give was freed is counted, so a gate can say what it sees (Dagda).
 TEST(BufferPool, ItCountsWhyEachFreedBufferWasFreed) {
-  RetainedMemoryLedger ledger(64 * mib, 8 * mib, 8 * mib, 8 * mib, 8 * mib);
+  RetainedMemoryLedger ledger(64 * mib, 8 * mib, 8 * mib, 8 * mib, 8 * mib, &ledger_clock);
   BufferPool pool(36 * mib, mib, &ledger);
   pool.give(filled(mib / 2));
   EXPECT_EQ(pool.stats().freed_small, 1u);
@@ -161,7 +166,7 @@ TEST(BufferPool, AtItsBoundALargerBufferDisplacesSmallerIdleOnes) {
 }
 
 TEST(BufferPool, WhatItHoldsIsChargedToTheLedger) {
-  RetainedMemoryLedger ledger(256 * mib, 16 * mib, 16 * mib, 16 * mib, 16 * mib);
+  RetainedMemoryLedger ledger(256 * mib, 16 * mib, 16 * mib, 16 * mib, 16 * mib, &ledger_clock);
   BufferPool pool(64 * mib, mib, &ledger);
   pool.give(filled(16 * mib));
   EXPECT_EQ(ledger.stats().owner_bytes[MemoryOwner::transfer_buffers], 16 * mib);
@@ -171,7 +176,7 @@ TEST(BufferPool, WhatItHoldsIsChargedToTheLedger) {
 
 // The ledger full, a buffer is freed rather than kept uncharged.
 TEST(BufferPool, ABufferTheLedgerRefusesIsFreed) {
-  RetainedMemoryLedger ledger(64 * mib, 8 * mib, 8 * mib, 8 * mib, 8 * mib);
+  RetainedMemoryLedger ledger(64 * mib, 8 * mib, 8 * mib, 8 * mib, 8 * mib, &ledger_clock);
   BufferPool pool(256 * mib, mib, &ledger);
   pool.give(filled(16 * mib));
   pool.give(filled(16 * mib));
@@ -184,7 +189,7 @@ TEST(BufferPool, ABufferTheLedgerRefusesIsFreed) {
 // A holder may give a buffer back after its node has gone: the pool, detached from the ledger,
 // frees what it is given and holds nothing.
 TEST(BufferPool, AfterItIsDetachedItFreesWhatItIsGiven) {
-  auto ledger = std::make_unique<RetainedMemoryLedger>(256 * mib, 16 * mib, 16 * mib, 16 * mib, 16 * mib);
+  auto ledger = std::make_unique<RetainedMemoryLedger>(256 * mib, 16 * mib, 16 * mib, 16 * mib, 16 * mib, &ledger_clock);
   auto pool = std::make_shared<BufferPool>(64 * mib, mib, ledger.get());
   pool->give(filled(16 * mib));
   pool->detach();
@@ -196,7 +201,7 @@ TEST(BufferPool, AfterItIsDetachedItFreesWhatItIsGiven) {
 }
 
 TEST(BufferPool, ManyThreadsTakeAndGiveAtOnce) {
-  RetainedMemoryLedger ledger(512 * mib, 16 * mib, 16 * mib, 16 * mib, 16 * mib);
+  RetainedMemoryLedger ledger(512 * mib, 16 * mib, 16 * mib, 16 * mib, 16 * mib, &ledger_clock);
   BufferPool pool(128 * mib, mib, &ledger);
   std::vector<std::thread> threads;
   for (int t = 0; t < 8; ++t)

@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 
+#include "dannan/export.h"
 #include "dannan/identity/argon2.h"
 
 namespace dannan::identity {
@@ -47,7 +48,7 @@ inline constexpr size_t password_hash_bytes = 32;
 /// if (identity::needs_rehash(*parsed, current_costs))
 ///   record.password = identity::to_phc(identity::make_password(attempt_bytes, current_costs));
 /// @endcode
-struct PasswordHash {
+struct DANNAN_API PasswordHash {
   /// The Argon2id costs it was made under.
   Argon2Costs costs;
   /// Its salt, fresh for each make_password().
@@ -68,7 +69,7 @@ struct PasswordHash {
 /// @return the stored password.
 /// @throws std::invalid_argument for costs that are not Argon2Costs::well_formed(), before any
 ///   work. The costs are the caller's own: no ceiling (0.13.0, the audit).
-PasswordHash make_password(std::span<const uint8_t> password, const Argon2Costs& costs = {});
+DANNAN_API PasswordHash make_password(std::span<const uint8_t> password, const Argon2Costs& costs = {});
 
 /// Whether `password` is the one `stored` was made from, compared in constant time.
 ///
@@ -80,7 +81,7 @@ PasswordHash make_password(std::span<const uint8_t> password, const Argon2Costs&
 /// @param limits the ceiling a record's costs are held to; raise it for records made past it.
 /// @return true when it matches; false when it does not, or at once, spending nothing, when the
 ///   stored costs are not within `limits`.
-bool verify_password(std::span<const uint8_t> password, const PasswordHash& stored, const Argon2Limits& limits = {});
+DANNAN_API bool verify_password(std::span<const uint8_t> password, const PasswordHash& stored, const Argon2Limits& limits = {});
 
 /// Spends the same work as verify_password() under `costs`, for a name that has no password.
 ///
@@ -90,19 +91,21 @@ bool verify_password(std::span<const uint8_t> password, const PasswordHash& stor
 /// @param costs the costs a real stored password would have (the caller's own); costs that are
 ///   not well formed spend nothing.
 /// @return always false.
-bool verify_decoy(std::span<const uint8_t> password, const Argon2Costs& costs = {});
+DANNAN_API bool verify_decoy(std::span<const uint8_t> password, const Argon2Costs& costs = {});
 
 /// Whether `stored` was made under costs other than `wanted`. When true, make the password again
 /// from the one just verified and store that.
-bool needs_rehash(const PasswordHash& stored, const Argon2Costs& wanted);
+DANNAN_API bool needs_rehash(const PasswordHash& stored, const Argon2Costs& wanted);
 
 /// The PHC string form: `$argon2id$v=19$m=<KiB>,t=<passes>,p=<lanes>$<salt>$<hash>`, the salt and
 /// hash in unpadded standard base64, as the reference argon2 tool writes it.
-std::string to_phc(const PasswordHash& stored);
+DANNAN_API std::string to_phc(const PasswordHash& stored);
 /// Reads a PHC string.
 /// @param limits the ceiling its costs are held to.
 /// @return the stored password, or nothing for any other text: another algorithm or version, a
 ///   cost past `limits`, a salt or hash of another length, padding, or anything after the hash.
-std::optional<PasswordHash> from_phc(std::string_view text, const Argon2Limits& limits = {});
+///   To tell a cost past the ceiling from no stored password, read it under Argon2Limits::none()
+///   and ask `limits.admit(costs)`, as `crypto::PasswordHash::verify` does.
+DANNAN_API std::optional<PasswordHash> from_phc(std::string_view text, const Argon2Limits& limits = {});
 
 }  // namespace dannan::identity

@@ -66,7 +66,7 @@ int keep_going(int, X509_STORE_CTX* context) {
   return 0;
 }
 
-// Every certificate of a PEM text free of RSA; throws naming `path` if not, or if it holds none.
+// Every certificate of a PEM text of an algorithm the stack takes; throws naming `path` and what was found if not.
 void refuse_rsa_in(const std::string& pem, const std::filesystem::path& path) {
   std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), BIO_free);
   size_t count = 0;
@@ -74,9 +74,8 @@ void refuse_rsa_in(const std::string& pem, const std::filesystem::path& path) {
     std::unique_ptr<X509, decltype(&X509_free)> certificate(PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr), X509_free);
     if (!certificate) break;
     ++count;
-    if (!identity::free_of_rsa(certificate.get()))
-      throw std::runtime_error(path.string() + ": a certificate with an RSA key or signature (certificate " + std::to_string(count) +
-                               "); the stack takes no RSA, so use an ECDSA or Ed25519 chain");
+    if (const auto refused = identity::refused_algorithm(certificate.get()); !refused.empty())
+      throw std::runtime_error(path.string() + ": certificate " + std::to_string(count) + " has " + refused);
   }
   ERR_clear_error();
 }
@@ -165,9 +164,88 @@ int openssl_version(TlsVersion version) {
   return TLS1_2_VERSION;
 }
 
+std::string lowered(std::string text) {
+  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return text;
+}
+
+// The entries of an OpenSSL list: separated by ':', and in a group list also by '/' (3.5's tuples)
+// and space; a leading '?', '*' or '-' (ignore unknown, key share, removed) is not part of the
+// name. A removed entry is offered by no one, and left out.
+std::vector<std::string> entries(const std::string& list, const char* separators) {
+  std::vector<std::string> out;
+  size_t at = 0;
+  while (at <= list.size()) {
+    const auto end = list.find_first_of(separators, at);
+    std::string entry = list.substr(at, end == std::string::npos ? std::string::npos : end - at);
+    bool removed = false;
+    while (!entry.empty() && (entry.front() == '?' || entry.front() == '*' || entry.front() == '-')) {
+      removed = removed || entry.front() == '-';
+      entry.erase(entry.begin());
+    }
+    if (!entry.empty() && !removed) out.push_back(entry);
+    if (end == std::string::npos) break;
+    at = end + 1;
+  }
+  return out;
+}
+
+// A group is post-quantum when it carries ML-KEM, alone or in a hybrid; DEFAULT is OpenSSL's
+// list, classical groups included, so it counts as classical.
+bool post_quantum_group(const std::string& name) { return lowered(name).find("mlkem") != std::string::npos; }
+
+// The Relaxation's own refusal, at a context's build: its INFO line, then the throw.
+[[noreturn]] void refused(const crypto::Relaxation& relaxation, const status::ScopedLogger& logger, const std::string& who, const std::string& what) {
+  relaxation.admit(logger, {}, what);
+  throw std::runtime_error(who + ": " + what + " is refused by " + relaxation.name);
+}
+
 }  // namespace
 
 namespace detail {
+
+bool post_quantum_key(const EVP_PKEY* key) noexcept {
+  if (!key) return false;
+  const char* type = EVP_PKEY_get0_type_name(key);
+  if (!type) return false;
+  const std::string name = type;
+  return name.rfind("ML-DSA", 0) == 0 || name.rfind("SLH-DSA", 0) == 0;
+}
+
+void own_certificate(ServerTls& tls, const ClassicalTls& classical, const std::string& who) {
+  tls.classical = classical;
+  tls.own_classical = !post_quantum_key(SSL_CTX_get0_privatekey(tls.context.native_handle()));
+  if (!tls.own_classical) return;
+  const std::string what = "a classical certificate of its own";
+  if (!classical.certificate) throw std::runtime_error(who + ": its certificate is classical, which needs the classical certificate Relaxation");
+  if (classical.certificate->refuse) refused(*classical.certificate, *classical.logger, who, what);
+}
+
+std::string admit_classical(const ServerTls& tls, SSL* session, const std::string& peer) {
+  const auto& classical = tls.classical;
+  // A Relaxation's condition is its WARN: one that cannot be written refuses the connection.
+  const auto admit = [&](const std::optional<crypto::Relaxation>& relaxation, const std::string& what) -> std::string {
+    if (!relaxation || !classical.logger) return what + ", which needs its classical Relaxation";
+    try {
+      if (!relaxation->admit(*classical.logger, peer, what)) return what + ", refused by " + relaxation->name;
+    } catch (const std::exception&) {
+      return what + ": its WARN could not be written";
+    }
+    return {};
+  };
+  const char* named = SSL_get0_group_name(session);
+  const std::string group = named ? named : "";
+  if (!post_quantum_group(group)) {
+    if (auto why = admit(classical.groups, "the classical group " + (group.empty() ? std::string("(unnamed)") : group)); !why.empty()) return why;
+  }
+  if (tls.own_classical && SSL_get_certificate(session)) {
+    if (auto why = admit(classical.certificate, "a classical certificate of its own"); !why.empty()) return why;
+  }
+  if (X509* leaf = SSL_get0_peer_certificate(session); leaf && !post_quantum_key(X509_get0_pubkey(leaf))) {
+    if (auto why = admit(classical.peer, "the peer's classical certificate"); !why.empty()) return why;
+  }
+  return {};
+}
 
 void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, const std::string& who, bool allow_rsa) {
   // The security level first: it decides what the versions and lists below may name.
@@ -186,14 +264,32 @@ void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, 
   }
   if (tuning.ciphersuites && SSL_CTX_set_ciphersuites(native, tuning.ciphersuites->c_str()) != 1)
     throw std::runtime_error(who + ": cannot use its TLS 1.3 suites");
-  if (tuning.groups && SSL_CTX_set1_groups_list(native, tuning.groups->c_str()) != 1) throw std::runtime_error(who + ": cannot use its groups");
-  if (tuning.signature_algorithms) {
-    std::string lower = *tuning.signature_algorithms;
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (!allow_rsa && lower.find("rsa") != std::string::npos)
-      throw std::runtime_error(who + ": its signature algorithms name RSA, which the stack takes from no one");
-    if (SSL_CTX_set1_sigalgs_list(native, tuning.signature_algorithms->c_str()) != 1) throw std::runtime_error(who + ": cannot use its signature algorithms");
+  // The Suite's lists are required: none is defaulted to OpenSSL's, which is classical (the
+  // maintainer: "You shall not weaken PCE for brevity or compatibility").
+  if (tuning.groups.empty()) throw std::runtime_error(who + ": has no key exchange groups; the Suite's are required");
+  if (tuning.signature_algorithms.empty()) throw std::runtime_error(who + ": has no signature algorithms; the Suite's are required");
+  const auto& classical = tuning.classical;
+  const bool relaxed = classical.groups || classical.certificate || classical.peer;
+  if (relaxed && !classical.logger) throw std::runtime_error(who + ": a classical Relaxation needs a logger to WARN through");
+  // An external system that forces RSA is a classical peer (the maintainer's rule).
+  if (allow_rsa && !classical.peer) throw std::runtime_error(who + ": allow_rsa needs the classical peer Relaxation");
+  for (const auto& group : entries(tuning.groups, ": /")) {
+    if (post_quantum_group(group)) continue;
+    const std::string what = "the classical group " + group;
+    if (!classical.groups) throw std::runtime_error(who + ": its groups name " + group + ", a classical group, which needs the classical groups Relaxation");
+    if (classical.groups->refuse) refused(*classical.groups, *classical.logger, who, what);
   }
+  const std::string lower = lowered(tuning.signature_algorithms);
+  if (!allow_rsa && lower.find("rsa") != std::string::npos)
+    throw std::runtime_error(who + ": its signature algorithms name RSA, which the stack takes from no one");
+  for (const auto& algorithm : entries(tuning.signature_algorithms, ":")) {
+    if (lowered(algorithm).rfind("mldsa", 0) == 0) continue;
+    if (!classical.certificate && !classical.peer)
+      throw std::runtime_error(who + ": its signature algorithms name " + algorithm +
+                               ", a classical one, which needs the classical certificate or peer Relaxation");
+  }
+  if (SSL_CTX_set1_groups_list(native, tuning.groups.c_str()) != 1) throw std::runtime_error(who + ": cannot use its groups");
+  if (SSL_CTX_set1_sigalgs_list(native, tuning.signature_algorithms.c_str()) != 1) throw std::runtime_error(who + ": cannot use its signature algorithms");
   ERR_clear_error();
 }
 
@@ -241,6 +337,7 @@ std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, co
   context.use_certificate_chain(asio::buffer(material.chain), error);
   if (!error) context.use_private_key(asio::buffer(material.key), ssl::context::pem, error);
   if (error) throw std::runtime_error(listener + ": cannot use its certificate");
+  own_certificate(*out, policy.tuning.classical, listener);
   out->client_bundle = !material.client_ca.empty();
   if (out->client_bundle) {
     context.add_certificate_authority(asio::buffer(material.client_ca), error);

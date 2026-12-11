@@ -17,12 +17,23 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "dannan/agree/agreement.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::agree {
+
+/// What a facade's transactions are stamped by, and what it judges another's expiry by.
+struct DANNAN_API TxnClock {
+  /// The hybrid clock's stamp now (HlcClock::now()). What it throws refuses a transaction at its
+  /// beginning and aborts it at its decide; meanwhile no expiry is judged.
+  std::function<uint64_t()> now = {};
+  /// How many stamp units after its beginning another may abort a transaction still undecided.
+  uint64_t lifetime = 0;
+};
 
 /// One space's registers, over the node's Agreement (0.13.0, the register layer).
 ///
@@ -36,8 +47,15 @@ namespace dannan::agree {
 /// keeps a space founded onto some nodes theirs). A node outside the set learned from a refusal is
 /// told so at once, with Outcome::serving; forwarding a change to a member is item 3's.
 ///
+/// A name that a transaction has locked (atomic commit, 0.15.0) is never shown as it is held. Each call
+/// finishes what it can of that transaction: one that is decided, or past its expiry where `clock` can
+/// judge it. A read of a name whose transaction is undecided is the value its lock kept; a change, a
+/// forget or a transaction waits for it, within its deadline, and then says that the name is locked:
+/// not committed, declined or unknown.
+///
 /// Every call takes a deadline, an executor and a `done` posted to it once, never inline; any thread
-/// may call. The Agreement must outlive this.
+/// may call. The Agreement must outlive this for found_on(); any other call made once it has gone is
+/// refused, and one waiting then ends by its deadline, not committed.
 ///
 /// @code
 /// agree::Registers totp(context.agreement(), "lugh");
@@ -52,7 +70,7 @@ namespace dannan::agree {
 ///   accepted();
 /// });
 /// @endcode
-class Registers {
+class DANNAN_API Registers {
  public:
   /// A change's function: the name's current value (none: absent) in, the new value out
   /// (`values` of one), or Changed::decline. It may run more than once (a retry on a newer set,
@@ -62,7 +80,9 @@ class Registers {
 
   /// `space`'s registers over `agreement`. Cheap; make one per space and keep it.
   /// @param time the time the deadlines are measured on (a retry has what is left of its call's).
-  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time = &contract::steady_time_source());
+  /// @param clock for transact(), which needs it, and to abort another's expired transaction, which
+  ///   without it is left to whoever has one.
+  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock = {});
 
   /// Changes `name` by `fn` (Agreement::change), on the set that serves its slot.
   void change(Name name, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
@@ -70,6 +90,16 @@ class Registers {
   void read(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// Deletes `name` (Agreement::forget).
   void forget(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+
+  /// Changes `names` together, all or none (Agreement::transact), whatever their slots. `fn` is run once,
+  /// over every name's current value in the order given, and answers the new values in that order, or
+  /// declines. `Outcome::values` are the new values, or where it declined what it was given.
+  /// `Outcome::unknown`: as Agreement::transact() says.
+  /// @param resolved told once every name holds its new value as a plain one, or why not; may be empty.
+  ///   A read through a facade is right before then too.
+  /// @throws std::invalid_argument without a clock or a function.
+  void transact(std::vector<Name> names, Change fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                std::function<void(Outcome)> done, std::function<void(std::string)> resolved = {});
 
   /// Founds the space (Agreement::found) and moves every slot onto `set`, under one deadline, so
   /// only those nodes vote on its names: a space served by only some nodes (Lugh's, by Lugh nodes).
@@ -84,6 +114,8 @@ class Registers {
   /// @cond PRIVATE
  private:
   struct Shared;
+  struct Call;
+  struct Together;
   struct FoundingOn;
   std::shared_ptr<Shared> _shared;
   /// @endcond

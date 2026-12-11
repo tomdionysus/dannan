@@ -9,6 +9,12 @@
 // client, and a frame's header and body. Each may throw only its refusal
 // (HandshakeRefused, FrameRefused).
 
+#include <memory>
+#include <vector>
+
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/fuzz/fuzz.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/channel.h"
@@ -16,17 +22,16 @@
 namespace dannan::fuzz {
 namespace {
 
+// The fuzzer's root, beside its registrations: the stack's own Suite, made once, as a node's root
+// makes it, before the registrations below that use it.
+const crypto::openssl::StandardSuite standard;
+const crypto::Suite& suite() { return standard.suite(); }
+
 // A fixed key, so seeds made with it authenticate and a mutator gets past
-// the MAC to the parser behind it.
-const identity::ClusterKey& key() {
-  static const identity::ClusterKey value = [] {
-    identity::ClusterKey out;
-    out.master.fill(7);
-    out.auth.fill(8);
-    out.cluster_id.fill(9);
-    return out;
-  }();
-  return value;
+// the MAC to the parser behind it. Made per call, with its own Kdf.
+net::Credentials key() {
+  return net::Credentials(suite(), identity::ClusterKey(identity::Secret(std::vector<uint8_t>(48, 7)),
+                                                        std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384), identity::cluster_key_v2));
 }
 
 membership::NodeRecord node(uint8_t n) {
@@ -58,30 +63,31 @@ const Registration hello(
       return std::vector<net::Bytes>{net::Bytes(body(blob).begin(), body(blob).end())};
     });
 
-// A version 2 hello: certificate parsing and checks, then the signature,
-// on a stranger's bytes.
+// A certificate (ML-DSA-65) hello: certificate parsing and checks, then the
+// signature, on a stranger's bytes.
+
+// A node of a fresh CA, with its certificate credential.
+net::Credentials certificate(uint8_t n, uint64_t serial) {
+  static test_wall wall;
+  const auto& s = suite();
+  const auto ca_key = s.identity.generate();
+  const auto ca = s.certificates.make_ca(s.identity, ca_key, "fuzz", {1'800'000'000'000, std::chrono::hours(24 * 365)});
+  auto key = std::make_shared<const identity::Secret>(s.identity.generate());
+  auto own = s.certificates.issue_node(s.identity, ca_key, ca, node(n).id, s.identity.public_key(*key), serial, {1'800'000'000'000, std::chrono::hours(24)});
+  return net::Credentials(s, net::CertificateCredential{ca, std::move(own), std::move(key), {}, &wall});
+}
+
 const Registration hello_v2(
     "handshake_hello_v2",
     [](std::span<const uint8_t> data) {
-      static const auto server = [] {
-        static const auto ca = identity::CertificateAuthority::create("fuzz", 1'800'000'000'000);
-        static test_wall wall;
-        auto key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
-        auto own = ca.issue(node(2).id, key.public_key(), 2, 1'800'000'000'000);
-        return net::Credentials(net::CertificateCredential{ca.certificate(), std::move(own), std::move(key), {}, &wall});
-      }();
+      static const auto server = certificate(2, 2);
       try {
         (void)net::server_handshake(server, node(2), 65536, data, {"192.0.2.1", 1});
       } catch (const net::HandshakeRefused&) {
       }
     },
     [] {
-      const auto ca = identity::CertificateAuthority::create("fuzz", 1'800'000'000'000);
-      static test_wall wall;
-      auto key = identity::SigningKey::generate(identity::SigningAlgorithm::es256);
-      auto own = ca.issue(node(1).id, key.public_key(), 1, 1'800'000'000'000);
-      net::ClientHandshake client(net::Credentials(net::CertificateCredential{ca.certificate(), std::move(own), std::move(key), {}, &wall}), node(1), 65536,
-                                  net::Lane::control);
+      net::ClientHandshake client(certificate(1, 1), node(1), 65536, net::Lane::control);
       const auto& blob = client.hello_blob();
       return std::vector<net::Bytes>{net::Bytes(body(blob).begin(), body(blob).end())};
     });

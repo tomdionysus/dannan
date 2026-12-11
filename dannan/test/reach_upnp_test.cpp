@@ -17,10 +17,12 @@
 #include <boost/asio/streambuf.hpp>
 #include <boost/asio/write.hpp>
 #include <map>
+#include <stdexcept>
 #include <thread>
 
 #include "dannan/reach/external_ip.h"
 #include "dannan/reach/upnp.h"
+#include "dannan/test/fixtures/recording_sink.h"
 
 namespace dannan::reach {
 namespace {
@@ -277,6 +279,18 @@ TEST(ExternalIp, AcceptsAnAddressLiteralOfTheFamilyAskedFor) {
   EXPECT_THROW(external_ip_from_body("2001:db8::1", AddressFamily::v4), std::runtime_error);
   EXPECT_EQ(external_ip_from_body("2001:db8::1", AddressFamily::v6), "2001:db8::1");
   EXPECT_THROW(external_ip_from_body("198.51.100.7", AddressFamily::v6), std::runtime_error);
+}
+
+// The trust is the root's to name: with none the lookup is refused before it resolves or connects.
+TEST(ExternalIp, ALookupWithNoTrustIsRefusedBeforeItConnects) {
+  auto log = std::make_shared<test::RecordingSink>();
+  const LookupTls tls{"X25519MLKEM768", status::ScopedLogger(log, "reach"), crypto::Relaxation{external_ip_relaxation, "the service", false}, nullptr};
+  try {
+    (void)checkip_external_ip(std::chrono::milliseconds(1), AddressFamily::any, "lookup.invalid", tls);
+    ADD_FAILURE() << "looked up with no trust";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find("no trust is named"), std::string::npos) << error.what();
+  }
 }
 
 }  // namespace

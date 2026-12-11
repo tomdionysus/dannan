@@ -14,6 +14,9 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <utility>
+
+#include "dannan/export.h"
 
 namespace dannan::contract {
 
@@ -31,7 +34,7 @@ using TimePoint = Clock::time_point;
 ///
 /// Ownership: handed to a component at construction and owned by whoever constructed it, which
 /// keeps it alive for the component's lifetime. Every member is thread-safe.
-class TimeSource {
+class DANNAN_API TimeSource {
  public:
   virtual ~TimeSource() = default;
 
@@ -60,14 +63,26 @@ class TimeSource {
     (void)moved;
     return 0;
   }
-  /// Stops a watch. Once it returns, `moved` is not begun again; a call already under way on
+  /// Says when this source's time reaches `at`, for one that knows when that will be though no real
+  /// time passes (a simulation's clock, which puts an event in its world there; 0.15.0, Lir).
+  /// TimeWait asks this. By default it is watch(), which tells of every move.
+  /// @param moved called once the time has reached `at`, and perhaps before: it looks at now()
+  ///   itself. What watch() says of its `moved` holds here too. A point already reached is for the
+  ///   caller to see; `moved` may not be called for it.
+  /// @return as watch() does: an id for unwatch(), or 0 when this source cannot say.
+  virtual uint64_t wake_at(TimePoint at, std::function<void()> moved) const {
+    (void)at;
+    return watch(std::move(moved));
+  }
+  /// Stops a watch, or a wake_at(). Once it returns, `moved` is not begun again; a call already under way on
   /// another thread may finish. May be called from inside a `moved`.
   /// @param id what watch() returned; 0, or an id already unwatched, does nothing.
   virtual void unwatch(uint64_t id) const noexcept { (void)id; }
 };
 
-/// The process's steady clock: exact, so each wait on it is one timer. Stateless.
-class SteadyTimeSource final : public TimeSource {
+/// The process's steady clock: exact, so each wait on it is one timer. Stateless. A root makes
+/// one and hands it to what it builds; there is no shared instance.
+class DANNAN_API SteadyTimeSource final : public TimeSource {
  public:
   /// The steady clock's reading.
   TimePoint now() const noexcept override { return Clock::now(); }
@@ -75,19 +90,11 @@ class SteadyTimeSource final : public TimeSource {
   std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return remaining; }
 };
 
-/// The one SteadyTimeSource every component may share for the life of the process. Never
-/// destroyed, so a thread still running at exit (one owned by a static) never reads a clock
-/// already gone.
-inline const TimeSource& steady_time_source() noexcept {
-  static const SteadyTimeSource* const source = new SteadyTimeSource();
-  return *source;
-}
-
 /// Wall-clock time since the Unix epoch, for what is recorded or gossiped as a date: when a node
 /// was last heard of, when a reset was made, a stored row's timestamp. Never used to decide a
 /// deadline: the wall can be set back, and the steady TimeSource cannot. Tests hand in a stepped
 /// one (test::SteppedWall). Every member waits on nothing and is thread-safe.
-class WallClock {
+class DANNAN_API WallClock {
  public:
   virtual ~WallClock() = default;
   /// Milliseconds since the Unix epoch.
@@ -98,8 +105,8 @@ class WallClock {
   virtual uint64_t unix_us() const noexcept { return unix_ms() * 1000; }
 };
 
-/// The system's wall clock.
-class SystemWallClock final : public WallClock {
+/// The system's wall clock. A root makes one and hands it to what it builds.
+class DANNAN_API SystemWallClock final : public WallClock {
  public:
   /// The system clock in milliseconds.
   uint64_t unix_ms() const noexcept override {
@@ -110,11 +117,5 @@ class SystemWallClock final : public WallClock {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
   }
 };
-
-/// The one SystemWallClock every component may share. Never destroyed, as steady_time_source().
-inline const WallClock& system_wall_clock() noexcept {
-  static const SystemWallClock* const clock = new SystemWallClock();
-  return *clock;
-}
 
 }  // namespace dannan::contract

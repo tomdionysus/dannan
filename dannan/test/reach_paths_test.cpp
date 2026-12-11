@@ -20,18 +20,26 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <fstream>
 #include <functional>
 #include <future>
+#include <span>
 #include <thread>
 #include <utility>
+#include <vector>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/node.h"
 #include "dannan/reach/paths.h"
+#include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/ports.h"
+#include "dannan/test/fixtures/root_ports.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::reach {
@@ -41,7 +49,46 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using membership::PathClass;
 
+// The system's entropy, each draw kept with the thread that asked for it.
+class RecordingEntropy final : public crypto::Entropy {
+ public:
+  struct Draw {
+    std::thread::id thread;
+    net::Bytes bytes;
+  };
+  explicit RecordingEntropy(crypto::Entropy& inner) : _inner(inner) {}
+  void fill(std::span<uint8_t> out) override {
+    _inner.fill(out);
+    contract::Lock lock(_mutex);
+    _draws.push_back({std::this_thread::get_id(), {out.begin(), out.end()}});
+  }
+  std::vector<Draw> draws() const {
+    contract::Lock lock(_mutex);
+    return _draws;
+  }
+
+ private:
+  crypto::Entropy& _inner;
+  mutable contract::Mutex _mutex;
+  std::vector<Draw> _draws DANNAN_GUARDED_BY(_mutex);
+};
+
 struct Io {
+  crypto::openssl::StandardSuite crypto;
+  RecordingEntropy entropy{crypto.suite().entropy};
+  const crypto::Suite suite{entropy,
+                            crypto.suite().exchange,
+                            crypto.suite().identity,
+                            crypto.suite().verifier,
+                            crypto.suite().frames,
+                            crypto.suite().kdf,
+                            crypto.suite().mac,
+                            crypto.suite().hash,
+                            crypto.suite().certificates,
+                            crypto.suite().passwords,
+                            crypto.suite().tls,
+                            crypto.suite().kdf_v1};
+  test::RootPorts root{suite};
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -143,9 +190,9 @@ TEST(LevelZero, ANodeIsObservedFromAFixedLocalPort) {
   Io io;
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "observe";
-  const auto key = identity::load_cluster_key(dir.path() / "k");
-  Node peer(io.context, config(dir.path() / "peer", key, {}, Inbound::yes));
-  Node other(io.context, config(dir.path() / "other", key, {}, Inbound::yes));
+  const auto key = test::load_cluster_key(dir.path() / "k");
+  Node peer(io.context, io.root.ports(), config(dir.path() / "peer", key, {}, Inbound::yes));
+  Node other(io.context, io.root.ports(), config(dir.path() / "other", key, {}, Inbound::yes));
   peer.start();
   other.start();
   membership::NodeRecord self;
@@ -154,13 +201,16 @@ TEST(LevelZero, ANodeIsObservedFromAFixedLocalPort) {
   // What is observed, not how fast: a loaded, instrumented process (the
   // full TSan suite) can take seconds over a loopback handshake.
   const auto port = test::free_port();
-  const auto [bound, seen] = observe_from(io.context, key, self, port, {"127.0.0.1", peer.port()}, peer.context().identity().id(), 10s);
+  const auto [bound, seen] =
+      observe_from(io.context, net::Credentials(io.crypto.suite(), key), self, port, {"127.0.0.1", peer.port()}, peer.context().identity().id(), 10s);
   EXPECT_EQ(bound, port);
   EXPECT_EQ(seen, (net::Endpoint{"127.0.0.1", port}));
   // From the same port to another peer: several connections leave from one
   // port, which is what tells an endpoint-independent mapping.
-  EXPECT_EQ(observe_from(io.context, key, self, port, {"127.0.0.1", other.port()}, other.context().identity().id(), 10s).second.port, port);
-  EXPECT_THROW(observe_from(io.context, key, self, 0, {"127.0.0.1", peer.port()}, id(9), 10s), std::runtime_error);
+  EXPECT_EQ(observe_from(io.context, net::Credentials(io.crypto.suite(), key), self, port, {"127.0.0.1", other.port()}, other.context().identity().id(), 10s)
+                .second.port,
+            port);
+  EXPECT_THROW(observe_from(io.context, net::Credentials(io.crypto.suite(), key), self, 0, {"127.0.0.1", peer.port()}, id(9), 10s), std::runtime_error);
   other.stop();
   peer.stop();
 }
@@ -172,8 +222,8 @@ TEST(LevelZero, ASimultaneousOpenConnectsBothEnds) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
-  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
   ASSERT_GE(fa, 0) << why_a;
@@ -188,6 +238,18 @@ TEST(LevelZero, ASimultaneousOpenConnectsBothEnds) {
   ::close(fb);
 }
 
+// The jitter's seed is drawn once, at the call, from the entropy given.
+TEST(LevelZero, ASimultaneousOpenDrawsItsJitterFromTheEntropyGiven) {
+  Io io;
+  test::SeededEntropy seeded(1);
+  test::CountingEntropy entropy(seeded);
+  std::promise<int> done;
+  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 100ms, entropy, [&](int fd, int, std::string) { done.set_value(fd); });
+  EXPECT_EQ(entropy.calls(), 1u);
+  EXPECT_LT(done.get_future().get(), 0);
+  EXPECT_EQ(entropy.calls(), 1u);
+}
+
 // The ends' clocks and schedulers never agree exactly. Where nothing drops a SYN
 // (loopback, a LAN) the first to connect is refused at once, and if both then retry
 // in step they stay out of step: the open must still meet within the window.
@@ -196,10 +258,10 @@ TEST(LevelZero, ASimultaneousOpenMeetsWhenTheEndsBeginOutOfStep) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
   asio::steady_timer late(io.context, std::chrono::microseconds(2500));
   late.async_wait([&](const boost::system::error_code&) {
-    simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+    simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
@@ -215,7 +277,8 @@ TEST(LevelZero, ASimultaneousOpenMeetsWhenTheEndsBeginOutOfStep) {
 TEST(LevelZero, ASimultaneousOpenToAClosedPortRetriesAtAModestRate) {
   Io io;
   std::promise<std::pair<int, std::string>> done;
-  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 1s, [&](int fd, int, std::string why) { done.set_value({fd, why}); });
+  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 1s, io.crypto.suite().entropy,
+                    [&](int fd, int, std::string why) { done.set_value({fd, why}); });
   const auto [fd, why] = done.get_future().get();
   ASSERT_LT(fd, 0);
   const auto at = why.find(" after ");
@@ -234,7 +297,7 @@ TEST(LevelZero, ASimultaneousOpenTakesOnlyTheFarEnd) {
   const auto a = test::free_port();
   const auto b = test::free_port();
   std::promise<std::pair<int, std::string>> at_a, at_b;
-  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
+  simultaneous_open(io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); });
   // A stranger, from a port of its own, until a's listener has taken it and let it go.
   bool shut_out = false;
   for (int tries = 0; tries < 2000 && !shut_out; ++tries) {
@@ -250,7 +313,7 @@ TEST(LevelZero, ASimultaneousOpenTakesOnlyTheFarEnd) {
     ::close(stranger);
   }
   ASSERT_TRUE(shut_out);
-  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
+  simultaneous_open(io.context, b, {"127.0.0.1", a}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_b.set_value({fd, why}); });
   const auto [fa, why_a] = at_a.get_future().get();
   const auto [fb, why_b] = at_b.get_future().get();
   ASSERT_GE(fa, 0) << why_a;
@@ -287,7 +350,7 @@ TEST(LevelZero, ARetryTakesTheFarEndQueuedOnItsListener) {
   std::atomic<bool> queued{false};
   std::promise<std::pair<int, std::string>> at_a;
   simultaneous_open(
-      io.context, a, {"127.0.0.1", b}, 3s, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); },
+      io.context, a, {"127.0.0.1", b}, 3s, io.crypto.suite().entropy, [&](int fd, int, std::string why) { at_a.set_value({fd, why}); },
       [&] {
         // On a's strand, so its accept cannot run first: the connect completes in
         // the kernel, into the listener's backlog.
@@ -323,7 +386,8 @@ TEST(LevelZero, ARetryTakesTheFarEndQueuedOnItsListener) {
 TEST(LevelZero, ASimultaneousOpenToNobodyGivesUp) {
   Io io;
   std::promise<std::pair<int, std::string>> done;
-  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 500ms, [&](int fd, int, std::string why) { done.set_value({fd, why}); });
+  simultaneous_open(io.context, test::free_port(), {"127.0.0.1", test::free_port()}, 500ms, io.crypto.suite().entropy,
+                    [&](int fd, int, std::string why) { done.set_value({fd, why}); });
   const auto [fd, why] = done.get_future().get();
   EXPECT_LT(fd, 0);
   EXPECT_NE(why.find("did not complete"), std::string::npos) << why;
@@ -338,6 +402,27 @@ net::Handled answer(const membership::NodeRecord&, sched::FrameType, const net::
   return net::Handled::processed({net::message::ok, request.payload, {}});
 }
 
+// A time that runs as the real one does until the test moves it on: what waits on it waits for the
+// test, whatever the machine's speed, and what only needs time to pass goes on.
+class MovedTime {
+ public:
+  ~MovedTime() {
+    _runner.request_stop();
+    _runner.join();
+  }
+  const contract::TimeSource* source() const { return &_time; }
+  void move(std::chrono::milliseconds by) { _time.advance(by); }
+
+ private:
+  test::SteppedTime _time;
+  std::jthread _runner{[this](std::stop_token stop) {
+    while (!stop.stop_requested()) {
+      std::this_thread::sleep_for(5ms);
+      _time.advance(5ms);
+    }
+  }};
+};
+
 // A hub that takes inbound connections (and relays, if asked), and two
 // nodes that take none, both bootstrapped from it.
 struct Cluster {
@@ -350,16 +435,15 @@ struct Cluster {
   std::function<net::Handled(const net::Message&)> held;
 
   Cluster(bool relay, std::optional<PathClass> a_class, std::optional<PathClass> b_class, std::chrono::milliseconds upgrade_every = std::chrono::minutes(1),
-          size_t relay_data_circuits = 32, std::chrono::milliseconds dead_after = 3s, const std::function<void(NodeConfig&)>& tune = {})
-      : forced_a(a_class.has_value()), forced_b(b_class.has_value()), hub_relays(relay) {
-    std::ofstream(dir.path() / "k") << "level zero";
-    key = identity::load_cluster_key(dir.path() / "k");
+          size_t relay_data_circuits = 32, std::chrono::milliseconds dead_after = 3s, const std::function<void(NodeConfig&)>& tune = {},
+          const contract::TimeSource* time = nullptr)
+      : key(test::write_cluster_key(dir.path() / "k", "level zero")), forced_a(a_class.has_value()), forced_b(b_class.has_value()), hub_relays(relay) {
     auto hub_config = config(dir.path() / "hub", key, {}, Inbound::yes);
     hub_config.relay = relay;
     hub_config.relay_data_circuits = relay_data_circuits;
     hub_config.dead_after = dead_after;
     if (tune) tune(hub_config);
-    hub = std::make_unique<Node>(io.context, hub_config);
+    hub = std::make_unique<Node>(io.context, io.root.ports({.time = time}), hub_config);
     hub->start();
     const std::vector<net::Endpoint> seed{{"127.0.0.1", hub->port()}};
     auto a_config = config(dir.path() / "a", key, seed, Inbound::no);
@@ -374,8 +458,8 @@ struct Cluster {
       tune(a_config);
       tune(b_config);
     }
-    a = std::make_unique<Node>(io.context, a_config);
-    b = std::make_unique<Node>(io.context, b_config);
+    a = std::make_unique<Node>(io.context, io.root.ports({.time = time}), a_config);
+    b = std::make_unique<Node>(io.context, io.root.ports({.time = time}), b_config);
     for (auto* node : {a.get(), b.get()}) {
       node->context().routes().add(echo_control, {"echo_control", net::Lanes::control, net::Frames::any, false}, answer);
       node->context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
@@ -462,6 +546,28 @@ TEST(LevelZero, TwoNodesMeetThroughARelayWhenAPunchCannotWork) {
   ASSERT_EQ(relay.circuits.size(), 2u);
   EXPECT_GT(relay.relayed_bytes, 0u);
   for (const auto& circuit : relay.circuits) EXPECT_GT(circuit.bytes, 0u);
+}
+
+// A circuit's number and its token are the relay's Suite's entropy: whoever guesses them could
+// join a circuit not theirs.
+TEST(LevelZero, ACircuitAndItsTokenAreDrawnFromTheSuitesEntropy) {
+  Cluster cluster(true, PathClass::relay_only, std::nullopt);
+  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+  const auto outcome = cluster.echo(*cluster.a, *cluster.b, false);
+  ASSERT_TRUE(outcome.reply) << outcome.failure;
+  const auto circuits = cluster.hub->diagnostics().paths.circuits;
+  ASSERT_FALSE(circuits.empty());
+  const auto draws = cluster.io.entropy.draws();
+  for (const auto& circuit : circuits) {
+    net::Bytes number;
+    for (int shift = 56; shift >= 0; shift -= 8) number.push_back(static_cast<uint8_t>(circuit.circuit >> shift));
+    const auto drawn = std::find_if(draws.begin(), draws.end(), [&](const auto& draw) { return draw.bytes == number; });
+    ASSERT_NE(drawn, draws.end()) << "the circuit's number was not drawn from the Suite's entropy";
+    // The relay draws the token next, on the same thread.
+    const auto token = std::find_if(drawn + 1, draws.end(), [&](const auto& draw) { return draw.thread == drawn->thread; });
+    ASSERT_NE(token, draws.end()) << "the circuit's token was not drawn from the Suite's entropy";
+    EXPECT_EQ(token->bytes.size(), net::PathToken{}.size());
+  }
 }
 
 // A transfer much larger than anything queued on the way: bytes through a relay are paced
@@ -805,14 +911,18 @@ std::string counters(Cluster& cluster) {
 struct LostChunk {
   std::shared_ptr<std::atomic<bool>> armed = std::make_shared<std::atomic<bool>>(false);
   Cluster cluster;
-  explicit LostChunk(bool forwarding)
-      : cluster(true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, 3s, [this, forwarding](NodeConfig& c) {
-          c.relay_finish_wait = 300ms;
-          if (c.relay)
-            c.relay_drop_hook = [armed = armed, forwarding](uint64_t sequence, bool at, bool toward_b) {
-              return at == forwarding && toward_b && sequence >= 64 && armed->exchange(false);
-            };
-        }) {}
+  explicit LostChunk(bool forwarding, std::chrono::milliseconds finish_wait = 300ms, std::chrono::milliseconds dead_after = 3s,
+                     const contract::TimeSource* time = nullptr)
+      : cluster(
+            true, PathClass::relay_only, PathClass::relay_only, std::chrono::minutes(1), 32, dead_after,
+            [this, forwarding, finish_wait](NodeConfig& c) {
+              c.relay_finish_wait = finish_wait;
+              if (c.relay)
+                c.relay_drop_hook = [armed = armed, forwarding](uint64_t sequence, bool at, bool toward_b) {
+                  return at == forwarding && toward_b && sequence >= 64 && armed->exchange(false);
+                };
+            },
+            time) {}
 };
 }  // namespace
 
@@ -856,6 +966,88 @@ TEST(LevelZero, AFarEndStopsWaitingForAChunkThatNeverComes) {
   const auto ended = transfer.get();
   EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.finishes_expired == 1; }, 10s)) << counters(cluster) << ended.failure;
   EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= ends_before; }, 10s));
+}
+
+// Both bounds are the node's time, not the machine's: ten minutes of it pass as the test moves it.
+// The nodes are never thought dead, or the circuit would end for that instead.
+void expires_as_the_nodes_time_moves(bool forwarding) {
+  MovedTime time;
+  LostChunk lost(forwarding, 10min, std::chrono::hours(24 * 30), time.source());
+  auto& cluster = lost.cluster;
+  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+  const auto peer = cluster.record(*cluster.b, *cluster.a);
+  ASSERT_TRUE(peer.has_value());
+  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  *lost.armed = true;
+  auto transfer = std::async(std::launch::async, [&] {
+    return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(8 * 1024 * 1024, 7), sched::FrameType::foreground, 30s);
+  });
+  ASSERT_TRUE(eventually([&] { return !lost.armed->load(); }));
+  cluster.a->close_route(cluster.b->context().identity().id(), net::Lane::data, "closed by the test");
+  const auto ended = transfer.get();
+  const auto expired = [&] { return cluster.hub->diagnostics().paths.relay_closes_expired + cluster.b->diagnostics().paths.finishes_expired; };
+  EXPECT_EQ(expired(), 0u) << counters(cluster);
+  // Moved again and again: the close may still be on its way when time first moves.
+  EXPECT_TRUE(eventually([&] {
+    time.move(10min);
+    return expired() == 1;
+  })) << counters(cluster)
+      << ended.failure;
+  EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0 && cluster.b->diagnostics().paths.ends <= ends_before; })) << counters(cluster);
+}
+
+TEST(LevelZero, ARelaysBoundOnACountedCloseIsTheNodesTime) { expires_as_the_nodes_time_moves(false); }
+
+TEST(LevelZero, AFarEndsBoundOnItsLastChunksIsTheNodesTime) { expires_as_the_nodes_time_moves(true); }
+
+// A pair whose move up failed tries again when the interval has passed on the node's time, and
+// not before.
+TEST(LevelZero, TheNextMoveUpWaitsForTheNodesTime) {
+  MovedTime time;
+  std::atomic<bool> blocked{true};
+  const auto tune = [&](NodeConfig& config) {
+    config.punch_window = 300ms;
+    // Its own port: no punch there can be completed.
+    config.punch_target_hook = [&](uint16_t local_port, const net::Endpoint& target) { return blocked ? net::Endpoint{"127.0.0.1", local_port} : target; };
+  };
+  Cluster cluster(true, PathClass::relay_only, PathClass::relay_only, 1h, 32, std::chrono::hours(24 * 30), tune, time.source());
+  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+  // Both lanes relayed first, so each sweep that tries, tries two.
+  for (const bool data : {false, true}) ASSERT_TRUE(eventually([&] { return cluster.echo(*cluster.a, *cluster.b, data).reply.has_value(); }));
+  const auto a = cluster.a->context().identity().id();
+  const auto b = cluster.b->context().identity().id();
+  auto& lower = a < b ? *cluster.a : *cluster.b;
+  const auto& higher_id = a < b ? b : a;
+  for (const auto lane : {net::Lane::control, net::Lane::data}) ASSERT_EQ(lower.context().nodes().path(higher_id, lane), net::Purpose::relayed);
+  cluster.a->membership().set_path_class(PathClass::punchable);
+  cluster.b->membership().set_path_class(PathClass::punchable);
+  const auto tried = [&] { return lower.diagnostics().paths.upgrades_tried; };
+  ASSERT_TRUE(eventually([&] { return tried() == 2; })) << tried();
+  // Many sweeps, half the interval: none tries.
+  for (int i = 0; i < 30; ++i) {
+    time.move(1min);
+    std::this_thread::sleep_for(20ms);
+  }
+  EXPECT_EQ(tried(), 2u);
+  blocked = false;
+  time.move(31min);
+  EXPECT_TRUE(eventually([&] { return tried() == 4; })) << tried();
+}
+
+TEST(Paths, NeedTheNodesTime) {
+  Io io;
+  const contract::SteadyTimeSource time;
+  net::ClientOptions options;
+  options.time = &time;
+  options.log = std::make_shared<status::NullSink>();
+  options.local = [] { return membership::NodeRecord{}; };
+  net::Client client(io.context, options);
+  try {
+    Paths paths(io.context, {}, client, {}, {}, {});
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("PathsConfig::time"), std::string::npos) << refused.what();
+  }
 }
 
 }  // namespace

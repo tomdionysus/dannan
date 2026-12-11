@@ -24,12 +24,19 @@
 #include <mutex>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/client.h"
 #include "dannan/net/server.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
+
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
 
 namespace dannan::net {
 namespace {
@@ -46,7 +53,9 @@ constexpr MessageType sluggish_throw{1203};
 constexpr MessageType hurried{1204};
 constexpr MessageType noticed{4242};
 
+// An io context on its own threads, and the Suite its nodes use.
 struct Io {
+  crypto::openssl::StandardSuite crypto;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -60,10 +69,10 @@ struct Io {
   }
 };
 
-identity::ClusterKey cluster_key() {
+Credentials cluster_key(const crypto::Suite& suite) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "client test";
-  return identity::load_cluster_key(dir.path() / "k");
+  return Credentials(suite, test::load_cluster_key(dir.path() / "k"));
 }
 
 std::shared_ptr<const RouteTable> table() {
@@ -122,8 +131,11 @@ struct Node {
     self.id = identity::NodeId::random();
     self.host = "127.0.0.1";
     self.capabilities = capabilities;
-    const auto key = cluster_key();
+    // A test that reads the log sets it in the tuning; the rest want none.
+    if (!tuning.log) tuning.log = std::make_shared<status::NullSink>();
+    const auto key = cluster_key(io.crypto.suite());
     ServerOptions server_options;
+    server_options.time = &real_time;
     server_options.credentials = key;
     server_options.local = [this] { return self; };
     server_options.routes = table();
@@ -155,6 +167,8 @@ struct Node {
           }
         });
     ClientOptions options = std::move(tuning);
+    // A test that steps time sets it in the tuning; the rest run on real time.
+    if (!options.time) options.time = &real_time;
     options.credentials = key;
     options.local = [this] { return self; };
     options.routes = table();
@@ -189,6 +203,18 @@ bool eventually(const std::function<bool()>& condition) {
     std::this_thread::sleep_for(5ms);
   }
   return condition();
+}
+
+TEST(Client, NeedsALog) {
+  Io io;
+  ClientOptions without;
+  without.time = &real_time;
+  try {
+    Client client(io.context, without);
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("ClientOptions::log"), std::string::npos) << refused.what();
+  }
 }
 
 // a's writes of a frame class, for a stepper. a records a write's progress when
@@ -594,9 +620,10 @@ TEST(Health, TheHeartbeatFollowsTheInjectedTime) {
 TEST(Health, LivenessIsJudgedOnItsOwnTimeWhenGivenOne) {
   Io io;
   test::SteppedTime time;
+  const contract::SteadyTimeSource liveness;
   ClientOptions tuning;
   tuning.time = &time;
-  tuning.liveness_time = &contract::steady_time_source();
+  tuning.liveness_time = &liveness;
   tuning.heartbeat = 100ms;
   tuning.dead_after = 600ms;
   Node a(io, tuning), b(io);
@@ -1062,7 +1089,8 @@ TEST(Broadcast, ABackedUpPeerIsSkippedWithoutWaiting) {
   std::promise<void> shaken;
   listener.async_accept([&, held](const boost::system::error_code&, asio::ip::tcp::socket tcp) {
     *held = Session::Socket(io.context, Session::Socket::protocol_type(AF_INET, SOCK_STREAM), tcp.release());
-    async_accept_handshake(*held, cluster_key(), silent, 256 * 1024, {"127.0.0.1", 1}, [&](std::exception_ptr, Established) { shaken.set_value(); });
+    async_accept_handshake(*held, cluster_key(io.crypto.suite()), silent, 256 * 1024, {"127.0.0.1", 1},
+                           [&](std::exception_ptr, Established) { shaken.set_value(); });
   });
   // 32 MiB to a peer that reads nothing: more than the socket's buffers hold.
   (void)a.client->call(silent, slow, Bytes(32 * 1024 * 1024, 1), FrameType::control, io.context.get_executor(), [](CallOutcome) {});
@@ -1317,8 +1345,30 @@ TEST(Journal, AFaultingHandlerIsADebugLine) {
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "RPC handler: the handler broke") == 1; }));
 }
 
-// Macha's wording; the once-a-process rule cannot run here, since only Linux
-// has a congestion control to choose (and the Debian run exercises the path).
+// As a server does, each client warns once in its own log, however many peers it dials.
+TEST(Journal, EachClientWarnsOnceOfACongestionControlItCannotHave) {
+#ifdef TCP_CONGESTION
+  Io io;
+  Node b(io), c(io);
+  for (int node = 0; node < 2; ++node) {
+    SCOPED_TRACE("client " + std::to_string(node));
+    const auto log = std::make_shared<test::RecordingSink>();
+    ClientOptions tuning;
+    tuning.log = log;
+    tuning.socket.congestion_control = "no-such-one";
+    Node a(io, tuning);
+    for (const auto* peer : {&b, &c}) {
+      const auto outcome = call(a, peer->self);
+      ASSERT_TRUE(outcome.reply) << outcome.failure;
+    }
+    EXPECT_EQ(log->count(status::LogLevel::warn, congestion_control_unavailable(ENOENT, "no-such-one")), 1u);
+  }
+#else
+  GTEST_SKIP() << "no choice of congestion control here";
+#endif
+}
+
+// Macha's wording.
 TEST(Journal, TheCongestionControlWarningNamesTheReason) {
   EXPECT_EQ(congestion_control_unavailable(ENOENT), "peer sockets keep the system congestion control: bbr unavailable (No such file or directory)");
   EXPECT_EQ(congestion_control_unavailable(ENOENT, "cubic"), "peer sockets keep the system congestion control: cubic unavailable (No such file or directory)");

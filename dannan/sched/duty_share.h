@@ -14,6 +14,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::sched {
 
@@ -31,7 +32,7 @@ namespace dannan::sched {
 // workers may share one DutyShare; the rest is charged when the last ends.
 // `contended` is the caller's reading, at that moment, of whether the work
 // it yields to is present. Thread-safe; waits on nothing.
-class DutyShare {
+class DANNAN_API DutyShare {
  public:
   // Throws std::invalid_argument for a zero weight or slice.
   DutyShare(uint32_t foreground_weight, uint32_t background_weight, std::chrono::milliseconds slice = std::chrono::milliseconds(25));

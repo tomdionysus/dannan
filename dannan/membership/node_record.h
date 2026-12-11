@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/export.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/net/codec.h"
 
@@ -31,11 +32,11 @@ inline constexpr uint32_t capabilities_default = capability_inbound;
 // different peers, so a brokered simultaneous open can work; relay_only is
 // neither.
 enum class PathClass : uint8_t { public_path = 0, punchable = 1, relay_only = 2 };
-const char* path_class_name(PathClass) noexcept;
+DANNAN_API const char* path_class_name(PathClass) noexcept;
 
 // An address this node was seen at from outside: every handshake's
 // observed address is one. Confirmed once a peer reached the node there.
-struct Candidate {
+struct DANNAN_API Candidate {
   std::string host;
   uint16_t port = 0;
   bool confirmed = false;
@@ -52,7 +53,7 @@ inline constexpr size_t max_advert_value = 1024;
 // The bounds a node record is held to, its own by the setters and a peer's by every decoder
 // (0.13.0, the audit: the node's to set, the same on every node of a cluster, as a node refuses a
 // peer's record past its own). The counts are u16 on the wire.
-struct RecordLimits {
+struct DANNAN_API RecordLimits {
   size_t max_candidates = membership::max_candidates;
   size_t max_adverts = membership::max_adverts;
   size_t max_advert_key = membership::max_advert_key;
@@ -63,7 +64,7 @@ struct RecordLimits {
 // section 3). The adverts are the hosted system's: a store puts its
 // capacity, use and write floor there, and Dannan carries them without
 // reading them, except where a caller names one (placement's capacity).
-struct NodeRecord {
+struct DANNAN_API NodeRecord {
   identity::NodeId id;
   std::string host;
   uint16_t port = 0;
@@ -93,12 +94,12 @@ struct NodeRecord {
 };
 
 // The eight bytes advert_u64 reads.
-net::Bytes u64_advert(uint64_t value);
+DANNAN_API net::Bytes u64_advert(uint64_t value);
 
 // What pushing this node's record to its peers reached (Nodes::advertise with a deadline;
 // the maintainer, 2026-11-16, for Lir): the peers that hold it as pushed, or a newer one of this
 // node's, and those that did not answer so within the deadline, each with why.
-struct Pushed {
+struct DANNAN_API Pushed {
   std::vector<identity::NodeId> held;
   std::vector<std::pair<identity::NodeId, std::string>> missed;
   // Past their own bound (net::PeerBound; 0.13.0, item 8): not waited for and not failed. The push
@@ -106,9 +107,9 @@ struct Pushed {
   std::vector<identity::NodeId> slow;
 };
 
-void encode(net::Writer&, const NodeRecord&);
+DANNAN_API void encode(net::Writer&, const NodeRecord&);
 // Strings are bounded at 4096 bytes, candidates, adverts and their sizes by
 // `limits`. Throws net::DecodeError, also for a path class out of range.
-NodeRecord decode(net::Reader&, const RecordLimits& limits = {});
+DANNAN_API NodeRecord decode(net::Reader&, const RecordLimits& limits = {});
 
 }  // namespace dannan::membership

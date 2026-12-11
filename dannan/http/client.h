@@ -24,40 +24,17 @@
 #include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/dns/resolver.h"
+#include "dannan/export.h"
+#include "dannan/http/requester.h"
 #include "dannan/http/server.h"
+#include "dannan/http/upgrade.h"
 #include "dannan/listen/connector.h"
 #include "dannan/listen/limits.h"
 
 namespace dannan::http {
 
-/// A request.
-struct ClientRequest {
-  /// The method.
-  Verb method = Verb::get;
-  /// "http://host[:port]/target" or "https://...": an IPv6 literal in brackets, the scheme's port by
-  /// default.
-  std::string url;
-  /// The fields sent. Host is set from the URL, and Content-Length from the body; nothing else is
-  /// added.
-  Headers headers;
-  /// The body; empty: none.
-  std::string body;
-};
-
-/// An answer.
-struct ClientResponse {
-  /// The status code.
-  unsigned status = 0;
-  /// Its fields.
-  Headers headers;
-  /// Its body.
-  std::string body;
-  /// The URL it came from, after any redirects followed.
-  std::string url;
-};
-
 /// What the client does beyond one plain exchange; each off or unbounded by default.
-struct ClientOptions {
+struct DANNAN_API ClientOptions {
   /// The most body taken; none: no limit. Past it the exchange fails as Fault::invalid.
   std::optional<uint64_t> answer_limit;
   /// Redirects followed (301, 302, 303, 307, 308 with a Location); 0: a 3xx is the answer. 303,
@@ -67,15 +44,17 @@ struct ClientOptions {
   /// Addresses never dialled (a webhook to a user's URL, say); empty: none refused. Every address
   /// a name resolves to is checked before the dial.
   std::vector<listen::Prefix> refused;
-  /// TLS for https: verification of the chain and the name against the system's roots by default,
-  /// and every check the caller's to change (listen::ClientTls). server_name is set from the URL.
+  /// TLS for https: the chain and the name are checked against `tls.trust`, the caller's to name
+  /// (the system's roots are listen::ClientTrust(environment); none named, https fails as
+  /// unavailable), and every check the caller's to change (listen::ClientTls). server_name is set
+  /// from the URL.
   listen::ClientTls tls;
 };
 
 /// An HTTP/1.1 client. Each exchange looks its host up through `resolver` (the addresses it
 /// returns, in order, never asking twice), dials each in turn past the refused prefixes, takes the
 /// handshake for https, sends the request and reads the answer, all within the caller's deadline;
-/// the connection closes after. Thread-safe.
+/// the connection closes after, unless upgrade() changed its protocol. Thread-safe.
 ///
 /// @code
 /// http::Client client(executor, resolver, {});
@@ -84,13 +63,13 @@ struct ClientOptions {
 ///   if (out.ok()) use(out.value.status, out.value.body);
 /// });
 /// @endcode
-class Client {
+class DANNAN_API Client final : public Requester, public Upgrader {
  public:
   /// @param resolver looks hosts up; it must outlive the client.
-  Client(boost::asio::any_io_executor executor, dns::Resolver& resolver, ClientOptions options = {},
-         const contract::TimeSource* time = &contract::steady_time_source());
-  /// Exchanges still in flight end as the connector's connections close.
-  ~Client();
+  Client(boost::asio::any_io_executor executor, dns::Resolver& resolver, const contract::TimeSource* time, ClientOptions options = {});
+  /// Exchanges still in flight end as the connector's connections close, and so does every stream
+  /// upgrade() gave, its calls told Fault::unavailable.
+  ~Client() override;
   /// Not copyable.
   Client(const Client&) = delete;
   /// Not copyable.
@@ -101,7 +80,12 @@ class Client {
   /// parse), not_found (no such name), refused (every address refused by the filter), unavailable
   /// (nothing answered: no address connected, or the handshake failed), timed_out.
   void send(ClientRequest request, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-            std::function<void(contract::Outcome<ClientResponse>)> done);
+            std::function<void(contract::Outcome<ClientResponse>)> done) override;
+
+  /// As send(), asking the server to change protocol (0.15.0; Upgrader::upgrade). Redirects are
+  /// followed as ClientOptions::redirects says, each asking again.
+  void upgrade(ClientRequest request, std::string protocol, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+               std::function<void(contract::Outcome<ClientUpgrade>)> done) override;
 
   /// @cond internal
   struct Core;
@@ -112,7 +96,7 @@ class Client {
 };
 
 /// A URL split for a request.
-struct Url {
+struct DANNAN_API Url {
   /// "http" or "https".
   std::string scheme;
   /// The host, without brackets.
@@ -125,9 +109,9 @@ struct Url {
 /// Splits `url`.
 /// @throws std::invalid_argument for a scheme other than http or https, no host, a port that is not
 ///   a number from 1 to 65535, or user information ("user@host": a credential belongs in a field).
-Url parse_url(std::string_view url);
+DANNAN_API Url parse_url(std::string_view url);
 /// `location` (absolute, or relative to `base`) as an absolute URL.
 /// @throws std::invalid_argument as parse_url.
-std::string resolve_url(const Url& base, std::string_view location);
+DANNAN_API std::string resolve_url(const Url& base, std::string_view location);
 
 }  // namespace dannan::http

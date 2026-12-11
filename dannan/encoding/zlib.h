@@ -18,6 +18,8 @@
 #include <span>
 #include <vector>
 
+#include "dannan/export.h"
+
 namespace dannan::encoding {
 
 /// How a stream is framed.
@@ -32,7 +34,7 @@ enum class Framing : uint8_t {
 
 /// The bounds on one inflated stream. At namespace scope so it can be a default argument inside
 /// Inflater (GCC refuses a nested one with member defaults there).
-struct InflateLimits {
+struct DANNAN_API InflateLimits {
   /// Output past this is refused, as an inflation bomb would make it. None by default (the audit:
   /// the caller bounds what it inflates; the inflater never grows a buffer of its own).
   uint64_t max_output = std::numeric_limits<uint64_t>::max();
@@ -56,7 +58,7 @@ struct InflateLimits {
 /// }
 /// // `at` is the next object's header.
 /// @endcode
-class Inflater {
+class DANNAN_API Inflater {
  public:
   /// The bounds on one stream.
   using Limits = InflateLimits;
@@ -108,7 +110,7 @@ class Inflater {
 };
 
 /// A streaming deflater. Movable, not copyable; one thread at a time. Waits on nothing.
-class Deflater {
+class DANNAN_API Deflater {
  public:
   /// What one deflate() did.
   struct Step {
@@ -149,7 +151,7 @@ class Deflater {
 };
 
 /// A whole stream inflated at once, for small objects.
-struct Inflated {
+struct DANNAN_API Inflated {
   /// The output.
   std::vector<uint8_t> bytes;
   /// Where the stream ended in the input: any input after it is the caller's.
@@ -158,9 +160,9 @@ struct Inflated {
 
 /// Inflates the stream at the start of `input`, at most `max_output` bytes of it.
 /// @throws std::runtime_error as Inflater::inflate does, and for input that ends before the stream.
-Inflated inflate(std::span<const uint8_t> input, uint64_t max_output, Framing framing = Framing::zlib);
+DANNAN_API Inflated inflate(std::span<const uint8_t> input, uint64_t max_output, Framing framing = Framing::zlib);
 /// Deflates `input` whole at `level`.
 /// @throws std::invalid_argument for a level outside 0 to 9.
-std::vector<uint8_t> deflate(std::span<const uint8_t> input, int level = 6, Framing framing = Framing::zlib);
+DANNAN_API std::vector<uint8_t> deflate(std::span<const uint8_t> input, int level = 6, Framing framing = Framing::zlib);
 
 }  // namespace dannan::encoding

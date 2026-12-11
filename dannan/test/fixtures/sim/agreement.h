@@ -107,7 +107,7 @@ class Store final : public agree::AcceptorStore {
   bool forget_promises = false;
 
   // The merge class (Mimir's): a value is a set of bytes, sorted, each once. A whole value kept
-  // is merged into the one held, never replacing it, and merge() adds a byte outside agreement,
+  // is merged into the one held, replacing it only where the state says so, and merge() adds a byte outside agreement,
   // synced at once, leaving every ballot as it is.
   bool merging = false;
   void merge(agree::Slot slot, const agree::Name& name, uint8_t element) {
@@ -186,12 +186,13 @@ class Store final : public agree::AcceptorStore {
           state.summary = before->second.summary;
         }
       } else {
-        if (merging && state.value) {
+        if (merging && state.value && !state.replaces) {
           const auto before = layer.names.find(key);
           if (before != layer.names.end() && before->second.value) state.value = united(*state.value, *before->second.value);
         }
         state.has_value = state.value.has_value();
         state.summary = state.value ? summary_of(*state.value, merging) : agree::Bytes{};
+        state.replaces = false;
       }
       layer.names[key] = std::move(state);
     }
@@ -294,6 +295,10 @@ class Cluster {
   bool recording = false;
   std::vector<Crossed> crossed;
 
+  // What an answer is on arrival, in place of what the answering node `to` sent: a broken peer. Empty:
+  // as sent.
+  std::function<net::Bytes(size_t to, net::MessageType type, net::Bytes answer)> altered;
+
   // Told of every restart that lost its state, before the node starts again: a checker of
   // the acceptors' state starts that acceptor afresh. A loss it is not told of (a lying sync)
   // is one it must catch.
@@ -315,6 +320,17 @@ class Cluster {
   // Messages from `from` to `to` are lost until unblocked: a one-way partition.
   void block(size_t from, size_t to) { _blocked.insert({from, to}); }
   void unblock_all() { _blocked.clear(); }
+
+  // Requests from `from` to `to` wait on the way until released, then arrive in the order sent: a
+  // slow link, where block() is a broken one. Their callers' deadlines run on meanwhile.
+  void hold(size_t from, size_t to) { _held[{from, to}]; }
+  void release(size_t from, size_t to) {
+    const auto found = _held.find({from, to});
+    if (found == _held.end()) return;
+    auto waiting = std::move(found->second);
+    _held.erase(found);
+    for (auto& arrive : waiting) _world.after(0, std::move(arrive));
+  }
 
   // The node stops: its in-flight changes end, and its store keeps only what was durable.
   void crash(size_t i) {
@@ -403,10 +419,11 @@ class Cluster {
     const int copies = _world.random.one_in(_faults.duplicate_one_in) ? 2 : 1;
     for (int copy = 0; copy < copies; ++copy) {
       if (lost(from, to)) continue;
-      _world.after(delay(), [this, from, to, type, payload, finish] {
+      auto arrive = [this, from, to, type, payload, finish] {
         if (!up(to)) return;
         const auto answer = [this, from, to, type, size = payload.size(), finish](net::Message reply) {
           if (lost(to, from)) return;
+          if (altered) reply.payload = altered(to, type, std::move(reply.payload));
           if (recording) crossed.push_back({from, to, type, reply.payload, size});
           _world.after(delay(), [finish, reply = std::move(reply)] {
             if (const auto refusal = net::refusal_of(reply)) return finish(std::nullopt, refusal->message);
@@ -414,7 +431,12 @@ class Cluster {
           });
         };
         if (auto now = agreement(to).serve_request(id(from), net::Message{type, payload, {}}, answer)) answer(std::move(*now));
-      });
+      };
+      const auto after = delay();
+      if (const auto held = _held.find({from, to}); held != _held.end())
+        held->second.push_back(std::move(arrive));
+      else
+        _world.after(after, std::move(arrive));
     }
   }
 
@@ -425,6 +447,8 @@ class Cluster {
   std::map<std::pair<size_t, std::string>, net::Bytes> _adverts;
   std::vector<std::unique_ptr<Node>> _nodes;
   std::set<std::pair<size_t, size_t>> _blocked;
+  // The requests waiting on each held link.
+  std::map<std::pair<size_t, size_t>, std::vector<std::function<void()>>> _held;
 };
 
 }  // namespace dannan::test::sim

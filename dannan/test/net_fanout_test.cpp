@@ -23,6 +23,11 @@
 
 #include "dannan/net/fanout.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
 namespace dannan::net {
 namespace {
 
@@ -61,6 +66,7 @@ struct Pair {
 
   Fanout::Hooks hooks(NodeRecord& self, NodeRecord& other, std::shared_ptr<Fanout>& peer, bool sender, bool warm = true) {
     Fanout::Hooks out;
+    out.time = &real_time;
     out.self = [&self] { return self; };
     out.roster = [this, &self, &other] {
       std::lock_guard lock(mutex);

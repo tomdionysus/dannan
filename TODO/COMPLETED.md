@@ -3,10 +3,952 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+
+## 0.15.0's gate closed, and the rewritten history on GitHub (2026-12-11, 13:06Z)
+
+- The container's deb step: 1953 of 1953 passed, none left out, packages built, lintian clean (12:55Z). Check (397 headers, 396 files formatted)
+  and docs passed on the rewritten head (13:05Z). With that every step of the gate has passed on the final code.
+- The maintainer approved the force push to both servers. The rewrite of the frozen head: 1440 commits, every proof clean. Both servers' refs
+  were bundled again under `../backups` just before.
+- GitHub: 23 branches and 38 tags in one atomic push, a lease on each. The three pull requests moved with their branches, so their refs
+  hold new commits alone. A fresh clone, those refs included: 5922 files, messages and tag texts, no name, no old commit, no old id cited. CI and
+  CodeQL were off for the push and are on again; no run was started. No releases before or after.
+- Every local branch, tag and worktree is at its new commit. Manannan, Lir and the coordinating session have the map
+  (`build/rewrite/commit-map-2026-12-11-final.tsv`). 0.14.0 is 32a58dd775, 0.14.1 2e06d073b4, 0.14.2 e29872a373.
+
+## The history rewrite rehearsed (2026-12-11, 12:31Z)
+
+In a clone without remotes; nothing is pushed. 1436 commits, 38 tags, every branch of both servers: each commit's author, dates, parents, paths
+and modes as before; every ref at its rewritten commit. Over 76 distinct tips the trees differ in 3693 lines of notes and 203 of comments, and in
+no other line. No name with a rule is left in 6072 files, messages and tag texts, nor in any other spelling; no old id is still cited, none
+was ambiguous. Two earlier runs found what the rules lacked: cited commits on other branches, and two spellings.
+
+New ids, if nothing in the rules changes: 0.14.0 32a58dd775, 0.14.1 2e06d073b4, 0.14.2 e29872a373.
+
+On GitHub: 23 branches, 38 tags, no release, no fork, no protected branch, no ruleset; three open pull requests, all Dependabot's. The forge: 31 branches, 38 tags. Both as of 12:04Z are bundled under `../backups`.
+
+## 0.15.0's gate on the final code (2026-12-11)
+
+c8eda8e, build-2.
+- **TSan, the whole suite:** 1953 tests of 235 suites ran, 1953 passed, no warning; `SimClock.WaitsMayBe*` ran (11:24Z).
+- **ASan with UBSan, the whole suite (build-3):** 1953 tests ran, 1953 passed, no finding and no leak (11:30Z).
+- **The release step in a fresh build (build-3):** 1447 symbols, none that is not interface; 1953 tests, 1953 passed (11:34Z).
+- **A ceiling that a 0.14.2 node sealed under custody,** from both releases' packages (build-4, `build/kept-ceiling/sealed/`): a 0.14.2 node
+  under a systemd credential issued one stamp, and the new `dannan-custody ceiling` read it from `identity/counters`: exit 0 and 1.9 s ahead
+  with the clock right, exit 3 and 3 601 926 ms ahead with it an hour fast, exit 1 without the credential, saying to give it. Before any
+  stamp it says that none is held. The state was unchanged by it.
+- **The read after a finished move through the new set** is `FormerMember.AFinishedMovesJoiningNodeHidesNoValueItWasNotGiven`: the move is
+  settled, the new set is nodes 1 to 3, node 2 is cut off from the reader and node 0 is dead, so the majority is the reader and the joining
+  node, and the value comes back. No test was added.
+- **The rewrite rehearsed again** with all three live hosts' names in its rules: 1421 commits, 71 refs, none wrong; none of the three is left
+  in any blob or message.
+- **clang 19, warnings as errors:** everything built. The step then stopped at the export check, before its tests, on three weak symbols of
+  Asio's: two with C names, and one whose mangled name c++filt leaves as it is. The check was at fault, not the library. Mended (7e95dbb): red
+  and green on clang's library, and on small libraries with one planted symbol each, where the three pass and five others (a strong one of
+  each kind, another C name, an unread name of Dannan's) are refused (`build/exports-proof.sh`). The suite was then run by itself: 1953 tests,
+  1953 passed (11:07Z).
+- clang exports 1519 strong symbols of Dannan's and g++ 1447. The names are the same: clang marks the type information, its name and the
+  vtable of 24 classes strong, g++ weak.
+- **The container (build-1):** check (397 headers, 396 files formatted), docs (591 pages, warnings as errors), package and abi passed; abi had no
+  earlier 0.15 release to compare.
+
+## 0.15.0's gate: ASan, clang's build and the hosted CI's steps, before the final code (2026-12-11)
+
+- **ASan with UBSan, the whole suite,** on 0d74ad3 with four test lines in braces: 1953 tests of 235 suites ran, 1953 passed, no leak (build-3,
+  10:37Z to 10:53Z).
+- **Clang's whole build, past its errors (build-2, 10:59Z):** seven lines did not compile, all in tests, and nothing of the library's:
+  four in crypto_openssl_test.cpp, two in crypto_openssl_pq_test.cpp, one in listen_test.cpp. `EXPECT_THROW(T(ns::name), ...)` is a declaration
+  to clang and an expression to g++. Written `T{ns::name}`, the same tests (f978971). The suite had not run under clang yet.
+- **The hosted CI's steps in a debian:trixie container (build-1, 154227a):** check, docs, package and abi passed. clang failed on the lines
+  above. deb failed on one test of its suite, 1951 passed: `Command.ItRunsAtItsNiceValue` read 19 where it had asked for 7. The container ran at
+  nice 19 without SYS_NICE, and the kernel lets no process without it lower its niceness; command.h says that a refused value is passed over.
+  Again on c8eda8e with the capability (12:00Z): check, docs, abi and package passed, deb 1952 of 1953, the same test. Docker remaps the
+  container's root on the build machines, and there the capability does nothing: `renice -n 7` from nice 19 is refused with it, and done with
+  `--userns=host` beside it (seen in three containers). The test and the library are right; the deb step runs again so.
+
+## 0.15.0: an upgraded stream that kept its listener (2026-12-11)
+
+0d74ad3. Found by LeakSanitizer at the end of the gate's ASan run on 3be8e1f's code (1949 of 1949 passed; 466265 bytes in 1160 allocations
+left, all from http_upgrade_test.cpp); 0.15.0's own fault, as the upgrade is new in it. An ended `UpgradedStream` still held its
+`listen::Stream`, so its listener, the server's handler, the router and what each route captured: a route that keeps its streams kept itself,
+its listener and its server for good. `CarriedStream::finished()` lets the stream go. Red without it, under ASan on build-3:
+`HttpUpgrade.ARouteThatKeepsItsStreamsIsLetGoWithItsServer`, the other 26 upgrade tests passing and 95321 bytes leaked. Green with it: `Http*`,
+91 tests ran, 91 passed, and no leak (10:36Z).
+
+## 0.15.0's gate: the release step on the final code (2026-12-11)
+
+0da54da, arm64, g++, warnings as errors, `tools/ci.sh release` in a fresh tree: 1952 tests of 235 suites ran, 1952 passed, none skipped, no
+warning (build-4, 09:32Z to 09:56Z). The export check: 1447 of Dannan's symbols exported, and nothing that is not its interface. Among the
+tests: both `RecordsLeft.*`, `SimClock.ConfigureReads*`, both `Recovery.MembersThat*`, and Lir's four split tests of `SimNodes`.
+`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`, which root's rights may pass over, passed again as nobody (`build/as-nobody.sh <tree>
+<filter>` in `build/wt-crypto`).
+
+## How a clock's ceiling gets far ahead (2026-12-11)
+
+The coordinating session's question, answered by reading and, for restarts, reproduced on 0.14.2's clock.
+- One node's stamps move a peer at most `max_ahead` past the peer's own wall (60 s in 0.9.x, 5 s from 0.10.0), and the reserve.
+- A whole cluster can still have far ceilings: one wrong time source for all; in 0.9.0 to 0.11.x the ceiling followed the wall each second,
+  stamps or none; in 0.9.0 to 0.14.2 restarts alone, as each one past a ceiling ahead of the wall raises it 2 s more. 0.15.0 bounds the last
+  at the limit and the reserve.
+- Reading it on 0.14: `<state>/clock/hlc-ceiling` without key custody; with it the value is sealed in `identity/counters`, which no tool of
+  0.14 reads. 0.15.0's `dannan-custody ceiling` reads both.
+- The remedies are in docs/guide/clocks.md. For one node: retire it, and join a new id on an empty state directory, never with the old one's
+  files. Raising `cluster.hlc_max_ahead_ms` is poor for days, as the reserve is two fifths of it.
+
+## 0.15.0: `SimNodes::clock(i)` (2026-12-11)
+
+0da54da, Dagda's ask. `NodeConfig` lost its clocks in 0.15.0, so a `SimNodes::configure` hook that issues a certificate had no time to read.
+`SimClock.ConfigureReadsTheClockOfTheNodeItConfigures`; with `SimClock.*` and `SimNodes.*`, 34 tests ran, 34 passed (build-4). No red: without the
+accessor the test does not build.
+
+## 0.15.0: a transaction's record is told to no host (2026-12-11)
+
+feb38f9. Found by reading; 0.15.0's own fault. `recover()` handed transactions' records to `on_register`, and anti-entropy counted them in a
+slot's digest and told them as repair notices, where a commit notice never does. Both pass over reserved names now; the acceptor is still caught
+up on them. Red on build-4 without the mend: `RecordsLeft.AreCaughtUpByRecoveryAndNotHandedOver` (two records beside the host's one name) and
+`RecordsLeft.AreNoDifferenceToAntiEntropyAndNotToldByARepair` (two told for one). Green with it, with the agree, recovery, transaction, register,
+admission and simulation suites: 382 tests ran, 382 passed (release, GCC).
+
+## 0.15.0: Dagda's link check (2026-12-11)
+
+Against the installed export build of 3be8e1f. Symbols: of 187 needed 178 exported, none hidden, 9 gone by a change of the API. The link, GCC
+release on build-1: every library, test, example and tool, 206 of 206 steps, no undefined reference; its install and its packaged consumer too; the fuzzers' configuration, 224 of 224 (09:52Z).
+It shows that the symbols are there, no more: a scratch branch with a shim for the defaults 0.15.0 removed, its suite not run.
+
+## 0.15.0: the gate's TSan run (2026-12-11)
+
+build-2, the code of 3be8e1f: 1949 tests of 234 suites ran, 1949 passed, no warning of ThreadSanitizer's. `SimClock.WaitsMayBe*`, which only TSan
+can judge, Lir's four split tests and the two `Recovery.MembersThat*` ran. The records' mend came after it: the suites it concerns run again.
+Again on 0da54da: 1952 tests ran, 1952 passed, no warning (10:03Z). The upgraded stream's mend came after that, so it runs once more.
+
+## 0.15.0: the gate's fuzzing (2026-12-11)
+
+clang 19's libFuzzer with AddressSanitizer and UBSan, the library instrumented too, 5 minutes a target, two at a time, on the code of
+3be8e1f: all six ended with exit 0 and no finding. Runs: dns 2,386,032, agree 710,265, handshake 232,784, level0 530,999, records 562,407,
+zlib 1,430,924.
+
+## 0.15.0: the changelog, the docs target and the format check (2026-12-11)
+
+- **The changelog against the code.** The 0.15.0 section was compared with what 0.14.2 exports and declares and this tree does not:
+  functions by name and signature, types, constants and fields. Five breaking changes were not named and now are: `ClusterKey` a class,
+  `RetainedMemoryLedger`'s clock, `read_partition`'s arguments, `net::Credentials` with its Suite and the certificate's key, and
+  `KeySource::node_key_algorithm`. Four comments in node.h and context.h that spoke of wire versions 1 and 2 are corrected (8ccce8b, 545e6d5).
+- **The docs target** passed with no warning at 2c906ff.
+- **The format check** passed on 396 files, by clang-format 19 (Debian 13's, which CI runs) and 22 (the Mac's), once `.clang-format` named
+  `DANNAN_API` an attribute (49f78a3): 19 had refused `agree/wire.h` and `contract/thread_safety.h`, and CI would have failed on them.
+
+## The landed local branches removed (2026-12-11)
+
+`feature/admission` (f4c1e09) and `feature/transact` (6e34e3b), never pushed, with `build/wt-atomic`. Checked against
+`feature/crypto-ports`: no file of theirs is missing, and where a file is shorter here a later commit moved or rewrote it (444d4c3 in
+`node.cpp`, 0ff59f6 in the HTTP server). Kept in `build/squashed-branches-2026-12-11.bundle`.
+
+## 0.15.0: hidden symbols, and the packages' and the upgrade's trials, 2026-12-11
+
+0ff59f6 to 3be8e1f on `feature/crypto-ports`: every symbol hidden but what a header marks `DANNAN_API` and Boost.JSON, and
+`tools/check-exports.sh`, which CI's `release` and `clang` steps run.
+- Gate (arm64, release, warnings as errors): every target linked; 1447 of Dannan's symbols exported and nothing that is not interface;
+  388 of 388 of the concerned suites passed, no skip; the six fuzz targets linked; CI's package step passed, its consumer
+  built from the installed library. The full suite runs once, at 0.15.0's gate.
+- The check seen to fail: on the first builds' own internals, and on five small libraries, each with one fault (an inner name, a strong foreign
+  one, a weak foreign one alone, a foreign variable, nothing of Dannan's).
+- Two whole builds failed to link before it: 24 functions, then `identity::Secret`'s `operator==`, had not been marked.
+- **The packages' trial** (the packages workflow's commands in a clean trixie container, arm64): five packages, lintian without an
+  error or a warning. `debian/control` had still named `libdannan0.14`; mended.
+- **The upgrade's trial** (docs/upgrading.md's commands in order, on two nodes that 0.14.2 made and ran, from those packages unpacked side by
+  side): the node not upgraded is refused and told what to run; both upgraded keep their ids, come up together and
+  answer each other. The credential's sealed file was named by path rather than put in /etc/credstore.encrypted.
+- **The ceiling command from unpacked packages:** beside running 0.14.2 nodes, which had issued no stamp, exit 0; on plain files written by
+  hand, level 0, 60 s ahead 3, unreadable 1. Not tried so: a ceiling that a 0.14.2 node sealed.
+
+## 0.15.0: atomic commit, admission, the counters and the clock's ceiling land, 2026-12-11
+
+On `feature/crypto-ports`, 8dc8398 on both remotes: atomic commit (38d7faf), `Admission` (26a509c), the sealed counters' mend (a48fee3), the
+ceiling read and the 2 s reserve (444d4c3), the new headers' documentation (0949bb1), the older headers' (6ae9111), and two shadowed names CI
+would have stopped on (8dc8398).
+- Gate: the first four built whole on arm64, release, 900 of 900 of the concerned suites passed, no skip. The two after them change comments
+  and the docs list alone, and the docs target passes over them; 8dc8398 renames two locals and compiles with warnings as errors.
+- Each rule's red is in the entries below. `Admission.NoSetWanted*` and `TransactionProof.AStepwise*` were made stricter;
+  `Hlc.TheReserveFollowsMaxAhead` changed as the specification did, 20 s to 2 s. The full suite runs once, at 0.15.0's gate.
+- Members restarting together: `Recovery.MembersThatKeptTheirState*` and `Recovery.MembersThatAllLostTheirState*` ran and passed.
+
+Found and mended on the way to admission:
+   - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
+     ordinary: a former member's copy counted on its return (9693d7f); a move's accept went to both sets at once (5d53cb5);
+     a straggler made a finished move again (ab4157b). The CHANGELOG, the AcceptorStore contract, the founding guide and
+     the agreement design say so.
+   - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
+     (`SeedSending.*`). Step 3, `Agreement::recorded()` and `Admission`: f96949d and 27716ba, 19 tests (`Admission.*`), the
+     note's 12 among them; built in d5deebd, see step 4. What building it settled is in the note, "How `Admission` is built".
+     Step 4, the guide's page (docs/guide/admission.md) and the CHANGELOG: cdf52b2. Its reds: judged (COMPLETED.md).
+   - Found while writing the page: the first live node drove and the rest left it to that node for good, so one that wants
+     itself kept (a node cannot retire itself) or runs no `Admission` held its slots for ever. Now each node after it takes its
+     turn a `deadline` later (cdf52b2, seed 741).
+   - fbe91d3: `seed()` no longer tells a set whose move is pending as the one that serves: until it is settled the older set may.
+   - **A merging store (Mimir's)** merged the value it was given into a forgotten name's, left from before the slot moved. 0608051:
+     the acceptor says `AcceptorState::replaces` with a value where what is held no longer counts (an accept, a seed, a catch-up);
+     what still counts is merged as before. In the same queue, g1red (four `FormerMember.AMergingStore*`,
+     `Reconfiguration.AnAcceptSays*`, `Seeding.AFormerMembersOlderState*` red, no other).
+
+## 0.15.0: the older headers documented, 2026-12-11
+
+6ae9111: every declaration 0.15.0 adds or changes in the older headers, 42 headers, comments alone. The docs target exits 0,
+and the count over the changed headers finds none of those declarations undocumented. The backfill left is 1489 declarations.
+
+## 0.15.0: the last reds of atomic commit, 2026-12-11
+
+Queue `nine` on build-3, the tests committed as f4c1e09. The head: 17 of 17. sw4 (the sweep's membership rule out): red only in
+`Sweep.ASlotTheCallerSaysIsServedElsewhereIsLeftAlone`. p5broken: red only in `TransactionProof.AnOwnerThatDies*`, `AStepwise*` and
+`ACommitOnItsWay*`. `Admission.NoSetWanted*` and `TransactionProof.AStepwise*` were made stricter; no specification changed.
+
+## 0.15.0: the new headers documented, 2026-12-11
+
+64c047d, both remotes: the crypto ports and adapters, `ports.h`, `http/requester.h` and the two file system headers, on the docs gate; the
+docs target exits 0. Comments alone changed.
+
+## 0.15.0: HTTP/1.1 Upgrade lands, 2026-12-11
+
+Step 7 (U1, Ilmarinen's ask), on `feature/crypto-ports`: 074762c (`Exchange::upgrade()`, `Client::upgrade()`, `UpgradedStream`), f267cb8 (the client
+passes over interim answers, wrong since 0.13.0) and 0e73b05 (a stop or a failure around the answer). 105 of 105 on build-3, its reds below;
+the docs target passes on its tree. The same code and tests were built there from a tree without this branch's latest comments and two
+tests; the landed tree itself is first built when atomic commit lands.
+
+## 0.15.0: each rule taken out, its tests seen to fail, 2026-12-11
+
+On build-3; each tree is the code with the named rules removed, and nothing else.
+
+**The HTTP upgrade and the certificates** (105 tests, each in its own process): r1, the certificate rules and the checks before and of a 101: 11
+failed, the 11 expected (the run before two tests were added: 92 passed). r2, the stream's rules: 6 failed (completions posted, one read and one
+write at once, a read of nothing, a write's deadline, close, the last reference). r3: `AServerThatStopsWhileThe101Goes*` and
+`CryptoOpensslCertificates.RefusesWhatCannotBeIssued`, for a key no signature is made with. The code as it is: 105 of 105. The interim
+answers' two tests were red in steps `upgrade1` and `upgrade2`; with the split's simulation tests, `upgrade3` passed 123 of 123.
+
+**Atomic commit and admission** (425 tests concerned; landing is in ACTIVE.md). Alone in failing: d1red `Admission.AFirstNodeThatLeavesTheSlotBe*`;
+s3red `SeedSending.NothingIsSentFromARecordThatIsNotSettled`; m2red `Registers.AChangeInOneRoundFollowsAMove`. s1broken: four `Seeding.*`, one
+`SeedSending`, one `Admission`. a3red: the straggler's three. a2red: three `Reconfiguration.*` of whom an accept is due, one `FormerMember`.
+a2broken: 19, of former members, stragglers and older states. g1red: the four `FormerMember.AMergingStore*`, `AnAcceptSays*`,
+`Seeding.AFormerMembersOlderState*`. p5broken: 17, transactions all. gw1, gw2, gw3 (the give-way rule), sw1, sw2, sw3 (the sweep) and fac1 (an
+ended agreement): theirs. seed1, ad1, ad4: theirs; ad2: three `Admission.*`; ad3: five. Earlier: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a,
+7cdf3a2, p3red, p4red.
+
+Three tests had stayed green without their rule, and each now has a sharper one: a one-round change held back by an acceptor (aa7a6bd: 47 ms
+against a hold of 500 without the rule, 22 of 22 with it); no set wanted, which took any reason; the sweep's membership rule.
+
+## 0.15.0: the docs target builds again, 2026-12-11
+
+440cddb, both remotes. It had failed on `feature/crypto-ports`: `dagda_owners_last` (sched/retained_memory.h) had no comment of its own,
+and `<name>` in supervise/node_program.h was read as an HTML tag. Comments alone changed.
+
+## 0.15.0: the docs say what the wire and the algorithms are, 2026-12-11
+
+On `feature/crypto-ports`, both remotes (ffdbc91, 692e07c, aec3e81, 3442b94); docs alone, nothing built. The CHANGELOG now opens with the
+break it had left out: wire version 3 alone, every node restarting together. LLMS.yaml (its checker passes), docs/overview.md, the nodes
+guide and README name version 3, X25519MLKEM768 and ML-DSA-65 in place of versions 1 and 2, X25519 and ES256. CONTRIBUTING.md and ci.yml no
+longer name a macOS job or Boost 1.88. New: docs/upgrading.md. Its restart claims are the tests `Recovery.MembersThatKeptTheirState*` and
+`MembersThatAllLostTheirState*`, both passed in `headgreen`. Its commands have not been tried yet (ACTIVE.md, step 8).
+
+## 0.15.0: the atomic commit head is green, 2026-12-11 (not landed yet)
+
+`build/wt-atomic`, a7ce0ba, on build-3, release build. The tests concerned: 458 of 458 (step `headgreen`). The full suite once (step
+`headfull`): 1870 ran, 1869 passed. The one failure, `Scheduler.ATimingRecordsItsWaitAndHandlerTime`, was not atomic commit's: the test gave
+its scheduler no log sink, which every component has needed since ae49d4e, and no full suite had run since. Mended (34b1c8d on
+`feature/crypto-ports`, e0651e5 on `feature/admission`); the 28 `Scheduler.*` pass. No sanitizer has run on this tree.
+
+The head before it, 070897f, passed 433 of 439. The six, and their mends:
+1. `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary`: the specification changed (a stored state counts only for its set,
+   `set_version`), and the state built by hand had none. The test gives it the set's version.
+2. `Sweep.EndsToldWhenItsAgreementGoes`: the test's timing. `leave()` returns on a majority, so node 1 need not hold the record yet. It
+   settles first.
+3. `Admission.ASlotMovesOntoANodeThatJoins`: `status()` is as new as the node's last look, every `look_every` (2 s), and the test looked
+   sooner. It waits for a look, and `status()`'s doc says so.
+4. `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver`: the test's timing; the mover crashed before it had sent a prepare. It runs
+   until both other stores hold the promise, then crashes the mover.
+5. `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode`: the specification changed with 5d53cb5 (a move's accept goes to the
+   old set first), so the joining node alone can no longer hold it. What must still hold is tested: the tombstone outlives the move made
+   again, and a forget on the new set is complete.
+6. `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate`, now `...HidesNoValueItWasNotGiven`: the finishing run's own change
+   goes out at once, above the move's ballot, so the joining node rightly refuses the late value (Decisions). `Run::moves` gave nothing
+   and is taken out; the test says what must hold.
+
+## 0.15.0: a refused certificate says what it was refused for, 2026-12-11
+
+a16d425, pushed to both remotes (Aonbharr, through the coordinating session). `identity::refused_algorithm` names the key's or the
+signature's algorithm, and RSA only where it is RSA; at loading, from the connector under every verify mode and in the external IP lookup.
+Red on build-3 with the old code: `Certificate.ARefusedAlgorithmIsNamedForWhatItIs`, `Certificates.RefuseAnyRsa*` and
+`StreamConnector.RefusesAServerWithRsa*` alone, 22 others passing. Green: step `refgreen`, 95 pass, the 4 that fail being the counters' new
+tests, whose mend was not applied. A server with nothing but RSA ends the handshake before a certificate comes, so there the reason stays the
+alert. A TLS handshake with ML-DSA-65 certificates and X25519MLKEM768 was covered already (`listen_tls_policy_test.cpp:242`).
+
+## 0.14.2, 2026-12-11: an HTTP server no longer loses its places
+
+**Staged and reported, 2026-12-11.** Ten debs, arm64 and amd64, in `tomcully-apt/incoming/dannan/0.14.2/`; the sums checked by the
+coordinating session. CI 48706809203 and CodeQL 48706809177 green on e29872a. The packaged arm64 libraries of 0.14.1 (apt) and 0.14.2
+compared as the gate does, headers given: abidiff exit 0, nothing removed, changed or added. Without the headers it exits 4 for the private
+`http::detail::Connection`, which grew. The shipped arm64 library's sha256 begins 7f7f59b3. main merged into `develop` at 789abbf.
+
+A patch over 0.14.1, from main at 1127f40: 9a802aa, 99d28d2, and the release commit e29872a. Tagged `0.14.2` on e29872a (tag object
+8fb5fe5); tag and main pushed together to both remotes at 03:35Z, nothing of it before its gate had passed.
+- **An exchange that ended badly kept its place** in `http::Server` until a restart (0.13.0 to 0.14.1, all on apt). One object now
+  holds the place and gives it back once. **An answer given while the 100 Continue was being written** crossed it (Aonbharr, the same
+  releases); it now follows. A read whose 100 Continue could not be written is now answered.
+- Red on 0.14.1's code: 13 of 40 `HttpServer.*`, as expected. Green: 40 of 40.
+- Gate, arm64, build-2: the release suite 1447 passed, and its one root skip
+  (`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`) passed run as nobody; `Http*` once under ASan and once under TSan (49), both
+  libraries instrumented.
+- The ABI against 0.14.1, both built there: soname `libdannan.so.0.14` in both, abidiff exit 0 with the suppressions (0 removed, 0
+  changed, 0 added). 8227 exported symbols became 8318; every one that went is a template instance made from the private
+  `Connection`'s lambdas, or `std::string`'s destructor.
+- `LLMS.yaml` was brought up to date before the tag.
+
+## 0.15.0: the agreement's deadline, and the hybrid clock's refusal, 2026-12-11
+
+6bc90cb and a4cbf08, on `feature/crypto-ports`.
+- **The deadline** (found by Mimir by reading): a change could send its accepts after its call's deadline, and commit after its caller
+  was told it had not. It is read again before each accept is sent.
+- **The clock** (every release from 0.9.0): a node once far fast went on from its fast stamps after its wall clock was put right, and
+  every peer refused them while its health read ready. `HlcClock::now()` now throws `ClockOutOfBounds` until real time catches up (the
+  maintainer's ruling), and `dannan.clock` reads degraded.
+- Red without the two, arm64 (03:11Z): 43 ran, the ten expected failed and no other: four `CallDeadline.*`, three new clock tests, and
+  three whose rule changed (`Hlc.ARestartAfterTheWallWasSetBackStillIssuesLaterStamps`,
+  `Hlc.ARestartThatIssuesNothingLeavesTheCeilingAndStaysAfter`,
+  `Node.ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack`).
+- Green (03:25Z): 306 of 306 in the agreement's, clock's, nodes', readiness and `Http*` tests. Not the release gate. The two HTTP
+  fixes (a122250, 8a13734) were built and run on this branch here for the first time.
+
+## 0.15.0: `AppliedWindow` could take one operation twice, 2026-12-11
+
+b07a20b, on `feature/crypto-ports`. Found by Mimir by reading; in 0.13.0 to 0.14.1. A retry of an id the window had dropped was taken as
+new. Now an id it does not hold, issued within a span of times it has dropped, is refused (`Noted::too_old`, told unknown), and one
+issued too far past the proposing node's wall is refused too (`Noted::ahead`). Both times are wall times, not hybrid stamps. At most
+eight spans; a ninth joins the two lowest, so the cost of clocks far apart is a false "unknown", never a second apply.
+- Tests: `AppliedWindow.*`, 20, arm64, green; each rule taken out in turn (w1 to w7, 01:03Z) turned its own tests red. Not the
+  release gate.
+- Mimir and Kvasir are told. The window is kept in the value, so `forget()` loses it: documented on the class.
+
+## `LLMS.yaml` on main, 2026-12-11
+
+1127f40, one commit: `LLMS.yaml` (578 lines, describing 0.14.1 and nothing unreleased) and its link in README.md. On main on both
+remotes by the maintainer's word for that commit alone ("Push it now (Recommended)"); the format's checker passes. Brought into
+`feature/crypto-ports` as 714ef4b. The coordinating session and the LLMS.yaml session are told. Its CodeQL run
+(48678896651) and its CI run (48678896870) on main both passed.
+
+## 0.15.0: `forget()` left a newer write alone, 2026-12-10
+
+A defect found by reading, in 0.14.x too. A forget's tombstone was accepted and its answers lost; another node
+read the name as absent and wrote it again; the forget's retry found its own accept under that value
+(`Attempt::change_bases()`, `Earlier::in`) and was committed with the new value standing. `forget()` then sent a
+tombstone at that ballot to every replica and purged the name. Now, when a committed tombstone's values hold one,
+nothing is sent again or purged, and the answer is committed, not forgotten, with that value and why.
+- Test: `Registers.AForgetTakenBeforeANewerWriteLeavesIt`, deterministic, on the simulated cluster.
+- Seen red without the fix (21:03Z, arm64): `forgot->forgotten` was true where false was expected; the other 63 of the
+  filter passed. Green with it (21:11Z): 64 of 64. Not the release gate.
+- No hosted system was found to call `Agreement::forget()` or `Registers::forget()`: a search of the stack's main
+  checkouts on their present branches, not of what running nodes were built from.
+
+## 0.15.0: recovery, 2026-12-10
+
+Commits 01a2bff (A) and 4372dbd (B, the empty slot, the moved slot), each defect seen red first (19:01Z, 19:26Z,
+20:08Z). Gate so far, arm64, not the release gate: 60 of 60 in `Recovery.*`, `PromiseLife.*`, `AgreementWire.*`,
+`Reconfiguration.*`, `Registers*`, `Agreement*` and `CasPaxos*` (20:42Z). The analysis as it stood:
+
+The coordinating session (2026-12-10) holds
+0.14.2: no gate and no tag, as no product calls `recover()` today (Mimir, live, has its own recovery
+over `catch_up()`, with the same weakness; fixed there as Mimir 0.2.1 on 0.14.1). The branch
+`fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is kept; it becomes a release only if
+Mimir's fix turns out to need a change here.
+Mimir's live nodes keep their keys in memory, so Mimir 0.3.0 (the durable store) stays on 0.14.x: its
+move to 0.15.0 restarts the whole cluster. It calls `transfer()` nowhere, so the moved slot does not
+touch it. On 0.14.1 a process paused past a call's deadline can still count a queued promise; Mimir's
+README says so, and asks for no 0.14.x fix.
+- **A. `recover()` takes a slot's names from the first replica that answers** (`SlotPager`,
+  agreement.cpp). A register, or a promise, held by the lost node and one other can be missed, and the
+  node then votes as if it was never there; a slot with no record at the paged replica is skipped.
+  - Red on 0.14.1 (2026-12-10, 19:01Z, build-3 `/root/dannan-0142/build`): the three tests below fail
+    for the reasons they give, the other five `Recovery.*` pass.
+  - Tests there: `Recovery.ARegisterOnlyOneSurvivorHoldsIsRecovered`,
+    `.APromiseForANameNeverWrittenIsRecovered`, `.OneReplicaOfThreeIsNotEnoughToKnowTheNames`.
+  - **Fixed and committed here: 01a2bff**, green at 19:26Z with every other `Recovery.*` but B's.
+- **B. A promise given before a restart can be counted after it** (found by reading, 2026-12-10, from
+  the coordinating session's and Mimir's question; not proven). A proposer Q is still collecting
+  promises at b1; R promises, restarts, recovers at b2 < b1 from a majority that has not heard of b1,
+  and votes; S commits at b' between them on R and others; then a late prepare gives Q its majority,
+  counting R's forgotten promise, with no sight of b', and Q's accept overwrites S's commit. Five
+  nodes need one restart; three need a second in the same moment, as a ready proposer has always
+  promised to itself first. The window is one attempt's round (250 ms, doubling, to the deadline).
+  - Not exposed, by the same reading: an accept whose prepare had its majority before the recovery
+    read (the read meets that majority, so it is above the ballot and the late accept is refused); the
+    fast path (its reservation is at a majority); any name `catch_up()` is given.
+  - The 2026-11-17 review's "a majority of the others always meets every quorum the wiped node was
+    part of" is right for a quorum already complete, not for one still being collected.
+  - **Proven red (2026-12-10, 19:26Z, build-3, this branch with fix A in)**:
+    `Recovery.APromiseForgottenInARestartIsNotCounted` in agree_registers_test.cpp, five nodes on the
+    simulator with a real proposer, its requests held back with the fixture's `hold()` and `release()`.
+    It asserts the order of the ballots, then reads "old+slow" where "old+writer+slow" was committed.
+    Its first form had passed on 0.14.1, as it raised the slow proposer's ballots where the recovery
+    learnt them (one ballot counter serves every slot); the old form with the order asserted fails
+    at that line (19:27Z). The shape below was sent to the coordinating session and Mimir at 19:30Z
+    ("I start on it now; say so if you object"); Mimir was asked whether it would move to `recover()`
+    itself, and told the constant would be public for a caller recovering over `catch_up()`.
+  - **The fix's shape**, agreed by the coordinating session (2026-12-10, "you can start") and by Mimir
+    (2026-12-10: "the recovery wait fits"). No wire change, chosen over carrying each acceptor's incarnation.
+    - One public constant, `promise_life`, 10 s, not a tuning: the proposer's expiry and the recovering
+      node's wait both come from it, on the injected clock.
+    - In `Run::prepared`, a prepare majority not complete within it of the attempt's begin is dropped and
+      the attempt begun again under a new ballot, judged by the clock as the answer is handled; `round()`
+      while preparing is at most it.
+    - `recover()` waits it and a tenth more (clocks that run at different rates), from its call, before
+      the first page; a cluster of one does not wait.
+    - `prepared()` also drops an answer handled past the call's deadline. `accepted()` and
+      `fetched_piece()` are left as they are: their prepare majority is complete, so they are safe, and an
+      accept majority seen late is still a commit, told as one.
+    - A `recover()` whose deadline is within the wait fails at once and says so. Tests to change with it:
+      `OneReplicaOfThree...` (its 10 s deadline), `AReplicaSilentForAWhile...` and
+      `AnAgreementDestroyedBetweenRounds...` (their 5 s fall inside the wait). Add: destroyed in the wait,
+      a deadline within it, a cluster of one not waiting. "Alone" is the genesis set and adverts naming no other.
+    - Only the collecting of promises is bounded, not accepts or fetches: once a prepare majority is
+      complete the recovery read meets it, so a forgotten accept or fast-path reservation is safe.
+    - Its limit, which the documentation must state: it trusts a steady clock that does not stop. A
+      proposer whose whole machine is suspended, clock and all, could still count a stale promise.
+    - `catch_up()` alone does not wait: its doc must say what a caller recovering by hand owes.
+    - Mimir drops its own recovery for `recover()` at 0.15.0, so a slot none of whose replicas answers is
+      to be asked for again until the deadline too, not fail the recovery at once (decided 2026-12-10,
+      changing A's "with none paged it fails at once": peers restarting together are not ready for a
+      while, and the deadline is the caller's). Anti-entropy's one-replica page still gives up at once.
+    - Open, after B: Mimir asks whether the node's clock should be CLOCK_BOOTTIME, which counts a
+      suspend where the steady clock does not. A paused virtual machine would remain.
+  - **State (2026-12-10, 20:38Z): the code, tests and CHANGELOG parts are written, uncommitted, and their first
+    build is running** on the Pi that holds `/root/dannan-crypto` (synced with them): `queue.sh` in `/root/dannan-txn/build`, result in `/root/dannan-crypto/build/recovery.log`,
+    which ends in DONE. The whole filter must be green. The reds were seen first (19:26Z and 20:08Z).
+    Then commit B alone (agree's agreement, caspaxos and wire, their two tests, the simulated cluster
+    fixture, its CHANGELOG parts), push, and tell those waiting on it.
+  - **The late accept** (the coordinating session's case: P completes its prepare under b counting N's
+    forgotten promise, and an older Q's accept at b' < b then reaches N). By reading, safe already in a
+    slot that holds a name: `catch_up_on` commits on a majority of the others, which meets P's; its
+    ballot is above b there and is installed at N as each name's promise and the slot's floor, so Q's
+    accept is refused; the pages list promise-only names. It is to be a test beside B's.
+  - **The empty slot (a gap, proven red 2026-12-10, 20:08Z; part of B).** `catch_batch` skips a
+    slot with no names, so a transfer's promise there is not relearnt and no floor is set. Three nodes:
+    P prepares a transfer under b at N and A and sees nothing; N forgets and recovers; Q at b' < b
+    commits a new name at N and B; P's accepts then commit the transfer without it: a lost write. Likely
+    fix: catch such a slot up once with no names, as `on_prepare` still checks the slot's promise and the
+    floor. The wire accepts a read of no names. Should it need a wire change after all, the coordinating
+    session is told before it is written.
+  - **The moved slot (a gap, proven red 2026-12-10, 20:08Z; part of B).** `recover()` skips a slot
+    when the highest record paged leaves this node out, though this node may have lost what that record
+    rests on, and a names answer does not say whether the move is pending.
+    - Committed on the lost node's vote: old set {W, N, P}, the move taken by P and N, its settle lost to
+      W; N forgets and is made ready with no record; W and N then commit under the old set beside the new.
+    - Unfinished: P has taken its own accept, N forgot the promise; the empty slot's loss by another way.
+    - **The fix, designed 2026-12-10. It replaces the "no wire change" shape**: without
+      knowing whether a paged record is settled, a node whose old set has been retired could never
+      recover. The coordinating session was told before it was written.
+      1. `NamesAnswer` gains `pending` (a u8 after `served`; 1 only with a record), set by `serve_names`
+         from `held.slot.pending_from`; a wire test for it and for a value over 1.
+      2. `SlotPager::gather()` keeps a frontier: the highest version among the settled records and the
+         records holding this node (the genesis set to begin with; at one version settled wins). A
+         pending record without this node is not the frontier, but its nodes join `peers`. `enough()` counts
+         against the frontier; the page says whether the frontier came from a record.
+      3. `Recovery`: a frontier with this node in it is caught up under, once with no names when it has
+         none. A frontier without it, from a record: that record is installed here (served, pending
+         cleared, never over a higher version), so the old set is refused; nothing else to catch up.
+      4. `Attempt::refuse` remembers a refusal's set when its `pending_from` is the attempt's own set; a
+         `Run` made by `catch_up_on` (a flag, off for every other call) finishes that move (own set to
+         it) as it finishes one to its set, then tries again. Every other change stays as it is.
+      5. After a catch-up that finished a move (`Outcome::finished`), or failed naming another set
+         (`Outcome::serving`), the slot is paged again, after `page_wait` for the second, until the deadline.
+    - Cost: one prepare and accept round for each empty slot.
+    - Known limit: two moves out of one set that each hold one acceptor already block each other today.
+  - Tests for the three: `Recovery.ATransferPreparedBeforeARestartLosesNoWrite` (a proposer in the old set,
+    and one only in the new), `.ASlotMovedOnTheLostNodesVoteStaysMoved`, `.ALateAcceptIsRefusedAfterARecovery`.
+  - Mimir's own proposal, the same wait without A, is not enough: a late accept at b can arrive after its
+    proposer gave up, so the promise-only names must be listed as well (told).
+
+## 0.15.0: the audit's fixes, 2026-12-10
+
+On `feature/crypto-ports`, each its own commit with its CHANGELOG entry. Gate so far (not the release gate): the
+restored tree built and its 17 named tests passed on arm64; before that, with every fix undone and a breach of each
+IoC rule planted, each named test failed, run alone. Not shown to fail that way, as planned:
+`Node.TwoClustersInOneProcess*` (nothing was wrong), `SimClock.WaitsMayBe*` (its race shows under TSan only, to be run
+before the gate) and `Argon2idSaysWhy*` (its call is new).
+
+- 6762b9e: the simulated clock is thread-safe, as `contract::TimeSource` promises (Lir: `WorldClock::unwatch` from a
+  thread of Dagda's while the world stepped). Lir's crashing test failed 3 of 3 before and passed 10 of 10 with it.
+- 7be4c0f: the log sinks on the root's wall clock. f5282c2: the level 0 paths on the node's clock. 29c77c1:
+  `ThreadCpuReporter`'s clock and reader, and the IoC check (`dannan/test/ioc_check_test.cpp`).
+- 9b831db: a clock ceiling without key custody that is there and cannot be read refuses the start.
+- 706a7ab: several nodes in one process, tested and documented (Ath).
+- cbc872e: an observation log's refused rotation is warned of once per run of refusals.
+- 1e37599: the simulated transport keeps a call's no-progress watch by the client's own rule (Dagda). The stall
+  notice is not simulated: it is a journal line and changes no call's outcome.
+- 5ed0e12: a stored password past the cost ceiling is told from a wrong one; `StandardSuite` takes the ceiling.
+
+## The squash-merged branches deleted after a check, 2026-12-10
+
+The maintainer's ruling, relayed by the coordinating session: "Delete after a check", the check being that a
+branch's work is in develop by content. Each of these 39 was shown so at its tip on every server and locally: its
+whole diff from develop is, by patch id, one commit of develop (squash), or each of its commits is (each). None is
+in a worktree, has an open pull request, or is named in a sibling project's plan. All 39 tips are kept with their
+history in `build/squashed-branches-2026-12-10.bundle` of the main checkout, on this machine, out of git.
+
+Kept: `feature/http-client` and `feature/tls-forward-secrecy` (worktrees); `feature/limits-credential`,
+`feature/register-layer` and `feature/relay-tests-deterministic`, each with a tip on one side whose work is not
+shown to be in develop (32bfb6d, d739ea5, 65eb108); and every branch found only in part. Dependabot's checkout-7
+(0cba906) is compared again after the history rewrite.
+
+- `feature/0.10.1` d45a494: squash 43de34d
+- `feature/0.10.2` a4cdf33: squash 1d427a3
+- `feature/audit-identity` 9731db2: squash 2338d82
+- `feature/audit-net` 0457094: squash d67b98f
+- `feature/audit-reach` 41b135f: squash 69a4fd1
+- `feature/audit-sched` 54271aa: squash 66c877c
+- `feature/boost-1.92` 66b375d: squash 750e017
+- `feature/contract-api` 9aa264c: each: 6004158 a3ec43b 292cdc8 ec3e492
+- `feature/contract-vocabulary` 15f50d9: squash a39fab5
+- `feature/encodings` 1e554db: squash 55dd4ca
+- `feature/gcm-in-place` 7861e10: squash 3e5917a
+- `feature/http-server` 2784307: squash 8a37982
+- `feature/install-debs` 1043188: squash 1647664
+- `feature/json` 93341b6: each: c70ce8d a30ce82
+- `feature/log-injection` b6a0989: squash d0bd249
+- `feature/manannan-asks` 104c5aa: squash 978b301
+- `feature/memory-store` 8cbaa19: squash ffc0566
+- `feature/node-settings` d4e7ee5: squash 577b15c
+- `feature/one-dial` 0d3bdef: squash ac8c647
+- `feature/pool-evict` 97fc012: squash 874ef7e
+- `feature/process-runner` 00c8c59: squash d71c637
+- `feature/punch-flakes` 58df743: squash 4b4a3c0
+- `feature/random-id` 2d468b4: each: a43c333 b897a8a 3700d22
+- `feature/reassembly-backpressure` e74c55c: squash 623c11a
+- `feature/relay-close-by-control` 829d145: squash 4091ba5
+- `feature/retry-unbounded` 4eee772: each: b897a8a 3700d22
+- `feature/revocation-watch` 18bf8a8: squash bf62c72
+- `feature/sha1` 032061f: each: 5bc3742 a43c333 b897a8a 3700d22
+- `feature/sha1dc-aligned` 74ae94f: squash a5aa523
+- `feature/slow-peers` 4e083dd: squash 36f19da
+- `feature/testing-export` 57552dd: squash 3700d22
+- `feature/timewait-on-develop` f127ac1: squash 64ee063
+- `feature/tls-options` 3e15ea6: squash ec52a06
+- `feature/upnp-bound` 33af099: squash 713868c
+- `feature/watchdog-clock` aabcd9f: squash f8a193c
+- `feature/watchdog-seam` ca00f94: squash 34152b6
+- `feature/zlib-gzip` 6833261: squash 26e4a25
+- `fix/agreement-lifetime` eb3630f: squash a222f2a
+- `release/0.13.0` 55bad01: squash 3e5700d
+
+## The merged branches cleaned out, 2026-12-10
+
+The maintainer, relayed by the coordinating session: "ALL commits that exist on github.com must be backed up
+on git.tomcully.com (forge)", and branches "completely merged" are to be removed "from both git servers". Steps:
+`../private-project/build/branches-order.md`.
+
+- Compared before: 102 branches on GitHub and 127 on the forge, 74 tags on each, every tag equal. Five
+  branches are further on at the forge than on GitHub. One commit on GitHub is not on the forge: 0cba906, on
+  Dependabot's checkout-7 branch, which it rewrote and which has diverged there; reported, not forced.
+- Deleted from both servers and here, 57, each tip an ancestor of develop or main on both servers. Name and tip:
+  `feature/accept-faults` 4c881443e9; `feature/advert-push` f650b0a150; `feature/agreement`
+  04ddc6484c; `feature/agreement-lifecycle` f01f6c82ab; `feature/agreement-reconfiguration`
+  d34a0c6d68; `feature/arm64-tests` 7099802530; `feature/attempt-timeout` 6ba15bd9c7;
+  `feature/bench-small` ef983a7589; `feature/budget-acquire` aac8d09272; `feature/ci` 95226381a9;
+  `feature/ci-fixes` ee68cf4dbd; `feature/ci-flakes` 5a1f60b55b; `feature/connector-review`
+  e0dc797e4f; `feature/custody-init-safe` b805f90c16; `feature/custody-tool` 61e78c02e5; `feature/deb`
+  a6ac05dd69; `feature/file-system` 1f77006e28; `feature/gcc-werror` a1a736d028; `feature/hlc`
+  34d69e81f9; `feature/macha-parity` a4c666681c; `feature/no-delay` 9a0defbe1c;
+  `feature/node-events-stop` da9f3da46e; `feature/ordered-delivery` e933050427;
+  `feature/outbound-recycle` 59d313c68e; `feature/owner-test-seam` 6afe93ecc7;
+  `feature/package-boost-floor` 362ab6fdb1; `feature/placement-copies` 1a165aa16d;
+  `feature/pool-frames` abbe08a963; `feature/public-listener` be9c0918fd; `feature/release-badge`
+  d177b1f7d6; `feature/review-0.5.4` e8dc789ef3; `feature/rs256` fecc4a42b7; `feature/sealed-counter`
+  1a48227146; `feature/sim-agreement-nodes` e0e4c2ca33; `feature/sim-durability` f6b87a9a61;
+  `feature/sim-harness` 601e92e153; `feature/sim-history` 5ed2ccdb0c; `feature/sim-invariants`
+  3e4c33cc86; `feature/sim-schedule` 599b4cad10; `feature/sim-transport` 7bbbdee596;
+  `feature/sim-workers` 5ae7934d9b; `feature/stream-connector` 2d18c61740; `feature/table-at-join`
+  5ab78cb56f; `feature/telemetry-empty-bytes` 5591293232; `feature/tools-option` 75ad622ca1;
+  `feature/valueless-prepare` e37e9ddf8c; `feature/version-0.5.4` 43e158811a; `feature/version-0.5.5`
+  84f58e8c76; `feature/worker-pool` d29358788f; `fix/ca-algorithm-0.12` e9b7b0e2e6;
+  `fix/connectivity-settings-0.13` 21835ebb1d; `fix/exchange-serial-0.14` f77e511320;
+  `fix/pool-evict-0.12` dde489f619; `fix/stream-order-0.12` 0e6630d2d0; `fix/unrecorded-threads`
+  6910338e61; `release/0.8.4` 88e2a296ee; `release/0.8.5` db509ab291.
+- Kept: main, develop, every tag, the branches in use, the three Dependabot branches with open pull requests,
+  and 65 that are not ancestors (most landed by squash), whose list went to the coordinating session.
+
+## 0.15.0 step 4, the congestion control's warning, 2026-12-10 (`feature/crypto-ports`)
+
+- The warning went through a process-wide flag, so a punch that ran first used it up on a null sink
+  and a second node never warned. `net::peer_socket_options(fd, options)` logs nothing and returns a
+  `PeerSocketOutcome`; each Server and Client warns once for itself.
+- Gate: build-4, release, 1602 tests ran, 1602 passed. `Server.EachWarnsOnceOfACongestionControlItCannotHave`
+  and `Journal.EachClientWarnsOnceOfACongestionControlItCannotHave` fail with the flag made
+  process-wide again (0 warnings where 1 is due).
+
+## 0.15.0 step 4, the simulation's clocks, 2026-12-10 (`feature/crypto-ports`)
+
+- Lir's finding: `sim::Time` and `NodeClock` returned 0 from `watch()`, so a `TimeWait` on them
+  armed a real timer and the simulated world stepped past its point.
+- `TimeSource::wake_at(at, moved)`, which defaults to `watch(moved)`; the simulation's clocks put
+  an event in the world at that point. `World` gains `schedule`, which names its event, and
+  `cancel`; `after` is unchanged.
+- A simulated test that had passed over such a wait may change its timing: to be said in the
+  release's repin notes.
+- Gate: build-4, release, 1599 tests ran, 1599 passed. Five of the six new tests fail without the
+  fix; the sixth, `SimClock.AWorldEndsWithWaitsOutstanding`, covers what the fix added.
+
+## 0.15.0 step 4, the process environment, 2026-12-10 (`feature/crypto-ports`)
+
+- Nothing but a root's `config::ProcessEnvironment` (`dannan/config/environment.h`) reads the
+  process environment: the settings' reader, the node settings, a custody's credential directory
+  and passphrase variable, `inherited_socket`, and the CAs of a TLS client and of the external IP
+  lookup. `process_environment()` and its static are gone.
+- `KeySource::passphrase_variable(environment, variable)` is the one reading of a passphrase
+  variable, for the node settings, dannan-ca and dannan-custody.
+- A connection that checks a chain and names no trust is refused; `ClientTrust()` is gone.
+- Fixed: a `ClientTrust` naming a directory that is not there was made, though its contract
+  refuses it.
+- Test fix, its own commit: `Session.AFullLedgerPausesADataLaneRatherThanEndingIt` failed once in
+  a full run. Both ends share one ledger, and it was too small for the request's queued copy
+  beside the reply. With that copy held throughout, the old sizes fail every time; the new ones
+  pass with it held.
+- Gate: build-4, release, 1593 tests ran, 1593 passed. The change's eleven filters pass, and
+  each fails with the old readings put back.
+
+## 0.15.0 step 4, the root's Entropy, 2026-12-10 (`feature/crypto-ports`, 85fd271)
+
+- Every random value a component draws comes from the `crypto::Entropy` its root gave it: the
+  node's id and epoch, `TelemetryStore`'s boot id, `SealedCounters`' nonces, the paths' circuits,
+  tokens and jitter, `RandomId` and the resolver's query ids.
+- Fixed: `dns::Resolver` drew its query ids from a guessable generator (RFC 5452).
+- `dns::Resolver` reads `/etc/resolv.conf` through the FileSystem given, and is not made without
+  its ports. Loading a node id makes no directory.
+- `use_nonces_for_test` is removed: a fake Entropy in the Suite does its work.
+- Gate: build-4, release, 1583 tests ran, 1583 passed; the circuit's test was added after that run
+  and passes on its own. Ten tests of the change pass with it and fail, each on its own
+  assertion, with the draws put back on SystemEntropy.
+
+## 0.15.0, the partition reading counts votes, 2026-12-08 (`feature/crypto-ports`, a4ef1b9)
+
+From a private project's report (build-3 read minority for 5.5 hours with no split); the design and its
+steps are `2026-12-08-partition-presence.md`.
+
+- `membership::Partition` gains `reading` (whole, majority, minority, leaving), `voting`,
+  `departed` and `draining`; `majority` stays, true for whole and majority.
+- The agreed roster keeps each member's `Vote` (voting, leaving, stood_down) in DNNAGR02, which
+  reads DNNAGR01 as every member voting. `drain(true)` gives up this node's vote first, then the
+  `dannan.leaving` advert says so; a newer record without it, or a join, gives it back.
+- `Node::stop()` gives up the vote and pushes the record, bounded by `NodeConfig::leave_notice`
+  (1 s).
+- `NodeConfig::silent_vote_timeout` (`cluster.silent_vote_timeout_ms`, 0 never), off by default.
+- `Nodes::stand_down(node)`, API only beside `retire()`, refuses a reachable member and answers
+  with evidence; the member votes again when seen to join.
+- Fixed: the health step re-reads the roster on every pass, so a crash is read within dead_after
+  and one telemetry interval (the membership pass had waited 30 s per dead peer).
+- Fixed: `judge_clock` leaves departed members out, so a node alone among departed members
+  issues (`SimClock.ANodeAloneAmongDepartedMembersIssues`, seen to fail without it).
+- Docs: docs/guide/membership.md ("Votes", "Partitions"), docs/config.md, the CHANGELOG.
+- Gate: build-4, release, 1574 tests ran, 1574 passed (225 s).
+- Told: Lir and a private project. Owed to Lugh and Macha, when their sessions run: the reading's new
+  fields with `majority` kept, a member that left on purpose on no side, `stand_down`, the
+  timeout and its cost, the clean stop's notice, the crash fix, DNNAGR02, and that a test of
+  "minority after a peer stops" now reads whole.
+
+## 0.15.0 step 4, the Ports commit, 2026-12-08 (`feature/crypto-ports`)
+
+- `Ports` is `{time, wall, environment, files, log, crypto}`, built by the root;
+  `Node(io, const Ports&, NodeConfig)`, and `NodeConfig` lost `time`, `wall` and `log`
+  (`liveness_time` and `gate_time` stay as overrides). `http` is not in Ports (Decisions).
+- `storage::PosixFileSystem` is a public class the root constructs; `posix_file_system()` and
+  every `FileSystem&` default are gone. `storage::FaultingFileSystem` fails chosen operations under
+  a path prefix with a chosen errno; `storage::Location` and `read_whole` carry the disk to
+  durable_file, StateLock, NodeIdentity, SealedCounters, RevocationStore, KeyCustody, Membership,
+  the agreed roster, Inbound, Telemetry, the HLC ceiling, the observation log, and the
+  Supervisor's plugin listing (links count as what they name).
+- `http::Requester` is the port, `http::Client` its adapter.
+- `import_macha_state(files, state, options)`: a state file present but unreadable refuses the
+  import, nothing changed (it was taken as absent).
+- The tools, examples and README build their ports; tests build theirs with `test::RootPorts`.
+- Supervisor.ADirectoryThatCannotBeListedIsWarnedOf runs as root on the decorator; 26 new tests
+  (FaultingFileSystem's nine and the disk's error paths).
+- A regression caught by the suite on the way: the observation log rotated whatever held its path
+  (a directory, by its size); only a regular file rotates.
+- Gate on build-1, -j2: 1550 ran, 1550 passed, none skipped (step 3's 1524 plus 26).
+
+## 0.15.0 step 3, 2026-12-07: the TLS policy at both ends (`feature/crypto-ports`)
+
+- `listen::TlsTuning` carries the Suite's `groups` and `signature_algorithms`, required; anything
+  classical is under a named `crypto::Relaxation` in `ClassicalTls` (`groups`, `certificate`,
+  `peer`, and the logger), checked when the context is built (`detail::apply_tuning`; a
+  `StreamListener` throws at `start()`) and at every handshake at both ends (`admit_classical`,
+  WARN per connection with the peer's address; `Stream::group()`). `allow_rsa` needs `peer` and the
+  RSA signatures named in the tuning. ML-DSA comes first in `refuse_rsa`'s sigalgs.
+- Found and closed: Dannan's own external IP lookup (`reach/external_ip.cpp`) took icanhazip's
+  ECDSA chain unannounced. It now offers the Suite's groups alone, refuses a non-ML-KEM group, and
+  takes a classical leaf under `reach.external_ip` (WARN per lookup;
+  `cluster.tls.relaxations.reach.external_ip.refuse`). Its row is in the design's table.
+- `supervise::add_relaxation_setting` and `relaxation_setting`: a program's
+  `tls.relaxations.<name>.refuse`.
+- Tests: `listen_tls_policy_test.cpp` (the post-quantum path, the ML-DSA PKI made with OpenSSL);
+  `test/fixtures/tls_tuning.h`; listen_test keeps the kept ES256 PKI under test Relaxations; the
+  settings cases in config_node_settings_test and supervise_node_program_test. Two expectations
+  were corrected on the first run: OpenSSL names the classical group `x25519`, and the RSA-allowed
+  connection needs RSA signatures in its tuning.
+- Gate, build-4 (arm64, Release, -j2): 1524 ran, 1523 passed, 1 skipped (root). Dagda's suite is
+  its own repository's. The new tests were written to the design and run once green; no separate
+  red build was made of this feature step.
+
+## 0.15.0 step 2, 2026-12-07: the two HTTP fixes owed from 0.14.1 (`feature/crypto-ports`)
+
+- `http::Exchange` keeps its own head, client and scheme, taken in `headed()` on the strand, so
+  they stay right after its answer while the connection serves the next request. `client()` and
+  `scheme()` return references.
+- A read whose `Expect: 100-continue` answer cannot be written calls `done(nullopt, why)` once; it
+  was left waiting.
+- New tests: `HttpServer.AFailedOneHundredContinueFailsTheReadOnce` and
+  `HttpServer.AnExchangeKeepsItsOwnHeadAfterItsAnswer`.
+- Gates, on build-4 at -j2:
+  - red (the new tests on the last commit's code): the 100 Continue read timed out waiting
+    (http_server_test.cpp:381), as it should;
+  - the first green segfaulted in that test's teardown. The test held the MemoryLink past the
+    server's io context, so the Pipe's strand outlived it (gdb). This was the test's defect, not
+    the server's: it now holds the link weakly;
+  - green: 1516 ran, 1515 passed, 1 skipped (root), no warnings.
+- The same day: the coordinator's dependency audit. Every consumer's 0.15.0 ask is in the plan,
+  and the external libraries match on Debian 13 (OpenSSL 3.5.10, Boost 1.92.0, yaml-cpp 0.8.0;
+  sha1dc is vendored). Six corrections were made:
+  - Ilmarinen, Manannan and Macha were told the es256 interim is over;
+  - Ilmarinen was told the `steady_time_source()` overloads go in 0.15.0;
+  - ClusterKey v2 was added to the CHANGELOG;
+  - D11 now lists both of its parts;
+  - the mislabelled step "G1: http::Client streaming" was folded into D6;
+  - 0.16.0 is now the first minor after 0.15.0, and ssh is unnumbered.
+  Macha was answered on its deploy: the restart-together steps, and both cluster ids changing.
+  Lir's guarded publish was added to transact's customers, and its retire command was placed.
+  Kvasir's four asks were placed in 0.16.0.
+
+## 0.15.0 step (c5), 2026-12-07: the cluster id through the Suite's hash (`feature/crypto-ports`)
+
+- `identity::cluster_id_of(ca, hash)` takes the first 16 bytes of the Suite's hash (SHA-384) of the
+  CA's key, and refuses a digest shorter than 16 bytes. The handshake's `certificate_cluster` now
+  calls it. `dannan-ca` printed a SHA-256 id that no handshake proved; it now prints the id the
+  handshake proves. The maintainer chose this ("Suite's hash"); it is under Decisions.
+- New test: `Certificate.TheClusterIdIsTheSuitesHashOfTheCasKey` (the short-digest case included).
+  The two SHA-256 checks in `TheCaIsSelfSignedAndNamesTheCluster` went with the old API.
+- Gates, on build-1 at -j2:
+  - red (the new test on the old API): failed at the equality, as it should;
+  - green: 1514 ran, 1513 passed, 1 skipped (root), no warnings.
+- The same day: Lir relayed the maintainer's link-don't-copy order and rulings, and Dannan's audit
+  was sent back to Lir (only sha1dc is copied in). The answers are under Decisions; the work comes
+  after the mission. a private project, Aonbharr, Dagda and Macha were told what to install and when the
+  sanitized packages come.
+
+## 0.15.0 steps (c3) and (c4), and the interim's end, 2026-12-07 (`feature/crypto-ports`)
+
+- **The interim's end** (01385f4): `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench`
+  build the default `StandardSuite` (ML-DSA-65); node_test's `Io` takes no algorithm, its wrong-key
+  case uses a key of the cluster's algorithm, and a peer's key is verified through the Suite's
+  Verifier; custody_tool_test opens custody with the default suite. Gate on build-1 (-j2): 1510
+  ran, 1508 passed, 1 skipped (root), 1 failed (that verify line, still on `identity::verify`);
+  fixed in the same unpushed commit, then Node.* and CustodyTool.*: 94 of 94; no warnings.
+- **(c3)**: `identity::free_of_rsa` accepts the pure ML-DSA and SLH-DSA keys and signatures
+  (Certificate.PostQuantumCertificatesAreFreeOfRsa); `Certificate::fingerprint(hash)` is a
+  `Digest48`, the Suite's SHA-384 over the DER, and a hash of another size is refused
+  (Certificate.TheFingerprintIsTheSuitesDigestOfTheDer); `dannan-ca show` prints it so.
+- **(c4)**: `dannan-custody upgrade` moves a DNNREV01 `identity/revocations` to
+  `revocations.v1` before the custody changes, and says so on stderr; a DNNREV02 set stays
+  (CustodyTool.UpgradeMovesAVersion1RevocationSetAside).
+- Red on build-1, the new tests against the old code: both failed (free_of_rsa false on every
+  post-quantum certificate; the set left in place). The fingerprint test does not compile on the
+  old API. Green: 1513 ran, 1512 passed, 1 skipped (root), no warnings.
+- Docs: CHANGELOG (DNNREV02, the fingerprint, free_of_rsa, the tools), docs/guide/nodes.md (the
+  upgrade's revocation set).
+
+## 0.15.0 step (c2), 2026-12-07: revocations in DNNREV02 (`feature/crypto-ports`)
+
+- The revocation set is DNNREV02: its signatures run to `identity::max_revocation_signature`,
+  32 KiB, room for every signer the ports offer (SLH-DSA-SHA2-256s signs in 29792 bytes; ML-DSA-65
+  in 3309). DNNREV01 is not read (dannan/identity/certificate.{h,cpp}).
+- Tests: new Revocation.TheSetIsVersionTwoAndHoldsEverySignerTheSuiteOffers;
+  RevocationStore.KeepsTheCasOnlyAndPersists back on ML-DSA-65.
+- Red on build-4 against the DNNREV01 codec: both failed (the magic, then "blob too large"; the
+  store's "cannot be read: blob too large").
+- Green on build-4, Release: dannan_tests 1510, 1509 passed and 1 skipped (root). No warnings.
+- The code went into eb9616a, under the plan note "Record the resume": a `git commit -a` took the
+  uncommitted (c2) files with the note. It was pushed before it was seen, and is not rewritten (no
+  force push); the branch lands on develop as one squash commit. Commits name their files from now on.
+- On the first green attempt ninja rebuilt nothing: `rsync -a` kept the sources' older times, so
+  the red build's objects looked current. Sync to a Pi without keeping times.
+
+## 0.15.0 step (c1), 2026-12-07: handshake v3 through the Suite (`feature/crypto-ports`)
+
+- The wire is version 3 only (`min_wire_version` = `max_wire_version` = 3); a range without 3 is
+  refused as it is built. `net::Credentials` carries the Suite (constructors from a ClusterKey or
+  a CertificateCredential); `Established` keeps it for the frames. The handshake uses only the
+  Suite: its Kem (X25519MLKEM768), Signer and Verifier (ML-DSA-65), Mac, Kdf ("dannan/keys/3"),
+  Hash, Entropy and the frames' Aead. A hello offering another key exchange is refused; a Suite
+  missing, or one whose Aead the frames cannot carry, is a logic_error. The node key is a shared
+  PKCS#8 `Secret`; the handshake blob limit is 64 KiB. Certificates-only means no cluster key.
+- Callers: node.cpp sets the Suite on its credentials; the handshake fuzzer holds a root-scope
+  StandardSuite beside its registrations; the session, client, server and reach-paths tests build
+  Credentials from their Io's Suite.
+- Tests (net_channel_test.cpp, now a fixture owning a StandardSuite and a `Cluster` issuing
+  ML-DSA-65 certificates): the v1/v2 version tests restated for version 3, not deleted; new:
+  TheHandshakeAndFramesUseOnlyTheSuite, AnotherKeyExchangeIsRefused,
+  ASuiteIsRequiredAndMustFitTheFrames, AnAckProvingByWhatTheClientCannotCheckIsRefused.
+- Gate on build-4, Release, `-DDANNAN_BUILD_TESTING=ON`: dannan_tests 1509, 1508 passed and 1
+  skipped (root). No warnings, after a separate commit renamed a shadowing parameter in
+  node_test.cpp left by (d2).
+- Not done: a red run of the new tests against the v2 channel (they were written with the code).
+  Still on es256 until (c2): node_test's certificates, the four tools and custody_tool_test.
+
+## 2026-12-07: the laws pointer and the forge's stray HEAD
+
+- The local CLAUDE.md cites Dannan's own `docs/principles-and-laws.md`, not Macha's, on the
+  maintainer's direct word. It is not committed: the global gitignore ignores CLAUDE.md.
+- The coordinating session deletes the forge's stray `refs/heads/HEAD` itself.
+
+## 2026-12-07: the consumers told of (d1)
+
+Dagda and Manannan were told directly; Ilmarinen and Macha through the coordinating session; Lugh
+when the maintainer starts it; Lir, Kvasir, Louhi and Mimir are queued with the coordinating
+session. They were told the new Node and run_node_program signatures, custody v2 and its upgrade,
+and the re-seal of node-local keys (`derive_local_v1`).
+
+## 0.15.0 step (2) (d2), 2026-12-07: dannan-ca and revocations through the ports
+
+- `dannan-ca` makes, issues and revokes through `suite.certificates` with `suite.identity`; its
+  serials come from `suite.entropy` (tools/dannan_ca.cpp).
+- `identity::RevocationStore(certificates, verifier, ca, path)` checks through the ports
+  (dannan/identity/revocations.h). The node checks its own certificate and each revocation through
+  `suite.certificates` and `suite.verifier` (dannan/node.cpp, IdentityNoun::revoke and the
+  constructor).
+- `Context::identity().derive_local_v1(label)` (dannan/context.h), through `crypto::Suite::kdf_v1`,
+  which is HKDF-SHA256 in StandardSuite.
+- Tests:
+  - RevocationStore.KeepsTheCasOnlyAndPersists, now on the ports;
+  - RevocationStore.RefusesARevocationSignedUnderTheVersion1Label, new;
+  - the node certificate tests on a Suite-built CA;
+  - TwoProcess: a node takes dannan-ca's revocation;
+  - Node.OpensItsKeyCustody checks derive_local_v1.
+- Gate on build-3, Release: 1505 ran, 1504 passed and 1 was skipped (root), up from 1504. The
+  store test failed on ML-DSA-65 ("blob too large", DNNREV01's 512-byte cap). It runs on es256
+  until DNNREV02 at (c). After that change, the 33 touched tests passed.
+
+## 2026-12-07: the forge mirror
+
+The maintainer's order (2026-12-06): every push also goes to git.tomcully.com. In dannan and
+dannan-boost, the remote `forge` and a repo-local credential helper (scoped to
+https://git.tomcully.com) read the token file, so the token is never stored in `.git/config`.
+The first push sent every branch and tag, and develop, main and feature/crypto-ports match
+origin. Pushing `refs/remotes/origin/*:refs/heads/*` with `^refs/remotes/origin/HEAD` still made
+a branch named HEAD on the forge (git 2.56.1). It is left for the maintainer to delete, and
+pushes from here now name their branches. Seven non-fast-forwards were left as they are, and
+Ilmarinen was told:
+- five feature branches, where the forge holds the local tip, which is ahead of origin;
+- dependabot checkout-7, where three copies differ.
+
+## 0.15.0 step (1), 2026-12-06: the crypto port interfaces and their OpenSSL adapters
+
+- The ports, in 9b0e0bf.
+- `identity::Digest48`, in 750924f.
+- The OpenSSL adapters, in e8ae015 and ebd0223, checked against the NIST ACVP vectors in
+  `dannan/test/fixtures/nist_acvp.h`.
+- SHA-1 and HMAC-SHA1 for external formats, in 54be95c.
+- `crypto::Relaxation`, `RelaxedVerifier` and the fakes, in 8007e84.
+- Beside them: the `MemoryOwner` ranges for Dagda and Ilmarinen (94716fd), and Lir's Boost pin
+  guard (07ff1f1).
+
+The gate: the crypto tests passed 57/57. The suite on build-3 passed 1470, with one skipped
+(the root-only test).
+
+
+## 0.15.0 step (2) (d1), 2026-12-07: key custody v2 through the Suite
+
+`crypto::openssl::StandardSuite` (`dannan/crypto/openssl/standard.h`): the stack's algorithms
+written once (ML-DSA-65, X25519MLKEM768, AES-256-GCM, HKDF/HMAC/SHA-384, Argon2id), made by each
+root and lent as a `crypto::Suite`. `Node(io, suite, config)` and `run_node_program(argc, argv,
+suite, spec, host)` take it (breaking). `KeyCustody` v2 ("DNNKEY02"): every primitive the Suite's,
+the node key a PKCS#8 of the Suite's identity algorithm checked at open, `public_key()`, `sign()`,
+`derive(label)` and `derive(kdf, label)`. A v1 file is refused, saying to run `dannan-custody
+upgrade`; `KeyCustody::upgrade` keeps the seal root, re-seals the counters (`SealedCounters::rekey`),
+makes a new node key, and runs again after a crash. `identity::counters_label`. The v1 writer is a
+fixture (`dannan/test/fixtures/custody_v1.h`). Docs: README, guide nodes and settings, overview,
+CHANGELOG.
+- Green on build-3, Release: 1504 ran, 1502 passed, 1 skipped (the root-only Supervisor test). The
+  one failure of the first run, TwoProcess.AnOperatorCertifiesTwoNodesThatMeetOnCertificatesAlone,
+  was dannan-node making ML-DSA keys the ES256 CA cannot certify yet: the tools stay on ES256 until
+  (c) (ACTIVE.md); that test and the custody, counters and certificate groups then 48/48.
+
+## 2026-12-07: identity::Certificate::alt_names (0.15.0, step 2b')
+
+On Manannan's ask (its P0 step C.5, admin_certificate.cpp off OpenSSL), ruled by the maintainer:
+`identity::Certificate::alt_names()` lists the DNS, IP and URI subjectAltNames in the certificate's
+order, an address as text (dotted IPv4, RFC 5952 IPv6); other kinds and an address of neither 4
+nor 16 octets are left out; matching stays the caller's. `AltName` moved into `identity`
+(`crypto::AltName` is an alias) and gained `==`. Tests first: ACertificateListsItsAltNames and
+AltNamesLeaveOutWhatIsNoNameToCover failed against the stub, then passed. Suite on build-1:
+1494 ran, 1493 passed, 1 skipped (the root-only Supervisor test), no warnings.
+## 0.15.0 step (2b), 2026-12-06: X.509 through the ports
+
+`crypto::openssl::X509Certificates` (`dannan/crypto/openssl/adapters.h`, `adapters.cpp`): the
+cluster CA, node certificates, self-signed server certificates and revocations, each signed by
+the Signer the root passes, for all nine signatures the adapter makes (ML-DSA-44/65/87,
+SLH-DSA-SHA2-128s/256s, Ed25519, Ed448, ES256, ES384). OpenSSL encodes the TBSCertificate with the
+signer's algorithm set, the signer signs those bytes, and the certificate is written around them;
+`X509_sign` is never called (design doc, `class Certificates`). Key identifiers by RFC 7093 method 1
+(SHA-256, 160 bits), never OpenSSL's SHA-1; revocations signed under "dannan/revocation/2" in v1's
+layout; `check_node` holds a cluster to one algorithm, the verifier's, for the CA's key and the
+node's. Also pinned the v2 store keys the migrations move to (ClusterKeyTest.StoreKeysMoveToTheseV2Keys).
+- Red on build-3 against stubs: 9 of the 10 CryptoOpensslCertificates tests failed (the tenth asserts
+  a refusal); ClusterKeyTest 14/14.
+- Green on build-3, Release: CryptoOpensslCertificates and ClusterKeyTest 24/24; the suite 1492
+  tests, 1491 passed and 1 skipped (the root-only Supervisor test). No warnings.
+- Independent witness: OpenSSL's own `X509_verify` accepts every certificate the adapter signs.
+- Owed to the gate (5): coverage of the malformed-DER branches (`der_header`, `tbs_of`, an outer
+  algorithm that differs from the TBS one), which no well-formed certificate reaches.
+
+## 0.15.0 step (2a), 2026-12-06: the cluster key v2 (`feature/crypto-ports`)
+
+`ClusterKey(Secret, shared_ptr<const Kdf>, ClusterKeyLabels)` with `master()`, `auth()`,
+`cluster_id()` and `derive(label, size)`; `load_cluster_key(FileSystem&, path, Hash&, kdf, labels)`;
+labels `cluster_key_v2` ("dannan/auth/2", "dannan/cluster-id/2") and Macha's `cluster_key_v1`. No
+default constructor: `NodeConfig::key` is `std::optional<ClusterKey>`, read by the root's
+`config::ClusterKeyReader`; `Identity::derive_key` throws `logic_error` on a node with no key.
+Callers ported: node_settings, Node, NodeIdentity, the channel, both node roots, dannan-bench, the
+handshake fuzzer (no function-static), the examples (settings included), README and
+`docs/config.md`; tests through `dannan/test/fixtures/cluster_key.h`. Known answers computed apart
+in Python (RFC 5869 by hand), including the stores' v1 keys (Dagda "macha/storage/v1" 5763...cb21,
+Louhi "louhi/storage/v1" e8a7...7277), which carry over the restart only through v1.
+Gate on build-2 (Release): dannan_tests 1478, 1477 passed and 1 skipped (root); the first
+run's one failure, the settings example without a key reader, fixed and rerun.
+
+Lir's zero-key questions answered and accepted (Decisions): no 0.14.x patch, no re-key step; a
+hosted system takes the key by type in its constructor and only the root unwraps it. Dagda takes it
+up when (2a) is pushed; Louhi's known-answer pin is owed (Lir records it).
+
+## 0.14.1, 2026-12-06: an exchange released or called after its answer leaves the next request alone
+
+Ilmarinen's report: `Exchange::~Exchange` posted `Connection::unanswered()`, which checked only the
+connection's current state, so a late release of an answered exchange answered the next
+keep-alive request 500, and a late call acted on the next request. The maintainer chose a patch
+from main. Branch `fix/exchange-serial-0.14` off main (32a58dd): ef455c7 the tests, b5ecd00 the
+fix, 16c9458 the release text. The ABI is 0.14.0's: the serial lives in the private Connection; one
+constructor is added, `Server(..., status::ScopedLogger)`, for a WARN when an exchange is dropped
+unanswered (Lir's ask).
+- Red at ef455c7 on build-1, three runs out of three: 500 where 202 was expected, and the
+  stale body "stale" answering the next request.
+- Release build and suite of 16c9458 (build-1): HttpServer 25/25 three times; 1433 tests,
+  1432 passed as root, and the one root skips (`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`)
+  passed as nobody in a private mount namespace: 0 skipped. No warnings.
+- Consumers checked for reads of a stale exchange's head, client or scheme: none (Ilmarinen,
+  Manannan; Macha and Dagda don't use dannan::http).
+- Tagged `0.14.1` (tag object 5c0e59f) on 2e06d07; main's run 47694038769 all green, the abi jobs
+  included. The deb jobs, rerun after the tag (attempt 3), built 0.14.1 on both architectures;
+  ten packages, signed and published by the maintainer; the live Packages files for amd64 and
+  arm64 list all ten at 0.14.1 with the staged SHA-256s.
+- Ilmarinen repinned at f0d34a2: 542 passed on build-4, the reproduction included; deployed.
+- Waiting on the tag, then main's merge and its hosted CI.
+
 ## 0.14.0, 2026-12-03: the stack's Boost 1.92.0, and bulk transfers can no longer starve the control lane
 
 A new minor, cut early for one fix (the maintainer's order, relayed by the coordinating session:
-Ilmarinen's node-two, a large fetch filling reassembly and dropping the control channel). The
+on a node of Ilmarinen's, a large fetch filling reassembly and dropping the control channel). The
 maintainer chose the fix's shape ("backpressure + reserve") and a minor over a 0.13.x patch, since
 the patch ABI gate fails on `MemoryOwner`'s new value. 0.14.0 is develop as it stood (the Boost
 1.92.0 move, below) plus the fix, squashed onto develop as 623c11a. Atomic commit, check_openapi

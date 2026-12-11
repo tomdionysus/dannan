@@ -21,6 +21,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/client.h"
 #include "dannan/net/peer_bound.h"
@@ -50,10 +51,10 @@ enum class Delivery : uint8_t {
   ordered = 4,
 };
 /// "notify", "stream", "bulk" or "ordered".
-const char* delivery_name(Delivery) noexcept;
+DANNAN_API const char* delivery_name(Delivery) noexcept;
 
 /// A message as a subscriber is given it.
-struct ChannelMessage {
+struct DANNAN_API ChannelMessage {
   /// The node that published it.
   identity::NodeId origin;
   /// The origin's process (its durability epoch): a new one restarts the origin's sequence.
@@ -74,7 +75,7 @@ using ChannelHandler = std::function<void(ChannelMessage)>;
 
 /// Where a publish went: the nodes that took it (this node included when it has a subscriber), and
 /// those it could not reach, with why.
-struct Published {
+struct DANNAN_API Published {
   /// Taken.
   std::vector<identity::NodeId> to;
   /// Not reached, each with why.
@@ -85,13 +86,13 @@ struct Published {
 };
 
 /// The advert key a channel's subscriptions are gossiped under.
-std::string interest_advert(const std::string& channel);
+DANNAN_API std::string interest_advert(const std::string& channel);
 /// Topic prefixes as the interest advert carries them (a u16 count, then the strings), at most
 /// 1 KiB: coarsened to the empty prefix (everything) when longer.
-Bytes encode_interest(const std::vector<std::string>& prefixes);
+DANNAN_API Bytes encode_interest(const std::vector<std::string>& prefixes);
 /// The prefixes an interest advert carries.
 /// @throws DecodeError for bytes that are not one.
-std::vector<std::string> decode_interest(std::span<const uint8_t> advert);
+DANNAN_API std::vector<std::string> decode_interest(std::span<const uint8_t> advert);
 
 /// The channels of one node, as Context::channels() (the plan's "Level 1").
 ///
@@ -110,7 +111,7 @@ std::vector<std::string> decode_interest(std::span<const uint8_t> advert);
 /// channels.subscribe("events", "orders/", strand, [](net::ChannelMessage m) { handle(m); });
 /// channels.publish("events", "orders/42", payload);
 /// @endcode
-class Fanout : public std::enable_shared_from_this<Fanout> {
+class DANNAN_API Fanout : public std::enable_shared_from_this<Fanout> {
  public:
   /// What the node gives a Fanout.
   struct Hooks {
@@ -130,7 +131,7 @@ class Fanout : public std::enable_shared_from_this<Fanout> {
     /// A peer's measured round trip, for a PeerBound; empty: none is known.
     std::function<std::optional<std::chrono::milliseconds>(const identity::NodeId& peer)> latency;
     /// The time a PeerBound is kept on.
-    const contract::TimeSource* time = &contract::steady_time_source();
+    const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
     /// A call to a peer whose outcome is posted to `executor`.
     std::function<void(const membership::NodeRecord& peer, MessageType type, Bytes payload, sched::FrameType frame, std::chrono::milliseconds deadline,
                        boost::asio::any_io_executor executor, Client::Done done)>

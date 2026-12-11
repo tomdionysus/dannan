@@ -16,6 +16,7 @@
 #include <set>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/net/codec.h"
 
@@ -27,7 +28,7 @@
 // Thread-safe.
 namespace dannan::membership {
 
-class ClockOffsets {
+class DANNAN_API ClockOffsets {
  public:
   // How many recent probes are kept per peer.
   static constexpr size_t window = 8;
@@ -56,13 +57,13 @@ class ClockOffsets {
 // The clock probe on the wire (net::message::clock_probe and its reply): the request carries the
 // sender's wall at sending, eight bytes big-endian; the answer echoes it and adds the answerer's
 // wall at answering. Each decoder throws net::DecodeError for anything else.
-net::Bytes encode_probe(uint64_t sent);
-uint64_t decode_probe(std::span<const uint8_t> payload);
-struct ProbeAnswer {
+DANNAN_API net::Bytes encode_probe(uint64_t sent);
+DANNAN_API uint64_t decode_probe(std::span<const uint8_t> payload);
+struct DANNAN_API ProbeAnswer {
   uint64_t sent = 0;
   uint64_t answered = 0;
 };
-net::Bytes encode_answer(const ProbeAnswer& answer);
-ProbeAnswer decode_answer(std::span<const uint8_t> payload);
+DANNAN_API net::Bytes encode_answer(const ProbeAnswer& answer);
+DANNAN_API ProbeAnswer decode_answer(std::span<const uint8_t> payload);
 
 }  // namespace dannan::membership

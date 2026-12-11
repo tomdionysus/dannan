@@ -23,8 +23,10 @@
 
 #include "dannan/agree/caspaxos.h"
 #include "dannan/agree/operations.h"
+#include "dannan/agree/transaction.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
 
@@ -45,7 +47,7 @@ inline constexpr std::chrono::milliseconds first_round{250};
 /// Called one request at a time per space; `done` may be called from any thread, never inline from
 /// a store's lengthy work on the caller's strand. Names are kept per slot, and each slot has its
 /// record.
-class AcceptorStore {
+class DANNAN_API AcceptorStore {
  public:
   virtual ~AcceptorStore() = default;
   /// What is held for `names` in `slot`: the slot's record, the space's floor, and one state per name
@@ -65,7 +67,17 @@ class AcceptorStore {
   };
   /// Keeps all of `held` for `slot`, as one durable step, all of it or nothing: the record, the
   /// floor, and each name's state (a default state may be dropped).
+  /// - `set_version` is kept with its state. A state stored before 0.15.0 has none: the store gives it
+  ///   the version of the slot's `served` set once, durably, for every name of the slot, before the slot's record can
+  ///   change. Worked out again at a later load, after the slot has moved, it would make a state from before the move
+  ///   count. On a node that a move leaves out it is the old set's still.
   /// - A state carrying a value is given the store's summary of it, at most max_summary bytes.
+  /// - A store that merges such a value into the one it holds must not where the state says `replaces`: what
+  ///   it holds is from before the slot moved, and the name may have been forgotten since. `replaces` is not
+  ///   kept, and load() never gives it.
+  /// - A store that also changes a value outside agreement (a merge write) counts that write as replicated only
+  ///   on a replica whose state for the name has the `set_version` of the set that serves the slot: an older
+  ///   state is answered as never accepted.
   /// - A state with `has_value` and no value keeps the value and summary already held.
   /// - A state with a `delta` has it applied, in place, to the value held at exactly its `base`, and
   ///   the result summarised. Every delta is checked before any is applied; one the store cannot
@@ -104,7 +116,7 @@ class AcceptorStore {
 };
 
 /// What an agreement call did, and who said what: never a boolean.
-struct Outcome {
+struct DANNAN_API Outcome {
   /// Whether it committed.
   bool committed = false;
   /// Committed: one value per name (none: absent).
@@ -148,11 +160,27 @@ struct Outcome {
   std::vector<identity::NodeId> need_whole;
 };
 
+/// What Agreement::seed() did.
+struct DANNAN_API Seeded {
+  /// Whether the node now holds, or said it needs none of, everything this one had to send.
+  bool complete = false;
+  /// Not complete: why.
+  std::string why;
+  /// The set that serves the slot, where that node's record, or this one's, is settled on a newer one.
+  std::optional<ReplicaSet> serving;
+  /// Names offered to the node.
+  size_t names = 0;
+  /// Those it lacked, sent with their values and kept.
+  size_t sent = 0;
+  /// Those values' bytes.
+  size_t bytes = 0;
+};
+
 /// A commit notice (0.13.0, the register layer): a change that altered a register committed, told
 /// to the slot's replicas that asked for notices. Best effort and at most once: never retried and
 /// never waited for. Gaps are seen by chaining: `previous` is the version the change replaced, so
 /// a receiver whose view holds another version, or none for a name with a `previous`, missed one.
-struct Notice {
+struct DANNAN_API Notice {
   /// The space and slot.
   std::string space;
   /// The slot.
@@ -164,7 +192,8 @@ struct Notice {
   /// version_of(the changed_at it replaced); empty for a name that held nothing.
   Bytes previous;
   /// The new value, inline when it is at most the inline bound (and not a value-less change's);
-  /// otherwise read it.
+  /// otherwise read it. A name a transaction has locked carries the intent (is_intent()): keep its
+  /// version for chaining, not its value; another notice follows when it is resolved.
   std::optional<Bytes> value;
   /// The register now holds nothing (a forget's tombstone, a change to absent).
   bool deleted = false;
@@ -180,7 +209,7 @@ inline constexpr size_t default_notice_inline = 4096;
 inline constexpr size_t max_notice_inline = 16384;
 
 /// How a space is served beyond its store.
-struct ServeOptions {
+struct DANNAN_API ServeOptions {
   /// Told each notice for a name of this space this node serves, on `executor` (empty: the
   /// Agreement's). Empty: no notices are asked for, and none are sent here.
   std::function<void(Notice)> on_committed;
@@ -190,12 +219,13 @@ struct ServeOptions {
   /// a replica's once per interval, and repaired when what notices told this node differs from what
   /// the replicas hold two rounds running (once may be an accept not yet committed). It finds what
   /// chaining cannot: a lost notice on a name never changed again. A repair delivers each of the
-  /// slot's registers as a Notice with `repair` set. Zero, the default: off.
+  /// slot's registers as a Notice with `repair` set. A transaction's record (is_reserved()) is neither
+  /// compared nor delivered, as no notice tells of one. Zero, the default: off.
   std::chrono::milliseconds anti_entropy{0};
 };
 
 /// What anti-entropy has done for a space on this node, for Status.
-struct AntiEntropyStats {
+struct DANNAN_API AntiEntropyStats {
   /// Slots compared.
   uint64_t rounds = 0;
   /// Comparisons that differed (or found nothing known yet).
@@ -206,16 +236,39 @@ struct AntiEntropyStats {
   uint64_t names_repaired = 0;
 };
 
+/// How long a proposer may count the promises of one prepare: a majority of them not complete within
+/// it of the prepare's start is dropped, and the prepare made again under a new ballot (0.15.0). Not
+/// a tuning, as every node relies on every other's: past it, a promise an acceptor forgot in a
+/// restart is counted by nobody.
+///
+/// Measured on each node's own steady clock, which stops while its machine is suspended: a proposer
+/// suspended between a promise and its count, and woken after the promiser recovered, may still count it.
+inline constexpr std::chrono::milliseconds promise_life{10000};
+/// How long Agreement::recover() waits before it reads anything, so that every promise this node gave
+/// before its restart is past promise_life; a tenth more, for clocks that do not run at one rate.
+/// Whoever recovers by catch_up() alone owes the same wait, from the restart.
+inline constexpr std::chrono::milliseconds recovery_wait = promise_life + promise_life / 10;
+
 /// The runtime's pacing and bounds (0.13.0, the audit: the caller's, these defaults as before).
 /// None of it is on the wire, so nodes of one cluster may differ.
-struct AgreementTuning {
-  /// An attempt's first round's wait for each answer (agree::first_round).
+struct DANNAN_API AgreementTuning {
+  /// An attempt's first round's wait for each answer (agree::first_round). A prepare's is never
+  /// longer than promise_life.
   std::chrono::milliseconds first_round = agree::first_round;
   /// How many times the round's wait doubles, attempt by attempt; at most 30.
   uint32_t round_doublings = 16;
   /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
   /// pauses 1 ms, unjittered.
   std::chrono::milliseconds retry_jitter{50};
+  /// The ceiling on a transaction's pause before it looks again at a name that an older one holds; it
+  /// grows 1, 2, 4 ... ms up to this. Each look is a round on the older one's record too.
+  std::chrono::milliseconds lock_retry{100};
+  /// How long an acceptor holds a slot's other changes back after the last step it saw a move of the slot
+  /// take (0.15.0): a busy slot's writers would otherwise pass the move's ballot over and over. A move that
+  /// takes no step, its driver dead or its joining nodes out of reach, is passed once this is over, and tried
+  /// again it holds the slot only once in eight times this long. Values that the move's driver must fetch or
+  /// send whole are no step until they arrive: more than these where they take longer. 0: nothing is held back.
+  std::chrono::milliseconds move_hold{500};
   /// How long a commit notice waits for its answer before it is let go.
   std::chrono::milliseconds notice_wait{2000};
   /// How long a recovery or repair waits for one replica's page of a slot's names before it asks
@@ -227,8 +280,71 @@ struct AgreementTuning {
   size_t catch_up_batch = 256;
   /// How many name lists the fast path remembers, the oldest forgotten first; 0: no fast path.
   size_t fast_path_entries = 65536;
-  /// How many times one Registers call follows a refusal to a newer set.
+  /// How many times one Registers call, or one step of a transaction, follows a refusal to a newer set.
   uint32_t registers_moves = 8;
+  /// How long each step of resolving a transaction may take once its caller has been answered: what
+  /// is left of the caller's deadline says nothing of it.
+  std::chrono::milliseconds resolve_wait{30'000};
+  /// How many cleared transaction records of one slot this node forgets at a time, in one purge
+  /// (0.15.0): a cleared record leaves its name and ballots on every replica until one does. A purge makes
+  /// the next one-round change of other names take two. 0: none is forgotten here, all are left to
+  /// Agreement::txn_sweep().
+  size_t txn_cleared_batch = 64;
+  /// How many cleared records of one space, over all its slots, may wait for that; past it the slot with
+  /// the most is forgotten at once.
+  size_t txn_cleared_max = 4096;
+};
+
+/// One slot's part of a transaction (atomic commit, 0.15.0): its slot, its set as for change(), and
+/// its names. The proposing node must be in the set until item 3's forwarding.
+struct DANNAN_API TxnPart {
+  /// The slot.
+  Slot slot = 0;
+  /// Its replica set, as for change().
+  std::vector<identity::NodeId> replicas;
+  /// The set's version.
+  uint64_t version = 0;
+  /// Its names, none reserved.
+  std::vector<Name> names;
+};
+
+/// What a transaction's function makes of every part's current values (part by part, name by
+/// name): the new values in the same shape and a result; or a decline, and nothing is written.
+struct DANNAN_API TxnChanged {
+  /// New values, part by part, name by name (none: absent).
+  std::vector<std::vector<std::optional<Bytes>>> values;
+  /// The caller's result.
+  Bytes result;
+  /// Nothing is written: the transaction aborts, told as declined.
+  bool decline = false;
+  /// What the commit must follow, such as the latest snapshot a name it writes was read at: the commit
+  /// stamp is above it.
+  uint64_t after = 0;
+};
+
+/// What transact() did: never a boolean.
+struct DANNAN_API TxnOutcome {
+  /// Whether it committed: its record decided committed, so every part's new values are the
+  /// transaction's, whatever is still being resolved.
+  bool committed = false;
+  /// The function declined: nothing was written.
+  bool declined = false;
+  /// The transaction.
+  TxnId id;
+  /// The hybrid clock's stamp chosen at decide.
+  uint64_t commit_stamp = 0;
+  /// Committed: the new values, part by part.
+  std::vector<std::vector<std::optional<Bytes>>> values;
+  /// Committed: the function's result.
+  Bytes result;
+  /// Not committed: the part that could not be locked, when one could not.
+  std::optional<size_t> refused_part;
+  /// Not committed: why.
+  std::string why;
+  /// Not committed, and the decide may have been taken: settled by reading the record.
+  bool unknown = false;
+  /// The slots found on a newer set than the caller named, and that set: where to begin next time.
+  std::vector<std::pair<Slot, ReplicaSet>> moved{};
 };
 
 /// Leaderless per-key agreement over the cluster, as Context::agreement().
@@ -250,7 +366,9 @@ struct AgreementTuning {
 ///   if (!out.committed && out.serving) { /* the slot moved: retry on out.serving */ }
 /// });
 /// @endcode
-class Agreement {
+class DANNAN_API Agreement {
+  struct Transacting;
+
  public:
   /// The way to call a peer: the reply's payload, or nothing and why. Told once.
   using Call = std::function<void(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
@@ -297,8 +415,7 @@ class Agreement {
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-            const contract::TimeSource* time = &contract::steady_time_source(), Schedule schedule = {}, Publish publish = {}, Adverts adverts = {},
-            Tuning tuning = {});
+            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {});
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.
@@ -335,6 +452,12 @@ class Agreement {
   /// This node's id: a proposer must be a member of the set it names.
   const identity::NodeId& self() const noexcept;
 
+  /// This node's own record of `slot`, as its store holds it: which set serves the slot, and the set it is
+  /// moving from while that is not settled. Nothing when `space` is not served here. What one node
+  /// records, not what a majority does: it may be behind.
+  /// @throws std::invalid_argument for a slot past the table.
+  void recorded(std::string space, Slot slot, boost::asio::any_io_executor executor, std::function<void(std::optional<SlotState>)> done);
+
   /// A new operation id: this node's id, its durability epoch and a counter, so no node and no
   /// restart ever issues one twice (Mimir 2c). Thread-safe; waits on nothing.
   OperationId operation_id();
@@ -351,18 +474,23 @@ class Agreement {
   /// it finds unfinished, until committed, refused for its set (`Outcome::serving` says which serves
   /// the slot), or `deadline` passes on the injected time. A change is never applied twice: a retry
   /// that cannot tell whether another proposer built on an earlier accept of it ends
-  /// `Outcome::unknown`, unless the change says it is repeatable (Changed::repeatable).
+  /// `Outcome::unknown`, unless the change says it is repeatable (Changed::repeatable). A `change` or a
+  /// `reduce` that throws ends it, not committed, with what was thrown in `Outcome::why`.
   /// @param reduce how a majority's answers become each name's current value; empty: the
   ///   highest-ballot answer's.
-  /// @throws std::invalid_argument for more than one name, until atomic commit (item 26): a change of
-  ///   several names could be half taken. A read may name several.
+  /// @throws std::invalid_argument for more than one name, as a change of several could be half taken:
+  ///   transact() changes several together. A read may name several.
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// A value-less change: `change` is given each name's base (ballot, summary, whether it holds a
   /// value, whether this node's own acceptor holds exactly it) and returns a delta per name, or
   /// declines. No value is fetched, built or sent: holders take the delta. It commits on a majority
-  /// that takes it; an acceptor needing a name whole is not counted and is named in
-  /// Outcome::need_whole. `Outcome::values` is empty; `changed_at` is set.
+  /// that takes it, and ends as change() does when `change` throws; an acceptor needing a name whole is
+  /// not counted and is named in Outcome::need_whole. `Outcome::values` is empty; `changed_at` is set.
+  ///
+  /// `change` is not shown values, so it cannot see a transaction's intent as one, and its delta would be
+  /// applied to it. A hosted system that also transacts on such names must tell a lock by its summary, and
+  /// decline.
   void change_deltas(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, DeltaChange change,
                      std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// A strict read: an identity change, so it returns only what a majority holds; a minority side is
@@ -370,13 +498,25 @@ class Agreement {
   void read(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Reduce reduce,
             std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
-  /// Moves `slot` from `from` (version `from_version`) to `to` (a higher version): one round on
-  /// majorities of both sets, carrying every name the old set holds, then settled at both, after
+  /// Moves `slot` from `from` (version `from_version`) to `to` (a higher version): taken by
+  /// a majority of the old set, then of the new, carrying every name the old set holds, then settled at both, after
   /// which a proposer naming the old set is refused and told the new one. Safe for any two sets;
   /// growing one node at a time is the hosted system's choice. A slot holding more names than one
   /// message carries is refused, saying so.
   void transfer(std::string space, Slot slot, std::vector<identity::NodeId> from, uint64_t from_version, std::vector<identity::NodeId> to, uint64_t to_version,
                 std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+  /// Sends `to`, a node that is to join `slot`'s set, what this node's store holds of the slot, so the
+  /// transfer() that follows need not carry it. The names go first with their ballots and summaries,
+  /// then the values the node says it lacks, about 1 MiB at a time or one larger value alone. What it
+  /// keeps is only ever compared by a later move, so this changes nothing a reader can see; a call cut
+  /// short is made again, and sends only what is still lacked.
+  ///
+  /// Nothing is sent unless this node's own record of the slot is the set named and settled: while a
+  /// move to it may yet fail, the set before it may serve, with states at `to` that count.
+  ///
+  /// @param replicas the set that serves the slot, this node in it and `to` not, at `version`.
+  void seed(std::string space, Slot slot, std::vector<identity::NodeId> replicas, uint64_t version, identity::NodeId to, std::chrono::milliseconds deadline,
+            boost::asio::any_io_executor executor, std::function<void(Seeded)> done);
   /// Founds `space`: records every slot as served by the genesis set, one change per slot with no
   /// names, so the genesis constant is used once. Committed when every slot is; otherwise `why` names
   /// the first slot that was not. Repeatable.
@@ -388,26 +528,252 @@ class Agreement {
   /// purges it, each acceptor raising its space's floor past what the names held so no stale
   /// proposer brings a value back. A replica that cannot be reached leaves the tombstone in place,
   /// which reads as absent; `Outcome::why` says so and the call may be repeated. Committed: the
-  /// tombstone is committed; forgotten is said in `Outcome::forgotten`.
+  /// tombstone is committed; forgotten is said in `Outcome::forgotten`. A name written again by
+  /// another before this call learnt that its tombstone was taken keeps that value: committed, not
+  /// forgotten, with the newer value in `Outcome::values`. A name that holds a transaction's intent is
+  /// declined and left: finish the transaction first (txn_finish()).
   void forget(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// For a store that restarted without its state (the design's restart rule): a strict read of
   /// `names` at a majority of the other replicas, installed into this node's store for `space` at the
   /// committing ballot, with the slot recorded as served by `replicas`. The store says ready() once
   /// every name it serves has caught up, by this or by its own transfer.
+  ///
+  /// An unfinished transfer it meets is finished first, to this set or from it; from it, the call then
+  /// ends not committed, with the set that serves the slot in Outcome::serving.
+  ///
+  /// recover() does the whole of a restart. A caller that does it by this call alone owes what
+  /// recover() does besides: recovery_wait between the restart and its first call; the names any of
+  /// enough replicas holds, those holding a promise and no value included; and one call for a slot
+  /// with no names.
   void catch_up(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
                 std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
+  /// The set that serves a slot, as the caller knows it.
+  using Serving = std::function<ReplicaSet(Slot)>;
+  /// What a transaction is given beside its parts and its function.
+  struct TxnOptions {
+    /// The hybrid clock's stamp now: the id's at begin, the commit stamp's at decide, and what another's
+    /// expiry is judged by. What it throws at begin is the caller's, with nothing laid; at decide it
+    /// aborts the transaction; and between, no expiry is judged.
+    std::function<uint64_t()> now = {};
+    /// How many stamp units after begin another may abort it while pending.
+    uint64_t lifetime = 0;
+    /// The set of any slot but the parts' own, where another transaction it meets has its record or other
+    /// names; empty, or for a slot it does not know: the genesis set. Asked on the Agreement's executor.
+    Serving serving = {};
+  };
+  /// Changes names in several slots together (atomic commit, 0.15.0; TODO/2026-11-29-atomic-commit.md).
+  /// The first part is locked with the transaction's record, pending, beside it; then every other part,
+  /// each name by an intent in its value; then `fn` is run once over every current value; then one
+  /// change of the record, pending to committed, the commit point, and the caller is answered; then
+  /// each intent is resolved to its new value and the record cleared. A slot that has moved to a newer set
+  /// is followed there at every step (`TxnOutcome::moved`), up to AgreementTuning::registers_moves. A part
+  /// that cannot be locked, or an `fn` that declines, throws, or answers the wrong shape or a value that is
+  /// itself an intent, aborts it: the caller is told why, and every name goes back to the value its intent
+  /// kept.
+  ///
+  /// `TxnOutcome::unknown`: the record could not be read after a commit of it was tried. The record
+  /// says which way it went until it is cleared, and nothing does after. A caller that may try again
+  /// keeps a mark of its own in what it writes, and has `fn` decline on seeing it.
+  ///
+  /// A name held by another transaction's intent: what can be finished of that one is (txn_finish()), and
+  /// the lock is tried again, within the deadline. While it is live, the older of the two wins, by their
+  /// ids: an older one aborts the younger at once (txn_revoke()), and a younger one waits. So two that
+  /// want each other's names never wait for each other. One aborted so is told it was, and may begin
+  /// again. An intent or a record this build cannot read aborts this one, saying so.
+  ///
+  /// Refused at once: a part whose set excludes this node, more than `max_txn_parts` parts, and a part of
+  /// more than `max_names` names (one fewer in the first, beside the record). All the new values go in one
+  /// record, so together they are bounded by one value's size, and past it abort it. `TxnOptions::now` after
+  /// begin and `fn` run on the Agreement's executor, as a change's function does, and never two of one
+  /// transaction's at once. Only the answers need `executor`, so one that is busy holds no lock.
+  /// @throws std::invalid_argument without a part, a clock or a function; and what the clock throws at begin.
+  /// @param resolved told once the intents are resolved and the record cleared, or why not; may be
+  ///   empty.
+  void transact(std::string space, std::vector<TxnPart> parts, TxnOptions options,
+                std::function<TxnChanged(const std::vector<std::vector<std::optional<Bytes>>>&)> fn, std::chrono::milliseconds deadline,
+                boost::asio::any_io_executor executor, std::function<void(TxnOutcome)> done, std::function<void(std::string)> resolved = {});
+
+  /// Where the transaction an intent names stands: a strict read of its record (in the intent's
+  /// record slot, served by `replicas` at `version`). `TxnState::gone` when there is none: read the
+  /// intent's register again, since its transaction may have committed, been resolved and been cleared
+  /// between the two reads. An intent still there was never decided committed, so its kept value
+  /// stands. `done` gets the state and the record as read; no state, when it could not be read or holds
+  /// what this build does not understand, the outcome's `why` saying which.
+  /// @param at the snapshot the caller reads at, when it reads at one: a pending record's floor is
+  ///   raised to it in the same change, so the transaction, if it commits, does so above it. The
+  ///   caller then takes the kept value of a pending transaction or of one committed above `at`, and
+  ///   the new value otherwise. None: a read.
+  /// @throws std::invalid_argument for the largest stamp, which no commit could be above.
+  void txn_state(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, std::chrono::milliseconds deadline,
+                 boost::asio::any_io_executor executor, std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done, std::optional<uint64_t> at = {});
+  /// Aborts the transaction an intent names, if it may be: a pending record becomes aborted once its
+  /// expiry is below `now` (the hybrid clock's); a decided one stands; and where there is none nothing
+  /// is written (`TxnState::gone`), since a commit that finds no record writes none. One register: a racing
+  /// decide and abort are ordered, and exactly one wins. `done` gets the state the record holds after, and the record.
+  void txn_abort(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, uint64_t now,
+                 std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                 std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done);
+  /// Aborts the transaction an intent names whether or not it has expired: a pending record becomes
+  /// aborted, and its owner's commit then finds it so. For a transaction that is known to have lost, or
+  /// whose owner is known to be gone; otherwise txn_finish(), which respects the expiry. As txn_abort()
+  /// in everything else.
+  void txn_revoke(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, std::chrono::milliseconds deadline,
+                  boost::asio::any_io_executor executor, std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done);
+
+  /// Resolves what a hosted system laid itself in `slot` for transaction `id`, and calls `done` once: with
+  /// nothing when every intent of it there is resolved, or with why not. `TxnState::committed`: each to its new
+  /// value, the commit stamp being `commit_stamp`. Any other state (aborted, or gone, which is its record
+  /// cleared): each to what it was before, since one still there was never committed. It is called for every
+  /// slot given, one whose intents never arrived included, and may be called again for the same slot, by
+  /// another node too: it resolves what it finds. It runs on the Agreement's executor, never two of one
+  /// transaction's at once, and must not block; `done` may be called from any thread, at once or later. What it
+  /// throws is its reason, and only its first answer counts.
+  using Resolver = std::function<void(Slot slot, const TxnId& id, TxnState state, uint64_t commit_stamp, std::function<void(std::string why)> done)>;
+
+  /// A transaction begun by txn_begin(), whose owner lays the intents itself, wherever and however it stores
+  /// them, each an Intent of id() and record_slot(); and then ends it, once, by commit() or abort(). One
+  /// dropped without either does nothing: its record expires, and whoever meets an intent of it aborts it.
+  /// It keeps nothing of the node alive, so it may be kept past it. Every call may be made from any thread.
+  class Transaction {
+   public:
+    ~Transaction();
+    /// Not copyable.
+    Transaction(const Transaction&) = delete;
+    /// Not copyable.
+    Transaction& operator=(const Transaction&) = delete;
+
+    /// The transaction, for its intents.
+    const TxnId& id() const noexcept;
+    /// The slot its record is in, for its intents.
+    Slot record_slot() const noexcept;
+
+    /// Commits it: one change of its record, above every floor a reader left there and above `after`, then the
+    /// answer, as transact() does (`TxnOutcome::values` and `result` are empty); then `resolver` for each of
+    /// `slots`, with the outcome as it went. Every intent must have been laid before this is called, and
+    /// every slot that has one named in `slots`: the record names them, for another node to finish it by.
+    ///
+    /// A committed record is cleared once every slot is resolved, and stays otherwise. An aborted one is cleared
+    /// whatever became of its slots. A slot that has not answered within AgreementTuning::resolve_wait is told
+    /// as not resolved. An outcome that stays unknown resolves nothing, and `resolved` says why.
+    /// @param resolved told once the slots are resolved and the record cleared, or why not; may be empty.
+    /// @throws std::invalid_argument for a slot past the table or given twice, more than `max_txn_parts` slots,
+    ///   slots without a resolver, or `after` the largest stamp: the transaction is as it was.
+    /// @throws std::logic_error when it has been committed or aborted already.
+    void commit(std::vector<Slot> slots, uint64_t after, Resolver resolver, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                std::function<void(TxnOutcome)> done, std::function<void(std::string)> resolved = {});
+    /// Aborts it: `resolver` for each of `slots`, then the record cleared. Throws as commit() does.
+    void abort(std::vector<Slot> slots, Resolver resolver, boost::asio::any_io_executor executor, std::function<void(std::string)> resolved = {});
+
+   private:
+    friend class Agreement;
+    struct State;
+    explicit Transaction(std::unique_ptr<State> state);
+    // Its end, ready but for its first step; null when the node's agreement has ended.
+    std::shared_ptr<Transacting> ending(std::vector<Slot> slots, Resolver resolver, uint64_t after, boost::asio::any_io_executor executor,
+                                        std::function<void(std::string)> resolved);
+    std::unique_ptr<State> _state;
+  };
+
+  /// Begins a transaction whose intents the caller lays itself: for a hosted system whose values are not
+  /// registers, or are changed by deltas. Writes its record, pending, in `slot`, and gives the transaction
+  /// once a majority holds it; no transaction when it could not be written, the outcome's `why` saying why. A
+  /// slot that has moved is followed, as transact() does.
+  ///
+  /// A transact() or a call of Registers that meets such an intent on a register cannot resolve a committed one,
+  /// and waits for it: the system that laid it finishes it, by txn_finish() with its resolver.
+  /// @param options its clock and lifetime. The lifetime must outlast the laying of every intent and the commit.
+  /// @throws std::invalid_argument without a clock; and what the clock throws.
+  void txn_begin(std::string space, Slot slot, std::vector<identity::NodeId> replicas, uint64_t version, TxnOptions options, std::chrono::milliseconds deadline,
+                 boost::asio::any_io_executor executor, std::function<void(std::shared_ptr<Transaction>, Outcome)> done);
+
+  /// Finishes the transaction whose intent was met in `met`, as far as it may be. Committed: every part
+  /// its record names is resolved to its new values, then the record is cleared. Aborted, or pending and
+  /// past its expiry at `now` (the hybrid clock's), which aborts it, or with no record: `met`'s names
+  /// that still hold its intent go back to what it kept. Pending and live: nothing is done. Any number
+  /// may finish one transaction at once, its owner included.
+  ///
+  /// `done` gets where it stood and its record, as txn_abort() does, once that is done. The outcome is
+  /// committed when there is nothing left to finish here or nothing was to be done; otherwise `why` says
+  /// what was not resolved, and the record is left for the next to meet an intent of it.
+  ///
+  /// A slot whose record names no register in it holds intents a hosted system laid itself (txn_begin()):
+  /// `resolver` is called for it, and given until the deadline. Without one it is told as not resolved.
+  /// @param met where the intent was met: its slot, its set and the names; no names, with a resolver, for an
+  ///   intent that is not a register's.
+  /// @param serving the set of any other slot, asked on the Agreement's executor; empty, or for a slot it
+  ///   does not know: the genesis set. A newer set that a refusal names is followed within the deadline.
+  /// @throws std::invalid_argument when `met` names no register and there is no resolver.
+  void txn_finish(std::string space, const Intent& intent, TxnPart met, Serving serving, uint64_t now, std::chrono::milliseconds deadline,
+                  boost::asio::any_io_executor executor, std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done, Resolver resolver = {});
+
+  /// What txn_sweep() found and did, over every slot it went through.
+  struct Swept {
+    /// Records resolved and cleared: committed, aborted, or pending and past their expiry.
+    size_t finished = 0;
+    /// Records of transactions still live, left as they are.
+    size_t live = 0;
+    /// Cleared records' names forgotten on every replica, those just finished among them.
+    size_t forgotten = 0;
+    /// Records and names left for another sweep, `why` giving the first one's reason.
+    size_t left = 0;
+    /// Why something was left, or why the sweep stopped; empty when nothing was.
+    std::string why;
+    /// Whether every slot was gone through; false when the deadline passed, the Agreement ended, or this node's
+    /// store was catching up.
+    bool whole = false;
+  };
+
+  /// Finishes the transactions of `space` that nobody will meet again, and forgets the names of records
+  /// already cleared (0.15.0). An owner that dies after its last intent was resolved and before its record was
+  /// cleared leaves that record, with every value the transaction wrote; and a cleared record's name stays
+  /// on every replica until it is forgotten, which an owner does a batch at a time
+  /// (AgreementTuning::txn_cleared_batch).
+  ///
+  /// The hosted system says when: Dannan has no timer for it. One call on each member now and then, such
+  /// as after a member was lost, is enough. Without any, what is left grows by one record for each owner that
+  /// dies so, and by the names of each batch that failed or was not yet full when its node stopped.
+  ///
+  /// It reads this node's own store, slot by slot, for the slots whose set includes this node. A record is
+  /// held by a majority, so a call on every member finds them all. A live transaction's is left, and so is one
+  /// this build cannot read. Safe beside any transaction, finisher or other sweep.
+  /// @param serving each slot's set where this node's store has no settled record of it; empty, or for a slot it
+  ///   does not know: the genesis set. Asked on the Agreement's executor.
+  /// @param now the hybrid clock's stamp: a pending transaction whose expiry it is past is aborted. 0: none is.
+  /// @param deadline one for the whole sweep.
+  /// @param done told once, on `executor`.
+  /// @param resolver as for txn_finish(): without one, a record with a part that a hosted system laid is left.
+  /// @throws std::invalid_argument for a space this node does not serve.
+  void txn_sweep(std::string space, Serving serving, uint64_t now, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                 std::function<void(Swept)> done, Resolver resolver = {});
+
   /// A register recover() hands over: its slot, its name, its value (none: absent) and its version.
+  /// Never a transaction's record (is_reserved()), which is caught up and is Dannan's own; a value may
+  /// be an intent (is_intent()).
   using Recovered = std::function<void(Slot slot, const Name& name, const std::optional<Bytes>& value, const Bytes& version)>;
 
   /// Recovers `space` for a store that restarted without its state (0.13.0, Mimir 2a): every slot
-  /// whose set includes this node, learned from a ready replica's record, has its names paged from
-  /// that replica (never a whole slot in one message) and caught up in batches (catch_up()); each
-  /// register goes to `on_register` on `executor`; and the store is told caught_up() at the end. A
-  /// replica that fails or is silent for a second is left for the next. Committed when every such
-  /// slot is caught up; otherwise `why` names the first that was not. One deadline for the whole;
-  /// an Agreement destroyed meanwhile ends it, not committed.
+  /// whose set includes this node has its names paged (never a whole slot in one message) and caught
+  /// up in batches (catch_up()); each register goes to `on_register` on `executor`; and the store is
+  /// told caught_up() at the end.
+  ///
+  /// The names are those any of enough ready replicas holds, promises included: enough that one of
+  /// them was in every majority this node voted in (both others of three, three others of five;
+  /// 0.15.0). So it needs that many of the slot's other replicas ready: a cluster whose every node
+  /// lost its state recovers nothing. One that fails, or is silent for AgreementTuning::page_wait, is
+  /// left for the next; while too few have answered, the rest are asked again until the deadline.
+  ///
+  /// It waits recovery_wait before it reads anything (0.15.0), except where this node is the only one
+  /// there is: a promise given before the restart is forgotten here, and may be counted until then. A
+  /// deadline within that wait fails at once. See promise_life for what it trusts of the clock.
+  ///
+  /// A transfer it finds half done is finished. A slot that has moved to a set without this node is
+  /// recorded here as moved, so the set it left is refused, and hands over no register. A slot that
+  /// moves while it is recovered is begun again, and may hand a register over twice.
+  ///
+  /// Committed when every such slot is caught up; otherwise `why` names the first that was not. One
+  /// deadline for the whole; an Agreement destroyed meanwhile ends it, not committed.
   /// @throws std::invalid_argument for a space this node does not serve.
   void recover(std::string space, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Recovered on_register,
                std::function<void(Outcome)> done);
@@ -423,15 +789,51 @@ class Agreement {
   struct Core;
   struct Run;
   struct Recovery;
+  struct Seeding;
   struct Repair;
+  struct Finishing;
+  struct Sweeping;
+  // A call through the facade may outlast the Agreement, so it holds the core.
+  friend class Registers;
+  // The core, or null once its Agreement has gone: work under way may hold a closed one a while longer.
+  static std::shared_ptr<Core> open_core(const std::weak_ptr<Core>& held);
+  // txn_finish() for a transaction too, which holds only the core; without `now`, whatever the expiry.
+  // `early`: told once the names met are resolved, the rest going on within the deadline. No `met`: a
+  // sweep's, which found the record itself.
+  static void finish_on(const std::shared_ptr<Core>& core, std::string space, const Intent& intent, std::optional<TxnPart> met, Serving serving,
+                        std::optional<uint64_t> now, bool early, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                        std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done, Resolver resolver = {});
 
-  // The core's own forms of any_change() and catch_up(), for work that must not hold the Agreement
-  // (recover()); and a read's identity change.
+  // The core's own forms of the calls above, for work that must not hold the Agreement
+  // (recover()); and a read's identity change. `finish_moves`: an unfinished transfer from the
+  // change's own set is finished too, as one to it always is.
   static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                            std::function<void(Outcome)> done);
+                            std::function<void(Outcome)> done, bool finish_moves = false);
+  // forget()'s and transact()'s. `only_absent`: declined where any name holds a value, for records, of which a
+  // committed one must outlive its intents. transact_on() throws what its clock does at begin.
+  static void forget_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
+                        uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+                        bool only_absent = false);
+  static void forget_cleared(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set, const Name& record);
+  // A change of a transaction's record, told as txn_state() tells it.
+  void record_change(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, Change change,
+                     std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                     std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done);
+  static void transact_on(const std::shared_ptr<Core>& core, std::string space, std::vector<TxnPart> parts, TxnOptions options,
+                          std::function<TxnChanged(const std::vector<std::vector<std::optional<Bytes>>>&)> fn, std::chrono::milliseconds deadline,
+                          boost::asio::any_io_executor executor, std::function<void(TxnOutcome)> done, std::function<void(std::string)> resolved);
+  // Posts `task` to `executor` after the pause that follows look number `look` (from 0) at a name
+  // another transaction holds: AgreementTuning::lock_retry's, never longer than `within`.
+  static void pause_on(const std::shared_ptr<Core>& core, uint32_t look, std::chrono::milliseconds within, boost::asio::any_io_executor executor,
+                       std::function<void()> task);
   static void catch_up_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                           uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+  // A change that bears repeating, on `set` and again on each newer set a refusal names, up to
+  // tuning.registers_moves; told the outcome and the set it ended on.
+  static void change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
+                              contract::TimePoint until, boost::asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done,
+                              uint32_t moves = 0);
   static Change identity_change();
   // Starts anti-entropy's rounds for a space just served.
   static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);

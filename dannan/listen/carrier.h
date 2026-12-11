@@ -15,6 +15,8 @@
 #include <cstddef>
 #include <memory>
 
+#include "dannan/export.h"
+
 // What carries a Stream's bytes (TODO/2026-11-20-stack-plan.md, item 17): a socket, as every
 // listener and connector has, or one end of an in-memory pipe, so a stream runs inside the
 // simulation's world or a test with no socket at all. Stream, its TLS and every protocol over it
@@ -24,7 +26,7 @@
 // allocator and cancellation slot honoured. Used on one executor, as a socket is.
 namespace dannan::listen {
 
-class Carrier {
+class DANNAN_API Carrier {
  public:
   using executor_type = boost::asio::any_io_executor;
   using Handler = boost::asio::any_completion_handler<void(boost::system::error_code, std::size_t)>;
@@ -82,6 +84,6 @@ class Carrier {
 };
 
 // A TCP socket as a carrier: what every listener and connector makes.
-std::unique_ptr<Carrier> socket_carrier(boost::asio::ip::tcp::socket socket);
+DANNAN_API std::unique_ptr<Carrier> socket_carrier(boost::asio::ip::tcp::socket socket);
 
 }  // namespace dannan::listen

@@ -9,38 +9,70 @@
 
 #include <array>
 #include <cstdint>
-#include <filesystem>
+#include <memory>
 #include <string_view>
+
+#include "dannan/crypto/ports.h"
+#include "dannan/export.h"
+#include "dannan/identity/secure_memory.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::identity {
 
-// The secret every node of a cluster shares, until certificates replace it
-// (the degenerate cluster CA with one node class). Wire v1's derivation:
-//
-//   master      SHA-256 of the file, trailing CR and LF removed
-//   auth        HKDF-SHA256(master, no salt, "dannan/auth/1")
-//   cluster_id  the first 16 bytes of HKDF-SHA256(master, no salt,
-//               "dannan/cluster-id/1")
-//
-// A hosted system derives its own keys from master under its own labels;
-// Dannan names none of them. Its own two labels are named here, once: a host
-// that holds master another way takes the keys from from_master() rather than
-// repeating them, so a change of label cannot split a cluster.
-inline constexpr std::string_view cluster_auth_label = "dannan/auth/1";
-inline constexpr std::string_view cluster_id_label = "dannan/cluster-id/1";
-
-struct ClusterKey {
-  std::array<uint8_t, 32> master{};
-  std::array<uint8_t, 32> auth{};
-  std::array<uint8_t, 16> cluster_id{};
-
-  // Auth and the cluster id, derived from `master` as the file's are.
-  static ClusterKey from_master(const std::array<uint8_t, 32>& master);
-  std::array<uint8_t, 32> derive(std::string_view label) const;
+/// The labels Dannan derives its own two keys under. A host never repeats them: it takes the keys
+/// from a ClusterKey, so a change of label cannot split a cluster.
+struct DANNAN_API ClusterKeyLabels {
+  std::string_view auth;        ///< The authentication key's.
+  std::string_view cluster_id;  ///< The cluster id's.
 };
 
-// Throws std::runtime_error when the file cannot be read or holds nothing
-// but line ends. Waits on the state device.
-ClusterKey load_cluster_key(const std::filesystem::path&);
+/// Version 2, the wire's from 3 (TODO/2026-12-06-crypto-ports.md, "At rest").
+inline constexpr ClusterKeyLabels cluster_key_v2{"dannan/auth/2", "dannan/cluster-id/2"};
+/// Version 1, 0.14's and Macha's: given the SHA-256 adapters, so a host opens its v1 data. A bridge
+/// for stores only (the maintainer, 2026-12-06): a root that loads it logs WARN once at startup
+/// naming the store, stops once the store's migration has re-encrypted it under a v2-derived key,
+/// and the release after that deletes it.
+inline constexpr ClusterKeyLabels cluster_key_v1{"dannan/auth/1", "dannan/cluster-id/1"};
+
+/// The secret every node of a cluster shares, until certificates replace it (the degenerate
+/// cluster CA with one node class):
+///
+///   master      the root's Hash over the key file, trailing CR and LF removed
+///   auth        Kdf(master, no salt, labels.auth, 32 bytes)
+///   cluster_id  Kdf(master, no salt, labels.cluster_id, 16 bytes)
+///
+/// Every other key is a hosted system's own, derive()d from master under its own label and size;
+/// Dannan names none of them, and the host names no algorithm. Copies share one key and the Kdf,
+/// which a copy keeps alive: the key is a value, carried in a NodeConfig, the channel's credentials
+/// and a host's bridge. Thread-safe: nothing in it changes.
+class DANNAN_API ClusterKey {
+ public:
+  /// Derives the two keys from `master`. @throws std::invalid_argument without a `kdf`.
+  ClusterKey(Secret master, std::shared_ptr<const crypto::Kdf> kdf, ClusterKeyLabels labels);
+
+  /// The secret the others are derived from. Valid while this or a copy lives.
+  const Secret& master() const noexcept { return _keys->master; }
+  /// The key the handshake proves. Valid while this or a copy lives.
+  const Secret& auth() const noexcept { return _keys->auth; }
+  /// What tells one cluster from another; not secret. Valid while this or a copy lives.
+  const std::array<uint8_t, 16>& cluster_id() const noexcept { return _keys->cluster_id; }
+
+  /// `size` bytes under `label`.
+  Secret derive(std::string_view label, size_t size) const;
+
+ private:
+  struct Keys {
+    Secret master;
+    Secret auth;
+    std::array<uint8_t, 16> cluster_id{};
+  };
+  std::shared_ptr<const Keys> _keys;
+  std::shared_ptr<const crypto::Kdf> _kdf;
+};
+
+/// Reads the key file through `files`. Throws std::runtime_error when it cannot be read or holds
+/// nothing but line ends. Waits on the state device.
+DANNAN_API ClusterKey load_cluster_key(storage::FileSystem& files, const storage::Path& path, const crypto::Hash& hash, std::shared_ptr<const crypto::Kdf> kdf,
+                                       ClusterKeyLabels labels);
 
 }  // namespace dannan::identity

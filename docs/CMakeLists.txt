@@ -13,23 +13,36 @@
 find_package(Doxygen 1.9 REQUIRED)
 
 set(DANNAN_DOC_HEADERS
+  agree/admission.h
   agree/agreement.h
   agree/operations.h
   agree/registers.h
+  agree/transaction.h
   config/config.h
+  config/environment.h
   config/node_settings.h
   context.h
+  crypto/algorithm.h
+  crypto/certificates.h
+  crypto/openssl/adapters.h
+  crypto/openssl/standard.h
+  crypto/ports.h
+  crypto/relaxation.h
+  crypto/suite.h
   dns/resolver.h
   dns/wire.h
   encoding/zlib.h
   http/client.h
   http/forms.h
+  http/requester.h
   http/server.h
   http/static_site.h
+  http/upgrade.h
   contract/completion.h
   contract/hlc.h
   contract/time_source.h
   contract/time_wait.h
+  identity/clock_ceiling.h
   identity/password.h
   listen/backoff.h
   listen/rate_limiter.h
@@ -39,9 +52,12 @@ set(DANNAN_DOC_HEADERS
   net/routes.h
   net/scheduler.h
   placement/placement.h
+  ports.h
   sched/buffer_pool.h
   sched/retained_memory.h
   status/readiness.h
+  storage/faulting_file_system.h
+  storage/file_system.h
   supervise/command.h
   supervise/node_program.h
 )
@@ -50,6 +66,8 @@ set(DANNAN_DOC_GUIDES
   guide/nodes.md
   guide/membership.md
   guide/founding.md
+  guide/admission.md
+  guide/transactions.md
   guide/clocks.md
   guide/delivery.md
   guide/faults.md

@@ -1,6 +1,6 @@
 # Dannan
 
-Dannan is the network layer of the Cluster Stack: the virtual PHY and MAC a set of nodes run on,
+Dannan is the network layer of the Tir stack: the virtual PHY and MAC a set of nodes run on,
 on any mix of home hardware and rented cloud and behind any NAT. It carries frames between nodes
 and knows who the nodes are; it stores nothing. A hosted system (Dagda, the store; Lugh, Mimir,
 Kvasir, Louhi, Lir, Macha) runs on a node through its Context.
@@ -16,6 +16,8 @@ Read these first: each says what Dannan does and why.
 - [Nodes and identity](nodes.md): what a node is, how it proves who it is, reachable before ready.
 - [Membership](membership.md): the roster, gossip, the agreed roster, partitions.
 - [Founding and agreement](founding.md): slots, the genesis set, founding a space.
+- [Admission](admission.md): a slot's set follows the cluster's members.
+- [Registers and transactions](transactions.md): one name changed, or several together, all or none.
 - [The clocks](clocks.md): steady time, wall time, and the hybrid logical clock's rules.
 - [Calls and channels](delivery.md): message types, and the four delivery kinds.
 - [Deadlines, faults and evidence](faults.md): the shape of every asynchronous answer.
@@ -33,6 +35,8 @@ Read these first: each says what Dannan does and why.
 - Stored passwords: dannan::identity::make_password.
 - Large transfer buffers: dannan::sched::BufferPool.
 - An HTTP API or dashboard: dannan::http::Server, dannan::http::Router and dannan::http::Exchange.
+- A connection handed over to another protocol (HTTP/1.1 Upgrade): dannan::http::Exchange::upgrade, dannan::http::Upgrader
+  and dannan::http::UpgradedStream.
 - Name lookups: dannan::dns::Resolver.
 
 The concept guides (the model: nodes, membership, founding, the clocks, delivery, settings, faults

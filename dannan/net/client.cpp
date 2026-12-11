@@ -233,10 +233,22 @@ struct Client::Dialling {
   }
 };
 
+namespace {
+
+ClientOptions checked(ClientOptions options) {
+  if (!options.time) throw std::invalid_argument("a client needs a time source (ClientOptions::time)");
+  if (!options.log) throw std::invalid_argument("a client needs a log (ClientOptions::log; status::NullSink for none)");
+  if (options.credentials.certificate && !options.credentials.certificate->wall)
+    throw std::invalid_argument("a certificate credential needs a wall clock (CertificateCredential::wall)");
+  return options;
+}
+
+}  // namespace
+
 Client::Client(asio::io_context& io, ClientOptions options)
     : _io(io),
-      _options(std::move(options)),
-      _log(_options.log ? _options.log : status::null_sink(), "net"),
+      _options(checked(std::move(options))),
+      _log(_options.log, "net"),
       _self(_options.local().id),
       _health_strand(asio::make_strand(io)),
       _heartbeat(_health_strand) {
@@ -245,9 +257,18 @@ Client::Client(asio::io_context& io, ClientOptions options)
 
 Client::~Client() { stop(); }
 
-Lane Client::lane_for(MessageType type) const {
-  const auto* registration = _options.routes->find(type);
-  return registration && registration->lanes == Lanes::data ? Lane::data : Lane::control;
+namespace {
+Lane lane_of(const Registration* registration) { return registration && registration->lanes == Lanes::data ? Lane::data : Lane::control; }
+}  // namespace
+
+Lane Client::lane_for(MessageType type) const { return lane_of(_options.routes->find(type)); }
+
+std::chrono::milliseconds no_progress_of(const RouteTable& routes, MessageType type, const CallWatch& watch, std::chrono::milliseconds control,
+                                         std::chrono::milliseconds data) {
+  if (watch.no_progress) return *watch.no_progress;
+  const auto* registration = routes.find(type);
+  if (registration && registration->no_progress) return *registration->no_progress;
+  return lane_of(registration) == Lane::data ? data : control;
 }
 
 CallHandle::CallHandle(const contract::TimeSource* time) : _time(time), _made(time->now()) {}
@@ -824,10 +845,7 @@ void Client::place(const std::shared_ptr<Session>& session, Call call, const Tar
 
 std::pair<std::chrono::milliseconds, std::chrono::milliseconds> Client::watch_of(const Call& call, Lane lane) const {
   const auto* rules = _options.routes->find(call.type);
-  const auto deadline = call.watch.no_progress        ? *call.watch.no_progress
-                        : rules && rules->no_progress ? *rules->no_progress
-                        : lane == Lane::data          ? _options.data_no_progress
-                                                      : _options.control_no_progress;
+  const auto deadline = no_progress_of(*_options.routes, call.type, call.watch, _options.control_no_progress, _options.data_no_progress);
   const auto notice = call.watch.stall_notice        ? *call.watch.stall_notice
                       : rules && rules->stall_notice ? *rules->stall_notice
                       : lane == Lane::data           ? _options.data_stall_notice
@@ -1001,7 +1019,9 @@ void Client::dial(Target target, Lane lane, std::function<void(std::shared_ptr<S
               attempt->tcp, results,
               [this, attempt, target, lane, complete, failed](const boost::system::error_code& connect_error, const asio::ip::tcp::endpoint& to) {
                 if (connect_error) return failed("", connect_error.message());
-                peer_socket_options(attempt->tcp.native_handle(), _log, _options.socket);
+                const auto applied = peer_socket_options(attempt->tcp.native_handle(), _options.socket);
+                if (applied.error != 0 && !_warned_of_congestion_control.exchange(true))
+                  _log.warn(congestion_control_unavailable(applied.error, _options.socket.congestion_control));
                 attempt->socket.emplace(attempt->strand, Session::Socket::protocol_type(to.protocol().family(), SOCK_STREAM), attempt->tcp.release());
                 async_dial_handshake(*attempt->socket, _options.credentials, _options.local(), _options.max_frame, lane,
                                      [this, attempt, target, lane, complete, failed](std::exception_ptr refusal, Established established) {

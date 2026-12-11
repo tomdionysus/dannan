@@ -41,25 +41,28 @@ size_t entries(const std::filesystem::path& directory) {
 
 TEST(DurableFile, WritesANewFileAndItsDirectories) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "state" / "node-id";
-  durable_replace_file(path, "abc");
+  durable_replace_file(path, "abc", files);
   EXPECT_EQ(read(path), "abc");
   EXPECT_EQ(entries(path.parent_path()), 1u);
 }
 
 TEST(DurableFile, ReplacesTheWholeFile) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "roster";
-  durable_replace_file(path, "a much longer first version");
-  durable_replace_file(path, "short");
+  durable_replace_file(path, "a much longer first version", files);
+  durable_replace_file(path, "short", files);
   EXPECT_EQ(read(path), "short");
   EXPECT_EQ(entries(dir.path()), 1u);
 }
 
 TEST(DurableFile, OnlyItsOwnerMayReadIt) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "key";
-  durable_replace_file(path, "secret");
+  durable_replace_file(path, "secret", files);
   const auto permissions = std::filesystem::status(path).permissions();
   EXPECT_EQ(permissions & (std::filesystem::perms::group_all | std::filesystem::perms::others_all), std::filesystem::perms::none);
 }
@@ -68,11 +71,12 @@ TEST(DurableFile, OnlyItsOwnerMayReadIt) {
 // umask still applies, as for any file made.
 TEST(DurableFile, TheModeIsTheCallers) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto old_mask = ::umask(022);
   const auto shared = dir.path() / "shared";
-  durable_replace_file(shared, "public", storage::posix_file_system(), 0700, 0644);
+  durable_replace_file(shared, "public", files, 0700, 0644);
   const auto created = dir.path() / "created";
-  durable_create_file(created, "public", storage::posix_file_system(), 0700, 0640);
+  durable_create_file(created, "public", files, 0700, 0640);
   ::umask(old_mask);
   using std::filesystem::perms;
   EXPECT_EQ(std::filesystem::status(shared).permissions() & perms::all, perms::owner_read | perms::owner_write | perms::group_read | perms::others_read);
@@ -83,9 +87,10 @@ TEST(DurableFile, TheModeIsTheCallers) {
 // was, and no temporary is left beside it.
 TEST(DurableFile, AFailureLeavesTheOldStateAndNoDebris) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "occupied";
   std::filesystem::create_directory(path);
-  EXPECT_THROW(durable_replace_file(path, "x"), std::runtime_error);
+  EXPECT_THROW(durable_replace_file(path, "x", files), std::runtime_error);
   EXPECT_TRUE(std::filesystem::is_directory(path));
   EXPECT_EQ(entries(dir.path()), 1u);
 }
@@ -94,10 +99,11 @@ TEST(DurableFile, AFailureLeavesTheOldStateAndNoDebris) {
 // and left as it was; no temporary is left behind.
 TEST(DurableCreateFile, NeverReplacesAndSaysSo) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "sub" / "keyring";
-  durable_create_file(path, "first");
+  durable_create_file(path, "first", files);
   try {
-    durable_create_file(path, "second");
+    durable_create_file(path, "second", files);
     FAIL();
   } catch (const std::filesystem::filesystem_error& error) {
     EXPECT_EQ(error.code(), std::errc::file_exists);
@@ -112,13 +118,14 @@ TEST(DurableCreateFile, NeverReplacesAndSaysSo) {
 // Of creators racing on one name, exactly one wins.
 TEST(DurableCreateFile, OfRacingCreatorsExactlyOneWins) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "once";
   std::atomic<int> won{0}, refused{0};
   std::vector<std::thread> racers;
   for (int i = 0; i < 8; ++i)
     racers.emplace_back([&, i] {
       try {
-        durable_create_file(path, "racer " + std::to_string(i));
+        durable_create_file(path, "racer " + std::to_string(i), files);
         ++won;
       } catch (const std::filesystem::filesystem_error&) {
         ++refused;
@@ -134,10 +141,11 @@ TEST(DurableCreateFile, OfRacingCreatorsExactlyOneWins) {
 // was there is left as it was.
 TEST(DurableFile, MakesItsDirectoriesOwnerOnly) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   std::filesystem::create_directories(dir.path() / "kept");
   std::filesystem::permissions(dir.path() / "kept",
                                std::filesystem::perms::owner_all | std::filesystem::perms::group_read | std::filesystem::perms::group_exec);
-  durable_create_file(dir.path() / "kept" / "a" / "b" / "custody", "x");
+  durable_create_file(dir.path() / "kept" / "a" / "b" / "custody", "x", files);
   const auto all = std::filesystem::perms::all;
   EXPECT_EQ(std::filesystem::status(dir.path() / "kept" / "a").permissions() & all, std::filesystem::perms::owner_all);
   EXPECT_EQ(std::filesystem::status(dir.path() / "kept" / "a" / "b").permissions() & all, std::filesystem::perms::owner_all);
@@ -147,9 +155,10 @@ TEST(DurableFile, MakesItsDirectoriesOwnerOnly) {
 
 TEST(DurableFile, KeepsEmptyAndBinaryContentsExactly) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "nested" / "state.json";
   for (const auto& expected : {std::string(), std::string("one"), std::string(4096, 'x'), std::string("contains\nnewlines\nand\0binary", 28)}) {
-    durable_replace_file(path, expected);
+    durable_replace_file(path, expected, files);
     EXPECT_EQ(read(path), expected);
     EXPECT_EQ(entries(path.parent_path()), 1u);
   }

@@ -26,11 +26,11 @@ project:
     other, and not starving the important work.
   kind: library
   status: alpha
-  version: "0.14.2"
+  version: "0.15.0"
   license: GPL-3.0-only
   repository: https://github.com/tomdionysus/dannan
   manifest: https://raw.githubusercontent.com/tomdionysus/dannan/HEAD/LLMS.yaml
-  checked_against: "0.14.2"
+  checked_against: "0.15.0"
   intent:
     goals:
       - Any node reaches any other, directly, through a hole punched in both NATs, or through a relay.
@@ -61,13 +61,21 @@ project:
       - The nodes of a cluster trust one another and share its key or its certificate authority.
       - Where agreement or the hybrid clock is used, the nodes' wall clocks are kept close to one another.
     constraints:
-      - Interfaces may change between minor releases. Within a minor release the ABI is kept.
-      - Every node of a cluster must speak a wire version the others accept.
       - >-
-        Key exchange between nodes is X25519 and node certificates are ES256,
-        neither of them post-quantum. TLS uses OpenSSL's default key exchange
-        groups unless told otherwise: those of OpenSSL 3.5, which Debian 13
-        has, prefer the hybrid X25519MLKEM768 and still accept a classical one.
+        A node whose wall clock was set back by more than about three to five
+        seconds may issue no hybrid-clock stamp until real time catches up. The
+        call throws ClockOutOfBounds, the node otherwise runs on, and its health
+        reads degraded.
+      - Interfaces may change between minor releases. Within a minor release the ABI is kept.
+      - >-
+        Every node of a cluster must speak a wire version the others accept.
+        0.15.0 speaks version 3 alone, so a cluster moves to it by restarting
+        every node together.
+      - >-
+        Cryptography is post-quantum by default: X25519MLKEM768 for key
+        exchange and ML-DSA-65 for identity. Classical algorithms are taken only
+        on connections to outside systems, where the program names the case.
+      - OpenSSL 3.5 or later is needed.
 
 stack:
   name: The Tir stack
@@ -112,7 +120,7 @@ stack:
     - name: AthenaSIP
       description: A SIP server.
       relationship: foundation-of
-      repository: https://github.com/blackravenltd/athenasip
+      repository: https://github.com/tomdionysus/athenasip
 
 integration:
   - kind: package
@@ -132,7 +140,7 @@ integration:
       its Context: message types of your own, channels, the roster and
       placement.
     use_when: Your program is C++ and runs on several machines that must find, trust and talk to one another.
-    interfaces: [Dannan node API, Agreement, Node settings]
+    interfaces: [Dannan node API, Cryptography, Agreement, Node settings]
     entry_point: dannan/context.h
     documentation: [docs/guide/index.md, docs/overview.md]
     examples: examples/
@@ -152,7 +160,7 @@ integration:
     entry_point: docs/building.md
     documentation: [docs/building.md, README.md]
     requirements:
-      - CMake 3.24 or later, Boost 1.92.0 exactly, OpenSSL 3, yaml-cpp and zlib.
+      - CMake 3.24 or later, Boost 1.92.0 exactly, OpenSSL 3.5 or later, yaml-cpp and zlib.
   - kind: command-line
     name: Manage a cluster's certificates
     description: Make a cluster's certificate authority, issue and revoke its nodes' certificates, and seal a node's key.
@@ -194,18 +202,31 @@ interfaces:
       Linearizable registers, changed by a function of their present value and
       committed by a majority of a named set of nodes, with no leader (CASPaxos). The
       hosted system gives the store that keeps each node's part, or uses the
-      one in memory.
+      one in memory. Several names, in any slots, can be changed together, all or
+      none. Admission keeps the sets that serve the slots in step with the
+      cluster's members.
     requirements:
       - A majority of the set can be reached. The minority side of a split is told that it cannot commit.
     limits:
       - name: Slots
         value: 8192
         description: The most a cluster's table may have.
+      - name: Parts of one transaction
+        value: 256
+        description: The most names one atomic change may take.
     specification:
       - path: dannan/agree/agreement.h
         authority: normative
       - path: dannan/agree/registers.h
         authority: normative
+      - path: dannan/agree/transaction.h
+        authority: normative
+      - path: dannan/agree/admission.h
+        authority: normative
+      - path: docs/guide/transactions.md
+        authority: informative
+      - path: docs/guide/admission.md
+        authority: informative
       - path: TODO/2026-11-15-agreement-design.md
         authority: informative
   - name: Node wire protocol
@@ -216,23 +237,41 @@ interfaces:
       What nodes say to one another: the handshake, gossip, hole punching,
       relaying, and the messages of hosted systems. It is encrypted by Dannan
       itself and not by TLS.
-    versions: ["1", "2"]
+    versions: ["3"]
     transports: [tcp]
-    authentication: The cluster's shared key in version 1, and a certificate from the cluster's own authority in version 2.
+    authentication: The cluster's shared key, a certificate from the cluster's own authority, or both.
     specification:
+      - path: TODO/2026-12-06-crypto-ports.md
+        authority: informative
+        description: The design of version 3's handshake and keys. The code is right where they differ.
       - path: TODO/2026-11-03-dannan-wire-v1.md
         authority: informative
-        description: The design of version 1. The code is right where they differ.
+        description: The design of the messages, from version 1 on.
       - path: TODO/2026-11-04-identity.md
         authority: informative
-        description: What version 2 adds, with certificates and revocation.
-    standards: [X25519, HKDF, X.509]
+        description: The design of certificates and revocation.
+    standards: [ML-KEM, X25519, ML-DSA, HKDF, X.509]
+  - name: Cryptography
+    kind: api
+    direction: provides
+    description: >-
+      The choice of algorithms, which a program makes once, at its root, and
+      hands to the node. Nothing else in Dannan names an algorithm. The
+      stack's own choice is ready made, on OpenSSL.
+    specification:
+      - path: dannan/crypto/suite.h
+        authority: normative
+      - path: dannan/crypto/openssl/standard.h
+        authority: normative
+        description: The stack's choice.
+    standards: [ML-KEM, X25519, ML-DSA, HKDF, Argon2]
   - name: HTTP server and client
     kind: api
     direction: provides
     description: >-
       An HTTP/1.1 server and client in C++, with routes, bodies streamed both
-      ways, forms, cookies and static files, and a deadline on every wait.
+      ways, forms, cookies and static files, connections handed over to another
+      protocol, and a deadline on every wait.
     limits:
       - name: Request head
         value: 16
@@ -245,6 +284,8 @@ interfaces:
       - path: dannan/http/server.h
         authority: normative
       - path: dannan/http/client.h
+        authority: normative
+      - path: dannan/http/upgrade.h
         authority: normative
     standards: [HTTP semantics, HTTP/1.1, HTTP cookies, Forwarded, TLS 1.3, TLS 1.2]
   - name: Listeners and connectors
@@ -283,8 +324,8 @@ interfaces:
     direction: provides
     description: >-
       dannan-ca, dannan-custody, dannan-import-macha and dannan-version: a
-      cluster's certificates, a node's sealed key, moving a node over from
-      Macha, and the installed version.
+      cluster's certificates, a node's sealed key and its clock's ceiling,
+      moving a node over from Macha, and the installed version.
     specification:
       path: docs/man/
       authority: reference
@@ -303,7 +344,7 @@ standards:
     identifier: RFC 5246
     url: https://www.rfc-editor.org/rfc/rfc5246
     relationship: uses
-    conformance: The lowest version accepted.
+    conformance: The default floor, which a program may raise or lower. It has no post-quantum key exchange, so only a connection whose program admits a classical one can use it.
   - name: X.509
     title: Internet X.509 Public Key Infrastructure Certificate and CRL Profile
     publisher: IETF
@@ -311,7 +352,7 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc5280
     relationship: uses
     conformance: >-
-      Node certificates are ES256 and issued directly by the cluster's
+      Node certificates are ML-DSA-65 and issued directly by the cluster's
       authority. Revocations are Dannan's own signed records, not CRLs.
   - name: X25519
     title: Elliptic Curves for Security
@@ -319,7 +360,23 @@ standards:
     identifier: RFC 7748
     url: https://www.rfc-editor.org/rfc/rfc7748
     relationship: uses
-    description: The key exchange between nodes.
+    description: The classical half of the hybrid key exchange, X25519MLKEM768.
+  - name: ML-KEM
+    title: Module-Lattice-Based Key-Encapsulation Mechanism Standard
+    publisher: NIST
+    identifier: FIPS 203
+    url: https://csrc.nist.gov/pubs/fips/203/final
+    relationship: uses
+    conformance: ML-KEM-768, always together with X25519.
+    description: The post-quantum half of the key exchange, between nodes and in TLS.
+  - name: ML-DSA
+    title: Module-Lattice-Based Digital Signature Standard
+    publisher: NIST
+    identifier: FIPS 204
+    url: https://csrc.nist.gov/pubs/fips/204/final
+    relationship: uses
+    conformance: ML-DSA-65 by default. The program chooses the algorithm.
+    description: The keys and certificates of nodes and of the cluster's authority.
   - name: HKDF
     title: HMAC-based Extract-and-Expand Key Derivation Function (HKDF)
     publisher: IETF
@@ -342,8 +399,7 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc9110
     relationship: implements
     conformance: >-
-      What an API or a static site needs. Protocol upgrades are not offered,
-      and the client takes an interim answer such as 103 for the final one.
+      What an API or a static site needs, and protocol upgrades at both ends.
   - name: HTTP/1.1
     title: HTTP/1.1
     publisher: IETF
@@ -426,7 +482,8 @@ dependencies:
     version: "1.92.0"
     url: https://www.boost.org/
     description: >-
-      Asio and Beast, headers only, at exactly this version. Dannan's headers
+      Asio, Beast and JSON at exactly this version, as headers. The shared library
+      carries JSON's compiled part for every program above it. Dannan's headers
       include Boost's, so a program that links Dannan builds against the same one.
   - name: dannan-boost
     kind: project
@@ -438,7 +495,7 @@ dependencies:
     kind: library
     relationship: requires
     needed_for: [build, runtime]
-    version: ">=3"
+    version: ">=3.5"
     url: https://www.openssl.org/
     description: Cryptography, and TLS.
   - name: yaml-cpp
@@ -471,12 +528,16 @@ components:
   - name: Membership
     description: The roster, gossip, the agreed roster and partitions.
     path: dannan/membership/
+  - name: Cryptography
+    description: The ports for keys, signatures, key exchange, sealing and hashing, and what puts them on OpenSSL.
+    path: dannan/crypto/
+    interfaces: [Cryptography]
   - name: Identity
     description: Cluster keys, certificates, revocations, key custody, signing and stored passwords.
     path: dannan/identity/
     interfaces: [Operator tools]
   - name: Agreement
-    description: Registers agreed by a majority, with no leader.
+    description: Registers agreed by a majority with no leader, atomic changes over several, and the sets that serve them.
     path: dannan/agree/
     interfaces: [Agreement]
   - name: Placement
@@ -525,7 +586,7 @@ documentation:
     path: docs/guide/index.md
     kind: guide
     authority: informative
-    description: Nodes, membership, founding, the clocks, delivery, faults and settings, each on a page of its own.
+    description: Nodes, membership, founding, the clocks, delivery, transactions, admission, faults and settings, each on a page of its own.
   - title: Principles and laws
     path: docs/principles-and-laws.md
     kind: design
@@ -538,12 +599,17 @@ documentation:
   - title: Running a node program
     path: docs/running.md
     kind: guide
+  - title: Upgrading a cluster
+    path: docs/upgrading.md
+    kind: guide
+    description: What moving to 0.15.0 takes, every node restarting together.
   - title: Building from source
     path: docs/building.md
     kind: guide
   - title: Packaging and the ABI
     path: docs/packaging.md
     kind: guide
+    description: The packages, what the library exports (its marked interface, and Boost.JSON), and what stays compatible within a minor release.
   - title: The operator tools' manual pages
     path: docs/man/
     kind: reference

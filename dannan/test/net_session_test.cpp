@@ -24,10 +24,22 @@
 #include <future>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/session.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/temp_dir.h"
+
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
+namespace {
+// The ledgers here wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource ledger_clock;
+}  // namespace
 
 namespace dannan::net {
 namespace {
@@ -36,8 +48,9 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
-// An io context running on its own threads for the test's life.
+// An io context running on its own threads for the test's life, and the Suite its sessions use.
 struct Io {
+  crypto::openssl::StandardSuite crypto;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -51,10 +64,10 @@ struct Io {
   }
 };
 
-identity::ClusterKey test_key() {
+Credentials test_key(const crypto::Suite& suite) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << "session test";
-  return identity::load_cluster_key(dir.path() / "k");
+  return Credentials(suite, test::load_cluster_key(dir.path() / "k"));
 }
 
 membership::NodeRecord record(const std::string& host) {
@@ -100,7 +113,7 @@ struct Pair {
     acceptor_end = ::dup(b.native_handle());
     Session::Socket sa(io.context, Session::Socket::protocol_type(AF_UNIX, SOCK_STREAM), a.release());
     Session::Socket sb(io.context, Session::Socket::protocol_type(AF_UNIX, SOCK_STREAM), b.release());
-    const auto key = test_key();
+    const auto key = test_key(io.crypto.suite());
     std::promise<Established> dialled, accepted;
     async_dial_handshake(sa, key, record("10.0.0.1"), max_frame, lane, [&](std::exception_ptr error, Established done) {
       if (error)
@@ -125,9 +138,10 @@ struct Pair {
       acceptor_closing.set_value(why);
     };
     SessionOptions options;
+    options.time = &real_time;
     options.memory = memory;
     options.traffic = traffic;
-    options.log = log;
+    options.log = log ? log : std::make_shared<status::NullSink>();
     auto dialler_options = options;
     dialler_options.outbound = dialler_outbound;
     dialler_options.on_written = std::move(dialler_written);
@@ -816,19 +830,25 @@ TEST(Session, BytesLeavingCountAsProgressOnACall) {
   EXPECT_TRUE(moved);
 }
 
-// Law 1 for the control lane (Ilmarinen's node-two, 2026-12-03: twenty 16 MiB replies filled the
+// Law 1 for the control lane (on a node of Ilmarinen's, 2026-12-03: twenty 16 MiB replies filled the
 // ledger and the control session was refused and redialled 286 times in 15 minutes). A data
 // lane whose fragment the ledger cannot hold now stops reading, so its sender backs off, and
 // goes on when memory is released: the session lives and the call is answered. Its bytes are
 // a data lane's, kept out of the reserve the control lane reassembles in.
 TEST(Session, AFullLedgerPausesADataLaneRatherThanEndingIt) {
   Io io;
-  // 8 MiB: control's 1 MiB and the reassembly reserve's 1 MiB leave a data lane 6 MiB.
-  sched::RetainedMemoryLedger memory(8u << 20, 1u << 20, 0, 0, 1u << 20);
+  // 14 MiB: control's 1 MiB and the reassembly reserve's 1 MiB leave a data lane 12 MiB. Both
+  // ends share it, so once the hog goes it must hold every copy that can be alive at once: the
+  // request until its last write completes, the request and its echo reassembled, the echo
+  // queued. A ledger too small for them answers the call 503, as it should.
+  sched::RetainedMemoryLedger memory(14u << 20, 1u << 20, 0, 0, 1u << 20, &ledger_clock);
   Pair pair(io, echo(), echo(), Lane::data, 65536, &memory);
-  // 3 MiB held elsewhere, and the call's own 2 MiB queued to send: 1 MiB left to reassemble it in.
-  auto hog = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 3u << 20);
+  // 9 MiB held elsewhere, and the call's own 2 MiB queued to send: 1 MiB left to reassemble it in.
+  auto hog = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 7u << 20);
   ASSERT_TRUE(hog.has_value());
+  // Held to the end: the request's queued copy at its longest, whenever its last write completes.
+  const auto late = memory.try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::bulk_frame, 2u << 20);
+  ASSERT_TRUE(late.has_value());
   auto done = std::make_shared<std::promise<CallOutcome>>();
   auto answered = done->get_future();
   const Bytes payload(2u << 20, 0x3c);
@@ -838,7 +858,7 @@ TEST(Session, AFullLedgerPausesADataLaneRatherThanEndingIt) {
   // The acceptor's reader has met the full ledger and is waiting to be told of a release.
   for (int spin = 0; spin < 2000 && memory.stats().release_waits == 0; ++spin) std::this_thread::sleep_for(1ms);
   ASSERT_GT(memory.stats().release_waits, 0u);
-  EXPECT_LE(memory.stats().owner_bytes.at(sched::MemoryOwner::bulk_frame), 6u << 20);
+  EXPECT_LE(memory.stats().owner_bytes.at(sched::MemoryOwner::bulk_frame), 12u << 20);
   EXPECT_FALSE(memory.stats().owner_bytes.contains(sched::MemoryOwner::rpc_frame));
   EXPECT_NE(pair.acceptor_closed.wait_for(0s), std::future_status::ready);
   hog.reset();

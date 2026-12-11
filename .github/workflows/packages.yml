@@ -1,0 +1,77 @@
+#
+# Dannan - The Distributed Substrate
+#
+# Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+# Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+#
+# A release's x86-64 Debian packages, built from its tag and started by hand:
+# gh workflow run packages.yml -f version=<x.y.z>. The arm64 packages are built
+# on the cluster. The tests run inside the build, and lintian fails it on any
+# error or warning. The packages are the run's artifact; nothing is signed or
+# uploaded from here.
+name: Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release's tag, x.y.z
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  amd64:
+    name: packages ${{ inputs.version }} (x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends dpkg-dev debhelper git ca-certificates curl lintian
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          fetch-depth: 0  # tags, for the package's version
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # Before build-dep, which needs dannan-boost<major.minor>-dev installed.
+      - name: Boost
+        run: tools/ci.sh boost
+
+      - name: Install build dependencies
+        run: apt-get build-dep -y ./
+
+      - name: Build
+        run: tools/build-deb.sh
+
+      # A build that is not exactly the tag's has another version in its name.
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          for deb in build-deb/*.deb; do
+            found=$(dpkg-deb -f "$deb" Version)
+            echo "$deb $found"
+            test "${found%%-*}" = "$VERSION"
+          done
+
+      - name: Lint
+        run: lintian --fail-on error,warning build-deb/*.changes
+
+      - name: Checksums
+        run: sha256sum build-deb/*_amd64.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ inputs.version }}-amd64
+          path: build-deb/*_amd64.deb
+          if-no-files-found: error

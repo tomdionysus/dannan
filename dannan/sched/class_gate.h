@@ -14,6 +14,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/sched/duty_share.h"
 #include "dannan/sched/work.h"
 
@@ -21,9 +22,9 @@ namespace dannan::sched {
 
 // The process's CPU seconds since some fixed point; the real one reads std::clock().
 using ProcessCpu = std::function<double()>;
-double process_cpu_seconds() noexcept;
+DANNAN_API double process_cpu_seconds() noexcept;
 
-struct GateConfig {
+struct DANNAN_API GateConfig {
   // Foreground (and, for speculative work, loader) against this class: 95:5 gives
   // this class a twentieth of the time while they contend. Both at least 1.
   uint32_t higher_weight = 95;
@@ -54,12 +55,11 @@ struct GateConfig {
 // and finished(), and reads cpu_scale() for its own credit, charging what its
 // turns used. A pool also adds the CPU rest its tasks earn. Thread-safe; waits on
 // nothing but its own lock and the hosted reading.
-class ClassGate {
+class DANNAN_API ClassGate {
  public:
-  // Throws std::invalid_argument for control or foreground, which are never paced,
-  // and for a config DutyShare refuses or a negative or non-finite target.
-  ClassGate(WorkClass work, GateConfig config = {}, const contract::TimeSource* time = &contract::steady_time_source(),
-            ProcessCpu process_cpu = process_cpu_seconds);
+  /// Throws std::invalid_argument for control or foreground, which are never paced,
+  /// and for a config DutyShare refuses or a negative or non-finite target.
+  ClassGate(WorkClass work, const contract::TimeSource* time, GateConfig config = {}, ProcessCpu process_cpu = process_cpu_seconds);
 
   WorkClass work() const noexcept { return _work; }
 
@@ -121,10 +121,10 @@ class ClassGate {
 };
 
 // A node's gates: one for loader work, one for speculative.
-class ClassGates {
+class DANNAN_API ClassGates {
  public:
-  explicit ClassGates(GateConfig loader = {}, GateConfig speculative = {}, const contract::TimeSource* time = &contract::steady_time_source(),
-                      ProcessCpu process_cpu = process_cpu_seconds);
+  /// `time` is required and outlives it. @throws std::invalid_argument for a GateConfig that ClassGate refuses.
+  explicit ClassGates(const contract::TimeSource* time, GateConfig loader = {}, GateConfig speculative = {}, ProcessCpu process_cpu = process_cpu_seconds);
   // Throws std::invalid_argument for control or foreground.
   ClassGate& gate(WorkClass work);
   // Work of `work` queued (+1) or ended (-1): told to every gate it contends with.

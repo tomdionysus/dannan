@@ -17,8 +17,16 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
+#include <algorithm>
+#include <cerrno>
+#include <filesystem>
+#include <string>
+
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/certificate.h"
+#include "dannan/identity/durable_file.h"
 #include "dannan/identity/revocations.h"
+#include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::identity {
@@ -44,9 +52,6 @@ TEST(Certificate, TheCaIsSelfSignedAndNamesTheCluster) {
   EXPECT_LE(cert.not_before_unix_ms(), now);
   EXPECT_GT(cert.not_after_unix_ms(), now + 365 * day);
   EXPECT_EQ(cert.public_key(), ca.key().public_key());
-  // One CA, one cluster: the id is the CA's, and another CA's differs.
-  EXPECT_EQ(cluster_id_of(cert), cluster_id_of(cert));
-  EXPECT_NE(cluster_id_of(cert), cluster_id_of(CertificateAuthority::create("test cluster", now).certificate()));
 }
 
 TEST(Certificate, ANodeCertificateNamesItsNodeAndKey) {
@@ -93,7 +98,8 @@ TEST(Certificate, ANodeCertificateIsCheckedAgainstTheCaAndTheClock) {
 
 // A certificate made outside this library: `subject` signed by `issuer` with SHA-256,
 // a CA or a leaf naming `named` in the subjectAltName URI a node certificate carries.
-Certificate made(EVP_PKEY* subject, EVP_PKEY* issuer, bool ca, const NodeId& named, const Certificate* issuer_certificate = nullptr) {
+Certificate made(EVP_PKEY* subject, EVP_PKEY* issuer, bool ca, const NodeId& named, const Certificate* issuer_certificate = nullptr,
+                 const EVP_MD* digest = EVP_sha256()) {
   X509* x509 = X509_new();
   X509_set_version(x509, 2);
   ASN1_INTEGER_set(X509_get_serialNumber(x509), 1);
@@ -109,7 +115,7 @@ Certificate made(EVP_PKEY* subject, EVP_PKEY* issuer, bool ca, const NodeId& nam
                                  : X509V3_EXT_conf_nid(nullptr, &context, NID_subject_alt_name, san.c_str());
   X509_add_ext(x509, extension, -1);
   X509_EXTENSION_free(extension);
-  const bool signed_ok = X509_sign(x509, issuer, EVP_PKEY_is_a(issuer, "ED25519") ? nullptr : EVP_sha256()) > 0;
+  const bool signed_ok = X509_sign(x509, issuer, EVP_PKEY_is_a(issuer, "ED25519") ? nullptr : digest) > 0;
   const auto der = [&] {
     Bytes out(static_cast<size_t>(i2d_X509(x509, nullptr)));
     unsigned char* cursor = out.data();
@@ -152,6 +158,31 @@ TEST(Certificate, OnlyEs256AndEd25519KeysAreTheClustersTrust) {
   EXPECT_TRUE(free_of_rsa(ed_ca.issue(node(5), node_key.public_key(), 2, now).native_handle()));
 }
 
+// Aonbharr's finding of 2026-12-11: an ML-DSA certificate was refused as RSA. What is refused is
+// named for what it is, and RSA only where there is RSA.
+TEST(Certificate, ARefusedAlgorithmIsNamedForWhatItIs) {
+  using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+  const Key rsa(EVP_RSA_gen(2048), EVP_PKEY_free);
+  const Key agreement(EVP_PKEY_Q_keygen(nullptr, nullptr, "X25519"), EVP_PKEY_free);
+  const Key sm2(EVP_PKEY_Q_keygen(nullptr, nullptr, "SM2"), EVP_PKEY_free);
+  ASSERT_TRUE(rsa && agreement && sm2);
+  const auto key = SigningKey::generate(SigningAlgorithm::es256);
+  const auto ca = CertificateAuthority::create("c", now);
+  EXPECT_EQ(refused_algorithm(ca.certificate().native_handle()), "");
+  EXPECT_EQ(refused_algorithm(nullptr), "no certificate");
+  const auto over_rsa = made(rsa.get(), ca.key().native_handle(), false, node(2), &ca.certificate());
+  EXPECT_EQ(refused_algorithm(over_rsa.native_handle()), "an RSA key, which the stack takes from no one");
+  const auto by_rsa = made(key.native_handle(), rsa.get(), false, node(3));
+  EXPECT_EQ(refused_algorithm(by_rsa.native_handle()), "an RSA signature, which the stack takes from no one");
+  const std::string unlisted = ", which is not on the list the stack takes (EC, Ed25519, Ed448, ML-DSA, SLH-DSA)";
+  const auto over_agreement = made(agreement.get(), ca.key().native_handle(), false, node(4), &ca.certificate());
+  EXPECT_FALSE(free_of_rsa(over_agreement.native_handle()));
+  EXPECT_EQ(refused_algorithm(over_agreement.native_handle()), "a key of X25519" + unlisted);
+  const auto by_sm2 = made(key.native_handle(), sm2.get(), false, node(5), nullptr, EVP_sm3());
+  EXPECT_FALSE(free_of_rsa(by_sm2.native_handle()));
+  EXPECT_EQ(refused_algorithm(by_sm2.native_handle()), "a signature by SM2-SM3" + unlisted);
+}
+
 // The CA's key and certificate come back together; a key that is not the
 // certificate's is refused.
 TEST(Certificate, ACaIsLoadedFromItsKeyAndCertificate) {
@@ -191,29 +222,167 @@ TEST(Revocation, IsSignedByTheCaAndCoversWhatItNames) {
   EXPECT_THROW(decode_revocations(bad), net::DecodeError);
 }
 
-// A node's revocations: only the CA's are kept, each once; they survive a
-// restart; a file holding a forged one is refused rather than half read.
+// The set is DNNREV02 (0.15.0): its signatures run to 32 KiB, room for every signer the ports
+// offer (SLH-DSA-SHA2-256s signs in 29792 bytes); DNNREV01, whose 512 bytes held no ML-DSA
+// signature, is not read.
+TEST(Revocation, TheSetIsVersionTwoAndHoldsEverySignerTheSuiteOffers) {
+  Revocation largest;
+  largest.node = node(5);
+  largest.serial = 10;
+  largest.revoked_unix_ms = now;
+  largest.reason = "lost";
+  largest.signature.assign(max_revocation_signature, 0x5a);
+  const auto encoded = encode_revocations({largest});
+  ASSERT_GE(encoded.size(), 8u);
+  EXPECT_EQ(std::string(encoded.begin(), encoded.begin() + 8), "DNNREV02");
+  const auto decoded = decode_revocations(encoded);
+  ASSERT_EQ(decoded.size(), 1u);
+  EXPECT_EQ(decoded[0], largest);
+  auto over = largest;
+  over.signature.push_back(0x5a);
+  EXPECT_THROW(decode_revocations(encode_revocations({over})), net::DecodeError);
+  auto version1 = encode_revocations({});
+  version1[7] = '1';
+  EXPECT_THROW(decode_revocations(version1), net::DecodeError);
+}
+
+// A node's revocations, checked through the Certificates and Verifier ports: only the CA's are
+// kept, each once; they survive a restart; a file holding a forged one is refused rather than
+// half read.
+struct PortCa {
+  crypto::openssl::SystemEntropy entropy;
+  crypto::openssl::EvpSigner signer;
+  crypto::openssl::EvpVerifier verifier;
+  crypto::openssl::X509Certificates certificates;
+  crypto::Secret key;
+  Certificate certificate;
+  explicit PortCa(crypto::AlgorithmId id)
+      : signer(id, entropy), verifier(id), key(signer.generate()), certificate(certificates.make_ca(signer, key, "c", {now, std::chrono::hours(24 * 365)})) {}
+  Revocation revoke(const NodeId& node, uint64_t serial, std::string reason) const {
+    return certificates.revoke(signer, key, node, serial, now, std::move(reason));
+  }
+  Certificate issue(const NodeId& node, uint64_t serial) const {
+    const auto node_key = signer.generate();
+    return certificates.issue_node(signer, key, certificate, node, signer.public_key(node_key), serial, {now, std::chrono::hours(24)});
+  }
+};
+
 TEST(RevocationStore, KeepsTheCasOnlyAndPersists) {
   test::TempDir dir;
-  const auto ca = CertificateAuthority::create("c", now);
-  const auto other = CertificateAuthority::create("c", now);
-  const auto key = SigningKey::generate(SigningAlgorithm::es256).public_key();
-  const auto cert = ca.issue(node(8), key, 3, now);
+  // ML-DSA-65, the cluster's CA: its 3309-byte signatures persist in DNNREV02.
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  const PortCa other(crypto::algorithm::ml_dsa_65);
+  const auto cert = ca.issue(node(8), 3);
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "identity" / "revocations";
   {
-    RevocationStore store(ca.certificate(), path);
+    RevocationStore store(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
     EXPECT_FALSE(store.revoked(cert));
-    const auto revocation = ca.revoke(node(8), 3, now, "lost");
-    const auto kept = store.add({revocation, other.revoke(node(9), 0, now, "forged"), revocation});
+    const auto revocation = ca.revoke(node(8), 3, "lost");
+    const auto kept = store.add({revocation, other.revoke(node(9), 0, "forged"), revocation});
     ASSERT_EQ(kept.size(), 1u);
     EXPECT_TRUE(store.revoked(cert));
     EXPECT_TRUE(store.add({revocation}).empty());
   }
-  RevocationStore reloaded(ca.certificate(), path);
+  RevocationStore reloaded(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
   EXPECT_TRUE(reloaded.revoked(cert));
   EXPECT_EQ(reloaded.all().size(), 1u);
   // Another cluster's store refuses this file outright.
-  EXPECT_THROW(RevocationStore(other.certificate(), path), std::runtime_error);
+  EXPECT_THROW(RevocationStore(other.certificates, other.verifier, other.certificate, storage::Location(files, path)), std::runtime_error);
+}
+
+// Without a location the store keeps its revocations in memory and writes nothing.
+TEST(RevocationStore, WithoutALocationPersistsNothing) {
+  test::TempDir dir;
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  RevocationStore store(ca.certificates, ca.verifier, ca.certificate);
+  EXPECT_EQ(store.add({ca.revoke(node(8), 3, "lost")}).size(), 1u);
+  EXPECT_TRUE(store.revoked(ca.issue(node(8), 3)));
+  EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
+}
+
+// A file that is there but cannot be read refuses the store, naming the path, rather than being
+// taken as no revocations: a revoked node would be let back in.
+TEST(RevocationStore, AFileThatCannotBeReadIsRefused) {
+  test::TempDir dir;
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  const auto path = dir.path() / "revocations";
+  {
+    RevocationStore store(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
+    ASSERT_EQ(store.add({ca.revoke(node(8), 3, "lost")}).size(), 1u);
+  }
+  files.arm({path, storage::opening_to_read, EIO});
+  try {
+    RevocationStore refused(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
+    ADD_FAILURE() << "a store opened over a file it could not read";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find(path.string()), std::string::npos) << error.what();
+  }
+}
+
+// A revocation the kept identity code signed (its version 1 label), under the very same CA key,
+// is not one the ports accept: the store checks through the port, and a file holding one is
+// refused.
+TEST(RevocationStore, RefusesARevocationSignedUnderTheVersion1Label) {
+  test::TempDir dir;
+  const PortCa ca(crypto::algorithm::es256);
+  const CertificateAuthority classical(SigningKey::from_pkcs8(ca.key.reveal()), ca.certificate);
+  const auto v1 = classical.revoke(node(8), 3, now, "lost");
+  ASSERT_TRUE(verify_revocation(v1, ca.certificate));
+  storage::PosixFileSystem files;
+  const auto path = dir.path() / "revocations";
+  RevocationStore store(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path));
+  EXPECT_TRUE(store.add({v1}).empty());
+  EXPECT_FALSE(store.revoked(ca.issue(node(8), 3)));
+  const auto encoded = encode_revocations({v1});
+  durable_create_file(path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()), files);
+  EXPECT_THROW(RevocationStore(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path)), std::runtime_error);
+}
+
+// Every signer the ports offer is free of RSA (0.15.0): a CA and a node certificate over ML-DSA or
+// SLH-DSA pass as TLS checks them.
+TEST(Certificate, PostQuantumCertificatesAreFreeOfRsa) {
+  namespace alg = crypto::algorithm;
+  for (const auto id : {alg::ml_dsa_44, alg::ml_dsa_65, alg::ml_dsa_87, alg::slh_dsa_sha2_128s, alg::slh_dsa_sha2_256s}) {
+    SCOPED_TRACE(id);
+    const PortCa ca(id);
+    EXPECT_TRUE(free_of_rsa(ca.certificate.native_handle()));
+    EXPECT_TRUE(free_of_rsa(ca.issue(node(1), 1).native_handle()));
+  }
+}
+
+// A fingerprint is the Suite's 48-byte digest of the DER (SHA-384 in the stack's Suite); a hash
+// of another size makes none.
+TEST(Certificate, TheFingerprintIsTheSuitesDigestOfTheDer) {
+  const crypto::openssl::EvpHash sha384(crypto::algorithm::sha384);
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  const auto print = ca.certificate.fingerprint(sha384);
+  const auto expected = sha384.digest(ca.certificate.der());
+  EXPECT_TRUE(std::equal(print.bytes.begin(), print.bytes.end(), expected.begin(), expected.end()));
+  EXPECT_NE(print, ca.issue(node(1), 1).fingerprint(sha384));
+  const crypto::openssl::EvpHash sha256(crypto::algorithm::sha256);
+  EXPECT_THROW((void)ca.certificate.fingerprint(sha256), std::invalid_argument);
+}
+
+// The cluster's id is the first 16 bytes of the Suite's hash (SHA-384) of the CA's key: what
+// dannan-ca prints is what the handshake proves (the maintainer, 2026-12-07).
+TEST(Certificate, TheClusterIdIsTheSuitesHashOfTheCasKey) {
+  const crypto::openssl::EvpHash sha384(crypto::algorithm::sha384);
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  const auto digest = sha384.digest(ca.certificate.public_key());
+  const auto id = cluster_id_of(ca.certificate, sha384);
+  EXPECT_TRUE(std::equal(id.begin(), id.end(), digest.begin(), digest.begin() + 16));
+  EXPECT_NE(id, cluster_id_of(PortCa(crypto::algorithm::ml_dsa_65).certificate, sha384));
+  // A digest shorter than the id makes none.
+  struct Short final : crypto::Hash {
+    crypto::AlgorithmId id() const noexcept override { return crypto::algorithm::sha256; }
+    size_t size() const noexcept override { return 8; }
+    crypto::Bytes digest(std::span<const uint8_t>) const override { return crypto::Bytes(8); }
+    std::unique_ptr<crypto::HashState> begin() const override { return nullptr; }
+  } short_hash;
+  EXPECT_THROW((void)cluster_id_of(ca.certificate, short_hash), std::invalid_argument);
 }
 
 }  // namespace

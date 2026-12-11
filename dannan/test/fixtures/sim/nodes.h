@@ -20,10 +20,13 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/transport.h"
 #include "dannan/node.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/root_ports.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 #include "dannan/test/fixtures/sim/world.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -36,26 +39,35 @@ namespace dannan::test::sim {
 
 // One node's clocks: the world's time at its own offset and drift (Mimir's first ask), steady
 // and wall alike. Drift is in parts per million.
-class NodeClock final : public contract::TimeSource, public contract::WallClock {
+class NodeClock final : public WorldClock, public contract::WallClock {
  public:
-  NodeClock(const World& world, int64_t offset_ms, int64_t drift_ppm) noexcept : _world(world), _offset(offset_ms), _drift(drift_ppm) {}
+  NodeClock(World& world, int64_t offset_ms, int64_t drift_ppm) : WorldClock(world), _offset(offset_ms), _drift(drift_ppm) {}
   contract::TimePoint now() const noexcept override { return contract::TimePoint(std::chrono::milliseconds(local())); }
-  std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return remaining; }
-  uint64_t unix_ms() const noexcept override { return 1'790'000'000'000ull + local(); }
+  uint64_t unix_ms() const noexcept override { return 1'790'000'000'000ull + local() + static_cast<uint64_t>(_wall_offset.load(std::memory_order_relaxed)); }
   // Moves this node's clocks on by `by_ms`, at once, as a clock stepped by NTP or an operator.
   // Forward only: the steady clock moves with the wall, and a steady clock must never go back.
-  void step(int64_t by_ms) noexcept {
-    if (by_ms > 0) _offset.fetch_add(by_ms, std::memory_order_relaxed);
+  // The waits it brought to their points end now.
+  void step(int64_t by_ms) {
+    if (by_ms <= 0) return;
+    _offset.fetch_add(by_ms, std::memory_order_relaxed);
+    set_on();
   }
+  // Moves the wall alone, either way, as a wall clock set wrong and put right again. A steady clock
+  // knows nothing of it, so no wait ends.
+  void step_wall(int64_t by_ms) { _wall_offset.fetch_add(by_ms, std::memory_order_relaxed); }
 
  private:
+  uint64_t world_ms(uint64_t remaining) const noexcept override {
+    const auto rate = static_cast<uint64_t>(1'000'000 + _drift);
+    return remaining / rate * 1'000'000 + remaining % rate * 1'000'000 / rate;
+  }
   uint64_t local() const noexcept {
-    const auto at = static_cast<int64_t>(_world.now_ms());
+    const auto at = static_cast<int64_t>(world().now_ms());
     return static_cast<uint64_t>(at + at / 1'000'000 * _drift + (at % 1'000'000) * _drift / 1'000'000 + _offset.load(std::memory_order_relaxed));
   }
-  const World& _world;
   // Atomic: a node's own threads read it while a test steps it.
   std::atomic<int64_t> _offset;
+  std::atomic<int64_t> _wall_offset{0};
   int64_t _drift;
 };
 
@@ -124,7 +136,12 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
  private:
   void ping_later();
   std::shared_ptr<net::CallHandle> place(std::optional<size_t> to, net::MessageType type, net::Bytes payload, sched::FrameType frame,
-                                         boost::asio::any_io_executor executor, net::Client::Done done);
+                                         boost::asio::any_io_executor executor, net::Client::Done done, std::chrono::milliseconds no_progress);
+  // The deadline that watches a call, as the real client reads it; zero: none. The client's stall
+  // notice is not simulated: it is a line in the journal and changes no call's outcome.
+  std::chrono::milliseconds no_progress(net::MessageType type, const net::CallWatch& watch) const {
+    return net::no_progress_of(*_hooks.routes, type, watch, _hooks.control_no_progress, _hooks.data_no_progress);
+  }
 
   SimNetwork& _network;
   size_t _index;
@@ -145,6 +162,8 @@ class SimNetwork {
   SimNetwork& operator=(const SimNetwork&) = delete;
 
   World& world() noexcept { return _world; }
+  // The world's time, for what the network builds (a call's handle).
+  const contract::TimeSource* time() const noexcept { return &_time; }
   NetworkFaults& faults() noexcept { return _faults; }
   // How often each transport pings its routes: the nodes' heartbeat.
   uint64_t ping_every_ms = 100;
@@ -184,6 +203,11 @@ class SimNetwork {
     return std::nullopt;
   }
   std::shared_ptr<SimTransport> at(size_t index) const { return index < _transports.size() ? _transports[index].lock() : nullptr; }
+  // The id of the node at `index`; all zero when it is down.
+  identity::NodeId id_at(size_t index) const {
+    const auto transport = at(index);
+    return transport ? transport->local().id : identity::NodeId{};
+  }
   size_t size() const noexcept { return _transports.size(); }
   bool lost(size_t from, size_t to) { return _blocked.contains({from, to}) || _world.random.one_in(_faults.drop_one_in); }
   // Whether `from` is cut off from `to` by a block or a partition: no random draw, so asking
@@ -205,6 +229,7 @@ class SimNetwork {
 
  private:
   World& _world;
+  Time _time{_world};
   NetworkFaults _faults;
   std::vector<std::weak_ptr<SimTransport>> _transports;
   std::set<std::pair<size_t, size_t>> _blocked;
@@ -243,21 +268,34 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
 }
 
 inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t> to, net::MessageType type, net::Bytes payload, sched::FrameType frame,
-                                                            boost::asio::any_io_executor executor, net::Client::Done done) {
-  auto handle = std::make_shared<net::CallHandle>();
+                                                            boost::asio::any_io_executor executor, net::Client::Done done,
+                                                            std::chrono::milliseconds no_progress) {
+  auto handle = std::make_shared<net::CallHandle>(_network.time());
   if (!_calling) {
     boost::asio::post(executor, [done = std::move(done)] { done({std::nullopt, "the transport has stopped", {}}); });
     return handle;
   }
-  // Unknown, or lost on the way: the caller's deadline ends it.
-  if (!to) return handle;
   auto once = std::make_shared<bool>(false);
   const auto from = _index;
   auto& network = _network;
-  const auto sender = sent_as(*to);
   // The reply goes to this transport, not to whoever holds its index by then: a node restarted
   // there is another node, and this one, and what its calls complete into, may be gone.
   const std::weak_ptr<SimTransport> self = weak_from_this();
+  // Unwatched, nothing is scheduled: a seed's events stay as they were.
+  if (no_progress.count() > 0) {
+    std::string why = "RPC made no progress for " + std::to_string(no_progress.count()) + " ms (" + sched::frame_type_name(frame) +
+                      ") peer=" + (to ? identity::to_string(network.id_at(*to)).substr(0, 12) : std::string("unknown")) +
+                      " message=" + _hooks.routes->name(type) + " age_ms=" + std::to_string(no_progress.count()) + "; cancelled for retry";
+    network.world().after(static_cast<uint64_t>(no_progress.count()), [executor, done, once, self, why = std::move(why)]() mutable {
+      const auto caller = self.lock();
+      if (!caller || !caller->calling() || *once) return;
+      *once = true;
+      boost::asio::post(executor, [done, why = std::move(why)]() mutable { done({std::nullopt, std::move(why), {}}); });
+    });
+  }
+  // Unknown, or lost on the way: its no-progress deadline ends it, or the caller's.
+  if (!to) return handle;
+  const auto sender = sent_as(*to);
   const int copies = network.copies();
   for (int copy = 0; copy < copies; ++copy) {
     if (network.lost(from, *to)) continue;
@@ -285,15 +323,15 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
 
 inline std::shared_ptr<net::CallHandle> SimTransport::call(const membership::NodeRecord& peer, net::MessageType type, net::Bytes payload,
                                                            sched::FrameType frame, boost::asio::any_io_executor executor, net::Client::Done done,
-                                                           net::CallWatch) {
+                                                           net::CallWatch watch) {
   auto to = _network.index_of(peer.id);
   if (!to) to = _network.index_of(peer.port);
-  return place(to, type, std::move(payload), frame, std::move(executor), std::move(done));
+  return place(to, type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch));
 }
 
 inline std::shared_ptr<net::CallHandle> SimTransport::call(const net::Endpoint& endpoint, net::MessageType type, net::Bytes payload, sched::FrameType frame,
-                                                           boost::asio::any_io_executor executor, net::Client::Done done, net::CallWatch) {
-  return place(_network.index_of(endpoint.port), type, std::move(payload), frame, std::move(executor), std::move(done));
+                                                           boost::asio::any_io_executor executor, net::Client::Done done, net::CallWatch watch) {
+  return place(_network.index_of(endpoint.port), type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch));
 }
 
 inline void SimTransport::ping_later() {
@@ -303,7 +341,9 @@ inline void SimTransport::ping_later() {
     if (!me || !me->calling()) return;
     for (const auto& peer : std::vector<identity::NodeId>(me->_routes.begin(), me->_routes.end()))
       if (const auto to = me->_network.index_of(peer))
-        (void)me->place(to, net::message::ping, {}, sched::FrameType::control, me->_network.world().io.get_executor(), [](net::CallOutcome) {});
+        (void)me->place(
+            to, net::message::ping, {}, sched::FrameType::control, me->_network.world().io.get_executor(), [](net::CallOutcome) {},
+            std::chrono::milliseconds(0));
     me->ping_later();
   });
 }
@@ -357,13 +397,13 @@ class SimNodes {
   // drifting up to `drift_ppm`, from the seed. Started at once, or by start_all() once a test has
   // set `configure` and `host` (which may read ids()).
   SimNodes(World& world, size_t size, NetworkFaults faults = {}, int64_t skew_ms = 0, int64_t drift_ppm = 0, bool started = true)
-      : _world(world), _network(world, faults) {
-    std::ofstream(_dir.path() / "cluster.key") << "sim cluster";
-    _key = identity::load_cluster_key(_dir.path() / "cluster.key");
+      : _world(world), _network(world, faults), _key(written_key(_dir)) {
     for (size_t i = 0; i < size; ++i) {
       const int64_t offset = skew_ms ? static_cast<int64_t>(world.random.below(static_cast<uint64_t>(2 * skew_ms + 1))) - skew_ms : 0;
       const int64_t drift = drift_ppm ? static_cast<int64_t>(world.random.below(static_cast<uint64_t>(2 * drift_ppm + 1))) - drift_ppm : 0;
-      _clocks.push_back(std::make_unique<NodeClock>(world, offset, drift));
+      _clocks.push_back(std::make_shared<NodeClock>(world, offset, drift));
+      // A call lost in the world may hold a wait on it after this cluster has gone.
+      world.keep(_clocks.back());
       _nodes.emplace_back();
       _ids.push_back(draw_id());
     }
@@ -385,8 +425,13 @@ class SimNodes {
   // Every node's id, known before any starts (a genesis set names them).
   const std::vector<identity::NodeId>& ids() const noexcept { return _ids; }
   SimNetwork& network() noexcept { return _network; }
+  // Node `i`'s own clocks, steady and wall, the ones its Ports name. There before any node starts, so
+  // `configure` may read them: to issue a certificate in the world's time, say (0.15.0; Dagda's ask).
+  const NodeClock& clock(size_t i) const { return *_clocks.at(i); }
   // Steps node `i`'s clocks forward by `by_ms` (NodeClock::step).
   void step_clock(size_t i, int64_t by_ms) { _clocks.at(i)->step(by_ms); }
+  // Steps node `i`'s wall clock alone, forward or back (NodeClock::step_wall).
+  void step_wall(size_t i, int64_t by_ms) { _clocks.at(i)->step_wall(by_ms); }
 
   // What node `i` is configured with; a test may change it before a restart.
   NodeConfig config(size_t i) {
@@ -404,9 +449,6 @@ class SimNodes {
     out.telemetry_interval = std::chrono::milliseconds(500);
     out.connect_timeout = std::chrono::milliseconds(1000);
     out.version = "0.9.0-sim";
-    out.log = log;
-    out.time = _clocks.at(i).get();
-    out.wall = _clocks.at(i).get();
     out.schedule = [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); };
     out.transport = _network.transport_for(i);
     // The gates' CPU fixed, as the worker pool's is on a schedule: a real reading would make
@@ -415,6 +457,9 @@ class SimNodes {
     // A start's fresh ids (its durability epoch, which seeds agreement's backoff, and telemetry's
     // boot id) from the seed, as the node ids are.
     out.fresh_id = [this] { return draw_id(); };
+    // A stop here is a crash: it says nothing, and so never waits on the world's one io, which
+    // runs only when the test steps it.
+    out.leave_notice = std::chrono::milliseconds(0);
     if (configure) configure(i, out);
     return out;
   }
@@ -440,7 +485,9 @@ class SimNodes {
       std::filesystem::create_directories(settings.state_path);
       std::ofstream(settings.state_path / "node-id") << identity::to_string(_ids.at(i)) << "\n";
     }
-    auto node = std::make_unique<Node>(_world.io, std::move(settings));
+    // Its own clocks, the world's sink, the root's disk and the cluster's Suite.
+    const auto* clock = _clocks.at(i).get();
+    auto node = std::make_unique<Node>(_world.io, _root.ports({.time = clock, .wall = clock, .log = log.get()}), std::move(settings));
     if (prepare) prepare(i, *node);
     node->start();
     _nodes.at(i) = std::move(node);
@@ -479,11 +526,19 @@ class SimNodes {
     return id;
   }
 
+  // The cluster's key, written into `dir` and read back as a node's root reads it.
+  static identity::ClusterKey written_key(const TempDir& dir) {
+    std::ofstream(dir.path() / "cluster.key") << "sim cluster";
+    return test::load_cluster_key(dir.path() / "cluster.key");
+  }
+
   World& _world;
+  crypto::openssl::StandardSuite _crypto;
+  RootPorts _root{_crypto.suite()};
   SimNetwork _network;
   TempDir _dir;
   identity::ClusterKey _key;
-  std::vector<std::unique_ptr<NodeClock>> _clocks;
+  std::vector<std::shared_ptr<NodeClock>> _clocks;
   std::vector<uint64_t> _generation;
   std::vector<identity::NodeId> _ids;
   std::vector<std::unique_ptr<Node>> _nodes;

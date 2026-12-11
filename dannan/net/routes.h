@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 
+#include "dannan/export.h"
 #include "dannan/sched/work.h"
 
 namespace dannan::net {
@@ -42,7 +43,7 @@ enum class Lane : uint8_t {
 };
 
 /// The lane's name for logs and evidence ("control", "data" or "probe"). Never null.
-const char* lane_name(Lane) noexcept;
+DANNAN_API const char* lane_name(Lane) noexcept;
 
 /// Dannan's own message types, with their wire v1 numbers: requests from 1, replies from 100.
 ///
@@ -83,6 +84,8 @@ inline constexpr MessageType clock_probe{27};
 // The register layer (0.13.0): a commit notice to a slot's replicas, and a page of a slot's names.
 inline constexpr MessageType agree_notice{28};
 inline constexpr MessageType agree_names{29};
+// What a node that is to join a slot's set is sent ahead of the move (0.15.0).
+inline constexpr MessageType agree_seed{30};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};
@@ -100,6 +103,7 @@ inline constexpr MessageType agree_settle_reply{113};
 inline constexpr MessageType agree_fetch_reply{114};
 inline constexpr MessageType clock_probe_reply{115};
 inline constexpr MessageType agree_names_reply{116};
+inline constexpr MessageType agree_seed_reply{117};
 inline constexpr MessageType error{127};
 /// @endcond
 }  // namespace message
@@ -133,7 +137,7 @@ enum class Frames : uint8_t {
 /// put.frames = net::Frames::not_control;
 /// put.ordered = true;
 /// @endcode
-struct Registration {
+struct DANNAN_API Registration {
   /// The type's name in logs and evidence.
   std::string name;
   /// The lanes it may travel on.
@@ -165,7 +169,7 @@ struct Registration {
 /// Built once at start, before any session, then only read: a session checks every frame
 /// against it. Registration (add(), retire()) is not thread-safe and happens before the node
 /// starts; every const member is safe from any thread once it has, and waits on nothing.
-class RouteTable {
+class DANNAN_API RouteTable {
  public:
   /// A table holding Dannan's core types, which keep Dannan's rules.
   ///

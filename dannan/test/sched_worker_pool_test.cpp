@@ -30,6 +30,11 @@
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/stepped_time.h"
 
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
+
 namespace dannan::sched {
 namespace {
 
@@ -113,19 +118,19 @@ TEST(CpuPacing, KeepsTheWholeBudgetAtOrUnderTheTargetAndScalesAbove) {
 // --- The gate ---------------------------------------------------------------
 
 TEST(ClassGate, PacesOnlyTheBackgroundClasses) {
-  EXPECT_THROW((void)ClassGate(WorkClass::control), std::invalid_argument);
-  EXPECT_THROW((void)ClassGate(WorkClass::foreground), std::invalid_argument);
+  EXPECT_THROW((void)ClassGate(WorkClass::control, &real_time), std::invalid_argument);
+  EXPECT_THROW((void)ClassGate(WorkClass::foreground, &real_time), std::invalid_argument);
   GateConfig bad;
   bad.cpu_target = -0.5;
-  EXPECT_THROW((void)ClassGate(WorkClass::loader, bad), std::invalid_argument);
+  EXPECT_THROW((void)ClassGate(WorkClass::loader, &real_time, bad), std::invalid_argument);
   bad.cpu_target = std::nan("");
-  EXPECT_THROW((void)ClassGate(WorkClass::loader, bad), std::invalid_argument);
+  EXPECT_THROW((void)ClassGate(WorkClass::loader, &real_time, bad), std::invalid_argument);
   // Any positive target, past one core too (0.13.0, the audit), and 0, no pacing.
   GateConfig many;
   many.cpu_target = 12.0;
-  EXPECT_NO_THROW((void)ClassGate(WorkClass::loader, many));
-  EXPECT_NO_THROW((void)ClassGate(WorkClass::loader, GateConfig{}));
-  ClassGates gates;
+  EXPECT_NO_THROW((void)ClassGate(WorkClass::loader, &real_time, many));
+  EXPECT_NO_THROW((void)ClassGate(WorkClass::loader, &real_time, GateConfig{}));
+  ClassGates gates(&real_time);
   EXPECT_EQ(gates.gate(WorkClass::loader).work(), WorkClass::loader);
   EXPECT_EQ(gates.gate(WorkClass::speculative).work(), WorkClass::speculative);
   EXPECT_THROW(gates.gate(WorkClass::foreground), std::invalid_argument);
@@ -134,7 +139,7 @@ TEST(ClassGate, PacesOnlyTheBackgroundClasses) {
 // Contended while work above is queued or running, or the host says so: foreground
 // contends with both background classes, loader with speculative only.
 TEST(ClassGate, ContendsWhileWorkAboveIsPresentOrTheHostSays) {
-  ClassGates gates;
+  ClassGates gates(&real_time);
   auto& loader = gates.gate(WorkClass::loader);
   auto& speculative = gates.gate(WorkClass::speculative);
   EXPECT_FALSE(loader.contended());
@@ -157,7 +162,7 @@ TEST(ClassGate, ContendsWhileWorkAboveIsPresentOrTheHostSays) {
 // The hosted reading may be set, replaced and cleared while the gate is read on
 // other threads (Macha's review: its reading exists only after its store recovers).
 TEST(ClassGate, TheHostedReadingMayChangeWhileInUse) {
-  ClassGate gate(WorkClass::speculative);
+  ClassGate gate(WorkClass::speculative, &real_time);
   std::atomic<bool> stop{false};
   std::atomic<uint64_t> reads{0};
   std::thread reader([&] {
@@ -185,7 +190,7 @@ TEST(ClassGate, TheHostedReadingMayChangeWhileInUse) {
 // again, so what it reads may go (Macha's review: its stop clears the reading, then
 // destroys the store it reads).
 TEST(ClassGate, AReplacedReadingIsNeverCalledAfterTheReplacementReturns) {
-  ClassGate gate(WorkClass::speculative);
+  ClassGate gate(WorkClass::speculative, &real_time);
   std::atomic<bool> cleared{false};
   std::atomic<bool> late{false};
   std::atomic<int> entered{0};
@@ -212,7 +217,7 @@ TEST(ClassGate, AReplacedReadingIsNeverCalledAfterTheReplacementReturns) {
 // A loop's burst while contended earns a rest by the weights; uncontended there is none.
 TEST(ClassGate, ALoopsBurstEarnsItsRest) {
   test::SteppedTime time;
-  ClassGate gate(WorkClass::speculative, even_share(), &time);
+  ClassGate gate(WorkClass::speculative, &time, even_share());
   gate.started();
   time.advance(10ms);
   EXPECT_EQ(gate.finished(), 0ms);
@@ -234,7 +239,7 @@ TEST(ClassGate, ALoopsBurstEarnsItsRest) {
 TEST(ClassGate, ScalesByTheLoadOfEverythingElseAndRestsTasksByIt) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGate gate(WorkClass::speculative, paced(), &time, cpu.process_source());
+  ClassGate gate(WorkClass::speculative, &time, paced(), cpu.process_source());
   EXPECT_DOUBLE_EQ(gate.cpu_scale(), 1.0);
   time.advance(1s);
   cpu.process = 1.0;
@@ -261,7 +266,7 @@ TEST(ClassGate, ScalesByTheLoadOfEverythingElseAndRestsTasksByIt) {
 TEST(ClassGate, TheScaleHasAFloor) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGate gate(WorkClass::loader, paced(), &time, cpu.process_source());
+  ClassGate gate(WorkClass::loader, &time, paced(), cpu.process_source());
   (void)gate.cpu_scale();
   time.advance(1s);
   cpu.process = 1000.0;
@@ -274,7 +279,7 @@ TEST(ClassGate, PacesNothingByCpuUnlessAskedTo) {
   EXPECT_DOUBLE_EQ(background_cpu_scale(100.0, 0.0, 1.0, 0.0), 1.0);
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGate gate(WorkClass::loader, {}, &time, cpu.process_source());
+  ClassGate gate(WorkClass::loader, &time, {}, cpu.process_source());
   (void)gate.cpu_scale();
   time.advance(1s);
   cpu.process = 1000.0;
@@ -289,7 +294,7 @@ TEST(ClassGate, ATargetMayBeSeveralCores) {
   FakeCpu cpu;
   auto config = paced();
   config.cpu_target = 4.0;
-  ClassGate gate(WorkClass::loader, config, &time, cpu.process_source());
+  ClassGate gate(WorkClass::loader, &time, config, cpu.process_source());
   (void)gate.cpu_scale();
   time.advance(1s);
   cpu.process = 4.0;
@@ -306,7 +311,7 @@ TEST(ClassGate, ATaskRestsByItsCpuOnlyWhileContended) {
   FakeCpu cpu;
   GateConfig config;
   config.cpu_target = 0.5;
-  ClassGate gate(WorkClass::loader, config, &time, cpu.process_source());
+  ClassGate gate(WorkClass::loader, &time, config, cpu.process_source());
   (void)gate.cpu_scale();
   time.advance(1s);
   cpu.process = 1.1;
@@ -322,8 +327,8 @@ TEST(ClassGate, ATaskRestsByItsCpuOnlyWhileContended) {
 
 // Control first, then foreground, loader and speculative, first in first out within a class.
 TEST(WorkerPool, RunsByClassControlFirst) {
-  ClassGates gates;
-  WorkerPool pool(one_thread(), gates);
+  ClassGates gates(&real_time);
+  WorkerPool pool(one_thread(), gates, &real_time);
   pool.start();
   test::Gate held;
   test::GateOpener opener(held);
@@ -358,8 +363,8 @@ TEST(WorkerPool, OnAScheduleRunsOneTaskATurnByClassWithNoThreads) {
   std::vector<std::function<void()>> turns;
   auto config = one_thread();
   config.schedule = [&](std::chrono::milliseconds, std::function<void()> turn) { turns.push_back(std::move(turn)); };
-  ClassGates gates;
-  WorkerPool pool(config, gates);
+  ClassGates gates(&real_time);
+  WorkerPool pool(config, gates, &real_time);
   std::vector<std::string> order;
   const auto record = [&](std::string name) { return [&, name](WorkerPool::Turn&) { order.push_back(name); }; };
   for (const auto& [type, name] : std::vector<std::pair<FrameType, std::string>>{
@@ -386,10 +391,10 @@ TEST(WorkerPool, OnAScheduleRunsOneTaskATurnByClassWithNoThreads) {
 
 // A full queue refuses at once and says so; a stopped pool refuses as stopped.
 TEST(WorkerPool, RefusesAtOnceWhenItsQueueIsFull) {
-  ClassGates gates;
+  ClassGates gates(&real_time);
   auto config = one_thread();
   config.queue_bound[static_cast<size_t>(WorkClass::foreground)] = 1;
-  WorkerPool pool(config, gates);
+  WorkerPool pool(config, gates, &real_time);
   pool.start();
   test::Gate held;
   test::GateOpener opener(held);
@@ -412,12 +417,12 @@ TEST(WorkerPool, RefusesAtOnceWhenItsQueueIsFull) {
 
 // A class's cap holds the rest of its tasks in the queue, with workers free.
 TEST(WorkerPool, ACapLimitsHowManyOfAClassRunAtOnce) {
-  ClassGates gates;
+  ClassGates gates(&real_time);
   WorkerPoolConfig config;
   config.threads = 3;
   config.reserve = {0, 0, 0, 0};
   config.max_running[static_cast<size_t>(WorkClass::foreground)] = 1;
-  WorkerPool pool(config, gates);
+  WorkerPool pool(config, gates, &real_time);
   pool.start();
   test::Gate held;
   test::GateOpener opener(held);
@@ -432,11 +437,11 @@ TEST(WorkerPool, ACapLimitsHowManyOfAClassRunAtOnce) {
 
 // A worker held back for foreground: blocked speculative tasks never take it.
 TEST(WorkerPool, AReserveKeepsAWorkerForTheClassAbove) {
-  ClassGates gates;
+  ClassGates gates(&real_time);
   WorkerPoolConfig config;
   config.threads = 2;
   config.reserve = {0, 1, 0, 0};
-  WorkerPool pool(config, gates);
+  WorkerPool pool(config, gates, &real_time);
   pool.start();
   test::Gate held;
   test::GateOpener opener(held);
@@ -455,8 +460,8 @@ TEST(WorkerPool, AReserveKeepsAWorkerForTheClassAbove) {
     return out;
   };
   // Reserves that leave no worker for speculative work, and no threads at all.
-  EXPECT_THROW((void)WorkerPool(sized(2, {1, 1, 0, 0}), gates), std::invalid_argument);
-  EXPECT_THROW((void)WorkerPool(sized(0, {0, 0, 0, 0}), gates), std::invalid_argument);
+  EXPECT_THROW((void)WorkerPool(sized(2, {1, 1, 0, 0}), gates, &real_time), std::invalid_argument);
+  EXPECT_THROW((void)WorkerPool(sized(0, {0, 0, 0, 0}), gates, &real_time), std::invalid_argument);
 }
 
 // A task whose deadline passes, or which is cancelled, while it waits is dropped
@@ -465,8 +470,8 @@ TEST(WorkerPool, QueuedWorkPastItsDeadlineOrCancelledIsDroppedAndTold) {
   // Before the pool: the executor must outlive the pool that posts to it.
   Executor executor;
   test::SteppedTime time;
-  ClassGates gates({}, {}, &time);
-  WorkerPool pool(one_thread(), gates, nullptr, &time);
+  ClassGates gates(&time, {}, {});
+  WorkerPool pool(one_thread(), gates, &time, nullptr);
   pool.start();
   test::Gate held;
   test::GateOpener opener(held);
@@ -501,9 +506,9 @@ TEST(WorkerPool, QueuedWorkPastItsDeadlineOrCancelledIsDroppedAndTold) {
 TEST(WorkerPool, BackgroundWorkIsPacedNotStoppedWhileTheWorkAboveContends) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGates gates({}, even_share(), &time, cpu.process_source());
+  ClassGates gates(&time, {}, even_share(), cpu.process_source());
   gates.gate(WorkClass::speculative).set_contended([] { return true; });
-  WorkerPool pool(one_thread(), gates, nullptr, &time, cpu.thread_source());
+  WorkerPool pool(one_thread(), gates, &time, nullptr, cpu.thread_source());
   pool.start();
   std::atomic<int> ran{0};
   ASSERT_TRUE(pool.submit(of(FrameType::speculative),
@@ -525,8 +530,8 @@ TEST(WorkerPool, BackgroundWorkIsPacedNotStoppedWhileTheWorkAboveContends) {
 TEST(WorkerPool, ABackgroundTaskRestsByTheCpuItUsed) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGates gates(paced(), paced(), &time, cpu.process_source());
-  WorkerPool pool(one_thread(), gates, nullptr, &time, cpu.thread_source());
+  ClassGates gates(&time, paced(), paced(), cpu.process_source());
+  WorkerPool pool(one_thread(), gates, &time, nullptr, cpu.thread_source());
   (void)gates.gate(WorkClass::loader).cpu_scale();
   time.advance(1s);
   // The process ran 1.1 s in the second; the task's 0.1 s is its own: load 1.0
@@ -555,10 +560,10 @@ TEST(WorkerPool, ABackgroundTaskRestsByTheCpuItUsed) {
 TEST(WorkerPool, ALoopAndThePoolShareOneGate) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGates gates({}, even_share(), &time, cpu.process_source());
+  ClassGates gates(&time, {}, even_share(), cpu.process_source());
   auto& gate = gates.gate(WorkClass::speculative);
   gate.set_contended([] { return true; });
-  WorkerPool pool(one_thread(), gates, nullptr, &time, cpu.thread_source());
+  WorkerPool pool(one_thread(), gates, &time, nullptr, cpu.thread_source());
   pool.start();
   gate.started();
   time.advance(30ms);
@@ -573,8 +578,8 @@ TEST(WorkerPool, ALoopAndThePoolShareOneGate) {
 
 // Foreground work queued in the pool contends with the background gates until it ends.
 TEST(WorkerPool, QueuedForegroundContendsWithTheBackgroundGates) {
-  ClassGates gates;
-  WorkerPool pool(one_thread(), gates);
+  ClassGates gates(&real_time);
+  WorkerPool pool(one_thread(), gates, &real_time);
   pool.start();
   test::Gate held;
   test::GateOpener opener(held);
@@ -590,9 +595,9 @@ TEST(WorkerPool, QueuedForegroundContendsWithTheBackgroundGates) {
 TEST(WorkerPool, ABackgroundTaskIsAskedToYieldAtItsSlicesEnd) {
   test::SteppedTime time;
   FakeCpu cpu;
-  ClassGates gates({}, even_share(), &time, cpu.process_source());
+  ClassGates gates(&time, {}, even_share(), cpu.process_source());
   gates.gate(WorkClass::speculative).set_contended([] { return true; });
-  WorkerPool pool(one_thread(), gates, nullptr, &time, cpu.thread_source());
+  WorkerPool pool(one_thread(), gates, &time, nullptr, cpu.thread_source());
   pool.start();
   std::promise<std::pair<bool, bool>> asked;
   ASSERT_TRUE(pool.submit(of(FrameType::speculative),
@@ -613,8 +618,8 @@ TEST(WorkerPool, ABackgroundTaskIsAskedToYieldAtItsSlicesEnd) {
 // is (Lugh's review).
 TEST(WorkerPool, ATaskAndItsCompletionMayOwnWhatCannotBeCopied) {
   Executor executor;
-  ClassGates gates;
-  WorkerPool pool(one_thread(), gates);
+  ClassGates gates(&real_time);
+  WorkerPool pool(one_thread(), gates, &real_time);
   pool.start();
   auto secret = std::make_unique<int>(7);
   auto witness = std::make_unique<int>(9);
@@ -635,8 +640,8 @@ TEST(WorkerPool, ATaskAndItsCompletionMayOwnWhatCannotBeCopied) {
 // A task that throws is told as faulted, and the pool goes on.
 TEST(WorkerPool, AThrowingTaskIsToldAndThePoolGoesOn) {
   Executor executor;
-  ClassGates gates;
-  WorkerPool pool(one_thread(), gates);
+  ClassGates gates(&real_time);
+  WorkerPool pool(one_thread(), gates, &real_time);
   pool.start();
   std::promise<WorkerPool::Ended> ended;
   ASSERT_TRUE(pool.submit(
@@ -657,8 +662,8 @@ TEST(WorkerPool, AThrowingTaskIsToldAndThePoolGoesOn) {
 // Stopping ends what is queued as stopped, told on each caller's executor.
 TEST(WorkerPool, StoppingEndsQueuedTasksAsStopped) {
   Executor executor;
-  ClassGates gates;
-  WorkerPool pool(one_thread(), gates);
+  ClassGates gates(&real_time);
+  WorkerPool pool(one_thread(), gates, &real_time);
   pool.start();
   test::Gate held;
   test::GateOpener opener(held);

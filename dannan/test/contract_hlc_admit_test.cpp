@@ -99,6 +99,29 @@ TEST(HlcAdmit, ReceivingNeverThrowsWhileOutOfBounds) {
   EXPECT_GT(f.clock.now(), before);
 }
 
+// This node's clock was far fast and is right again, so its wall judges others' stamps as before. Its
+// own last stamp is later than theirs, and none is issued: receiving hands out no stamp too far ahead
+// for a peer to take, raises no ceiling, and never throws.
+TEST(HlcAdmit, ANodeWhoseOwnStampsAreTooFarAheadStillJudgesOthers) {
+  Fixture f;
+  f.wall.advance(60s);
+  const auto fast = f.clock.now();
+  f.wall.advance(-60s);
+  const auto held = f.ceiling.held;
+  const auto admitted = f.clock.admit(f.ahead_by(1s), "peer-a");
+  EXPECT_EQ(admitted.verdict, AdmitVerdict::admitted) << admitted.reason;
+  EXPECT_TRUE(admitted.receipt.merged);
+  EXPECT_EQ(admitted.receipt.local, fast) << "no stamp was made for the receipt";
+  Admission refused;
+  ASSERT_NO_THROW(refused = f.clock.admit(f.ahead_by(30s), "peer-a"));
+  EXPECT_EQ(refused.verdict, AdmitVerdict::ahead);
+  EXPECT_EQ(refused.receipt.local, fast);
+  EXPECT_NO_THROW((void)f.clock.receive(f.ahead_by(1s)));
+  EXPECT_EQ(f.ceiling.held, held);
+  f.wall.advance(60s);
+  EXPECT_GT(f.clock.now(), fast);
+}
+
 TEST(HlcAdmit, VerdictsHaveNames) {
   EXPECT_STREQ(admit_verdict_name(AdmitVerdict::admitted), "admitted");
   EXPECT_STREQ(admit_verdict_name(AdmitVerdict::ahead), "ahead");

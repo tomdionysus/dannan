@@ -19,6 +19,8 @@
 #include <variant>
 #include <vector>
 
+#include "dannan/export.h"
+
 namespace dannan::dns {
 
 /// A record type.
@@ -45,10 +47,10 @@ enum class Type : uint16_t {
   naptr = 35
 };
 /// "A", "AAAA", "SRV", or "TYPE<n>".
-std::string type_name(Type type);
+DANNAN_API std::string type_name(Type type);
 
 /// An SRV record's data (RFC 2782).
-struct Srv {
+struct DANNAN_API Srv {
   /// Lower is tried first.
   uint16_t priority = 0;
   /// Among equal priorities, the share of choices.
@@ -61,7 +63,7 @@ struct Srv {
   bool operator==(const Srv&) const = default;
 };
 /// A NAPTR record's data (RFC 3403).
-struct Naptr {
+struct DANNAN_API Naptr {
   /// Lower is used first.
   uint16_t order = 0;
   /// Among equal orders, lower first.
@@ -78,7 +80,7 @@ struct Naptr {
   bool operator==(const Naptr&) const = default;
 };
 /// An MX record's data.
-struct Mx {
+struct DANNAN_API Mx {
   /// Lower first.
   uint16_t preference = 0;
   /// The mail host.
@@ -87,7 +89,7 @@ struct Mx {
   bool operator==(const Mx&) const = default;
 };
 /// An SOA record's data; its minimum bounds a negative answer's life (RFC 2308).
-struct Soa {
+struct DANNAN_API Soa {
   /// The primary server.
   std::string mname;
   /// The administrator's mailbox, as a name.
@@ -106,14 +108,14 @@ struct Soa {
   bool operator==(const Soa&) const = default;
 };
 /// A TXT record's strings, in order.
-struct Txt {
+struct DANNAN_API Txt {
   /// Each character-string.
   std::vector<std::string> strings;
   /// Equal field by field.
   bool operator==(const Txt&) const = default;
 };
 /// A record of a type not read: its data as it came.
-struct Other {
+struct DANNAN_API Other {
   /// The record's data.
   std::vector<uint8_t> bytes;
   /// Equal field by field.
@@ -122,7 +124,7 @@ struct Other {
 
 /// One resource record: its owner (lower case, no trailing dot), its type, its TTL and its data.
 /// A, AAAA: an address; CNAME, NS, PTR: a name; and the rest by type.
-struct Record {
+struct DANNAN_API Record {
   /// Its owner.
   std::string name;
   /// Its type.
@@ -150,7 +152,7 @@ enum class Rcode : uint8_t {
 };
 
 /// A reply.
-struct Message {
+struct DANNAN_API Message {
   /// Its id: a reply carries the query's.
   uint16_t id = 0;
   /// A reply, not a query.
@@ -174,28 +176,28 @@ struct Message {
 };
 
 /// A reply that does not parse, saying where.
-class WireError : public std::runtime_error {
+class DANNAN_API WireError : public std::runtime_error {
  public:
   /// With where and what.
   using std::runtime_error::runtime_error;
 };
 
 /// A name as compared and cached: lower case, without the trailing dot.
-std::string canonical(std::string_view name);
+DANNAN_API std::string canonical(std::string_view name);
 
 /// A query: one question, recursion desired.
 /// @throws std::invalid_argument for a name that cannot be encoded (a label over 63 bytes, the
 ///   whole over 253, or an empty label).
-std::vector<uint8_t> encode_query(uint16_t id, std::string_view name, Type type);
+DANNAN_API std::vector<uint8_t> encode_query(uint16_t id, std::string_view name, Type type);
 
 /// Reads a message: its header, one question, its answer and authority sections (the additional
 /// section is not read).
 /// @throws WireError for anything malformed: a section past the end, a label over 63 bytes, a name
 ///   over 255, a compression pointer forward or into itself, a record's data shorter than its type
 ///   needs, or more than one question.
-Message decode_message(std::span<const uint8_t> bytes);
+DANNAN_API Message decode_message(std::span<const uint8_t> bytes);
 
 /// The name a reverse lookup asks for: "4.3.2.1.in-addr.arpa", or IPv6's nibbles under ip6.arpa.
-std::string reverse_name(const boost::asio::ip::address& address);
+DANNAN_API std::string reverse_name(const boost::asio::ip::address& address);
 
 }  // namespace dannan::dns

@@ -13,13 +13,15 @@
 #include <string>
 #include <vector>
 
+#include "dannan/export.h"
 #include "dannan/sched/retry.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/supervise/subsystem.h"
 #include "dannan/supervise/supervised.h"
 
 namespace dannan::supervise {
 
-struct SubsystemStatus {
+struct DANNAN_API SubsystemStatus {
   std::string name;
   SubsystemState state = SubsystemState::unavailable;
   size_t restart_count = 0;
@@ -28,13 +30,14 @@ struct SubsystemStatus {
 
 using SubsystemFactory = std::function<std::unique_ptr<Subsystem>(const SubsystemContext&)>;
 
-struct SupervisorOptions {
+struct DANNAN_API SupervisorOptions {
   // Where the lifecycle threads' faults are recorded; none, nowhere readable.
   SupervisedThreads* threads = nullptr;
-  // Where the plugins and their faults are journalled; none, nowhere.
+  // Where the plugins and their faults are journalled. Required; null is std::invalid_argument.
   std::shared_ptr<status::LogSink> log;
-  // Where plugins (.so, .dylib) are found; a missing directory loads none.
-  std::filesystem::path plugin_dir;
+  /// Where plugins (.so, .dylib) are found, listed through its file system; empty, or a missing
+  /// directory, loads none.
+  storage::Location plugins;
   // The hosted system's names: the entry symbol its plugins export, and the
   // build identity they must carry.
   std::string entry_symbol = "dannan_subsystem_entry";
@@ -43,7 +46,7 @@ struct SupervisorOptions {
   std::string system_name;
   std::string build_identity;
   sched::RetryPolicy policy;
-  const contract::TimeSource* time = &contract::steady_time_source();
+  const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
 };
 
 // Owns every subsystem's lifecycle, plugin or built in: loads plugins and
@@ -51,7 +54,7 @@ struct SupervisorOptions {
 // start and any fault reported later under the retry policy, disabling a
 // subsystem that fails too often. A failure degrades that subsystem; the
 // process stays up. One lifecycle thread per subsystem.
-class Supervisor {
+class DANNAN_API Supervisor {
  public:
   struct Entry;
   explicit Supervisor(SupervisorOptions options);

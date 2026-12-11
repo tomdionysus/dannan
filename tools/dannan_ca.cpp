@@ -9,7 +9,9 @@
 // never on a node (TODO/2026-11-04-identity.md, section 4). The CA's key
 // is held in key custody under the CA's directory, sealed under a systemd
 // credential or a passphrase, never on disk in clear; the CA's certificate
-// is <dir>/ca.pem.
+// is <dir>/ca.pem. It signs through the Suite: the key is the Suite's
+// identity algorithm, and certificates and revocations are its
+// Certificates'.
 //
 //   dannan-ca init   --dir DIR --name NAME KEY [--days N]
 //       makes the CA; under a credential, prints the new root (hex) for
@@ -26,19 +28,22 @@
 // KEY is --passphrase-env VAR (the passphrase in that environment
 // variable) or --credential NAME [--credentials-dir DIR].
 
+#include <array>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <map>
 #include <string>
 
+#include "dannan/config/environment.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/certificate.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/durable_file.h"
 #include "dannan/identity/key_custody.h"
+#include "dannan/storage/file_system.h"
 
 namespace {
 
@@ -64,17 +69,13 @@ std::string need(const std::map<std::string, std::string>& options, const std::s
   return found->second;
 }
 
-identity::KeySource key_source(const std::map<std::string, std::string>& options) {
-  if (const auto env = options.find("passphrase-env"); env != options.end()) {
-    const char* value = std::getenv(env->second.c_str());
-    if (!value || !*value) throw std::runtime_error("the passphrase variable " + env->second + " is empty");
-    const std::string passphrase(value);
-    return identity::KeySource::typed_passphrase(
-        [passphrase] { return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(passphrase.data()), passphrase.size())); });
-  }
+identity::KeySource key_source(const std::map<std::string, std::string>& options, const config::Environment& environment) {
+  if (const auto variable = options.find("passphrase-env"); variable != options.end())
+    return identity::KeySource::passphrase_variable(environment, variable->second);
   if (const auto credential = options.find("credential"); credential != options.end()) {
-    const auto directory = options.contains("credentials-dir") ? std::filesystem::path(options.at("credentials-dir")) : std::filesystem::path();
-    return identity::KeySource::systemd_credential(credential->second, directory);
+    if (const auto directory = options.find("credentials-dir"); directory != options.end())
+      return identity::KeySource::systemd_credential(credential->second, std::filesystem::path(directory->second));
+    return identity::KeySource::systemd_credential(credential->second, environment);
   }
   throw std::runtime_error("the CA key's source: --passphrase-env VAR or --credential NAME");
 }
@@ -86,10 +87,15 @@ identity::Certificate read_certificate(const std::filesystem::path& path) {
   return identity::Certificate::from_pem(pem);
 }
 
-identity::CertificateAuthority open_ca(const std::map<std::string, std::string>& options) {
+// The CA as dannan-ca holds it: its key in custody and its certificate.
+struct Ca {
+  identity::KeyCustody custody;
+  identity::Certificate certificate;
+};
+
+Ca open_ca(storage::FileSystem& files, const std::map<std::string, std::string>& options, const config::Environment& environment, const crypto::Suite& suite) {
   const std::filesystem::path dir = need(options, "dir");
-  auto custody = identity::KeyCustody::open(dir, key_source(options));
-  return identity::CertificateAuthority(custody.node_key(), read_certificate(dir / "ca.pem"));
+  return {identity::KeyCustody::open(files, dir, key_source(options, environment), suite), read_certificate(dir / "ca.pem")};
 }
 
 identity::NodeId node_of(const std::map<std::string, std::string>& options) {
@@ -98,10 +104,11 @@ identity::NodeId node_of(const std::map<std::string, std::string>& options) {
   return *id;
 }
 
-uint64_t serial_of(const std::map<std::string, std::string>& options) {
+uint64_t serial_of(const std::map<std::string, std::string>& options, crypto::Entropy& entropy) {
   if (const auto given = options.find("serial"); given != options.end()) return std::stoull(given->second);
   // Random, 63 bits: positive in X.509, and never two alike in practice.
-  const auto bytes = identity::random_bytes(8);
+  std::array<uint8_t, 8> bytes{};
+  entropy.fill(bytes);
   uint64_t out = 0;
   for (const auto byte : bytes) out = (out << 8) | byte;
   return (out >> 1) | 1;
@@ -129,6 +136,11 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string command = argv[1];
+  // The stack's Suite: the CA and node keys are ML-DSA-65.
+  const crypto::openssl::StandardSuite crypto;
+  const auto& suite = crypto.suite();
+  storage::PosixFileSystem files;
+  const config::ProcessEnvironment environment;
   try {
     if (command == "show") {
       if (argc != 3) throw std::runtime_error("usage: dannan-ca show FILE");
@@ -140,8 +152,8 @@ int main(int argc, char** argv) {
         std::printf("certificate\n  subject %s\n  %s\n  serial %llu\n  valid %s to %s\n  fingerprint %s\n", cert.subject().c_str(),
                     cert.is_ca() ? "a CA" : ("node " + (cert.node_id() ? identity::to_string(*cert.node_id()) : std::string("none"))).c_str(),
                     static_cast<unsigned long long>(cert.serial()), date(cert.not_before_unix_ms()).c_str(), date(cert.not_after_unix_ms()).c_str(),
-                    identity::hex(cert.fingerprint()).c_str());
-        if (cert.is_ca()) std::printf("  cluster %s\n", identity::hex(identity::cluster_id_of(cert)).c_str());
+                    identity::hex(cert.fingerprint(suite.hash)).c_str());
+        if (cert.is_ca()) std::printf("  cluster %s\n", identity::hex(identity::cluster_id_of(cert, suite.hash)).c_str());
         return 0;
       }
       const auto revocations = identity::decode_revocations(std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
@@ -157,30 +169,31 @@ int main(int argc, char** argv) {
       const auto name = need(options, "name");
       if (std::filesystem::exists(dir / "ca.pem")) throw std::runtime_error("a CA already exists in " + dir.string() + ": it is never replaced");
       // The root of a new credential stays in memory, never on disk in clear.
-      auto [custody, root] = identity::KeyCustody::create_and_open(dir, key_source(options));
-      const auto ca = identity::CertificateAuthority::create(name, now_ms(), custody.node_key(), days(options, identity::default_ca_validity));
-      identity::durable_create_file(dir / "ca.pem", ca.certificate().pem());
+      auto [custody, root] = identity::KeyCustody::create_and_open(files, dir, key_source(options, environment), suite);
+      const auto ca = suite.certificates.make_ca(suite.identity, custody.node_key(), name, {now_ms(), days(options, identity::default_ca_validity)});
+      identity::durable_create_file(dir / "ca.pem", ca.pem(), files);
       std::fprintf(stderr, "dannan-ca: CA \"%s\" made in %s, cluster %s\n", name.c_str(), dir.string().c_str(),
-                   identity::hex(identity::cluster_id_of(ca.certificate())).c_str());
+                   identity::hex(identity::cluster_id_of(ca, suite.hash)).c_str());
       // The root goes to stdout, for `systemd-creds encrypt`, and nowhere
       // else.
       if (root) std::printf("%s\n", identity::hex(root->reveal()).c_str());
       return 0;
     }
     if (command == "issue") {
-      const auto ca = open_ca(options);
+      const auto ca = open_ca(files, options, environment, suite);
       const auto key = identity::unhex(need(options, "public-key"));
       if (!key) throw std::runtime_error("--public-key is hex");
-      const auto cert = ca.issue(node_of(options), *key, serial_of(options), now_ms(), days(options, identity::default_node_validity));
+      const auto cert = suite.certificates.issue_node(suite.identity, ca.custody.node_key(), ca.certificate, node_of(options), *key,
+                                                      serial_of(options, suite.entropy), {now_ms(), days(options, identity::default_node_validity)});
       std::printf("%s", cert.pem().c_str());
       return 0;
     }
     if (command == "revoke") {
-      const auto ca = open_ca(options);
+      const auto ca = open_ca(files, options, environment, suite);
       const auto serial = options.contains("serial") ? std::stoull(options.at("serial")) : 0;
-      const auto revocation = ca.revoke(node_of(options), serial, now_ms(), need(options, "reason"));
+      const auto revocation = suite.certificates.revoke(suite.identity, ca.custody.node_key(), node_of(options), serial, now_ms(), need(options, "reason"));
       const auto encoded = identity::encode_revocations({revocation});
-      identity::durable_create_file(need(options, "out"), std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
+      identity::durable_create_file(need(options, "out"), std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()), files);
       return 0;
     }
     throw std::runtime_error("unknown command " + command);

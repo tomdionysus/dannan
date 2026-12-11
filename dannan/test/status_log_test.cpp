@@ -69,36 +69,62 @@ TEST(ScopedLogger, AChildNamesThePartOfItsComponent) {
   EXPECT_EQ(sink->lines[0], "WARN net.client: x");
 }
 
-TEST(ScopedLogger, RefusesToLogNowhere) { EXPECT_THROW(ScopedLogger(nullptr, "net"), std::invalid_argument); }
+// Named by its scope, so whoever wired a component without a log is told which.
+TEST(ScopedLogger, RefusesToLogNowhere) {
+  try {
+    const ScopedLogger logger(nullptr, "net.client");
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("\"net.client\""), std::string::npos) << refused.what();
+  }
+}
+
+TEST(NullSink, TakesNothingAtAnyLevel) {
+  NullSink sink;
+  for (const auto level : {LogLevel::all, LogLevel::debug, LogLevel::info, LogLevel::warn, LogLevel::error}) {
+    EXPECT_FALSE(sink.enabled(level));
+    sink.write(level, "net", "nowhere");
+  }
+}
+
+const contract::SystemWallClock real_wall;
+
+// 2026-11-03T18:40:01Z, whatever the machine's own clock says.
+class FixedWall final : public contract::WallClock {
+ public:
+  uint64_t unix_ms() const noexcept override { return 1'793'731'201'000; }
+};
 
 TEST(ConsoleSink, EnablesItsLevelAndAbove) {
-  const ConsoleSink sink(LogLevel::warn);
+  const ConsoleSink sink(real_wall, LogLevel::warn);
   EXPECT_FALSE(sink.enabled(LogLevel::info));
   EXPECT_TRUE(sink.enabled(LogLevel::warn));
   EXPECT_TRUE(sink.enabled(LogLevel::error));
-  EXPECT_TRUE(ConsoleSink(LogLevel::all).enabled(LogLevel::all));
+  EXPECT_TRUE(ConsoleSink(real_wall, LogLevel::all).enabled(LogLevel::all));
 }
 
 // The text sink: UTC time, level, scope and message on one line.
 TEST(ConsoleSink, WritesOneLinePerRecord) {
+  const FixedWall wall;
   std::ostringstream out;
-  ConsoleSink sink(LogLevel::info, &out);
+  ConsoleSink sink(wall, LogLevel::info, &out);
   ScopedLogger(std::shared_ptr<LogSink>(&sink, [](LogSink*) {}), "net").warn("a peer left");
-  EXPECT_TRUE(std::regex_match(out.str(), std::regex(R"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ WARN net: a peer left\n)"))) << out.str();
+  EXPECT_EQ(out.str(), "2026-11-03 18:40:01Z WARN net: a peer left\n");
 }
 
 // The JSON sink: one object per line for a shipper, the same time and
 // filtering, the message escaped as JSON requires.
 TEST(JsonSink, WritesOneObjectPerLineEscaped) {
+  const FixedWall wall;
   std::ostringstream out;
-  auto sink = std::make_shared<JsonSink>(LogLevel::info, &out);
+  auto sink = std::make_shared<JsonSink>(wall, LogLevel::info, &out);
   const ScopedLogger logger(std::shared_ptr<LogSink>(sink.get(), [](LogSink*) {}), "lugh.oauth");
   logger.debug("not written");
   logger.error("a \"quoted\" \\ path\nand a tab\t and \x01");
   EXPECT_TRUE(std::regex_match(
       out.str(),
       std::regex(
-          R"re(\{"time":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ","level":"ERROR","scope":"lugh\.oauth","message":"a \\"quoted\\" \\\\ path\\nand a tab\\t and \\u0001"\}\n)re")))
+          R"re(\{"time":"2026-11-03T18:40:01Z","level":"ERROR","scope":"lugh\.oauth","message":"a \\"quoted\\" \\\\ path\\nand a tab\\t and \\u0001"\}\n)re")))
       << out.str();
 }
 
@@ -132,7 +158,7 @@ class Held final : public LogSink {
 // count is written through after what was queued, in order.
 TEST(AsyncSink, NeverWaitsOnItsSinkAndReportsWhatItDropped) {
   auto inner = std::make_shared<Held>();
-  AsyncSink sink(inner, 4);
+  AsyncSink sink(inner, real_wall, 4);
   // Opened before the stage joins its thread, however the test leaves.
   test::GateOpener opener(inner->gate);
   EXPECT_TRUE(sink.enabled(LogLevel::info));
@@ -162,11 +188,28 @@ TEST(AsyncSink, NeverWaitsOnItsSinkAndReportsWhatItDropped) {
   EXPECT_EQ(sink.dropped(), 3u);
 }
 
+// A record's time, and the dropped line's, are the clock's the stage was given.
+TEST(AsyncSink, StampsByTheClockItIsGiven) {
+  const FixedWall wall;
+  auto inner = std::make_shared<Held>();
+  AsyncSink sink(inner, wall, 1);
+  test::GateOpener opener(inner->gate);
+  sink.write(LogLevel::info, "net", "record 0");
+  ASSERT_TRUE(inner->gate.wait_for_entries(1));
+  sink.write(LogLevel::info, "net", "record 1");
+  sink.write(LogLevel::info, "net", "dropped");
+  inner->gate.open();
+  sink.flush();
+  const std::chrono::system_clock::time_point at{std::chrono::milliseconds(wall.unix_ms())};
+  EXPECT_EQ(inner->taken().back(), "WARN log: dropped 1 record(s): the log queue was full");
+  EXPECT_EQ(inner->stamped(), (std::vector<std::chrono::system_clock::time_point>(3, at)));
+}
+
 // Asked to block (0.13.0, the audit), a writer that finds the queue full waits for room, and
 // nothing is dropped.
 TEST(AsyncSink, MayBlockRatherThanDrop) {
   auto inner = std::make_shared<Held>();
-  AsyncSink sink(inner, 2, AsyncSink::OnFull::block);
+  AsyncSink sink(inner, real_wall, 2, AsyncSink::OnFull::block);
   test::GateOpener opener(inner->gate);
   sink.write(LogLevel::info, "net", "record 0");
   ASSERT_TRUE(inner->gate.wait_for_entries(1));
@@ -191,22 +234,22 @@ TEST(AsyncSink, WritesWhatIsQueuedWhenDestroyed) {
   auto inner = std::make_shared<Held>();
   inner->gate.open();
   {
-    AsyncSink sink(inner, 64);
+    AsyncSink sink(inner, real_wall, 64);
     for (int i = 0; i < 20; ++i) sink.write(LogLevel::info, "net", "record " + std::to_string(i));
   }
   const auto lines = inner->taken();
   ASSERT_EQ(lines.size(), 20u);
   EXPECT_EQ(lines.back(), "INFO net: record 19");
-  EXPECT_THROW(AsyncSink(nullptr), std::invalid_argument);
-  EXPECT_THROW(AsyncSink(inner, 0), std::invalid_argument);
+  EXPECT_THROW(AsyncSink(nullptr, real_wall), std::invalid_argument);
+  EXPECT_THROW(AsyncSink(inner, real_wall, 0), std::invalid_argument);
 }
 
 TEST(LogFormat, ParsesTextAndJsonInAnyCase) {
   EXPECT_EQ(parse_log_format("text"), LogFormat::text);
   EXPECT_EQ(parse_log_format("JSON"), LogFormat::json);
   EXPECT_THROW(parse_log_format("xml"), std::invalid_argument);
-  EXPECT_NE(dynamic_cast<JsonSink*>(console_sink(LogFormat::json, LogLevel::info).get()), nullptr);
-  EXPECT_NE(dynamic_cast<ConsoleSink*>(console_sink(LogFormat::text, LogLevel::info).get()), nullptr);
+  EXPECT_NE(dynamic_cast<JsonSink*>(console_sink(LogFormat::json, LogLevel::info, real_wall).get()), nullptr);
+  EXPECT_NE(dynamic_cast<ConsoleSink*>(console_sink(LogFormat::text, LogLevel::info, real_wall).get()), nullptr);
 }
 
 }  // namespace

@@ -105,7 +105,8 @@ foreground class (a client waits on them). One message carries every name of one
   its store must refuse to answer until it has caught up, by reading each name at a
   majority of the other replicas. Dannan offers the catch-up read; the store's `ready()`
   says when it may vote. A node that votes with lost state can commit two values for one
-  name, so this rule is the store's contract, tested.
+  name, so this rule is the store's contract, tested. Since 0.15.0 it also waits 11 s first, so that
+  no proposer still counts a promise it forgot (`2026-11-29-register-layer.md`, section 5).
 - Ballots carry the durability epoch, so a restart never reuses one even with its
   counter lost.
 
@@ -144,6 +145,9 @@ foreground class (a client waits on them). One message carries every name of one
   owner order greater than the base's; the owner passes its orders through for the check,
   which the tests make. Dannan cannot prevent a reduction that breaks this; the contract
   states it.
+  A store that merges the value it is given into the one it holds replaces it instead where the state says
+  `replaces` (0.15.0): what it holds is from before the slot moved, and the name may have been forgotten since.
+  A merge write counts as replicated only on a replica whose state has the `set_version` of the serving set.
 - **The store's own catch-up** (ask C). A restarted store catches up however it chooses
   (Mimir transfers a shard's state from a replica) and says through `ready()` when it may
   vote; the per-name majority read is the default helper, not assumed.
@@ -369,6 +373,28 @@ record anywhere and meets the same gap. the maintainer chose the fix below over 
 6. **Founding** is a plain change with no names on the genesis set, once per slot. It
    records the genesis set as settled at each genesis acceptor.
 
+7. **Writers give way to a move that is under way** (0.15.0). A transfer passes every ballot in the slot and
+   any plain change passes the transfer's, so a busy slot's writers could starve a move for seconds
+   (measured: three writers, 0.3 to 4.2 s). Each acceptor judges it by what it sees itself:
+   - It notes, per slot, the move's version and ballot, and holds the slot for `move_hold` (500 ms) from
+     the first prepare of the transfer.
+   - A step of the move renews the hold: its accept taken, or a promise given after a
+     refusal for a ballot while the hold stands.
+   - Meanwhile a plain prepare it would have promised is refused, whatever its ballot, and so is an accept
+     on the fast path. An accept whose prepare was promised before goes through. A settle ends the hold, and so does a plain
+     accept on the move's new set, which proves that the move is over.
+   - A move that takes no step is passed when its hold ends, its driver dead or its joining nodes out of
+     reach. Tried again, it holds the slot once in eight holds, so it does not keep writers out.
+   - A fetch is no step: only the acceptor it asks sees it, which is never a majority. So a move whose
+     values take longer than the hold to fetch or send can still be passed; seeding first keeps them out of
+     it, and the hold is a setting.
+   - The note is in memory only. A restart forgets it, which costs the move its turn and nothing else, as no
+     safety rests on it. Nothing of it is on the wire: the refusal is the usual one, naming a higher ballot.
+
+   The slot's promise cannot serve for this: it outlives a settled move, and a writer that never met the move
+   would pass it anyway. A plain change on the new set that meets the unsettled move waits too, so the move
+   ends by its first driver; once the hold is over, that change finishes the move as before.
+
 Why it holds:
 - A plain commit on X needs a settled record of X in its majority. A record is settled only
   after a transfer committed on majorities of both sets (or at founding).
@@ -531,6 +557,17 @@ tombstone; once every acceptor of the set holds the tombstone, the proposer rais
 ballot counter past it and the acceptors remove the name. Until every acceptor has it, the
 tombstone stays. `forget(space, names, replicas, ...)` does this; in 0.9.0's design now, as
 Mimir's store contract depends on it, even if the helper comes after the primitive.
+
+A node that has left the set is not asked, so a forgotten name's old value may stay there. It does
+not come back with the node (0.15.0). Each state carries the version of the set it was accepted under,
+and one of an older set than the request's is answered as never accepted. A node that a move leaves out
+keeps the old set's version on what it accepts of the move, as it is in no newer set; an unfinished move
+made again asks it by that version, or its value would be missed. A committed move puts every
+live name on a majority of its new set, so nothing committed is lost. And a move's accept goes to its
+joining nodes only once a majority of the old set has taken it, so a joining node holds nothing the old
+set can still forget. And a finished move made again by a member of the old set that missed it counts
+only the nodes that have the new set recorded, as soon as one of them says that the move is settled:
+forgetting a name settles every replica of the set, so any quorum after it has one that says so.
 
 ## Where a persisting store lives (Dagda's answer to question 3)
 

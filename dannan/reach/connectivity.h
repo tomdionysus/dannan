@@ -16,6 +16,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/net/client.h"
 #include "dannan/reach/external_ip.h"
@@ -23,7 +24,7 @@
 
 namespace dannan::reach {
 
-struct ConnectivityConfig {
+struct DANNAN_API ConnectivityConfig {
   struct Upnp {
     bool enabled = false;
     // Zero: the same as the internal port.
@@ -44,6 +45,9 @@ struct ConnectivityConfig {
     AddressFamily family = AddressFamily::any;
     // The service the built-in lookup asks (0.13.0, the audit); empty: icanhazip.com.
     std::string host;
+    /// Refuses the built-in lookup's classical certificate (cluster.tls.relaxations.reach.external_ip.refuse,
+    /// 0.15.0); false: taken, and WARNed at each lookup.
+    bool refuse_classical = false;
   } external_ip;
   struct Check {
     bool enabled = false;
@@ -54,7 +58,7 @@ struct ConnectivityConfig {
 // A NAT gateway's port mapping service (UPnP IGD), behind an interface so a
 // node is tested against a fake. Implementations may wait on the network
 // within the timeouts they are given; never called concurrently.
-class Gateway {
+class DANNAN_API Gateway {
  public:
   struct Session {
     bool usable = false;  // connected
@@ -91,9 +95,9 @@ using SelfProbe = std::function<bool(const net::Endpoint& endpoint, std::chrono:
 
 // A TCP connect to the endpoint, every resolved address in turn, within the
 // timeout.
-bool tcp_self_probe(const net::Endpoint& endpoint, std::chrono::milliseconds timeout, std::string& error);
+DANNAN_API bool tcp_self_probe(const net::Endpoint& endpoint, std::chrono::milliseconds timeout, std::string& error);
 
-struct UpnpStatus {
+struct DANNAN_API UpnpStatus {
   bool enabled = false;
   bool support_built = false;
   bool gateway_found = false;
@@ -115,12 +119,12 @@ struct UpnpStatus {
 };
 
 // An address and when it was last seen.
-struct ObservedAddress {
+struct DANNAN_API ObservedAddress {
   std::string address;
   uint64_t observed_unix_ms = 0;
 };
 
-struct ExternalIpStatus {
+struct DANNAN_API ExternalIpStatus {
   bool enabled = false;
   bool attempted = false;
   // The address advertised: IPv4 when one was found, else IPv6.
@@ -133,7 +137,7 @@ struct ExternalIpStatus {
   std::string error;
 };
 
-struct PublicConnectivityStatus {
+struct DANNAN_API PublicConnectivityStatus {
   net::Endpoint configured;
   net::Endpoint advertised;
   // configured, upnp, external_ip, upnp+external_ip.
@@ -153,10 +157,10 @@ struct PublicConnectivityStatus {
 // at a time; status() never waits on one (the work lock is taken before the
 // status lock, never inside it). A null gateway, lookup or probe is a
 // feature not built.
-class PublicConnectivity {
+class DANNAN_API PublicConnectivity {
  public:
   PublicConnectivity(ConnectivityConfig config, identity::NodeId node, net::Endpoint configured, std::shared_ptr<Gateway> gateway, ExternalIpLookup lookup,
-                     SelfProbe probe, const contract::WallClock* wall = &contract::system_wall_clock(), std::shared_ptr<status::LogSink> log = nullptr);
+                     SelfProbe probe, const contract::WallClock* wall, std::shared_ptr<status::LogSink> log);
   ~PublicConnectivity();
   PublicConnectivity(const PublicConnectivity&) = delete;
   PublicConnectivity& operator=(const PublicConnectivity&) = delete;

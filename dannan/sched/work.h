@@ -16,6 +16,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 
 namespace dannan::sched {
@@ -34,8 +35,8 @@ enum class FrameType : uint8_t {
 };
 
 // The frame type a wire byte names, or none for any other value.
-std::optional<FrameType> decode_frame_type(uint8_t value) noexcept;
-const char* frame_type_name(FrameType) noexcept;
+DANNAN_API std::optional<FrameType> decode_frame_type(uint8_t value) noexcept;
+DANNAN_API const char* frame_type_name(FrameType) noexcept;
 
 // Order on a transport queue, lower first: control, foreground, read-ahead,
 // loader, speculative (laws 1 to 4).
@@ -93,7 +94,7 @@ constexpr FrameType frame_for(WorkClass work) noexcept {
   return FrameType::speculative;
 }
 
-const char* work_class_name(WorkClass) noexcept;
+DANNAN_API const char* work_class_name(WorkClass) noexcept;
 
 // What an operation may wait on, declared on its contract beside the
 // operation (`static constexpr Waits x_waits`). `locks` means it takes a lock
@@ -131,7 +132,7 @@ enum class ThreadSafety : uint8_t { thread_safe, single_owner };
 
 // Who is asking, what class of work it is, what it may wait on, until when,
 // and whether they have given up.
-class WorkContext {
+class DANNAN_API WorkContext {
  public:
   // `origin` names who is asking, a string with static storage the wait
   // guard reports. `allowed` narrows what the work may wait on; it never
@@ -167,7 +168,7 @@ class WorkContext {
 // declares a device or network wait. One per node, handed to the components
 // that check. A refusal is counted every time and reported once per (origin,
 // operation); tests set throw_on_violation.
-class WaitGuard {
+class DANNAN_API WaitGuard {
  public:
   enum class Mode { record, throw_on_violation };
 

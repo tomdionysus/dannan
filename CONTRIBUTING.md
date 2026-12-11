@@ -53,7 +53,7 @@ which discipline it follows.
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDANNAN_BUILD_TESTING=ON \
-  -DDANNAN_WARNINGS_AS_ERRORS=ON -DCMAKE_PREFIX_PATH="/opt/local/libexec/boost/1.88;/opt/local"
+  -DDANNAN_WARNINGS_AS_ERRORS=ON
 cmake --build build -j8
 ./build/dannan_tests
 ```
@@ -64,13 +64,17 @@ target file as its own binary, `build/dannan_fuzz_<target>`: a libFuzzer
 fuzzer under a clang that has libFuzzer, otherwise a replay driver over files
 (`build/dannan_fuzz_records corpus/`).
 
-Run the test binaries rather than `ctest`. The laptop takes every dependency from
-MacPorts. Hosted CI (`.github/workflows/ci.yml`) runs each step of
+Where the dependencies are not on the default path, the README says what to pass.
+Run the test binaries rather than `ctest`. Hosted CI (`.github/workflows/ci.yml`) runs each step of
 `tools/ci.sh` on Debian 13, as the nodes have it, on x86-64 and arm64: the
 header and format check, release builds with g++ and clang, ASan with UBSan,
 TSan, the installed package's consumer, coverage to Codecov, and the Debian
-packages, linted; and a build and test on macOS. CodeQL analyses every push. Any step runs the same in a
-`debian:trixie` container: `tools/ci.sh <step>`. Locally, sanitizers run before
+packages, linted. CodeQL analyses each push to `main`, and weekly. Any step runs the same in a
+`debian:trixie` container: `tools/ci.sh <step>`. A container started at a raised
+niceness needs `--cap-add SYS_NICE --userns=host`, or the deb step's suite fails on
+`Command.ItRunsAtItsNiceValue`: lowering a niceness takes that capability, and the
+kernel looks for it in the host's user namespace, which a Docker that remaps the
+container's root does not give. Locally, sanitizers run before
 a release, or to hunt a bug that cannot be pinned any other way. The compose bed proves level 0 through real NATs, once over a
 cluster key and once over certificates alone with a revocation: configure with
 `-DDANNAN_BUILD_COMPOSE_TESTS=ON`, then run `./build/dannan_compose_tests`
