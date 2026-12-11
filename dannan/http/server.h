@@ -65,7 +65,9 @@ struct Connection;
 ///
 /// The body is read in pieces with backpressure (read_body), or whole up to a limit (read_whole);
 /// `Expect: 100-continue` is answered by the first read, never when the handler answers without
-/// reading. A body left unread when the answer is complete closes the connection after it.
+/// reading. A body left unread when the answer is complete closes the connection after it. An answer
+/// given while the 100 Continue is being written follows it, and the read that asked for it then
+/// fails, as it does when the 100 Continue cannot be written.
 ///
 /// The answer is given once: whole (respond), or a head (begin), pieces (write, one at a time) and
 /// the end (end). A second respond() or begin() does nothing. The last reference to an exchange
