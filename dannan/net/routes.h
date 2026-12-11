@@ -83,6 +83,8 @@ inline constexpr MessageType clock_probe{27};
 // The register layer (0.13.0): a commit notice to a slot's replicas, and a page of a slot's names.
 inline constexpr MessageType agree_notice{28};
 inline constexpr MessageType agree_names{29};
+// What a node that is to join a slot's set is sent ahead of the move (0.15.0).
+inline constexpr MessageType agree_seed{30};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};
@@ -100,6 +102,7 @@ inline constexpr MessageType agree_settle_reply{113};
 inline constexpr MessageType agree_fetch_reply{114};
 inline constexpr MessageType clock_probe_reply{115};
 inline constexpr MessageType agree_names_reply{116};
+inline constexpr MessageType agree_seed_reply{117};
 inline constexpr MessageType error{127};
 /// @endcond
 }  // namespace message

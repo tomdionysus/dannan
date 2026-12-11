@@ -100,10 +100,24 @@ struct AcceptorState {
   Ballot base{};
   // The accepted value's ancestry (max_ancestry). Kept with the state, as the ballots are.
   std::vector<Ballot> ancestry{};
+  // The version of the replica set it was accepted under, kept with the state. One of an older set
+  // than the slot is served by counts as never accepted: a committed move puts every live name on a
+  // majority of its new set, so what only a former member or a laggard still holds was forgotten,
+  // or never committed. A node that a move leaves out keeps the old set's version on what it accepts
+  // of the move: it is in no newer set. A store that held states before 0.15.0 gives each its slot's `served` version.
+  uint64_t set_version = 0;
+  // Only in what is given to keep() with a value, never loaded: the value held is one that no longer
+  // counts, and may be of a name forgotten since. A store that merges a value into the one it holds
+  // puts this one in its place instead.
+  bool replaces = false;
   auto operator<=>(const AcceptorState&) const = default;
 };
+// Whether a state counts for the set of `version`: accepted under it, or under a newer one.
+inline bool counts_for(const AcceptorState& state, uint64_t version) noexcept { return state.set_version >= version; }
 // Whether a state holds a value, whether it was loaded with it or not.
 inline bool holds_value(const AcceptorState& state) noexcept { return state.has_value || state.value.has_value(); }
+// Whether what is held is replaced, never merged, by a value taken for the set of `version`.
+inline bool replaced_by(const AcceptorState& held, uint64_t version) noexcept { return holds_value(held) && !counts_for(held, version); }
 
 // What one acceptor keeps for one slot. Unrecorded (no `served`) until a change or a
 // transfer is accepted for it.
@@ -143,6 +157,7 @@ struct NameState {
   bool past = false;
   // The accepted value's ancestry.
   std::vector<Ballot> ancestry{};
+  bool operator==(const NameState&) const = default;
 };
 
 // A plain change names `set`; a transfer names the set it moves from as `set`, and `to`.
@@ -230,7 +245,8 @@ struct Settle {
 
 // The acceptor's rules. Given what is held for the request and who sent it, the answer and
 // what to keep: the hosted system keeps it, durably if it is durable, before the answer
-// goes. Refused, and nothing kept: a request from a node outside the set, or to one; a
+// goes. Refused, and nothing kept: a request from a node outside the set (a plain one is told
+// which set serves the slot, where that is known and no older than the one named), or to one; a
 // plain request for a slot served by another set or moving away from it; a transfer
 // from a set the slot is not served by (or, for a slot recorded nowhere, from any set but
 // `genesis`); a ballot not above every promise held, naming the highest (Lugh's and
@@ -272,6 +288,31 @@ struct PurgeStep {
 };
 PurgeStep on_purge(const identity::NodeId& self, const identity::NodeId& from, const Purge& request, const Held& held);
 
+// What a member of a slot's set sends a node that is to join it, ahead of the move, so that the move
+// itself carries little (admission's design note): names with what the sender's acceptor holds. A
+// state that says a value is held and carries none is a header, and the answer lists the headers
+// whose value is needed, by their index. The sender's record of `set` must be settled: until a move
+// is known to be committed the older set may still serve, with states here that count, and this
+// acceptor cannot tell.
+struct Seed {
+  ReplicaSet set;
+  Slot slot = 0;
+  std::vector<Name> names;
+  std::vector<NameState> states;
+};
+struct SeedAnswer {
+  std::optional<Refusal> refused;
+  std::vector<size_t> lacks{};
+};
+struct SeedStep : Step {
+  SeedAnswer answer;
+};
+// Kept as accepted under `set`, so a later move compares it and a name forgotten since counts for
+// nothing; the slot's record is left alone. A name held here at a higher ballot that counts, or at
+// the same ballot with the same summary, stays as it is. Refused, and nothing kept: from a node
+// outside the set, to one in it, or where the slot is recorded under another set no older.
+SeedStep on_seed(const identity::NodeId& self, const identity::NodeId& from, const Seed& request, const Held& held);
+
 // What a change makes of the current values: the new values, one per name (none: absent),
 // and an opaque result for the caller (a popped element, SET NX's answer). It may run more
 // than once across retries; only the committed attempt's result is the caller's (Mimir's
@@ -286,9 +327,10 @@ struct Changed {
   // Whether this change may be applied to a value that may already hold it: a read, a
   // compare-and-set on a version, a write that recognises its own mark. A retry that cannot
   // tell whether another proposer built on an earlier accept of this change runs a repeatable
-  // change again; any other ends not committed, its outcome unknown (the maintainer, 2026-11-17). A
-  // repeatable change is always run again on the retry's own base, never handed an earlier
-  // one, so an owner's own mark check sees the value its result is applied to (Kvasir's review).
+  // change again, on the retry's own base; any other ends not committed, its outcome unknown (the
+  // maintainer, 2026-11-17). Where an earlier accept is known to be under every base, the change is
+  // in it already: it is not run again, repeatable or not, and the outcome's values are those found,
+  // which another may have written since. An owner that needs its own mark there looks for it.
   bool repeatable = false;
   // The owner declines (0.13.0, Lugh's): nothing is written, and `values` and `result` are
   // ignored. The attempt still commits its read as an identity change, so the value the decline
@@ -442,8 +484,8 @@ class Attempt {
   const std::optional<Accept>& accept() const noexcept { return _accept; }
   // Every node the attempt's messages go to: the set, or both sets of a transfer.
   const std::vector<identity::NodeId>& recipients() const noexcept { return _recipients; }
-  // An answer to the prepare; the accept to send to every recipient once enough have
-  // promised, and only then.
+  // An answer to the prepare; the accept, once enough have promised and only then, to be sent to
+  // the nodes due() names.
   std::optional<Accept> on_prepare(const identity::NodeId& from, const PrepareAnswer& answer);
   // Fetching: the values still to fetch.
   const std::vector<Wanted>& wanted() const noexcept { return _wanted; }
@@ -459,6 +501,11 @@ class Attempt {
   // the delta if the change gave one, each with the base's ballot and summary. A node not heard
   // from is sent these too, and asks for what it lacks whole. Everything else whole.
   Accept accept_for(const identity::NodeId& node, Accept accept) const;
+  // The recipients the accept is to be sent to now, each named once: ask again after each answer. A
+  // plain change's go at once. A transfer's joining nodes wait until a majority of the old set has
+  // accepted: from then on that set serves no change, so it forgets nothing that a joining node
+  // holds from this move, were the move given up and made again.
+  std::vector<identity::NodeId> due();
   // An answer to the accept. An acceptor that needs names whole is not counted: the accept to
   // send it again, with those names whole. One that needs whole a name it was sent whole is
   // counted as refusing.
@@ -559,6 +606,7 @@ class Attempt {
   std::vector<identity::NodeId> _need_whole_nodes;
   std::vector<std::optional<Bytes>> _new_summaries;
   std::vector<identity::NodeId> _accepted;
+  std::vector<identity::NodeId> _sent;  // named by due()
   std::vector<identity::NodeId> _refusers;
   std::optional<Accept> _accept;
   Bytes _result;

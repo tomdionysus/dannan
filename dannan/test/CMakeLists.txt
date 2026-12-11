@@ -19,6 +19,11 @@ add_executable(dannan_tests
   agree_caspaxos_test.cpp
   agree_memory_store_test.cpp
   agree_registers_test.cpp
+  agree_stepwise_test.cpp
+  agree_transaction_proof_test.cpp
+  agree_transaction_sweep_test.cpp
+  agree_transaction_test.cpp
+  agree_registers_transaction_test.cpp
   encoding_zlib_test.cpp
   contract_completion_test.cpp
   contract_test.cpp
