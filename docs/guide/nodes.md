@@ -22,14 +22,17 @@ reaches another.
 
 ## How nodes prove who they are
 
-Version 1 of the wire uses a **cluster key**, a secret every node of the cluster holds
-(`cluster.key`). A node that knows it is a member.
+By a **cluster key**, a secret every node of the cluster holds (`cluster.key`): a node that knows it is
+a member.
 
-Version 2 uses **certificates**: the cluster's CA (`dannan-ca`) issues each node a certificate over
+Or by **certificates**: the cluster's CA (`dannan-ca`) issues each node a certificate over
 its own key, naming its id. The node's private key never leaves its **key custody**
 (`cluster.custody.*`), sealed under a systemd credential or a passphrase. A revoked certificate is
 refused everywhere once the revocation has spread. A cluster can move from the key to
 certificates while running, with both accepted meanwhile (`use_cluster_key`).
+
+Both are proofs within wire version 3, the only one 0.15.0 speaks. A node of 0.14 or earlier cannot talk
+to one of 0.15.0, so every node of a cluster stops and restarts together.
 
 ## Crypto is the root's choice
 

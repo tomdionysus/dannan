@@ -67,12 +67,15 @@ project:
         call throws ClockOutOfBounds, the node otherwise runs on, and its health
         reads degraded.
       - Interfaces may change between minor releases. Within a minor release the ABI is kept.
-      - Every node of a cluster must speak a wire version the others accept.
       - >-
-        Key exchange between nodes is X25519 and node certificates are ES256,
-        neither of them post-quantum. TLS uses OpenSSL's default key exchange
-        groups unless told otherwise: those of OpenSSL 3.5, which Debian 13
-        has, prefer the hybrid X25519MLKEM768 and still accept a classical one.
+        Every node of a cluster must speak a wire version the others accept.
+        0.15.0 speaks version 3 alone, so a cluster moves to it by restarting
+        every node together.
+      - >-
+        Cryptography is post-quantum by default: X25519MLKEM768 for key
+        exchange and ML-DSA-65 for identity. Classical algorithms are taken only
+        on connections to outside systems, where the program names the case.
+      - OpenSSL 3.5 or later is needed.
 
 stack:
   name: The Tir stack
@@ -221,17 +224,20 @@ interfaces:
       What nodes say to one another: the handshake, gossip, hole punching,
       relaying, and the messages of hosted systems. It is encrypted by Dannan
       itself and not by TLS.
-    versions: ["1", "2"]
+    versions: ["3"]
     transports: [tcp]
-    authentication: The cluster's shared key in version 1, and a certificate from the cluster's own authority in version 2.
+    authentication: The cluster's shared key, or a certificate from the cluster's own authority.
     specification:
+      - path: TODO/2026-12-06-crypto-ports.md
+        authority: informative
+        description: The design of version 3's handshake and keys. The code is right where they differ.
       - path: TODO/2026-11-03-dannan-wire-v1.md
         authority: informative
-        description: The design of version 1. The code is right where they differ.
+        description: The design of the messages, from version 1 on.
       - path: TODO/2026-11-04-identity.md
         authority: informative
-        description: What version 2 adds, with certificates and revocation.
-    standards: [X25519, HKDF, X.509]
+        description: The design of certificates and revocation.
+    standards: [ML-KEM, X25519, ML-DSA, HKDF, X.509]
   - name: HTTP server and client
     kind: api
     direction: provides
@@ -308,7 +314,7 @@ standards:
     identifier: RFC 5246
     url: https://www.rfc-editor.org/rfc/rfc5246
     relationship: uses
-    conformance: The lowest version accepted.
+    conformance: The lowest version a program may allow. It has no post-quantum key exchange, so it serves outside systems only.
   - name: X.509
     title: Internet X.509 Public Key Infrastructure Certificate and CRL Profile
     publisher: IETF
@@ -316,7 +322,7 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc5280
     relationship: uses
     conformance: >-
-      Node certificates are ES256 and issued directly by the cluster's
+      Node certificates are ML-DSA-65 and issued directly by the cluster's
       authority. Revocations are Dannan's own signed records, not CRLs.
   - name: X25519
     title: Elliptic Curves for Security
@@ -324,7 +330,23 @@ standards:
     identifier: RFC 7748
     url: https://www.rfc-editor.org/rfc/rfc7748
     relationship: uses
-    description: The key exchange between nodes.
+    description: The classical half of the hybrid key exchange, X25519MLKEM768.
+  - name: ML-KEM
+    title: Module-Lattice-Based Key-Encapsulation Mechanism Standard
+    publisher: NIST
+    identifier: FIPS 203
+    url: https://csrc.nist.gov/pubs/fips/203/final
+    relationship: uses
+    conformance: ML-KEM-768, always together with X25519.
+    description: The post-quantum half of the key exchange, between nodes and in TLS.
+  - name: ML-DSA
+    title: Module-Lattice-Based Digital Signature Standard
+    publisher: NIST
+    identifier: FIPS 204
+    url: https://csrc.nist.gov/pubs/fips/204/final
+    relationship: uses
+    conformance: ML-DSA-65 by default. The program chooses the algorithm.
+    description: The keys and certificates of nodes and of the cluster's authority.
   - name: HKDF
     title: HMAC-based Extract-and-Expand Key Derivation Function (HKDF)
     publisher: IETF
