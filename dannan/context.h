@@ -26,6 +26,7 @@
 #include "dannan/contract/hlc.h"
 #include "dannan/contract/scope.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/identity/key_custody.h"
 #include "dannan/identity/revocations.h"
 #include "dannan/membership/agreed_roster.h"
@@ -59,7 +60,7 @@ namespace dannan {
 inline constexpr uint32_t context_version = 1;
 
 /// Every known node and the active ones, from one reading.
-struct RosterSnapshot {
+struct DANNAN_API RosterSnapshot {
   /// Every known node, self first.
   std::vector<membership::NodeRecord> all;
   /// Those heard of within dead_after.
@@ -69,7 +70,7 @@ struct RosterSnapshot {
 /// One change to the active roster: a node heard of anew, one not heard of for dead_after, or one
 /// whose place, capabilities, path class, adverts or incarnation changed. A new incarnation is a
 /// restart.
-struct RosterChange {
+struct DANNAN_API RosterChange {
   /// What happened.
   enum class Kind : uint8_t {
     /// Heard of anew, or active at the watch's start.
@@ -85,10 +86,10 @@ struct RosterChange {
   membership::NodeRecord node;
 };
 /// "joined", "left" or "changed".
-const char* roster_change_name(RosterChange::Kind) noexcept;
+DANNAN_API const char* roster_change_name(RosterChange::Kind) noexcept;
 
 /// One peer's advert under a watched key (Nodes::watch_advert()).
-struct AdvertChange {
+struct DANNAN_API AdvertChange {
   /// The peer.
   identity::NodeId node;
   /// Its value now; nothing once it is withdrawn or the peer has left the active roster.
@@ -97,7 +98,7 @@ struct AdvertChange {
 
 /// The cluster as this node knows it: the roster, reachability and latency, adverts, placement and
 /// the partition reading. Reads of local state wait on nothing; every member is thread-safe.
-class Nodes {
+class DANNAN_API Nodes {
  public:
   virtual ~Nodes() = default;
   /// Runs a UPnP refresh, and a self-probe if `probe`, now rather than at the next turn of the node's
@@ -238,7 +239,7 @@ class Nodes {
 /// that calls or answers them; Dannan's core types are not its to take. Handlers are bound and
 /// unbound at any time, as a subsystem starts and stops; a type with no handler is answered 501.
 /// Every member is thread-safe.
-class Routes {
+class DANNAN_API Routes {
  public:
   /// Where a call's outcome goes.
   using Done = net::Client::Done;
@@ -294,7 +295,7 @@ class Routes {
 /// goes only where someone listens (net::Fanout has the detail). And the broadcasts: a notification
 /// to every peer over CONTROL, each returning how many peers' queues took it; none dials. Every
 /// member is thread-safe.
-class Channels {
+class DANNAN_API Channels {
  public:
   virtual ~Channels() = default;
   /// Opens a channel on this node; every node that publishes or subscribes opens it alike.
@@ -345,7 +346,7 @@ class Channels {
 
 /// Every node's latest telemetry, this node's included. Reads wait on nothing; persist() waits on
 /// the file. Thread-safe.
-class Telemetry {
+class DANNAN_API Telemetry {
  public:
   virtual ~Telemetry() = default;
   /// This node's record; nothing before the first.
@@ -363,7 +364,7 @@ class Telemetry {
 };
 
 /// What a Status page reads of the node, in one snapshot.
-struct Diagnostics {
+struct DANNAN_API Diagnostics {
   /// When the node started, Unix milliseconds.
   uint64_t started_unix_ms = 0;
   /// Its public connectivity, when known.
@@ -388,7 +389,7 @@ struct Diagnostics {
 
 /// Who this node is: its id, its keys and custody, its counters, its certificates and scope.
 /// Thread-safe.
-class Identity {
+class DANNAN_API Identity {
  public:
   virtual ~Identity() = default;
   /// The node's id, kept across restarts in its state directory.
@@ -461,7 +462,7 @@ class Identity {
 
 /// Memory, by work class: the node's retained-memory ledger as a hosted system holds it.
 /// Thread-safe.
-class Budget {
+class DANNAN_API Budget {
  public:
   virtual ~Budget() = default;
   /// Declares a unit of work the class must always be able to hold.
@@ -491,7 +492,7 @@ class Budget {
 
 /// Faults are values: raised, counted in Status, and handed to the sink the supervisor installs,
 /// which restarts or disables. Thread-safe.
-class Faults {
+class DANNAN_API Faults {
  public:
   /// Where faults go.
   using Sink = std::function<void(std::string reason)>;
@@ -503,7 +504,7 @@ class Faults {
 };
 
 /// An interval the true time is within, Unix milliseconds (0.13.0, Manannan's RRSIG windows).
-struct TrueTime {
+struct DANNAN_API TrueTime {
   /// The earliest it can be.
   uint64_t earliest_unix_ms = 0;
   /// The latest.
@@ -511,7 +512,7 @@ struct TrueTime {
 };
 
 /// The node's injected clocks, its executor, and a timer. Thread-safe.
-class Time {
+class DANNAN_API Time {
  public:
   virtual ~Time() = default;
   /// The node's steady time (source().now()).
@@ -551,7 +552,7 @@ class Time {
 ///   });
 /// }
 /// @endcode
-class Context {
+class DANNAN_API Context {
  public:
   virtual ~Context() = default;
   /// The contract version this node implements (context_version).

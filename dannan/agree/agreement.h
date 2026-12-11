@@ -26,6 +26,7 @@
 #include "dannan/agree/transaction.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
 
@@ -46,7 +47,7 @@ inline constexpr std::chrono::milliseconds first_round{250};
 /// Called one request at a time per space; `done` may be called from any thread, never inline from
 /// a store's lengthy work on the caller's strand. Names are kept per slot, and each slot has its
 /// record.
-class AcceptorStore {
+class DANNAN_API AcceptorStore {
  public:
   virtual ~AcceptorStore() = default;
   /// What is held for `names` in `slot`: the slot's record, the space's floor, and one state per name
@@ -115,7 +116,7 @@ class AcceptorStore {
 };
 
 /// What an agreement call did, and who said what: never a boolean.
-struct Outcome {
+struct DANNAN_API Outcome {
   /// Whether it committed.
   bool committed = false;
   /// Committed: one value per name (none: absent).
@@ -160,7 +161,7 @@ struct Outcome {
 };
 
 /// What Agreement::seed() did.
-struct Seeded {
+struct DANNAN_API Seeded {
   /// Whether the node now holds, or said it needs none of, everything this one had to send.
   bool complete = false;
   /// Not complete: why.
@@ -179,7 +180,7 @@ struct Seeded {
 /// to the slot's replicas that asked for notices. Best effort and at most once: never retried and
 /// never waited for. Gaps are seen by chaining: `previous` is the version the change replaced, so
 /// a receiver whose view holds another version, or none for a name with a `previous`, missed one.
-struct Notice {
+struct DANNAN_API Notice {
   /// The space and slot.
   std::string space;
   /// The slot.
@@ -207,7 +208,7 @@ inline constexpr size_t default_notice_inline = 4096;
 inline constexpr size_t max_notice_inline = 16384;
 
 /// How a space is served beyond its store.
-struct ServeOptions {
+struct DANNAN_API ServeOptions {
   /// Told each notice for a name of this space this node serves, on `executor` (empty: the
   /// Agreement's). Empty: no notices are asked for, and none are sent here.
   std::function<void(Notice)> on_committed;
@@ -222,7 +223,7 @@ struct ServeOptions {
 };
 
 /// What anti-entropy has done for a space on this node, for Status.
-struct AntiEntropyStats {
+struct DANNAN_API AntiEntropyStats {
   /// Slots compared.
   uint64_t rounds = 0;
   /// Comparisons that differed (or found nothing known yet).
@@ -248,7 +249,7 @@ inline constexpr std::chrono::milliseconds recovery_wait = promise_life + promis
 
 /// The runtime's pacing and bounds (0.13.0, the audit: the caller's, these defaults as before).
 /// None of it is on the wire, so nodes of one cluster may differ.
-struct AgreementTuning {
+struct DANNAN_API AgreementTuning {
   /// An attempt's first round's wait for each answer (agree::first_round). A prepare's is never
   /// longer than promise_life.
   std::chrono::milliseconds first_round = agree::first_round;
@@ -294,7 +295,7 @@ struct AgreementTuning {
 
 /// One slot's part of a transaction (atomic commit, 0.15.0): its slot, its set as for change(), and
 /// its names. The proposing node must be in the set until item 3's forwarding.
-struct TxnPart {
+struct DANNAN_API TxnPart {
   /// The slot.
   Slot slot = 0;
   /// Its replica set, as for change().
@@ -307,7 +308,7 @@ struct TxnPart {
 
 /// What a transaction's function makes of every part's current values (part by part, name by
 /// name): the new values in the same shape and a result; or a decline, and nothing is written.
-struct TxnChanged {
+struct DANNAN_API TxnChanged {
   /// New values, part by part, name by name (none: absent).
   std::vector<std::vector<std::optional<Bytes>>> values;
   /// The caller's result.
@@ -320,7 +321,7 @@ struct TxnChanged {
 };
 
 /// What transact() did: never a boolean.
-struct TxnOutcome {
+struct DANNAN_API TxnOutcome {
   /// Whether it committed: its record decided committed, so every part's new values are the
   /// transaction's, whatever is still being resolved.
   bool committed = false;
@@ -363,7 +364,7 @@ struct TxnOutcome {
 ///   if (!out.committed && out.serving) { /* the slot moved: retry on out.serving */ }
 /// });
 /// @endcode
-class Agreement {
+class DANNAN_API Agreement {
   struct Transacting;
 
  public:

@@ -19,6 +19,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::listen {
 
@@ -44,7 +45,7 @@ namespace dannan::listen {
 /// if (const auto wait = limits.take(client_address, per_address, time.now()))
 ///   return respond_429(*wait);  // Retry-After: wait->count()
 /// @endcode
-class RateLimiter {
+class DANNAN_API RateLimiter {
  public:
   /// How much a key may take.
   struct Policy {

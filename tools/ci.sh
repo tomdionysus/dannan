@@ -9,7 +9,8 @@
 # container; .github/workflows/ci.yml runs each as its own job.
 #
 #   tools/ci.sh check      the header block on every source, and clang-format
-#   tools/ci.sh release    g++ release build, warnings as errors, and the tests
+#   tools/ci.sh release    g++ release build, warnings as errors, the exported symbols
+#                          (tools/check-exports.sh), and the tests
 #   tools/ci.sh clang      the same with clang++ (and -Wthread-safety)
 #   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer
 #   tools/ci.sh tsan       ThreadSanitizer, with dannan/test/tsan-suppressions.txt
@@ -65,6 +66,11 @@ instrumented() {
   echo "$library: $count $2 symbols"
 }
 
+# The library exports its interface and nothing else (tools/check-exports.sh).
+exports() {
+  "$top/tools/check-exports.sh" "$(find "$1" -maxdepth 2 -name 'libdannan.so*' -type f | head -n 1)"
+}
+
 # The sources the check reads, by git's list. An empty one is a failure: in a tree without its .git
 # there is nothing to list, and a check of no files would pass.
 sources() {
@@ -114,10 +120,12 @@ case "$step" in
     ;;
   release)
     configure release -DCMAKE_BUILD_TYPE=Release
+    exports "$out/release"
     "$out/release/dannan_tests"
     ;;
   clang)
     CXX=clang++ configure clang -DCMAKE_BUILD_TYPE=Release
+    exports "$out/clang"
     "$out/clang/dannan_tests"
     ;;
   asan)

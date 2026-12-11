@@ -17,6 +17,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/membership/identity_reset.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/storage/file_system.h"
@@ -37,7 +38,7 @@ namespace dannan::membership {
 // it: a state encoded earlier that reaches the file later is skipped, so the
 // file never goes backwards. An empty location writes nothing. Thread-safe; waits
 // on the file.
-class SequencedFile {
+class DANNAN_API SequencedFile {
  public:
   /// Writes to `at`, whose file system outlives it.
   explicit SequencedFile(storage::Location at) : _at(std::move(at)) {}
@@ -51,7 +52,7 @@ class SequencedFile {
 
 // How large a roster file this node writes and reads (0.13.0, the audit: a cluster larger than
 // these persists its roster by raising them). The counts are u32 on the wire.
-struct RosterLimits {
+struct DANNAN_API RosterLimits {
   uint32_t max_nodes = 65536;
   uint32_t max_resets = 65536;
   uint64_t max_bytes = 16ull * 1024 * 1024;
@@ -63,7 +64,7 @@ struct RosterLimits {
 // Thread-safe. Waits only to write the roster file, never while holding
 // the roster: it is encoded under _mutex and written by a SequencedFile, in
 // sequence order (_mutex is not held across the write).
-class Membership {
+class DANNAN_API Membership {
  public:
   /// `known` empty: nothing persisted. `forget_after` is taken as given
   /// (0.13.0, the audit: it was raised to twice dead_after). Throws if a roster

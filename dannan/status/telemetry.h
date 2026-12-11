@@ -23,6 +23,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/membership/identity_reset.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/codec.h"
@@ -33,7 +34,7 @@ namespace dannan::status {
 // Startup's phases, as Status names them. A record that omits its phase
 // reads as ready, so a record always states it.
 enum class Phase : uint8_t { starting, recovering, ready };
-const char* phase_name(Phase) noexcept;
+DANNAN_API const char* phase_name(Phase) noexcept;
 
 // Dannan's field numbers: the core ones are below first_hosted and filled
 // by Dannan; a hosted system numbers its own from first_hosted, and they
@@ -66,7 +67,7 @@ inline constexpr uint16_t first_hosted = 1024;
 
 // One frame class's traffic: totals since start and the rate over the last
 // interval.
-struct TrafficClass {
+struct DANNAN_API TrafficClass {
   uint8_t frame_class = 0;
   uint64_t in_bytes = 0;
   uint64_t out_bytes = 0;
@@ -79,7 +80,7 @@ struct TrafficClass {
 // positional: an unknown field is kept as it came, a missing one reads as
 // its default ("did not say"), and a default value is never written, so
 // versions can differ and a record stays gossip-sized.
-class Telemetry {
+class DANNAN_API Telemetry {
  public:
   using Field = std::pair<uint16_t, net::Bytes>;
 
@@ -127,15 +128,15 @@ class Telemetry {
 // Decoding throws net::DecodeError for a bad magic, a core field of the
 // wrong width, a phase out of range, a zero sequence, or over `max_records`
 // records (65536, a peer's set, by default).
-net::Bytes encode_telemetry(const Telemetry& record);
-Telemetry decode_telemetry(std::span<const uint8_t> bytes);
-net::Bytes encode_telemetry_set(const std::vector<Telemetry>& records);
-std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes, uint32_t max_records = 65536);
+DANNAN_API net::Bytes encode_telemetry(const Telemetry& record);
+DANNAN_API Telemetry decode_telemetry(std::span<const uint8_t> bytes);
+DANNAN_API net::Bytes encode_telemetry_set(const std::vector<Telemetry>& records);
+DANNAN_API std::vector<Telemetry> decode_telemetry_set(std::span<const uint8_t> bytes, uint32_t max_records = 65536);
 
 // How much telemetry a store persists (0.13.0, the audit: 1024 records and 16 MiB were fixed, and
 // a file past them was dropped whole). A file with more records than `max_records` keeps the
 // newest; one past `max_bytes` is not read.
-struct TelemetryPersistence {
+struct DANNAN_API TelemetryPersistence {
   size_t max_records = 65536;
   uint64_t max_bytes = 256ull * 1024 * 1024;
   // A record from a new boot of a node is taken unless the one held was observed more than this
@@ -145,13 +146,13 @@ struct TelemetryPersistence {
 };
 
 // The transport's totals by frame class, as TransportTraffic counts them.
-struct TrafficTotals {
+struct DANNAN_API TrafficTotals {
   std::array<uint64_t, 6> in_bytes{};
   std::array<uint64_t, 6> out_bytes{};
 };
 
 // What the node knows of itself for its record.
-struct LocalFigures {
+struct DANNAN_API LocalFigures {
   membership::NodeRecord self;
   std::string version;
   Phase phase = Phase::starting;
@@ -164,7 +165,7 @@ struct LocalFigures {
   std::optional<TrafficTotals> traffic;
 };
 
-struct TelemetryView {
+struct DANNAN_API TelemetryView {
   Telemetry telemetry;
   std::chrono::milliseconds age{};
   bool fresh = false;
@@ -172,7 +173,7 @@ struct TelemetryView {
 
 // Every node's latest record, this node's included. Thread-safe; waits
 // only in persist(), on the file.
-class TelemetryStore {
+class DANNAN_API TelemetryStore {
  public:
   /// `persisted` empty: nothing persisted. A persisted file that cannot
   /// be read is ignored: telemetry is observational, never a reason not to

@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/membership/identity_reset.h"
 #include "dannan/net/scheduler.h"
@@ -37,7 +38,7 @@ namespace dannan::net {
 // Where requests that arrive on the sessions this client dialled go: the
 // node's server scheduler, so every request is served by the same workers
 // whichever end dialled.
-struct InboundHandlers {
+struct DANNAN_API InboundHandlers {
   // The peer's record is shared by every request on its session, never copied per request.
   std::function<void(std::shared_ptr<const membership::NodeRecord> peer, Frame, Reply)> request;
   std::function<void(const identity::NodeId& peer, uint64_t request_id, sched::FrameType)> promoted;
@@ -46,7 +47,7 @@ struct InboundHandlers {
 
 // A call placed through the client: control over it while it is pending.
 // Thread-safe; every operation waits on nothing.
-class CallHandle {
+class DANNAN_API CallHandle {
  public:
   // Completes the call at once as cancelled and tells the peer; before the
   // dial finished, the call is never placed. Best effort: "cancelled" means
@@ -92,7 +93,7 @@ class CallHandle {
 // How one call is watched for progress, in place of its type's and its lane's
 // settings: a deadline cancels it, a notice only logs. Macha watches a synchronous
 // call and leaves an asynchronous one to its caller, so a call says which it is.
-struct CallWatch {
+struct DANNAN_API CallWatch {
   std::optional<std::chrono::milliseconds> no_progress = std::nullopt;
   std::optional<std::chrono::milliseconds> stall_notice = std::nullopt;
 };
@@ -100,8 +101,8 @@ struct CallWatch {
 /// The no-progress deadline that watches a call of `type`: the call's own, else its type's, else its
 /// lane's, of `control` and `data`. Zero: none. A transport of the harness's own asks it too, so a
 /// call is watched by the same rule there.
-std::chrono::milliseconds no_progress_of(const RouteTable& routes, MessageType type, const CallWatch& watch, std::chrono::milliseconds control,
-                                         std::chrono::milliseconds data);
+DANNAN_API std::chrono::milliseconds no_progress_of(const RouteTable& routes, MessageType type, const CallWatch& watch, std::chrono::milliseconds control,
+                                                    std::chrono::milliseconds data);
 
 // What a test makes of one call before it is placed (ClientOptions::call_fault).
 // A refused call fails at once with `why`, as if the network had refused it. A
@@ -109,7 +110,7 @@ std::chrono::milliseconds no_progress_of(const RouteTable& routes, MessageType t
 // idleness grows from when it was made, and it ends as any unanswered call
 // does, by its no-progress watch, its deadline, a cancel or stop, or when the
 // test releases the stall. Neither puts a byte on the wire.
-struct CallFault {
+struct DANNAN_API CallFault {
   enum class Kind { none, refuse, stall };
   Kind kind = Kind::none;
   std::string why;
@@ -117,7 +118,7 @@ struct CallFault {
   static CallFault stall() { return {Kind::stall, {}}; }
 };
 
-struct ClientOptions {
+struct DANNAN_API ClientOptions {
   // How this node proves itself and checks its peers.
   Credentials credentials;
   // The node's current record, read at each dial.
@@ -202,7 +203,7 @@ struct ClientOptions {
   std::chrono::milliseconds path_timeout{15000};
 };
 
-struct ClientStats {
+struct DANNAN_API ClientStats {
   uint64_t dials = 0;
   // Calls that waited on a dial already on its way to their peer, by its id or its address,
   // rather than starting one.
@@ -243,7 +244,7 @@ struct ClientStats {
 // All public members are thread-safe; every completion is posted to the
 // executor the caller passed. `local` is called with the route table held,
 // so it must not call into the client.
-class Client {
+class DANNAN_API Client {
  public:
   using Done = std::function<void(CallOutcome)>;
 

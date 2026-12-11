@@ -19,6 +19,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::contract {
 
@@ -48,7 +49,7 @@ namespace dannan::contract {
 /// // ... the answer came first:
 /// wait->cancel();
 /// @endcode
-class TimeWait : public std::enable_shared_from_this<TimeWait> {
+class DANNAN_API TimeWait : public std::enable_shared_from_this<TimeWait> {
  public:
   /// Begins a wait.
   /// @param executor where `fn` is posted when the time is reached.

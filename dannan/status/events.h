@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 
 namespace dannan::status {
 
@@ -30,7 +31,7 @@ namespace dannan::status {
 // for a consumer that re-asks peers and must not on every advert a busy
 // cluster changes). A hosted system names its own (storage, metadata,
 // claims) before it starts. Thread-safe.
-class NodeEvents {
+class DANNAN_API NodeEvents {
  public:
   using Kind = size_t;
   static constexpr Kind topology = 0;

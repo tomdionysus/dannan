@@ -21,11 +21,12 @@
 #include <string_view>
 
 #include "dannan/crypto/algorithm.h"
+#include "dannan/export.h"
 
 namespace dannan::crypto {
 
 /// Random bytes from a cryptographic generator.
-class Entropy {
+class DANNAN_API Entropy {
  public:
   virtual ~Entropy() = default;
   /// Fills all of `out`.
@@ -33,7 +34,7 @@ class Entropy {
 };
 
 /// One digest being taken over input that comes in pieces.
-class HashState {
+class DANNAN_API HashState {
  public:
   virtual ~HashState() = default;
   /// Takes the next piece. @throws std::logic_error after finish().
@@ -43,7 +44,7 @@ class HashState {
 };
 
 /// A hash function.
-class Hash {
+class DANNAN_API Hash {
  public:
   virtual ~Hash() = default;
   /// The algorithm.
@@ -57,7 +58,7 @@ class Hash {
 };
 
 /// A message authentication code.
-class Mac {
+class DANNAN_API Mac {
  public:
   virtual ~Mac() = default;
   /// The algorithm.
@@ -71,7 +72,7 @@ class Mac {
 };
 
 /// Derives keys from secret material.
-class Kdf {
+class DANNAN_API Kdf {
  public:
   virtual ~Kdf() = default;
   /// The algorithm.
@@ -82,7 +83,7 @@ class Kdf {
 };
 
 /// Authenticated encryption with associated data.
-class Aead {
+class DANNAN_API Aead {
  public:
   virtual ~Aead() = default;
   /// The algorithm.
@@ -110,7 +111,7 @@ class Aead {
 };
 
 /// A key encapsulation key pair.
-struct KemKeyPair {
+struct DANNAN_API KemKeyPair {
   /// What a peer encapsulates to.
   Bytes public_key;
   /// What decapsulate() takes.
@@ -118,7 +119,7 @@ struct KemKeyPair {
 };
 
 /// What encapsulating to a public key gives.
-struct Encapsulated {
+struct DANNAN_API Encapsulated {
   /// For the key's holder, who recovers `shared` from it.
   Bytes ciphertext;
   /// The shared secret.
@@ -126,7 +127,7 @@ struct Encapsulated {
 };
 
 /// Key encapsulation. A hybrid's keys, ciphertexts and secrets concatenate its parts as TLS does.
-class Kem {
+class DANNAN_API Kem {
  public:
   virtual ~Kem() = default;
   /// The algorithm.
@@ -149,7 +150,7 @@ class Kem {
 /// Makes and uses private keys. A private key is PKCS#8 DER in secure memory; a public key is a
 /// SubjectPublicKeyInfo. Signatures are in the algorithm's own form: ECDSA as raw r||s (JOSE and
 /// DNSSEC), the rest as their standards define.
-class Signer {
+class DANNAN_API Signer {
  public:
   virtual ~Signer() = default;
   /// The algorithm.
@@ -169,7 +170,7 @@ class Signer {
 };
 
 /// Checks signatures a Signer of the same algorithm made, in the same forms.
-class Verifier {
+class DANNAN_API Verifier {
  public:
   virtual ~Verifier() = default;
   /// The algorithm.
@@ -180,7 +181,7 @@ class Verifier {
 };
 
 /// What hashing a password costs.
-struct PasswordCost {
+struct DANNAN_API PasswordCost {
   /// Memory, in KiB.
   uint32_t memory_kib = 65536;
   /// Passes over it.
@@ -202,7 +203,7 @@ enum class PasswordVerdict : uint8_t {
 
 /// What a check of a stored password found. True only for a match, so `if (check)` is the sign-in;
 /// the rest is for the log, where a record past the ceiling must not pass for a wrong password.
-struct PasswordCheck {
+struct DANNAN_API PasswordCheck {
   PasswordVerdict verdict = PasswordVerdict::failed;  ///< What it found.
   PasswordCost stored;                                ///< The stored form's costs, once it has been read.
   PasswordCost limits;                                ///< The ceiling they were held to.
@@ -213,7 +214,7 @@ struct PasswordCheck {
 };
 
 /// Password hashing; the stored form names the algorithm and its cost (the PHC string).
-class PasswordHash {
+class DANNAN_API PasswordHash {
  public:
   virtual ~PasswordHash() = default;
   /// The algorithm.

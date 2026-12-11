@@ -25,6 +25,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/ports.h"
 #include "dannan/dns/wire.h"
+#include "dannan/export.h"
 #include "dannan/storage/file_system.h"
 
 namespace dannan::dns {
@@ -46,10 +47,10 @@ enum class Status : uint8_t {
   malformed,
 };
 /// "answered", "no_such_name", and so on.
-const char* status_name(Status status) noexcept;
+DANNAN_API const char* status_name(Status status) noexcept;
 
 /// What a lookup found.
-struct Answer {
+struct DANNAN_API Answer {
   /// How it ended.
   Status status = Status::unavailable;
   /// The records of the type asked (after any CNAMEs), in the order given.
@@ -61,7 +62,7 @@ struct Answer {
 };
 
 /// The servers and the rules: resolv.conf(5)'s, or the caller's.
-struct ResolverOptions {
+struct DANNAN_API ResolverOptions {
   /// The servers, in order; empty: resolv_conf's nameserver lines.
   std::vector<boost::asio::ip::udp::endpoint> servers;
   /// Read for its servers when none is given, and for search, ndots, timeout and attempts.
@@ -93,7 +94,7 @@ struct ResolverOptions {
 
 /// The servers and rules a resolv.conf names: nameserver, search, domain, and options ndots,
 /// timeout and attempts. Lines it does not know are skipped.
-ResolverOptions read_resolv_conf(const std::string& text, ResolverOptions base = {});
+DANNAN_API ResolverOptions read_resolv_conf(const std::string& text, ResolverOptions base = {});
 
 /// A DNS client. Never blocks a thread: every lookup is asynchronous, on UDP from a fresh port with a
 /// fresh id (RFC 5452), and on TCP when a reply is truncated; a reply is taken only from the server
@@ -110,7 +111,7 @@ ResolverOptions read_resolv_conf(const std::string& text, ResolverOptions base =
 ///   if (answer.status == dns::Status::answered) { /* dial each, in order */ }
 /// });
 /// @endcode
-class Resolver {
+class DANNAN_API Resolver {
  public:
   /// @throws std::invalid_argument without a time source, an entropy or a file system.
   /// @throws std::runtime_error when no servers are given and resolv_conf names none.

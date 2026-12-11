@@ -19,11 +19,12 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 
 namespace dannan::supervise {
 
-struct SupervisedThreadStatus {
+struct DANNAN_API SupervisedThreadStatus {
   std::string name;
   // Threads of this name inside their body, and waiting out a backoff.
   size_t running = 0;
@@ -39,7 +40,7 @@ struct SupervisedThreadStatus {
 // exception escaping a thread would end the process; these catch it at the
 // boundary, record it by name, and do what the thread's kind says. One per
 // node, injected; names stay listed once seen. Thread-safe.
-class SupervisedThreads {
+class DANNAN_API SupervisedThreads {
  public:
   /// A thread that is started again waits `initial` first, then twice as long each time, to `ceiling`. `wall` and `time` are required and outlive it; a null
   /// `log` is std::invalid_argument.
@@ -81,6 +82,6 @@ class SupervisedThreads {
 // A service loop under `threads`, or, for a component given none (a test's,
 // usually), unrecorded: either way nothing escapes the thread. Unrecorded, a
 // fault backs off as loop() does but never resets after a long healthy run.
-void supervised_loop(SupervisedThreads* threads, std::string_view name, std::stop_token stop, const std::function<void()>& body) noexcept;
+DANNAN_API void supervised_loop(SupervisedThreads* threads, std::string_view name, std::stop_token stop, const std::function<void()>& body) noexcept;
 
 }  // namespace dannan::supervise

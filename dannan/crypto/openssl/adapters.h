@@ -21,18 +21,19 @@
 
 #include "dannan/crypto/certificates.h"
 #include "dannan/crypto/ports.h"
+#include "dannan/export.h"
 #include "dannan/identity/argon2.h"
 
 namespace dannan::crypto::openssl {
 
 /// Frees a hash fetched once from the provider, shared by every call (OpenSSL's fetched objects
 /// are reference counted and safe to use from many threads).
-struct FreeDigest {
+struct DANNAN_API FreeDigest {
   /// Frees it.
   void operator()(EVP_MD* md) const noexcept;
 };
 /// FreeDigest for a cipher.
-struct FreeCipher {
+struct DANNAN_API FreeCipher {
   /// Frees it.
   void operator()(EVP_CIPHER* cipher) const noexcept;
 };
@@ -42,13 +43,13 @@ using Digest = std::unique_ptr<EVP_MD, FreeDigest>;
 using Cipher = std::unique_ptr<EVP_CIPHER, FreeCipher>;
 
 /// RAND_priv_bytes: OpenSSL's private DRBG, seeded from the system.
-class SystemEntropy final : public Entropy {
+class DANNAN_API SystemEntropy final : public Entropy {
  public:
   void fill(std::span<uint8_t> out) override;
 };
 
 /// sha256, sha384, sha512, sha3_256, sha3_512, blake2b_512.
-class EvpHash final : public Hash {
+class DANNAN_API EvpHash final : public Hash {
  public:
   /// For the hash `id`; sha1 too, for the formats that fix it.
   explicit EvpHash(AlgorithmId id);
@@ -64,7 +65,7 @@ class EvpHash final : public Hash {
 };
 
 /// HMAC over one of EvpHash's hashes; its id is the hash's plus algorithm::hmac_offset.
-class EvpHmac final : public Mac {
+class DANNAN_API EvpHmac final : public Mac {
  public:
   /// HMAC over `hash`.
   explicit EvpHmac(AlgorithmId hash);
@@ -80,7 +81,7 @@ class EvpHmac final : public Mac {
 };
 
 /// HKDF (RFC 5869) over one of EvpHash's hashes; its id is the hash's plus algorithm::hkdf_offset.
-class EvpHkdf final : public Kdf {
+class DANNAN_API EvpHkdf final : public Kdf {
  public:
   /// HKDF over `hash`; sha1 is refused.
   explicit EvpHkdf(AlgorithmId hash);
@@ -94,7 +95,7 @@ class EvpHkdf final : public Kdf {
 };
 
 /// aes_256_gcm or chacha20_poly1305: 32-byte keys, 12-byte nonces, 16-byte tags.
-class EvpAead final : public Aead {
+class DANNAN_API EvpAead final : public Aead {
  public:
   /// For the cipher `id`.
   explicit EvpAead(AlgorithmId id);
@@ -121,7 +122,7 @@ class EvpAead final : public Aead {
 /// encapsulation randomness, X25519's ephemeral key) is drawn from `entropy`. X25519 is TLS's raw
 /// Diffie-Hellman, not RFC 9180's DHKEM. The hybrid joins OpenSSL's two parts in TLS's order, since
 /// OpenSSL's own X25519MLKEM768 key takes no seed; the tests hold it to OpenSSL's.
-class EvpKem final : public Kem {
+class DANNAN_API EvpKem final : public Kem {
  public:
   /// For the algorithm `id`. `entropy` outlives this.
   EvpKem(AlgorithmId id, Entropy& entropy);
@@ -141,7 +142,7 @@ class EvpKem final : public Kem {
 /// generate() draws a seed from `entropy` and derives from it; ECDSA, which has no seed form, takes
 /// the provider's generator. Signing is pure, with an empty context, and hedged where the
 /// algorithm offers it.
-class EvpSigner final : public Signer {
+class DANNAN_API EvpSigner final : public Signer {
  public:
   /// For the algorithm `id`. `entropy` outlives this.
   EvpSigner(AlgorithmId id, Entropy& entropy);
@@ -159,7 +160,7 @@ class EvpSigner final : public Signer {
 
 /// Every EvpSigner algorithm, plus rs256 and rs512 for the external systems that force them
 /// (WebAuthn's RS256 credentials, DNSSEC algorithm 10): verifying a third party's signature only.
-class EvpVerifier final : public Verifier {
+class DANNAN_API EvpVerifier final : public Verifier {
  public:
   /// For the algorithm `id`.
   explicit EvpVerifier(AlgorithmId id);
@@ -177,7 +178,7 @@ class EvpVerifier final : public Verifier {
 /// SHA-256 over the subjectPublicKey), so no SHA-1 is used. A cluster is one algorithm: check_node
 /// and verify_revocation take only a CA key, and a node key, of the verifier's. Revocations are
 /// signed under "dannan/revocation/2", so the kept code's v1 ones never pass here.
-class X509Certificates final : public Certificates {
+class DANNAN_API X509Certificates final : public Certificates {
  public:
   identity::Certificate make_ca(const Signer& signer, const Secret& ca_key, const std::string& name, const Validity& validity) const override;
   identity::Certificate issue_node(const Signer& signer, const Secret& ca_key, const identity::Certificate& ca, const identity::NodeId& node,
@@ -193,7 +194,7 @@ class X509Certificates final : public Certificates {
 /// Argon2id (RFC 9106) through OpenSSL's KDF (identity::argon2id), stored as a PHC string
 /// (identity::to_phc): a 16-byte salt from `entropy`, a 32-byte hash. verify() holds a stored
 /// string's costs to `limits` before spending anything.
-class Argon2id final : public PasswordHash {
+class DANNAN_API Argon2id final : public PasswordHash {
  public:
   /// `entropy` outlives this.
   explicit Argon2id(Entropy& entropy, identity::Argon2Limits limits = {}) : _entropy(entropy), _limits(limits) {}

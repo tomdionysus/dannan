@@ -21,11 +21,12 @@
 
 #include "dannan/agree/agreement.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 
 namespace dannan::agree {
 
 /// How Admission paces itself. Nodes of one cluster may differ.
-struct AdmissionOptions {
+struct DANNAN_API AdmissionOptions {
   /// How long a slot's wanted set must stand before the slot moves, so several joins make one move.
   std::chrono::milliseconds settle{5'000};
   /// How often every slot is looked at when nothing is told; and the longest pause after a failure.
@@ -42,7 +43,7 @@ struct AdmissionOptions {
 };
 
 /// One slot that is moving, or that should and has not yet.
-struct SlotAdmission {
+struct DANNAN_API SlotAdmission {
   /// The slot.
   Slot slot = 0;
   /// The set that serves it, as far as this node knows.
@@ -69,7 +70,7 @@ struct SlotAdmission {
 };
 
 /// What Admission is doing, for Status.
-struct AdmissionStatus {
+struct DANNAN_API AdmissionStatus {
   /// The slots moving, or still to move, in slot order.
   std::vector<SlotAdmission> slots;
   /// This node's moves since it started that committed.
@@ -100,7 +101,7 @@ struct AdmissionStatus {
 /// // Where the caller hears that the roster has changed; without it, the next look_every finds out.
 /// admission.changed();
 /// @endcode
-class Admission {
+class DANNAN_API Admission {
  public:
   /// The nodes `slot` should be served by, in any order; none: leave it where it is. A function of the
   /// agreed roster, so a node that is only away stays in it and a restart moves nothing.

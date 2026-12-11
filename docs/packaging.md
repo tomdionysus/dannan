@@ -35,6 +35,14 @@ Dagda tag and takes the Dannan minor that Dagda was built on.
   functions and the public headers. A changed behaviour inside an inline or
   template function in a header is compiled into the host, which a relink picks
   up. abidiff cannot see that, so such a change goes in the changelog.
+- From 0.15.0 the library exports its interface alone: what an installed header marks
+  `DANNAN_API` (`dannan/export.h`), and Boost.JSON, which it carries for the stack
+  (`dannan/json/json.h`). Everything else is hidden, so a patch may change it. A new
+  public class, or a function defined in a `.cpp`, is marked where it is declared; a template
+  or an inline function needs no mark. `tools/check-exports.sh <libdannan.so>` fails on a
+  symbol that is not interface, and CI's `release` and `clang` steps run it. The template
+  instances of the standard library, Boost and yaml-cpp stay exported, as Asio's must be one
+  copy between the library and its host.
 - The standard library's template instances the library happens to emit are
   left out (`tools/abi-suppressions.ini`, the maintainer, 2026-11-15): a host instantiates
   them itself and never links against Dannan's copy.

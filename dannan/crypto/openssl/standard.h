@@ -12,6 +12,7 @@
 
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/crypto/suite.h"
+#include "dannan/export.h"
 
 namespace dannan::crypto::openssl {
 
@@ -21,7 +22,7 @@ namespace dannan::crypto::openssl {
 /// a Suite; the choice is written here once, so the stack's roots cannot drift apart.
 /// `identity` replaces the signature algorithm, for a root bound to an existing cluster's keys.
 /// `password_limits` is the ceiling a stored password's costs are held to before any are spent.
-class StandardSuite {
+class DANNAN_API StandardSuite {
  public:
   /// @throws std::runtime_error when the provider lacks an algorithm, std::invalid_argument when `identity` is not a
   ///   signature EvpSigner makes.

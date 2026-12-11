@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "dannan/config/config.h"
+#include "dannan/export.h"
 #include "dannan/node.h"
 
 namespace dannan::config {
@@ -43,7 +44,7 @@ namespace dannan::config {
 /// cluster.listen.port is --cluster-listen-port and LIR_CLUSTER_LISTEN_PORT. The node-program helper
 /// (supervise::run_node_program()) adds them itself. Waits on nothing.
 /// @param prefix the project's, in capitals ("LIR").
-void add_node_settings(Reader& reader, std::string_view prefix);
+DANNAN_API void add_node_settings(Reader& reader, std::string_view prefix);
 
 /// Reads a cluster key file: the root's identity::load_cluster_key() over its file system, Hash and
 /// Kdf, so the settings name no algorithm.
@@ -59,11 +60,11 @@ using ClusterKeyReader = std::function<identity::ClusterKey(const std::filesyste
 /// @throws ConfigError, in the reader's words, for a value that cannot be used, a file that cannot
 ///   be read, or a pair given half: the CA and the certificate go together, and no_cluster_key
 ///   needs them. cluster.key given with no `read_key` is refused as a key that cannot be read.
-NodeConfig node_config(const Settings& settings, const Environment& environment, const ClusterKeyReader& read_key = {});
+DANNAN_API NodeConfig node_config(const Settings& settings, const Environment& environment, const ClusterKeyReader& read_key = {});
 
 /// The revocations in the file cluster.identity.revocations names, to give the started node
 /// (Context::identity().revoke()); none when it names none.
 /// @throws ConfigError as node_config() does.
-std::vector<identity::Revocation> node_revocations(const Settings& settings);
+DANNAN_API std::vector<identity::Revocation> node_revocations(const Settings& settings);
 
 }  // namespace dannan::config
