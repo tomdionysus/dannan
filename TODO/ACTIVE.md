@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 14:03Z by the build machines' clock.
+Last updated: 2026-12-11, 14:06Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -84,10 +84,21 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     coordinating session as the plan), the rest is still to be read and is sent before its tests are written.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
-- The forced tests are being written in `build/wt-races` (branch `feature/forced-races`, from develop), neither built nor committed, so none
-  is yet seen red. Written: `Completion.AFinishRacingTheDeadline...` (its `late` function runs between the two steps that race) and
-  `Hlc.ManyThreads...` (the wall clock's reading lets another thread take a stamp in the middle of this one's; TSan covers the rest).
-  Neither needed a seam. Next: `Session.ClosingFromAnotherThread...`, closed from inside the sealing of a fragment, through the crypto port.
+- **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), in four test files, uncommitted and
+  **not yet built, so none is yet seen green or red**. None needed a new seam in the product. What each forces, and the rule to take out
+  for its red run:
+  - `Completion.AFinishRacingTheDeadline...`: `late` finishes between the two steps. Rule: the one `exchange` in `Completion::answer()`.
+  - `Hlc.ManyThreads...`: the wall clock's reading lets another thread take a stamp. Rule: the compare and exchange in `issue()`. TSan
+    covers the rest.
+  - `Session.ClosingFromAnotherThread...`: the drawing of a frame's nonce lets another thread close. Rule: the queue is dropped in `shut()`,
+    not `mark_closed()`; its red run is under ASan.
+  - `Client.SimultaneousDials...`: both ends dial and hold the other's session, then take it in either order. Rule: `reconcile_locked()`
+    keeps the lower id's at both ends.
+  - `Client.ACallInASimultaneousConnect...`: the peer's session arrives through `established` (the dial not yet in its place) and
+    through `place_hook` (the call about to be written). Rules: the reconcile in `dialled()`, and the second routing in `place()`.
+- **Still to force, both in `node_test.cpp`:** `Node.NodesJoinWhileAdvertsChange...` (it was written to look for a race Lir reported and never
+  found one: 78eafb15 was clean at once, so what it would catch must be settled first) and `Node.ARestartOnASharedIoContext...` (the rule is
+  c7065464's, nothing is delivered after a session closes; a frame read before the stop is to be handed over after it).
 - Fuzzing at a release stays, once, with its time limit.
 - **When:** the first work after 0.15.0's tag, which it does not hold. The mend of the moved names comes first and shares no commit with it.
   A real fault found by a forced test is told to the coordinating session before 0.16.0 goes on.
