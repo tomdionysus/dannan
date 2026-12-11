@@ -66,7 +66,7 @@ int keep_going(int, X509_STORE_CTX* context) {
   return 0;
 }
 
-// Every certificate of a PEM text free of RSA; throws naming `path` if not, or if it holds none.
+// Every certificate of a PEM text of an algorithm the stack takes; throws naming `path` and what was found if not.
 void refuse_rsa_in(const std::string& pem, const std::filesystem::path& path) {
   std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), BIO_free);
   size_t count = 0;
@@ -74,9 +74,8 @@ void refuse_rsa_in(const std::string& pem, const std::filesystem::path& path) {
     std::unique_ptr<X509, decltype(&X509_free)> certificate(PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr), X509_free);
     if (!certificate) break;
     ++count;
-    if (!identity::free_of_rsa(certificate.get()))
-      throw std::runtime_error(path.string() + ": a certificate with an RSA key or signature (certificate " + std::to_string(count) +
-                               "); the stack takes no RSA, so use an ECDSA or Ed25519 chain");
+    if (const auto refused = identity::refused_algorithm(certificate.get()); !refused.empty())
+      throw std::runtime_error(path.string() + ": certificate " + std::to_string(count) + " has " + refused);
   }
   ERR_clear_error();
 }

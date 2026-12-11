@@ -27,14 +27,15 @@ namespace ssl = boost::asio::ssl;
 
 namespace {
 
-// The certificate a TLS peer presented, with the chain's verdict.
-// Whether any certificate of `chain` uses RSA (identity::free_of_rsa); none for no chain.
-bool uses_rsa(STACK_OF(X509) * chain) {
+// What the first certificate of `chain` that the stack does not take was refused for
+// (identity::refused_algorithm); empty for none, and for no chain.
+std::string refused_in(STACK_OF(X509) * chain) {
   for (int i = 0; chain && i < sk_X509_num(chain); ++i)
-    if (!identity::free_of_rsa(sk_X509_value(chain, i))) return true;
-  return false;
+    if (auto refused = identity::refused_algorithm(sk_X509_value(chain, i)); !refused.empty()) return refused;
+  return {};
 }
 
+// The certificate a TLS peer presented, with the chain's verdict.
 std::optional<ClientCertificate> presented(SSL* session, bool bundle) {
   X509* certificate = SSL_get1_peer_certificate(session);
   if (!certificate) return std::nullopt;
@@ -172,6 +173,10 @@ void Stream::client_handshake(std::shared_ptr<detail::ServerTls> context, const 
       if (self->_tls) {
         const long verdict = SSL_get_verify_result(self->_tls->native_handle());
         if (verdict != X509_V_OK) why = std::string("the server's certificate: ") + X509_verify_cert_error_string(verdict);
+        // The verify callback's refusal (verify_without_rsa), said for what it found.
+        if (verdict == X509_V_ERR_APPLICATION_VERIFICATION)
+          if (const auto refused = refused_in(SSL_get0_verified_chain(self->_tls->native_handle())); !refused.empty())
+            why = "the server's certificate chain has " + refused;
       }
       // A handshake cut short by the connector's deadline is counted as timed out
       // there, not here too: the counters partition the attempts (Lir's review).
@@ -187,13 +192,18 @@ void Stream::client_handshake(std::shared_ptr<detail::ServerTls> context, const 
     // No RSA from a server under any mode (0.12.3): not in the chain it presented, nor in the
     // chain as built when there was a store. Under chain_and_name and chain_only the verify
     // callback has already refused one; under record_only and none it is refused here.
-    if (!self->_context->allow_rsa && (uses_rsa(SSL_get_peer_cert_chain(established)) || uses_rsa(SSL_get0_verified_chain(established)))) {
+    std::string refused;
+    if (!self->_context->allow_rsa) {
+      refused = refused_in(SSL_get_peer_cert_chain(established));
+      if (refused.empty()) refused = refused_in(SSL_get0_verified_chain(established));
+    }
+    if (!refused.empty()) {
       {
         contract::Lock lock(self->_shared->mutex);
         ++self->_shared->counters.handshakes_failed;
       }
       self->finish(false);
-      done("the server's certificate chain uses RSA, which the stack takes from no one");
+      done("the server's certificate chain has " + refused);
       return;
     }
     // Under chain_and_name and chain_only a failure ended the handshake; under record_only

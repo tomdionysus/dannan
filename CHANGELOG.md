@@ -35,6 +35,10 @@
   `libssl-dev (>= 3.5)` (Ilmarinen's audit).
 - `identity::free_of_rsa`, and so TLS's chain check, accepts ML-DSA and SLH-DSA keys and
   signatures (the pure parameter sets) beside ECDSA, Ed25519 and Ed448.
+- Fixed: a certificate of an algorithm the stack does not take was refused as RSA, whatever it was.
+  The refusal now names the key's or the signature's algorithm, and RSA only where it is RSA, at
+  loading, from the connector under every verify mode and in the external IP lookup. Added:
+  `identity::refused_algorithm(certificate)`, which says it (Aonbharr).
 - `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and
   node keys are ML-DSA-65.
 - Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it

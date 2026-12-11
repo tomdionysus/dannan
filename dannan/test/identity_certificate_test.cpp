@@ -98,7 +98,8 @@ TEST(Certificate, ANodeCertificateIsCheckedAgainstTheCaAndTheClock) {
 
 // A certificate made outside this library: `subject` signed by `issuer` with SHA-256,
 // a CA or a leaf naming `named` in the subjectAltName URI a node certificate carries.
-Certificate made(EVP_PKEY* subject, EVP_PKEY* issuer, bool ca, const NodeId& named, const Certificate* issuer_certificate = nullptr) {
+Certificate made(EVP_PKEY* subject, EVP_PKEY* issuer, bool ca, const NodeId& named, const Certificate* issuer_certificate = nullptr,
+                 const EVP_MD* digest = EVP_sha256()) {
   X509* x509 = X509_new();
   X509_set_version(x509, 2);
   ASN1_INTEGER_set(X509_get_serialNumber(x509), 1);
@@ -114,7 +115,7 @@ Certificate made(EVP_PKEY* subject, EVP_PKEY* issuer, bool ca, const NodeId& nam
                                  : X509V3_EXT_conf_nid(nullptr, &context, NID_subject_alt_name, san.c_str());
   X509_add_ext(x509, extension, -1);
   X509_EXTENSION_free(extension);
-  const bool signed_ok = X509_sign(x509, issuer, EVP_PKEY_is_a(issuer, "ED25519") ? nullptr : EVP_sha256()) > 0;
+  const bool signed_ok = X509_sign(x509, issuer, EVP_PKEY_is_a(issuer, "ED25519") ? nullptr : digest) > 0;
   const auto der = [&] {
     Bytes out(static_cast<size_t>(i2d_X509(x509, nullptr)));
     unsigned char* cursor = out.data();
@@ -155,6 +156,31 @@ TEST(Certificate, OnlyEs256AndEd25519KeysAreTheClustersTrust) {
   EXPECT_TRUE(free_of_rsa(ca.certificate().native_handle()));
   EXPECT_TRUE(free_of_rsa(ed_ca.certificate().native_handle()));
   EXPECT_TRUE(free_of_rsa(ed_ca.issue(node(5), node_key.public_key(), 2, now).native_handle()));
+}
+
+// Aonbharr's finding of 2026-12-11: an ML-DSA certificate was refused as RSA. What is refused is
+// named for what it is, and RSA only where there is RSA.
+TEST(Certificate, ARefusedAlgorithmIsNamedForWhatItIs) {
+  using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+  const Key rsa(EVP_RSA_gen(2048), EVP_PKEY_free);
+  const Key agreement(EVP_PKEY_Q_keygen(nullptr, nullptr, "X25519"), EVP_PKEY_free);
+  const Key sm2(EVP_PKEY_Q_keygen(nullptr, nullptr, "SM2"), EVP_PKEY_free);
+  ASSERT_TRUE(rsa && agreement && sm2);
+  const auto key = SigningKey::generate(SigningAlgorithm::es256);
+  const auto ca = CertificateAuthority::create("c", now);
+  EXPECT_EQ(refused_algorithm(ca.certificate().native_handle()), "");
+  EXPECT_EQ(refused_algorithm(nullptr), "no certificate");
+  const auto over_rsa = made(rsa.get(), ca.key().native_handle(), false, node(2), &ca.certificate());
+  EXPECT_EQ(refused_algorithm(over_rsa.native_handle()), "an RSA key, which the stack takes from no one");
+  const auto by_rsa = made(key.native_handle(), rsa.get(), false, node(3));
+  EXPECT_EQ(refused_algorithm(by_rsa.native_handle()), "an RSA signature, which the stack takes from no one");
+  const std::string unlisted = ", which is not on the list the stack takes (EC, Ed25519, Ed448, ML-DSA, SLH-DSA)";
+  const auto over_agreement = made(agreement.get(), ca.key().native_handle(), false, node(4), &ca.certificate());
+  EXPECT_FALSE(free_of_rsa(over_agreement.native_handle()));
+  EXPECT_EQ(refused_algorithm(over_agreement.native_handle()), "a key of X25519" + unlisted);
+  const auto by_sm2 = made(key.native_handle(), sm2.get(), false, node(5), nullptr, EVP_sm3());
+  EXPECT_FALSE(free_of_rsa(by_sm2.native_handle()));
+  EXPECT_EQ(refused_algorithm(by_sm2.native_handle()), "a signature by SM2-SM3" + unlisted);
 }
 
 // The CA's key and certificate come back together; a key that is not the
