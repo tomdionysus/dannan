@@ -8,20 +8,15 @@ Last updated: 2026-12-11, 08:46Z by the build machines' clock.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
 - **Waiting for Dagda's link check, part 2,** the real link of every target, before the suite and the tag. Part 1 passed (08:20Z): of 187
   symbols needed 178 are exported, none is hidden, 9 are gone by a change of the API.
-- **The changelog against the code: done.** The 0.15.0 section was compared with what 0.14.2 exports and declares and this tree does not:
-  functions by name and signature, types, constants and fields. Five breaking changes were not named and now are: `ClusterKey` a class,
-  `RetainedMemoryLedger`'s clock, `read_partition`'s arguments, `net::Credentials` with its Suite and the certificate's key, and
-  `KeySource::node_key_algorithm`. Not compared: a changed default value. Four comments in node.h and context.h that still spoke of wire
-  versions 1 and 2 are corrected.
+- **The changelog against the code: done** (COMPLETED.md). Left, without cores: a default value changed since 0.14.2 that it does not name.
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
 - **The gate on this branch's head is under way** (code of 3be8e1f; since then comments in `ports.h`, `node.h` and `context.h`, and `.clang-format`). Trees `/root/dannan-0150-gate` on
   each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
   - running: TSan on build-2 (claim "tsan", `gate-tsan.log`); ASan with UBSan on build-3 ("asan", `gate-asan.log`); the six fuzz targets on
     build-1 ("fuzz", `gate-fuzz.sh 300`, `gate-fuzz.log`): clang's libFuzzer, the library instrumented too, 5 minutes each; dns (2,386,032 runs) and agree (710,265) ended with no finding;
-  - passed: the docs target, no warning, at 2c906ff (build-1, 08:27Z);
-  - passed: the format check, 396 files, by clang-format 19 (Debian 13's; `clang-format-19` on build-1) and by the Mac's 22, once `.clang-format`
-    names `DANNAN_API` an attribute: 19 had refused `agree/wire.h` and `contract/thread_safety.h`, and CI would have failed on them;
+  - passed (COMPLETED.md): the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
+    19 and 22;
   - to run: the full suite, arm64 release, warnings as errors, after part 2 of Dagda's link; the CI steps in a trixie container;
   - then the report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
   After it: the private names out of this file and COMPLETED.md, the history rewrite, put to the maintainer before any force push, and the
@@ -51,8 +46,7 @@ Last updated: 2026-12-11, 08:46Z by the build machines' clock.
      - What was agreed for 0.15.0 is built and landed (COMPLETED.md); its remainder is above.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. **Atomic commit, admission, the counters' mend and the ceiling: done.**
-4. Step 6: done. Step 8, then the gate.
+3. Step 8: the gate, the rewrite, the tag. Beside it, without cores: a look at `Agreement::Repair`.
 
 **LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
 
