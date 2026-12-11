@@ -24,12 +24,19 @@
 
 namespace dannan {
 
+/// The ports to everything outside the process.
 struct Ports {
+  /// Steady time, for deadlines and timers.
   const contract::TimeSource& time;
+  /// The time of day.
   const contract::WallClock& wall;
+  /// Environment variables.
   const config::Environment& environment;
+  /// Files.
   storage::FileSystem& files;
+  /// Where log lines go.
   status::LogSink& log;
+  /// Cryptography and random bytes.
   const crypto::Suite& crypto;
 };
 

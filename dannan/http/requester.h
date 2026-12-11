@@ -48,6 +48,7 @@ struct ClientResponse {
   std::string url;
 };
 
+/// Sends HTTP requests.
 class Requester {
  public:
   virtual ~Requester() = default;
