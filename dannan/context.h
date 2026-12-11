@@ -433,7 +433,7 @@ class DANNAN_API Identity {
   /// at stop. Throws as advance_counter().
   virtual void note_counter(std::string_view label, uint64_t value) = 0;
 
-  /// This node's certificate (wire version 2), when it has one.
+  /// This node's certificate, when it has one.
   virtual std::optional<identity::Certificate> certificate() const = 0;
   /// The cluster's CA certificate, on a node with certificates.
   virtual std::optional<identity::Certificate> ca_certificate() const = 0;
