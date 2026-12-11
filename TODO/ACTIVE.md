@@ -3,21 +3,29 @@
 Last updated: 2026-12-11, 04:25Z by the build machines' clock (about).
 
 **In progress:**
-- 0.14.2's staging: CI run 48706809203 and CodeQL 48706809177 are green on e29872a, every job. The ten debs are in
-  `tomcully-apt/incoming/dannan/0.14.2/`, sums taken. The two packaged arm64 libraries are being compared on build-2
-  (`/root/dannan-pkgabi-0.14.2`, `out.log`).
+- 0.14.2 is staged, reported and checked by the coordinating session, which asks the maintainer for the signature (COMPLETED.md). main is
+  merged into `develop` (789abbf, both remotes); CI 48711961755 runs there and must pass. **Left:** merge main into `feature/crypto-ports`,
+  once the refusal is committed. Eight files conflict (CHANGELOG.md, CMakeLists.txt, LLMS.yaml, README.md, docs/building.md,
+  `http/server.{h,cpp}`, `http_server_test.cpp`); the HTTP fixes are here already, so the code to keep is this branch's, after a look at the
+  differences, and 0.14.2's CHANGELOG section goes in below 0.15.0's.
 - The mends in `build/wt-atomic` (070897f) are built, 205 of 205, and the tests concerned ran on build-1 (step `concerned`, claim
   released): **433 of 439 pass, the move that ends by its first driver on all 100 seeds among them; 6 fail.** Tree `/root/dannan-txn`, runner
-  `/root/dannan-txn-run.sh <step> <filter or ->`, logs `build/t-<step>.log`, `-build.log`, `-run.log`. In hand, each to be explained before
-  it is mended:
-  - `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary` (agree_caspaxos_test.cpp:299): its stored state has no `set_version`, and
-    one older than the serving set's no longer counts (`counts_for`, caspaxos.h:116), so the test's state is probably what is out of date.
-  - `Sweep.EndsToldWhenItsAgreementGoes` (agree_transaction_sweep_test.cpp:398): told `whole`, with no reason, after the crash.
-  - `Admission.ASlotMovesOntoANodeThatJoins` (sim_admission_test.cpp:247): nodes 1 and 2 still list a slot 1 s after the move.
-  - `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode` (sim_agreement_test.cpp:2095): the forget says not every replica holds the
-    tombstone.
-  - `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate` (:2237): the joining node never has the value.
-  - `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver` (:2260): the writer waited 50 ms, not the hold.
+  `/root/dannan-txn-run.sh <step> <filter or ->`, logs `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes, by reading so far;
+  nothing is edited yet, and the causes go to the coordinating session with the mends:**
+  - `ValueLess.APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary` (agree_caspaxos_test.cpp:300): the specification changed
+    (`set_version`), and the state built by hand has none. Mend the test: `stored.set_version = three.version`, as at :1173.
+  - `Sweep.EndsToldWhenItsAgreementGoes` (agree_transaction_sweep_test.cpp:398): the test's timing. `leave()` returns on a majority, so node 1
+    need not hold the record yet; with none, the sweep of 4 slots is over in the 5 steps run before the crash. Mend the test: `settle()` after
+    `leave()`, and crash while the record is being finished.
+  - `Admission.ASlotMovesOntoANodeThatJoins` (sim_admission_test.cpp:247): `status()` is as new as the node's last look, every `look_every` (2 s);
+    the test looks 1 s after the move. Nodes 1 and 2 first listed the slot when it was wanted elsewhere. Red in an earlier head's run too.
+    Mend the test: let `look_every` pass first; say it in `status()`'s doc.
+  - `GivingWay.AMoveWhoseDriverDiedIsPassedOnceItsHoldIsOver` (sim_agreement_test.cpp:2243): the mover is crashed before any of its steps has
+    run, so no prepare was sent. Mend the test: run until both other stores hold the move's promise (asserted), then crash.
+  - `FormerMember.AMoveGivenUpLeavesNoForgottenNameOnTheJoiningNode` (:2070): red in an earlier head's run too. Lead: the mover took its own
+    accept, so its record says the new set with the move pending; it refuses the old set's forget, which then cannot have every replica.
+    To be settled: whether a forget should finish such a move first, or the test should.
+  - `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate` (:2210): not looked at yet; the joining node never has the value.
   Two warnings to mend with them: `telemetry.cpp:308/319` (a shadowed `held`) and `sim_agreement_test.cpp:2335` (an ambiguous else).
 - The format check, mended at aaa8f30, passes over 0.14.2's tree: 345 files with the header block, 344 formatted (the 345th is
   `version.h.in`; only `third_party/` is left out). Over 0.15.0's it failed on five files, now mended: `membership.{h,cpp}`,
@@ -38,13 +46,13 @@ Last updated: 2026-12-11, 04:25Z by the build machines' clock (about).
     - a test at the clock: a raise fails on the disk, is tried again for the same millisecond, and no stamp past the ceiling on disk is
       issued; the same with a restart and the wall set back, no stamp twice;
     - a test of a restart after a failed re-seal: the old key opens the file;
+    - harm does not need the wall set back (told to the coordinating session, by reading): a clock ahead of its wall by a peer's stamps and
+      back within those seconds can repeat one, and a hosted system's own counter has no wall behind it;
     - the releases each fault is in, as known faults in the CHANGELOG, and what failed write leads there (a refused write, a full disk that
       later has room). No 0.14.3 for it alone; one made for another reason takes it along.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
-1. **0.14.2 is tagged** (e29872a; COMPLETED.md) **and staged.** Left: the packaged comparison's result; the report to the coordinating
-   session; flag the maintainer to publish apt; tell Aonbharr; merge main into develop and this branch. `fix/http-places` was never
-   pushed, so no branch is left on either server.
+1. **0.14.2: staged and reported** (COMPLETED.md). Left: the merge into this branch, and the maintainer's publishing.
 2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md), and merged into `build/wt-atomic` (d8310d6, with the
    applied window and the HTTP fixes; built there, 070897f).
    - **A ceiling far ahead (the coordinating session's question, 2026-12-11; read, answered, nothing built):**
