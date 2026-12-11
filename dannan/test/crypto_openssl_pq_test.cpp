@@ -347,7 +347,7 @@ TEST(CryptoOpenssl, RsaIsVerifiedButNeverMade) {
   SystemEntropy entropy;
   EXPECT_THROW(EvpSigner(alg::rs256, entropy), std::invalid_argument);
   EXPECT_THROW(EvpSigner(alg::rs512, entropy), std::invalid_argument);
-  EXPECT_THROW(EvpVerifier(alg::x25519), std::invalid_argument);
+  EXPECT_THROW(EvpVerifier{alg::x25519}, std::invalid_argument);
 
   Key key(EVP_PKEY_Q_keygen(nullptr, nullptr, "RSA", size_t{2048}), EVP_PKEY_free);
   ASSERT_TRUE(key);
@@ -380,7 +380,7 @@ TEST(CryptoOpenssl, Sha1IsAHashAndAnHmacOnly) {
   const auto tag = hmac.compute(key, text("Hi There"));
   EXPECT_EQ(tag, from_hex("b617318655057264e28bc0b6fb378c8ef146be00"));
   EXPECT_TRUE(hmac.verify(key, text("Hi There"), tag));
-  EXPECT_THROW(openssl::EvpHkdf(alg::sha1), std::invalid_argument);
+  EXPECT_THROW(openssl::EvpHkdf{alg::sha1}, std::invalid_argument);
 }
 
 // The Argon2 reference implementation's test (phc-winner-argon2, test.c): Argon2id version 19,

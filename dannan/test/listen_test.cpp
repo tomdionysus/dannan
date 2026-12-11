@@ -1368,7 +1368,7 @@ TEST(StreamConnector, FindsABadTrustAtOnceAndRefusesAnExecutorNotOfAnIoContext) 
   write(dir.path() / "junk.pem", "not a certificate\n");
   EXPECT_THROW(ClientTrust(dir.path() / "junk.pem"), std::runtime_error);
   // Nothing named is no trust, and never the system's by default.
-  EXPECT_THROW(ClientTrust(std::filesystem::path()), std::invalid_argument);
+  EXPECT_THROW(ClientTrust{std::filesystem::path()}, std::invalid_argument);
   // The system's is read at once too (Lugh's review), from the environment given: SSL_CERT_FILE
   // naming no certificate is refused when the trust is made, naming it.
   const auto empty = dir.path() / "empty.pem";
