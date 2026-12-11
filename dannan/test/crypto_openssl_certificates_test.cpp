@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 #include <openssl/evp.h>
+#include <openssl/rsa.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
@@ -507,6 +508,17 @@ TEST(CryptoOpensslCertificates, RefusesWhatCannotBeIssued) {
   auto trailing = node_public;
   trailing.push_back(0);
   EXPECT_THROW(certificates.issue_node(signer, cluster.ca_key, cluster.ca, cluster.node, trailing, 1, year), std::invalid_argument);
+  EXPECT_THROW(certificates.issue_node(signer, cluster.ca_key, cluster.ca, cluster.node, Bytes{}, 1, year), std::invalid_argument);
+  // A key that parses and that no signature made here goes with: one that signs nothing, and RSA.
+  for (const auto& other : {Key(EVP_PKEY_Q_keygen(nullptr, nullptr, "X25519"), EVP_PKEY_free), Key(EVP_RSA_gen(2048), EVP_PKEY_free)}) {
+    ASSERT_TRUE(other);
+    unsigned char* der = nullptr;
+    const int size = i2d_PUBKEY(other.get(), &der);
+    ASSERT_GT(size, 0);
+    const Bytes refused(der, der + size);
+    OPENSSL_free(der);
+    EXPECT_THROW(certificates.issue_node(signer, cluster.ca_key, cluster.ca, cluster.node, refused, 1, year), std::invalid_argument);
+  }
   // A validity that ends before it starts.
   EXPECT_THROW(certificates.make_ca(signer, cluster.ca_key, "ca", {now_ms, std::chrono::hours(-1)}), std::invalid_argument);
   // An IP name that is not an address.
