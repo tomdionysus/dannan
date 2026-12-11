@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 09:31Z by the build machines' clock.
+Last updated: 2026-12-11, 09:34Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -11,17 +11,17 @@ Last updated: 2026-12-11, 09:31Z by the build machines' clock.
 - **A transaction's record told to the host by recovery and repair: mended, landed** (feb38f9; COMPLETED.md). The sanitizer runs had the code
   without it: once ASan ends, both trees are synced with the final code and the agree, recovery, transaction and simulation suites (the filter
   is in build-4's `c-recgreen-run.log`, 382 tests) run again in each.
-- **`SimNodes::clock(i)`, in `build/wt-land`, uncommitted, not yet built** (Dagda's ask, 09:29Z): `NodeConfig` lost its clocks, so a `configure`
-  hook had none to issue a certificate by. Test: `SimClock.ConfigureReadsTheClockOfTheNodeItConfigures` (seed 19). Next: build and run it on build-4
-  (claim "records", until 10:22Z; `/root/dannan-crypto`), its changelog line, land, tell Dagda.
+- **`SimNodes::clock(i)`: landed** (0da54da; COMPLETED.md).
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
-- **The gate on this branch's head is under way** (code of 3be8e1f; since then comments in `ports.h`, `node.h` and `context.h`, and `.clang-format`). Trees `/root/dannan-0150-gate` on
-  each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
-  - running: ASan with UBSan on build-3 ("asan", `gate-asan.log`);
+- **The gate on this branch's head is under way.** The final code is 0da54da. Trees `/root/dannan-0150-gate` on each machine, logs in its
+  `build/`, ending DONE; each claim is released when its log ends:
+  - running: the release step with the whole suite, on the final code (build-4, claim "records", `gate-release.log`); TSan's whole suite again,
+    on the final code (build-2, "tsan", `gate-tsan.log`; the first run's are `gate-tsan-first*.log`); ASan with UBSan on the code of 3be8e1f
+    (build-3, "asan", `gate-asan.log`), then again on the final code;
   - passed (COMPLETED.md): TSan, 1949 tests; the six fuzz targets; the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
     19 and 22;
-  - to run: the full suite, arm64 release, warnings as errors, once, on the final code; the CI steps in a trixie container;
+  - to run: the docs target on the final commit; the CI steps in a trixie container;
   - then the report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
   After it: the private names out of this file and COMPLETED.md, the history rewrite, put to the maintainer before any force push, and the
   tag (step 8).
@@ -50,7 +50,7 @@ Last updated: 2026-12-11, 09:31Z by the build machines' clock.
      - What was agreed for 0.15.0 is built and landed (COMPLETED.md); its remainder is above.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. `SimNodes::clock` (above). Then step 8: the gate, the rewrite, the tag. `Agreement::Repair` is read: a page that lacks a
+3. Step 8: the gate, the rewrite, the tag. `Agreement::Repair` is read: a page that lacks a
    name costs a notice, never a commit, and waits for 0.16.0 as listed.
 
 **LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
