@@ -9,6 +9,8 @@ left green. `ACTIVE.md` is the plan and this is the record.
 0da54da, arm64, g++, warnings as errors, `tools/ci.sh release` in a fresh tree: 1952 tests of 235 suites ran, 1952 passed, none skipped, no
 warning (build-4, 09:32Z to 09:56Z). The export check: 1447 of Dannan's symbols exported, and nothing that is not its interface. Among the
 tests: both `RecordsLeft.*`, `SimClock.ConfigureReads*`, both `Recovery.MembersThat*`, and Lir's four split tests of `SimNodes`.
+`Supervisor.ADirectoryThatCannotBeListedIsWarnedOf`, which root's rights may pass over, passed again as nobody (`build/as-nobody.sh <tree>
+<filter>` in `build/wt-crypto`).
 
 ## How a clock's ceiling gets far ahead (2026-12-11)
 
