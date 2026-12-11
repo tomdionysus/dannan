@@ -10,7 +10,8 @@ HTTP server fixes, green, their tests seen red.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
 not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep
 and the purge of cleared records are written with their tests (`agree_transaction_sweep_test.cpp`), and the facade's test for an
-ended agreement; not built. Next there: the sweep's documents, the seed 611 test, then the give-way rule.
+ended agreement; not built. The sweep's documents are written (the guide, the CHANGELOG, the design). Next there: the seed 611
+test, then the give-way rule.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
@@ -209,9 +210,9 @@ found to call it.
        The purge declines a batch in which any name holds a value again.
      - **The sweep's shape:** it lists each slot's reserved names from this node's own store. A majority holds every record, so a call
        on each member finds them all. One record at a time, one deadline for the whole, evidence of what was finished, left and not read.
-       A state with only a promise is left alone. Its tests and its declaration are written
-       (seeds 116 to 132); its code is not.
-     - **The purge's details (settled 2026-12-11; tests written, code not):** the core keeps the cleared names by space and slot under a mutex
+       A state with only a promise is left alone. Its tests (seeds 116 to 133), code and
+       documents are written; nothing is built.
+     - **The purge's details (settled 2026-12-11; tests and code written, not built):** the core keeps the cleared names by space and slot under a mutex
        of their own, each slot's with the newest set seen; a batch whose slot has moved fails and is left to the sweep, as
        `forget_on()` follows no move. A batch of 0 forgets nothing here and leaves all to `txn_sweep()`. A name is added wherever a
        clear has committed, and wherever a record is read as gone (`txn_state()`, `txn_abort()`, `txn_revoke()`, a finisher), as
