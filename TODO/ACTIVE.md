@@ -1,30 +1,30 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:30Z by the build machines' clock.
+Last updated: 2026-12-11, 13:33Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on two things (2026-12-11).**
 
 **(a) The relayed calls between two live nodes (from the coordinating session).** Three nodes A, B, C; B and C reach each other only through A.
-- Seen: since B's restart at 12:13Z, Dagda's calls with a deadline of about 2.5 s time out between B and C (C about B, "entry": 0 to 2 an hour
-  before, 48 in the 12h hour, 17 in 13h up to 13:25Z; B about C, "ask": 26, then 11). A with B and A with C are ordinary.
-- Seen before, on 0.14.1 everywhere: 12-10 at 16h 27 and 35, at 17h 58 and 54, at 18h 18 and 6, then 0 to 3 an hour by 19h to 20h, with nobody
-  known to have mended anything. So: look for a state that forms and clears by itself within one to three hours.
-- Versions: A and C run 0.14.1; B runs our packaged 0.14.2 since 12:13Z, that one library replaced (Dagda 0.7.0 and the host program
-  unchanged, built against 0.14.1's headers). Running since: A 12-10 11:25Z, B 12-11 12:13Z, C 12-06 20:53Z.
-- Settled: 0.14.1 to 0.14.2 changes `http/server.cpp`, `http/server.h` and the version alone; nothing of sessions, relaying, credit,
-  priorities, timers or paths. No test of that exact mix of versions is on record. Both sessions told.
-- Owed, by reading alone, 0.14.2 in `build/wt-http`: what a restart of one end, or a burst through the relay, leaves at the relay or the far
-  end, what timer or limit ends it, and how long it can last; whether a relay limit is used up and not given back; which metric or log line
-  shows it without a restart; whether the replaced library was built as our package is (compiler, flags, Boost); what it costs.
-- Then: does 0.15.0 make anything worse there (`reach/paths`, `net/channel`, `net/client`, `net/server`, `node.cpp`), and should it carry a
-  mend? The coordinating session decides on the tag with that answer; if 0.15.0 makes nothing worse, the tag need not wait for the cause.
-- Read so far: `reach/paths.cpp` of 0.14.2 whole. Still to read: `net/client.cpp` (routes, reuse, the watchdog, `send_paced`), the host's
-  sweep in `node.cpp`, and the same files' changes in 0.15.0.
-- The swap is stopped. Advice given: restart neither A nor C, as that clears the state.
+Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts, since 12:13Z today and for three hours on 12-10.
+- Evidence, read by Ilmarinen's session: no timeout followed A's restart on 12-10 until heavy pushing began nearly five hours later; today
+  they were rising before B stopped and jumped 17 minutes after it; 79 % of B's and 87 % of C's are within 5 s of a maintenance run on the
+  same node (5 % and 9 % by chance); B made one CONTROL and one DATA connection to A after its restart and no session has changed since.
+  So a stale session after a restart is unlikely; small calls waiting behind bulk data on the relayed path is the likeliest, and unproven.
+- Settled: 0.14.1 to 0.14.2 changes `http/server.cpp`, `http/server.h` and the version alone. The replaced library was Ilmarinen's own build
+  of the 0.14.1 tag (Debian GCC 14.2.0-19, CMake Release, nothing added), not our package.
+- Owed to both sessions, by reading alone (0.14.2 is in `build/wt-http`): our package's compiler, flags, hardening, LTO and Boost; whether a
+  small call can wait behind a large transfer at a relay (priorities across it, a queue or window shared by one pair's streams, which
+  connection carries the call), in 0.14.2 and in 0.15.0.
+- The coordinating session's ruling: if 0.15.0 is no worse than 0.14.2 there, the tag goes on without another word, and it is told. An old
+  fault goes into 0.16.0, or a patch if it is small.
+- Read so far, 0.14.2: `reach/paths.cpp`, `reach/paths.h` and `net/client.cpp` whole. Still to read: `net/session.cpp`, and these files'
+  changes in 0.15.0.
 
-**(b) develop's CI run 48789448212 has failures on x86-64:** clang, deb and release failed; arm64's release, deb and package passed, and abi,
-check, docs and package on x86-64. The cause is to be found, told to the maintainer, and mended; the packages being built are thrown away
-if the library or its tests change.
+**(b) develop's CI run 48789448212 fails on x86-64:** the same four tests in clang, deb and release (1949 of 1953 pass):
+`Stepwise.AMovedRecordIsFollowed`, `Sweep.ASlotIsSweptByTheNodesThatServeIt`, `Moves.ASlotMovedBetweenTheLockAndTheDecideIsFollowed` and
+`Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`. All concern a transaction's record whose slot moved. arm64 passes them, and our gate ran
+on arm64 alone. The cause is to be found: a fault of the library that differs by architecture is mended before the tag, and older
+releases checked for it. The maintainer and the coordinating session are told; the packages being built are thrown away if the tree changes.
 
 **In progress:**
 - **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 fails on x86-64, see (b). The gate
@@ -32,7 +32,7 @@ if the library or its tests change.
 - **Main is merged on this machine only** (53315683, `build/wt-main`, its tree develop's); neither it nor a tag is pushed.
 
 **Next, in order:**
-1. (a) answered and (b) mended; CI green on develop, read to its end.
+1. (a) answered, (b) mended; CI green on develop, read to its end.
 2. Main and the annotated tag `0.15.0` pushed to GitHub; CI and CodeQL read to their ends on main; the run list looked at once for
    Dependabot's own runs.
 3. The arm64 packages, building now on build-1 (`/root/dannan-trial`, claim "debs") from 53315683, the commit to be tagged; thrown away if CI
