@@ -1,23 +1,24 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:50Z by the build machines' clock.
+Last updated: 2026-12-11, 06:52Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **The landing, `build/wt-land`, local branch `landing`**, on this branch's head. Six commits: atomic commit, `Admission`, the counters'
   mend, the ceiling, the new headers' documentation, the older headers'. The first four are building on build-3 (claim "main",
-  `/root/dannan-txn/build/land.log`, ending DONE; 95 of 162 objects at 06:47Z), then the concerned tests; the last two change comments
+  `/root/dannan-txn/build/land.log`, ending DONE; 126 of 162 objects at 06:52Z), then the concerned tests; the last two change comments
   and the docs list alone, and the docs target passes over all six. Look in the build log for an unused `met` in agreement.cpp. When
   green: fast-forward this branch to `landing`, push both remotes, record the counts, release build-3, tell the coordinating session,
   Mimir, Kvasir and Dagda ("Who waits on what"), and remove the merged branches and worktrees after a check.
-- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, stacked on `landing`; one commit marked work in progress, not
-  built yet (to be amended, not landed as it is). In it: `dannan/export.h`; the interface marked; the hidden presets;
-  `tools/check-exports.sh`; the `http::detail::Connection` suppressions out; the HTTP head's helpers in `http/head.{h,cpp}`, which the tests
-  compile themselves; `http/head.h` and `listen/detail.h` no longer installed. Left, in order: a build on a Pi (look for internals the
-  tests, tools, fuzz targets or examples cannot link, and for -Wattributes); the check called from `tools/ci.sh` after the release and
-  package builds; the check seen to fail on an internal export; docs/packaging.md, "The ABI", `LLMS.yaml` and the CHANGELOG; the
-  concerned tests. `build/wt-atomic` can go once this has landed.
+- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, stacked on `landing`; two commits marked work
+  in progress, to be amended into one, not landed as they are. In it: `dannan/export.h`; the interface marked; the hidden presets;
+  `tools/check-exports.sh`, called by `tools/ci.sh`'s `release` and `clang` steps; the `http::detail::Connection` suppressions out; the
+  HTTP head's helpers in `http/head.{h,cpp}`, which the tests compile themselves; `http/head.h` and `listen/detail.h` no longer
+  installed; docs/packaging.md and the CHANGELOG. Building on build-1 since 06:50Z (claim "exports", `/root/dannan-exports/build/exports.log`,
+  ending DONE): everything, the check, then the concerned tests. Left, in order: mend what the tests, tools or examples cannot link, and
+  any -Wattributes; the fuzz targets' build; the check seen to fail on an internal export; the check over the package's library; a read
+  of `head.cpp`; `LLMS.yaml`; the docs target (Doxygen may need telling of `DANNAN_API`). `build/wt-atomic` can go once this has landed.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
@@ -27,8 +28,7 @@ Last updated: 2026-12-11, 06:50Z by the build machines' clock.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
-2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md), and merged into `build/wt-atomic` (d8310d6, with the
-   applied window and the HTTP fixes; built there, 070897f).
+2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md).
    - **A ceiling far ahead (the coordinating session's question, 2026-12-11; read and answered; its work is begun, above):**
      - One node's stamps move a peer at most `max_ahead` past the peer's own wall (60 s in 0.9.x, 5 s from 0.10.0), and the reserve.
      - A whole cluster can still have far ceilings: one wrong time source for all; in 0.9.0 to 0.11.x the ceiling followed the wall
@@ -170,7 +170,7 @@ and the rest).
      To tell Mimir: honour `replaces`; and a merge write counts as replicated only on a replica whose state for the name has the
      `set_version` of the set that serves the slot, since an older state is answered as never accepted.
    - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
-     `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once it is green.
+     `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once the landing is pushed.
 6. **Hidden symbol visibility.** Hidden by default, `DANNAN_API` on the interface (Decisions); drop the abi suppressions this
    makes unneeded; a build check that fails on an exported internal name. Under way on `feature/exports` ("In progress").
 7. **U1: HTTP/1.1 Upgrade: done** (COMPLETED.md; its rules are under Decisions). If the stream's shape changes, tell Ilmarinen first.
@@ -487,7 +487,7 @@ once they are on apt.
 - **An internal function that a test calls is compiled into the tests, not exported for them (2026-12-11):** `http/head.cpp`, as
   `macha_import.cpp` already is. An export made for a test would be interface a patch may not change.
 - **The exports are a branch of their own on top of `landing` (2026-12-11)**, so build-3's run still judges the landing as it stands.
-- **The landing's four commits are stacked and the top is built once (2026-12-11).** Each is proven already on its own tree.
+- **The landing's commits are stacked and the top is built once (2026-12-11).** Each is proven already on its own tree.
 - **An upgraded stream may outlive its server or client, but not the io context they ran on (2026-12-11).** upgrade.h states it as the
   contract, with no guard. Reason: its socket and strand are the context's own objects, as with any Asio stream.
 - **The upgrade page promises no way back from 0.15.0 (2026-12-11).** 0.14 cannot open a version 2 custody, and putting back an older
@@ -593,7 +593,7 @@ once they are on apt.
 - **The refusal of a proposer outside the named set says which set serves the slot** (2026-12-10), so that a facade that
   learnt a set without its node hears at once that the slot came back. In `admitted()` (caspaxos.cpp), only where the
   request is no transfer, the slot's record is as new as the set named, and it is not the same set still pending: that one
-  keeps the plain refusal, as the move is not settled. Goes in with the `Registers` calls in wt-atomic, with a red test at the
+  keeps the plain refusal, as the move is not settled. Goes in with the `Registers` calls, with a red test at the
   acceptor and for a plain `change()`.
 - **The `Registers` calls wait for a lock by one path** (2026-12-10): a change and a forget decline on a lock and a
   read returns it, so one follow-up finishes the transaction and tries again for all three. After a look, a
