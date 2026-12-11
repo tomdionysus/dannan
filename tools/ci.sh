@@ -65,6 +65,16 @@ instrumented() {
   echo "$library: $count $2 symbols"
 }
 
+# The sources the check reads, by git's list. An empty one is a failure: in a tree without its .git
+# there is nothing to list, and a check of no files would pass.
+sources() {
+  files=$(git ls-files "$@" ':!:third_party/*') || files=""
+  if [ -z "$files" ]; then
+    echo "check: git lists no source in $top, so nothing would be checked" >&2
+    exit 1
+  fi
+}
+
 # The stack's Boost at the version a tree's CMakeLists.txt pins, from dannan-boost's tag of that
 # version, unless that package is installed already.
 install_boost() {
@@ -89,14 +99,18 @@ case "$step" in
     cd "$top"
     missing=0
     # third_party/ is vendored unmodified under its own licence: neither header block nor format.
-    for f in $(git ls-files '*.h' '*.cpp' '*.h.in' ':!:third_party/*'); do
+    sources '*.h' '*.cpp' '*.h.in'
+    for f in $files; do
       if ! head -3 "$f" | grep -qx '// Dannan - The Distributed Substrate'; then
         echo "no header block: $f"
         missing=1
       fi
     done
     [ "$missing" = 0 ]
-    git ls-files '*.h' '*.cpp' ':!:third_party/*' | xargs clang-format --dry-run -Werror
+    echo "check: the header block is on all $(echo "$files" | wc -l) files"
+    sources '*.h' '*.cpp'
+    echo "$files" | xargs clang-format --dry-run -Werror
+    echo "check: $(echo "$files" | wc -l) files are formatted"
     ;;
   release)
     configure release -DCMAKE_BUILD_TYPE=Release
