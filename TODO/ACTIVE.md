@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:33Z by the build machines' clock.
+Last updated: 2026-12-11, 05:37Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -13,8 +13,9 @@ Last updated: 2026-12-11, 05:33Z by the build machines' clock.
   `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
   Judged: d1red and s3red (queue `one`) each fail their one expected test and pass 424; m2red fails
   `Registers.AChangeInOneRoundFollowsAMove` alone; s1broken fails four `Seeding.*`, and `SeedSending.ANodeWithANewerRecord*` and
-  `Admission.WhatChangesAfterTheSeeding*`, which rest on the same rules. a2red and p5broken did not compile (their old patches clash with
-  the head), so they show nothing and run again as queue `four`, after `three` (`build/fourth_reds.py`). Queue `two`, running: a3red,
+  `Admission.WhatChangesAfterTheSeeding*`, which rest on the same rules; a3red fails the straggler's tests alone (three: one
+  `FormerMember`, two `Reconfiguration`). a2red and p5broken did not compile (their old patches clash with
+  the head), so they show nothing and run again as queue `four`, after `three` (`build/fourth_reds.py`). Queue `two`, running:
   a2broken, g1red (`build/hand_reds.py`), gw1, gw2, gw3, sw1, sw2, sw3, fac1 (`build/new_reds.py`). Queue `three`, after it (`build/last_reds.py`, in place of the old
   s2broken and adbroken): seed1 (page and batch bounds 64 times larger: `SeedSending.TheJoiningNodeIsSent*`, `LongNames*`), ad1 (no
   settle, no `at_once`: `Admission.ASetChangedTwice*`, `NoMoreThanAtOnce*`), ad2 (an unfinished move left, an empty set taken:
@@ -25,14 +26,12 @@ Last updated: 2026-12-11, 05:33Z by the build machines' clock.
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
   alone; one made for another reason takes it along.
-- **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): written whole, its tests, docs and CHANGELOG included. Step
-  `upgrade2` (build-3, filter `Http*:CryptoOpensslCertificates*`): 99 of 103 passed. Two of the four are the interim tests, red as they
-  should be without their mend. The other two are to be looked into: `HttpUpgrade.LettingTheLastReferenceGoClosesIt` (the reader is told
-  the peer closed, with ten bytes of what was written, and the writer is never told), and
-  `CryptoOpensslCertificates.ACertificateWhoseFieldsCannotBeReadIsRefused` (step 8; `Certificate` itself refuses one of the two made).
-  Then: the commit; `build/interim_mend.py`, run once, a commit of its own with its CHANGELOG line and LLMS.yaml's sentence dropped; a
-  green run; the docs target. Ilmarinen is told the shape before it lands.
-- **The split's simulation tests** (step 8): four written in sim_nodes_test.cpp (seeds 12 to 15), uncommitted, not compiled.
+- **Step 7, the HTTP upgrade** (`feature/http-upgrade`, `build/wt-upgrade`, local only): two commits, the upgrade, and the client's interim
+  answers (its two tests red without it in steps `upgrade1` and `upgrade2`). Green with both (build-3, step `upgrade3`, filter
+  `Http*:CryptoOpensslCertificates*:SimNodes*`): 123 of 123. Ilmarinen was told the shape at 05:35Z. Left: its answer; the upgrade's
+  refusals each seen red where practical; the docs target; then it lands here.
+- **The malformed-certificate and the split's simulation tests** (step 8): committed, green in `upgrade3`. The split's tests record what the
+  code does already, so none was red first. Left: each certificate rule taken out once, to see its test fail.
 - **The ceiling work** (below, agreed for 0.15.0): committed on the local branch `feature/ceiling` (c00f3a8, `build/wt-ceiling`), on the
   counters' mend, which lands first. Green (105 of 105; with the command's tests 112 of 112), red on 0.14.2's clock (6 failed, 13 passed:
   100 restarts alone put the ceiling 200 s ahead, against a bound of 7 s), and the docs target passes. The coordinating session has the
@@ -229,16 +228,14 @@ and the rest).
    - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
      answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-   - Written on `feature/http-upgrade` (f318ec2 and uncommitted work, `build/wt-upgrade`), see "In progress". Tell
-     Ilmarinen of the shape before it lands: the executor given once, no bytes for the peer's end, and the extra `protocol` and
+   - Written on `feature/http-upgrade`, see "In progress". Ilmarinen has been told the shape: the executor given once, no bytes for the peer's end, and the extra `protocol` and
      `headers` arguments differ from its ask. The client's `protocol` may be a list, the preferred first. The rules, settled
      2026-12-10, are under Decisions.
-   - **Found by reading:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same
-     step, its own commit and test.
+   - **Found by reading:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in its own
+     commit, with two tests.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
-     crypto_openssl_certificates_test.cpp (written, uncommitted in `build/wt-crypto`; two of
-     the three pass; then each rule taken out once), each through `check_node` and each "not issued by this cluster's CA"
+     crypto_openssl_certificates_test.cpp (written and green; left: each rule taken out once), each through `check_node` and each "not issued by this cluster's CA"
      unless said: the two AlgorithmIdentifiers differ; parameters in both; unused bits in the signature; an ES256 signature that is
      not DER; a TBSCertificate whose length is indefinite, or written in more than four digits (both BER that OpenSSL may read:
      `der_header` refuses them); a key OpenSSL cannot read ("the certificate's key is not the verifier's algorithm"); and, signed by
@@ -246,11 +243,10 @@ and the rest).
      `Certificate`, which has parsed the bytes already: say so in the gate report.
    - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
      reading, or also Agreement's and Registers' quorums? From the code, only the reading: CASPaxos
-     counts its own replica sets. No test shows it yet. (2) Which test shows a node that gave notice, then
+     counts its own replica sets. `SimNodes.ADrainThenASplit*` shows it. (2) Which test shows a node that gave notice, then
      returned during a split unseen? It can vote on its own side, the documented return limit.
-     None does: the partition design promises the sim tests of a drain then a split, and of a drain cancelled during a split.
-     Written 2026-12-11, not compiled, with the design's other two (a split longer than the silence timeout; a node left alone by two
-     that drained): `SimNodes.ADrainThenASplit*`, `VotesTakenBackDuringASplit*`, `ASplitLongerThan*`, `ANodeLeftByTwo*`.
+     `SimNodes.VotesTakenBackDuringASplit*` shows it. The design's other two promised tests are there too (a split longer than the
+     silence timeout; a node left alone by two that drained): `ASplitLongerThan*`, `ANodeLeftByTwo*`. All green 2026-12-11.
    - **docs/upgrading.md** is written. Left: `dannan-custody ceiling` on every node first, in its "Before the outage", with the
      ceiling work; a try of its commands, in order, on a 0.14.2 state directory before the tag.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
