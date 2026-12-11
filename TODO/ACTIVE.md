@@ -6,7 +6,7 @@ Last updated: 2026-12-11, 04:35Z by the build machines' clock.
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI 48711961755 runs on develop and must pass, CodeQL too; both are then
   reported to the coordinating session.
-- **The atomic commit head, `build/wt-atomic` (a7ce0ba, local only), is committed and not built.** The last built head, 070897f, passed 433
+- **The atomic commit head, `build/wt-atomic` (a7ce0ba and a docs commit on it, local only), is committed and not built.** The last built head, 070897f, passed 433
   of the 439 tests concerned (step `concerned`), the move that ends by its first driver on all 100 seeds among them. The six failures are
   mended in a7ce0ba. Next on build-3: tree `/root/dannan-txn`, runner `/root/dannan-txn-run.sh <step> <filter or ->`, logs
   `build/t-<step>.log`, `-build.log`, `-run.log`. **The causes go to the coordinating session with the mends, once the head is green:**
@@ -56,7 +56,7 @@ Last updated: 2026-12-11, 04:35Z by the build machines' clock.
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
 3. **The atomic commit head**: built, the tests concerned run, the full suite once, and the coordinating session told when it is green. Then the
    reds, then step 4 lands here as one commit, then `fix/sealed-counters`, then the ceiling work above.
-4. Steps 5 to 8. `docs/guide/admission.md` is still to say that `status()` is as of the node's last look.
+4. Steps 5 to 8.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
 in.
