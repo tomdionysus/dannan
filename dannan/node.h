@@ -56,7 +56,7 @@ namespace dannan {
 struct DANNAN_API NodeConfig {
   /// The node's state directory: the lock, the node id, the roster, telemetry, the inbound answer.
   std::filesystem::path state_path;
-  /// The cluster key every node shares (version 1 of the wire), loaded by the root
+  /// The cluster key every node shares, loaded by the root
   /// (identity::load_cluster_key()). None: by certificate alone, and Identity::derive_key refuses.
   std::optional<identity::ClusterKey> key;
   /// The address to listen on.
@@ -76,12 +76,12 @@ struct DANNAN_API NodeConfig {
   /// The node's key custody (identity/key_custody.h), opened at start; it must have been made
   /// (KeyCustody::create). Nothing: no node key.
   std::optional<identity::KeySource> custody;
-  /// The cluster's CA certificate (wire version 2). With certificate, the node proves itself by
+  /// The cluster's CA certificate. With certificate, the node proves itself by
   /// certificate. Checked at construction.
   std::optional<identity::Certificate> ca_certificate;
   /// This node's certificate, issued over its custody key and naming its node id.
   std::optional<identity::Certificate> certificate;
-  /// With certificates, whether the node also speaks version 1 with `key`, while a cluster moves;
+  /// With certificates, whether the node also proves itself by `key`, while a cluster moves;
   /// false: by certificate alone.
   bool use_cluster_key = true;
   /// Whether this node forwards circuits for others (the relay capability). On by default (0.13.0,
