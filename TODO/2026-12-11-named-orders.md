@@ -216,8 +216,35 @@ A draft, not yet sent. Both tests' bodies were read; "Has" is from them.
 - In 117 the lost store is caught up by `catch_up()` with no wait first, which the changelog says owes `recovery_wait`. The order is written
   with the wait, or with `recover()`.
 
-## 11. Still to be listed
+## 11. The decided store, merge writes and the checkers (`sim_agreement_test.cpp`, lines 560 to 1208)
 
-- The decided store and merge writes: each has a sweep, and each sweep's cases are read from its
-  own code before they are listed.
-- The checkers: each "TheCheckersCatch..." test finds its fault by seeds now. Each gets the one order that shows its fault, from the tables.
+A draft, not yet sent. The sweeps' bodies were read; "Has" is from them.
+
+| # | Order | Rule taken out | Has |
+|---|---|---|---|
+| 118 | Five replicas, stores that sync later: a write is taken by A, B and C alone and answered; the three stop together, unsynced, and come back voting | none: the loss is the one the contract allows, and the checker excuses it at `decided` and refuses it at `replicated` | `Simulation.ADecidedCommitIsLostOnlyWhenAMajorityStopsBeforeSyncing`, 60 seeds; `Simulation.TheCheckersCatchADecidedStoreTakenForReplicated`, up to 200 |
+| 119 | As 118, with stores that sync before they answer | the keep is durable before the accept is answered | `Simulation.AReplicatedCommitSurvivesAMajorityKilledTogether`, 60 seeds |
+| 120 | As 118, with A alone synced after the answer; the next majority is B, C and D | see below: the checker's own rule | None: no seed reached it |
+| 121 | As 118, with one node alone stopped, its store lost | it catches up before it votes | By seeds only; order 78's family in part |
+| 122 | A merge write is on A, B and C; a command's base comes from D, which lacks it | every promiser's merged state is united | `Simulation.EveryCommandSeesTheMergeWritesAcknowledgedBeforeIt`, 40 seeds; the broken one, `Simulation.TheCheckersCatchAReducerThatDropsAReplicatedMergeWrite`, up to 400 |
+| 123 | A merge write lands at an acceptor between a command's promise there and its accept | the accept's value is united with what the store holds, not put over it | None seen; the sweep may reach it |
+| 124 | The replicas of a merged name differ, with no fault left; one more command runs | its accept brings every replica to the same set | The same sweep, at its end |
+| 125 | One node founds a slot and it grows to five, a driver stopping or cut off between two moves | as orders 101 and the moves' of section 6 | `Simulation.AOneNodeGenesisGrowsToFiveUnderFaults`, 60 seeds |
+
+**The checkers.** Each test below looks for its broken protocol over up to 400 seeds. Each gets the one order that shows its fault, with the fault
+put in by the test's own store or reducer, as now:
+
+| # | Broken on purpose | The order that shows it |
+|---|---|---|
+| 126 | An acceptor votes after it lost its state | P commits at A and B; B loses its state; Q prepares and commits at B and C |
+| 127 | A proposer skips prepare | P commits at A and B; Q, not having asked, sends its accept to B and C at a higher ballot |
+| 128 | An acceptor forgets its promises | order 1 |
+| 129 | A reducer rolls the base back | order 3, the older answer taken |
+| 130 | A sync that keeps nothing is trusted | order 126, B restarting on what its disk gave back |
+| 131 | Two rosters name different sets | P commits to A and B of A, B, C; Q to D and E of C, D, E, the two majorities not meeting |
+
+**Order 120 is a fault in the tests, by reading; nothing in the product.** `fixtures/sim/durability.h` excuses a decided loss only if a whole majority
+stopped together and none of them had synced. The contract (`contract/ack_level.h`) says only that a majority lost power together, and it is right: with the write
+on A, B and C, and B and C losing it, B, C and D are a majority that never heard of it. The fixture would call that loss a defect. The test is written first,
+against the contract; then the fixture's rule is brought to it. `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` has one line that holds the stricter rule and
+changes with it: the specification did not change, the line misread it.

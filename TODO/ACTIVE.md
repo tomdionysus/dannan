@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:12Z by the build machines' clock.
+Last updated: 2026-12-11, 15:14Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -99,11 +99,16 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     added or gone in between. A rule that no order turns red without is itself a finding, and is told.
   - The list of orders goes to the coordinating session before any is written. Its draft is
     [`2026-12-11-named-orders.md`](2026-12-11-named-orders.md): the protocol's core is listed (54 orders, accepted by the
-    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` and `admission.cpp` read whole, with isolation and the node simulations (55 to 117, not yet sent);
-    the decided store, merge writes and the checkers are still to be read (its section 11). Order 78 (a recovery that meets a slot's second move unsettled) may be red on the code as it is: by
+    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` and `admission.cpp` read whole, with isolation, the node simulations, the decided store, merge writes and the checkers (55 to 131, not yet sent).
+    Order 78 (a recovery that meets a slot's second move unsettled) may be red on the code as it is: by
     reading, the recovery fails at its deadline and loses nothing. **Agreed with the coordinating session: it does not hold 0.15.0;** it is a known limit in the changelog and the first
-    test after the tag, red before any mend, ending with the node voting again. 87 needs a reading.
+    test after the tag, red before any mend, ending with the node voting again. Order 87's reading is begun (below).
+    Order 120 finds a rule of the test fixtures stricter than the contract (`fixtures/sim/durability.h`, a decided loss); the product is right.
     All of it is sent before its tests are written.
+  - **Order 87, the reading so far:** a lock's answers are lost, a reader leaves its floor S in the record and takes the kept value, another aborts,
+    resolves and clears; the lock tried again finds no intent and no record (`agreement.cpp:2708-2735`) and lays a new one with floor 0. The
+    commit's stamp is then `max(now, 1, after + 1)` (2884), which is below S if the reader's clock was ahead. A reader that met no intent at all is in
+    the same place, so what guards that one decides it: look in the atomic commit design and at `TxnChanged::after`'s contract.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
 - **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), all seven, in five test files, uncommitted and
