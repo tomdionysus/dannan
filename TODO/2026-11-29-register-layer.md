@@ -82,19 +82,21 @@ OperationId Agreement::operation_id();  // thread-safe, never repeats
 
 // A value's record of operations already applied to it, with each one's reply, kept inside the
 // value by the hosted system's own encoding (encode() and decode()). Bounded by count and by a
-// horizon measured against the newest issue time noted, never the wall clock.
+// horizon measured against the proposing node's wall clock.
 class AppliedWindow {
  public:
-  struct Bounds { size_t count = 1024; std::chrono::milliseconds horizon{120000}; };
+  struct Bounds { size_t count = 1024; std::chrono::milliseconds horizon{120000}, ahead{5000}; };
   explicit AppliedWindow(Bounds bounds = {});
   static AppliedWindow decode(std::span<const uint8_t> bytes, Bounds bounds = {});  // throws on malformed
   Bytes encode() const;
   // The reply an operation was applied with, or nothing if it was not.
   std::optional<Bytes> find(const OperationId& id) const;
-  // Notes `id` as applied with `reply`, issued at `issued_unix_ms` (the HLC's). Ids past the horizon
-  // are dropped first. Full of live ids: refuses (false) rather than evict one, so the change is
-  // refused, never applied twice.
-  bool note(const OperationId& id, Bytes reply, uint64_t issued_unix_ms);
+  // Notes `id` as applied with `reply`, issued at `issued_unix_ms` (its first try's, by the
+  // wall clock). Ids past the horizon are dropped first, and the spans of issue times dropped are
+  // remembered, at most 8. Refuses, rather than apply twice: full of live ids (full); not held and
+  // issued within such a span (too_old: perhaps applied); issued more than `ahead` past `now`
+  // (ahead). 0.15.0.
+  Noted note(const OperationId& id, Bytes reply, uint64_t issued_unix_ms, uint64_t now_unix_ms);
   size_t size() const noexcept;
 };
 ```

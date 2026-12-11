@@ -22,6 +22,8 @@
 #include "dannan/agree/operations.h"
 #include "dannan/agree/registers.h"
 #include "dannan/agree/wire.h"
+#include "dannan/contract/hlc.h"
+#include "dannan/net/codec.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 #include "dannan/test/fixtures/stepped_time.h"
 
@@ -105,12 +107,12 @@ OperationId op(uint8_t b, uint64_t counter) {
 TEST(AppliedWindow, AnAppliedOperationAnswersItsReply) {
   AppliedWindow window;
   EXPECT_FALSE(window.find(op(1, 1)));
-  EXPECT_TRUE(window.note(op(1, 1), reply("OK"), 1000));
+  EXPECT_EQ(window.note(op(1, 1), reply("OK"), 1000, 1000), Noted::noted);
   EXPECT_EQ(window.find(op(1, 1)), reply("OK"));
   EXPECT_FALSE(window.find(op(1, 2)));
   EXPECT_EQ(window.size(), 1u);
   // Noting it again keeps the first reply: it was applied once.
-  EXPECT_TRUE(window.note(op(1, 1), reply("again"), 1001));
+  EXPECT_EQ(window.note(op(1, 1), reply("again"), 1001, 1001), Noted::noted);
   EXPECT_EQ(window.find(op(1, 1)), reply("OK"));
   EXPECT_EQ(window.size(), 1u);
 }
@@ -118,7 +120,7 @@ TEST(AppliedWindow, AnAppliedOperationAnswersItsReply) {
 // Kept inside the value: what is encoded decodes to the same window.
 TEST(AppliedWindow, EncodesAndDecodes) {
   AppliedWindow window;
-  for (uint64_t i = 0; i < 10; ++i) ASSERT_TRUE(window.note(op(2, i), reply(std::to_string(i)), 5000 + i));
+  for (uint64_t i = 0; i < 10; ++i) ASSERT_EQ(window.note(op(2, i), reply(std::to_string(i)), 5000 + i, 5000 + i), Noted::noted);
   const auto decoded = AppliedWindow::decode(window.encode());
   EXPECT_EQ(decoded.size(), 10u);
   for (uint64_t i = 0; i < 10; ++i) EXPECT_EQ(decoded.find(op(2, i)), reply(std::to_string(i)));
@@ -128,7 +130,7 @@ TEST(AppliedWindow, EncodesAndDecodes) {
 
 TEST(AppliedWindow, MalformedBytesAreRefused) {
   AppliedWindow window;
-  ASSERT_TRUE(window.note(op(3, 1), reply("r"), 1));
+  ASSERT_EQ(window.note(op(3, 1), reply("r"), 1, 1), Noted::noted);
   auto bytes = window.encode();
   bytes.pop_back();
   EXPECT_THROW(AppliedWindow::decode(bytes), std::runtime_error);
@@ -138,14 +140,14 @@ TEST(AppliedWindow, MalformedBytesAreRefused) {
   EXPECT_THROW(AppliedWindow::decode(bytes), std::runtime_error);
 }
 
-// The horizon is measured against the newest issue time noted, never a clock: an id older than it
-// is dropped once a newer one is noted.
+// The horizon is measured against the proposing node's wall clock: an id older than it is dropped when
+// another is noted.
 TEST(AppliedWindow, IdsPastTheHorizonAreDropped) {
   AppliedWindow window(AppliedWindow::Bounds{1024, std::chrono::milliseconds(120000)});
-  ASSERT_TRUE(window.note(op(4, 1), reply("old"), 1000));
-  ASSERT_TRUE(window.note(op(4, 2), reply("newer"), 100000));
+  ASSERT_EQ(window.note(op(4, 1), reply("old"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op(4, 2), reply("newer"), 100000, 100000), Noted::noted);
   EXPECT_TRUE(window.find(op(4, 1)));
-  ASSERT_TRUE(window.note(op(4, 3), reply("newest"), 121001));
+  ASSERT_EQ(window.note(op(4, 3), reply("newest"), 121001, 121001), Noted::noted);
   EXPECT_FALSE(window.find(op(4, 1)));
   EXPECT_TRUE(window.find(op(4, 2)));
   EXPECT_EQ(window.size(), 2u);
@@ -154,22 +156,204 @@ TEST(AppliedWindow, IdsPastTheHorizonAreDropped) {
 // Full of live ids, it refuses rather than evict one: an evicted id could be applied twice.
 TEST(AppliedWindow, FullOfLiveIdsItRefuses) {
   AppliedWindow window(AppliedWindow::Bounds{3, std::chrono::milliseconds(120000)});
-  for (uint64_t i = 0; i < 3; ++i) ASSERT_TRUE(window.note(op(5, i), reply("r"), 1000 + i));
-  EXPECT_FALSE(window.note(op(5, 9), reply("r"), 1003));
+  for (uint64_t i = 0; i < 3; ++i) ASSERT_EQ(window.note(op(5, i), reply("r"), 1000 + i, 1000 + i), Noted::noted);
+  EXPECT_EQ(window.note(op(5, 9), reply("r"), 1003, 1003), Noted::full);
   EXPECT_FALSE(window.find(op(5, 9)));
   EXPECT_EQ(window.size(), 3u);
   for (uint64_t i = 0; i < 3; ++i) EXPECT_TRUE(window.find(op(5, i)));
   // Once the oldest pass the horizon, there is room again.
-  EXPECT_TRUE(window.note(op(5, 9), reply("r"), 1000 + 120001));
+  EXPECT_EQ(window.note(op(5, 9), reply("r"), 1000 + 120001, 1000 + 120001), Noted::noted);
   EXPECT_TRUE(window.find(op(5, 9)));
 }
 
 // A decoded window keeps the bounds it is given, not the ones it was written under.
 TEST(AppliedWindow, ADecodedWindowKeepsItsOwnBounds) {
   AppliedWindow window;
-  for (uint64_t i = 0; i < 4; ++i) ASSERT_TRUE(window.note(op(6, i), reply("r"), 10 + i));
+  for (uint64_t i = 0; i < 4; ++i) ASSERT_EQ(window.note(op(6, i), reply("r"), 10 + i, 10 + i), Noted::noted);
   auto tight = AppliedWindow::decode(window.encode(), AppliedWindow::Bounds{4, std::chrono::milliseconds(120000)});
-  EXPECT_FALSE(tight.note(op(6, 9), reply("r"), 20));
+  EXPECT_EQ(tight.note(op(6, 9), reply("r"), 20, 20), Noted::full);
+}
+
+// An id the window may have dropped is refused, not taken as new: its operation may have been
+// applied, and applying it again is what the window is for (Mimir, 2026-12-10). One issued when nothing
+// dropped was is taken: it was never here.
+TEST(AppliedWindow, AnIdItMayHaveDroppedIsRefusedNotTakenAsNew) {
+  AppliedWindow window;
+  ASSERT_EQ(window.note(op(7, 1), reply("first"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op(8, 1), reply("other"), 121001, 121001), Noted::noted);
+  ASSERT_FALSE(window.find(op(7, 1)));
+  EXPECT_EQ(window.note(op(7, 1), reply("twice"), 1000, 121002), Noted::too_old);
+  EXPECT_FALSE(window.find(op(7, 1)));
+  EXPECT_EQ(window.size(), 1u);
+  EXPECT_EQ(window.note(op(7, 2), reply("kept"), 1001, 121002), Noted::noted);
+  // Stored and read back, it refuses as before.
+  auto stored = AppliedWindow::decode(window.encode());
+  EXPECT_EQ(stored.note(op(7, 1), reply("twice"), 1000, 121002), Noted::too_old);
+}
+
+// A refusal for want of room still remembers what it dropped on the way to it.
+TEST(AppliedWindow, AFullWindowRemembersWhatItDropped) {
+  AppliedWindow window;
+  ASSERT_EQ(window.note(op(9, 1), reply("old"), 1000, 1000), Noted::noted);
+  for (uint64_t i = 2; i < 5; ++i) ASSERT_EQ(window.note(op(9, i), reply("r"), 120000 + i, 120000 + i), Noted::noted);
+  auto tight = AppliedWindow::decode(window.encode(), AppliedWindow::Bounds{3, std::chrono::milliseconds(120000)});
+  ASSERT_EQ(tight.note(op(9, 9), reply("r"), 122000, 122000), Noted::full);
+  ASSERT_FALSE(tight.find(op(9, 1)));
+  EXPECT_EQ(tight.note(op(9, 1), reply("twice"), 1000, 121002), Noted::too_old);
+}
+
+// What a call drops counts against the operation it is noting, too.
+TEST(AppliedWindow, ADropInTheSameCallCounts) {
+  AppliedWindow window;
+  ASSERT_EQ(window.note(op(10, 1), reply("held"), 2000, 2000), Noted::noted);
+  EXPECT_EQ(window.note(op(10, 2), reply("same time"), 2000, 200000), Noted::too_old);
+  EXPECT_EQ(window.note(op(10, 3), reply("newer"), 2001, 200000), Noted::noted);
+}
+
+// An issue time too far past the proposing node's wall clock is refused before it changes anything; one
+// on the bound is taken.
+TEST(AppliedWindow, AnIssueTimeTooFarAheadIsRefused) {
+  AppliedWindow window;
+  ASSERT_EQ(window.note(op(11, 1), reply("held"), 1000000, 1000000), Noted::noted);
+  const auto before = window.encode();
+  EXPECT_EQ(window.note(op(11, 2), reply("ahead"), 1005001, 1000000), Noted::ahead);
+  EXPECT_EQ(window.encode(), before);
+  EXPECT_EQ(window.note(op(11, 3), reply("bound"), 1005000, 1000000), Noted::noted);
+}
+
+// A node whose whole clock jumped an hour, before its peers found it out: its operation is taken,
+// and the others' next ones still are, for only what was dropped is refused.
+TEST(AppliedWindow, AProposerFarAheadDoesNotHoldOffTheOthers) {
+  constexpr uint64_t hour = 3600000;
+  AppliedWindow window;
+  ASSERT_EQ(window.note(op(12, 1), reply("a"), 1000000, 1000000), Noted::noted);
+  ASSERT_EQ(window.note(op(13, 1), reply("jumped"), 1000000 + hour, 1000000 + hour), Noted::noted);
+  EXPECT_EQ(window.note(op(12, 2), reply("b"), 1000001, 1000001), Noted::noted);
+  EXPECT_EQ(window.note(op(14, 1), reply("c"), 1000002, 1000002), Noted::noted);
+  EXPECT_EQ(window.note(op(12, 1), reply("twice"), 1000000, 1000003), Noted::too_old);
+  EXPECT_EQ(window.find(op(12, 2)), reply("b"));
+}
+
+// The same, unnoticed for longer than the horizon, so that it drops its own far-ahead id: the times
+// below that id stay open to the others, and neither its id nor theirs is taken twice.
+TEST(AppliedWindow, AFarAheadIdDroppedLeavesTheTimesBelowItOpen) {
+  constexpr uint64_t hour = 3600000;
+  AppliedWindow window;
+  ASSERT_EQ(window.note(op(18, 1), reply("a"), 1000000, 1000000), Noted::noted);
+  ASSERT_EQ(window.note(op(19, 1), reply("jumped"), 1000000 + hour, 1000000 + hour), Noted::noted);
+  ASSERT_EQ(window.note(op(19, 2), reply("again"), 1120001 + hour, 1120001 + hour), Noted::noted);
+  ASSERT_FALSE(window.find(op(19, 1)));
+  auto stored = AppliedWindow::decode(window.encode());
+  EXPECT_EQ(stored.encode(), window.encode());
+  EXPECT_EQ(stored.note(op(18, 2), reply("b"), 1120002, 1120002), Noted::noted);
+  EXPECT_EQ(stored.note(op(18, 1), reply("twice"), 1000000, 1120003), Noted::too_old);
+  EXPECT_EQ(stored.note(op(19, 1), reply("twice"), 1000000 + hour, 1000000 + hour), Noted::too_old);
+}
+
+// The spans it remembers are bounded: past eight the two lowest are one, so it refuses more of the
+// longest past and never less.
+TEST(AppliedWindow, ManyIdleSpellsAreRememberedInBoundedRoom) {
+  constexpr uint64_t day = 86400000;
+  AppliedWindow window;
+  for (uint64_t i = 1; i <= 8; ++i) ASSERT_EQ(window.note(op(20, i), reply("r"), i * day, i * day), Noted::noted);
+  const auto seven = window.encode().size();
+  for (uint64_t i = 9; i <= 20; ++i) ASSERT_EQ(window.note(op(20, i), reply("r"), i * day, i * day), Noted::noted);
+  EXPECT_EQ(window.encode().size(), seven + 16) << "one span more, and no more than that";
+  EXPECT_EQ(AppliedWindow::decode(window.encode()).encode(), window.encode());
+  for (uint64_t i = 1; i < 20; ++i) EXPECT_EQ(window.note(op(20, i), reply("twice"), i * day, 20 * day), Noted::too_old) << i;
+  // Between the spans kept apart nothing was dropped; between the two joined, it can no longer say.
+  EXPECT_EQ(window.note(op(20, 99), reply("r"), day + day / 2, 20 * day), Noted::too_old);
+}
+
+// A span far ahead is never joined to the past below it while there are lower ones to join, so the
+// present stays open whatever one fast node dropped.
+TEST(AppliedWindow, AFarAheadSpanIsKeptApartFromThePresent) {
+  constexpr uint64_t day = 86400000;
+  AppliedWindow window;
+  for (uint64_t i = 1; i <= 3; ++i) ASSERT_EQ(window.note(op(23, i), reply("r"), i * day, i * day), Noted::noted);
+  ASSERT_EQ(window.note(op(24, 1), reply("jumped"), 100 * day, 100 * day), Noted::noted);
+  ASSERT_EQ(window.note(op(24, 2), reply("again"), 101 * day, 101 * day), Noted::noted);
+  for (uint64_t i = 4; i <= 20; ++i) ASSERT_EQ(window.note(op(23, i), reply("r"), i * day, i * day), Noted::noted) << i;
+  EXPECT_EQ(window.note(op(25, 1), reply("r"), 20 * day + 1, 20 * day + 1), Noted::noted);
+  EXPECT_EQ(window.note(op(24, 1), reply("twice"), 100 * day, 100 * day), Noted::too_old);
+  for (uint64_t i = 1; i < 20; ++i) EXPECT_EQ(window.note(op(23, i), reply("twice"), i * day, 20 * day + 2), Noted::too_old) << i;
+}
+
+// Spans out of order, or more than any window keeps, did not come from encode().
+TEST(AppliedWindow, MalformedSpansAreRefused) {
+  const auto with = [](uint8_t count, const std::vector<uint64_t>& ends) {
+    net::Writer out;
+    out.u8(2);
+    out.u8(count);
+    for (const auto end : ends) out.u64(end);
+    out.u32(0);
+    return out.take();
+  };
+  EXPECT_EQ(AppliedWindow::decode(with(2, {1, 2, 3, 4})).size(), 0u);
+  EXPECT_THROW(AppliedWindow::decode(with(1, {2, 1})), std::runtime_error);
+  EXPECT_THROW(AppliedWindow::decode(with(2, {1, 3, 3, 4})), std::runtime_error);
+  EXPECT_THROW(AppliedWindow::decode(with(9, {1, 1, 3, 3, 5, 5, 7, 7, 9, 9, 11, 11, 13, 13, 15, 15, 17, 17})), std::runtime_error);
+}
+
+// Where the hybrid clock's ceiling is kept, for one run after another.
+struct KeptCeiling final : contract::HlcCeiling {
+  uint64_t at = 0;
+  uint64_t load() override { return at; }
+  void raise(uint64_t unix_ms) override { at = unix_ms; }
+};
+
+// A node whose clock was an hour fast, then put right, has a hybrid clock an hour ahead still (Mimir,
+// 2026-12-10); its wall is right at once. So the window is told wall times: the issue time a stamp
+// would have given is refused, and what it issues now holds nobody off.
+TEST(AppliedWindow, ANodeOnceAnHourFastIsJudgedByItsWall) {
+  constexpr uint64_t hour = 3600000;
+  test::SteppedWall wall(1000000 + hour);
+  KeptCeiling ceiling;
+  const auto stamped = contract::HybridClock(wall, ceiling).now().unix_ms();
+  ASSERT_GE(stamped, 1000000 + hour);
+  wall.advance(-1h);
+  ASSERT_EQ(wall.unix_ms(), 1000000u);
+  AppliedWindow window;
+  EXPECT_EQ(window.note(op(21, 1), reply("r"), stamped, wall.unix_ms()), Noted::ahead);
+  EXPECT_EQ(window.note(op(21, 2), reply("r"), wall.unix_ms(), wall.unix_ms()), Noted::noted);
+  EXPECT_EQ(window.note(op(22, 1), reply("r"), 1000001, 1000001), Noted::noted);
+}
+
+// A window as 0.13.0 to 0.14.1 wrote it: format 1, its newest issue time, then its ids.
+Bytes first_format(uint64_t newest, const std::vector<std::pair<OperationId, uint64_t>>& ids) {
+  net::Writer out;
+  out.u8(1);
+  out.u64(newest);
+  out.u32(static_cast<uint32_t>(ids.size()));
+  for (const auto& [id, issued] : ids) {
+    out.fixed(id.bytes);
+    out.u64(issued);
+    out.bytes(reply("kept"));
+  }
+  return out.take();
+}
+
+TEST(AppliedWindow, AFirstFormatWindowIsReadAndRefusesWhatItMayHaveDropped) {
+  const auto stored = first_format(1000000, {{op(15, 1), 1000000}});
+  auto window = AppliedWindow::decode(stored);
+  EXPECT_EQ(window.find(op(15, 1)), reply("kept"));
+  // Not changed until something is noted.
+  EXPECT_EQ(window.encode(), stored);
+  EXPECT_EQ(window.note(op(15, 2), reply("r"), 879999, 1000001), Noted::too_old);
+  EXPECT_EQ(window.note(op(15, 3), reply("r"), 880000, 1000001), Noted::noted);
+  EXPECT_EQ(AppliedWindow::decode(window.encode()).encode(), window.encode());
+}
+
+// One that had taken an issue time an hour ahead holds nobody off, and its ids leave a horizon from
+// now, not an hour on; what it dropped longer ago than the horizon is still refused.
+TEST(AppliedWindow, AFirstFormatWindowFarAheadDoesNotBlockItsValue) {
+  constexpr uint64_t hour = 3600000;
+  auto window = AppliedWindow::decode(first_format(1000000 + hour, {{op(16, 1), 1000000 + hour}}), AppliedWindow::Bounds{2});
+  EXPECT_EQ(window.note(op(17, 1), reply("old"), 879999, 1000000), Noted::too_old);
+  EXPECT_EQ(window.note(op(17, 2), reply("new"), 1000000, 1000000), Noted::noted);
+  EXPECT_EQ(window.find(op(16, 1)), reply("kept"));
+  EXPECT_EQ(window.note(op(17, 3), reply("later"), 1120001, 1120001), Noted::noted);
+  EXPECT_FALSE(window.find(op(16, 1)));
 }
 
 // A change on `cluster` from node `at`, run to its end.
@@ -192,6 +376,60 @@ Change declining() {
     out.decline = true;
     return out;
   };
+}
+
+// Adds one to a counter kept with its window, as a hosted system does; `told` is what note() said.
+Change adding(OperationId id, uint64_t issued, uint64_t now, std::optional<Noted>& told) {
+  return [id, issued, now, &told](std::span<const std::optional<Bytes>> current) {
+    Changed out;
+    const auto count = current[0] ? current[0]->front() : uint8_t{0};
+    auto window = current[0] ? AppliedWindow::decode(std::span(*current[0]).subspan(1)) : AppliedWindow();
+    const bool applied = window.find(id).has_value();
+    told = window.note(id, reply("OK"), issued, now);
+    if (applied || told != Noted::noted) {
+      out.decline = true;
+      return out;
+    }
+    Bytes value{static_cast<uint8_t>(count + 1)};
+    const auto encoded = window.encode();
+    value.insert(value.end(), encoded.begin(), encoded.end());
+    out.values = {std::move(value)};
+    return out;
+  };
+}
+
+// Two nodes whose clocks stand 121 s apart add to one counter. The slow one's first answer is lost;
+// the fast one's operation makes the window drop it; the retry, with its first issue time, is
+// refused as too old to judge, and the counter has each operation once.
+TEST(AppliedWindow, ClocksApartNeverApplyARetryTwice) {
+  World world(35);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const Name name{'c'};
+  std::optional<Noted> told;
+  ASSERT_TRUE(changed(world, cluster, 0, name, adding(op(1, 1), 1000, 1000, told)).committed);
+  ASSERT_TRUE(changed(world, cluster, 1, name, adding(op(2, 1), 122000, 122000, told)).committed);
+  const auto retried = changed(world, cluster, 0, name, adding(op(1, 1), 1000, 1500, told));
+  EXPECT_TRUE(retried.declined);
+  EXPECT_EQ(told, Noted::too_old);
+  ASSERT_EQ(retried.values.size(), 1u);
+  ASSERT_TRUE(retried.values[0]);
+  EXPECT_EQ(retried.values[0]->front(), 2);
+}
+
+// One node's clock is an hour ahead: what it issued is refused by a node that is right, and what it
+// proposes itself before its peers find it out does not keep the others' next writes off the value.
+TEST(AppliedWindow, ANodeFarAheadDoesNotStopTheOthersWrites) {
+  constexpr uint64_t hour = 3600000;
+  World world(36);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const Name name{'a'};
+  std::optional<Noted> told;
+  ASSERT_TRUE(changed(world, cluster, 0, name, adding(op(1, 1), 1000000, 1000000, told)).committed);
+  EXPECT_TRUE(changed(world, cluster, 0, name, adding(op(3, 1), 1000000 + hour, 1000001, told)).declined);
+  EXPECT_EQ(told, Noted::ahead);
+  ASSERT_TRUE(changed(world, cluster, 2, name, adding(op(3, 2), 1000000 + hour, 1000000 + hour, told)).committed);
+  EXPECT_TRUE(changed(world, cluster, 0, name, adding(op(1, 2), 1000002, 1000002, told)).committed);
+  EXPECT_TRUE(changed(world, cluster, 1, name, adding(op(2, 1), 1000003, 1000003, told)).committed);
 }
 
 // The function said no (Lugh's replayed TOTP step): told as declined, never as committed or
