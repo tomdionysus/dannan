@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 02:45Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 02:55Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
@@ -22,8 +22,8 @@ Every mend is written; next there, all of it built together.
    99d28d2), and so is the release text (e29872a: the CHANGELOG, the version numbers, `LLMS.yaml` checked); all local only. The
    tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. With the
    fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`):
-   the whole suite in release passed (1447, and one root skip, still to be run once as nobody); the ASan
-   build was at 205 of 240 objects at 02:37Z; ASan's run, TSan and abidiff follow (the claim runs to 06:00Z).
+   the whole suite in release passed (1447, and one root skip, still to be run once as nobody); the HTTP tests
+   passed under ASan (02:46Z); TSan and abidiff follow (the claim runs to 06:00Z).
    - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
      replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
@@ -249,7 +249,8 @@ found to call it.
    - The dangling else is fixed in the same commit. Look for an unused `met` in agreement.cpp in the green builds' logs.
    - Open, to decide: Mimir's other shape for `AppliedWindow` (one bar and a count of the writes that dropped an id, the proposal
      remembering the lowest count it saw). It refuses no first try, where the spans can tell one unknown while a fast node writes. The
-     spans stay for 0.15.0, with that limit documented; the count is considered for 0.16.0. Mimir is to be answered.
+     spans stay for 0.15.0, with that limit documented; the count is considered for 0.16.0, on Mimir's
+     condition that it never starts over: whatever first removes a record keeps it (`Record::drops` in its `cluster/register.h`).
    - Next: judge; fix; squash it onto this branch, push, and move this step to COMPLETED.md. Then
      `git rebase --onto` puts `feature/admission` on the result.
    - **The shape is confirmed by Mimir and Kvasir (2026-12-10)**, by reading, with additions, all taken:
@@ -267,7 +268,8 @@ found to call it.
      window dropped; times are wall times, at most 8 spans, and past that the two lowest are joined. The shape and its limits are in
      the register layer's design and `operations.h`. Mimir and Kvasir are told. Left: say in the docs that the window is lost with
      its value on `forget()`.
-   - **An accept can go out after its call's deadline (Mimir's reading, 2026-12-10; confirmed in the code).** `prepared()`
+   - **An accept can go out after its call's deadline (Mimir's reading, 2026-12-10; confirmed in the code).** The tests
+     (`CallDeadline.*`) are written, to be seen red; the fix is ready in `build/edit_deadline2.py`, not applied. `prepared()`
      checks the deadline on this branch; `fetched_piece()`, `send_accept()` (after a slow change function) and the accept sent
      again whole in `accepted()` do not. **Decided:** 0.15.0 checks in all three, on the injected time; nothing is then sent and the call ends,
      unknown only if an earlier accept may have been taken. Tests on the `Alone` fixture of agree_registers_test.cpp (as
@@ -284,7 +286,7 @@ found to call it.
      late, and as a finisher it finds others' expired early (an abort, never a split). To do for 0.15.0 if small: readiness
      `dannan.clock` says so when the last stamp is more than `max_ahead` past the wall (`Node::health_step`), a test, and the limit in
      docs/guide/clocks.md. **Ruled (Decisions): `now()` refuses too.** The coordinating session asks for a simulated test, the size
-     of the fix, and which releases have it.
+     of the fix, and which releases have it. Being written, tests first.
 5. **Node admission over `Agreement::transfer()`** (Decisions). The design, its 12 tests and the order of work:
    `TODO/2026-12-10-admission.md` on `feature/admission`. The disjoint-majorities case is the red test.
    - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
@@ -645,6 +647,13 @@ once they are on apt.
 - **The hybrid clock refuses once it is too far ahead** (the maintainer, 2026-12-11: "Refuse (Recommended)"). Once its stamp would be
   more than `max_ahead` (5 s by default) past the machine's clock, `now()` throws `ClockOutOfBounds` until real time catches up. Such
   stamps are refused by every peer anyway, so the node says so at once. Reads and other nodes go on. In 0.15.0.
+  As built: `issuing()` is false then too, but `clock_in_bounds()` and `true_time()` keep the peers' judgement alone, as the
+  clock itself is right again. The check `dannan.clock` reads degraded, not not_ready: such a node serves everything that needs no
+  new stamp, and clocks set fast together and corrected together would otherwise take every node out at once. A stamp received
+  in that state is still judged by the wall and admitted; the receipt carries the last stamp made, and none is issued.
+- **The agreement reads its deadline again before each thing it sends** (2026-12-11): when a value has been fetched, after the change
+  function has run, and before an accept is sent again whole. An answer already on its way that completes a majority still
+  counts, as it sends nothing new and tells the truth. A transfer's further sends are left as they are.
 - **Leftover transaction records are finished by a call, not a timer** (2026-12-11). Only an owner's death between its last give-back
   and its clear leaves one, so it is rare; a timer would cost every space a listing of its names.
 - **The acceptor, not the writer, judges whether a move is making progress** (2026-12-11), by the steps it sees itself, in memory only.
