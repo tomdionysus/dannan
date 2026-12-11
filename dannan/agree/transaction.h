@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/export.h"
 
 namespace dannan::agree {
 
@@ -26,7 +27,7 @@ namespace dannan::agree {
 /// began it (16) and that node's durability epoch (16). Ordered as bytes, so an older transaction
 /// has the smaller id across the whole cluster, which is what "older wins" compares; and unique,
 /// since one node's stamps never repeat within an epoch.
-struct TxnId {
+struct DANNAN_API TxnId {
   /// The id's bytes.
   std::array<uint8_t, 40> bytes{};
   /// Ordered as bytes: older first.
@@ -41,7 +42,7 @@ struct TxnId {
 /// What a part leaves in a value it locks: whose it is, where its record is, and the value as it
 /// was before (none: absent), which a reader of a pending transaction takes. The hosted system
 /// keeps it inside its own value at its own granularity (a Kvasir row, a Mimir key).
-struct Intent {
+struct DANNAN_API Intent {
   /// The transaction.
   TxnId id;
   /// The slot its record lives in.
@@ -53,13 +54,13 @@ struct Intent {
 };
 
 /// Whether `bytes` begin with an intent's mark, readable here or not.
-bool is_intent(std::span<const uint8_t> bytes) noexcept;
+DANNAN_API bool is_intent(std::span<const uint8_t> bytes) noexcept;
 /// An intent as bytes, beginning with a mark no other value of Dannan's begins with.
-Bytes encode_intent(const Intent& intent);
+DANNAN_API Bytes encode_intent(const Intent& intent);
 /// The intent `bytes` hold, or nothing when they do not begin with an intent's mark (any other value).
 /// @throws std::runtime_error for bytes that have the mark and cannot be read, such as one in a later
 ///   format: a lock this build does not understand, never a plain value.
-std::optional<Intent> decode_intent(std::span<const uint8_t> bytes);
+DANNAN_API std::optional<Intent> decode_intent(std::span<const uint8_t> bytes);
 
 /// Where a transaction stands, as its record says.
 enum class TxnState : uint8_t {
@@ -77,7 +78,7 @@ enum class TxnState : uint8_t {
 
 /// A transaction's record: one register in its record slot, whose change from pending to
 /// committed or aborted is the transaction's one decision.
-struct TxnRecord {
+struct DANNAN_API TxnRecord {
   /// Where it stands.
   TxnState state = TxnState::pending;
   /// The hybrid clock's time after which another may abort it while pending.
@@ -101,19 +102,19 @@ struct TxnRecord {
 constexpr uint32_t max_txn_parts = 256;
 
 /// How many bytes encode_record() makes of `record`, without making them.
-size_t record_size(const TxnRecord& record) noexcept;
+DANNAN_API size_t record_size(const TxnRecord& record) noexcept;
 /// A record as bytes.
-Bytes encode_record(const TxnRecord& record);
+DANNAN_API Bytes encode_record(const TxnRecord& record);
 /// The record `bytes` hold.
 /// @throws std::runtime_error for bytes encode_record() did not make.
-TxnRecord decode_record(std::span<const uint8_t> bytes);
+DANNAN_API TxnRecord decode_record(std::span<const uint8_t> bytes);
 
 /// The prefix every record's name begins with in its slot: 0xFF 0x00 "dannan.txn/". A hosted name
 /// with it is refused (a hosted system whose names are any bytes escapes this one prefix).
-std::span<const uint8_t> reserved_prefix() noexcept;
+DANNAN_API std::span<const uint8_t> reserved_prefix() noexcept;
 /// Whether `name` begins with the reserved prefix.
-bool is_reserved(std::span<const uint8_t> name) noexcept;
+DANNAN_API bool is_reserved(std::span<const uint8_t> name) noexcept;
 /// The record's name for `id`: the prefix, then the id.
-Name record_name(const TxnId& id);
+DANNAN_API Name record_name(const TxnId& id);
 
 }  // namespace dannan::agree

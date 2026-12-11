@@ -20,6 +20,7 @@
 
 #include "dannan/agree/agreement.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 
 // An acceptor store held in memory (TODO/2026-11-20-stack-plan.md, item 1), for a hosted
 // system's spaces before a durable store holds them (Dagda's), and for tests. It answers from
@@ -37,7 +38,7 @@
 // inline. Thread-safe.
 namespace dannan::agree {
 
-class MemoryStore final : public AcceptorStore {
+class DANNAN_API MemoryStore final : public AcceptorStore {
  public:
   struct Codec {
     // The owner's summary of a value, at most max_summary bytes; a longer one refuses the keep.

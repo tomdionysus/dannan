@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "dannan/export.h"
+
 namespace dannan::net {
 
 /// How long each peer is waited for, beside the call's deadline (0.13.0, Lir's L2;
@@ -23,7 +25,7 @@ namespace dannan::net {
 /// lands or the call's deadline passes; it is not sent again, and an answer after the bound is not
 /// reported. For an advert, a send lost that way still reaches the peer: each heartbeat it reads
 /// this node's roster, which carries this node's record as it is now.
-struct PeerBound {
+struct DANNAN_API PeerBound {
   /// The least a peer is waited for.
   std::chrono::milliseconds per_peer{0};
   /// A peer with a measured round trip is waited for at least this many of them, so a far peer is

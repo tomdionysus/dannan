@@ -22,6 +22,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/net/assembler.h"
 #include "dannan/net/channel.h"
 #include "dannan/net/message.h"
@@ -35,7 +36,7 @@ namespace dannan::net {
 // shared by every session it has, dialled or accepted. A count is released
 // after what the write did is recorded, so an acquire read that sees it rise
 // sees that too.
-struct TransportTraffic {
+struct DANNAN_API TransportTraffic {
   static constexpr size_t classes = 6;  // indexed by the frame type's wire value
   std::array<std::atomic<uint64_t>, classes> in_bytes{};
   std::array<std::atomic<uint64_t>, classes> out_bytes{};
@@ -51,7 +52,7 @@ enum class Role : uint8_t { dialler, acceptor };
 
 // How a call ended: the peer's reply (which may be an error carrying a
 // refusal), or, when no reply came, why not.
-struct CallOutcome {
+struct DANNAN_API CallOutcome {
   std::optional<Message> reply;
   std::string failure;
   // Who answered: the peer's record as its handshake carried it, shared by every call on the
@@ -62,7 +63,7 @@ struct CallOutcome {
 // Whether a call was admitted: its request id, or why not ("peer pending
 // reply limit reached", "peer outbound queue full", "peer channel is
 // closed"), so a caller can tell a busy route from a dead one.
-struct Admission {
+struct DANNAN_API Admission {
   uint64_t request_id = 0;
   std::string refused;
 };
@@ -71,7 +72,7 @@ struct Admission {
 // once, from any thread; a session's reply goes at the request's class and
 // is never dropped for capacity, and after the session closes it goes
 // nowhere. Later calls do nothing.
-class Reply {
+class DANNAN_API Reply {
  public:
   Reply() = default;
   explicit Reply(std::function<void(Message)> send) : _send(std::move(send)) {}
@@ -86,7 +87,7 @@ class Reply {
 
 // What a session's owner is told. Called on the session's strand, in
 // arrival order; a handler must not block (the server queues the work).
-struct SessionHandlers {
+struct DANNAN_API SessionHandlers {
   // A peer's request, or a registered notification (with an empty Reply).
   std::function<void(Frame, Reply)> request;
   // The peer promoted, or cancelled, one of its requests.
@@ -99,7 +100,7 @@ struct SessionHandlers {
 // How much one session holds of a peer's messages (0.13.0, the audit: set through ClientOptions
 // and ServerOptions, which never passed them before). Bounds on a peer's untrusted input; the
 // node's to set.
-struct SessionLimits {
+struct DANNAN_API SessionLimits {
   size_t max_incomplete_messages = 64;
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
@@ -107,7 +108,7 @@ struct SessionLimits {
   OutboundLimits outbound;
 };
 
-struct SessionOptions {
+struct DANNAN_API SessionOptions {
   sched::RetainedMemoryLedger* memory = nullptr;
   // Where a frame's opened bytes and a joined message come from, and where an outbound
   // payload goes once it is written; none, plain allocation.
@@ -135,7 +136,7 @@ inline constexpr size_t max_try_notify_backlog = OutboundLimits{}.try_notify_bac
 // frame, calls with their replies, notifications and transfer controls. All
 // public members are thread-safe; every completion is posted to the
 // executor the caller passed, never run inline.
-class Session : public std::enable_shared_from_this<Session> {
+class DANNAN_API Session : public std::enable_shared_from_this<Session> {
  public:
   using Socket = boost::asio::generic::stream_protocol::socket;
 
@@ -267,11 +268,11 @@ class Session : public std::enable_shared_from_this<Session> {
 // the reason it was not; the caller bounds the wait (a timer that closes the
 // socket).
 using HandshakeDone = std::function<void(std::exception_ptr, Established)>;
-void async_dial_handshake(Session::Socket& socket, const Credentials& credentials, membership::NodeRecord local, size_t max_frame, Lane lane,
-                          HandshakeDone done, Purpose purpose = Purpose::ordinary, PathToken token = {});
+DANNAN_API void async_dial_handshake(Session::Socket& socket, const Credentials& credentials, membership::NodeRecord local, size_t max_frame, Lane lane,
+                                     HandshakeDone done, Purpose purpose = Purpose::ordinary, PathToken token = {});
 // `remote` is where the connection came from; `expected`, for a punched or
 // relayed connection, what its hello must carry.
-void async_accept_handshake(Session::Socket& socket, const Credentials& credentials, membership::NodeRecord local, size_t max_frame, Endpoint remote,
-                            HandshakeDone done, std::optional<Expected> expected = std::nullopt);
+DANNAN_API void async_accept_handshake(Session::Socket& socket, const Credentials& credentials, membership::NodeRecord local, size_t max_frame, Endpoint remote,
+                                       HandshakeDone done, std::optional<Expected> expected = std::nullopt);
 
 }  // namespace dannan::net

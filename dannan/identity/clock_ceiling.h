@@ -17,6 +17,7 @@
 #include <optional>
 #include <string_view>
 
+#include "dannan/export.h"
 #include "dannan/storage/file_system.h"
 
 namespace dannan::identity {
@@ -26,11 +27,11 @@ inline constexpr std::string_view clock_ceiling_label = "dannan/hlc";
 
 /// Its file without custody, `clock/hlc-ceiling` in the state directory: Unix milliseconds in decimal, and
 /// a line end.
-std::filesystem::path clock_ceiling_file(const std::filesystem::path& state);
+DANNAN_API std::filesystem::path clock_ceiling_file(const std::filesystem::path& state);
 /// What that file holds; nothing where there is none.
 /// @throws std::runtime_error, naming the file, for one that is there and cannot be read or is not a ceiling.
-std::optional<uint64_t> read_clock_ceiling(storage::FileSystem& files, const std::filesystem::path& state);
+DANNAN_API std::optional<uint64_t> read_clock_ceiling(storage::FileSystem& files, const std::filesystem::path& state);
 /// Replaces it durably. @throws std::filesystem::filesystem_error.
-void write_clock_ceiling(storage::FileSystem& files, const std::filesystem::path& state, uint64_t unix_ms);
+DANNAN_API void write_clock_ceiling(storage::FileSystem& files, const std::filesystem::path& state, uint64_t unix_ms);
 
 }  // namespace dannan::identity

@@ -24,6 +24,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/http/carried_stream.h"
+#include "dannan/http/head.h"
 #include "dannan/listen/beast.h"
 
 namespace dannan::http {

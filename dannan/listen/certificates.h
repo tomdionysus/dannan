@@ -17,6 +17,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/crypto/relaxation.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 
 // The public side's certificates and TLS policy (P3). The public side never meets
@@ -26,7 +27,7 @@ namespace dannan::listen {
 // Where a listener's certificates are, as the operator keeps them: the chain (leaf
 // first) and its key, in PEM, and the PEM bundle client certificates are checked
 // against (empty: none).
-struct CertificatePaths {
+struct DANNAN_API CertificatePaths {
   std::filesystem::path chain;
   std::filesystem::path key;
   std::filesystem::path client_ca;
@@ -47,7 +48,7 @@ inline constexpr const char* rsa_free_cipher_rule = "!kRSA:!aRSA";
 /// peer; a use whose WARN cannot be written refuses that connection. A Relaxation set to refuse
 /// fails the context's build with its INFO line, as any other refusal does, except `peer`, which
 /// is judged per handshake.
-struct ClassicalTls {
+struct DANNAN_API ClassicalTls {
   /// Required with any Relaxation.
   std::optional<status::ScopedLogger> logger;
   /// A group without ML-KEM in `TlsTuning::groups`; each connection that negotiates one WARNs.
@@ -63,7 +64,7 @@ struct ClassicalTls {
 // What a TLS context offers and accepts beyond its versions, either end (0.13.0, the audit;
 // 0.15.0, the Suite). The strings are OpenSSL's own syntax; never RSA (identity::refuse_rsa,
 // 0.12.3).
-struct TlsTuning {
+struct DANNAN_API TlsTuning {
   // The highest version; none: the highest OpenSSL has.
   std::optional<TlsVersion> maximum;
   // TLS 1.2 and below cipher list (SSL_CTX_set_cipher_list), with rsa_free_cipher_rule
@@ -93,7 +94,7 @@ struct TlsTuning {
 // verify. A browser-facing listener says `never`.
 enum class ClientCertificates : uint8_t { never, optional, required };
 
-struct TlsPolicy {
+struct DANNAN_API TlsPolicy {
   // TLS 1.2 by default (0.13.0, the audit; 1.3 before turned ordinary 1.2 clients away).
   TlsVersion minimum = TlsVersion::tls12;
   ClientCertificates client_certificates = ClientCertificates::never;
@@ -105,7 +106,7 @@ struct TlsPolicy {
 // The operator's certificate material, loaded and checked (the key is the chain's
 // leaf's). One may serve several listeners, and one reload changes them all at their
 // next handshake; connections already open keep what they began with. Thread-safe.
-class Certificates {
+class DANNAN_API Certificates {
  public:
   // What a load produced: opaque to the hosted system.
   struct Material;

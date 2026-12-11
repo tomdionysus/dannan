@@ -24,6 +24,7 @@
 #include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/dns/resolver.h"
+#include "dannan/export.h"
 #include "dannan/http/requester.h"
 #include "dannan/http/server.h"
 #include "dannan/http/upgrade.h"
@@ -33,7 +34,7 @@
 namespace dannan::http {
 
 /// What the client does beyond one plain exchange; each off or unbounded by default.
-struct ClientOptions {
+struct DANNAN_API ClientOptions {
   /// The most body taken; none: no limit. Past it the exchange fails as Fault::invalid.
   std::optional<uint64_t> answer_limit;
   /// Redirects followed (301, 302, 303, 307, 308 with a Location); 0: a 3xx is the answer. 303,
@@ -62,7 +63,7 @@ struct ClientOptions {
 ///   if (out.ok()) use(out.value.status, out.value.body);
 /// });
 /// @endcode
-class Client final : public Requester, public Upgrader {
+class DANNAN_API Client final : public Requester, public Upgrader {
  public:
   /// @param resolver looks hosts up; it must outlive the client.
   Client(boost::asio::any_io_executor executor, dns::Resolver& resolver, const contract::TimeSource* time, ClientOptions options = {});
@@ -95,7 +96,7 @@ class Client final : public Requester, public Upgrader {
 };
 
 /// A URL split for a request.
-struct Url {
+struct DANNAN_API Url {
   /// "http" or "https".
   std::string scheme;
   /// The host, without brackets.
@@ -108,9 +109,9 @@ struct Url {
 /// Splits `url`.
 /// @throws std::invalid_argument for a scheme other than http or https, no host, a port that is not
 ///   a number from 1 to 65535, or user information ("user@host": a credential belongs in a field).
-Url parse_url(std::string_view url);
+DANNAN_API Url parse_url(std::string_view url);
 /// `location` (absolute, or relative to `base`) as an absolute URL.
 /// @throws std::invalid_argument as parse_url.
-std::string resolve_url(const Url& base, std::string_view location);
+DANNAN_API std::string resolve_url(const Url& base, std::string_view location);
 
 }  // namespace dannan::http

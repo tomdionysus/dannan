@@ -113,6 +113,8 @@ add_executable(dannan_tests
   status_telemetry_test.cpp
   macha_import_test.cpp
   ${PROJECT_SOURCE_DIR}/tools/macha_import.cpp
+  # Internal to the library, which does not export it: the tests' own copy.
+  ${PROJECT_SOURCE_DIR}/dannan/http/head.cpp
   sched_class_waits_test.cpp
   status_readiness_test.cpp
   status_thread_cpu_test.cpp

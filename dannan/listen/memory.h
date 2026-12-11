@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 
+#include "dannan/export.h"
 #include "dannan/listen/carrier.h"
 
 // An in-memory pipe as two carriers (TODO/2026-11-20-stack-plan.md, item 17): a connection with
@@ -26,7 +27,7 @@ namespace dannan::listen {
 
 enum class End : uint8_t { client, server };
 
-struct MemoryOptions {
+struct DANNAN_API MemoryOptions {
   // What each end reports as the other's address (Lugh: rate limits, back-off and
   // X-Forwarded-For key on it).
   boost::asio::ip::tcp::endpoint client_address{boost::asio::ip::make_address("127.0.0.1"), 40000};
@@ -35,7 +36,7 @@ struct MemoryOptions {
   size_t capacity = 256 * 1024;
 };
 
-class MemoryLink {
+class DANNAN_API MemoryLink {
  public:
   virtual ~MemoryLink() = default;
   // Both ends see the connection reset: what is waiting ends with connection_reset, and so does
@@ -53,13 +54,13 @@ class MemoryLink {
   virtual bool stalled() const = 0;
 };
 
-struct MemoryPair {
+struct DANNAN_API MemoryPair {
   std::unique_ptr<Carrier> client;
   std::unique_ptr<Carrier> server;
   std::shared_ptr<MemoryLink> link;
 };
 
 // A linked pair: the client end delivering on `client`, the server end on `server`.
-MemoryPair memory_pair(boost::asio::any_io_executor client, boost::asio::any_io_executor server, MemoryOptions options = {});
+DANNAN_API MemoryPair memory_pair(boost::asio::any_io_executor client, boost::asio::any_io_executor server, MemoryOptions options = {});
 
 }  // namespace dannan::listen

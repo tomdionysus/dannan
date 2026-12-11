@@ -13,15 +13,16 @@
 #include <string>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 
 namespace dannan::status {
 
 // CPU this thread has used, in nanoseconds; zero where the platform cannot say.
-uint64_t thread_cpu_ns() noexcept;
+DANNAN_API uint64_t thread_cpu_ns() noexcept;
 
 // When a thread's CPU is reported (0.13.0, the audit: the caller's, these defaults as before).
-struct ThreadCpuThresholds {
+struct DANNAN_API ThreadCpuThresholds {
   // At DEBUG: a thread at or above this percent is hot, reported again every hot_repeat while it
   // stays so, and once more when it falls to recovered_percent or below.
   double hot_percent = 10.0;
@@ -35,7 +36,7 @@ struct ThreadCpuThresholds {
 // here where Macha has a thread per connection. At ALL every period; at DEBUG
 // only a sustained hot thread, again each hot_repeat, and once when it has
 // recovered, so the diagnostic stays quiet. One per thread: not thread-safe.
-class ThreadCpuReporter {
+class DANNAN_API ThreadCpuReporter {
  public:
   /// `time` says when a period has passed, and outlives this; `cpu_ns` is the thread's CPU, in a
   /// node thread_cpu_ns.

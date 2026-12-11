@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/membership/membership.h"
 
@@ -48,7 +49,7 @@ enum class Reading {
 // joining each side makes both read 5 of 7. So is a new node first started
 // during a split, which seeds its roster from the few it knows. Join and return
 // nodes to a whole cluster.
-struct Partition {
+struct DANNAN_API Partition {
   Reading reading = Reading::minority;  ///< Which side of a split this node is on.
   // True for whole and majority: the side that may act.
   bool majority = false;
@@ -70,12 +71,12 @@ struct Partition {
 // The partition reading of `self` among `members` (self among them), with
 // `voting` the members that have not given up their vote and `active` the nodes
 // reachable now. A node voting or active but not a member counts for nothing.
-Partition read_partition(const identity::NodeId& self, const std::set<identity::NodeId>& members, const std::set<identity::NodeId>& voting,
-                         const std::set<identity::NodeId>& active, uint64_t unix_ms);
+DANNAN_API Partition read_partition(const identity::NodeId& self, const std::set<identity::NodeId>& members, const std::set<identity::NodeId>& voting,
+                                    const std::set<identity::NodeId>& active, uint64_t unix_ms);
 
 /// What an operator's stand-down did (the partition design, 2026-12-08, step 7): its outcome, how
 /// long the member had been unheard, and the reading after it.
-struct StandDown {
+struct DANNAN_API StandDown {
   /// How a stand-down ended.
   enum class Outcome {
     stood_down,          // marked departed, kept in the roster, written at once
@@ -102,7 +103,7 @@ enum class Vote : uint8_t {
 // there.
 inline constexpr const char* leaving_advert = "dannan.leaving";
 // Whether `node`'s record says it is leaving. Any other value, or none, reads voting.
-bool leaving_of(const NodeRecord& node);
+DANNAN_API bool leaving_of(const NodeRecord& node);
 
 // The roster as last agreed: the nodes a partition reading counts, each with
 // its vote. A node joins it when it is seen to join; only an operator's retire
@@ -114,7 +115,7 @@ bool leaving_of(const NodeRecord& node);
 // not kept: a node that starts always votes. Joins and votes heard are held in
 // memory and written by flush(), off the io threads; a retire or a stand-down
 // is written at once. Thread-safe.
-class AgreedRoster {
+class DANNAN_API AgreedRoster {
  public:
   /// Throws std::runtime_error if the file exists and cannot be read. An empty
   /// location persists nothing.

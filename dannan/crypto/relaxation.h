@@ -16,6 +16,7 @@
 #include <string_view>
 
 #include "dannan/crypto/ports.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 
 namespace dannan::crypto {
@@ -23,7 +24,7 @@ namespace dannan::crypto {
 /// One named case: accepted by default, so the external system keeps working; refused when its
 /// setting says so (a program's `refuse` under `tls.relaxations` and its name, supervise::add_relaxation_setting;
 /// the node's own under `cluster`; a consumer may name its own). A value, built in the root.
-struct Relaxation {
+struct DANNAN_API Relaxation {
   std::string name;     ///< Its name: "dnssec.nsec3", "aws.route53".
   std::string allows;   ///< What it lets through: "SHA-1 in NSEC3", "an RSA chain".
   bool refuse = false;  ///< Whether its use is refused.
@@ -39,7 +40,7 @@ struct Relaxation {
 /// does not used nothing, and one whose WARN cannot be written is false. The Verifier port carries
 /// no peer, so the line names the algorithm.
 /// Holds `inner` by reference: the root that built both keeps it alive.
-class RelaxedVerifier final : public Verifier {
+class DANNAN_API RelaxedVerifier final : public Verifier {
  public:
   /// `logger` writes each use's WARN.
   RelaxedVerifier(const Verifier& inner, Relaxation relaxation, status::ScopedLogger logger);

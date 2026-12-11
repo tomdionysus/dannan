@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <functional>
 
+#include "dannan/export.h"
+
 // Background work's budget against what the rest of the process is using
 // (Macha's background_cpu_scale, maintenance.cpp): above the target it loses
 // budget continuously rather than stopping in a fixed block-per-tick pattern.
@@ -19,13 +21,13 @@ namespace dannan::sched {
 
 // CPU seconds since some fixed point: the whole process's, and the calling
 // thread's own, which is taken out so background work is not paced by itself.
-struct CpuSample {
+struct DANNAN_API CpuSample {
   double process_seconds = 0.0;
   double own_seconds = 0.0;
 };
 using CpuSource = std::function<CpuSample()>;
 // The real clocks. Waits on nothing.
-CpuSample system_cpu_sample() noexcept;
+DANNAN_API CpuSample system_cpu_sample() noexcept;
 
 // The fraction of its budget background work keeps over `wall_seconds`; a target of 0
 // (or less) paces nothing.
@@ -37,7 +39,7 @@ inline double background_cpu_scale(double process_seconds, double own_seconds, d
 }
 
 // Differences successive samples into a scale. Single owner.
-class CpuPacer {
+class DANNAN_API CpuPacer {
  public:
   explicit CpuPacer(CpuSource source) : _source(std::move(source)) {
     if (_source) _last = _source();

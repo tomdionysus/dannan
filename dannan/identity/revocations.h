@@ -12,6 +12,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/crypto/certificates.h"
+#include "dannan/export.h"
 #include "dannan/identity/certificate.h"
 #include "dannan/storage/file_system.h"
 
@@ -24,7 +25,7 @@ namespace dannan::identity {
 // Thread-safe; add() waits on the file. Lock order: _persist_mutex before
 // _mutex; revoked() and all() take only _mutex, so a check never waits on
 // the file.
-class RevocationStore {
+class DANNAN_API RevocationStore {
  public:
   /// Persisted at `at` (its file system outlives the store); empty, nothing persisted. A file that
   /// cannot be read, or holds a revocation the CA did not sign, is refused (std::runtime_error): a

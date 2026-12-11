@@ -18,12 +18,13 @@
 #include <string>
 
 #include "dannan/contract/completion.h"
+#include "dannan/export.h"
 #include "dannan/http/server.h"
 
 namespace dannan::http {
 
 /// A request.
-struct ClientRequest {
+struct DANNAN_API ClientRequest {
   /// The method.
   Verb method = Verb::get;
   /// "http://host[:port]/target" or "https://...": an IPv6 literal in brackets, the scheme's port by
@@ -37,7 +38,7 @@ struct ClientRequest {
 };
 
 /// An answer.
-struct ClientResponse {
+struct DANNAN_API ClientResponse {
   /// The status code.
   unsigned status = 0;
   /// Its fields.
@@ -49,7 +50,7 @@ struct ClientResponse {
 };
 
 /// Sends HTTP requests.
-class Requester {
+class DANNAN_API Requester {
  public:
   virtual ~Requester() = default;
   /// As Client::send: `done` posted to `executor` once, its fault naming the step that failed.

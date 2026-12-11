@@ -19,6 +19,7 @@
 
 #include "dannan/contract/completion.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 
 /// @file
 /// Running a program on this node: no shell, a fixed environment, each run its own process group.
@@ -30,7 +31,7 @@ namespace dannan::supervise {
 /// The argument list is passed as it is, never through a shell, so no argument is ever parsed: the
 /// caller checks every name it puts in one. By default the program's environment is PATH (the
 /// directories below) and LC_ALL=C, nothing else; each default is the caller's to change (0.13.0).
-struct Invocation {
+struct DANNAN_API Invocation {
   /// The program and its arguments. argv[0] is looked for in `search_path` in order, unless it
   /// names a path.
   std::vector<std::string> argv;
@@ -59,7 +60,7 @@ struct Invocation {
 };
 
 /// How a run ended. On a timeout or a cancellation, what it had written so far, as evidence.
-struct CommandResult {
+struct DANNAN_API CommandResult {
   /// Its exit code, or 128 plus the signal that ended it.
   int exit_code = 0;
   /// Its stdout and stderr together, up to Invocation::max_output; empty with an output file.
@@ -72,7 +73,7 @@ struct CommandResult {
 using CommandOutcome = contract::Outcome<CommandResult>;
 
 /// Runs programs on this node. An interface, so a hosted system's tests hand in a fake.
-class Commands {
+class DANNAN_API Commands {
  public:
   virtual ~Commands() = default;
   /// Runs `invocation` until it exits.
@@ -112,7 +113,7 @@ class Commands {
 ///   parse(out.value.output);
 /// });
 /// @endcode
-class ProcessCommands final : public Commands {
+class DANNAN_API ProcessCommands final : public Commands {
  public:
   /// @param io where the runs' pipes, timers and reaping run; it must outlive this.
   explicit ProcessCommands(boost::asio::io_context& io) : _io(io) {}

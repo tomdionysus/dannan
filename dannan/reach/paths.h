@@ -26,6 +26,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/crypto/ports.h"
+#include "dannan/export.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/client.h"
@@ -42,46 +43,46 @@
 namespace dannan::reach {
 
 // The payloads, as wire v1 carries them.
-struct PunchRequest {  // to a broker: punch me through to `target`
+struct DANNAN_API PunchRequest {  // to a broker: punch me through to `target`
   identity::NodeId target;
   net::Lane lane = net::Lane::control;
   // Where the asker's punch port was seen from outside.
   net::Endpoint from;
 };
-struct PunchGo {  // from the broker to the target: `peer` is punching to you
+struct DANNAN_API PunchGo {  // from the broker to the target: `peer` is punching to you
   identity::NodeId peer;
   net::Lane lane = net::Lane::control;
   net::PathToken token{};
   net::Endpoint at;
 };
-struct PunchReply {  // to either: whether it goes ahead, and the other end's address
+struct DANNAN_API PunchReply {  // to either: whether it goes ahead, and the other end's address
   bool accepted = false;
   std::string why;
   net::Endpoint at;
   net::PathToken token{};
 };
-struct RelayOpen {  // to a relay: open a circuit to `target`
+struct DANNAN_API RelayOpen {  // to a relay: open a circuit to `target`
   identity::NodeId target;
   net::Lane lane = net::Lane::control;
 };
-struct RelayOpenReply {
+struct DANNAN_API RelayOpenReply {
   uint64_t circuit = 0;  // zero: refused
   std::string why;
   net::PathToken token{};
 };
-struct RelayOffer {  // from the relay to the target
+struct DANNAN_API RelayOffer {  // from the relay to the target
   uint64_t circuit = 0;
   identity::NodeId from;
   net::Lane lane = net::Lane::control;
   net::PathToken token{};
 };
-struct RelayOfferReply {
+struct DANNAN_API RelayOfferReply {
   bool accepted = false;
   std::string why;
 };
 // A circuit's chunks are numbered in each direction from zero. Hops may move them
 // between sessions, so the far end puts them back in order.
-struct RelayData {
+struct DANNAN_API RelayData {
   uint64_t circuit = 0;
   uint64_t sequence = 0;
   net::Bytes bytes;
@@ -89,14 +90,14 @@ struct RelayData {
 // `chunks`: how many the closing end sent, so the far end finishes after the last;
 // unknown_chunks when a relay closes it, having lost an end.
 inline constexpr uint64_t unknown_chunks = ~uint64_t{0};
-struct RelayClose {
+struct DANNAN_API RelayClose {
   uint64_t circuit = 0;
   std::string why;
   uint64_t chunks = unknown_chunks;
 };
 // From the end that took chunks off the circuit, back along it: this many
 // more may be sent.
-struct RelayCredit {
+struct DANNAN_API RelayCredit {
   uint64_t circuit = 0;
   uint64_t chunks = 0;
 };
@@ -116,30 +117,30 @@ inline constexpr uint64_t relay_pipeline_chunks = 4;
 // its handshake) before it goes to the next broker.
 inline constexpr int punch_attempts = 3;
 
-net::Bytes encode(const PunchRequest&);
-net::Bytes encode(const PunchGo&);
-net::Bytes encode(const PunchReply&);
-net::Bytes encode(const RelayOpen&);
-net::Bytes encode(const RelayOpenReply&);
-net::Bytes encode(const RelayOffer&);
-net::Bytes encode(const RelayOfferReply&);
-net::Bytes encode(const RelayData&);
-net::Bytes encode(const RelayClose&);
-net::Bytes encode(const RelayCredit&);
+DANNAN_API net::Bytes encode(const PunchRequest&);
+DANNAN_API net::Bytes encode(const PunchGo&);
+DANNAN_API net::Bytes encode(const PunchReply&);
+DANNAN_API net::Bytes encode(const RelayOpen&);
+DANNAN_API net::Bytes encode(const RelayOpenReply&);
+DANNAN_API net::Bytes encode(const RelayOffer&);
+DANNAN_API net::Bytes encode(const RelayOfferReply&);
+DANNAN_API net::Bytes encode(const RelayData&);
+DANNAN_API net::Bytes encode(const RelayClose&);
+DANNAN_API net::Bytes encode(const RelayCredit&);
 // Each throws net::DecodeError.
-PunchRequest decode_punch_request(std::span<const uint8_t>);
-PunchGo decode_punch_go(std::span<const uint8_t>);
-PunchReply decode_punch_reply(std::span<const uint8_t>);
-RelayOpen decode_relay_open(std::span<const uint8_t>);
-RelayOpenReply decode_relay_open_reply(std::span<const uint8_t>);
-RelayOffer decode_relay_offer(std::span<const uint8_t>);
-RelayOfferReply decode_relay_offer_reply(std::span<const uint8_t>);
-RelayData decode_relay_data(std::span<const uint8_t>);
-RelayClose decode_relay_close(std::span<const uint8_t>);
-RelayCredit decode_relay_credit(std::span<const uint8_t>);
+DANNAN_API PunchRequest decode_punch_request(std::span<const uint8_t>);
+DANNAN_API PunchGo decode_punch_go(std::span<const uint8_t>);
+DANNAN_API PunchReply decode_punch_reply(std::span<const uint8_t>);
+DANNAN_API RelayOpen decode_relay_open(std::span<const uint8_t>);
+DANNAN_API RelayOpenReply decode_relay_open_reply(std::span<const uint8_t>);
+DANNAN_API RelayOffer decode_relay_offer(std::span<const uint8_t>);
+DANNAN_API RelayOfferReply decode_relay_offer_reply(std::span<const uint8_t>);
+DANNAN_API RelayData decode_relay_data(std::span<const uint8_t>);
+DANNAN_API RelayClose decode_relay_close(std::span<const uint8_t>);
+DANNAN_API RelayCredit decode_relay_credit(std::span<const uint8_t>);
 
 // What a node learns of its own reachability from where peers saw it.
-struct Observation {
+struct DANNAN_API Observation {
   // The local port the probes left from.
   uint16_t local_port = 0;
   // As each probed peer saw it, in order.
@@ -150,17 +151,18 @@ struct Observation {
 // connection (wire v1, section 5): punchable when two peers saw the same
 // external port for one local port (an endpoint-independent mapping), or,
 // with one peer, when the port was preserved; relay_only otherwise.
-membership::PathClass classify(const Observation& observation);
+DANNAN_API membership::PathClass classify(const Observation& observation);
 
 // Waits on the network, so never on an io thread: a probe-lane handshake
 // from local `port` (zero: any) to `to`, which must authenticate as
 // `expected`, and the address the ack says it came from. Throws
 // std::runtime_error.
-std::pair<uint16_t, net::Endpoint> observe_from(boost::asio::io_context& io, const net::Credentials& key, const membership::NodeRecord& local, uint16_t port,
-                                                const net::Endpoint& to, const identity::NodeId& expected, std::chrono::milliseconds timeout);
+DANNAN_API std::pair<uint16_t, net::Endpoint> observe_from(boost::asio::io_context& io, const net::Credentials& key, const membership::NodeRecord& local,
+                                                           uint16_t port, const net::Endpoint& to, const identity::NodeId& expected,
+                                                           std::chrono::milliseconds timeout);
 
 // How a simultaneous open goes (0.13.0, the audit: the caller's, these defaults as before).
-struct PunchOptions {
+struct DANNAN_API PunchOptions {
   // What the connected socket is given, as every other peer socket.
   net::PeerSocketOptions socket;
   // How long one connect attempt waits before it is closed and tried again.
@@ -174,10 +176,11 @@ struct PunchOptions {
 // family, or -1 and why not. Waits on nothing. The retries' jitter is seeded from `entropy`,
 // drawn at the call. Tests only: `retrying` runs on
 // the open's strand as a retry begins while the port is listening.
-void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within, crypto::Entropy& entropy,
-                       std::function<void(int descriptor, int family, std::string why)> done, std::function<void()> retrying = {}, PunchOptions options = {});
+DANNAN_API void simultaneous_open(boost::asio::io_context& io, uint16_t port, const net::Endpoint& to, std::chrono::milliseconds within,
+                                  crypto::Entropy& entropy, std::function<void(int descriptor, int family, std::string why)> done,
+                                  std::function<void()> retrying = {}, PunchOptions options = {});
 
-struct PathsConfig {
+struct DANNAN_API PathsConfig {
   /// What the bounds below are told by: the node's; required, and it outlives the Paths.
   const contract::TimeSource* time = nullptr;
   // Where the workers' faults are recorded; none, nowhere readable.
@@ -225,7 +228,7 @@ struct PathsConfig {
 };
 
 // Relayed bytes for one circuit, for Status.
-struct CircuitStats {
+struct DANNAN_API CircuitStats {
   uint64_t circuit = 0;
   identity::NodeId a;
   identity::NodeId b;
@@ -236,7 +239,7 @@ struct CircuitStats {
   net::Lane carrier_b = net::Lane::control;
 };
 
-struct PathStats {
+struct DANNAN_API PathStats {
   uint64_t punches_tried = 0;
   uint64_t punches_made = 0;
   uint64_t relays_tried = 0;
@@ -267,7 +270,7 @@ struct PathStats {
 // ends, and the classification. The node routes the level 0 types here.
 // Thread-safe. Paths are made on its own workers, which wait on the
 // network; the handlers wait too, so they run on the server's workers.
-class Paths {
+class DANNAN_API Paths {
  public:
   // The roster, as the node knows it.
   using Roster = std::function<std::vector<membership::NodeRecord>()>;
