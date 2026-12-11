@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 12:20Z by the build machines' clock.
+Last updated: 2026-12-11, 12:33Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -12,15 +12,14 @@ Last updated: 2026-12-11, 12:20Z by the build machines' clock.
     build; the container's check, docs, abi and package.
   - Running: build-1 ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released), the container's deb step again. The
     first run failed on `Command.ItRunsAtItsNiceValue` alone, 1952 of 1953 passed, for the container's sake (COMPLETED.md).
-  - The rewrite's third rehearsal ended 12:15Z: 1430 commits, no citation left open or ambiguous, 125 refs, and over 76 distinct tips no
-    changed line but notes and comments. Two spellings had no rule; with them `build/rewrite/full.sh` runs it all again on the Mac, no
-    build (`full.log` ends DONE, then `rewrite.log`, `verify.log`, `treediff.log`, `spellings.log`). The ids of old commits do not change when
-    commits are added after them, but they do when a rule changes.
+  - The history rewrite is rehearsed with every proof clean, 12:31Z (COMPLETED.md). Nothing of it is pushed.
 
 **Next, in order:**
-1. The container's deb step read (docs passed in it, 12:10Z). Check and docs once on the rewritten head (seconds, 2 cores).
+1. The container's deb step read (docs passed in it, 12:10Z); 1953 of 1953, none left out. Then, in the same claim, check and docs on the rewritten
+   head: `build/ci-rewritten.bundle` sent to build-1's `/root/dannan-ci/` as `ci.bundle`, `ci-container.sh feature/crypto-ports check docs`.
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
-3. The history rewrite, put to the maintainer before any force push (step 8). It takes the private names out of these notes too.
+3. The history rewrite, put to the maintainer before any force push (step 8), with a second question that is in
+   `build/rewrite/README.txt`. It takes the private names out of these notes too.
 4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs built from the tag on the rewritten history, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
    `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told (draft:
    `build/wt-land/build/tag-note-0.15.0.md`).
@@ -159,12 +158,10 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
      main's tip, and CI must pass on develop when 0.15.0 lands (CodeQL has no develop trigger); Hunt stays disabled. A failing workflow is
      off only until its cause is fixed. Every workflow is disabled before the rewrite's force push,
      and CI and CodeQL enabled after it. Then report each one's runs to the coordinating session.
-   - **The history rewrite, after the gate and before the tag.** Rehearsed twice with filter-repo (1421 commits, nothing wrong), which leaves the
-     ids cited in files as they were. Now by `build/rewrite/rewrite.py` and `verify.py`, after Ilmarinen's: one pass over every ref, parents
-     and cited commits first, names by `replace.txt` in every file and message, cited ids replaced. (The maintainer's "Rewrite all three",
-     relayed by the coordinating session). Live host names, lab and public addresses, private domains
-     and a private repository's name leave the history as well as the files; no more are added now.
-     The rules hold the live hosts, their aliases, the build
+   - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three", relayed by the
+     coordinating session). Rehearsed clean (COMPLETED.md); `build/rewrite/full.sh` does it all again in about 12 minutes: `rewrite.py`, then the
+     proofs `verify.py`, `treediff.py` and `spellings.py`. One pass over every ref, names by `replace.txt` in every file and message, cited ids replaced.
+     Commits added later leave the new ids of the older ones as they are; a changed rule does not. The rules hold the live hosts, their aliases, the build
      machines, example.net (to example.net) and the projects that are not public, from the coordinating session's list (2026-12-11); no
      private address is in the history; git.tomcully.com stays. 1) The current files are cleaned by the same pass; check their format after it. 2) Keep a local bundle of the old history,
      never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
@@ -439,6 +436,10 @@ once they are on apt.
   host must share one copy. A strong symbol of the same name is still refused.
 - **An unreleased fix for a fault usable against a running service stays on this machine until its release (2026-12-11, from the coordinating
   session),** with a bundle under `../backups`: the forge can be read without signing in, so a branch there is as public as on GitHub.
+- **The rewrite is done by our own script, not filter-repo (2026-12-11, after Ilmarinen's):** filter-repo carries cited ids in messages
+  alone, and the notes cite over a thousand. A commit that cites another is rewritten after it, whichever branch that one is on.
+- **Private projects are "a private project" in the history, example.net is example.net, and git.tomcully.com stays (2026-12-11, the
+  coordinating session).** tomcully.com is a public site and stays; only its repository's name goes.
 - **The container that stands for hosted CI is given SYS_NICE and the host's user namespace (2026-12-11),** rather than its steps running
   at nice 0 or the test being changed: the cluster's rule is nice 19, and `Command.ItRunsAtItsNiceValue` has to lower that to 7. The kernel
   looks for the capability in the host's namespace, so under Docker's remapped root the capability alone does nothing (tried).
