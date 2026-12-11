@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The history rewrite rehearsed (2026-12-11, 12:31Z)
+
+In a clone without remotes; nothing is pushed. 1436 commits, 38 tags, every branch of both servers: each commit's author, dates, parents, paths
+and modes as before; every ref at its rewritten commit. Over 76 distinct tips the trees differ in 3693 lines of notes and 203 of comments, and in
+no other line. No name with a rule is left in 6072 files, messages and tag texts, nor in any other spelling; no old id is still cited, none
+was ambiguous. Two earlier runs found what the rules lacked: cited commits on other branches, and two spellings.
+
+New ids, if nothing in the rules changes: 0.14.0 32a58dd775, 0.14.1 2e06d073b4, 0.14.2 e29872a373.
+
+On GitHub: 23 branches, 38 tags, no release, no fork, no protected branch, no ruleset; three open pull requests, all Dependabot's. The forge: 31 branches, 38 tags. Both as of 12:04Z are bundled under `../backups`.
+
 ## 0.15.0's gate on the final code (2026-12-11)
 
 c8eda8e, build-2.
