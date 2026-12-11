@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 08:22Z by the build machines' clock.
+Last updated: 2026-12-11, 08:26Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -14,13 +14,16 @@ Last updated: 2026-12-11, 08:22Z by the build machines' clock.
   once more before the tag.
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
-- **Next, the gate on this branch's head, each part under its own claim:** under way on the code of 3be8e1f since 08:13Z: TSan on build-2 (claim "tsan") and
-  ASan on build-3 ("asan"), in `/root/dannan-0150-gate`, `build/gate-step.sh <step>`, log `build/gate-<step>.log` ending DONE. The full suite
-  waits for part 2 of Dagda's link, which may still add a mark; the fuzz targets, the docs target and the format check do not. The parts: 1) the full suite, arm64 release, warnings as errors;
-  2) ASan with UBSan, then TSan (`SimClock.*` among it); 3) the fuzz targets run; 4) the docs target, not yet run over a866a00's and 0ff59f6's
-  comments; the format check over the whole tree, with Debian 13's clang-format seen to agree; the CI steps in a trixie container;
-  5) the report's figures (draft `build/wt-land/build/gate-report-0.15.0.md`). Then the private names out of this file and COMPLETED.md, the history
-  rewrite, put to the maintainer before any force push, and the tag (step 8).
+- **The gate on this branch's head is under way** (code of 3be8e1f; since then one comment in `ports.h`). Trees `/root/dannan-0150-gate` on
+  each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
+  - running: TSan on build-2 (claim "tsan", `gate-tsan.log`); ASan with UBSan on build-3 ("asan", `gate-asan.log`); the six fuzz targets on
+    build-1 ("fuzz", `gate-fuzz.sh 300`, `gate-fuzz.log`): clang's libFuzzer, the library instrumented too, 5 minutes each;
+  - passed: the docs target, no warning, at 2c906ff (build-1, 08:27Z);
+  - to run: the format check with clang-format 19, which Debian 13 has (`build/format-files.txt` lists the files; on build-1 the program is
+    `clang-format-19`); the full suite, arm64 release, warnings as errors, after part 2 of Dagda's link; the CI steps in a trixie container;
+  - then the report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
+  After it: the private names out of this file and COMPLETED.md, the history rewrite, put to the maintainer before any force push, and the
+  tag (step 8).
 - **The history rewrite is rehearsed** on a local clone without remotes, `build/rewrite/` (`replace.txt`, `rehearse.sh`, `compare.py`): 1456
   commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed. Outside TODO/ it changes one comment each in
   placement-vectors.txt and membership_agreed_test.cpp. Left: the strings the coordinating session's search found in four more files (asked),
@@ -447,6 +450,8 @@ once they are on apt.
 
 ## Decisions
 
+- **The gate's fuzzing is by libFuzzer with the library instrumented too, 5 minutes a target (2026-12-11).** Built with GCC a target is a replay
+  driver that finds nothing new, and with only the target instrumented libFuzzer has no coverage of the parsers to steer by.
 - **The docs gate takes new headers whole, and in older ones only what 0.15.0 adds or changes (2026-12-11)**, as 0.13.0 and 0.14.0 were
   tagged. `storage/file_system.h` is on the gate whole although older, as the fault injector's overrides take their text from it.
   `http/carried_stream.h` is not: it is internal and not installed.
