@@ -1,21 +1,31 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:24Z by the build machines' clock.
+Last updated: 2026-12-11, 06:26Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop (48711961755, all 15 jobs).
   CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
 - **The atomic commit head, `build/wt-atomic` (local only), is green** at e0651e5 (COMPLETED.md; the coordinating session has the counts). Since:
-  d380d37, a line of a test, and aa7a6bd, the one-round test. **The reds are all judged but for three things** (COMPLETED.md, "each rule
-  taken out"), which run on build-3, claim "main":
-  - Queue `seven` is done: ad2 and ad3 as expected, the head 21 of 21; the sharpened `Admission.NoSetWanted*` is committed (fe55fee).
-  - **`Sweep.ASlotIsSweptByTheNodes*` stays green without the sweep's membership rule**, as a former member's state does not count either.
-    `ASlotTheCallerSaysIsServedElsewhere*` (seed 134, not committed) rests on that rule alone.
-  - **Two of the three `TransactionProof.*` stay green on p5broken** (`AStepwiseOwner*`, `ASnapshotOfTwoParts*`), though tests of their own
-    cover its two rules. Not explained yet: a probe prints what each step reaches, and the snapshot's over 40 seeds (`build/probe/`).
-  Queue `eight` (`build/eight.sh`, by itself after `seven`; log `/root/dannan-txn/build/q-eight.log`) runs the probe on p5broken and on the head,
-  and the sweep's tests on the head and without the membership rule (sw4). Expected: sw4 fails the new test alone.
+  d380d37, a line of a test; aa7a6bd, the one-round test; fe55fee, the sharpened `Admission.NoSetWanted*` (head 21 of 21); 3f66a7d, the merge of this
+  branch with the HTTP upgrade (not built yet). **The reds are all judged (COMPLETED.md) but for two tests to mend**, neither a fault of the code:
+  - **`Sweep.ASlotTheCallerSaysIsServedElsewhere*`** (seed 134, not committed) is wrong as written: it fails on sound code. A store whose slot is
+    settled says itself who serves it; the caller is asked only where there is no such record or a move is unfinished (agreement.cpp:3181). So
+    give node 1's store a slot with `pending_from` set (as `ANameOnlyPromised*` edits a store), and the caller a set without node 1. Then: green
+    on the head, red without line 3182 (sw4).
+  - **Two `TransactionProof.*` stay green on p5broken.** The stepwise one, by the probe: the owner's resolver is the test's, and seems to act
+    still after `crash(0)` on an answer under way (steps 24 to 34: only slot 0 was finished by another, yet slot 1 was resolved too); and it
+    resolves both slots in one step, so no death falls between them. Mend: the owner's resolver does nothing once it is dead, and takes a step
+    for each slot. The snapshot one: no wrong read over seeds 523 to 557, cause not shown. Likely the commit is never under way behind a reader:
+    add a test that holds the owner's accepts (`Cluster::hold`), takes the snapshot, then releases them. Each is to be red on p5broken, green
+    on the head.
+  Queue `eight` (build-3, claim "main", log `/root/dannan-txn/build/q-eight.log`): the head is 15 of 16, that sweep test alone failing, which shows it
+  wrong; sw4 runs still. Keep the claim for the mended tests' runs, then release it.
+- **The landing, `build/wt-land`, local branch `landing`** (cut from this branch at 93bea0a): the tree of `feature/admission` is staged, nothing
+  committed. The commits, in order: (1) the agreement layer and transactions; (2) `Admission`, which nothing else names: admission.h, admission.cpp,
+  sim_admission_test.cpp, docs/guide/admission.md, its design, and its lines in the three CMakeLists.txt, guide/index.md, founding.md and the
+  CHANGELOG; (3) the counters' mend (07b8f1d); (4) the ceiling (c00f3a8), with its line in docs/upgrading.md. Then one build of the top, the
+  concerned tests and the docs target; fast-forward this branch, push both remotes.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
@@ -152,8 +162,7 @@ and the rest).
    - **d5deebd was not green; its mends are 07cdeab and a7ce0ba** (COMPLETED.md). The test count must not drop.
    - Look for an unused `met` in agreement.cpp in the green build's log.
    - **The reds:** judged (COMPLETED.md), but for what "In progress" names.
-   - Then squash it onto this branch, build green, push, move this step to COMPLETED.md, and put `feature/admission` on the result
-     with `git rebase --onto`.
+   - Then land it: "The landing", under "In progress".
    - **Confirmed by Mimir and Kvasir (2026-12-10)**, the additions in the design. Promised to Kvasir: `TxnId` begins with the begin
      stamp (say so in the header), and a hosted resolver is called for every part given, one whose lay never arrived included (its
      own test). It would not ship transactions across ranges without the snapshot floor.
@@ -478,7 +487,7 @@ once they are on apt.
 
 - **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
-- **Worktrees,** under `build/`: `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-upgrade` (`feature/http-upgrade`); `wt-0142` (the held
+- **Worktrees,** under `build/`: `wt-land` (`landing`, see "In progress"); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-ceiling` (`feature/ceiling`, local only); `wt-0142` (the held
   recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
@@ -486,6 +495,9 @@ once they are on apt.
 
 ## Decisions
 
+- **Atomic commit and admission land as two commits split by file, not by history (2026-12-11).** Their mends are interleaved, and only
+  `Admission`'s own files stand apart. The fixes to moves and former members go with the first, as transactions rest on them too.
+- **The landing's four commits are stacked and the top is built once (2026-12-11).** Each is proven already on its own tree.
 - **An upgraded stream may outlive its server or client, but not the io context they ran on (2026-12-11).** upgrade.h states it as the
   contract, with no guard. Reason: its socket and strand are the context's own objects, as with any Asio stream.
 - **The upgrade page promises no way back from 0.15.0 (2026-12-11).** 0.14 cannot open a version 2 custody, and putting back an older
