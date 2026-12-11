@@ -11,15 +11,19 @@
 #include <gtest/gtest.h>
 
 #include <cerrno>
+#include <chrono>
 #include <fstream>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 
+#include "dannan/contract/hlc.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/sealed_counters.h"
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace dannan::identity {
@@ -156,6 +160,179 @@ TEST(SealedCounters, AFileThatCannotBeReadIsRefused) {
     files.clear(handle);
   }
   EXPECT_EQ(reopened(files, dir.path(), "x"), 1u);
+}
+
+// Manannan's finding of 2026-12-11: an advance whose write failed was told as refused and yet read
+// back as taken, and the same advance tried again came back as durable with nothing written. A
+// caller may refuse an older state on a counter's word, so the word is what a restart would see.
+TEST(SealedCounters, AnAdvanceWhoseWriteFailsMovesNothingAndIsWrittenWhenTriedAgain) {
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  crypto::openssl::SystemEntropy entropy;
+  SealedCounters counters(files, dir.path(), key_of(1), entropy);
+  counters.advance("a", 3);
+  files.arm({dir.path(), storage::writing, ENOSPC});
+  EXPECT_THROW(counters.advance("a", 5), std::runtime_error);
+  EXPECT_EQ(counters.read("a"), 3u);
+  // Again, the disk no better: refused again, not taken for done.
+  EXPECT_THROW(counters.advance("a", 5), std::runtime_error);
+  // A label never advanced is still one.
+  EXPECT_THROW(counters.advance("new", 1), std::runtime_error);
+  EXPECT_EQ(counters.read("new"), 0u);
+  // Several at once: none of them moves.
+  EXPECT_THROW(counters.advance(std::map<std::string, uint64_t>{{"a", 8}, {"b", 2}}), std::runtime_error);
+  EXPECT_EQ(counters.read("a"), 3u);
+  EXPECT_EQ(counters.read("b"), 0u);
+  files.clear_all();
+  EXPECT_EQ(reopened(files, dir.path(), "a"), 3u);
+  // What was refused left no bound behind it either: the value between is an advance.
+  counters.advance("a", 4);
+  EXPECT_EQ(reopened(files, dir.path(), "a"), 4u);
+  counters.advance("a", 5);
+  EXPECT_EQ(counters.read("a"), 5u);
+  EXPECT_EQ(reopened(files, dir.path(), "a"), 5u);
+}
+
+// A note is read at once by its contract, so a flush or an advance that fails leaves it noted, and
+// the next flush writes it.
+TEST(SealedCounters, ANoteOutlivesAWriteThatFails) {
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  crypto::openssl::SystemEntropy entropy;
+  SealedCounters counters(files, dir.path(), key_of(1), entropy);
+  counters.note("space", 7);
+  files.arm({dir.path(), storage::writing, EIO});
+  EXPECT_THROW(counters.flush(), std::runtime_error);
+  EXPECT_THROW(counters.advance("other", 2), std::runtime_error);
+  // To make a note durable is a write, though the value is the one held.
+  EXPECT_THROW(counters.advance("space", 7), std::runtime_error);
+  EXPECT_EQ(counters.read("space"), 7u);
+  files.clear_all();
+  EXPECT_TRUE(counters.flush());
+  EXPECT_EQ(reopened(files, dir.path(), "space"), 7u);
+  EXPECT_EQ(reopened(files, dir.path(), "other"), 0u);
+}
+
+// A re-seal that fails leaves the old key in use, so that a later write does not move the file to a
+// key its caller was told it had not taken.
+TEST(SealedCounters, ARekeyWhoseWriteFailsKeepsTheOldKey) {
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  crypto::openssl::SystemEntropy entropy;
+  SealedCounters counters(files, dir.path(), key_of(1), entropy);
+  counters.advance("a", 1);
+  files.arm({dir.path(), storage::writing, EIO});
+  EXPECT_THROW(counters.rekey(key_of(2)), std::runtime_error);
+  files.clear_all();
+  // A restart here opens the file with the old key, and with no other.
+  EXPECT_EQ(reopened(files, dir.path(), "a", 1), 1u);
+  EXPECT_THROW(reopened(files, dir.path(), "a", 2), std::runtime_error);
+  counters.advance("a", 2);
+  EXPECT_EQ(reopened(files, dir.path(), "a", 1), 2u);
+}
+
+// The hybrid clock's ceiling in a sealed counter, as a node with key custody keeps it.
+class CounterCeiling final : public contract::HlcCeiling {
+ public:
+  explicit CounterCeiling(SealedCounters& counters) : _counters(counters) {}
+  uint64_t load() override { return _counters.read("dannan/hlc"); }
+  void raise(uint64_t unix_ms) override { _counters.advance("dannan/hlc", unix_ms); }
+
+ private:
+  SealedCounters& _counters;
+};
+
+// The clock over it: a raise the disk refused is refused again when the same millisecond is tried
+// again, so no stamp goes past the ceiling on the disk, and after a restart with the wall set back
+// none is issued a second time.
+TEST(SealedCounters, AClockWhoseCeilingCannotBeWrittenIssuesNothingPastTheOneOnDisk) {
+  constexpr uint64_t t0 = 1'790'000'000'000;
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  crypto::openssl::SystemEntropy entropy;
+  test::SteppedWall wall(t0);
+  std::set<uint64_t> issued;
+  {
+    SealedCounters counters(files, dir.path(), key_of(1), entropy);
+    CounterCeiling ceiling(counters);
+    contract::HybridClock clock(wall, ceiling);
+    issued.insert(clock.now().value);
+    const auto on_disk = reopened(files, dir.path(), "dannan/hlc");
+    ASSERT_GT(on_disk, t0);
+    wall.advance(std::chrono::milliseconds(on_disk + 1000 - t0));
+    files.arm({dir.path(), storage::writing, EIO});
+    for (int attempt = 0; attempt < 3; ++attempt) {
+      try {
+        const auto stamp = clock.now();
+        ADD_FAILURE() << "attempt " << attempt << " issued a stamp " << stamp.unix_ms() - on_disk << " ms past the ceiling on disk";
+        issued.insert(stamp.value);
+      } catch (const std::runtime_error&) {
+      }
+    }
+    files.clear_all();
+    EXPECT_EQ(reopened(files, dir.path(), "dannan/hlc"), on_disk);
+  }
+  // The node restarts with its wall clock set back, and real time goes over the same milliseconds.
+  test::SteppedWall set_back(t0);
+  SealedCounters counters(files, dir.path(), key_of(1), entropy);
+  CounterCeiling ceiling(counters);
+  contract::HybridClock clock(set_back, ceiling);
+  for (int i = 0; i < 8; ++i) {
+    const auto stamp = clock.now();
+    EXPECT_TRUE(issued.insert(stamp.value).second) << "a stamp at " << stamp.unix_ms() - t0 << " ms was issued twice";
+    set_back.advance(std::chrono::milliseconds(500));
+  }
+}
+
+// The same with no clock set back: a faster peer has taken the clock ahead of its own wall, the raise past
+// that is refused, and the node is back before its wall has reached the stamps it gave.
+TEST(SealedCounters, AClockAheadByAPeersStampRepeatsNoneAfterARefusedRaiseAndAQuickRestart) {
+  constexpr uint64_t t0 = 1'790'000'000'000;
+  test::TempDir dir;
+  storage::PosixFileSystem disk;
+  storage::FaultingFileSystem files(disk);
+  crypto::openssl::SystemEntropy entropy;
+  test::SteppedWall wall(t0);
+  const auto at = [](uint64_t unix_ms) { return contract::HlcStamp::of(unix_ms, 0); };
+  std::set<uint64_t> issued;
+  uint64_t on_disk = 0;
+  {
+    SealedCounters counters(files, dir.path(), key_of(1), entropy);
+    CounterCeiling ceiling(counters);
+    contract::HybridClock clock(wall, ceiling);
+    issued.insert(clock.now().value);
+    on_disk = reopened(files, dir.path(), "dannan/hlc");
+    const uint64_t peers = on_disk + 500;
+    ASSERT_LT(peers - t0, static_cast<uint64_t>(clock.max_ahead().count()));
+    files.arm({dir.path(), storage::writing, EIO});
+    for (int attempt = 0; attempt < 3; ++attempt) {
+      try {
+        clock.receive(at(peers));
+        const auto stamp = clock.now();
+        EXPECT_LE(stamp.unix_ms(), on_disk) << "attempt " << attempt << ": past the ceiling on disk";
+        issued.insert(stamp.value);
+      } catch (const std::runtime_error&) {
+      }
+    }
+    files.clear_all();
+  }
+  ASSERT_EQ(reopened(files, dir.path(), "dannan/hlc"), on_disk);
+  // Back within the second, the wall still behind what was given, and the same peer is heard again.
+  wall.advance(std::chrono::milliseconds(200));
+  SealedCounters counters(files, dir.path(), key_of(1), entropy);
+  CounterCeiling ceiling(counters);
+  contract::HybridClock clock(wall, ceiling);
+  for (int i = 0; i < 4; ++i) {
+    const auto stamp = clock.now();
+    EXPECT_TRUE(issued.insert(stamp.value).second) << "a stamp " << stamp.unix_ms() - t0 << " ms on was issued twice";
+    wall.advance(std::chrono::milliseconds(200));
+  }
+  clock.receive(at(on_disk + 500));
+  EXPECT_TRUE(issued.insert(clock.now().value).second) << "a stamp after the peer's was issued twice";
 }
 
 // Each write is sealed under a nonce of its own, drawn from the entropy the counters were given and
