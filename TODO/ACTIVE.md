@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:10Z by the build machines' clock.
+Last updated: 2026-12-11, 06:12Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -26,11 +26,15 @@ Last updated: 2026-12-11, 06:10Z by the build machines' clock.
     its own process.
   Queue `three` (ended 06:08Z): seed1, ad1 and ad4 each fail their expected tests alone; ad2 fails `AnUnfinishedMove*` and
   `ADriverThatCrashes*`. Open from it:
-  - **ad2 left `Admission.NoSetWanted*` green**: find whether that test stands on the refusal of an empty set, and see it red or say why not.
-  - **ad3 crashed (139)**: its four tests (`LargeValues*`, `AJoiningNodeOutOfReach*`, `ACatchUpThatFails*`, `ADriverThatIsBehind*`) are to
-    run each in its own process (`each.sh`).
-  Running, in turn: `four` (a2red and p5broken, remade, as their old patches did not compile on the head), `five`, `six`; logs
-  `/root/dannan-txn/build/q-<queue>.log`.
+  - **ad2 left `Admission.NoSetWanted*` green**: it took any reason, and the refusal of an empty set left `transfer()` to fail instead. It now
+    asks for the rule's own reason and that nothing is counted as failed (not committed).
+  - **ad3 crashed (139)**. Queue `seven` (`build/admission_again.sh`, after `six`) runs all of `Admission.*` on ad2, ad3 and the head, each
+    test in its own process.
+  Queue `four` (ended 06:11Z): a2red fails three `Reconfiguration.*` of whom an accept is due and `FormerMember.AFinishedMovesJoiningNode*`,
+  as expected. p5broken fails 17, `TransactionProof.AnOwnerThatDies*` among them. Open from it:
+  - **Two of the three `TransactionProof.*` passed on p5broken** (`AStepwiseOwner*`, `ASnapshotOfTwoParts*`): find which rules they stand on,
+    and see each red.
+  Running, in turn: `five`, `six`, `seven`; logs `/root/dannan-txn/build/q-<queue>.log`.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
@@ -46,10 +50,10 @@ Last updated: 2026-12-11, 06:10Z by the build machines' clock.
 - **The reds of step 7 and of the certificate rules** (build-3, claim "upgrade"): each test in a process of its own with a limit
   (`build/each.sh`, `build/step7-reds2.sh` in `build/wt-upgrade`), since a missing rule can leave a client waiting for good. **r1 judged**
   (the certificate rules, the server's refusals before a 101, the client's checks of one): 11 red, 92 passed, the 11 those expected.
-  Stopped there, as the new stop and failure tests did not compile (http_upgrade_test.cpp:800: `link` is a shared_ptr, not weak).
-  Next: mend that, sync, run r2 (the stream's rules), r3 (a server stopping or a connection closed around the 101; a key of no signature
-  made here), then the code as it is. Not committed here yet: the test of an empty, an X25519 and an RSA key, which `issue_node`
-  refuses. For the gate report: `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept.
+  The new stop and failure tests are mended to compile. Running since 06:10Z (log `/root/dannan-crypto/build/q-step7b.log`): r2 (the stream's
+  rules), r3 (a server stopping or a connection closed around the 101; a key of no signature made here), then the code as it is. Not
+  committed here yet: the test of an empty, an X25519 and an RSA key, which `issue_node` refuses. For the gate report:
+  `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept.
 - **The ceiling work** (below, agreed for 0.15.0): committed on the local branch `feature/ceiling` (c00f3a8, `build/wt-ceiling`), on the
   counters' mend, which lands first. Green (105 of 105; with the command's tests 112 of 112), red on 0.14.2's clock (6 failed, 13 passed:
   100 restarts alone put the ceiling 200 s ahead, against a bound of 7 s), and the docs target passes. The coordinating session has the
