@@ -1,17 +1,20 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:41Z by the build machines' clock.
+Last updated: 2026-12-11, 06:47Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
-- **The landing, `build/wt-land`, local branch `landing`**, on 64c047d. Four commits: atomic commit (8d26ba8), `Admission` (66d1b4a), the
-  counters' mend (878fdba), the ceiling (ba29331); then the new headers' documentation, which the docs target passes. ba29331 is
-  building on build-3 (claim "main", `/root/dannan-txn/build/land.log`, ending DONE), then the concerned tests. Look in its build log for an unused
-  `met` in agreement.cpp. When green: fast-forward this branch to `landing`, push both remotes, record the counts, release build-3, tell
-  the coordinating session, Mimir, Kvasir and Dagda ("Who waits on what"), and remove the merged branches and worktrees after a
-  check; `build/wt-atomic` stays until step 6 has taken its prepared files.
-- **The older headers' documentation** (step 8), in `build/wt-land`, not committed.
+- **The landing, `build/wt-land`, local branch `landing`**, on this branch's head. Six commits: atomic commit, `Admission`, the counters'
+  mend, the ceiling, the new headers' documentation, the older headers'. The first four are building on build-3 (claim "main",
+  `/root/dannan-txn/build/land.log`, ending DONE; 95 of 162 objects at 06:47Z), then the concerned tests; the last two change comments
+  and the docs list alone, and the docs target passes over all six. Look in the build log for an unused `met` in agreement.cpp. When
+  green: fast-forward this branch to `landing`, push both remotes, record the counts, release build-3, tell the coordinating session,
+  Mimir, Kvasir and Dagda ("Who waits on what"), and remove the merged branches and worktrees after a check.
+- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, stacked on `landing`, not committed: `dannan/export.h`, the
+  interface marked (119 headers, 423 classes, 242 functions and variables) and `tools/check-exports.sh` are in the tree. Left: the hidden
+  presets in dannan/CMakeLists.txt, the check in `tools/ci.sh`, the `http::detail::Connection` suppressions out, `version.h.in`, the docs
+  and CHANGELOG, a build, and the check seen to fail on an internal export. `build/wt-atomic` can go once this has landed.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
@@ -44,7 +47,7 @@ Last updated: 2026-12-11, 06:41Z by the build machines' clock.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
 3. **Atomic commit, admission, the counters' mend and the ceiling**: the landing, above.
-4. Steps 5 to 8.
+4. Step 6, under way above, then step 8.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
 in.
@@ -133,22 +136,18 @@ and the rest).
 3. **Argon2 costs** (4b): done, 5ed0e12. `identity::from_phc` and `verify_password` are unchanged, as Lugh
    and Kvasir use them. The `failed` verdict has no test (only a failed allocation reaches it).
 4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows"). Customers: Mimir, Kvasir, Ath, Lir.
-   Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), whose newest copy is in `build/wt-atomic`, as is the agreement
+   Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), whose newest copy is on `landing`, as is the agreement
    design's. Both hold the reasons for what follows.
    - **The deadline and the hybrid clock's refusal: done** (COMPLETED.md); the coordinating session is told.
-   - **Written, documented and merged, local only:** `transact()`, `Transaction`, finishing, older wins, the `Registers` calls and the
-     proof, in `feature/transact` (6e34e3b) and, with later fixes, `feature/admission` (d5deebd), in `build/wt-atomic`.
-   - **d5deebd was not green; its mends are 07cdeab and a7ce0ba** (COMPLETED.md). The test count must not drop.
-   - Look for an unused `met` in agreement.cpp in the green build's log.
-   - **The reds:** all judged (COMPLETED.md).
-   - Then land it: "The landing", under "In progress".
+   - **Written, documented, every red judged (COMPLETED.md), and on `landing`:** `transact()`, `Transaction`, finishing, older wins, the
+     `Registers` calls and the proof. What is left is the landing, under "In progress". The test count must not drop.
    - **Confirmed by Mimir and Kvasir (2026-12-10)**, the additions in the design. Promised to Kvasir: `TxnId` begins with the begin
      stamp (say so in the header), and a hosted resolver is called for every part given, one whose lay never arrived included (its
      own test). It would not ship transactions across ranges without the snapshot floor.
    - **For 0.16.0, to decide:** a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read
      the steady clock; and Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
 5. **Node admission over `Agreement::transfer()`** (Decisions). The design, its 12 tests and the order of work:
-   `TODO/2026-12-10-admission.md` on `feature/admission`. The disjoint-majorities case is the red test.
+   `TODO/2026-12-10-admission.md` on `landing`. The disjoint-majorities case is the red test.
    - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
      ordinary: a former member's copy counted on its return (9693d7f); a move's accept went to both sets at once (5d53cb5);
      a straggler made a finished move again (ab4157b). The CHANGELOG, the AcceptorStore contract, the founding guide and
@@ -170,8 +169,7 @@ and the rest).
    - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
      `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once it is green.
 6. **Hidden symbol visibility.** Hidden by default, `DANNAN_API` on the interface (Decisions); drop the abi suppressions this
-   makes unneeded; a build check that fails on an exported internal name. Prepared, git-ignored, in `build/wt-atomic/build/`
-   (`mark_exports.py`, `export-step/`); applied on its own commit once step 4 has landed, and the check seen to fail once.
+   makes unneeded; a build check that fails on an exported internal name. Under way on `feature/exports` ("In progress").
 7. **U1: HTTP/1.1 Upgrade: done** (COMPLETED.md; its rules are under Decisions). If the stream's shape changes, tell Ilmarinen first.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
@@ -187,11 +185,8 @@ and the rest).
      returned during a split unseen? It can vote on its own side, the documented return limit.
      `SimNodes.VotesTakenBackDuringASplit*` shows it. The design's other two promised tests are there too (a split longer than the
      silence timeout; a node left alone by two that drained): `ASplitLongerThan*`, `ANodeLeftByTwo*`. All green 2026-12-11.
-   - **The headers' documentation** (the maintainer's ruling of 2026-11-23: no release is tagged without documentation for everything it adds or
-     changes; the form is in COMPLETED.md, "Documentation: a gate and a backfill"). The headers new in 0.15.0 are documented and on the docs
-     gate (64c047d; admission, agreement, transaction and the clock ceiling on `landing`). Left: in the older headers not on the gate, each
-     declaration 0.15.0 adds or changes, some 165 in 42 headers, under way in `build/wt-land` (`build/undoc.py` there counts them,
-     `build/docs-remote.sh list` runs the count on a Pi). The rest of those headers is the backfill, some 1750 declarations.
+   - **The headers' documentation: done for 0.15.0** (COMPLETED.md; on `landing`). What 0.15.0 neither adds nor changes is the backfill, 1489
+     declarations in the older headers (`build/docs-remote.sh list` in `build/wt-land` counts them on a Pi).
    - **docs/upgrading.md** is written, the ceiling read first included (on `landing`). Left: a try of its commands, in order, on a 0.14.2
      state directory before the tag.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
@@ -471,7 +466,7 @@ once they are on apt.
 
 - **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
-- **Worktrees,** under `build/`: `wt-land` (`landing`, see "In progress"); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-ceiling` (`feature/ceiling`, local only); `wt-0142` (the held
+- **Worktrees,** under `build/`: `wt-land` (`landing` and `feature/exports`, see "In progress"); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-ceiling` (`feature/ceiling`, local only); `wt-0142` (the held
   recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
@@ -484,6 +479,9 @@ once they are on apt.
   `http/carried_stream.h` is not: it is internal and not installed.
 - **Atomic commit and admission land as two commits split by file, not by history (2026-12-11).** Their mends are interleaved, and only
   `Admission`'s own files stand apart. The fixes to moves and former members go with the first, as transactions rest on them too.
+- **A constructor's documentation claims an exception only where the code throws one (2026-12-11).** Most components require their time
+  source and do not check it, so their headers say "required", and no check was added to make a sentence true.
+- **The exports are a branch of their own on top of `landing` (2026-12-11)**, so build-3's run still judges the landing as it stands.
 - **The landing's four commits are stacked and the top is built once (2026-12-11).** Each is proven already on its own tree.
 - **An upgraded stream may outlive its server or client, but not the io context they ran on (2026-12-11).** upgrade.h states it as the
   contract, with no guard. Reason: its socket and strand are the context's own objects, as with any Asio stream.
