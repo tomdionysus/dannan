@@ -1,16 +1,16 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 00:30Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 00:40Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
-are known but for one (`ASlotMovesOnto*`). The eleven reds still to run wait for a green head, as they prove nothing before it. A
-timing run of a slot's move against its writers (`Duel.*`, a temporary test) is on build-3, under a claim of two cores.
+are known; for `ASlotMovesOnto*` a baseline run is on build-3 (below). The eleven reds still to run wait for a green head, as they
+prove nothing before it.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
 not yet built; the closed-core helper and the sweep come next there.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
-1. The last cause, from the timing run; then all eleven reported to the coordinating session in one message, grouped; then the mends,
+1. The baseline of `ASlotMovesOnto*`; then all eleven reported to the coordinating session in one message, grouped; then the mends,
    and the head built again.
 2. The record sweep (step 4, "the record left when the owner dies"), its tests first.
 3. The `AppliedWindow` rework's build and reds, the deadline before an accept, the once-fast clock's refusal and readiness (step 4).
@@ -181,11 +181,16 @@ found to call it.
        pending one only past its expiry, a live one left. The hosted system says when. No timer of Dannan's own, as that would
        list every name of every slot for systems that never transact. The test keeps its expectation, made after a sweep; the
        design's limit, the guide and the CHANGELOG say it.
-     - **Not settled, `ASlotMovesOnto*`:** the first driver recorded the pending move at 396 ms and then lost to higher
-       ballots until its 4 s deadline; the second driver's turn came and it moved the slot in 0.5 s. The clients, who finish a move
-       they meet, are the only other proposers. To find out: whether the move and the clients' own finishing of it
-       duel for that long since a move takes one more round trip (5d53cb5), which would be the code's fault, or the test
-       asks too much of one driver.
+     - **The code, a cleared record leaves a tombstone (confirmed by reading, 2026-12-11; a test first):** clearing is a plain change to
+       no value, and only a purge drops the state, so every transaction leaves its record's name and ballots on every replica, without
+       bound. 0.15.0 brings it in. **Decided:** records are purged in batches, as a purge raises the space's floor and makes other
+       names' next one-round change miss: the owner forgets its cleared records 64 to a slot at a time, and `txn_sweep()` the rest.
+     - **The sweep's shape:** it lists each slot's reserved names from this node's own store. A majority holds every record, so a call
+       on each member finds them all. One record at a time, one deadline for the whole, evidence of what was finished, left and not read.
+     - **The code, `ASlotMovesOnto*`: a move is starved by several writers** (measured 2026-12-11, ten seeds, a temporary test): no
+       writers 154 to 177 ms; one writer 185 to 360 ms; three writers 307 to 4230 ms and up to 693 prepares. A longer retry pause
+       does not cure it. Being measured: the same without 5d53cb5's extra round trip, which says whether 0.15.0 made it worse.
+       Candidate mend, not decided: the move has priority, a writer refused by a transfer's promise waiting about a round first.
      - Decided for the mends: a joining node that answers `need_whole` is sent the value after the commit too, rather than every
        silent joining node being sent it whole, which would lose the saving for the nodes `seed()` has filled. A node that a move
        leaves out keeps the old set's version on its states, and an unfinished move asks it by that version, or the value it holds
