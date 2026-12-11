@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 08:53Z by the build machines' clock.
+Last updated: 2026-12-11, 09:22Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -14,10 +14,10 @@ Last updated: 2026-12-11, 08:53Z by the build machines' clock.
   and anti-entropy folds it into the page's digest and tells it as a repair notice (`Repair::round()`, :2408). So a hosted system is given
   Dannan's own records, and a record that stands makes a whole slot repaired every other round. No value is lost. The mend: both leave reserved
   names out of the digest and of what is handed over; the acceptor is still caught up on them.
-  - Written, not yet built: the tests `RecordsLeft.AreCaughtUpByRecoveryAndNotHandedOver` and
+  - Seen to fail without the mend (build-4, 09:20Z: two records handed over, two repairs told for one); the mend builds there (claim
+    "records", `c-recgreen.log`). The tests `RecordsLeft.AreCaughtUpByRecoveryAndNotHandedOver` and
     `RecordsLeft.AreNoDifferenceToAntiEntropyAndNotToldByARepair` (agree_transaction_sweep_test.cpp, seeds 135 and 136), the mend, agreement.h's
-    comments (an intent may reach the host too), the guide and the changelog. Next: see both fail on `build/red-tree` (the same tree without the
-    mend), then pass in `build/wt-land`, with the agree suites; land and push.
+    comments (an intent may reach the host too), the guide and the changelog. Next: see them pass with the agree suites; land and push.
   - Build in `/root/dannan-crypto`, **not build-1's `/root/dannan-exports`, which Dagda links against until 10:42Z**.
   - The sanitizer runs under way have the code without it: once they end, their trees are synced, built on, and the agree, transaction and
     simulation suites run again in each.
@@ -25,8 +25,8 @@ Last updated: 2026-12-11, 08:53Z by the build machines' clock.
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
 - **The gate on this branch's head is under way** (code of 3be8e1f; since then comments in `ports.h`, `node.h` and `context.h`, and `.clang-format`). Trees `/root/dannan-0150-gate` on
   each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
-  - running: TSan on build-2 (claim "tsan", `gate-tsan.log`); ASan with UBSan on build-3 ("asan", `gate-asan.log`);
-  - passed (COMPLETED.md): the six fuzz targets; the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
+  - running: ASan with UBSan on build-3 ("asan", `gate-asan.log`);
+  - passed (COMPLETED.md): TSan, 1949 tests; the six fuzz targets; the docs target, run again on the final commit as comments have changed since; the format check, by clang-format
     19 and 22;
   - to run: the full suite, arm64 release, warnings as errors, after part 2 of Dagda's link; the CI steps in a trixie container;
   - then the report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
