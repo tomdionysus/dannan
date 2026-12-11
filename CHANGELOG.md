@@ -190,6 +190,20 @@
 - Fixed: a read whose `Expect: 100-continue` answer cannot be written fails, once, saying why; it
   was left waiting.
 
+### Adopting 0.15.0
+
+- **The hybrid clock can refuse.** `Context::hlc().now()` throws `contract::ClockOutOfBounds` while this
+  node's stamps are more than `cluster.hlc_max_ahead_ms` (5000) ahead of its own wall clock, as it
+  already did while its clock was out of bounds against its peers. It comes of a wall clock set back:
+  by more than 5 s, or by about 3 s with a restart. The node still starts, votes, reads and takes
+  its peers' stamps; only what needs a new stamp fails there, and `dannan.clock` reads degraded. Catch
+  it where you stamp and fail that operation as unavailable. It ends when real time catches up, and a
+  restart does not shorten it. "When a node refuses to stamp" in docs/guide/clocks.md has the limits
+  and what an operator does.
+- **Check every node's wall clock before the upgrade.** The ceiling is kept through it, so a node whose
+  clock was once far fast, in any release from 0.9.0, says so for the first time when it starts on
+  0.15.0.
+
 ## 0.14.1: an HTTP exchange released after its answer no longer answers the next request
 
 A patch: the ABI is 0.14.0's, with one constructor added (`http::Server`'s with a logger).
