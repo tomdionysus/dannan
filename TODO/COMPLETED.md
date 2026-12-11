@@ -3,6 +3,16 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: `AppliedWindow` could take one operation twice, 2026-12-11
+
+b07a20b, on `feature/crypto-ports`. Found by Mimir by reading; in 0.13.0 to 0.14.1. A retry of an id the window had dropped was taken as
+new. Now an id it does not hold, issued within a span of times it has dropped, is refused (`Noted::too_old`, told unknown), and one
+issued too far past the proposing node's wall is refused too (`Noted::ahead`). Both times are wall times, not hybrid stamps. At most
+eight spans; a ninth joins the two lowest, so the cost of clocks far apart is a false "unknown", never a second apply.
+- Tests: `AppliedWindow.*`, 20, arm64, green; each rule taken out in turn (w1 to w7, 01:03Z) turned its own tests red. Not the
+  release gate.
+- Mimir and Kvasir are told. The window is kept in the value, so `forget()` loses it: documented on the class.
+
 ## `LLMS.yaml` on main, 2026-12-11
 
 1127f40, one commit: `LLMS.yaml` (578 lines, describing 0.14.1 and nothing unreleased) and its link in README.md. On main on both
