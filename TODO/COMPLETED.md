@@ -3,6 +3,21 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: the agreement's deadline, and the hybrid clock's refusal, 2026-12-11
+
+6bc90cb and ad38dc1, on `feature/crypto-ports`.
+- **The deadline** (found by Mimir by reading): a change could send its accepts after its call's deadline, and commit after its caller
+  was told it had not. It is read again before each accept is sent.
+- **The clock** (every release from 0.9.0): a node once far fast went on from its fast stamps after its wall clock was put right, and
+  every peer refused them while its health read ready. `HlcClock::now()` now throws `ClockOutOfBounds` until real time catches up (the
+  maintainer's ruling), and `dannan.clock` reads degraded.
+- Red without the two, arm64 (03:11Z): 43 ran, the ten expected failed and no other: four `CallDeadline.*`, three new clock tests, and
+  three whose rule changed (`Hlc.ARestartAfterTheWallWasSetBackStillIssuesLaterStamps`,
+  `Hlc.ARestartThatIssuesNothingLeavesTheCeilingAndStaysAfter`,
+  `Node.ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack`).
+- Green (03:25Z): 306 of 306 in the agreement's, clock's, nodes', readiness and `Http*` tests. Not the release gate. The two HTTP
+  fixes (a122250, 8a13734) were built and run on this branch here for the first time.
+
 ## 0.15.0: `AppliedWindow` could take one operation twice, 2026-12-11
 
 b07a20b, on `feature/crypto-ports`. Found by Mimir by reading; in 0.13.0 to 0.14.1. A retry of an id the window had dropped was taken as
