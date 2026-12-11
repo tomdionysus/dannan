@@ -208,6 +208,28 @@
   clock was once far fast, in any release from 0.9.0, says so for the first time when it starts on
   0.15.0.
 
+## 0.14.2: an HTTP server no longer loses its places, and an answer no longer crosses a 100 Continue
+
+A patch: the ABI is 0.14.1's, and nothing is added to it. **Every service that uses `http::Server`
+should take it.** Both faults are in every release since 0.13.0: 0.13.0, 0.13.1, 0.14.0 and 0.14.1
+on the apt repository have them.
+
+- **Fixed: an exchange that ended badly kept its place.** The server takes at most
+  `ServerOptions::in_flight` exchanges at once, 256 unless set. One that ended badly was still counted
+  until a restart, so a server that had been up for long enough could answer 503 to every request but
+  `/health`, with nothing in flight.
+  `Server::in_flight()` showed the count. A place is now held by one object and given back once,
+  however the exchange ends. **Until you take this release, a restart clears the count.**
+- **Fixed: an answer given while the 100 Continue was being written** (Aonbharr, 2026-12-11) was
+  written at the same time, and the two could arrive mixed. The answer now follows the
+  100 Continue, and the read that asked for it fails with "the exchange is over".
+- **Fixed with it: a read whose 100 Continue could not be written** was never answered. It now
+  fails, and says why.
+
+Adopting 0.14.2: upgrade libdannan0.14 and restart the service. Nothing needs to be rebuilt. A
+pin moves from 0.14.1. `/health` is answered whatever the count is, so a check on it does not show
+the first fault; a route of the service's own does.
+
 ## 0.14.1: an HTTP exchange released after its answer no longer answers the next request
 
 A patch: the ABI is 0.14.0's, with one constructor added (`http::Server`'s with a logger).
