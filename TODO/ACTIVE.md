@@ -348,6 +348,9 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
     relayed session ends. `Node::diagnostics().paths.circuits` at the relay shows its two; the ends' own are shown nowhere, nor logged.
   - If it proves to be the live cause, the coordinating session wants the mend earlier than 0.16.0 and asks its size then. Nothing goes into
     0.15.0 or 0.14.3 without its word. Ilmarinen is asked to read the carriers.
+  - **The "did not answer within 2500 ms" lines are no evidence of it (Dagda, 2026-12-11, by reading, no test yet):** most are Dagda's own
+    cancellations of offers still running once a commit has its majority, logged as a silent peer; 0.7.0 and 0.8.5 alike, mended in its
+    0.8.6. Whether a small call waits behind a bulk copy through a middle node stays open; Dagda 0.8.6 brings a test of three nodes in a row.
 
 0. **0.16.0 is the first minor after 0.15.0** (2026-12-07, the audit): the packaging below
    first, then the prefix guard (Lir's, ruled by the maintainer 2026-12-07: write or clear one
