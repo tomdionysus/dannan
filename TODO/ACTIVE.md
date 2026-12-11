@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:57Z by the build machines' clock.
+Last updated: 2026-12-11, 14:00Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -80,9 +80,12 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     where a message is lost, doubled, late or overtaken; each restart between a promise and an accept; a move met half done; a member
     added or gone in between. A rule that no order turns red without is itself a finding, and is told.
   - The list of orders goes to the coordinating session before any is written. Its draft is
-    [`2026-12-11-named-orders.md`](2026-12-11-named-orders.md): the protocol's core is listed, the rest is still to be read.
+    [`2026-12-11-named-orders.md`](2026-12-11-named-orders.md): the protocol's core is listed (54 orders, accepted by the
+    coordinating session as the plan), the rest is still to be read and is sent before its tests are written.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
+- The forced tests are being written in `build/wt-races` (branch `feature/forced-races`, from develop), neither built nor committed. Done:
+  `Completion.AFinishRacingTheDeadline...`, which needs no seam, as its `late` function runs between the two steps that race.
 - `Hlc.ManyThreads...` becomes two threads made to meet at the step where a stamp is taken; TSan covers the rest.
 - Fuzzing at a release stays, once, with its time limit.
 - **When:** the first work after 0.15.0's tag, which it does not hold. The mend of the moved names comes first and shares no commit with it.
