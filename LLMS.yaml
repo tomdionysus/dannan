@@ -26,11 +26,11 @@ project:
     other, and not starving the important work.
   kind: library
   status: alpha
-  version: "0.14.2"
+  version: "0.15.0"
   license: GPL-3.0-only
   repository: https://github.com/tomdionysus/dannan
   manifest: https://raw.githubusercontent.com/tomdionysus/dannan/HEAD/LLMS.yaml
-  checked_against: "0.14.2"
+  checked_against: "0.15.0"
   intent:
     goals:
       - Any node reaches any other, directly, through a hole punched in both NATs, or through a relay.
@@ -140,7 +140,7 @@ integration:
       its Context: message types of your own, channels, the roster and
       placement.
     use_when: Your program is C++ and runs on several machines that must find, trust and talk to one another.
-    interfaces: [Dannan node API, Agreement, Node settings]
+    interfaces: [Dannan node API, Cryptography, Agreement, Node settings]
     entry_point: dannan/context.h
     documentation: [docs/guide/index.md, docs/overview.md]
     examples: examples/
@@ -160,7 +160,7 @@ integration:
     entry_point: docs/building.md
     documentation: [docs/building.md, README.md]
     requirements:
-      - CMake 3.24 or later, Boost 1.92.0 exactly, OpenSSL 3, yaml-cpp and zlib.
+      - CMake 3.24 or later, Boost 1.92.0 exactly, OpenSSL 3.5 or later, yaml-cpp and zlib.
   - kind: command-line
     name: Manage a cluster's certificates
     description: Make a cluster's certificate authority, issue and revoke its nodes' certificates, and seal a node's key.
@@ -239,7 +239,7 @@ interfaces:
       itself and not by TLS.
     versions: ["3"]
     transports: [tcp]
-    authentication: The cluster's shared key, or a certificate from the cluster's own authority.
+    authentication: The cluster's shared key, a certificate from the cluster's own authority, or both.
     specification:
       - path: TODO/2026-12-06-crypto-ports.md
         authority: informative
@@ -251,6 +251,20 @@ interfaces:
         authority: informative
         description: The design of certificates and revocation.
     standards: [ML-KEM, X25519, ML-DSA, HKDF, X.509]
+  - name: Cryptography
+    kind: api
+    direction: provides
+    description: >-
+      The choice of algorithms, which a program makes once, at its root, and
+      hands to the node. Nothing else in Dannan names an algorithm. The
+      stack's own choice is ready made, on OpenSSL.
+    specification:
+      - path: dannan/crypto/suite.h
+        authority: normative
+      - path: dannan/crypto/openssl/standard.h
+        authority: normative
+        description: The stack's choice.
+    standards: [ML-KEM, X25519, ML-DSA, HKDF, Argon2]
   - name: HTTP server and client
     kind: api
     direction: provides
@@ -468,7 +482,8 @@ dependencies:
     version: "1.92.0"
     url: https://www.boost.org/
     description: >-
-      Asio and Beast, headers only, at exactly this version. Dannan's headers
+      Asio, Beast and JSON at exactly this version, as headers. The shared library
+      carries JSON's compiled part for every program above it. Dannan's headers
       include Boost's, so a program that links Dannan builds against the same one.
   - name: dannan-boost
     kind: project
@@ -480,7 +495,7 @@ dependencies:
     kind: library
     relationship: requires
     needed_for: [build, runtime]
-    version: ">=3"
+    version: ">=3.5"
     url: https://www.openssl.org/
     description: Cryptography, and TLS.
   - name: yaml-cpp
@@ -513,6 +528,10 @@ components:
   - name: Membership
     description: The roster, gossip, the agreed roster and partitions.
     path: dannan/membership/
+  - name: Cryptography
+    description: The ports for keys, signatures, key exchange, sealing and hashing, and what puts them on OpenSSL.
+    path: dannan/crypto/
+    interfaces: [Cryptography]
   - name: Identity
     description: Cluster keys, certificates, revocations, key custody, signing and stored passwords.
     path: dannan/identity/
