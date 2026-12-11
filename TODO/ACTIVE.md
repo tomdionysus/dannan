@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:40Z by the build machines' clock.
+Last updated: 2026-12-11, 13:43Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on two things (2026-12-11).**
 
@@ -12,24 +12,28 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
   So a stale session after a restart is unlikely; small calls waiting behind bulk data on the relayed path is the likeliest, and unproven.
 - Settled: 0.14.1 to 0.14.2 changes `http/server.cpp`, `http/server.h` and the version alone. The replaced library was Ilmarinen's own build
   of the 0.14.1 tag (Debian GCC 14.2.0-19, CMake Release, nothing added), not our package.
-- Owed to both sessions, by reading alone (0.14.2 is in `build/wt-http`): our package's compiler, flags, hardening, LTO and Boost; whether a
+- Answered to Ilmarinen: our package is GCC 14.2.0, `-O2` with Debian's hardening, no LTO; its own build was CMake's Release, `-O3` without.
+- Owed to both sessions, by reading alone (0.14.2 is in `build/wt-http`), and less urgent: the B-C timeouts proved mostly Dagda's own cancelled
+  calls, and were there on the old library too (the coordinating session). Whether a
   small call can wait behind a large transfer at a relay (priorities across it, a queue or window shared by one pair's streams, which
   connection carries the call), in 0.14.2 and in 0.15.0.
 - The coordinating session's ruling: if 0.15.0 is no worse than 0.14.2 there, the tag goes on without another word, and it is told. An old
   fault goes into 0.16.0, or a patch if it is small.
-- Read so far, 0.14.2: `reach/paths.cpp`, `reach/paths.h` and `net/client.cpp` whole. Still to read: `net/session.cpp`, and these files'
-  changes in 0.15.0.
+- Read so far, 0.14.2: `reach/paths.cpp`, `reach/paths.h`, `net/client.cpp`, `net/session.h` and `net/outbound.cpp` whole. A session sends its
+  most urgent class first, a frame at a time, equal classes in turn; a relayed one does so only until its bytes enter the circuit, whose window
+  (2 MiB a direction) is in order. Still to read: `net/session.cpp`, and these files' changes in 0.15.0.
 
 **(b) A slot's move loses every name that holds a byte of 0x80 or more, where `char` is signed.** Cause found by reading, 2026-12-11.
 - `Attempt::transfer_accept()` (`dannan/agree/caspaxos.cpp:902`) compares an answer's name, `uint8_t`, with a map's key, `char`. Signed, such
   a byte never compares equal, the state stays empty, and the move carries the name as never accepted: its value is lost to the new set.
-- Signed on x86-64 Linux and on Macs of either kind, unsigned on arm64 Linux. What counts is the node that proposes the move. Every
+- Signed on x86-64 Linux and on Macs of either kind, unsigned on arm64 Linux. Every
   transaction record is hit (its name begins with 0xFF), and any user name that is not ASCII: UTF-8, hashes, binary keys.
 - Introduced by 635139b9 (2026-11-15): in every release from 0.9.0 to 0.14.2, the amd64 packages on apt included, and in develop.
-- It explains the four tests that fail on x86-64 in develop's CI run 48789448212 (clang, deb, release; 1949 of 1953 pass):
+- It explains the four tests that fail on x86-64 in develop's CI run 48789448212:
   `Stepwise.AMovedRecordIsFollowed`, `Sweep.ASlotIsSweptByTheNodesThatServeIt`, `Moves.ASlotMovedBetweenTheLockAndTheDecideIsFollowed`,
   `Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`. They are right and do not change. The gate ran on arm64 alone and could not see it.
-- The three live nodes are arm64 (the coordinating session), so it cannot have touched them; it has told every session, and no amd64
+- Of the projects on Dannan only Mimir runs the agreement (the coordinating session's search), and its live nodes are arm64 Linux. The packages
+  are public, so others may. The three live nodes are arm64 too, so it cannot have touched them; it has told every session, and no amd64
   package of 0.9.0 to 0.14.2 is built or signed meanwhile.
 - **Being proven** on build-1 (claim "debs", `/root/dannan-move`, log `/root/dannan-move.log` ending DONE, build directory `build-signed`),
   in `build/wt-move` (branch `fix/move-high-bytes`, its script `build/move-run.sh`). Both tests are written, not committed:
@@ -58,7 +62,7 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
   the counters' mend go in it only if they do not lengthen its gate.
 
 **In progress:**
-- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 fails on x86-64, see (b), and only its x86-64 TSan job still runs. The gate
+- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 failed on x86-64, see (b). The gate
   passed whole on c8eda8e's code (COMPLETED.md).
 - **Main is merged on this machine only** (53315683, `build/wt-main`); the merge is made again once (b) is on develop. Neither it nor a tag
   is pushed.
