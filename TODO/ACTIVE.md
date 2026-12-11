@@ -1,8 +1,9 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:17Z by the build machines' clock.
+Last updated: 2026-12-11, 15:20Z by the build machines' clock.
 
-**First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
+**First: the 0.15.0 tag, main's push and all packaging WAIT on two mends (2026-12-11): the moved names, below, and a transaction's lost floor
+(order 87, under "No proof by repetition").** The relayed calls no longer hold
 the tag (COMPLETED.md).
 
 **A slot's move loses every name that holds a byte of 0x80 or more, where `char` is signed.** Cause found by reading, 2026-12-11.
@@ -39,8 +40,9 @@ the tag (COMPLETED.md).
     read, not compared): harmless. One depends on the sign and cannot be reached by us: Boost.JSON's `detail/charconv/detail/parser.hpp:94` takes
     a byte of 0xBB at a number's start for 0 where `char` is signed; its one caller is under precise number parsing, which we never ask for, and
     hands it only text already scanned as a number. What was read in each file: `build/wt-move/build/char-sign-read.md`.
-- **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the whole suite as plain arm64 (`/root/dannan-plain.log`, ends in
-  DONE, 1955 expected). The changed files pass the format check.
+- **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the plain arm64 build is whole (268 of 268); its suite was stopped
+  before it began, at the coordinating session's word. The floor's test and mend are built in the same tree, and the whole suite
+  runs once, on the final code. No second `-fsigned-char` run and no sanitizers on the Pis. The changed files pass the format check.
 - **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
   four CI failures on arm64; it is a step of every gate from now on. If all is clean, 0.15.0 goes on without another word: main and the tag to
   GitHub only until the forge is released, and the packages made again.
@@ -99,12 +101,15 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     added or gone in between. A rule that no order turns red without is itself a finding, and is told.
   - The list of orders goes to the coordinating session before any is written. Its draft is
     [`2026-12-11-named-orders.md`](2026-12-11-named-orders.md): the protocol's core is listed (54 orders, accepted by the
-    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` and `admission.cpp` read whole, with isolation, the node simulations, the decided store, merge writes and the checkers (55 to 131, not yet sent).
+    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` and `admission.cpp` read whole, with isolation, the node simulations, the decided store, merge writes and the checkers (55 to 134).
     Order 78 (a recovery that meets a slot's second move unsettled) may be red on the code as it is: by
     reading, the recovery fails at its deadline and loses nothing. **Agreed with the coordinating session: it does not hold 0.15.0;** it is a known limit in the changelog and the first
     test after the tag, red before any mend, ending with the node voting again. Order 87 is read (below).
     Order 120 finds a rule of the test fixtures stricter than the contract (`fixtures/sim/durability.h`, a decided loss); the product is right.
-    All of it is sent before its tests are written.
+    All of it is sent, and accepted as the shape of the work after the tag. Its three more orders, 132 to 134, are added. On order 120: not on reasoning
+    alone; first one forced order in which correct code loses a `decided` value after a majority lost power with one of them synced, and
+    one beside it, with less than a majority down, that the checker must still catch. On order 114 it asks: how much later is a peer known only
+    through gossip dropped, is that bounded and written anywhere, and can a roster read meanwhile name a dead node as active. **Not yet answered.**
   - **Order 87 is a hole in the contract, by reading, not yet shown by a test (2026-12-11, 15:17Z). New with 0.15.0, as transactions are.**
     `txn_state(..., at)` promises that a transaction whose floor it raised commits, if it does, above `at` (`agreement.h:604`). The order that breaks
     it: a first part's lock is taken but its answers are lost; a reader at S raises the record's floor and takes the kept value; an older transaction
@@ -114,7 +119,19 @@ A first search of our tests (loops named by round, attempt or seed; others not y
       intent taken back. A forgotten name has no ancestry, the answer is `Earlier::unknown`, and a repeatable change goes on (`caspaxos.cpp:838`).
     - It needs the clear to be the one that fills a batch (64, `txn_cleared_batch`), or a sweep, inside the lock's own deadline. A host that gives its
       readers' stamps in `TxnChanged::after` is covered by that.
-    - Put to the coordinating session with a recommendation; nothing is mended before its answer.
+    - **Ruled (the coordinating session, 2026-12-11): into 0.15.0, before the tag,** as it breaks a written promise of an interface 0.15.0
+      brings in, which others are to build on. The test first, red, with `txn_cleared_batch` 1; if it is not red, it is told before anything else. Then one
+      paragraph to it on the mend's cause and shape, with its three questions answered; then the mend, in its own commit; then develop
+      to GitHub, the hosted jobs once for both. 87 is no part of the question to the maintainer.
+    - Branch `fix/floor-kept` in `build/wt-floor`, on top of `fix/move-high-bytes`. Nothing written there yet.
+    - The test's shape: three nodes; the first lock's answers are dropped (`block(1, 0)`, `block(2, 0)`), then unblocked before the owner tries
+      again; node 1 reads at S with `txn_state(..., S)`, revokes, finishes and so clears and forgets; the transaction must not commit at or below S.
+    - The mend's shape, thought through and not tried: in `lock()` a change that would lay a record where none is, or declines for another's
+      intent where none is, is not `repeatable`. A first try is not affected (`Earlier::none` without an earlier accept); a try again whose ancestry
+      cannot tell ends as not locked, so the transaction aborts with nothing written. The cost to look at: a first accept lost or beaten on a
+      fresh record aborts the transaction where it was tried again before. To be checked too: `look_again()` starts a new change, which has
+      forgotten its earlier accepts, so the decline must not lead there; and whether `change_followed()` (`agreement.cpp:3240`) loses them
+      when the slot has moved. `begin()` lays a record alone, before any intent, so no reader can have raised its floor.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
 - **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), all seven, in five test files, uncommitted and
