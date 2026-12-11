@@ -1,24 +1,27 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:52Z by the build machines' clock.
+Last updated: 2026-12-11, 06:55Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **The landing, `build/wt-land`, local branch `landing`**, on this branch's head. Six commits: atomic commit, `Admission`, the counters'
   mend, the ceiling, the new headers' documentation, the older headers'. The first four are building on build-3 (claim "main",
-  `/root/dannan-txn/build/land.log`, ending DONE; 126 of 162 objects at 06:52Z), then the concerned tests; the last two change comments
-  and the docs list alone, and the docs target passes over all six. Look in the build log for an unused `met` in agreement.cpp. When
+  `/root/dannan-txn/build/land.log`, ending DONE; in hand at 06:55Z), then the concerned tests; the last two change comments
+  and the docs list alone, and the docs target passes over all six. Look in the build log for an unused `met` in agreement.cpp.
+  This run does not make warnings errors, so the two -Wshadow errors CI would stop on are mended only on `feature/exports` (6802354): push
+  that commit with the landing, or CI's builds fail on develop. When
   green: fast-forward this branch to `landing`, push both remotes, record the counts, release build-3, tell the coordinating session,
   Mimir, Kvasir and Dagda ("Who waits on what"), and remove the merged branches and worktrees after a check.
-- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, stacked on `landing`; two commits marked work
-  in progress, to be amended into one, not landed as they are. In it: `dannan/export.h`; the interface marked; the hidden presets;
-  `tools/check-exports.sh`, called by `tools/ci.sh`'s `release` and `clang` steps; the `http::detail::Connection` suppressions out; the
-  HTTP head's helpers in `http/head.{h,cpp}`, which the tests compile themselves; `http/head.h` and `listen/detail.h` no longer
-  installed; docs/packaging.md and the CHANGELOG. Building on build-1 since 06:50Z (claim "exports", `/root/dannan-exports/build/exports.log`,
-  ending DONE): everything, the check, then the concerned tests. Left, in order: mend what the tests, tools or examples cannot link, and
-  any -Wattributes; the fuzz targets' build; the check seen to fail on an internal export; the check over the package's library; a read
-  of `head.cpp`; `LLMS.yaml`; the docs target (Doxygen may need telling of `DANNAN_API`). `build/wt-atomic` can go once this has landed.
+- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, stacked on `landing`, head bffffc8. Commits: 9bf5550 and 2821f60,
+  marked work in progress, to become one; 6802354, the two shadowed names; c6fd59d, LLMS.yaml with transactions, admission and the
+  exports; 737f85d, Doxygen told that `DANNAN_API` is nothing (to go into the first); bffffc8, no machine named in the tests' comments.
+  - Done: the interface marked and the rest hidden; the check, called by `tools/ci.sh`'s `release` and `clang` steps; docs/packaging.md,
+    the CHANGELOG, LLMS.yaml (its checker passes); `head.cpp` read; the docs target passes without a warning (737f85d).
+  - Building on build-1 since 06:54Z, warnings as errors (claim "exports", `/root/dannan-exports/build/exports.log`, ending DONE; script
+    `build/exports-run.sh <filter>`): every target, the check, then the concerned tests.
+  - Left, in order: mend what the tests, tools or examples cannot link, and any -Wattributes; the fuzz targets' build; the check seen to
+    fail on an internal export; the package step, whose consumer links the installed library. `build/wt-atomic` can go once this has landed.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
@@ -197,8 +200,8 @@ and the rest).
      of 2026-12-10, relayed by the coordinating session; the steps are in
      `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step.
      0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. The wire, the algorithms and the
-     standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. Left: what steps 4 to 7 add, the
-     version strings (also README, docs/building.md, docs/packaging.md), and the whole read before the tag.
+     standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. What steps 4 to 7 add is on
+     `feature/exports`. Left: the version strings (also README, docs/building.md, docs/packaging.md), and the whole read before the tag.
      Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
      integration route, contract, outside standard with honest conformance (the cryptographic
      ones included), package, dependency, component and document, with real limits and non-goals,
@@ -232,7 +235,8 @@ and the rest).
    - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three",
      relayed by the coordinating session). Live host names, lab and public addresses, private domains
      and a private repository's name leave the history as well as the files; no more are added now.
-     1) Clean the current files in a commit before the gate. 2) Keep a local bundle of the old history,
+     1) Clean the current files in a commit before the gate (the code is clean on `feature/exports`; left are this file, COMPLETED.md and
+     five designs in `TODO/`: macha-parity, capabilities, p4-worker-pool, crypto-ports, partition-presence). 2) Keep a local bundle of the old history,
      never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
      notes change with it (Ilmarinen has the method). 3) Compare every branch tip and tag with the old,
      and search every version and message. 4) **Ask the maintainer here before any force push**, listing
@@ -486,6 +490,9 @@ once they are on apt.
   source and do not check it, so their headers say "required", and no check was added to make a sentence true.
 - **An internal function that a test calls is compiled into the tests, not exported for them (2026-12-11):** `http/head.cpp`, as
   `macha_import.cpp` already is. An export made for a test would be interface a patch may not change.
+- **The export check runs in CI's `release` and `clang` steps, not in a step of its own (2026-12-11)**: both build the library
+  anyway, and the two compilers may emit different instances.
+- **Doxygen reads `DANNAN_API` as nothing (`PREDEFINED`, 2026-12-11)**: expanded, it broke the parsing of every marked function.
 - **The exports are a branch of their own on top of `landing` (2026-12-11)**, so build-3's run still judges the landing as it stands.
 - **The landing's commits are stacked and the top is built once (2026-12-11).** Each is proven already on its own tree.
 - **An upgraded stream may outlive its server or client, but not the io context they ran on (2026-12-11).** upgrade.h states it as the
