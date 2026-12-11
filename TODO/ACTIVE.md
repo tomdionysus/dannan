@@ -1,29 +1,11 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:46Z by the build machines' clock.
+Last updated: 2026-12-11, 13:49Z by the build machines' clock.
 
-**First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on two things (2026-12-11).**
+**First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
+the tag (COMPLETED.md).
 
-**(a) The relayed calls between two live nodes (from the coordinating session).** Three nodes A, B, C; B and C reach each other only through A.
-Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts, since 12:13Z today and for three hours on 12-10.
-- Evidence, read by Ilmarinen's session: no timeout followed A's restart on 12-10 until heavy pushing began nearly five hours later; today
-  they were rising before B stopped and jumped 17 minutes after it; 79 % of B's and 87 % of C's are within 5 s of a maintenance run on the
-  same node (5 % and 9 % by chance); B made one CONTROL and one DATA connection to A after its restart and no session has changed since.
-  So a stale session after a restart is unlikely; small calls waiting behind bulk data on the relayed path is the likeliest, and unproven.
-- Settled: 0.14.1 to 0.14.2 changes `http/server.cpp`, `http/server.h` and the version alone. The replaced library was Ilmarinen's own build
-  of the 0.14.1 tag (Debian GCC 14.2.0-19, CMake Release, nothing added), not our package.
-- Answered to Ilmarinen: our package is GCC 14.2.0, `-O2` with Debian's hardening, no LTO; its own build was CMake's Release, `-O3` without.
-- Owed to both sessions, by reading alone (0.14.2 is in `build/wt-http`), and less urgent: the B-C timeouts proved mostly Dagda's own cancelled
-  calls, and were there on the old library too (the coordinating session). Whether a
-  small call can wait behind a large transfer at a relay (priorities across it, a queue or window shared by one pair's streams, which
-  connection carries the call), in 0.14.2 and in 0.15.0.
-- The coordinating session's ruling: if 0.15.0 is no worse than 0.14.2 there, the tag goes on without another word, and it is told. An old
-  fault goes into 0.16.0, or a patch if it is small.
-- Read so far, 0.14.2: `reach/paths.cpp`, `reach/paths.h`, `net/client.cpp`, `net/session.h` and `net/outbound.cpp` whole. A session sends its
-  most urgent class first, a frame at a time, equal classes in turn; a relayed one does so only until its bytes enter the circuit, whose window
-  (2 MiB a direction) is in order. Still to read: `net/session.cpp`, and these files' changes in 0.15.0.
-
-**(b) A slot's move loses every name that holds a byte of 0x80 or more, where `char` is signed.** Cause found by reading, 2026-12-11.
+**A slot's move loses every name that holds a byte of 0x80 or more, where `char` is signed.** Cause found by reading, 2026-12-11.
 - `Attempt::transfer_accept()` (`dannan/agree/caspaxos.cpp:902`) compares an answer's name, `uint8_t`, with a map's key, `char`. Signed, such
   a byte never compares equal, the state stays empty, and the move carries the name as never accepted: its value is lost to the new set.
 - Signed on x86-64 Linux and on Macs of either kind, unsigned on arm64 Linux. Every
@@ -42,7 +24,7 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
   in `build/wt-move` (branch `fix/move-high-bytes`, its script `build/move-run.sh`). Both tests are written, not committed:
   `Reconfiguration.ATransferCarriesANameOfAnyBytes`, and `Registers.NamesOfAnyBytesLastThroughAMoveAndARestart` (every first byte, written,
   read, moved, read on the new set, its nodes restarted, read again). The red run of the whole suite with `-fsigned-char` is building.
-  Line 902 is not mended yet.
+  The mend is written there, uncommitted and not built: it goes to the Pi only once the red result is in.
 - **Lost values, by reading, to be shown in a test:** the move's accept goes to the old set as well and carries the name with no value, so every
   replica that takes it, the old set's included, replaces its copy at the move's ballot. Only one that missed the accept (down, or cut off) still
   has the value, and no read of Dannan's returns it. A lost name is left as a state with no value and a zero `changed_at`, which
@@ -65,13 +47,13 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
   the counters' mend go in it only if they do not lengthen its gate.
 
 **In progress:**
-- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 failed on x86-64, see (b). The gate
+- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 failed on x86-64, see the top of this file. The gate
   passed whole on c8eda8e's code (COMPLETED.md).
-- **Main is merged on this machine only** (53315683, `build/wt-main`); the merge is made again once (b) is on develop. Neither it nor a tag
+- **Main is merged on this machine only** (53315683, `build/wt-main`); the merge is made again once the mend is on develop. Neither it nor a tag
   is pushed.
 
 **Next, in order:**
-1. (a) answered, (b) mended; CI green on develop, read to its end.
+1. The moved names' mend on develop; CI green there, read to its end.
 2. Main and the annotated tag `0.15.0` pushed to GitHub; CI and CodeQL read to their ends on main; the run list looked at once for
    Dependabot's own runs.
 3. The arm64 packages, built again from the commit to be tagged (those of 53315683 built clean at 13:33Z and are thrown away, as the tree
@@ -309,6 +291,10 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   to ask `Nodes::clock_in_bounds()` where it issues no stamp. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
 
 ## After 0.15.0
+
+- **Small calls behind bulk on a relayed session (0.16.0).** In 0.14.2 and 0.15.0 alike, bytes already in the circuit, up to 2 MiB a direction,
+  go ahead of a small call whatever its class; and a circuit that starts with no DATA lane to the relay carries its bulk on CONTROL for life.
+  Prove first which, if either, the live nodes meet: a test with a relay under bulk, and `carrier_a`/`carrier_b` in the relay's path statistics.
 
 0. **0.16.0 is the first minor after 0.15.0** (2026-12-07, the audit): the packaging below
    first, then the prefix guard (Lir's, ruled by the maintainer 2026-12-07: write or clear one

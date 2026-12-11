@@ -4,6 +4,16 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The relayed path read in 0.14.2 and 0.15.0 (2026-12-11, 13:50Z)
+
+- Why: Dagda's calls between two live nodes that meet only through a third timed out in bursts, near maintenance runs. They proved mostly
+  Dagda's own cancelled calls, and were there on the old library too (the coordinating session).
+- By reading, nothing measured: 0.15.0 is no worse than 0.14.2. Chunk, window, credit, carrier choice and its fallback, frame class, sweep,
+  unknown circuits, pings, choice of session, frame size and outbound limits are the same. Sealing a frame copies once less; a handshake may be
+  64 KiB, was 16; `agree_seed` is new on CONTROL, sent by `Admission` alone, in pieces as large as `agree_fetch`'s.
+- 0.14.1 to 0.14.2 changed `http/server.cpp`, `http/server.h` and the version alone.
+- What can make a small call wait is in both releases, and is under "After 0.15.0" in the plan.
+
 ## 0.15.0's gate closed, and the rewritten history on GitHub (2026-12-11, 13:06Z)
 
 - The container's deb step: 1953 of 1953 passed, none left out, packages built, lintian clean (12:55Z). Check (397 headers, 396 files formatted)
