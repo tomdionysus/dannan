@@ -14,8 +14,9 @@ Last updated: 2026-12-11, 03:55Z by the build machines' clock (about).
     0.14.2's tree and give the coordinating session the number with the staging report.
   - A refused certificate says what was found, RSA only where it is RSA (Aonbharr through the coordinating session, 2026-12-11):
     `identity::refused_algorithm`. The tests are in the tree (`Certificate.ARefusedAlgorithmIsNamedForWhatItIs`,
-    `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`); the code is in `build/refusal_code.py`, not applied, so that
-    they can be seen red first (with a stub that returns nothing). Then the CHANGELOG.
+    `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`); the code and the CHANGELOG are in the tree too. On build-3,
+    2 cores claimed until 05:24Z, `/root/dannan-crypto`: red first with the old code and a stub (`build/refusal-red/`, laid over the
+    synced tree), then green with the tree as it is, by `/root/dannan-crypto-run.sh <step> <filter>`.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2 is tagged** (e29872a; tag and main on both remotes, 03:35Z; COMPLETED.md). Left: take the two `deb` artefacts, stage both
@@ -505,6 +506,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A refused certificate is named for what it is** (2026-12-11, agreed with the coordinating session). `identity::free_of_rsa` stays the
+  one judgement, and `identity::refused_algorithm` only words it, so the two cannot come to differ on what is taken. Reason: an ML-DSA
+  certificate refused as "RSA" sent Aonbharr looking for RSA that was not there.
+- **A check that finds nothing to check fails** (2026-12-11). Reason: `git ls-files` in a tree without its .git lists nothing, and the
+  format step passed on it.
 - **The HTTP upgrade's shape** (settled 2026-12-10). `http::UpgradedStream` is a port, as `Requester` is, so a consumer tests against
   its own, and `http::Upgrader` is apart from `Requester`, whose fakes stay whole. No bytes is the peer's end. A read past its deadline
   loses nothing, what arrives later being the next read's; a write past its deadline ends the stream, as part of it may have gone.
