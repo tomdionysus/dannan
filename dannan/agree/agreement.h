@@ -66,8 +66,10 @@ class AcceptorStore {
   };
   /// Keeps all of `held` for `slot`, as one durable step, all of it or nothing: the record, the
   /// floor, and each name's state (a default state may be dropped).
-  /// - `set_version` is kept with its state. A state stored before 0.15.0 has none: load() gives it
-  ///   the version of the slot's `served` set. On a node that a move leaves out it is the old set's still.
+  /// - `set_version` is kept with its state. A state stored before 0.15.0 has none: the store gives it
+  ///   the version of the slot's `served` set once, durably, for every name of the slot, before the slot's record can
+  ///   change. Worked out again at a later load, after the slot has moved, it would make a state from before the move
+  ///   count. On a node that a move leaves out it is the old set's still.
   /// - A state carrying a value is given the store's summary of it, at most max_summary bytes.
   /// - A store that merges such a value into the one it holds must not where the state says `replaces`: what
   ///   it holds is from before the slot moved, and the name may have been forgotten since. `replaces` is not

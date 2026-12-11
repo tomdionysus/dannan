@@ -104,7 +104,8 @@ struct AcceptorState {
   /// than the slot is served by counts as never accepted: a committed move puts every live name on a
   /// majority of its new set, so what only a former member or a laggard still holds was forgotten,
   /// or never committed. A node that a move leaves out keeps the old set's version on what it accepts
-  /// of the move: it is in no newer set. A store that held states before 0.15.0 gives each its slot's `served` version.
+  /// of the move: it is in no newer set. A store that held states before 0.15.0 gives each its slot's `served`
+  /// version, once and durably (AcceptorStore::keep()).
   uint64_t set_version = 0;
   /// Only in what is given to keep() with a value, never loaded: the value held is one that no longer
   /// counts, and may be of a name forgotten since. A store that merges a value into the one it holds

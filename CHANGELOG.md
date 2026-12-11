@@ -171,7 +171,8 @@
   round trip more for a move that brings nodes in. And from a member of the old set that missed a
   finished move and made it again: once a move is settled, only nodes that have it recorded are counted.
 - Breaking: `agree::AcceptorState` gained `set_version`, last. An acceptor store keeps it with the
-  state, and gives a state stored before it the version of its slot's `served` set. On a node that a move
+  state, and gives a state stored before it the version of its slot's `served` set: once, durably, for every
+  name of the slot, before the slot's record can change, never again at each load. On a node that a move
   leaves out it stays the old set's.
 - Breaking: `agree::AcceptorState::replaces`, last, tells an acceptor store that merges the values it is given
   to replace the one it holds: it is left from before the slot moved, and the name may have been forgotten
