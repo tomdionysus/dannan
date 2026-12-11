@@ -21,7 +21,7 @@ admission and simulation suites: 382 tests ran, 382 passed (release, GCC).
 ## 0.15.0: Dagda's link check (2026-12-11)
 
 Against the installed export build of 3be8e1f. Symbols: of 187 needed 178 exported, none hidden, 9 gone by a change of the API. The link, GCC
-release on build-1: every library, test, example and tool, 206 of 206 steps, no undefined reference; its install and its packaged consumer too.
+release on build-1: every library, test, example and tool, 206 of 206 steps, no undefined reference; its install and its packaged consumer too; the fuzzers' configuration, 224 of 224 (09:52Z).
 It shows that the symbols are there, no more: a scratch branch with a shim for the defaults 0.15.0 removed, its suite not run.
 
 ## 0.15.0: the gate's TSan run (2026-12-11)
