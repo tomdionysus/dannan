@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 03:45Z by the build machines' clock.
+Last updated: 2026-12-11, 03:55Z by the build machines' clock.
 
 **In progress, on no cores of ours:**
 - 0.14.2's packages: CI run 48706809203 on main (CodeQL 48706809177).
@@ -11,9 +11,13 @@ Last updated: 2026-12-11, 03:45Z by the build machines' clock.
    (0.14.1's from apt); send the coordinating session the path, each sha256 and the packaged libdannan.so.0.14's; flag the maintainer to
    publish apt; tell Aonbharr; merge main into develop and this branch. `fix/http-places` was never pushed, so no branch is left on
    either server. What was held back with it may now be pushed.
-2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md; what a host and an operator see is in docs/guide/clocks.md and the CHANGELOG). Left: both onto `build/wt-atomic`, where `Run`
-   differs. The two HTTP fixes passed on this branch in the same build (`Http*`, with 41 `HttpServer.*`).
-3. **The mends in `build/wt-atomic`**, all written: built together, the tests concerned run, the full suite once, and the
+2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md), and merged into `build/wt-atomic` (d8310d6, with the
+   applied window and the HTTP fixes; not yet built there).
+   - **Open, before 0.15.0's gate (the coordinating session, 2026-12-11; by reading first, told before anything is built):** a node
+     whose kept ceiling is days or a year ahead. What its operator does (retire it and join under a new id, with a test that its old
+     stamps harm nobody); whether its stamps moved the peers on, by how much at most and over several versions of the limit; and how
+     to read the kept ceiling on a 0.14 node, stopped or running, before the upgrade. After the 0.14.2 packages; it does not displace step 4.
+3. **The mends in `build/wt-atomic`**, all written and committed locally (07cdeab): built together, the tests concerned run, the full suite once, and the
    coordinating session told when the head is green. Then the reds, then step 4 lands here as one commit.
 4. Steps 5 to 8. Step 7's tests are written, but for TLS, and its code is begun while the machines are busy (`build/wt-upgrade`, not built).
 
