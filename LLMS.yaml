@@ -373,7 +373,6 @@ standards:
     relationship: implements
     conformance: >-
       What an API or a static site needs, and protocol upgrades at both ends.
-      The client takes an interim answer such as 103 for the final one.
   - name: HTTP/1.1
     title: HTTP/1.1
     publisher: IETF

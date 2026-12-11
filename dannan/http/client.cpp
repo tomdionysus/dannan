@@ -293,6 +293,8 @@ struct Exchanging : std::enable_shared_from_this<Exchanging> {
   void answered() {
     auto response = parser->release();
     const auto status = response.result_int();
+    // An interim answer: the final one follows on the same connection (RFC 9110 15.2).
+    if (status >= 100 && status < 200 && status != 101) return read();
     std::shared_ptr<UpgradedStream> changed;
     if (status == 101) {
       if (!asked) return fail(Fault::invalid, url.host + " changed protocol and was not asked to");

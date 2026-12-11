@@ -197,6 +197,9 @@
   `scheme()` now return references; the constructor, made only by the server, takes them.
 - Fixed: a read whose `Expect: 100-continue` answer cannot be written fails, once, saying why; it
   was left waiting.
+- Fixed: `http::Client` gave an interim answer (100, 103) as the answer to its request, so the real one
+  was lost and the connection was closed on it. It passes over any status from 100 to 199 but 101, the
+  request's deadline still running (RFC 9110 15.2). In every release with the client, from 0.13.0.
 - Added: HTTP/1.1 Upgrade (RFC 9110 7.8). `http::Exchange::upgrade()` answers 101 and hands the
   connection over as an `http::UpgradedStream`, with its TLS session and any bytes that came after the
   head; `http::Client::upgrade()`, behind the `http::Upgrader` port, asks a server for one and gives
