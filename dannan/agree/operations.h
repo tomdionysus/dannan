@@ -79,11 +79,15 @@ enum class Noted : uint8_t {
 ///
 /// Two things are the caller's. A retry carries its first try's issue time. And both times are wall
 /// clocks' (contract::WallClock), the issue time where the operation began and `now` at the proposing
-/// node, each read while that node's HlcClock::issuing() holds: a node out of bounds issues no
+/// node, each read while that node's HlcClock::out_of_bounds() is false: a node out of bounds issues no
 /// operation and proposes none. Not a hybrid stamp, which stays ahead once its node's clock has been,
 /// long after that clock is right. An issue time too far past `now` is refused, so a wrong clock
 /// cannot hold other nodes' operations off a value. Neither time decides whether an operation is
-/// applied twice: it never is.
+/// applied twice: while the value stands, it never is.
+///
+/// The window goes with its value. A name that was forgotten, or cleared and written anew, has an empty
+/// one, so a retry that arrives after that is taken as new. A hosted system that forgets names keeps
+/// the window in a value it does not forget, or waits out every retry first.
 ///
 /// Not thread-safe; it lives inside one change function's run.
 ///
