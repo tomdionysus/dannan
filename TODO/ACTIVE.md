@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:37Z by the build machines' clock.
+Last updated: 2026-12-11, 05:41Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -28,10 +28,15 @@ Last updated: 2026-12-11, 05:37Z by the build machines' clock.
   alone; one made for another reason takes it along.
 - **Step 7, the HTTP upgrade** (`feature/http-upgrade`, `build/wt-upgrade`, local only): two commits, the upgrade, and the client's interim
   answers (its two tests red without it in steps `upgrade1` and `upgrade2`). Green with both (build-3, step `upgrade3`, filter
-  `Http*:CryptoOpensslCertificates*:SimNodes*`): 123 of 123. Ilmarinen was told the shape at 05:35Z. Left: its answer; the upgrade's
-  refusals each seen red where practical; the docs target; then it lands here.
+  `Http*:CryptoOpensslCertificates*:SimNodes*`): 123 of 123. Ilmarinen was told the shape at 05:35Z. Left: its answer; the reds
+  below; the docs target, on the machine with doxygen; then both commits land here. One test is being added to, not committed yet: a
+  Content-Length and a Transfer-Encoding the caller gives do not go out on the 101.
 - **The malformed-certificate and the split's simulation tests** (step 8): committed, green in `upgrade3`. The split's tests record what the
-  code does already, so none was red first. Left: each certificate rule taken out once, to see its test fail.
+  code does already, so none was red first.
+- **The reds of step 7 and of the certificate rules** are written, not run yet: two trees, `build/step7_reds.py` in `build/wt-upgrade`.
+  r1: the certificate rules, the server's refusals before a 101 and the client's checks of one. r2: the stream's own rules.
+  `build/step7-reds.sh` runs both on build-3, then the code as it is (claim "upgrade" there, log `build/q-step7.log`). Not taken out, so
+  not seen red: the refusal once an exchange is over, and what `changed()` does for a server that stops while the 101 is written.
 - **The ceiling work** (below, agreed for 0.15.0): committed on the local branch `feature/ceiling` (c00f3a8, `build/wt-ceiling`), on the
   counters' mend, which lands first. Green (105 of 105; with the command's tests 112 of 112), red on 0.14.2's clock (6 failed, 13 passed:
   100 restarts alone put the ceiling 200 s ahead, against a bound of 7 s), and the docs target passes. The coordinating session has the
@@ -182,7 +187,8 @@ and the rest).
      - sw1 (a cleared record is never forgotten): `ClearedRecords.*`. sw2 (no stamp judges an expiry): `Sweep.WithoutAStamp*`,
        `Sweep.FinishesWhat*`. sw3 (five rules of the sweep): `Sweep.ANameOnlyPromised*`, `AStoreStill*`, `ASlotIsSwept*`,
        `TheCallersSets*`, `OnlyItsAnswer*`. fac1 (an ended agreement still opens): `RegistersTxn.AFacadeSays*`.
-     - Judged already, as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red, p3green, p4red.
+     - Judged already, as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red, p3green, p4red; and d1red, s3red,
+       m2red, s1broken, a3red ("In progress").
    - Then squash it onto this branch, build green, push, move this step to COMPLETED.md, and put `feature/admission` on the result
      with `git rebase --onto`.
    - **Confirmed by Mimir and Kvasir (2026-12-10)**, the additions in the design. Promised to Kvasir: `TxnId` begins with the begin
