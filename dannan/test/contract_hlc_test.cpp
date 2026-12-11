@@ -202,21 +202,100 @@ TEST(Hlc, TheLoopKeepsTheCeilingAheadSoTheWritePathNeverWaits) {
   EXPECT_EQ(ceiling.value, clock.ceiling());
 }
 
-// The reserve follows max_ahead (0.13.0, the audit: it was 2 s whatever max_ahead was): two fifths
-// of it, so a longer max_ahead keeps the ceiling further ahead and a shorter one stays inside it.
+// The reserve follows max_ahead down (0.13.0, the audit: it was 2 s whatever max_ahead was): two
+// fifths of it, so a shorter one stays inside it. Changed for 0.15.0: never more than 2 s, as every
+// restart past a ceiling ahead of the wall moves the stamps on by the reserve.
 TEST(Hlc, TheReserveFollowsMaxAhead) {
   SteppedWall wall(t0);
   MemoryCeiling ceiling;
   HybridClock wide(wall, ceiling, std::chrono::seconds(50));
-  EXPECT_EQ(wide.reserve(), std::chrono::milliseconds(20000));
+  EXPECT_EQ(wide.reserve(), std::chrono::milliseconds(2000));
   const auto stamp = wide.now();
-  EXPECT_EQ(ceiling.value, stamp.unix_ms() + 20000);
+  EXPECT_EQ(ceiling.value, stamp.unix_ms() + 2000);
   MemoryCeiling narrow_ceiling;
   HybridClock narrow(wall, narrow_ceiling, std::chrono::milliseconds(500));
   EXPECT_EQ(narrow.reserve(), std::chrono::milliseconds(200));
   EXPECT_EQ(HybridClock(wall, narrow_ceiling, std::chrono::milliseconds(1)).reserve(), std::chrono::milliseconds(1));
   EXPECT_EQ(HybridClock(wall, narrow_ceiling).reserve(), std::chrono::milliseconds(2000));
   EXPECT_THROW(HybridClock(wall, narrow_ceiling, std::chrono::milliseconds(0)), std::invalid_argument);
+}
+
+// What the 2 s cost: under load the loop's tick writes the ceiling once, whatever max_ahead is, and
+// the stamps never do. With no tick at all, the stamps write it once for each reserve they pass.
+TEST(Hlc, TheCeilingIsWrittenOncePerTickUnderLoadWhateverMaxAheadIs) {
+  for (const auto max_ahead : {std::chrono::milliseconds(5s), std::chrono::milliseconds(10min)}) {
+    SCOPED_TRACE(max_ahead.count());
+    SteppedWall wall(t0);
+    MemoryCeiling ceiling;
+    HybridClock clock(wall, ceiling, max_ahead);
+    const auto second_of_load = [&] {
+      for (int i = 0; i < 1000; ++i) {
+        wall.step(1);
+        for (int j = 0; j < 10; ++j) (void)clock.now();
+      }
+    };
+    for (int second = 0; second < 30; ++second) {
+      second_of_load();
+      clock.keep_ahead();
+    }
+    EXPECT_LE(ceiling.raises, 31);
+    EXPECT_EQ(clock.stats().raises_off_loop, 1u);
+    const auto before = ceiling.raises;
+    for (int second = 0; second < 30; ++second) second_of_load();
+    EXPECT_LE(ceiling.raises - before, 15);
+  }
+}
+
+// Restarts alone (a crash loop): each one begins past the ceiling and, once it issues, leaves one a
+// reserve further on. It ends at the limit, as a clock that far ahead issues nothing: to 0.14.2 it
+// had no end.
+TEST(Hlc, RestartsAloneNeverMoveTheCeilingPastTheLimitAndTheReserve) {
+  SteppedWall wall(t0);
+  MemoryCeiling ceiling;
+  HlcStamp last;
+  int refused = 0;
+  for (int start = 0; start < 100; ++start) {
+    HybridClock clock(wall, ceiling);
+    try {
+      const auto stamp = clock.now();
+      EXPECT_GT(stamp, last);
+      last = stamp;
+    } catch (const ClockOutOfBounds&) {
+      ++refused;
+    }
+    clock.keep_ahead();
+  }
+  EXPECT_LE(ceiling.value, t0 + 5000 + 2000);
+  EXPECT_GT(refused, 0);
+  // Real time gone by, it issues again, still after every stamp before.
+  wall.step(7000);
+  HybridClock again(wall, ceiling);
+  EXPECT_GT(again.now(), last);
+}
+
+// The remedy for a node days ahead: a new one, its state directory empty, in the same cluster. The
+// old one's stamps are refused, so they neither move it nor leave anything in its ceiling.
+TEST(Hlc, ANewNodeIsNotMovedByTheStampsOfOneDaysAhead) {
+  SteppedWall wall(t0);
+  MemoryCeiling empty;
+  HybridClock fresh(wall, empty);
+  const auto old = HlcStamp::of(t0 + 3 * 86'400'000ull, 9);
+  for (int i = 0; i < 100; ++i) EXPECT_FALSE(fresh.receive(old, "old").merged);
+  EXPECT_EQ(fresh.now().unix_ms(), t0);
+  EXPECT_LE(empty.value, t0 + 2000);
+}
+
+// How far a peer's stamps can take a node: to the limit past its own wall, and its ceiling a reserve
+// past that, however often it hears them and restarts.
+TEST(Hlc, APeersStampsMoveANodeNoFurtherThanTheLimit) {
+  SteppedWall wall(t0);
+  MemoryCeiling ceiling;
+  for (int start = 0; start < 100; ++start) {
+    HybridClock clock(wall, ceiling);
+    for (const uint64_t ahead : {4999, 5000, 5001, 60'000}) (void)clock.receive(HlcStamp::of(t0 + ahead, 0), "peer");
+    clock.keep_ahead();
+  }
+  EXPECT_LE(ceiling.value, t0 + 5000 + 2000);
 }
 
 // Lir's finding (2026-11-19): every node rewrote its ceiling once a second, idle or not. A clock

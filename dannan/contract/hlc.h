@@ -198,7 +198,7 @@ class HybridClock final : public HlcClock {
   /// before it is issued, so a node that never stamps never touches the file.
   /// @param wall the wall clock; it must outlive the clock.
   /// @param ceiling where the ceiling persists; it must outlive the clock.
-  /// @param max_ahead how far ahead a received stamp may be; positive. The reserve follows it.
+  /// @param max_ahead how far ahead a received stamp may be; positive. The reserve follows it, up to 2 s.
   /// @throws std::invalid_argument for a max_ahead of zero or less.
   HybridClock(const WallClock& wall, HlcCeiling& ceiling, std::chrono::milliseconds max_ahead = std::chrono::seconds(5));
 
@@ -227,9 +227,10 @@ class HybridClock final : public HlcClock {
   void keep_ahead();
   /// The ceiling now, Unix milliseconds.
   uint64_t ceiling() const noexcept { return _ceiling.load(); }
-  /// How far ahead of the last stamp issued the ceiling is kept: two fifths of max_ahead (2 s of the
-  /// default 5 s; 0.13.0, the audit: it was 2 s whatever max_ahead was), at least 1 ms. Inside
-  /// max_ahead, so a crash restart's stamps are never refused as ahead.
+  /// How far ahead of the last stamp issued the ceiling is kept: two fifths of max_ahead, at least
+  /// 1 ms and at most 2 s (0.15.0: it had no most), which the default 5 s gives. Inside max_ahead, so
+  /// a crash restart's stamps are never refused as ahead; and no more than keep_ahead()'s second
+  /// needs, as each restart past a ceiling ahead of the wall moves the stamps on by it.
   std::chrono::milliseconds reserve() const noexcept { return _reserve; }
 
  private:

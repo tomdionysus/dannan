@@ -197,6 +197,11 @@ dannan-custody show --state /var/lib/node --credential dannan-root \
 #   {"id":"<node id>","public_key":"<hex>"}
 ```
 
+`dannan-custody ceiling` says how far ahead of the machine's clock a node's
+stamps may already be. It only reads, needs no node stopped, and takes a state
+directory of 0.9.0 or later: run it on every node before an upgrade to 0.15.0
+(docs/guide/clocks.md).
+
 To remove a node, revoke it and hand the revocation to any node; it
 reaches the rest within one gossip round:
 

@@ -41,6 +41,8 @@
 // and the sealed counters beside it are re-sealed under the new derivation.
 namespace dannan::identity {
 
+class SealedCounters;
+
 struct KeySource {
   enum class Kind : uint8_t { credential = 1, passphrase = 2 };
 
@@ -114,6 +116,13 @@ class KeyCustody {
   // one the root does not open. The node is stopped while it runs. Waits on the state device.
   static KeyCustody upgrade(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
                             const CustodyV1& v1);
+  // The sealed counters beside a custody of either version, to be read: nothing is converted or
+  // written, so it may be asked while the node runs (each file is replaced whole). Counters an
+  // upgrade re-sealed before it was cut short open too. No counters file is counters never
+  // advanced. `files` and the Suite must outlive them. Throws std::runtime_error as open() does,
+  // a version 1 custody excepted. Waits on the state device (and the password hash).
+  static SealedCounters counters(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
+                                 const CustodyV1& v1);
 
   // The node key, PKCS#8 in secure memory, for the Suite's Signer and Certificates.
   const Secret& node_key() const noexcept { return _node_key; }

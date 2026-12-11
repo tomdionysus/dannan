@@ -412,6 +412,24 @@ KeyCustody KeyCustody::upgrade(storage::FileSystem& files, const std::filesystem
   return KeyCustody(suite, Secret(node_key.reveal()), std::move(seal_root));
 }
 
+SealedCounters KeyCustody::counters(storage::FileSystem& files, const std::filesystem::path& state, const KeySource& source, const crypto::Suite& suite,
+                                    const CustodyV1& v1) {
+  // Custody is read first: an upgrade beside this one re-seals the counters before it replaces the
+  // custody, so a version 2 custody's counters are never still under the old key.
+  const auto file = read_file(files, state, source);
+  const auto root = root_for(files, file, source, suite.passwords);
+  const auto seal_root = file.header.version == 1 ? open_v1(file, root, v1) : open_v2(file, root, suite).seal_root;
+  const auto key = [&](const crypto::Kdf& kdf) { return kdf.derive(seal_root.reveal(), {}, text(counters_label), 32); };
+  if (file.header.version == 1) {
+    try {
+      return SealedCounters(files, state, key(v1.kdf), suite.entropy);
+    } catch (const std::runtime_error&) {
+      // Re-sealed by an upgrade that was cut short, or altered: the new key tells.
+    }
+  }
+  return SealedCounters(files, state, key(suite.kdf), suite.entropy);
+}
+
 Secret KeyCustody::derive(const crypto::Kdf& kdf, std::string_view label, size_t size) const {
   if (label.empty()) throw std::invalid_argument("a derived key needs a label");
   return kdf.derive(_seal_root.reveal(), {}, text(label), size);
