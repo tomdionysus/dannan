@@ -9,6 +9,7 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
 - Each is shown red once with its rule taken out of the code, and green with it. The rule taken out is named in the test's comment.
 - "Has" names a test that looks, by its title, to force the order already. **None has been checked against its rule taken out.** That check
   is the first step: one that stays green does not cover the order, and the order is written.
+- Of the 46, 26 have such a test, in part at least; 20 have none, or only a sweep.
 - "None seen" means no title suggests it. The test file is read before anything is written.
 - The sweeps stay as they are until every order is in place. Then each sweep's test keeps its name and holds the orders of its part.
 - A rule that no order turns red without is a finding: either it is not needed, or an order is missing. It is told, not removed.
@@ -61,7 +62,7 @@ A, B, C are acceptors, P and Q proposers; P's ballot is below Q's unless said.
 | # | Order | Rule taken out | Has |
 |---|---|---|---|
 | 24 | A promises Q, stops before its store has the promise, starts again; P's accept arrives | a promise is kept before it is answered | None seen; `Simulation.TheCheckersCatchALyingSyncThatIsTrusted` by seeds |
-| 25 | A takes P's accept and stops before the store has it; P counts A | an accept is kept before it is answered | The same |
+| 25 | A takes P's accept and stops before the store has it; P counts A | an accept is kept before it is answered | None seen; the same test by seeds |
 | 26 | A loses its whole state, and Q prepares at A and B, where the value was on A and C | a node that lost its state catches up before it votes | `Simulation.ANodeThatLostItsStateCatchesUpBeforeItVotes`, to be read for its seeds |
 | 27 | P stops after an accept at ballot n and starts again with its clock behind | no ballot is issued twice | None seen |
 
