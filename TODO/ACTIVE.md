@@ -1,13 +1,14 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 03:15Z by the build machines' clock.
+Last updated: 2026-12-11, 03:20Z by the build machines' clock.
 
 **In progress, two jobs on cores we hold:**
 - 0.14.2's gate, build-2 (claim to 06:00Z), `/root/dannan-0142-gate.sh`, log `/root/dannan-0142-gate.log` (ends in DONE). The
   release suite passed (1447, one root skip) and `Http*` under ASan passed (02:46Z); `Http*` under TSan is building; the comparison
   with 0.14.1's library follows.
-- The red run of the agreement's deadline and the hybrid clock's refusal, build-3 (claim to 04:26Z), tests only, in
-  `/root/dannan-crypto`, log `build/c-clockred.log` there. Nothing is synced into that directory until it ends.
+- The green run of the agreement's deadline and the hybrid clock's refusal, with `Http*`, the agreement's and the nodes' tests,
+  build-3 (claim to 04:26Z), in `/root/dannan-crypto`, log `build/c-clockgreen.log` there (ends in DONE). Nothing is synced
+  into that directory until it ends. The red run before it: 43 ran, exactly the ten expected failed.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: the gate, the staging, then 0.15.0):**
 1. **0.14.2**, the HTTP server's two faults alone. Branch `fix/http-places` (e29872a, local only) in `build/wt-http`, from main at
@@ -22,7 +23,7 @@ Last updated: 2026-12-11, 03:15Z by the build machines' clock.
    - Stage both architectures in `tomcully-apt/incoming/dannan/0.14.2/`; send the sha256s and the comparison to the coordinating
      session; flag the maintainer to publish apt; tell Aonbharr; merge main into develop and this branch; record it in COMPLETED.md;
      remove the merged branch from both servers.
-2. **The deadline and the clock** (step 4 below): judge the red, build green, two commits here, then both onto `build/wt-atomic`.
+2. **The deadline and the clock** (step 4 below): red proven; judge the green, two commits here, then both onto `build/wt-atomic`.
    The two HTTP fixes are built and run on this branch in the same build (a122250, 8a13734: not yet built in this form).
 3. **The mends in `build/wt-atomic`**, all written: built together, the tests concerned run, the full suite once, and the
    coordinating session told when the head is green. Then the reds, then step 4 lands here as one commit.
@@ -117,7 +118,7 @@ and the rest).
 4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows"). Customers: Mimir, Kvasir, Ath, Lir.
    Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), whose newest copy is in `build/wt-atomic`, as is the agreement
    design's. Both hold the reasons for what follows.
-   - **On this branch, uncommitted, tests first, the red run under way:**
+   - **On this branch, uncommitted, the reds seen as listed (2026-12-11), the green run under way:**
      - the agreement's deadline read again before each send (Mimir's reading): four `CallDeadline.*` red without it, and
        `CallDeadline.AnAcceptTakenInTimeButHeardPastItStillCounts` green either way;
      - the hybrid clock's refusal (every release from 0.9.0 has the fault): red without it are
@@ -193,8 +194,9 @@ and the rest).
    - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
      answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-   - On `feature/http-upgrade` (0356843, local, `build/wt-upgrade`). Designed; nothing written yet. Tests first, in a new
-     `dannan/test/http_upgrade_test.cpp`; then `dannan/http/upgrade.h` (the ports), an internal carried stream, and the two sides. Tell
+   - On `feature/http-upgrade` (0356843, local, `build/wt-upgrade`). Designed; `dannan/http/upgrade.h`
+     (the ports) is drafted there, not committed. Next the tests, in a new `dannan/test/http_upgrade_test.cpp`; then an internal carried
+     stream, and the two sides. Tell
      Ilmarinen of the shape before it lands: the executor given once, no bytes for the peer's end, and the extra `protocol` and
      `headers` arguments differ from its ask. The rules, settled 2026-12-10, are under Decisions.
    - **Found by reading:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same
