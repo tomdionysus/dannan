@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 11:45Z by the build machines' clock.
+Last updated: 2026-12-11, 12:01Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -10,18 +10,18 @@ Last updated: 2026-12-11, 11:45Z by the build machines' clock.
   comment each in three tests and `cmake/DannanBoostCheck.cmake` (a live host's name taken out) change, so the runs stand.
   - Passed on it (COMPLETED.md): clang's build, export check and suite; TSan, and ASan with UBSan, whole; the release step in a fresh
     build; the container's check, docs, abi and package.
-  - Running: build-1, the container's deb step ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released).
+  - Running: build-1 ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released), the container's deb step again. The
+    first run failed on `Command.ItRunsAtItsNiceValue` alone, 1952 of 1953 passed, for the container's sake (COMPLETED.md).
+  - Running on the Mac, no build: the rewrite's third rehearsal, `build/rewrite/rewrite.log` and `verify.log` (ends DONE).
 
 **Next, in order:**
-1. The container's deb step read. The docs step and the format check on the head (build-4, "docs", 2 cores, minutes). The export check of
-   7e95dbb on g++'s library (build-3's `build/ci/release`), as that run had the check before it.
+1. The container's deb step read. The docs step once more, for the clocks guide's new section (seconds, 2 cores).
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
-3. The private names out of this file and COMPLETED.md; the history rewrite, put to the maintainer before any force push (step 8).
-4. The coordinating session told; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
+3. The history rewrite, put to the maintainer before any force push (step 8). It takes the private names out of these notes too.
+4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
    `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told.
 
 **Open questions:**
-- To Ilmarinen, for the rewrite: how it carried the commit ids that the notes cite, as filter-repo maps those in messages alone.
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
   cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
   the maintainer. The causes are in COMPLETED.md ("How a clock's ceiling gets far ahead"), the remedies in docs/guide/clocks.md.
@@ -155,15 +155,16 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
      main's tip, and CI must pass on develop when 0.15.0 lands (CodeQL has no develop trigger); Hunt stays disabled. A failing workflow is
      off only until its cause is fixed. Every workflow is disabled before the rewrite's force push,
      and CI and CodeQL enabled after it. Then report each one's runs to the coordinating session.
-   - **The history rewrite, after the gate and before the tag.** Rehearsed twice on a local clone without remotes, `build/rewrite/` (`replace.txt`,
-     `rehearse.sh`, `compare.py`); the second time (11:36Z) with every live host's name: 1421 commits, 71 refs, no path, mode, author, date
-     or parent changed, and none of the names left in a blob or a message. (The maintainer's "Rewrite all three",
+   - **The history rewrite, after the gate and before the tag.** Rehearsed twice with filter-repo (1421 commits, nothing wrong), which leaves the
+     ids cited in files as they were. Now by `build/rewrite/rewrite.py` and `verify.py`, after Ilmarinen's: one pass over every ref, parents
+     and cited commits first, names by `replace.txt` in every file and message, cited ids replaced. (The maintainer's "Rewrite all three",
      relayed by the coordinating session). Live host names, lab and public addresses, private domains
      and a private repository's name leave the history as well as the files; no more are added now.
-     1) Clean the current files in a commit before the gate (the code is clean; the designs since cf596a7; left are this file and
-     COMPLETED.md, as late as possible, since both still grow). 2) Keep a local bundle of the old history,
+     The rules hold the live hosts, their aliases, the build
+     machines, example.net (to example.net) and the projects that are not public, from the coordinating session's list (2026-12-11); no
+     private address is in the history; git.tomcully.com stays. 1) The current files are cleaned by the same pass; check their format after it. 2) Keep a local bundle of the old history,
      never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
-     notes change with it (Ilmarinen has the method). 3) Compare every branch tip and tag with the old,
+     notes change with it (`rewrite.py`). 3) Compare every branch tip and tag with the old,
      and search every version and message. 4) **Ask the maintainer here before any force push**, listing
      the refs, the moved tags (0.14.0, 0.14.1, 0.14.2), any releases and pull request refs, and that GitHub may
      go on serving old commits by id. 5) Send the coordinating session the old and new ids of 0.14.0,
@@ -193,8 +194,7 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - **A clock offset has an age** (Lugh, through the coordinating session, 2026-12-11; by reading, not reproduced). `judge_clock()` counts a
   silent member by its last offset, measured with this node's clock as it then was, so a mended clock stays out of bounds until enough peers
   return, and a host that writes alone cannot stamp. Nothing calls `ClockOffsets::forget`. Wanted: the red test first; samples that expire or
-  go when a peer is no longer active; the age readable by a host, as Lugh must refuse to sign on a wrong clock. With it, the clocks guide
-  says what an operator sees and does when three clocks are each out of bounds against both others (Decisions).
+  go when a peer is no longer active; the age readable by a host, as Lugh must refuse to sign on a wrong clock.
 - **`http::Client` takes `localhost` and literal addresses** (the coordinating session, 2026-12-11; Louhi needs it). The hosts file only if a
   second project asks.
 - **`sim::Disk`: a failed sync whose bytes stay readable** (Dagda, 2026-12-11; proposed, to confirm). Linux may mark the pages clean: reads
@@ -423,13 +423,14 @@ once they are on apt.
 
 ## Decisions
 
-- **Nodes whose clocks all disagree all stop stamping (2026-12-11, proposed to the coordinating session).** No majority says which clock is
+- **Nodes whose clocks all disagree all stop stamping (2026-12-11, agreed with the coordinating session).** No majority says which clock is
   right, and a reader that relies on the bound (`agree/operations.h`) would be wrong on every one of them. A host that would rather go on,
-  as Lugh's signing does, decides so for itself from the offsets and their ages.
+  as Lugh's signing does, decides so for itself from the offsets and their ages. The clocks guide says what an operator sees and does.
 - **The export check is told Asio's names (2026-12-11),** rather than the library hiding them: they are Boost's and weak, and Dannan and its
   host must share one copy. A strong symbol of the same name is still refused.
-- **The container that stands for hosted CI is given SYS_NICE (2026-12-11),** rather than its steps running at nice 0 or the test being
-  changed: the cluster's rule is nice 19, and `Command.ItRunsAtItsNiceValue` has to lower that to 7, which needs the capability.
+- **The container that stands for hosted CI is given SYS_NICE and the host's user namespace (2026-12-11),** rather than its steps running
+  at nice 0 or the test being changed: the cluster's rule is nice 19, and `Command.ItRunsAtItsNiceValue` has to lower that to 7. The kernel
+  looks for the capability in the host's namespace, so under Docker's remapped root the capability alone does nothing (tried).
 - **An upgraded stream lets its connection go once that has ended (2026-12-11),** rather than the guide telling a route not to keep its
   streams: keeping them is what a service with sessions does, and its destructors would never run.
 - **TSan's and ASan's whole suites run again on the final code (2026-12-11),** not only the 382 related tests: few files are built anew, and a
