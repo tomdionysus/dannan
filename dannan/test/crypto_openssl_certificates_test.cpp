@@ -15,6 +15,7 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -370,6 +371,109 @@ TEST(CryptoOpensslCertificates, AltNamesLeaveOutWhatIsNoNameToCover) {
   const std::vector<AltName> listed{
       {AltName::Kind::dns, "kept.example.net"}, {AltName::Kind::ip, "10.0.0.1"}, {AltName::Kind::ip, "::"}, {AltName::Kind::uri, "urn:kept"}};
   EXPECT_EQ(certificate.alt_names(), listed);
+}
+
+// The two parts of a Certificate its signature is laid beside, each as DER.
+struct Parts {
+  Bytes tbs;
+  Bytes algorithm;
+};
+
+Bytes encoded(const std::function<int(unsigned char**)>& write) {
+  Bytes out(static_cast<size_t>(write(nullptr)));
+  unsigned char* cursor = out.data();
+  EXPECT_EQ(write(&cursor), static_cast<int>(out.size()));
+  return out;
+}
+
+// Those of `certificate` once `edit` has had its way with it: unsigned, as an edit breaks the signature.
+Parts parts_of(const Certificate& certificate, const std::function<void(X509*)>& edit = {}) {
+  std::unique_ptr<X509, decltype(&X509_free)> copy(X509_dup(certificate.native_handle()), X509_free);
+  if (edit) edit(copy.get());
+  return {encoded([&](unsigned char** out) { return i2d_re_X509_tbs(copy.get(), out); }),
+          encoded([&](unsigned char** out) { return i2d_X509_ALGOR(X509_get0_tbs_sigalg(copy.get()), out); })};
+}
+
+void append(Bytes& out, const Bytes& more) { out.insert(out.end(), more.begin(), more.end()); }
+
+Bytes element(uint8_t tag, const Bytes& content) {
+  Bytes out{tag, 0x83, static_cast<uint8_t>(content.size() >> 16), static_cast<uint8_t>(content.size() >> 8), static_cast<uint8_t>(content.size())};
+  append(out, content);
+  return out;
+}
+
+// A Certificate of these parts. OpenSSL reads lengths longer than DER allows, and writes its own.
+Certificate assembled(const Parts& parts, const Bytes& signature, uint8_t unused_bits = 0) {
+  Bytes bits{unused_bits};
+  append(bits, signature);
+  Bytes content = parts.tbs;
+  append(content, parts.algorithm);
+  append(content, element(0x03, bits));
+  return Certificate::from_der(element(0x30, content));
+}
+
+// Each certificate is signed by the cluster's CA over the very bytes it carries, so that what is
+// refused is the encoding alone.
+TEST(CryptoOpensslCertificates, AMalformedCertificateIsRefusedThoughItsSignatureHolds) {
+  const Cluster cluster(alg::ml_dsa_65);
+  const auto node = cluster.issue();
+  const auto sign = [&](const Bytes& tbs) { return cluster.scheme.signer.sign(cluster.ca_key, tbs); };
+  const auto check = [&](const Certificate& certificate) { return cluster.certificates.check_node(cluster.scheme.verifier, certificate, cluster.ca, now_ms); };
+  const std::string not_issued = "the certificate was not issued by this cluster's CA";
+  const auto whole = parts_of(node);
+  ASSERT_EQ(check(assembled(whole, sign(whole.tbs))), "") << "taken apart and put together, it passes";
+
+  // The TBSCertificate names another algorithm than the Certificate.
+  const auto other =
+      parts_of(node, [](X509* x509) { X509_ALGOR_set0(const_cast<X509_ALGOR*>(X509_get0_tbs_sigalg(x509)), OBJ_nid2obj(NID_ED25519), V_ASN1_UNDEF, nullptr); });
+  EXPECT_EQ(check(assembled({other.tbs, whole.algorithm}, sign(other.tbs))), not_issued);
+  EXPECT_EQ(check(assembled({whole.tbs, other.algorithm}, sign(whole.tbs))), not_issued);
+
+  // Parameters, which none of these algorithms takes, in both.
+  const auto with_null = parts_of(
+      node, [](X509* x509) { X509_ALGOR_set0(const_cast<X509_ALGOR*>(X509_get0_tbs_sigalg(x509)), OBJ_nid2obj(NID_ML_DSA_65), V_ASN1_NULL, nullptr); });
+  EXPECT_EQ(check(assembled(with_null, sign(with_null.tbs))), not_issued);
+
+  // A signature said to be a bit short. OpenSSL clears that bit, so one that is clear already.
+  auto even = sign(whole.tbs);
+  while (even.back() & 0x01) even = sign(whole.tbs);
+  EXPECT_EQ(check(assembled(whole, even)), "");
+  EXPECT_EQ(check(assembled(whole, even, 1)), not_issued);
+
+  // The TBSCertificate's length in BER's other forms: indefinite, and in five digits.
+  const size_t header = 2 + (whole.tbs[1] & 0x7Fu);
+  ASSERT_GE(whole.tbs[1], 0x80);
+  const Bytes content(whole.tbs.begin() + static_cast<std::ptrdiff_t>(header), whole.tbs.end());
+  Bytes indefinite{0x30, 0x80};
+  append(indefinite, content);
+  append(indefinite, {0, 0});
+  EXPECT_EQ(check(assembled({indefinite, whole.algorithm}, sign(indefinite))), not_issued);
+  Bytes long_length{0x30, 0x85, 0, 0, 0, static_cast<uint8_t>(content.size() >> 8), static_cast<uint8_t>(content.size())};
+  append(long_length, content);
+  EXPECT_EQ(check(assembled({long_length, whole.algorithm}, sign(long_length))), not_issued);
+}
+
+TEST(CryptoOpensslCertificates, ACertificateWhoseFieldsCannotBeReadIsRefused) {
+  const Cluster cluster(alg::ml_dsa_65);
+  const auto node = cluster.issue();
+  const auto check = [&](const Parts& parts) {
+    const auto certificate = assembled(parts, cluster.scheme.signer.sign(cluster.ca_key, parts.tbs));
+    return cluster.certificates.check_node(cluster.scheme.verifier, certificate, cluster.ca, now_ms);
+  };
+  // A key of an algorithm nobody has.
+  const auto unknown_key = parts_of(
+      node, [](X509* x509) { X509_PUBKEY_set0_param(X509_get_X509_PUBKEY(x509), OBJ_txt2obj("1.3.6.1.4.1.55555.1", 1), V_ASN1_UNDEF, nullptr, nullptr, 0); });
+  EXPECT_EQ(check(unknown_key), "the certificate's key is not the verifier's algorithm");
+  // A time that is none, yet as long as one: OpenSSL itself refuses a shorter one as it parses.
+  const auto no_time = parts_of(node, [](X509* x509) { ASN1_STRING_set(X509_getm_notAfter(x509), "some time next summer", -1); });
+  EXPECT_EQ(check(no_time), "a certificate time that cannot be read");
+}
+
+TEST(CryptoOpensslCertificates, AnEcdsaSignatureThatIsNotDerIsRefused) {
+  const Cluster cluster(alg::es256);
+  const auto parts = parts_of(cluster.issue());
+  EXPECT_EQ(cluster.certificates.check_node(cluster.scheme.verifier, assembled(parts, {1, 2, 3}), cluster.ca, now_ms),
+            "the certificate was not issued by this cluster's CA");
 }
 
 // A Signer whose algorithm X.509 has no identifier for in this adapter.
