@@ -1,20 +1,19 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 08:26Z by the build machines' clock.
+Last updated: 2026-12-11, 08:36Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-- **Step 6, the exports: landed** (COMPLETED.md). Dagda's link check, part 1, passed (08:20Z): of the 187 symbols its 195 objects built
-  against fef4d9a need, 178 are exported, none is there but hidden, 9 are gone by a change of the API. Part 2, the real link of every target
-  on a throwaway branch, covers what the changed API makes it need; it asks us to wait for that before the tag.
-- **The changelog's gap, found by that list: closed.** It named neither the default clocks' nor the default file system's removal, and gave
-  `Node(io, suite, config)` where the code takes `Node(io, ports, config)`. Its other Breaking entries are to be read against the headers
-  once more before the tag.
+- **Waiting for Dagda's link check, part 2,** the real link of every target, before the suite and the tag. Part 1 passed (08:20Z): of 187
+  symbols needed 178 are exported, none is hidden, 9 are gone by a change of the API.
+- **The changelog against the code:** its largest gap is closed (2c906ff). Under way: every function that 0.14.2's library exports and this one's
+  does not, against the 0.15.0 section (`build/wt-land/build/gone.sh`, list in `gone-lib.txt`: 1315 names then, 1217 now). Most are members of
+  classes no header shows; the public ones that the section does not name are to be read one by one.
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
-- **The gate on this branch's head is under way** (code of 3be8e1f; since then one comment in `ports.h`). Trees `/root/dannan-0150-gate` on
+- **The gate on this branch's head is under way** (code of 3be8e1f; since then one comment in `ports.h` and `.clang-format`). Trees `/root/dannan-0150-gate` on
   each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
   - running: TSan on build-2 (claim "tsan", `gate-tsan.log`); ASan with UBSan on build-3 ("asan", `gate-asan.log`); the six fuzz targets on
     build-1 ("fuzz", `gate-fuzz.sh 300`, `gate-fuzz.log`): clang's libFuzzer, the library instrumented too, 5 minutes each;
@@ -29,7 +28,7 @@ Last updated: 2026-12-11, 08:26Z by the build machines' clock.
   commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed. Outside TODO/ it changes one comment each in
   placement-vectors.txt and membership_agreed_test.cpp. Left: the strings the coordinating session's search found in four more files (asked),
   and how Ilmarinen carried the commit ids that the notes cite (asked), as filter-repo maps those in messages alone.
-- **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
+- **Step 7's shape** (the HTTP upgrade): Ilmarinen answers only if it does not suit (told 05:35Z).
 - **The gate report's draft:** `build/wt-land/build/gate-report-0.15.0.md`, its figures to be filled from the run. For it: `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
   tests record what the code does already, so none was red first.
@@ -443,7 +442,7 @@ once they are on apt.
 
 - **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
-- **Worktrees,** under `build/`: `wt-land` (`feature/exports`, landed; its `build/` holds the scripts); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-0142` (the held
+- **Worktrees,** under `build/`: `wt-land` (`feature/exports`, landed; its `build/` holds the scripts); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-0142` (the held
   recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
@@ -451,6 +450,9 @@ once they are on apt.
 
 ## Decisions
 
+- **`.clang-format` names `DANNAN_API` under `AttributeMacros` (2026-12-11),** rather than the two lines being rewritten: clang-format 19 took
+  `struct DANNAN_API X {` for a braced initialiser, 22 does not, and with it both accept all 396 files as they stand. The format check is
+  run with 19, CI's version; the Mac's alone proves nothing.
 - **The gate's fuzzing is by libFuzzer with the library instrumented too, 5 minutes a target (2026-12-11).** Built with GCC a target is a replay
   driver that finds nothing new, and with only the target instrumented libFuzzer has no coverage of the parsers to steer by.
 - **The docs gate takes new headers whole, and in older ones only what 0.15.0 adds or changes (2026-12-11)**, as 0.13.0 and 0.14.0 were
