@@ -33,6 +33,8 @@ Read these first: each says what Dannan does and why.
 - Stored passwords: dannan::identity::make_password.
 - Large transfer buffers: dannan::sched::BufferPool.
 - An HTTP API or dashboard: dannan::http::Server, dannan::http::Router and dannan::http::Exchange.
+- A connection handed over to another protocol (HTTP/1.1 Upgrade): dannan::http::Exchange::upgrade, dannan::http::Upgrader
+  and dannan::http::UpgradedStream.
 - Name lookups: dannan::dns::Resolver.
 
 The concept guides (the model: nodes, membership, founding, the clocks, delivery, settings, faults

@@ -7,9 +7,11 @@
 
 #include "dannan/http/client.h"
 
+#include <algorithm>
 #include <boost/asio/bind_executor.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
+#include <boost/beast/core/buffers_to_string.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http/error.hpp>
 #include <boost/beast/http/parser.hpp>
@@ -19,7 +21,9 @@
 #include <cctype>
 #include <stdexcept>
 
+#include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
+#include "dannan/http/carried_stream.h"
 #include "dannan/listen/beast.h"
 
 namespace dannan::http {
@@ -93,19 +97,63 @@ struct Client::Core {
   ClientOptions options;
   const contract::TimeSource* time;
   std::unique_ptr<listen::StreamConnector> connector;
+  contract::Mutex mutex;
+  // The connections handed over to another protocol, ended as the client goes.
+  std::vector<std::weak_ptr<detail::CarriedStream>> carried DANNAN_GUARDED_BY(mutex);
+  bool gone DANNAN_GUARDED_BY(mutex) = false;
+
+  // False once the client has gone.
+  bool carry(const std::shared_ptr<detail::CarriedStream>& stream) {
+    contract::Lock lock(mutex);
+    if (gone) return false;
+    std::erase_if(carried, [](const auto& each) { return each.expired(); });
+    carried.push_back(stream);
+    return true;
+  }
+  void end_carried() {
+    std::vector<std::weak_ptr<detail::CarriedStream>> ending;
+    {
+      contract::Lock lock(mutex);
+      gone = true;
+      ending.swap(carried);
+    }
+    for (const auto& each : ending)
+      if (const auto live = each.lock()) live->end("the HTTP client has gone");
+  }
+
   Core(asio::any_io_executor e, dns::Resolver& r, ClientOptions o, const contract::TimeSource* t)
       : executor(std::move(e)), resolver(r), options(std::move(o)), time(t) {}
 };
 
 namespace {
 
-using Done = std::function<void(contract::Outcome<ClientResponse>)>;
+using Done = std::function<void(contract::Outcome<ClientUpgrade>)>;
+
+// The change of protocol an exchange asks for, and the executor of the stream it may be given.
+struct Asked {
+  std::string protocol;
+  asio::any_io_executor caller;
+};
+
+// RFC 9110 5.6.2.
+bool is_token(std::string_view text) {
+  return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || std::string_view("!#$%&'*+-.^_`|~").find(c) != std::string_view::npos;
+  });
+}
+
+// RFC 9110 7.8: a name, and a version after a slash if it has one.
+bool is_protocol(std::string_view text) {
+  const auto slash = text.find('/');
+  return is_token(text.substr(0, slash)) && (slash == std::string_view::npos || is_token(text.substr(slash + 1)));
+}
 
 // One exchange, redirects included, on a strand of its own. Holds itself through each step.
 struct Exchanging : std::enable_shared_from_this<Exchanging> {
   std::shared_ptr<Client::Core> core;
   asio::strand<asio::any_io_executor> strand;
   ClientRequest request;
+  std::optional<Asked> asked;
   Url url;
   contract::TimePoint until;
   Done done;
@@ -120,21 +168,21 @@ struct Exchanging : std::enable_shared_from_this<Exchanging> {
   boost::beast::flat_buffer buffer;
   std::optional<bhttp::response_parser<bhttp::string_body>> parser;
 
-  Exchanging(std::shared_ptr<Client::Core> c, ClientRequest r, contract::TimePoint u, Done d)
-      : core(std::move(c)), strand(asio::make_strand(core->executor)), request(std::move(r)), until(u), done(std::move(d)) {}
+  Exchanging(std::shared_ptr<Client::Core> c, ClientRequest r, std::optional<Asked> a, contract::TimePoint u, Done d)
+      : core(std::move(c)), strand(asio::make_strand(core->executor)), request(std::move(r)), asked(std::move(a)), until(u), done(std::move(d)) {}
 
   std::chrono::milliseconds left() const {
     return std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
   }
 
-  void finish(contract::Outcome<ClientResponse> out) {
+  void finish(contract::Outcome<ClientUpgrade> out) {
     if (finished) return;
     finished = true;
     if (deadline) deadline->cancel();
     if (stream) stream->close();
     done(std::move(out));
   }
-  void fail(Fault fault, std::string why) { finish(contract::Outcome<ClientResponse>::failure(fault, std::move(why))); }
+  void fail(Fault fault, std::string why) { finish(contract::Outcome<ClientUpgrade>::failure(fault, std::move(why))); }
 
   void start() {
     deadline = contract::TimeWait::start(strand, *core->time, until, [weak = weak_from_this()] {
@@ -209,9 +257,15 @@ struct Exchanging : std::enable_shared_from_this<Exchanging> {
     const bool default_port = (url.scheme == "https" && url.port == 443) || (url.scheme == "http" && url.port == 80);
     const auto host = url.host.find(':') != std::string::npos ? "[" + url.host + "]" : url.host;
     message->set(bhttp::field::host, default_port ? host : host + ":" + std::to_string(url.port));
-    message->keep_alive(false);
+    if (asked) {
+      message->set(bhttp::field::connection, "Upgrade");
+      message->set(bhttp::field::upgrade, asked->protocol);
+    } else {
+      message->keep_alive(false);
+    }
     message->body() = request.body;
     if (!request.body.empty() || request.method == Verb::post || request.method == Verb::put || request.method == Verb::patch) message->prepare_payload();
+    buffer.clear();
     bhttp::async_write(*stream, *message, asio::bind_executor(strand, [self = shared_from_this()](boost::beast::error_code error, size_t) {
       if (self->finished) return;
       if (error) return self->fail(Fault::unavailable, "sending to " + self->url.host + " failed: " + error.message());
@@ -226,7 +280,6 @@ struct Exchanging : std::enable_shared_from_this<Exchanging> {
     else
       parser->body_limit(boost::none);
     if (request.method == Verb::head) parser->skip(true);
-    buffer.clear();
     bhttp::async_read(*stream, buffer, *parser, asio::bind_executor(strand, [self = shared_from_this()](boost::beast::error_code error, size_t) {
       if (self->finished) return;
       if (error == bhttp::error::body_limit) return self->fail(Fault::invalid, "the answer from " + self->url.host + " is past the answer limit");
@@ -240,6 +293,19 @@ struct Exchanging : std::enable_shared_from_this<Exchanging> {
   void answered() {
     auto response = parser->release();
     const auto status = response.result_int();
+    std::shared_ptr<UpgradedStream> changed;
+    if (status == 101) {
+      if (!asked) return fail(Fault::invalid, url.host + " changed protocol and was not asked to");
+      const auto named = detail::field_values(response, "Upgrade");
+      if (named.size() != 1 || !detail::names(detail::list_items(asked->protocol), named.front()))
+        return fail(Fault::invalid, url.host + " did not change to one of the protocols it was asked for: " + asked->protocol);
+      const auto carried =
+          std::make_shared<detail::CarriedStream>(stream, *core->time, asked->caller, named.front(), boost::beast::buffers_to_string(buffer.data()), nullptr);
+      if (!core->carry(carried)) return fail(Fault::unavailable, "the HTTP client has gone");
+      changed = carried->open();
+      // The new protocol's from here: the end of the exchange does not close it.
+      stream.reset();
+    }
     const bool redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
     const std::string location(response[bhttp::field::location]);
     if (redirect && !location.empty() && hops < core->options.redirects) {
@@ -261,12 +327,13 @@ struct Exchanging : std::enable_shared_from_this<Exchanging> {
       stream.reset();
       return asio::post(strand, [self = shared_from_this()] { self->begin(); });
     }
-    ClientResponse out;
-    out.status = status;
-    out.headers = std::move(response.base());
-    out.body = std::move(response.body());
-    out.url = request.url;
-    finish(contract::Outcome<ClientResponse>::success(std::move(out)));
+    ClientUpgrade out;
+    out.response.status = status;
+    out.response.headers = std::move(response.base());
+    out.response.body = std::move(response.body());
+    out.response.url = request.url;
+    out.stream = std::move(changed);
+    finish(contract::Outcome<ClientUpgrade>::success(std::move(out)));
   }
 };
 
@@ -276,17 +343,34 @@ Client::Client(asio::any_io_executor executor, dns::Resolver& resolver, const co
     : _core(std::make_shared<Core>(executor, resolver, std::move(options), time)) {
   listen::ConnectorConfig config;
   config.name = "http-client";
+  // Each exchange passes a strand of its own, which its connection shares: one that has changed
+  // protocol is told why it ends before the connector closes it.
+  config.strand_per_stream = false;
   _core->connector = std::make_unique<listen::StreamConnector>(executor, std::move(config), time);
 }
 
-Client::~Client() { _core->connector->close_all(); }
+Client::~Client() {
+  _core->end_carried();
+  _core->connector->close_all();
+}
 
-void Client::send(ClientRequest request, std::chrono::milliseconds deadline, asio::any_io_executor executor, Done done) {
-  auto exchanging = std::make_shared<Exchanging>(_core, std::move(request), _core->time->now() + deadline,
-                                                 [executor, done = std::move(done)](contract::Outcome<ClientResponse> out) {
-                                                   asio::post(executor, [done, out = std::move(out)]() mutable { done(std::move(out)); });
-                                                 });
-  exchanging->start();
+void Client::send(ClientRequest request, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                  std::function<void(contract::Outcome<ClientResponse>)> done) {
+  using Out = contract::Outcome<ClientResponse>;
+  const auto answer = [executor, done = std::move(done)](contract::Outcome<ClientUpgrade> out) {
+    contract::answer_now<Out>(executor, done, out.ok() ? Out::success(std::move(out.value.response)) : Out::from(out));
+  };
+  std::make_shared<Exchanging>(_core, std::move(request), std::nullopt, _core->time->now() + deadline, answer)->start();
+}
+
+void Client::upgrade(ClientRequest request, std::string protocol, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                     std::function<void(contract::Outcome<ClientUpgrade>)> done) {
+  using Out = contract::Outcome<ClientUpgrade>;
+  const auto offered = detail::list_items(protocol);
+  if (!std::all_of(offered.begin(), offered.end(), is_protocol))
+    return contract::answer_now<Out>(executor, std::move(done), Out::failure(Fault::invalid, "an upgrade names the protocols it asks for"));
+  const auto answer = [executor, done = std::move(done)](Out out) { contract::answer_now<Out>(executor, done, std::move(out)); };
+  std::make_shared<Exchanging>(_core, std::move(request), Asked{std::move(protocol), executor}, _core->time->now() + deadline, answer)->start();
 }
 
 }  // namespace dannan::http
