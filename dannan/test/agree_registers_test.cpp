@@ -1256,16 +1256,37 @@ struct Alone {
 // A change by node 1 on three others, each asked to promise and none answered yet.
 struct Proposing : Alone {
   std::optional<Outcome> out;
-  explicit Proposing(std::chrono::milliseconds deadline) : Alone(ReplicaSet::of({node(2), node(3), node(4)}, 0), true) {
-    agreement.change("alone", 0, {numbered(0)}, {node(2), node(3), node(4)}, 0, set_to(reply("v")), {}, deadline, io.get_executor(),
+  // How often the change function ran, and what it does as it runs.
+  size_t ran = 0;
+  std::function<void()> on_change;
+  explicit Proposing(std::chrono::milliseconds deadline) : Alone(ReplicaSet::of({node(2), node(3), node(4)}, 0), true) { change(deadline); }
+  void change(std::chrono::milliseconds deadline) {
+    out.reset();
+    const auto set = [this](std::span<const std::optional<Bytes>>) {
+      ++ran;
+      if (on_change) on_change();
+      return Changed{{reply("v")}, {}};
+    };
+    agreement.change("alone", 0, {numbered(0)}, {node(2), node(3), node(4)}, 0, set, {}, deadline, io.get_executor(),
                      [this](Outcome outcome) { out = std::move(outcome); });
     settle();
   }
-  // Two promises for a name never written, handled now.
-  void promise() {
-    const auto answer = encode(PrepareAnswer{{}, {}, {}, {}, {NameState{}}});
+  // Two promises, handled now: for a name never written unless `state` says otherwise.
+  void promise(const NameState& state = {}) {
+    const auto answer = encode(PrepareAnswer{{}, {}, {}, {}, {state}});
     for (const size_t i : {0u, 1u}) std::exchange(asked[i].done, {})(answer, {});
     settle();
+  }
+  // The `i`th call made is answered, handled now.
+  void answer(size_t i, net::Bytes with) {
+    std::exchange(asked.at(i).done, {})(std::move(with), {});
+    settle();
+  }
+  void expect_ended_at_the_deadline(bool unknown) const {
+    ASSERT_TRUE(out);
+    EXPECT_FALSE(out->committed);
+    EXPECT_EQ(out->unknown, unknown);
+    EXPECT_NE(out->why.find("not committed within the deadline"), std::string::npos) << out->why;
   }
 };
 
@@ -1304,6 +1325,67 @@ TEST(PromiseLife, APromiseHandledPastTheCallsDeadlineEndsIt) {
   EXPECT_FALSE(proposing.out->committed);
   EXPECT_FALSE(proposing.out->unknown);
   EXPECT_NE(proposing.out->why.find("not committed within the deadline"), std::string::npos) << proposing.out->why;
+}
+
+// The same wherever an accept would be sent: the caller may have acted on the answer already.
+TEST(CallDeadline, AValueFetchedPastItIsNotChanged) {
+  Proposing proposing(5000ms);
+  NameState held;
+  held.accepted = held.changed_at = ballot(1, 2, 12);
+  held.has_value = true;
+  proposing.promise(held);
+  ASSERT_EQ(proposing.asked.back().type, net::message::agree_fetch);
+  proposing.time.advance(5000ms);
+  proposing.answer(proposing.asked.size() - 1, encode(FetchAnswer{{}, true, 1, 0, reply("x")}));
+  EXPECT_EQ(proposing.ran, 0u);
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 0u);
+  proposing.expect_ended_at_the_deadline(false);
+}
+
+TEST(CallDeadline, AChangeThatRunsPastItIsNotSent) {
+  Proposing proposing(5000ms);
+  proposing.on_change = [&] { proposing.time.advance(5000ms); };
+  proposing.promise();
+  EXPECT_EQ(proposing.ran, 1u);
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 0u);
+  proposing.expect_ended_at_the_deadline(false);
+}
+
+TEST(CallDeadline, AOneRoundChangeThatRunsPastItIsNotSent) {
+  Proposing proposing(5000ms);
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  for (const size_t i : {3u, 4u}) proposing.answer(i, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  ASSERT_TRUE(proposing.out->committed) << proposing.out->why;
+  proposing.on_change = [&] { proposing.time.advance(5000ms); };
+  proposing.change(5000ms);
+  EXPECT_EQ(proposing.ran, 2u);
+  EXPECT_EQ(proposing.count(net::message::agree_prepare), 3u) << "the change did not take the one round";
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 3u);
+  proposing.expect_ended_at_the_deadline(false);
+}
+
+// The accepts already sent may have been taken, so the outcome is unknown.
+TEST(CallDeadline, AnAcceptAskedForWholePastItIsNotSentAgain) {
+  Proposing proposing(5000ms);
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  proposing.time.advance(5000ms);
+  proposing.answer(3, encode(AcceptAnswer{{}, {0}}));
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 3u);
+  proposing.expect_ended_at_the_deadline(true);
+}
+
+// An answer already on its way costs nothing: one that completes a majority is told as it is.
+TEST(CallDeadline, AnAcceptTakenInTimeButHeardPastItStillCounts) {
+  Proposing proposing(5000ms);
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  proposing.time.advance(5000ms);
+  for (const size_t i : {3u, 4u}) proposing.answer(i, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  EXPECT_TRUE(proposing.out->committed) << proposing.out->why;
 }
 
 // A recovery asks nobody for anything until every promise given before the restart is past counting,
