@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:55Z by the build machines' clock.
+Last updated: 2026-12-11, 07:02Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -26,7 +26,7 @@ Last updated: 2026-12-11, 06:55Z by the build machines' clock.
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
 2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md).
-   - **A ceiling far ahead (the coordinating session's question, 2026-12-11; read and answered; its work is begun, above):**
+   - **A ceiling far ahead (the coordinating session's question, 2026-12-11; answered):**
      - One node's stamps move a peer at most `max_ahead` past the peer's own wall (60 s in 0.9.x, 5 s from 0.10.0), and the reserve.
      - A whole cluster can still have far ceilings: one wrong time source for all; in 0.9.0 to 0.11.x the ceiling followed the wall
        each second, stamps or none; and in 0.9.0 to 0.14.2 restarts alone, as each one past a ceiling ahead of the wall raises it 2 s
@@ -34,16 +34,7 @@ Last updated: 2026-12-11, 06:55Z by the build machines' clock.
      - Remedy for one node: retire it, join a new id on an empty state directory, never with the old one's files. For all: raise
        `cluster.hlc_max_ahead_ms` everywhere, poor for days, as the reserve is two fifths of it.
      - Reading it on 0.14: `<state>/clock/hlc-ceiling` without custody; sealed in `identity/counters` with it, and no tool reads that.
-     - **Agreed for 0.15.0, after step 4 and before the gate (the coordinating session, 2026-12-11):**
-       1. `dannan-custody ceiling`: opens everything read-only, converts nothing, reads a 0.12, 0.13 or 0.14 state directory with and
-          without custody; a test compares every file before and after. The credential as the other commands take it, never printed. In use
-          by a running node: read safely, or say "stop the node first", never as if unreadable. Runs from an unpacked package beside an
-          older installed libdannan. Exit statuses apart: normal, ahead past the limit, could not tell.
-       2. Tests: the new id against the old stamps, the peers' bound, and the restart creep seen red on 0.14.2's code, on the injected clock.
-       3. The reserve held to at most 2 s; the notes say how often the ceiling is then written under load. If that is a write per stamp
-          anywhere, ask the coordinating session first.
-       4. clocks.md and the upgrade notes: the two cluster-wide ways, "new id, empty state directory, no data by file copy", and read the
-          ceiling on every node first, those that ran 0.9 to 0.11 or have crash-looped before any other.
+     - What was agreed for 0.15.0 is built and landed (COMPLETED.md); its remainder is above.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
 3. **Atomic commit, admission, the counters' mend and the ceiling: done.**
@@ -200,8 +191,8 @@ and the rest).
    - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three",
      relayed by the coordinating session). Live host names, lab and public addresses, private domains
      and a private repository's name leave the history as well as the files; no more are added now.
-     1) Clean the current files in a commit before the gate (the code is clean on `feature/exports`; left are this file, COMPLETED.md and
-     five designs in `TODO/`: macha-parity, capabilities, p4-worker-pool, crypto-ports, partition-presence). 2) Keep a local bundle of the old history,
+     1) Clean the current files in a commit before the gate (the code is clean on `feature/exports`; the designs since cf596a7; left are this file and
+     COMPLETED.md, as late as possible, since both still grow). 2) Keep a local bundle of the old history,
      never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
      notes change with it (Ilmarinen has the method). 3) Compare every branch tip and tag with the old,
      and search every version and message. 4) **Ask the maintainer here before any force push**, listing
