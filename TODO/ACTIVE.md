@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:47Z by the build machines' clock.
+Last updated: 2026-12-11, 06:50Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -11,10 +11,13 @@ Last updated: 2026-12-11, 06:47Z by the build machines' clock.
   and the docs list alone, and the docs target passes over all six. Look in the build log for an unused `met` in agreement.cpp. When
   green: fast-forward this branch to `landing`, push both remotes, record the counts, release build-3, tell the coordinating session,
   Mimir, Kvasir and Dagda ("Who waits on what"), and remove the merged branches and worktrees after a check.
-- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, stacked on `landing`, not committed: `dannan/export.h`, the
-  interface marked (119 headers, 423 classes, 242 functions and variables) and `tools/check-exports.sh` are in the tree. Left: the hidden
-  presets in dannan/CMakeLists.txt, the check in `tools/ci.sh`, the `http::detail::Connection` suppressions out, `version.h.in`, the docs
-  and CHANGELOG, a build, and the check seen to fail on an internal export. `build/wt-atomic` can go once this has landed.
+- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, stacked on `landing`; one commit marked work in progress, not
+  built yet (to be amended, not landed as it is). In it: `dannan/export.h`; the interface marked; the hidden presets;
+  `tools/check-exports.sh`; the `http::detail::Connection` suppressions out; the HTTP head's helpers in `http/head.{h,cpp}`, which the tests
+  compile themselves; `http/head.h` and `listen/detail.h` no longer installed. Left, in order: a build on a Pi (look for internals the
+  tests, tools, fuzz targets or examples cannot link, and for -Wattributes); the check called from `tools/ci.sh` after the release and
+  package builds; the check seen to fail on an internal export; docs/packaging.md, "The ABI", `LLMS.yaml` and the CHANGELOG; the
+  concerned tests. `build/wt-atomic` can go once this has landed.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
@@ -481,6 +484,8 @@ once they are on apt.
   `Admission`'s own files stand apart. The fixes to moves and former members go with the first, as transactions rest on them too.
 - **A constructor's documentation claims an exception only where the code throws one (2026-12-11).** Most components require their time
   source and do not check it, so their headers say "required", and no check was added to make a sentence true.
+- **An internal function that a test calls is compiled into the tests, not exported for them (2026-12-11):** `http/head.cpp`, as
+  `macha_import.cpp` already is. An export made for a test would be interface a patch may not change.
 - **The exports are a branch of their own on top of `landing` (2026-12-11)**, so build-3's run still judges the landing as it stands.
 - **The landing's four commits are stacked and the top is built once (2026-12-11).** Each is proven already on its own tree.
 - **An upgraded stream may outlive its server or client, but not the io context they ran on (2026-12-11).** upgrade.h states it as the
