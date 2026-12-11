@@ -1,18 +1,19 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 00:40Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 00:50Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
-are known; for `ASlotMovesOnto*` a baseline run is on build-3 (below). The eleven reds still to run wait for a green head, as they
-prove nothing before it.
+are known and reported to the coordinating session, grouped. The eleven reds still to run wait for a green head, as they
+prove nothing before it. In `build/wt-crypto`, on build-3: the `AppliedWindow` rework and the two HTTP server faults (step 7's two
+"Found" items), their tests first.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
 not yet built; the closed-core helper and the sweep come next there.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
-1. The baseline of `ASlotMovesOnto*`; then all eleven reported to the coordinating session in one message, grouped; then the mends,
-   and the head built again.
-2. The record sweep (step 4, "the record left when the owner dies"), its tests first.
+1. The mends of the eleven, in `build/wt-atomic`, with the record sweep and the tombstones' bound (step 4), tests first; all built
+   together, the tests concerned run, then the full suite once; the coordinating session told when the head is green.
+2. The two HTTP server faults, on this branch. Whether they also go out alone as a 0.14.2 waits for the coordinating session's word.
 3. The `AppliedWindow` rework's build and reds, the deadline before an accept, the once-fast clock's refusal and readiness (step 4).
 4. The reds; then the squash of step 4.
 
@@ -189,8 +190,15 @@ found to call it.
        on each member finds them all. One record at a time, one deadline for the whole, evidence of what was finished, left and not read.
      - **The code, `ASlotMovesOnto*`: a move is starved by several writers** (measured 2026-12-11, ten seeds, a temporary test): no
        writers 154 to 177 ms; one writer 185 to 360 ms; three writers 307 to 4230 ms and up to 693 prepares. A longer retry pause
-       does not cure it. Being measured: the same without 5d53cb5's extra round trip, which says whether 0.15.0 made it worse.
-       Candidate mend, not decided: the move has priority, a writer refused by a transfer's promise waiting about a round first.
+       does not cure it. Without 5d53cb5's extra round trip, three writers: 326 to 2565 ms, up to 383 prepares. So the weakness is
+       older than 0.15.0, which may make it somewhat worse. Slow, not unsafe: the second driver's turn finishes the move.
+       **Ruled (the coordinating session, 2026-12-11): mended in 0.15.0.** A writer gives way to a move that is making progress; it
+       does not sleep a set time. A move whose driver died is still contested. Pass mark: with three writers the move ends by its
+       first driver on every seed, over at least 100 seeds in simulated time, and the writers finish too. A new field on a
+       refusal, if one is needed, goes into wire v3 now.
+     - Ruled with it: the sweep's documents say when a host must call it and what grows if it never does; the tombstones' test is
+       seen to fail first, then bounded, as 0.15.0 brings them in; a test is changed only where the rule changed, with 5d53cb5's
+       reason in it, and what the old one guarded that is still true stays; both sides of `AnUnknownOutcomeIsSettled*` as two cases.
      - Decided for the mends: a joining node that answers `need_whole` is sent the value after the commit too, rather than every
        silent joining node being sent it whole, which would lose the saving for the nodes `seed()` has filled. A node that a move
        leaves out keeps the old set's version on its states, and an unfinished move asks it by that version, or the value it holds
@@ -297,6 +305,13 @@ found to call it.
        unanswered still, so the handler answers as it likes. A bodiless request's `Expect: 100-continue` gets its 100 first.
      - An upgraded stream is no longer an exchange: it leaves `in_flight`, the idle deadline and the total; the listener's limits
        hold. `Server::stop()` closes it and waits for it, and it ends with its `Client`, so neither can wait for ever on one.
+     - **Found (Aonbharr, confirmed by reading, since 0.13.0):** an answer given while the 100 Continue is being written starts a
+       second write on the stream (`respond()`, `begin()`, a dropped exchange's 500). Mended with this step, its own commit, test
+       first: the answer waits for the 100, the read is told the exchange is over, and `http/server.h` says that answering during a
+       read is allowed.
+     - **Found by reading, since 0.13.0, a test first:** only `finish_exchange()` lowers `in_flight`, and only a completed answer
+       calls it, so an exchange ended by a deadline, an abort or a failed write keeps its place for good. After `in_flight` of
+       them (256 by default) the server answers 503 to everything. Its own commit.
      - **Found:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same step.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`.
