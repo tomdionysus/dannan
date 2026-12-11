@@ -1,2 +1,5 @@
 BasedOnStyle: Google
 ColumnLimit: 160
+# An attribute before a class's name: without this clang-format 19, Debian 13's, reads the class as a braced initialiser.
+AttributeMacros:
+  - DANNAN_API
