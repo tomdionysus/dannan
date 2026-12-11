@@ -16,6 +16,7 @@ Read these first: each says what Dannan does and why.
 - [Nodes and identity](nodes.md): what a node is, how it proves who it is, reachable before ready.
 - [Membership](membership.md): the roster, gossip, the agreed roster, partitions.
 - [Founding and agreement](founding.md): slots, the genesis set, founding a space.
+- [Admission](admission.md): a slot's set follows the cluster's members.
 - [Registers and transactions](transactions.md): one name changed, or several together, all or none.
 - [The clocks](clocks.md): steady time, wall time, and the hybrid logical clock's rules.
 - [Calls and channels](delivery.md): message types, and the four delivery kinds.

@@ -23,7 +23,8 @@ recorded set to start from. One node calls `found(space, deadline, ...)`:
 
 A slot's replica set then moves by `transfer`, from one set to another, on majorities of both, so a
 cluster founded on one node grows to many slot by slot. The old set takes the move first, then the
-joining nodes. A node that left and comes back may still hold what it held then: none of it counts.
+joining nodes. A node that left and comes back may still hold what it held then: none of it counts. [Admission](admission.md) makes these
+moves as nodes join and are retired, so a hosted system need not.
 
 Why a genesis set and not a founder: any node of the set may found, and a founding that half
 happened is finished by founding again.

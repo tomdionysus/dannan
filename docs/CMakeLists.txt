@@ -13,6 +13,7 @@
 find_package(Doxygen 1.9 REQUIRED)
 
 set(DANNAN_DOC_HEADERS
+  agree/admission.h
   agree/agreement.h
   agree/operations.h
   agree/registers.h
@@ -63,6 +64,7 @@ set(DANNAN_DOC_GUIDES
   guide/nodes.md
   guide/membership.md
   guide/founding.md
+  guide/admission.md
   guide/transactions.md
   guide/clocks.md
   guide/delivery.md
