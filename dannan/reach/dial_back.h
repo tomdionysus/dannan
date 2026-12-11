@@ -40,6 +40,7 @@ class DialBackResponder {
   // Returns the reason the probe failed, empty on success.
   using Prober = std::function<std::string(const net::Endpoint& endpoint, const identity::NodeId& expected)>;
 
+  /// `prober` makes the connection, on the thread answer() is called on. `time` is required and outlives it.
   DialBackResponder(std::chrono::milliseconds min_interval, Prober prober, const contract::TimeSource* time, std::shared_ptr<status::LogSink> log)
       : _min_interval(min_interval), _prober(std::move(prober)), _time(time), _log(std::move(log), "connectivity") {}
 

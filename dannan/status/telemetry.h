@@ -174,10 +174,10 @@ struct TelemetryView {
 // only in persist(), on the file.
 class TelemetryStore {
  public:
-  // `persisted` empty: nothing persisted. A persisted file that cannot
-  // be read is ignored: telemetry is observational, never a reason not to
-  // start.
-  // `boot`: this start's boot id, drawn afresh by the caller.
+  /// `persisted` empty: nothing persisted. A persisted file that cannot
+  /// be read is ignored: telemetry is observational, never a reason not to
+  /// start.
+  /// `boot`: this start's boot id, drawn afresh by the caller.
   TelemetryStore(identity::NodeId self, identity::NodeId boot, const contract::TimeSource* time, const contract::WallClock* wall,
                  storage::Location persisted = {}, std::vector<uint16_t> layout = {}, TelemetryPersistence limits = {});
   TelemetryStore(const TelemetryStore&) = delete;

@@ -33,11 +33,12 @@ struct Hash256 {
   auto operator<=>(const Hash256&) const = default;
 };
 
-// A 48-byte digest as a value (0.15.0): Dannan's fingerprints and Dagda's ids. Which hash made it
-// is the root's choice (the Suite), never this type's. Read off the wire with
-// `net::Reader::fixed<48>()`.
+/// A 48-byte digest as a value (0.15.0): Dannan's fingerprints and Dagda's ids. Which hash made it
+/// is the root's choice (the Suite), never this type's. Read off the wire with
+/// `net::Reader::fixed<48>()`.
 struct Digest48 {
-  std::array<uint8_t, 48> bytes{};
+  std::array<uint8_t, 48> bytes{};  ///< The digest.
+  /// In byte order.
   auto operator<=>(const Digest48&) const = default;
 };
 
@@ -149,21 +150,25 @@ void cleanse(std::span<uint8_t>) noexcept;
 using encoding::hex;
 using encoding::unhex;
 inline std::string hex(const Hash256& hash) { return encoding::hex(hash.bytes); }
+/// The digest in lower case hex, 96 digits.
 inline std::string hex(const Digest48& digest) { return encoding::hex(digest.bytes); }
 
 }  // namespace dannan::identity
 
-// A digest's bytes are already uniform, so its first eight are its hash.
+/// A digest's bytes are already uniform, so its first eight are its hash.
 template <>
 struct std::hash<dannan::identity::Hash256> {
+  /// The digest's first eight bytes.
   size_t operator()(const dannan::identity::Hash256& digest) const noexcept {
     uint64_t out = 0;
     std::memcpy(&out, digest.bytes.data(), sizeof(out));
     return static_cast<size_t>(out);
   }
 };
+/// As Hash256's.
 template <>
 struct std::hash<dannan::identity::Digest48> {
+  /// The digest's first eight bytes.
   size_t operator()(const dannan::identity::Digest48& digest) const noexcept {
     uint64_t out = 0;
     std::memcpy(&out, digest.bytes.data(), sizeof(out));

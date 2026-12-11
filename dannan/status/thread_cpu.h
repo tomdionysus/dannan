@@ -37,8 +37,8 @@ struct ThreadCpuThresholds {
 // recovered, so the diagnostic stays quiet. One per thread: not thread-safe.
 class ThreadCpuReporter {
  public:
-  // `time` says when a period has passed, and outlives this; `cpu_ns` is the thread's CPU, in a
-  // node thread_cpu_ns.
+  /// `time` says when a period has passed, and outlives this; `cpu_ns` is the thread's CPU, in a
+  /// node thread_cpu_ns.
   ThreadCpuReporter(std::string name, std::chrono::milliseconds interval, ScopedLogger log, const contract::TimeSource& time, std::function<uint64_t()> cpu_ns,
                     ThreadCpuThresholds thresholds = {}, bool report_idle = false);
 

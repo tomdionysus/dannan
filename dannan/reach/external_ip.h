@@ -31,15 +31,15 @@ std::string external_ip_from_body(std::string_view body, AddressFamily family = 
 // cluster.tls.relaxations.reach.external_ip.refuse refuses it (0.15.0; the maintainer, 2026-12-06).
 inline constexpr const char* external_ip_relaxation = "reach.external_ip";
 
-// What the root hands the built-in lookup's TLS (0.15.0): the Suite's groups, offered alone, the
-// Relaxation for the service's classical certificate, WARNed through `logger`, and the CAs its
-// chain is checked against (the system's: listen::ClientTrust(environment)). With no trust the
-// lookup is refused before it connects.
+/// What the root hands the built-in lookup's TLS (0.15.0): the Suite's groups, offered alone, the
+/// Relaxation for the service's classical certificate, WARNed through `logger`, and the CAs its
+/// chain is checked against (the system's: listen::ClientTrust(environment)). With no trust the
+/// lookup is refused before it connects.
 struct LookupTls {
-  std::string groups;
-  status::ScopedLogger logger;
-  crypto::Relaxation peer;
-  std::shared_ptr<const listen::ClientTrust> trust;
+  std::string groups;                                ///< Key exchange groups, as TlsTuning::groups.
+  status::ScopedLogger logger;                       ///< Where the WARN goes.
+  crypto::Relaxation peer;                           ///< The Relaxation the service's certificate is taken under.
+  std::shared_ptr<const listen::ClientTrust> trust;  ///< The CAs its chain is checked against; null: the lookup is refused.
 };
 
 // This node's address as the internet sees it, from https://icanhazip.com/ over

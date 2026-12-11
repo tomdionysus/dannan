@@ -44,14 +44,14 @@ struct ConnectAttempt;
 // handshake reads a file (Lugh's review). Thread-safe.
 class ClientTrust {
  public:
-  // A PEM bundle of the CAs trusted, and or a hashed directory of them (c_rehash's). Throws
-  // std::invalid_argument when neither is named, and std::runtime_error naming the path when
-  // one given cannot be read. Waits on the device.
+  /// A PEM bundle of the CAs trusted, and or a hashed directory of them (c_rehash's). Throws
+  /// std::invalid_argument when neither is named, and std::runtime_error naming the path when
+  /// one given cannot be read. Waits on the device.
   explicit ClientTrust(std::filesystem::path bundle, std::filesystem::path directory = {});
-  // The system's: its default bundle file (SSL_CERT_FILE in `environment` when set; Debian's
-  // /etc/ssl/certs/ca-certificates.crt), or its default directory (SSL_CERT_DIR) when there is
-  // no such file. Which of them is settled here, and reload() reads it again. Throws and waits
-  // as above.
+  /// The system's: its default bundle file (SSL_CERT_FILE in `environment` when set; Debian's
+  /// /etc/ssl/certs/ca-certificates.crt), or its default directory (SSL_CERT_DIR) when there is
+  /// no such file. Which of them is settled here, and reload() reads it again. Throws and waits
+  /// as above.
   explicit ClientTrust(const config::Environment& environment);
   ~ClientTrust();
   ClientTrust(const ClientTrust&) = delete;
@@ -174,9 +174,10 @@ class StreamConnector {
  public:
   using Connected = std::function<void(std::shared_ptr<Stream>, std::string)>;
 
+  /// On `io`, which outlives it and every stream it makes. `time` is required and outlives it.
   StreamConnector(boost::asio::io_context& io, ConnectorConfig config, const contract::TimeSource* time);
-  // On an executor of an io context, or a strand of one (Lir's review); any other
-  // executor throws std::invalid_argument.
+  /// On an executor of an io context, or a strand of one (Lir's review); any other
+  /// executor throws std::invalid_argument.
   StreamConnector(boost::asio::any_io_executor executor, ConnectorConfig config, const contract::TimeSource* time);
   // Closes what it made, and tells a connection still being made that it failed. Never
   // waits.

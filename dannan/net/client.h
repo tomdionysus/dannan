@@ -59,7 +59,7 @@ class CallHandle {
   // reply is dropped.
   void abort();
   void promote(sched::FrameType frame);
-  // Made with the clock its idleness is read on.
+  /// Made with the clock its idleness is read on.
   explicit CallHandle(const contract::TimeSource* time);
 
   // How long the call has gone without a byte of its reply, from when it was
@@ -97,9 +97,9 @@ struct CallWatch {
   std::optional<std::chrono::milliseconds> stall_notice = std::nullopt;
 };
 
-// The no-progress deadline that watches a call of `type`: the call's own, else its type's, else its
-// lane's, of `control` and `data`. Zero: none. A transport of the harness's own asks it too, so a
-// call is watched by the same rule there.
+/// The no-progress deadline that watches a call of `type`: the call's own, else its type's, else its
+/// lane's, of `control` and `data`. Zero: none. A transport of the harness's own asks it too, so a
+/// call is watched by the same rule there.
 std::chrono::milliseconds no_progress_of(const RouteTable& routes, MessageType type, const CallWatch& watch, std::chrono::milliseconds control,
                                          std::chrono::milliseconds data);
 
@@ -129,7 +129,7 @@ struct ClientOptions {
   std::shared_ptr<sched::BufferPool> buffers;
   // Shared with the node's server: the node's whole cluster traffic.
   std::shared_ptr<TransportTraffic> traffic;
-  const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
+  const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
   // What liveness is judged on: the heartbeat's pings, a call's no-progress watch, a session's
   // path progress. None: `time`. A test that steps `time` far ahead keeps its links on another.
   const contract::TimeSource* liveness_time = nullptr;

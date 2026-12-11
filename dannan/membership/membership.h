@@ -39,6 +39,7 @@ namespace dannan::membership {
 // on the file.
 class SequencedFile {
  public:
+  /// Writes to `at`, whose file system outlives it.
   explicit SequencedFile(storage::Location at) : _at(std::move(at)) {}
   void write(uint64_t sequence, const std::string& bytes);
 
@@ -64,9 +65,9 @@ struct RosterLimits {
 // sequence order (_mutex is not held across the write).
 class Membership {
  public:
-  // `known` empty: nothing persisted. `forget_after` is taken as given
-  // (0.13.0, the audit: it was raised to twice dead_after). Throws if a roster
-  // file exists and cannot be read (DecodeError if corrupt), or is past `limits`.
+  /// `known` empty: nothing persisted. `forget_after` is taken as given
+  /// (0.13.0, the audit: it was raised to twice dead_after). Throws if a roster
+  /// file exists and cannot be read (DecodeError if corrupt), or is past `limits`.
   Membership(NodeRecord self, std::chrono::milliseconds dead_after, const contract::TimeSource* time, const contract::WallClock* wall,
              storage::Location known = {}, std::chrono::milliseconds forget_after = std::chrono::milliseconds::max(), RosterLimits limits = {});
   Membership(const Membership&) = delete;

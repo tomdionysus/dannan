@@ -49,6 +49,7 @@ class ClassWaits {
     std::chrono::milliseconds cancellation_poll{0};
   };
 
+  /// `time` is required and outlives it.
   explicit ClassWaits(const contract::TimeSource* time) : _time(time) {}
 
   // Waits until `available()`. A stop, a cancel or a passed deadline is looked at first, so

@@ -59,7 +59,7 @@ class InboundResolver {
  public:
   static constexpr std::chrono::milliseconds confirm_after{5000};
 
-  // `files` outlives the resolver.
+  /// `files` outlives the resolver.
   InboundResolver(Inbound mode, storage::FileSystem& files, std::filesystem::path state, const contract::WallClock* wall,
                   std::chrono::milliseconds reprobe_while_capable = std::chrono::hours(1),
                   std::chrono::milliseconds reprobe_while_incapable = std::chrono::minutes(10), std::chrono::milliseconds confirm = confirm_after);
