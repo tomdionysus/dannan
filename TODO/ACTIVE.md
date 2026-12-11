@@ -5,19 +5,13 @@ Last updated: 2026-12-11, 06:55Z by the build machines' clock.
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
-- **The landing, `build/wt-land`, local branch `landing`**, on this branch's head. Six commits: atomic commit, `Admission`, the counters'
-  mend, the ceiling, the new headers' documentation, the older headers'. The first four are building on build-3 (claim "main",
-  `/root/dannan-txn/build/land.log`, ending DONE; in hand at 06:55Z), then the concerned tests; the last two change comments
-  and the docs list alone, and the docs target passes over all six. Look in the build log for an unused `met` in agreement.cpp.
-  This run does not make warnings errors, so the two -Wshadow errors CI would stop on are mended only on `feature/exports` (6802354): push
-  that commit with the landing, or CI's builds fail on develop. When
-  green: fast-forward this branch to `landing`, push both remotes, record the counts, release build-3, tell the coordinating session,
-  Mimir, Kvasir and Dagda ("Who waits on what"), and remove the merged branches and worktrees after a check.
-- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, stacked on `landing`, head bffffc8. Commits: 9bf5550 and 2821f60,
-  marked work in progress, to become one; 6802354, the two shadowed names; c6fd59d, LLMS.yaml with transactions, admission and the
-  exports; 737f85d, Doxygen told that `DANNAN_API` is nothing (to go into the first); bffffc8, no machine named in the tests' comments.
+- **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
+  Left: remove the merged local branches and worktrees after a check (`landing`, `fix/sealed-counters`, `wt-ceiling`; `wt-atomic` after step 6).
+- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, on this branch's head, head 68b1a45. Commits: 3e814ee and 619edd1, marked work
+  in progress, to become one with fbbc08a (Doxygen told that `DANNAN_API` is nothing); 96a0be1, LLMS.yaml with transactions, admission and the
+  exports; 68b1a45, no machine named in the tests' comments.
   - Done: the interface marked and the rest hidden; the check, called by `tools/ci.sh`'s `release` and `clang` steps; docs/packaging.md,
-    the CHANGELOG, LLMS.yaml (its checker passes); `head.cpp` read; the docs target passes without a warning (737f85d).
+    the CHANGELOG, LLMS.yaml (its checker passes); `head.cpp` read; the docs target passes without a warning.
   - Building on build-1 since 06:54Z, warnings as errors (claim "exports", `/root/dannan-exports/build/exports.log`, ending DONE; script
     `build/exports-run.sh <filter>`): every target, the check, then the concerned tests.
   - Left, in order: mend what the tests, tools or examples cannot link, and any -Wattributes; the fuzz targets' build; the check seen to
@@ -52,7 +46,7 @@ Last updated: 2026-12-11, 06:55Z by the build machines' clock.
           ceiling on every node first, those that ran 0.9 to 0.11 or have crash-looped before any other.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. **Atomic commit, admission, the counters' mend and the ceiling**: the landing, above.
+3. **Atomic commit, admission, the counters' mend and the ceiling: done.**
 4. Step 6, under way above, then step 8.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
@@ -141,39 +135,10 @@ and the rest).
      resets its backoff, which supervised.h says, and a Node's own loops all have them.
 3. **Argon2 costs** (4b): done, 5ed0e12. `identity::from_phc` and `verify_password` are unchanged, as Lugh
    and Kvasir use them. The `failed` verdict has no test (only a failed allocation reaches it).
-4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows"). Customers: Mimir, Kvasir, Ath, Lir.
-   Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), whose newest copy is on `landing`, as is the agreement
-   design's. Both hold the reasons for what follows.
-   - **The deadline and the hybrid clock's refusal: done** (COMPLETED.md); the coordinating session is told.
-   - **Written, documented, every red judged (COMPLETED.md), and on `landing`:** `transact()`, `Transaction`, finishing, older wins, the
-     `Registers` calls and the proof. What is left is the landing, under "In progress". The test count must not drop.
-   - **Confirmed by Mimir and Kvasir (2026-12-10)**, the additions in the design. Promised to Kvasir: `TxnId` begins with the begin
-     stamp (say so in the header), and a hosted resolver is called for every part given, one whose lay never arrived included (its
-     own test). It would not ship transactions across ranges without the snapshot floor.
+4. **Atomic commit across replica sets: done** (COMPLETED.md). The design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md).
    - **For 0.16.0, to decide:** a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read
      the steady clock; and Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
-5. **Node admission over `Agreement::transfer()`** (Decisions). The design, its 12 tests and the order of work:
-   `TODO/2026-12-10-admission.md` on `landing`. The disjoint-majorities case is the red test.
-   - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
-     ordinary: a former member's copy counted on its return (9693d7f); a move's accept went to both sets at once (5d53cb5);
-     a straggler made a finished move again (ab4157b). The CHANGELOG, the AcceptorStore contract, the founding guide and
-     the agreement design say so.
-   - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
-     (`SeedSending.*`). Step 3, `Agreement::recorded()` and `Admission`: f96949d and 27716ba, 19 tests (`Admission.*`), the
-     note's 12 among them; built in d5deebd, see step 4. What building it settled is in the note, "How `Admission` is built".
-     Step 4, the guide's page (docs/guide/admission.md) and the CHANGELOG: cdf52b2. Its reds: judged (COMPLETED.md).
-   - Found while writing the page: the first live node drove and the rest left it to that node for good, so one that wants
-     itself kept (a node cannot retire itself) or runs no `Admission` held its slots for ever. Now each node after it takes its
-     turn a `deadline` later (cdf52b2, seed 741).
-   - fbe91d3: `seed()` no longer tells a set whose move is pending as the one that serves: until it is settled the older set may.
-   - **A merging store (Mimir's)** merged the value it was given into a forgotten name's, left from before the slot moved. 0608051:
-     the acceptor says `AcceptorState::replaces` with a value where what is held no longer counts (an accept, a seed, a catch-up);
-     what still counts is merged as before. In the same queue, g1red (four `FormerMember.AMergingStore*`,
-     `Reconfiguration.AnAcceptSays*`, `Seeding.AFormerMembersOlderState*` red, no other).
-     To tell Mimir: honour `replaces`; and a merge write counts as replicated only on a replica whose state for the name has the
-     `set_version` of the set that serves the slot, since an older state is answered as never accepted.
-   - Dagda's store must keep the new `AcceptorState::set_version`, and give states stored before 0.15.0 their slot's
-     `served` version; Kvasir and Mimir too if they keep states of their own. Tell them once the landing is pushed.
+5. **Node admission: done** (COMPLETED.md). The design: [`2026-12-10-admission.md`](2026-12-10-admission.md).
 6. **Hidden symbol visibility.** Hidden by default, `DANNAN_API` on the interface (Decisions); drop the abi suppressions this
    makes unneeded; a build check that fails on an exported internal name. Under way on `feature/exports` ("In progress").
 7. **U1: HTTP/1.1 Upgrade: done** (COMPLETED.md; its rules are under Decisions). If the stream's shape changes, tell Ilmarinen first.
@@ -191,9 +156,9 @@ and the rest).
      returned during a split unseen? It can vote on its own side, the documented return limit.
      `SimNodes.VotesTakenBackDuringASplit*` shows it. The design's other two promised tests are there too (a split longer than the
      silence timeout; a node left alone by two that drained): `ASplitLongerThan*`, `ANodeLeftByTwo*`. All green 2026-12-11.
-   - **The headers' documentation: done for 0.15.0** (COMPLETED.md; on `landing`). What 0.15.0 neither adds nor changes is the backfill, 1489
+   - **The headers' documentation: done for 0.15.0** (COMPLETED.md). What 0.15.0 neither adds nor changes is the backfill, 1489
      declarations in the older headers (`build/docs-remote.sh list` in `build/wt-land` counts them on a Pi).
-   - **docs/upgrading.md** is written, the ceiling read first included (on `landing`). Left: a try of its commands, in order, on a 0.14.2
+   - **docs/upgrading.md** is written, the ceiling read first included. Left: a try of its commands, in order, on a 0.14.2
      state directory before the tag.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
      `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
@@ -473,7 +438,7 @@ once they are on apt.
 
 - **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
-- **Worktrees,** under `build/`: `wt-land` (`landing` and `feature/exports`, see "In progress"); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-ceiling` (`feature/ceiling`, local only); `wt-0142` (the held
+- **Worktrees,** under `build/`: `wt-land` (`feature/exports`, see "In progress"); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-ceiling` (`feature/ceiling`, local only); `wt-0142` (the held
   recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
@@ -493,8 +458,6 @@ once they are on apt.
 - **The export check runs in CI's `release` and `clang` steps, not in a step of its own (2026-12-11)**: both build the library
   anyway, and the two compilers may emit different instances.
 - **Doxygen reads `DANNAN_API` as nothing (`PREDEFINED`, 2026-12-11)**: expanded, it broke the parsing of every marked function.
-- **The exports are a branch of their own on top of `landing` (2026-12-11)**, so build-3's run still judges the landing as it stands.
-- **The landing's commits are stacked and the top is built once (2026-12-11).** Each is proven already on its own tree.
 - **An upgraded stream may outlive its server or client, but not the io context they ran on (2026-12-11).** upgrade.h states it as the
   contract, with no guard. Reason: its socket and strand are the context's own objects, as with any Asio stream.
 - **The upgrade page promises no way back from 0.15.0 (2026-12-11).** 0.14 cannot open a version 2 custody, and putting back an older
