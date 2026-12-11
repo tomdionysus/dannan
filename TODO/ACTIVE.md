@@ -208,6 +208,13 @@ found to call it.
      - **The sweep's shape:** it lists each slot's reserved names from this node's own store. A majority holds every record, so a call
        on each member finds them all. One record at a time, one deadline for the whole, evidence of what was finished, left and not read.
        A state with only a promise is left alone. Nothing of it is written yet; its tests come first.
+     - **The purge's details (settled 2026-12-11, not written):** the core keeps the cleared names by space and slot under a mutex
+       of their own, each slot's with the newest set seen; a batch whose slot has moved fails and is left to the sweep, as
+       `forget_on()` follows no move. A batch of 0 forgets nothing here and leaves all to `txn_sweep()`. A name is added wherever a
+       clear has committed, and wherever a record is read as gone (`txn_state()`, `txn_abort()`, `txn_revoke()`, a finisher), as
+       that strict read leaves a valueless state too. `forget_on()` is told to decline on any value, not only on an intent.
+       Why it is safe: a late accept of the owner's laying is below the raised floor; a laying ordered before the tombstone
+       makes the batch decline; one ordered after it changes the state's ballot, so the purge refuses.
      - **The code, `ASlotMovesOnto*`: a move is starved by several writers** (measured 2026-12-11, ten seeds, a temporary test): no
        writers 154 to 177 ms; one writer 185 to 360 ms; three writers 307 to 4230 ms and up to 693 prepares. A longer retry pause
        does not cure it. Without 5d53cb5's extra round trip, three writers: 326 to 2565 ms, up to 383 prepares. So the weakness is
