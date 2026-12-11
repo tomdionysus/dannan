@@ -40,7 +40,7 @@ the tag (COMPLETED.md).
     a byte of 0xBB at a number's start for 0 where `char` is signed; its one caller is under precise number parsing, which we never ask for, and
     hands it only text already scanned as a number. What was read in each file: `build/wt-move/build/char-sign-read.md`.
 - **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the whole suite as plain arm64 (`/root/dannan-plain.log`, ends in
-  DONE, 1955 expected). The coordinating session then gets every file that differs and what was read in each, the harmless ones too.
+  DONE, 1955 expected); then the gate steps the mend calls for: check, release, the clang suites, the sanitizers on the agreement.
 - **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
   four CI failures on arm64; it is a step of every gate from now on. If all is clean, 0.15.0 goes on without another word: main and the tag to
   GitHub only until the forge is released, and the packages made again.
@@ -59,8 +59,8 @@ the tag (COMPLETED.md).
   comparison it found, and no ordering found differs between machines. The comparison above is the check of that.
 - **CI on develop (fb71a36c) has ended:** the six x86-64 jobs that run the suite fail, each on the same four tests and no others (1949 of 1953);
   every arm64 job passed.
-- The coordinating session has been told all of this, and of the red result; it is still to be told of the green signed run, and waits for the
-  comparison's list and the plain suite.
+- The coordinating session has been told all of this, the green signed run and the comparison's list included (2026-12-11); it is still to be told of
+  the plain suite and the hosted jobs.
 - Then the maintainer is asked whether 0.14.3 is made for it; recommended, as 0.15.0 needs a whole cluster to restart. The ML-DSA widening and
   the counters' mend go in it only if they do not lengthen its gate.
 
