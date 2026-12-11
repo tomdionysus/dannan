@@ -1,15 +1,19 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:10Z by the build machines' clock (about).
+Last updated: 2026-12-11, 04:25Z by the build machines' clock (about).
 
 **In progress:**
-- 0.14.2's packages: CI run 48706809203 on main (CodeQL 48706809177).
-- The mends' build, build-1, 2 cores claimed until 05:12Z: 070897f in `/root/dannan-txn` (d8310d6 lacked an include), by
-  `/root/dannan-txn-run.sh <step> <filter or ->` (logs `build/t-<step>.log`, `-build.log`, `-run.log`; the step is `mends`, a build only).
-  Next there: the tests concerned, then the whole suite.
-- `tools/ci.sh check` fails on an empty file list and prints its counts: done (aaa8f30; the old script passes in a tree without its .git,
-  the new one fails). Left: its count over 0.14.2's tree, for the staging report, as the Pi gate never ran this step.
-- In `build/wt-crypto`, not committed, two commits to be:
+- 0.14.2's staging: CI run 48706809203 and CodeQL 48706809177 are green on e29872a, every job. The ten debs are in
+  `tomcully-apt/incoming/dannan/0.14.2/`, sums taken. The two packaged arm64 libraries are being compared on build-2
+  (`/root/dannan-pkgabi-0.14.2`, `out.log`).
+- The mends in `build/wt-atomic` (070897f) are built on build-1 without an error, 205 of 205, 2 cores claimed until 05:12Z: in
+  `/root/dannan-txn`, by `/root/dannan-txn-run.sh <step> <filter or ->` (logs `build/t-<step>.log`, `-build.log`, `-run.log`). The tests
+  concerned run next (step `concerned`), then the whole suite. Two warnings to mend: `telemetry.cpp:308/319` (a shadowed `held`) and
+  `sim_agreement_test.cpp:2335` (an ambiguous else).
+- The format check, mended at aaa8f30, passes over 0.14.2's tree: 345 files with the header block, 344 formatted (the 345th is
+  `version.h.in`; only `third_party/` is left out). Over 0.15.0's it failed on five files, now mended: `membership.{h,cpp}`,
+  `class_gate.h`, `worker_pool.h`, and `nist_acvp.h`, whose vectors are kept a case to a line by `clang-format off`.
+- In `build/wt-crypto`, not committed, two more commits to be:
   - A refused certificate says what was found, RSA only where it is RSA (Aonbharr through the coordinating session, 2026-12-11):
     `identity::refused_algorithm`. Code, CHANGELOG and tests are in the tree (`Certificate.ARefusedAlgorithmIsNamedForWhatItIs`,
     `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`). On build-3, 2 cores claimed until 05:24Z,
@@ -18,7 +22,7 @@ Last updated: 2026-12-11, 04:10Z by the build machines' clock (about).
   - Node-local counters whose write fails (Manannan, by reading, 2026-12-11; confirmed by reading): `SealedCounters::advance` throws and
     yet reads back as moved; the same advance tried again returns as durable with nothing written; `rekey` keeps the new key. In every
     release from 0.8.0 to 0.14.2 (the file is the same in all). Our own caller is the hybrid clock's ceiling on a node with custody,
-    where `keep_ahead()` asks for the same value again each second while no stamp is issued. Three tests are in the tree, the mend in
+    where `keep_ahead()` asks for the same value again each second while no stamp is issued. Four tests are in the tree, the clock's among them, the mend in
     `build/counter_code.py`, not applied: red with the refusal's green run, then green. **Agreed with the coordinating session: its
     own commit, after atomic commit, red and green to it, and with it:**
     - a test at the clock: a raise fails on the disk, is tried again for the same millisecond, and no stamp past the ceiling on disk is
@@ -28,13 +32,11 @@ Last updated: 2026-12-11, 04:10Z by the build machines' clock (about).
       later has room). No 0.14.3 for it alone; one made for another reason takes it along.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
-1. **0.14.2 is tagged** (e29872a; tag and main on both remotes, 03:35Z; COMPLETED.md). Left: take the two `deb` artefacts, stage both
-   architectures in `tomcully-apt/incoming/dannan/0.14.2/`; compare the two packaged arm64 libraries by abidiff
-   (0.14.1's from apt); send the coordinating session the path, each sha256 and the packaged libdannan.so.0.14's; flag the maintainer to
-   publish apt; tell Aonbharr; merge main into develop and this branch. `fix/http-places` was never pushed, so no branch is left on
-   either server. What was held back with it may now be pushed.
+1. **0.14.2 is tagged** (e29872a; COMPLETED.md) **and staged.** Left: the packaged comparison's result; the report to the coordinating
+   session; flag the maintainer to publish apt; tell Aonbharr; merge main into develop and this branch. `fix/http-places` was never
+   pushed, so no branch is left on either server.
 2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md), and merged into `build/wt-atomic` (d8310d6, with the
-   applied window and the HTTP fixes; not yet built there).
+   applied window and the HTTP fixes; built there, 070897f).
    - **A ceiling far ahead (the coordinating session's question, 2026-12-11; read, answered, nothing built):**
      - One node's stamps move a peer at most `max_ahead` past the peer's own wall (60 s in 0.9.x, 5 s from 0.10.0), and the reserve.
      - A whole cluster can still have far ceilings: one wrong time source for all; in 0.9.0 to 0.11.x the ceiling followed the wall
@@ -57,7 +59,7 @@ Last updated: 2026-12-11, 04:10Z by the build machines' clock (about).
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
 3. **The mends in `build/wt-atomic`**, all written and committed locally (07cdeab): built together, the tests concerned run, the full suite once, and the
    coordinating session told when the head is green. Then the reds, then step 4 lands here as one commit.
-4. Steps 5 to 8. Step 7's tests are written, but for TLS, and its code is begun while the machines are busy (`build/wt-upgrade`, not built).
+4. Steps 5 to 8. Step 7's header and all its tests are written, TLS's included, and its code is next while the machines are busy (`build/wt-upgrade`, not built).
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
 in.
@@ -505,9 +507,9 @@ once they are on apt.
 
 ## State
 
-- **Releases:** 0.14.2 is the last release, its packages being built; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
+- **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
-- **Worktrees,** under `build/`: `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only, uncommitted mends); `wt-upgrade` (`feature/http-upgrade`); `wt-0142` (the held
+- **Worktrees,** under `build/`: `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-upgrade` (`feature/http-upgrade`); `wt-0142` (the held
   recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
@@ -515,6 +517,8 @@ once they are on apt.
 
 ## Decisions
 
+- **NIST's vectors are kept as they were generated, outside the formatter** (2026-12-11): folded, each case is hundreds of lines that no
+  one reads and every later change of a formatter touches.
 - **A refused certificate is named for what it is** (2026-12-11, agreed with the coordinating session). `identity::free_of_rsa` stays the
   one judgement, and `identity::refused_algorithm` only words it, so the two cannot come to differ on what is taken. Reason: an ML-DSA
   certificate refused as "RSA" sent Aonbharr looking for RSA that was not there.
