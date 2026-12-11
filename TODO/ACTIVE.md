@@ -40,7 +40,9 @@ the tag (COMPLETED.md).
     a byte of 0xBB at a number's start for 0 where `char` is signed; its one caller is under precise number parsing, which we never ask for, and
     hands it only text already scanned as a number. What was read in each file: `build/wt-move/build/char-sign-read.md`.
 - **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the whole suite as plain arm64 (`/root/dannan-plain.log`, ends in
-  DONE, 1955 expected); then the gate steps the mend calls for: check, release, the clang suites, the sanitizers on the agreement.
+  DONE, 1955 expected); then the format check of the changed files.
+- **Decided (the coordinating session, 2026-12-11):** no clang or sanitizer run on the build machines for the mend. 0.15.0 has had its one of
+  each, the maintainer's rule is once per release, and a finding is checked by the configuration that found it. The hosted jobs run theirs.
 - **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
   four CI failures on arm64; it is a step of every gate from now on. If all is clean, 0.15.0 goes on without another word: main and the tag to
   GitHub only until the forge is released, and the packages made again.
