@@ -26,11 +26,11 @@ project:
     other, and not starving the important work.
   kind: library
   status: alpha
-  version: "0.14.1"
+  version: "0.14.2"
   license: GPL-3.0-only
   repository: https://github.com/tomdionysus/dannan
   manifest: https://raw.githubusercontent.com/tomdionysus/dannan/HEAD/LLMS.yaml
-  checked_against: "0.14.1"
+  checked_against: "0.14.2"
   intent:
     goals:
       - Any node reaches any other, directly, through a hole punched in both NATs, or through a relay.
@@ -64,9 +64,10 @@ project:
       - Interfaces may change between minor releases. Within a minor release the ABI is kept.
       - Every node of a cluster must speak a wire version the others accept.
       - >-
-        Key exchange between nodes is X25519, which is not post-quantum. TLS
-        listeners use OpenSSL's default key exchange groups unless told
-        otherwise.
+        Key exchange between nodes is X25519 and node certificates are ES256,
+        neither of them post-quantum. TLS uses OpenSSL's default key exchange
+        groups unless told otherwise: those of OpenSSL 3.5, which Debian 13
+        has, prefer the hybrid X25519MLKEM768 and still accept a classical one.
 
 stack:
   name: The Tir stack
@@ -107,6 +108,7 @@ stack:
       description: A media filesystem.
       relationship: foundation-of
       repository: https://github.com/tomdionysus/macha
+      manifest: https://raw.githubusercontent.com/tomdionysus/macha/HEAD/LLMS.yaml
     - name: AthenaSIP
       description: A SIP server.
       relationship: foundation-of
