@@ -70,7 +70,11 @@ Run the test binaries rather than `ctest`. Hosted CI (`.github/workflows/ci.yml`
 header and format check, release builds with g++ and clang, ASan with UBSan,
 TSan, the installed package's consumer, coverage to Codecov, and the Debian
 packages, linted. CodeQL analyses each push to `main`, and weekly. Any step runs the same in a
-`debian:trixie` container: `tools/ci.sh <step>`. Locally, sanitizers run before
+`debian:trixie` container: `tools/ci.sh <step>`. A container started at a raised
+niceness needs `--cap-add SYS_NICE --userns=host`, or the deb step's suite fails on
+`Command.ItRunsAtItsNiceValue`: lowering a niceness takes that capability, and the
+kernel looks for it in the host's user namespace, which a Docker that remaps the
+container's root does not give. Locally, sanitizers run before
 a release, or to hunt a bug that cannot be pinned any other way. The compose bed proves level 0 through real NATs, once over a
 cluster key and once over certificates alone with a revocation: configure with
 `-DDANNAN_BUILD_COMPOSE_TESTS=ON`, then run `./build/dannan_compose_tests`
