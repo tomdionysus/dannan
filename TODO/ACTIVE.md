@@ -10,7 +10,12 @@ Last updated: 2026-12-11, 08:13Z by the build machines' clock.
   branch, and sends any symbol missing before the tag.
 - **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
   `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
-- **Next: step 8 and the gate**, below.
+- **Next, the gate on this branch's head, each part under its own claim, none run yet:** 1) the full suite, arm64 release, warnings as errors;
+  2) ASan with UBSan, then TSan (`SimClock.*` among it); 3) the fuzz targets run; 4) the docs target, not yet run over a866a00's and 0ff59f6's
+  comments; the format check over the whole tree, with Debian 13's clang-format seen to agree; the CI steps in a trixie container;
+  5) the report's figures (draft `build/wt-land/build/gate-report-0.15.0.md`). Then the private names out of this file and COMPLETED.md, the history
+  rewrite, put to the maintainer before any force push, and the tag (step 8).
+- `feature/admission` with `build/wt-atomic`, and `feature/transact` (both local only) go once their content is seen to be in this branch.
 - **The history rewrite is rehearsed** on a local clone without remotes, `build/rewrite/` (`replace.txt`, `rehearse.sh`, `compare.py`): 1456
   commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed. Outside TODO/ it changes one comment each in
   placement-vectors.txt and membership_agreed_test.cpp. Left: the strings the coordinating session's search found in four more files (asked),
