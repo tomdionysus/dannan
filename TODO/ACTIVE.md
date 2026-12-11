@@ -11,7 +11,8 @@ Last updated: 2026-12-11, 05:15Z by the build machines' clock.
   difference of the rule's old green and red trees, put on the head as a patch (`build/make_reds.sh`; trees in
   `/root/dannan-txn-src/reds/<name>`), and the concerned tests run on each (`red_queue.sh <queue> <red>...`, log
   `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
-  Queue `one`: d1red, s3red, a2red, p5broken; d1red is judged, as expected. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
+  Queue `one`: d1red, s3red, a2red, p5broken; d1red and s3red are judged, each failing its one expected
+  test and passing 424. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
   g1red (`build/hand_reds.py`), and the newer rules' (`build/new_reds.py`): gw1, gw2, gw3, sw1, sw2, sw3, fac1. Queue `three`, after it (`build/last_reds.py`, in place of the old
   s2broken and adbroken): seed1 (page and batch bounds 64 times larger: `SeedSending.TheJoiningNodeIsSent*`, `LongNames*`), ad1 (no
   settle, no `at_once`: `Admission.ASetChangedTwice*`, `NoMoreThanAtOnce*`), ad2 (an unfinished move left, an empty set taken:
@@ -525,6 +526,8 @@ once they are on apt.
 
 ## Decisions
 
+- **The upgrade page promises no way back from 0.15.0 (2026-12-11).** 0.14 cannot open a version 2 custody, and putting back an older
+  copy of the sealed counters could repeat a stamp. So docs/upgrading.md offers no rollback, rather than one nobody has tried.
 - **`dannan-custody ceiling` takes no lock (2026-12-11).** Every state file is replaced whole by a rename, so a read beside a running node
   sees whole files; taking the lock would write to the directory, and refusing would hide the ceiling of the node asked about.
 - **The HTTP client's connection shares its exchange's strand (2026-12-11)**, `ConnectorConfig::strand_per_stream` off. Reason: everything of
