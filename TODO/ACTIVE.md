@@ -1,25 +1,15 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 03:30Z by the build machines' clock.
+Last updated: 2026-12-11, 03:45Z by the build machines' clock.
 
-**In progress, one job on cores we hold:**
-- 0.14.2's gate, build-2 (claim to 06:00Z), `/root/dannan-0142-gate.sh`, log `/root/dannan-0142-gate.log` (ends in DONE). The
-  release suite passed (1447, one root skip) and `Http*` passed under ASan (02:46Z) and TSan (49, 03:12Z), both libraries shown
-  instrumented; the comparison with 0.14.1's library is running.
+**In progress, on no cores of ours:**
+- 0.14.2's packages: CI run 48706809203 on main (CodeQL 48706809177).
 
-**Next, in order (the coordinating session, confirmed 2026-12-11: the gate, the staging, then 0.15.0):**
-1. **0.14.2**, the HTTP server's two faults alone. Branch `fix/http-places` (e29872a, local only) in `build/wt-http`, from main at
-   1127f40. Fixes, tests, CHANGELOG, version numbers and `LLMS.yaml` are done; red as expected on 0.14.1's code (13 of 40
-   `HttpServer.*`), 40 of 40 with the fixes.
-   - Left of the gate: abidiff, the soname and the exported symbols against 0.14.1's; the one root skip run once as nobody. Then
-     release the cores.
-   - **Nothing about it is pushed until the gate has passed, `feature/crypto-ports` and `feature/http-upgrade` included**, as both
-     hold its commits. Then in one go: push to both remotes, tag (the message is in `build/wt-http/build/tag-0.14.2.txt`, and says the
-     ABI is 0.14.1's, so abidiff first), main forward. The packages come from ci.yml's `deb` jobs, which take the version from the
-     tag, so the tag goes with main or before it.
-   - Stage both architectures in `tomcully-apt/incoming/dannan/0.14.2/`; send the sha256s and the comparison to the coordinating
-     session; flag the maintainer to publish apt; tell Aonbharr; merge main into develop and this branch; record it in COMPLETED.md;
-     remove the merged branch from both servers.
+**Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
+1. **0.14.2 is tagged** (e29872a; tag and main on both remotes, 03:35Z; COMPLETED.md). Left: take the two `deb` artefacts, stage both
+   architectures in `tomcully-apt/incoming/dannan/0.14.2/`; send the sha256s to the coordinating session; flag the maintainer to
+   publish apt; tell Aonbharr; merge main into develop and this branch. `fix/http-places` was never pushed, so no branch is left on
+   either server. What was held back with it may now be pushed.
 2. **The deadline and the clock: done** (6bc90cb, ad38dc1, local; COMPLETED.md). Left: both onto `build/wt-atomic`, where `Run`
    differs. The two HTTP fixes passed on this branch in the same build (`Http*`, with 41 `HttpServer.*`).
 3. **The mends in `build/wt-atomic`**, all written: built together, the tests concerned run, the full suite once, and the
@@ -65,7 +55,7 @@ gate whole; the debs are staged and the maintainer is told, and nothing is publi
 this session.
 
 **In progress: 0.15.0 (P0).** Branch `feature/crypto-ports`, in `build/wt-crypto`; pushed
-to origin and forge up to 5af5355, the rest local until 0.14.2 is out. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
+to origin and forge. Done (COMPLETED.md): steps (c1) to (c5), 2, 3 (the TLS policy), step
 4's Ports commit, the partition reading (a4ef1b9), and the clock-default removal (05d2a0f; gate on build-1 1552 ran, 1552 passed;
 Dagda and the coordinating session told 2026-12-08, the coordinating session relays to Ilmarinen
 and the rest).
@@ -115,8 +105,7 @@ and the rest).
 4. **Atomic commit across replica sets** (item 26; Decisions, "0.15.0 grows"). Customers: Mimir, Kvasir, Ath, Lir.
    Design: [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), whose newest copy is in `build/wt-atomic`, as is the agreement
    design's. Both hold the reasons for what follows.
-   - **The deadline and the hybrid clock's refusal: done** (COMPLETED.md). Owed to the coordinating session: the fix's size and the
-     three tests whose rule changed.
+   - **The deadline and the hybrid clock's refusal: done** (COMPLETED.md); the coordinating session is told.
    - **Written, documented and merged, local only:** `transact()`, `Transaction`, finishing, older wins, the `Registers` calls and the
      proof, in `feature/transact` (6e34e3b) and, with later fixes, `feature/admission` (d5deebd), in `build/wt-atomic`.
    - **d5deebd is not green: 256 passed, 11 failed.** Every cause is known and its mend written there, uncommitted and not built:
@@ -289,7 +278,7 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
-- **Ilmarinen, Manannan, Aonbharr**: 0.14.2.
+- **Ilmarinen, Manannan, Aonbharr**: 0.14.2 on apt.
 - **Lir**: atomic commit (0.15.0), then the prefix guard and the fanout item (0.16.0; it builds nothing until they ship); the
   helper's retire command and DTLS/UDP after them.
 - **Mimir**: atomic commit and node admission (0.15.0); the Registers slot function (0.16.0);
@@ -336,7 +325,7 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
 - ChildProcess.ChildrenStartOnManyThreadsAtOnce, a TSan hang (CI run 44116803795).
 
 **Told by or owed to other sessions**
-- The coordinating session: the 0.14.2 report (item 1 above), then the readiness answer's design, then word of a green head.
+- The coordinating session: 0.14.2's sha256s, then the readiness answer's design, then word of a green head.
 - Mimir: **an answer on values of 512 MiB**, the maintainer's word being that Mimir takes what Redis takes. `max_value` is 256 MiB,
   compiled in (agree/wire.h); a session's `max_message_bytes` is 128 MiB and its outbound bound 120 MiB, the node's to set; an accept
   goes whole, a fetch in 1 MiB pieces; a space serves one request at a time. So settings alone cannot do it. On 0.14.1, 8 MiB commits
@@ -389,6 +378,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
    **A readiness answer beside `/health`** (from Ilmarinen, the same day). `/health` is answered before the limit is checked, so a
    full server stays up in a load balancer. Proposal owed: `/health` stays liveness, as one that failed under plain load would take
    every node out at once; a separate answer says whether the server has room.
+   **A counter of requests refused at the in-flight limit** (Ilmarinen's figures, through the coordinating session, 2026-12-11),
+   readable beside the in-flight count and the limit. Done with the bound per client and the readiness answer.
 1. **`dannan::ssh`. On hold, with no consumer.**
    - What it would be:
      - RFC 4253 transport;
@@ -471,10 +462,9 @@ once they are on apt.
 
 ## State
 
-- **Releases:** 0.14.1 is the last release, on apt for both architectures; 0.14.2 is at its gate. 0.13.x stays on Debian's Boost
+- **Releases:** 0.14.2 is the last release, its packages being built; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
-- **Worktrees,** under `build/`: `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`, local past 5af5355 until 0.14.2 is
-  out); `wt-atomic` (`feature/admission`, local only, uncommitted mends); `wt-upgrade` (`feature/http-upgrade`); `wt-0142` (the held
+- **Worktrees,** under `build/`: `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only, uncommitted mends); `wt-upgrade` (`feature/http-upgrade`); `wt-0142` (the held
   recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
@@ -493,7 +483,7 @@ once they are on apt.
   added to each way it can end. 5af5355, which describes the fault and is on both servers, stays as it is, with no rewrite for it (the
   coordinating session).
 - **0.14.2 carries the HTTP server's two fixes alone, ahead of 0.15.0's work** (the coordinating session, 2026-12-11), because services
-  on 0.14.1 are exposed to the first. For the same reason nothing about it is pushed before its gate has passed.
+  on 0.14.1 are exposed to the first. For the same reason nothing about it was pushed before its gate had passed.
 - **The `AppliedWindow` rework keeps its spans in 0.15.0** (2026-12-11): every rule of it has a test that fails without it. Its limit, a
   false "unknown" and never a double apply, is documented; Mimir's count of drops is weighed for 0.16.0.
 - **The hybrid clock refuses once it is too far ahead** (the maintainer, 2026-12-11: "Refuse (Recommended)"). Once its stamp would be
