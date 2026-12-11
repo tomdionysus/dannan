@@ -85,8 +85,8 @@ void Membership::load() {
   }
   std::erase_if(_nodes, [&](const auto& item) DANNAN_REQUIRES(_mutex) {
     const auto& node = item.second.record;
-    return std::any_of(_resets.begin(), _resets.end(), [&](const auto& held) {
-      const auto& reset = held.second;
+    return std::any_of(_resets.begin(), _resets.end(), [&](const auto& entry) {
+      const auto& reset = entry.second;
       return reset.matches_endpoint(node.host, node.port) && reset.matches_node(node.id) && node.seen_unix_ms <= reset.reset_unix_ms;
     });
   });

@@ -315,8 +315,8 @@ TelemetryStore::TelemetryStore(identity::NodeId self, identity::NodeId boot, con
     }
     for (auto& record : records) {
       const auto node = record.node_id();
-      const auto held = _persisted.find(node);
-      if (held == _persisted.end() || held->second.observed_unix_ms() < record.observed_unix_ms()) _persisted[node] = std::move(record);
+      const auto found = _persisted.find(node);
+      if (found == _persisted.end() || found->second.observed_unix_ms() < record.observed_unix_ms()) _persisted[node] = std::move(record);
     }
   } catch (const std::exception& error) {
     // Observational state only: a corrupt file never blocks a start.
