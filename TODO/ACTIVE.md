@@ -6,7 +6,6 @@ Last updated: 2026-12-11, 07:14Z by the build machines' clock.
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-  Left: remove the merged local branches and worktrees after a check (`landing`, `fix/sealed-counters`, `wt-ceiling`; `wt-atomic` after step 6).
 - **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, on this branch's head, head 68b1a45. Commits: 3e814ee and 619edd1, marked work
   in progress, to become one with fbbc08a (Doxygen told that `DANNAN_API` is nothing); 96a0be1, LLMS.yaml with transactions, admission and the
   exports; 68b1a45, no machine named in the tests' comments.
@@ -432,7 +431,7 @@ once they are on apt.
 
 - **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
-- **Worktrees,** under `build/`: `wt-land` (`feature/exports`, see "In progress"); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-ceiling` (`feature/ceiling`, local only); `wt-0142` (the held
+- **Worktrees,** under `build/`: `wt-land` (`feature/exports`, see "In progress"); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-0142` (the held
   recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
