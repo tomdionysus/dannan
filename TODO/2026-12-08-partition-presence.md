@@ -10,9 +10,9 @@ the vote is given up first"). This version replaces it.
 ## What happened
 
 a private project's trainer used `Nodes::partition()` to refuse a step on the minority side of a split.
-build-3 ran alone for 5.5 hours and was refused the whole time. build-2 and build-4 had been
-stopped on purpose, and both logged "health is draining" before they stopped. build-1 was
-not running. There was no split, but build-3 read 1 of 4 reachable, a minority.
+Node A ran alone for 5.5 hours and was refused the whole time. Nodes B and C had been
+stopped on purpose, and both logged "health is draining" before they stopped. Node D was
+not running. There was no split, but node A read 1 of 4 reachable, a minority.
 
 There is no minority without a split. The reading was wrong, not the user who acted on it.
 
@@ -111,7 +111,7 @@ join nodes, and return nodes, to a whole cluster. The document does not try to c
 
 ## What the reading says
 
-A single `majority` flag cannot say what happened to build-3: alone, with every other member
+A single `majority` flag cannot say what happened to node A: alone, with every other member
 gone on purpose, the cluster is whole. The reading becomes one of four:
 
 - **whole**: every voting member is reachable. There is no split.
@@ -179,7 +179,7 @@ Tests first, each written from this document and seen to fail before the code.
 
 Simulation tests cover the split cases end to end: drain then split, a drain cancelled during a
 split (recorded as the known limit, not fixed), a long split with the timeout set (recorded as
-its stated cost), and build-3's night.
+its stated cost), and node A's night.
 
 ## Decided (the maintainer, 2026-12-08, asked interactively)
 
