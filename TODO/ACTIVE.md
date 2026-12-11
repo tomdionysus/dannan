@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 07:02Z by the build machines' clock.
+Last updated: 2026-12-11, 07:14Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -12,10 +12,14 @@ Last updated: 2026-12-11, 07:02Z by the build machines' clock.
   exports; 68b1a45, no machine named in the tests' comments.
   - Done: the interface marked and the rest hidden; the check, called by `tools/ci.sh`'s `release` and `clang` steps; docs/packaging.md,
     the CHANGELOG, LLMS.yaml (its checker passes); `head.cpp` read; the docs target passes without a warning.
-  - Building on build-1 since 06:54Z, warnings as errors (claim "exports", `/root/dannan-exports/build/exports.log`, ending DONE; script
-    `build/exports-run.sh <filter>`): every target, the check, then the concerned tests.
-  - Left, in order: mend what the tests, tools or examples cannot link, and any -Wattributes; the fuzz targets' build; the check seen to
-    fail on an internal export; the package step, whose consumer links the installed library. `build/wt-atomic` can go once this has landed.
+  - The first whole build (113 of 225) failed to link four programs, and the check failed on real internals, so it is seen red. Mended in
+    cfb97ef: 24 functions the marking had missed (a defaulted `{}`, a `span<.., N>`), and Boost.JSON, which libdannan carries for the stack
+    (`dannan/json/json.h`), exported. `build/unmarked.py` lists the functions left unmarked: only `detail`, templates and the fuzz harness.
+  - Building again on build-1 since 07:07Z, warnings as errors (claim "exports", `/root/dannan-exports/build/exports.log`, ending DONE;
+    script `build/exports-run.sh <filter>`): every target, the check, then the concerned tests.
+  - Left, in order: what that run shows; the fuzz targets' build; the package step, whose consumer links the installed library; then the
+    commits made one, landed, and Dagda told: it links all its targets, tests and fuzzers against the branch and sends any symbol missing
+    before the tag. It uses no `detail`, no listen or http header and no Boost.JSON. `build/wt-atomic` can go once this has landed.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
@@ -295,9 +299,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   compiled in (agree/wire.h); a session's `max_message_bytes` is 128 MiB and its outbound bound 120 MiB, the node's to set; an accept
   goes whole, a fetch in 1 MiB pieces; a space serves one request at a time. So settings alone cannot do it. On 0.14.1, 8 MiB commits
   in 0.6 s on loopback and 64 to 512 MiB fail at its deadline, cause unknown; it was asked to try 64 MiB with `agree.first_round` at 10 s.
-- Dagda, Kvasir and Mimir, once proven: a store keeps `AcceptorState::set_version` and gives states stored before 0.15.0 their slot's
-  `served` version. Hosted systems that transact: when to call `txn_sweep()`. All: `HlcClock::now()` can refuse, an `HlcClock` of their
-  own supplies `out_of_bounds()`, and `move_hold`.
+- Dagda, Kvasir and Mimir were told on 2026-12-11 of `set_version`, `replaces`, `txn_sweep()` and `out_of_bounds()`. Mimir still owes the 64 MiB
+  run. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
 
 ## After 0.15.0
 
@@ -536,6 +539,11 @@ once they are on apt.
   From then on the old set serves no change, so it can forget nothing a joining node holds from that move. It costs one
   more round trip per move that brings nodes in. The other ways need the ballot of the committed move in every slot record
   and on the wire, or a forget() that knows of nodes outside its set.
+- **A state stored before 0.15.0 gets its `set_version` once, durably, before its slot's record can change (2026-12-11, Dagda's question).**
+  Worked out at each load it would take a later set's version after a move and count again, the fault the version is there to stop; and
+  at a name's first load is too late for a name not loaded before the move. The contract and the CHANGELOG say so.
+- **libdannan exports Boost.JSON (2026-12-11)**: `json.h` promises its compiled part to the whole stack, and a second copy in a host is what
+  that avoids. `encoding::detail`'s three helpers are exported too, as public templates call them from the host.
 - 2026-12-10, a name's state counts only for the set it was accepted under (`AcceptorState::set_version`). Safe, as a
   committed move puts every live name on a majority of its new set. A version on the state, not a ballot on the slot's
   record: a write taken by a node cut off on the old set may have a ballot above the move's. The acceptor applies it, so the
