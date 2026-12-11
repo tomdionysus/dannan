@@ -111,6 +111,11 @@
   and has been put right still judges it against members that went silent meanwhile, by the offsets it
   measured while it was wrong. While those are more than half of the roster it issues no stamp, though
   its clock is right. Restarting the node clears it. To be mended in 0.16.0 (Lugh).
+- **Known limit in 0.15.0, found by reading the code, not yet shown in a test:** a node that lost its state may
+  not get through `Agreement::recover()` while a slot is in the middle of its second or a later move, to a
+  set without that node. The recovery ends at its deadline saying that the slot was not caught up, and the
+  node goes on refusing to vote; no value is lost. Any other call on that slot finishes the move, and the
+  next recovery then gets through. To be mended in 0.16.0.
 - `dannan-ca`, `dannan-node`, `dannan-custody` and `dannan-bench` use the stack's Suite: CA and
   node keys are ML-DSA-65.
 - Added: `Context::identity().derive_local_v1(label)`, the node-local key as 0.14 derived it
