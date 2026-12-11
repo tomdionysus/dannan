@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/limits.h"
@@ -59,6 +60,7 @@ struct Response {
 namespace detail {
 struct Connection;
 }
+class UpgradedStream;
 
 /// One request and its answer (0.13.0). Every member may be called from any thread; the work is
 /// done on the connection's strand, and every completion is posted there, never called inline.
@@ -134,6 +136,23 @@ class Exchange : public std::enable_shared_from_this<Exchange> {
   void write(std::string piece, std::function<void(bool ok)> ready);
   /// Ends a streamed answer.
   void end();
+
+  /// Answers 101 Switching Protocols and hands the connection over to `protocol`, one the request
+  /// offered (0.15.0; dannan/http/upgrade.h, RFC 9110 7.8). `headers` go with the 101, and the default
+  /// headers; its Upgrade and Connection are the core's. `done` is posted to `executor` once, and so
+  /// is every completion of the stream it is given. Bytes the client sent after its request are the
+  /// stream's first.
+  ///
+  /// Refused, nothing has been sent and the exchange is still to be answered: Fault::invalid when the
+  /// request is not HTTP/1.1, its Connection does not say Upgrade, or it did not offer `protocol`;
+  /// Fault::refused when its body has not been read to the end, or it was answered already;
+  /// Fault::unavailable when the server is stopping. Fault::unavailable too when the 101 could not be
+  /// written, and the connection is then gone.
+  ///
+  /// Once changed, the connection is no longer among ServerOptions::in_flight and the route's bounds
+  /// are over: the stream's reads and writes have deadlines of their own. Server::stop() ends it.
+  void upgrade(std::string protocol, Headers headers, boost::asio::any_io_executor executor,
+               std::function<void(contract::Outcome<std::shared_ptr<UpgradedStream>>)> done);
 
  private:
   friend struct detail::Connection;

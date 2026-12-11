@@ -26,6 +26,7 @@
 #include "dannan/dns/resolver.h"
 #include "dannan/http/requester.h"
 #include "dannan/http/server.h"
+#include "dannan/http/upgrade.h"
 #include "dannan/listen/connector.h"
 #include "dannan/listen/limits.h"
 
@@ -52,7 +53,7 @@ struct ClientOptions {
 /// An HTTP/1.1 client. Each exchange looks its host up through `resolver` (the addresses it
 /// returns, in order, never asking twice), dials each in turn past the refused prefixes, takes the
 /// handshake for https, sends the request and reads the answer, all within the caller's deadline;
-/// the connection closes after. Thread-safe.
+/// the connection closes after, unless upgrade() changed its protocol. Thread-safe.
 ///
 /// @code
 /// http::Client client(executor, resolver, {});
@@ -61,11 +62,12 @@ struct ClientOptions {
 ///   if (out.ok()) use(out.value.status, out.value.body);
 /// });
 /// @endcode
-class Client final : public Requester {
+class Client final : public Requester, public Upgrader {
  public:
   /// @param resolver looks hosts up; it must outlive the client.
   Client(boost::asio::any_io_executor executor, dns::Resolver& resolver, const contract::TimeSource* time, ClientOptions options = {});
-  /// Exchanges still in flight end as the connector's connections close.
+  /// Exchanges still in flight end as the connector's connections close, and so does every stream
+  /// upgrade() gave, its calls told Fault::unavailable.
   ~Client() override;
   /// Not copyable.
   Client(const Client&) = delete;
@@ -78,6 +80,11 @@ class Client final : public Requester {
   /// (nothing answered: no address connected, or the handshake failed), timed_out.
   void send(ClientRequest request, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
             std::function<void(contract::Outcome<ClientResponse>)> done) override;
+
+  /// As send(), asking the server to change protocol (0.15.0; Upgrader::upgrade). Redirects are
+  /// followed as ClientOptions::redirects says, each asking again.
+  void upgrade(ClientRequest request, std::string protocol, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+               std::function<void(contract::Outcome<ClientUpgrade>)> done) override;
 
   /// @cond internal
   struct Core;

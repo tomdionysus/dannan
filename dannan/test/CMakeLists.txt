@@ -52,6 +52,7 @@ add_executable(dannan_tests
   http_forms_test.cpp
   http_server_test.cpp
   http_static_site_test.cpp
+  http_upgrade_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
   listen_prefix_test.cpp
