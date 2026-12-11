@@ -11,7 +11,7 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
   is the first step: one that stays green does not cover the order, and the order is written.
 - Of the 54, 26 have such a test, in part at least; 28 have none, or only a sweep. Numbers are never reused, so later rows are out of order.
 - "None seen" means no title suggests it. The test file is read before anything is written.
-- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then section 8's lists.
+- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then sections 7 to 9.
 - **An order that is red on the code as it is stops the work** and is told to the coordinating session before any mend.
 - **Cost:** for each rule only the changed file is compiled, into a small program of the agreement's tests, on one claimed core, and only that
   order's test is run. The changes are patches under `build/`, never a switch in the product. The whole suite runs once, at the end.
@@ -140,9 +140,38 @@ A draft, not yet sent to the coordinating session. "Has" is by title, as above.
 Looked at and no finding: `fetched_piece()` sends an accept however old its promises are. It may: only the collecting of promises is
 bounded, as a complete majority always meets a recovery's read (the register layer's design, "What 0.15.0 changes, and why").
 
-## 8. Still to be listed
+## 8. Recovery, seeding, repair and transactions (`agreement.cpp`, read from the pager to its end)
 
-- `agreement.cpp` from `recover()` on: the recovery's steps, anti-entropy and the transactions' driver. Up to the pager it is section 7's.
+A draft, not yet sent. "Has" is by title; those marked "read" had the test's body read.
+
+| # | Order | Rule taken out | Has |
+|---|---|---|---|
+| 78 | A slot moved once already; its next move, to a set without the recovering node, is accepted but unsettled at every replica paged; nobody else calls the slot | the recovery finishes a move it finds, whatever set the slot was in before | None: `Recovery.AMoveLeftUnfinishedIsFinished` (read) moves from the genesis set only. **May be red on the code as it is**, see below |
+| 79 | The recovery's read finishes a move that brings names no page listed | the slot is paged again after it | None seen |
+| 80 | The slot moves between the recovery's pages and its read | it is paged again, until the deadline | None seen |
+| 81 | The only replica that heard of a move out of this node's set is the lost node | the record of the other set is kept before the node votes | `Recovery.ASlotMovedOnTheLostNodesVoteStaysMoved` (read) |
+| 82 | A move's promise given in an empty slot is forgotten in the restart | a slot with no names is caught up once too | `Recovery.ATransferPreparedBeforeARestartLosesNoWrite` (read) |
+| 83 | The record stops being the settled one between a seeding's page and its values | each load looks at the record again | `SeedSending.NothingIsSentFromARecordThatIsNotSettled`, in part |
+| 84 | A notice arrives while its slot is being repaired | the digest differs again at the next round, and the name is told | None seen |
+| 85 | An owner stops after each step: the record and first part laid, each other part, the decide, each resolve, the clear | all or nothing, by the record | `TransactionProof.AnOwnerThatDiesAtAnyStepLeavesAllOrNothing` and the stepwise one |
+| 86 | A lock is taken with its answers lost; another aborts and resolves it; the lock is tried again | an intent no longer there is not taken for locked | None seen |
+| 87 | The same for the first part, with the record cleared in between: the record is laid anew | a new record holds no reader's floor; to be settled by reading whether a read's stamp can then be above the commit's | None seen |
+| 88 | The commit is taken with its answers lost; another finishes and clears the record; the decide is tried again | a record gone after a commit was proposed is told as unknown, not as aborted | `Stepwise.AnUnknownOutcomeIsSettledByTheRecordOrNotAtAll`, in part |
+| 89 | A reader's floor and the commit meet at the record, in either order | the commit's stamp is worked out in the change, above the floor | `TransactionProof.ACommitOnItsWayGoesAboveASnapshotThatReadsItsRecordFirst`, one order of the two |
+| 90 | One part of a committed transaction cannot be resolved | a committed record stays until every intent is resolved | `Finishing.ARecordStaysUntilEveryPartIsResolved` |
+| 91 | An older and a younger transaction each hold what the other wants | the younger waits, the older aborts | `OlderWins.*`, each half alone |
+| 92 | A record's name is being forgotten as a late lock lays a value there | only names still absent are buried | None seen |
+| 93 | A slot moves between any two steps of a transaction | each step begins at the newest set known | `Moves.*` |
+| 94 | A sweep meets a record name that is only promised | it is left alone | `Sweep.ANameOnlyPromisedIsLeftAlone` |
+
+**78, by reading only.** `SlotPager::gather()` passes over a pending move to a set without this node, so with every replica pending there is no
+record and the genesis set is asked. A refusal starts the finishing of a move only where its `pending_from` is the set asked
+(`caspaxos.cpp:609`), which after an earlier move it is not. The recovery would then page again until its deadline and say that the slot was not
+caught up, and the node would go on refusing to vote. No value is lost, and any other call on the slot, `Admission`'s included, finishes the move
+and lets the next recovery through. To be shown in a test before anything is mended.
+
+## 9. Still to be listed
+
 - Transactions: the lock, the decide and the apply, each with its owner stopped between, and a slot moved between.
 - Admission, the decided store, merge writes, isolation, and the node simulations: each has a sweep, and each sweep's cases are read from its
   own code before they are listed.
