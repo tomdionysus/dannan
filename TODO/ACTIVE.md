@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 07:17Z by the build machines' clock.
+Last updated: 2026-12-11, 07:24Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -9,22 +9,29 @@ Last updated: 2026-12-11, 07:17Z by the build machines' clock.
 - **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, rebased on this plan after each change of it, so its commits are named by
   subject. "Hide every symbol but the interface", "Export step: CI's check and the docs", "Mark what the first pass missed, and export the
   Boost.JSON the library carries" and "Read DANNAN_API as nothing in the documentation" become one commit. Beside them: LLMS.yaml's two, "Name no
-  machine in the tests' comments", "Name no wire version in dannan-node's comment".
+  machine in the tests' comments", "Name no wire version in dannan-node's comment", "Call the library package libdannan0.15, and the documents'
+  version 0.15.0", "Say in the CHANGELOG how a program and a cluster move to 0.15.0".
   - Done: the interface marked and the rest hidden; the check, called by `tools/ci.sh`'s `release` and `clang` steps; docs/packaging.md,
     the CHANGELOG, LLMS.yaml (its checker passes); `head.cpp` read; the docs target passes without a warning.
   - The first whole build failed to link four programs, and the check failed on real internals, so it is seen red. Mended: 24 functions the
     marking had missed, and Boost.JSON, which libdannan carries for the stack (`dannan/json/json.h`), exported.
   - Building again on build-1 since 07:07Z, warnings as errors (claim "exports", `/root/dannan-exports/build/exports.log`, ending DONE;
-    script `build/exports-run.sh <filter>`): every target, the check, then the concerned tests. At 89 of 197 at 07:17Z.
+    script `build/exports-run.sh <filter>`): every target, the check, then the concerned tests. At 136 of 197 at 07:23Z, no warning so far.
   - Left, in order: what that run shows; `build/exports-more.sh` in the same tree (the fuzz targets' build, the check against small libraries
     that each export one wrong thing, and the package step, whose consumer links the installed library; log `build/more.log`); then the
     commits made one, landed, and Dagda told: it links all its targets, tests and fuzzers against the branch and sends any symbol missing
     before the tag. It uses no `detail`, no listen or http header and no Boost.JSON. `build/wt-atomic` can go once this has landed.
-- **The packages' trial** runs on build-2 since 07:16Z (claim "packages", `/root/dannan-trial/trial.log`, ending DONE; script
-  `build/wt-land/build/packages-trial.sh <x.y.z>`). **Found before it got there: `debian/control` still names the library package
-  `libdannan0.14`** (two places), so this run is expected to stop at `tools/build-deb.sh`. To mend with the version strings, then run again.
+- **The packages' trial** runs on build-2 since 07:18Z (claim "packages", `/root/dannan-trial/trial.log`, ending DONE; script
+  `build/wt-land/build/packages-trial.sh <x.y.z>`; it builds Boost first). A first run was stopped: `debian/control` still named the library package
+  `libdannan0.14`; mended on `feature/exports`, with the version strings of README, docs/building.md and docs/packaging.md.
 - **The upgrade's trial** is written, not run: `build/wt-land/build/upgrade-trial.sh`, docs/upgrading.md's commands in order on two nodes
-  that 0.14.2 made and ran, from packages unpacked side by side. It waits for 0.15.0's packages, and is also the ceiling's remainder.
+  that 0.14.2 made and ran, from packages unpacked side by side. It waits for 0.15.0's packages and its `dannan-node`, and is also the
+  ceiling's remainder. On build-2, in `/root/dannan-trial`: the script, `old/` (0.14.2's packages unpacked) and `old-node`; wanted there: `new/`
+  (from `debs/`) and `new-node` (build-1's `build/rel`). Run it as root; log `upgrade.log`, ending DONE.
+- **The history rewrite is rehearsed** on a local clone without remotes, `build/rewrite/` (`replace.txt`, `rehearse.sh`, `compare.py`): 1456
+  commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed. Outside TODO/ it changes one comment each in
+  placement-vectors.txt and membership_agreed_test.cpp. Left: the strings the coordinating session's search found in four more files (asked),
+  and how Ilmarinen carried the commit ids that the notes cite (asked), as filter-repo maps those in messages alone.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
@@ -167,7 +174,7 @@ and the rest).
      `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step.
      0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. The wire, the algorithms and the
      standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. What steps 4 to 7 add is on
-     `feature/exports`. Left: the version strings (also README, docs/building.md, docs/packaging.md), and the whole read before the tag.
+     `feature/exports`. Left: its `version` and `checked_against`, and the whole read before the tag.
      Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
      integration route, contract, outside standard with honest conformance (the cryptographic
      ones included), package, dependency, component and document, with real limits and non-goals,
@@ -184,8 +191,8 @@ and the rest).
      intel versions of all the packages - and all the versions of all the packages"; relayed, rules in
      `../private-project/build/intel-packages-order.md`). Dannan's published versions all have them.
      The workflow is written (`.github/workflows/packages.yml`, docs/packaging.md) and has never run: its
-     commands are tried in a debian:trixie container on a claimed Pi before the tag (`build/wt-land/build/packages-trial.sh 0.15.0`, written,
-     not run: wants a bundle with a branch `trial` beside it, leaves the tests to the gate), and it can be
+     commands are tried in a debian:trixie container on a claimed Pi before the tag (under way, at the top: the script
+     wants a bundle with a branch `trial` beside it, and leaves the tests to the gate), and it can be
      started only once it is on the default branch. Its artifact is copied to tomcully-apt/incoming.
    - The repin notes say that other projects' simulated tests may change timing (efe1126).
    - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
