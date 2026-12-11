@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:13Z by the build machines' clock.
+Last updated: 2026-12-11, 13:20Z by the build machines' clock.
 
 **In progress:**
 - **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 is under way. The gate
@@ -11,11 +11,12 @@ Last updated: 2026-12-11, 13:13Z by the build machines' clock.
 1. CI green on develop, read to its end; a failure is told to the maintainer with its cause.
 2. Main and the annotated tag `0.15.0` pushed to GitHub; CI and CodeQL read to their ends on main; the run list looked at once for
    Dependabot's own runs.
-3. The arm64 packages built from the tag (build-1 is claimed for it), staged in `../tomcully-apt/incoming/dannan/0.15.0/`, and tried with
+3. The arm64 packages, building now on build-1 (`/root/dannan-trial`, claim "debs") from 53315683, the commit to be tagged; thrown away if CI
+   fails. Staged in `../tomcully-apt/incoming/dannan/0.15.0/`, and tried with
    `build/wt-land/build/packages-trial.sh 0.15.0` and `upgrade-trial.sh`, and `build/kept-ceiling/sealed/`. The amd64 ones by
    `packages.yml`, started by hand with the version once main has it. Their sha256s to the coordinating session.
-4. The gate report and the tag note (`build/wt-land/build/gate-report-0.15.0.md`, `tag-note-0.15.0.md`) filled, their old ids put through
-   the map, and sent; the maintainer flagged to publish apt.
+4. The gate report and the tag note (`build/wt-land/build/gate-report-0.15.0.md`, `tag-note-0.15.0.md`; new ids in both, the tag's and the
+   packages' lines left to fill) sent; the tag's message is `build/tag-msg-0.15.0.txt`; the maintainer flagged to publish apt.
 5. The forge, only at the coordinating session's word (its nodes are in maintenance): no local ref at an old id, `build/rewrite/push.py
    forge`, then `--do`; then develop, main and the tag on top. A fresh clone searched with `names.py`; checkout-7 compared again.
 6. Merged branches removed from both servers, `feature/crypto-ports` among them.
@@ -381,6 +382,9 @@ once they are on apt.
 
 ## Decisions
 
+- **`issuing()` false for a ceiling far ahead does not hold the tag (2026-12-11, with the coordinating session):** it costs availability on one
+  node and neither loses nor repeats a stamp. A host that issues none asks `Nodes::clock_in_bounds()`; Mimir has that in its plan, with a
+  test first. The tag note says it.
 - **GitHub takes the rewritten history and 0.15.0 first, the forge at the coordinating session's word (2026-12-11):** its nodes are in
   maintenance, and GitHub does not depend on them. CI and CodeQL were off for the rewrite's push alone.
 - **0.15.0 is squashed by taking the branch's tree (2026-12-11):** develop's one commit of its own was the merge of 0.14.2, whose parents the
