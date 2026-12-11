@@ -4,6 +4,15 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0: an upgraded stream that kept its listener (2026-12-11)
+
+0d74ad3. Found by LeakSanitizer at the end of the gate's ASan run on 3be8e1f's code (1949 of 1949 passed; 466265 bytes in 1160 allocations
+left, all from http_upgrade_test.cpp); 0.15.0's own fault, as the upgrade is new in it. An ended `UpgradedStream` still held its
+`listen::Stream`, so its listener, the server's handler, the router and what each route captured: a route that keeps its streams kept itself,
+its listener and its server for good. `CarriedStream::finished()` lets the stream go. Red without it, under ASan on build-3:
+`HttpUpgrade.ARouteThatKeepsItsStreamsIsLetGoWithItsServer`, the other 26 upgrade tests passing and 95321 bytes leaked. Green with it: `Http*`,
+91 tests ran, 91 passed, and no leak (10:36Z).
+
 ## 0.15.0's gate: the release step on the final code (2026-12-11)
 
 0da54da, arm64, g++, warnings as errors, `tools/ci.sh release` in a fresh tree: 1952 tests of 235 suites ran, 1952 passed, none skipped, no
@@ -48,6 +57,7 @@ It shows that the symbols are there, no more: a scratch branch with a shim for t
 
 build-2, the code of 3be8e1f: 1949 tests of 234 suites ran, 1949 passed, no warning of ThreadSanitizer's. `SimClock.WaitsMayBe*`, which only TSan
 can judge, Lir's four split tests and the two `Recovery.MembersThat*` ran. The records' mend came after it: the suites it concerns run again.
+Again on 0da54da: 1952 tests ran, 1952 passed, no warning (10:03Z). The upgraded stream's mend came after that, so it runs once more.
 
 ## 0.15.0: the gate's fuzzing (2026-12-11)
 
