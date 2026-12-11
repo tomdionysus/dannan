@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:50Z by the build machines' clock.
+Last updated: 2026-12-11, 13:40Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on two things (2026-12-11).**
 
@@ -32,10 +32,10 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
 - The three live nodes are arm64 (the coordinating session), so it cannot have touched them; it has told every session, and no amd64
   package of 0.9.0 to 0.14.2 is built or signed meanwhile.
 - **Being proven** on build-1 (claim "debs", `/root/dannan-move`, log `/root/dannan-move.log` ending DONE, build directory `build-signed`),
-  in `build/wt-move` (branch `fix/move-high-bytes`, its script `build/move-run.sh`): `Reconfiguration.ATransferCarriesANameOfAnyBytes` is
-  written; the red run of it and of the whole suite with `-fsigned-char` is building. Line 902 is not mended yet.
-- **A second test to write** in `dannan/test/agree_registers_test.cpp`: names of every byte through `Registers`, written, read, their slots moved
-  by `Agreement::transfer()`, read from the new set, its nodes crashed and restarted with their state, read again.
+  in `build/wt-move` (branch `fix/move-high-bytes`, its script `build/move-run.sh`). Both tests are written, not committed:
+  `Reconfiguration.ATransferCarriesANameOfAnyBytes`, and `Registers.NamesOfAnyBytesLastThroughAMoveAndARestart` (every first byte, written,
+  read, moved, read on the new set, its nodes restarted, read again). The red run of the whole suite with `-fsigned-char` is building.
+  Line 902 is not mended yet.
 - **Lost values, by reading, to be shown in a test:** the move's accept goes to the old set as well and carries the name with no value, so every
   replica that takes it, the old set's included, replaces its copy at the move's ballot. Only one that missed the accept (down, or cut off) still
   has the value, and no read of Dannan's returns it. A lost name is left as a state with no value and a zero `changed_at`, which
