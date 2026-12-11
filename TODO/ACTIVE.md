@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:15Z by the build machines' clock.
+Last updated: 2026-12-11, 05:25Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -11,8 +11,9 @@ Last updated: 2026-12-11, 05:15Z by the build machines' clock.
   difference of the rule's old green and red trees, put on the head as a patch (`build/make_reds.sh`; trees in
   `/root/dannan-txn-src/reds/<name>`), and the concerned tests run on each (`red_queue.sh <queue> <red>...`, log
   `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
-  Queue `one`: d1red, s3red, a2red, p5broken; d1red and s3red are judged, each failing its one expected
-  test and passing 424. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
+  Queue `one` is done: d1red and s3red each fail their one expected test and
+  pass 424; a2red and p5broken did not compile (their old patches clash with the head: `Attempt::due`, an optional `met`), so they show
+  nothing and are made again by exact replacement, to run after queue `three`. Queue `two`, started by itself when `one` ends: m2red, s1broken, a3red, a2broken,
   g1red (`build/hand_reds.py`), and the newer rules' (`build/new_reds.py`): gw1, gw2, gw3, sw1, sw2, sw3, fac1. Queue `three`, after it (`build/last_reds.py`, in place of the old
   s2broken and adbroken): seed1 (page and batch bounds 64 times larger: `SeedSending.TheJoiningNodeIsSent*`, `LongNames*`), ad1 (no
   settle, no `at_once`: `Admission.ASetChangedTwice*`, `NoMoreThanAtOnce*`), ad2 (an unfinished move left, an empty set taken:
