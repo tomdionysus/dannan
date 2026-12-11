@@ -7,11 +7,11 @@
 
 #pragma once
 
-#include <cerrno>
 /// @file
 /// A FileSystem that refuses chosen operations under chosen paths, over any other (0.15.0, Dagda's
 /// ask): a permission refusal or a full disk injected, so a test needs neither chmod nor root.
 
+#include <cerrno>
 #include <cstdint>
 #include <vector>
 
@@ -31,18 +31,27 @@ enum Operations : uint32_t {
   renaming = 1u << 2,
   /// link(), refused when either name is under the fault's path.
   linking = 1u << 3,
+  /// remove().
   removing = 1u << 4,
+  /// list().
   listing = 1u << 5,
+  /// stat().
   stating = 1u << 6,
+  /// make_directories().
   making_directories = 1u << 7,
+  /// sync_directory().
   syncing_directories = 1u << 8,
+  /// sync_all().
   syncing_all = 1u << 9,
+  /// space().
   measuring_space = 1u << 10,
+  /// lock().
   locking = 1u << 11,
   /// What a directory without write permission refuses: every change to its entries.
   writing = opening_to_write | renaming | linking | removing | making_directories,
   /// What a directory without read and search permission refuses besides: every look inside.
   reading = opening_to_read | listing | stating,
+  /// All of them.
   every_operation = (1u << 12) - 1,
 };
 
@@ -50,8 +59,11 @@ enum Operations : uint32_t {
 /// (an errno), reported as the POSIX adapter reports it, with its ErrorClass. Without one given,
 /// an I/O error.
 struct Fault {
+  /// The path it is at, with everything under it.
   Path under;
+  /// What it refuses: Operations, or-ed.
   uint32_t operations = every_operation;
+  /// The errno it fails with.
   int code = EIO;
 };
 

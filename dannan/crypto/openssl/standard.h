@@ -7,6 +7,9 @@
 
 #pragma once
 
+/// @file
+/// The stack's own choice of algorithms, as one object for a program's root.
+
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/crypto/suite.h"
 
@@ -20,14 +23,19 @@ namespace dannan::crypto::openssl {
 /// `password_limits` is the ceiling a stored password's costs are held to before any are spent.
 class StandardSuite {
  public:
+  /// @throws std::runtime_error when the provider lacks an algorithm, std::invalid_argument when `identity` is not a
+  ///   signature EvpSigner makes.
   explicit StandardSuite(AlgorithmId identity = algorithm::ml_dsa_65, identity::Argon2Limits password_limits = {})
       : _signer(identity, _entropy),
         _verifier(identity),
         _passwords(_entropy, password_limits),
         _suite{_entropy, _exchange, _signer, _verifier, _frames, _kdf, _mac, _hash, _certificates, _passwords, {"X25519MLKEM768", "mldsa65"}, _kdf_v1} {}
+  /// Not copyable.
   StandardSuite(const StandardSuite&) = delete;
+  /// Not copyable.
   StandardSuite& operator=(const StandardSuite&) = delete;
 
+  /// The ports, valid for as long as this.
   const Suite& suite() const noexcept { return _suite; }
 
  private:
