@@ -48,8 +48,9 @@ enum class MemoryOwner : uint16_t {
 /// system reaches keeps the record). A system casts its own numbers to MemoryOwner; Dannan never
 /// reads meaning into them. A new system takes the next range after the last one here.
 inline constexpr uint16_t hosted_owner_base = static_cast<uint16_t>(MemoryOwner::hosted_first);
-/// Dagda: hosted_first + 1 to + 15 (its object payloads at + 1).
+/// Dagda's first: hosted_first + 1, its object payloads.
 inline constexpr uint16_t dagda_owners_first = hosted_owner_base + 1;
+/// Dagda's last: hosted_first + 15.
 inline constexpr uint16_t dagda_owners_last = hosted_owner_base + 15;
 /// Ilmarinen: from hosted_first + 16 (its piece cache), open at the top until a later system
 /// registers after it.
