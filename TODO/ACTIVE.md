@@ -67,7 +67,7 @@ the tag (COMPLETED.md).
 6. Merged branches removed from both servers, `feature/crypto-ports` among them.
 
 **Open questions:**
-- The two above.
+- Whether 0.14.3 is made for the moved names: the maintainer is asked once the mend is proven.
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
   cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
   the maintainer. The causes are in COMPLETED.md ("How a clock's ceiling gets far ahead"), the remedies in docs/guide/clocks.md.
