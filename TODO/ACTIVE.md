@@ -1,27 +1,31 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 03:55Z by the build machines' clock (about).
+Last updated: 2026-12-11, 04:10Z by the build machines' clock (about).
 
 **In progress:**
 - 0.14.2's packages: CI run 48706809203 on main (CodeQL 48706809177).
 - The mends' build, build-1, 2 cores claimed until 05:12Z: 070897f in `/root/dannan-txn` (d8310d6 lacked an include), by
   `/root/dannan-txn-run.sh <step> <filter or ->` (logs `build/t-<step>.log`, `-build.log`, `-run.log`; the step is `mends`, a build only).
   Next there: the tests concerned, then the whole suite.
+- `tools/ci.sh check` fails on an empty file list and prints its counts: done (aaa8f30; the old script passes in a tree without its .git,
+  the new one fails). Left: its count over 0.14.2's tree, for the staging report, as the Pi gate never ran this step.
 - In `build/wt-crypto`, not committed, two commits to be:
-  - `tools/ci.sh check` passed on an empty file list, as in a tree without its .git (Louhi's finding; ours had the fault). An empty list
-    now fails and the counts are printed. To show: a tree without .git, old green and new red (`build/ci/nogit`), and the real tree.
-    0.14.2's gate on the Pi never ran this step, so its format rests on hosted CI, whose log has no count: run the mended check over
-    0.14.2's tree and give the coordinating session the number with the staging report.
   - A refused certificate says what was found, RSA only where it is RSA (Aonbharr through the coordinating session, 2026-12-11):
-    `identity::refused_algorithm`. The tests are in the tree (`Certificate.ARefusedAlgorithmIsNamedForWhatItIs`,
-    `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`); the code and the CHANGELOG are in the tree too. On build-3,
-    2 cores claimed until 05:24Z, `/root/dannan-crypto`: red first with the old code and a stub (`build/refusal-red/`, laid over the
-    synced tree), then green with the tree as it is, by `/root/dannan-crypto-run.sh <step> <filter>`.
+    `identity::refused_algorithm`. Code, CHANGELOG and tests are in the tree (`Certificate.ARefusedAlgorithmIsNamedForWhatItIs`,
+    `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`). On build-3, 2 cores claimed until 05:24Z,
+    `/root/dannan-crypto`: the red build runs (step `refred`: the old code and a stub laid over the tree), then green with the tree as it is,
+    by `/root/dannan-crypto-run.sh <step> <filter>`.
   - Node-local counters whose write fails (Manannan, by reading, 2026-12-11; confirmed by reading): `SealedCounters::advance` throws and
-    yet reads back as moved, and the same advance tried again returns as durable with nothing written; `rekey` keeps the new key. Our own
-    caller is the hybrid clock's ceiling on a node with custody. Three tests are in the tree (`SealedCounters.AnAdvanceWhoseWriteFails*`,
-    `ANoteOutlives*`, `ARekeyWhose*`), the mend in `build/counter_code.py`, not applied: red with the refusal's green run, then green. Its
-    own commit, landed after atomic commit; the result to the coordinating session.
+    yet reads back as moved; the same advance tried again returns as durable with nothing written; `rekey` keeps the new key. In every
+    release from 0.8.0 to 0.14.2 (the file is the same in all). Our own caller is the hybrid clock's ceiling on a node with custody,
+    where `keep_ahead()` asks for the same value again each second while no stamp is issued. Three tests are in the tree, the mend in
+    `build/counter_code.py`, not applied: red with the refusal's green run, then green. **Agreed with the coordinating session: its
+    own commit, after atomic commit, red and green to it, and with it:**
+    - a test at the clock: a raise fails on the disk, is tried again for the same millisecond, and no stamp past the ceiling on disk is
+      issued; the same with a restart and the wall set back, no stamp twice;
+    - a test of a restart after a failed re-seal: the old key opens the file;
+    - the releases each fault is in, as known faults in the CHANGELOG, and what failed write leads there (a refused write, a full disk that
+      later has room). No 0.14.3 for it alone; one made for another reason takes it along.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2 is tagged** (e29872a; tag and main on both remotes, 03:35Z; COMPLETED.md). Left: take the two `deb` artefacts, stage both
@@ -514,6 +518,9 @@ once they are on apt.
 - **A refused certificate is named for what it is** (2026-12-11, agreed with the coordinating session). `identity::free_of_rsa` stays the
   one judgement, and `identity::refused_algorithm` only words it, so the two cannot come to differ on what is taken. Reason: an ML-DSA
   certificate refused as "RSA" sent Aonbharr looking for RSA that was not there.
+- **A sealed counter's held value moves only once its write is durable** (2026-12-11, agreed with the coordinating session), and a re-seal
+  keeps the old key until then. Reason: a caller refuses older state, or issues stamps, on the counter's word, and a value that is only in
+  memory is lost at the next start. A note stays readable at once, by its own contract.
 - **A check that finds nothing to check fails** (2026-12-11). Reason: `git ls-files` in a tree without its .git lists nothing, and the
   format step passed on it.
 - **The HTTP upgrade's shape** (settled 2026-12-10). `http::UpgradedStream` is a port, as `Requester` is, so a consumer tests against
