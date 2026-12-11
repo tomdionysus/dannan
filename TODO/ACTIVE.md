@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 12:33Z by the build machines' clock.
+Last updated: 2026-12-11, 12:35Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -18,8 +18,11 @@ Last updated: 2026-12-11, 12:33Z by the build machines' clock.
 1. The container's deb step read (docs passed in it, 12:10Z); 1953 of 1953, none left out. Then, in the same claim, check and docs on the rewritten
    head: queued on build-1 behind it, `/root/dannan-ci2/ci-container.log` (the bundle is `build/rewrite/ci-rewritten.bundle`).
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
-3. The history rewrite, put to the maintainer before any force push (step 8), with a second question that is in
-   `build/rewrite/README.txt`. It takes the private names out of these notes too.
+3. The history rewrite's force push to both servers: **approved by the maintainer, 2026-12-11, for when the deb step and the rewritten head's
+   checks have passed.** The branch is frozen at the commit that says this; `full.sh` is run on it, then `build/rewrite/push.py <server>` (checks
+   only; `--do` pushes, with a lease on each ref). CI and CodeQL are disabled before it and enabled after it. Then every local branch and
+   worktree here is moved to its new commit (`git reset --keep`), the map goes to Manannan and Lir within the hour, the ids to the
+   coordinating session. Dependabot's pull requests stay open (the maintainer); `build/rewrite/README.txt` says what to look at after.
 4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs built from the tag on the rewritten history, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
    `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told (draft:
    `build/wt-land/build/tag-note-0.15.0.md`).
@@ -436,6 +439,8 @@ once they are on apt.
   host must share one copy. A strong symbol of the same name is still refused.
 - **An unreleased fix for a fault usable against a running service stays on this machine until its release (2026-12-11, from the coordinating
   session),** with a bundle under `../backups`: the forge can be read without signing in, so a branch there is as public as on GitHub.
+- **The rewritten history is pushed to both servers before the tag (the maintainer, 2026-12-11)**, rather than 0.15.0 tagged on the old one
+  and its ids changed under whoever pins it. Dependabot's pull requests are left as they are.
 - **The rewrite is done by our own script, not filter-repo (2026-12-11, after Ilmarinen's):** filter-repo carries cited ids in messages
   alone, and the notes cite over a thousand. A commit that cites another is rewritten after it, whichever branch that one is on.
 - **Private projects are "a private project" in the history, example.net is example.net, and git.tomcully.com stays (2026-12-11, the
