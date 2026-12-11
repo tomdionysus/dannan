@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:22Z by the build machines' clock.
+Last updated: 2026-12-11, 05:35Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -25,18 +25,21 @@ Last updated: 2026-12-11, 05:22Z by the build machines' clock.
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
   alone; one made for another reason takes it along.
 - **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): the header, the shared stream, the server's and the client's
-  parts, the build lists, the tests, the guide's line, LLMS.yaml and the CHANGELOG are written; its first build is on build-3
-  (claim `upgrade`, step `upgrade1`, filter `Http*`, logs `/root/dannan-crypto/build/c-upgrade1*.log`). The tests of the interim answers are written, their
-  mend is `build/interim_mend.py` there, not applied, so that the first build shows them red; it is run once the upgrade is committed, and
-  is a commit of its own. Ilmarinen is told the shape before it lands.
+  parts, the build lists, the tests, the guide's line, LLMS.yaml and the CHANGELOG are written. First build, step `upgrade1` (build-3,
+  claim `upgrade`, filter `Http*`, logs `/root/dannan-crypto/build/c-upgrade1*.log`): compiles; the two interim tests red as they should be
+  without their mend; then a crash in `HttpUpgrade.AnExchangeAnsweredOrChangedAlreadyIsRefused`, so what follows it has not run. The fault
+  is the test's (by gdb): its `Told`, which holds the stream, is declared before the server and so outlives the io context. Declare it
+  after, there and in any other test that does the same; say in upgrade.h that a stream is let go before its io context. Next: that mend,
+  step `upgrade2` (with the certificates' tests, step 8), the commit; then `build/interim_mend.py`, run once, a commit of its own with its
+  CHANGELOG line and LLMS.yaml's sentence dropped. Ilmarinen is told the shape before it lands.
 - **The ceiling work** (below, agreed for 0.15.0): `build/wt-ceiling`, branch `feature/ceiling`, local only, on the counters' mend
   (cherry-picked; the mend lands first). Written, uncommitted: the reserve's bound of 2 s, the plain file's reading shared by
   the node and the tool (`identity/clock_ceiling`), `KeyCustody::counters`, which reads sealed counters under either custody version
-  and converts nothing, the command, all the tests, and the docs (the man page, README, clocks.md, CHANGELOG, LLMS.yaml). Building on
-  build-2 (step `c1`, logs `/root/dannan-ceiling/build/l-c1*.log`); `ClockCeiling.*` and the two `KeyCustody.Counters*` were written after
-  that sync and go in step `c2`. The creep test on 0.14.2's
-  code starts by itself after `c1` (`/root/dannan-creep/creep.log`). Left: both green, the creep test judged, the docs target, the run from an unpacked
-  package (at packaging), the commit. The coordinating session has the reserve's cost and the changed test. One test changed as the specification
+  and converts nothing, the command, all the tests, and the docs (the man page, README, clocks.md, CHANGELOG, LLMS.yaml). **Green:**
+  step `c1` on build-2, 105 of 105. **Red, on 0.14.2's clock** (build-2 `/root/dannan-creep`, the same tests over its hlc.cpp): 6 failed,
+  13 passed; 100 restarts alone put the ceiling 200 s ahead of the wall (the bound is 7 s), so the creep is proven, no longer only read.
+  Running: step `c2` (build-2, `/root/dannan-ceiling/build/l-c2*.log`), with `ClockCeiling.*` and the two `KeyCustody.Counters*`. Left:
+  c2, the docs target, the commit, the run from an unpacked package (at packaging), telling the coordinating session. One test changed as the specification
   did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
@@ -47,7 +50,7 @@ Last updated: 2026-12-11, 05:22Z by the build machines' clock.
      - One node's stamps move a peer at most `max_ahead` past the peer's own wall (60 s in 0.9.x, 5 s from 0.10.0), and the reserve.
      - A whole cluster can still have far ceilings: one wrong time source for all; in 0.9.0 to 0.11.x the ceiling followed the wall
        each second, stamps or none; and in 0.9.0 to 0.14.2 restarts alone, as each one past a ceiling ahead of the wall raises it 2 s
-       more (by reading, not reproduced). 0.15.0 bounds the last at the limit and the reserve.
+       more (reproduced on 0.14.2's clock, above). 0.15.0 bounds the last at the limit and the reserve.
      - Remedy for one node: retire it, join a new id on an empty state directory, never with the old one's files. For all: raise
        `cluster.hlc_max_ahead_ms` everywhere, poor for days, as the reserve is two fifths of it.
      - Reading it on 0.14: `<state>/clock/hlc-ceiling` without custody; sealed in `identity/counters` with it, and no tool reads that.
@@ -246,9 +249,11 @@ and the rest).
      `Certificate`, which has parsed the bytes already: say so in the gate report.
    - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
      reading, or also Agreement's and Registers' quorums? From the code, only the reading: CASPaxos
-     counts its own replica sets. Cite a test. (2) Which test shows a node that gave notice, then
+     counts its own replica sets. No test shows it yet. (2) Which test shows a node that gave notice, then
      returned during a split unseen? It can vote on its own side, the documented return limit.
-     Cite the sim test that records it, or write it.
+     None does: the partition design promises the sim tests of a drain then a split, and of a drain cancelled during a split.
+     Write both in sim_nodes_test.cpp (seeds 12 and 13): on each, the readings of both sides, and, for (1), that three drained nodes
+     of five still commit a change while they read leaving.
    - **docs/upgrading.md** is written. Left: `dannan-custody ceiling` on every node first, in its "Before the outage", with the
      ceiling work; a try of its commands, in order, on a 0.14.2 state directory before the tag.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
