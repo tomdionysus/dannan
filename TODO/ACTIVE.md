@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:20Z by the build machines' clock.
+Last updated: 2026-12-11, 15:25Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on two mends (2026-12-11): the moved names, below, and a transaction's lost floor
 (order 87, under "No proof by repetition").** The relayed calls no longer hold
@@ -73,7 +73,8 @@ the tag (COMPLETED.md).
   is pushed.
 
 **Next, in order:**
-1. The moved names' mend on develop; CI green there, read to its end.
+1. Order 87's test, red; the paragraph to the coordinating session; its mend; the whole suite once on the final code. Then both mends on develop,
+   as two commits; CI green there, read to its end. Then the question to the maintainer about 0.14.3.
 2. Main and the annotated tag `0.15.0` pushed to GitHub; CI and CodeQL read to their ends on main; the run list looked at once for
    Dependabot's own runs.
 3. The arm64 packages, built again from the commit to be tagged (those of 53315683 built clean at 13:33Z and are thrown away, as the tree
@@ -123,15 +124,19 @@ A first search of our tests (loops named by round, attempt or seed; others not y
       brings in, which others are to build on. The test first, red, with `txn_cleared_batch` 1; if it is not red, it is told before anything else. Then one
       paragraph to it on the mend's cause and shape, with its three questions answered; then the mend, in its own commit; then develop
       to GitHub, the hosted jobs once for both. 87 is no part of the question to the maintainer.
-    - Branch `fix/floor-kept` in `build/wt-floor`, on top of `fix/move-high-bytes`. Nothing written there yet.
-    - The test's shape: three nodes; the first lock's answers are dropped (`block(1, 0)`, `block(2, 0)`), then unblocked before the owner tries
-      again; node 1 reads at S with `txn_state(..., S)`, revokes, finishes and so clears and forgets; the transaction must not commit at or below S.
-    - The mend's shape, thought through and not tried: in `lock()` a change that would lay a record where none is, or declines for another's
-      intent where none is, is not `repeatable`. A first try is not affected (`Earlier::none` without an earlier accept); a try again whose ancestry
-      cannot tell ends as not locked, so the transaction aborts with nothing written. The cost to look at: a first accept lost or beaten on a
-      fresh record aborts the transaction where it was tried again before. To be checked too: `look_again()` starts a new change, which has
-      forgotten its earlier accepts, so the decline must not lead there; and whether `change_followed()` (`agreement.cpp:3240`) loses them
-      when the slot has moved. `begin()` lays a record alone, before any intent, so no reader can have raised its floor.
+    - Branch `fix/floor-kept` in `build/wt-floor`, on top of `fix/move-high-bytes`; built on build-1 in `/root/dannan-move/build-plain`
+      (claim "debs"), with the two cores the ruling keeps. Its tests are being written; none is yet built.
+    - **By reading, four ways lead to a new record with floor 0, each to be a forced test beside `Snapshots` in `agree_transaction_test.cpp`:**
+      the same change tried again; tried again and declined for another's intent, so that `look_again()` starts a new change that knows
+      nothing of the first; its aborted record still there while it waits for another's intent, and forgotten before that ends; and the slot
+      moved, as `change_followed()` starts a new change too.
+    - The tests' shape: the owner's first round is 4 s; the accept is taken by all and its answers lost; node 1 reads at S, revokes,
+      finishes and forgets, all before the owner tries again. The transaction must end aborted, and known to be.
+    - The mend's shape, not tried: `lock(0)` looks at its record before the names. There and decided: declined as aborted. Seen once and now
+      missing: the same. Missing and never seen: laid, but the change is not `repeatable`, so a try again whose ancestry cannot tell writes
+      nothing. `change_followed()` does the same for a change that may have been taken where the slot was. Its cost: a first accept
+      lost or beaten on a fresh record aborts the transaction where it was tried again before. `begin()` needs nothing: it lays a record
+      alone, before any intent, so no reader can have raised its floor.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
 - **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), all seven, in five test files, uncommitted and
