@@ -90,6 +90,24 @@ degraded until it ends.
 3. Do not set the clock forward again, and do not delete the ceiling: the first spreads the fault, and
    the second lets stamps repeat or go back.
 
+## When no two clocks agree
+
+Three nodes whose clocks are each more than two seconds from both others are all out of bounds, so none of
+them stamps. That is meant: no majority says which clock is right, and a reader that relies on the bound
+would be wrong on every one of them.
+
+**What is seen.** Every node's `dannan.clock` reads not ready, every log has the WARN that this node's clock
+is off more than half of the agreed roster, and `now()` throws on all of them. Whatever needs a new stamp
+fails on the whole cluster. The nodes stay members and go on serving what needs none.
+
+**What the operator does.**
+
+1. Mend the machines' time synchronisation, on all of them. Nothing in Dannan has to be set. Two clocks of
+   the three that agree are enough for those two nodes to stamp again.
+2. Wait about eight heartbeats. Each log then says that the clock is back within bounds.
+3. If a node still refuses and some of its peers are down, restart it, as above.
+4. A clock that was set back by this may bring on the third rule: wait, as above.
+
 ## How far ahead a node already is
 
 `dannan-custody ceiling --state <dir>` prints the ceiling and how far it is ahead of the machine's clock.

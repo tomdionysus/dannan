@@ -39,7 +39,9 @@ c8eda8e, build-2.
 - **The hosted CI's steps in a debian:trixie container (build-1, 154227a):** check, docs, package and abi passed. clang failed on the lines
   above. deb failed on one test of its suite, 1951 passed: `Command.ItRunsAtItsNiceValue` read 19 where it had asked for 7. The container ran at
   nice 19 without SYS_NICE, and the kernel lets no process without it lower its niceness; command.h says that a refused value is passed over.
-  That is the reading, and the next run, with the capability, tests it.
+  Again on c8eda8e with the capability (12:00Z): check, docs, abi and package passed, deb 1952 of 1953, the same test. Docker remaps the
+  container's root on the build machines, and there the capability does nothing: `renice -n 7` from nice 19 is refused with it, and done with
+  `--userns=host` beside it (seen in three containers). The test and the library are right; the deb step runs again so.
 
 ## 0.15.0: an upgraded stream that kept its listener (2026-12-11)
 
