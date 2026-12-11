@@ -305,10 +305,9 @@ TelemetryStore::TelemetryStore(identity::NodeId self, identity::NodeId boot, con
     if (!stat && stat.error().kind == storage::ErrorClass::absent) return;
     if (!stat) throw storage::StorageError(stat.error());
     if (stat.value().size > _limits.max_bytes) throw std::runtime_error("persisted telemetry is too large");
-    auto held = storage::read_whole(*_at.files, _at.path);
-    if (!held) throw storage::StorageError(held.error());
-    const auto& bytes = held.value();
-    auto records = decode_telemetry_set(bytes, std::numeric_limits<uint32_t>::max());
+    auto read = storage::read_whole(*_at.files, _at.path);
+    if (!read) throw storage::StorageError(read.error());
+    auto records = decode_telemetry_set(read.value(), std::numeric_limits<uint32_t>::max());
     // Past the bound (a file from a node that kept more): the newest are kept, never none.
     if (records.size() > _limits.max_records) {
       std::sort(records.begin(), records.end(), [](const Telemetry& a, const Telemetry& b) { return a.observed_unix_ms() > b.observed_unix_ms(); });

@@ -62,6 +62,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.agree.first_round_ms",
                           "cluster.agree.round_doublings",
                           "cluster.agree.retry_jitter_ms",
+                          "cluster.agree.move_hold_ms",
                           "cluster.agree.notice_wait_ms",
                           "cluster.agree.page_wait_ms",
                           "cluster.agree.found_window",
@@ -124,7 +125,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.leave_notice_ms",
                           "cluster.silent_vote_timeout_ms"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 87u);
+  EXPECT_EQ(reader.settings.size(), 88u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -164,6 +165,7 @@ TEST(NodeSettings, AgreementsTuningIsSetAndBounded) {
   EXPECT_EQ(defaults.first_round, agree::first_round);
   EXPECT_EQ(defaults.round_doublings, 16u);
   EXPECT_EQ(defaults.retry_jitter, std::chrono::milliseconds(50));
+  EXPECT_EQ(defaults.move_hold, std::chrono::milliseconds(500));
   EXPECT_EQ(defaults.notice_wait, std::chrono::milliseconds(2000));
   EXPECT_EQ(defaults.page_wait, std::chrono::milliseconds(1000));
   EXPECT_EQ(defaults.found_window, 16u);
@@ -171,14 +173,16 @@ TEST(NodeSettings, AgreementsTuningIsSetAndBounded) {
   EXPECT_EQ(defaults.fast_path_entries, 65536u);
   EXPECT_EQ(defaults.registers_moves, 8u);
   const auto set =
-      node_config(reader.read({"--cluster-agree-first-round-ms", "40", "--cluster-agree-round-doublings", "30", "--cluster-agree-retry-jitter-ms", "0",
-                               "--cluster-agree-notice-wait-ms", "9000", "--cluster-agree-page-wait-ms", "300", "--cluster-agree-found-window", "1",
-                               "--cluster-agree-catch-up-batch", "4096", "--cluster-agree-fast-path-entries", "0", "--cluster-agree-registers-moves", "0"}),
+      node_config(reader.read({"--cluster-agree-first-round-ms",  "40", "--cluster-agree-round-doublings", "30",   "--cluster-agree-retry-jitter-ms",   "0",
+                               "--cluster-agree-move-hold-ms",    "0",  "--cluster-agree-notice-wait-ms",  "9000", "--cluster-agree-page-wait-ms",      "300",
+                               "--cluster-agree-found-window",    "1",  "--cluster-agree-catch-up-batch",  "4096", "--cluster-agree-fast-path-entries", "0",
+                               "--cluster-agree-registers-moves", "0"}),
                   none)
           .agreement_tuning;
   EXPECT_EQ(set.first_round, std::chrono::milliseconds(40));
   EXPECT_EQ(set.round_doublings, 30u);
   EXPECT_EQ(set.retry_jitter, std::chrono::milliseconds(0));
+  EXPECT_EQ(set.move_hold, std::chrono::milliseconds(0));
   EXPECT_EQ(set.notice_wait, std::chrono::milliseconds(9000));
   EXPECT_EQ(set.page_wait, std::chrono::milliseconds(300));
   EXPECT_EQ(set.found_window, 1u);

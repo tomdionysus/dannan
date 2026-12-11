@@ -29,6 +29,8 @@ const Registration agreement(
       decoding([&] { (void)agree::decode_accept(data); });
       decoding([&] { (void)agree::decode_purge(data); });
       decoding([&] { (void)agree::decode_settle(data); });
+      decoding([&] { (void)agree::decode_seed(data); });
+      decoding([&] { (void)agree::decode_seed_answer(data); });
       decoding([&] { (void)agree::decode_prepare_answer(data); });
       decoding([&] { (void)agree::decode_accept_answer(data); });
     },
@@ -49,6 +51,8 @@ const Registration agreement(
           agree::encode(agree::AcceptMessage{"mimir", {set, next, 5, ballot, {name}, {std::nullopt}, {ballot}, std::nullopt, std::nullopt}}),
           agree::encode(agree::PurgeMessage{"mimir", {set, 5, ballot, {name}}}),
           agree::encode(agree::SettleMessage{"mimir", {set, next, 5, ballot}}),
+          agree::encode(agree::SeedMessage{"mimir", {set, 5, {name}, {{ballot, agree::Bytes{9}, ballot}}}}),
+          agree::encode(agree::SeedAnswer{std::nullopt, {0, 2}}),
           agree::encode(agree::PrepareAnswer{std::nullopt, next, set, {name}, {{ballot, agree::Bytes{9}, ballot}}}),
           agree::encode(agree::AcceptAnswer{agree::Refusal{"the slot is served by another replica set", ballot, next, set}})};
     });

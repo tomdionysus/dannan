@@ -103,10 +103,15 @@ struct Acceptors {
     if (!step.refused) keep(at, step.keep);
     return step;
   }
+  SeedStep seed(const identity::NodeId& at, const identity::NodeId& from, const Seed& request) {
+    auto step = on_seed(at, from, request, load(at, request.names, false));
+    if (step.keep) keep(at, *step.keep);
+    return step;
+  }
 };
 
 // Drives an attempt to its end: prepares reach `prepared` (every recipient, if empty) in
-// order, accepts reach `accepting` (every recipient, if empty).
+// order, accepts reach `accepting` (every recipient, if empty) as they fall due.
 Attempt& drive(Acceptors& acceptors, Attempt& attempt, const identity::NodeId& from, std::vector<identity::NodeId> prepared = {},
                std::vector<identity::NodeId> accepting = {}) {
   if (prepared.empty()) prepared = attempt.recipients();
@@ -115,7 +120,9 @@ Attempt& drive(Acceptors& acceptors, Attempt& attempt, const identity::NodeId& f
   for (const auto& at : prepared)
     if (auto next = attempt.on_prepare(at, acceptors.prepare(at, from, attempt.prepare()))) accept = next;
   if (accept)
-    for (const auto& at : accepting) attempt.on_accept(at, acceptors.accept(at, from, *accept));
+    for (auto due = attempt.due(); !due.empty(); due = attempt.due())
+      for (const auto& at : accepting)
+        if (std::find(due.begin(), due.end(), at) != due.end()) attempt.on_accept(at, acceptors.accept(at, from, *accept));
   return attempt;
 }
 
@@ -218,6 +225,31 @@ TEST(Agreement, OnlyTheSetsMembersTakePart) {
   ASSERT_TRUE(outside.answer.refused);
 }
 
+// A proposer outside the set it names hears which set serves the slot, where the acceptor's record is as new as
+// that set and settled: it may have learnt of a move that took its node out, and not of the one back.
+TEST(Agreement, ASenderOutsideTheSetHearsWhichSetServesTheSlot) {
+  const auto moved = ReplicaSet::of({node(1), node(2), node(4)}, 2);
+  const auto asked = [](const ReplicaSet& set, SlotState state, std::optional<ReplicaSet> to = {}) {
+    const Held held{std::move(state), {}, {bytes("k")}, {AcceptorState{}}};
+    const auto step = on_prepare(node(1), node(9), Prepare{set, std::move(to), slot, ballot(1, 9), {bytes("k")}}, held, genesis);
+    EXPECT_FALSE(step.keep);
+    EXPECT_TRUE(step.answer.refused);
+    return step.answer.refused.value_or(Refusal{});
+  };
+  SlotState state;
+  EXPECT_FALSE(asked(three, state).serving) << "no record";
+  state.served = three;
+  EXPECT_EQ(asked(three, state).serving, three);
+  EXPECT_FALSE(asked(moved, state).serving) << "a record older than the set named";
+  EXPECT_FALSE(asked(three, state, moved).serving) << "a transfer";
+  state.served = moved;
+  EXPECT_EQ(asked(three, state).serving, moved);
+  state.pending_from = three;
+  EXPECT_EQ(asked(three, state).serving, moved);
+  EXPECT_FALSE(asked(moved, state).serving) << "its move is not settled";
+  EXPECT_NE(asked(three, state).why.find("not in the replica set"), std::string::npos);
+}
+
 // One set at a time (Dagda's review): once a slot is served by a set, a proposer naming
 // another is refused at every overlapping acceptor, told which set serves it.
 TEST(Agreement, ANameServedByOneSetRefusesAnother) {
@@ -265,7 +297,7 @@ TEST(Agreement, AForgottenNameStaysForgotten) {
 // a value is held and carries the store's summary, and carries the value only when wanted.
 // A store that loaded value-less answers the same.
 TEST(ValueLess, APrepareWithoutValuesAnswersWhatIsHeldAndItsSummary) {
-  const AcceptorState stored{ballot(1, 1), ballot(1, 1), bytes("a megabyte"), ballot(1, 1), bytes("v3"), true};
+  const AcceptorState stored{ballot(1, 1), ballot(1, 1), bytes("a megabyte"), ballot(1, 1), bytes("v3"), true, std::nullopt, Ballot{}, {}, three.version};
   const SlotState served{three, std::nullopt, Ballot{}};
   Held held{served, {}, {bytes("k"), bytes("j")}, {stored, AcceptorState{}}};
   Prepare request{three, std::nullopt, slot, ballot(2, 1), {bytes("k"), bytes("j")}, false};
@@ -824,7 +856,7 @@ TEST(Agreement, AMinorityCommitsNothing) {
 }
 
 // The gap found in building reconfiguration (the design's "Reconfiguration: the gap ... and
-// the fix"). A transfer whose accept reached one node of each set did not commit. A proposer
+// the fix"). A transfer recorded at one node of each set did not commit. A proposer
 // that takes the new set from that node's hint must not commit on nodes that never heard of
 // the slot, nor go on past the unfinished transfer; the old set meanwhile commits, and the
 // transfer, once finished, carries what it committed.
@@ -835,8 +867,9 @@ TEST(Reconfiguration, AnUnfinishedTransferIsNeitherTakenFromItsHintNorLost) {
   auto partial = Attempt::transfer(three, next, slot, ballot(2, 4));
   drive(acceptors, partial, node(4), {node(1), node(2), node(4), node(5)}, {node(1), node(4)});
   EXPECT_EQ(partial.phase(), Attempt::Phase::accepting);
-  ASSERT_EQ(acceptors.slots[node(4)].served, next);
-  ASSERT_EQ(acceptors.slots[node(4)].pending_from, three);
+  // A joining node is sent it only once the old set has taken it; a proposer of an older build sent it at once.
+  EXPECT_FALSE(acceptors.slots[node(4)].served);
+  acceptors.slots[node(4)] = SlotState{next, three, ballot(2, 4)};
 
   // On the hint, a majority of the new set that never heard of the slot: refused.
   Attempt hinted(next, slot, ballot(3, 5), {bytes("k")}, put("lost"), {}, genesis);
@@ -938,6 +971,379 @@ TEST(Reconfiguration, ATransferMovesEveryNameAndRefusesTheOldSet) {
   EXPECT_EQ(text(*read.values()[0]), "x");
   EXPECT_EQ(text(*read.values()[1]), "x");
   EXPECT_EQ(text(*read.values()[2]), "new");
+}
+
+// A committed move made again, by a proposer that did not hear it was: what was written since is on
+// the new set alone, here on its two joining nodes, and the move made again keeps it.
+TEST(Reconfiguration, AMoveMadeAgainKeepsAWriteOnlyTheJoiningNodesHold) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("old")).phase(), Attempt::Phase::committed);
+  const auto next = ReplicaSet::of({node(3), node(4), node(5)}, 2);
+  ASSERT_EQ(move(acceptors, three, next, node(3), ballot(2, 3)).phase(), Attempt::Phase::committed);
+  Attempt write(next, slot, ballot(3, 4), {bytes("k")}, put("new"), {}, genesis);
+  ASSERT_EQ(drive(acceptors, write, node(4), {node(4), node(5)}, {node(4), node(5)}).phase(), Attempt::Phase::committed);
+  auto again = Attempt::transfer(three, next, slot, ballot(4, 3));
+  drive(acceptors, again, node(3), {node(1), node(2), node(4), node(5)});
+  ASSERT_EQ(again.phase(), Attempt::Phase::committed) << again.why();
+  ASSERT_EQ(again.values().size(), 1u);
+  EXPECT_EQ(text(*again.values()[0]), "new");
+}
+
+// A member of the old set that missed a finished move makes it again. The new set has forgotten a name
+// since, and the straggler's own answer must not bring it back. While no promiser knows the move to be
+// settled, nothing can have been forgotten, and the old set's answers count.
+TEST(Reconfiguration, AFinishedMoveMadeAgainTakesNothingFromAStraggler) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("gone"), bytes("k")}, put("old")).phase(), Attempt::Phase::committed);
+  const auto next = ReplicaSet::of({node(2), node(3), node(4)}, 2);
+  const std::vector<identity::NodeId> reached{node(2), node(3), node(4)};
+  auto moving = Attempt::transfer(three, next, slot, ballot(2, 2));
+  ASSERT_EQ(drive(acceptors, moving, node(2), reached, reached).phase(), Attempt::Phase::committed) << moving.why();
+
+  auto unsettled = Attempt::transfer(three, next, slot, ballot(3, 1));
+  Acceptors copy = acceptors;
+  ASSERT_EQ(drive(copy, unsettled, node(1)).phase(), Attempt::Phase::committed) << unsettled.why();
+  EXPECT_EQ(unsettled.names(), (std::vector<Name>{bytes("gone"), bytes("k")}));
+
+  for (const auto& at : reached) {
+    ASSERT_FALSE(acceptors.settle(at, node(2), Settle{three, next, slot, ballot(2, 2)}).refused);
+    acceptors.held[at].erase("gone");
+  }
+  ASSERT_EQ(run(acceptors, next, node(2), ballot(4, 2), {bytes("k")}, put("new")).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(acceptors.slots[node(1)].served, three);
+
+  auto again = Attempt::transfer(three, next, slot, ballot(5, 1));
+  ASSERT_EQ(drive(acceptors, again, node(1)).phase(), Attempt::Phase::committed) << again.why();
+  EXPECT_EQ(again.names(), (std::vector<Name>{bytes("k")})) << "the move carried a name the new set has forgotten";
+  ASSERT_FALSE(again.values().empty());
+  EXPECT_EQ(text(*again.values().back()), "new");
+}
+
+// The same of a member the move left out that took the move's accept and missed its settle: it has the new
+// set recorded, but is not in it, and never hears what that set forgets.
+TEST(Reconfiguration, AFinishedMoveMadeAgainTakesNothingFromANodeItLeftOut) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("gone"), bytes("k")}, put("old")).phase(), Attempt::Phase::committed);
+  const auto next = ReplicaSet::of({node(2), node(3), node(4)}, 2);
+  auto moving = Attempt::transfer(three, next, slot, ballot(2, 2));
+  ASSERT_EQ(drive(acceptors, moving, node(2)).phase(), Attempt::Phase::committed) << moving.why();
+  ASSERT_EQ(acceptors.slots[node(1)].served, next);
+  for (const auto& at : next.nodes) {
+    ASSERT_FALSE(acceptors.settle(at, node(2), Settle{three, next, slot, ballot(2, 2)}).refused);
+    acceptors.held[at].erase("gone");
+  }
+  ASSERT_EQ(run(acceptors, next, node(2), ballot(4, 2), {bytes("k")}, put("new")).phase(), Attempt::Phase::committed);
+
+  auto again = Attempt::transfer(three, next, slot, ballot(5, 1));
+  ASSERT_EQ(drive(acceptors, again, node(1)).phase(), Attempt::Phase::committed) << again.why();
+  EXPECT_EQ(again.names(), (std::vector<Name>{bytes("k")})) << "the move carried a name the new set has forgotten";
+  ASSERT_FALSE(again.values().empty());
+  EXPECT_EQ(text(*again.values().back()), "new");
+}
+
+// A node that a move leaves out keeps its values as the old set's: they answer that move made again, and
+// count for nothing once the node is back in a later set.
+TEST(Reconfiguration, ANodeAMoveLeavesOutKeepsItsStatesAsTheOldSets) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v")).phase(), Attempt::Phase::committed);
+  const auto next = ReplicaSet::of({node(2), node(3), node(4)}, 2);
+  auto moving = Attempt::transfer(three, next, slot, ballot(2, 2));
+  ASSERT_EQ(drive(acceptors, moving, node(2)).phase(), Attempt::Phase::committed) << moving.why();
+  EXPECT_EQ(acceptors.held[node(1)]["k"].set_version, 1u);
+  for (const auto& at : next.nodes) EXPECT_EQ(acceptors.held[at]["k"].set_version, 2u);
+
+  const auto again = acceptors.prepare(node(1), node(3), Prepare{three, next, slot, ballot(3, 3), {}, true});
+  ASSERT_FALSE(again.refused) << again.refused->why;
+  ASSERT_EQ(again.names, (std::vector<Name>{bytes("k")}));
+  EXPECT_EQ(again.states.at(0).accepted, ballot(2, 2));
+
+  ASSERT_FALSE(acceptors.settle(node(1), node(2), Settle{three, next, slot, ballot(2, 2)}).refused);
+  const auto back = ReplicaSet::of({node(1), node(2), node(3)}, 3);
+  const auto joining = acceptors.prepare(node(1), node(2), Prepare{next, back, slot, ballot(4, 2), {}, true});
+  ASSERT_FALSE(joining.refused) << joining.refused->why;
+  EXPECT_TRUE(joining.names.empty()) << "what it held when it left may have been forgotten since";
+}
+
+// A joining node whose promise came late is sent the ballot only, as if it held the value. It asks for the
+// value whole, perhaps after the move has committed without it, and is sent it then too: nothing else would.
+TEST(Reconfiguration, AJoiningNodeThatAsksWholeAfterTheCommitIsSentTheValue) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v")).phase(), Attempt::Phase::committed);
+  auto moving = Attempt::transfer(three, ReplicaSet::of({node(3), node(4), node(5)}, 2), slot, ballot(2, 1));
+  std::optional<Accept> accept;
+  for (const auto& at : {node(1), node(2), node(3), node(4)})
+    if (auto next = moving.on_prepare(at, acceptors.prepare(at, node(1), moving.prepare()))) accept = next;
+  ASSERT_TRUE(accept);
+  const auto taken = [&](const identity::NodeId& at) { return acceptors.accept(at, node(1), moving.accept_for(at, *accept)); };
+  for (const auto& at : moving.due()) EXPECT_FALSE(moving.on_accept(at, taken(at)));
+  for (const auto& at : moving.due()) {
+    if (at == node(5)) continue;
+    EXPECT_FALSE(moving.on_accept(at, taken(at)));
+  }
+  ASSERT_EQ(moving.phase(), Attempt::Phase::committed) << moving.why();
+
+  const auto late = taken(node(5));
+  ASSERT_EQ(late.need_whole, (std::vector<size_t>{0}));
+  const auto whole = moving.on_accept(node(5), late);
+  ASSERT_TRUE(whole) << "the node is left without the value";
+  EXPECT_FALSE(moving.on_accept(node(5), late)) << "sent whole once";
+  EXPECT_EQ(moving.phase(), Attempt::Phase::committed);
+  EXPECT_TRUE(moving.refused().empty());
+  const auto kept = acceptors.accept(node(5), node(1), *whole);
+  EXPECT_FALSE(kept.refused);
+  EXPECT_TRUE(kept.need_whole.empty());
+  EXPECT_FALSE(moving.on_accept(node(5), kept));
+  EXPECT_EQ(moving.accepted().size(), 5u);
+  ASSERT_TRUE(acceptors.held[node(5)]["k"].value);
+  EXPECT_EQ(text(*acceptors.held[node(5)]["k"].value), "v");
+}
+
+// The old set's members are sent a move's accept first, and its joining nodes once a majority of the
+// old set has taken it, each once; a plain change's goes to all at once.
+TEST(Reconfiguration, AMovesAcceptReachesTheJoiningNodesOnceTheOldSetHasTakenIt) {
+  using Nodes = std::vector<identity::NodeId>;
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v")).phase(), Attempt::Phase::committed);
+  auto moving = Attempt::transfer(three, ReplicaSet::of({node(3), node(4), node(5)}, 2), slot, ballot(2, 1));
+  EXPECT_TRUE(moving.due().empty()) << "no accept yet";
+  std::optional<Accept> accept;
+  for (const auto& at : moving.recipients())
+    if (auto next = moving.on_prepare(at, acceptors.prepare(at, node(1), moving.prepare()))) accept = next;
+  ASSERT_TRUE(accept);
+  EXPECT_EQ(moving.due(), (Nodes{node(1), node(2), node(3)}));
+  moving.on_accept(node(1), acceptors.accept(node(1), node(1), *accept));
+  EXPECT_TRUE(moving.due().empty()) << "one of the old set's three is no majority";
+  moving.on_accept(node(3), acceptors.accept(node(3), node(1), *accept));
+  EXPECT_EQ(moving.due(), (Nodes{node(4), node(5)}));
+  EXPECT_TRUE(moving.due().empty()) << "each is named once";
+  moving.on_accept(node(4), acceptors.accept(node(4), node(1), *accept));
+  EXPECT_EQ(moving.phase(), Attempt::Phase::committed);
+
+  // Refused by the old set: no joining node is ever sent it.
+  auto refused = Attempt::transfer(three, ReplicaSet::of({node(4), node(5), node(6)}, 2), slot, ballot(1, 3));
+  for (const auto& at : {node(4), node(5)}) refused.on_prepare(at, PrepareAnswer{});
+  for (const auto& at : {node(1), node(2)}) refused.on_prepare(at, PrepareAnswer{});
+  ASSERT_EQ(refused.phase(), Attempt::Phase::accepting) << refused.why();
+  EXPECT_EQ(refused.due(), (Nodes{node(1), node(2), node(3)}));
+  AcceptAnswer no;
+  no.refused = Refusal{"a higher ballot is promised", ballot(9, 2), std::nullopt, std::nullopt};
+  refused.on_accept(node(1), no);
+  refused.on_accept(node(2), no);
+  EXPECT_EQ(refused.phase(), Attempt::Phase::refused);
+  EXPECT_TRUE(refused.due().empty());
+}
+
+// What an acceptor accepted under an older set than it is asked about, it answers as never accepted;
+// its promise counts, and what it holds is kept as it was. Under the set asked about, or a newer one,
+// it is answered.
+TEST(Reconfiguration, AStateOfAnOlderSetIsAnsweredAsNeverAccepted) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v")).phase(), Attempt::Phase::committed);
+  EXPECT_EQ(acceptors.held[node(1)]["k"].set_version, 1u);
+  const auto later = ReplicaSet::of({node(1), node(4), node(5)}, 3);
+  const auto plain = acceptors.prepare(node(1), node(4), Prepare{later, std::nullopt, slot, ballot(2, 4), {bytes("k")}, true});
+  ASSERT_FALSE(plain.refused) << plain.refused->why;
+  ASSERT_EQ(plain.states.size(), 1u);
+  EXPECT_EQ(plain.states[0], NameState{});
+  EXPECT_EQ(acceptors.held[node(1)]["k"].promised, ballot(2, 4));
+  EXPECT_EQ(acceptors.held[node(1)]["k"].accepted, ballot(1, 1));
+  // Joining again: a move names nothing of it.
+  const auto left = ReplicaSet::of({node(4), node(5), node(6)}, 3);
+  const auto back = ReplicaSet::of({node(1), node(4), node(5)}, 4);
+  const auto joining = acceptors.prepare(node(1), node(4), Prepare{left, back, slot, ballot(3, 4), {}, true});
+  ASSERT_FALSE(joining.refused) << joining.refused->why;
+  EXPECT_TRUE(joining.names.empty());
+  EXPECT_TRUE(joining.states.empty());
+  // Node 2 is asked under the set it accepted in.
+  const auto same = acceptors.prepare(node(2), node(1), Prepare{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, true});
+  ASSERT_FALSE(same.refused) << same.refused->why;
+  EXPECT_EQ(same.states.at(0).accepted, ballot(1, 1));
+}
+
+// A store that merges is told when the value held no longer counts, and so must be replaced: the name may
+// have been forgotten since. One that counts for the set the accept comes from may hold merge writes the
+// accept does not carry, and is merged.
+TEST(Reconfiguration, AnAcceptSaysWhenWhatIsHeldIsReplaced) {
+  const auto later = ReplicaSet::of({node(1), node(2), node(4)}, 2);
+  const auto replaces = [](const ReplicaSet& set, std::optional<ReplicaSet> to, const ReplicaSet& recorded, bool tombstone = false) {
+    AcceptorState state;
+    state.promised = state.accepted = state.changed_at = ballot(1, 1);
+    if (!tombstone) state.value = bytes("held");
+    state.has_value = !tombstone;
+    state.set_version = three.version;
+    Accept accept;
+    accept.set = set;
+    accept.to = std::move(to);
+    accept.slot = slot;
+    accept.ballot = ballot(2, 2);
+    accept.names = {bytes("k")};
+    accept.values = {bytes("new")};
+    accept.changed_at = {ballot(2, 2)};
+    const auto step = on_accept(node(1), node(2), accept, Held{SlotState{recorded, std::nullopt, {}}, {}, {bytes("k")}, {state}}, three);
+    EXPECT_FALSE(step.answer.refused) << step.answer.refused->why;
+    return step.keep && step.keep->states.at(0).replaces;
+  };
+  EXPECT_FALSE(replaces(three, std::nullopt, three)) << "a plain change in the set it was accepted under";
+  EXPECT_FALSE(replaces(three, later, three)) << "the move itself, at a member of both sets";
+  EXPECT_TRUE(replaces(later, std::nullopt, three)) << "a change in the newer set, at a member that missed the move";
+  EXPECT_TRUE(replaces(later, std::nullopt, later)) << "a change in the newer set, of a name the move did not carry";
+  EXPECT_TRUE(replaces(three, later, later)) << "a finished move made again, of a name it had not carried";
+  EXPECT_FALSE(replaces(later, std::nullopt, three, true)) << "a tombstone is nothing to merge with";
+}
+
+// What `from` holds for `names`, as a driver sends it: with each value, or as headers.
+Seed seed_from(Acceptors& acceptors, const identity::NodeId& from, const ReplicaSet& set, std::vector<Name> names, bool values) {
+  Seed out{set, slot, std::move(names), {}};
+  for (const auto& name : out.names) {
+    const auto& held = acceptors.held[from][Acceptors::key(name)];
+    out.states.push_back({held.accepted, values ? held.value : std::nullopt, held.changed_at, held.summary, held.value.has_value()});
+  }
+  return out;
+}
+
+// A node that is to join is sent headers and says which values it lacks; those sent with their values
+// are kept as accepted under the set named, its record of the slot left alone; then it lacks none, and
+// the move names what it holds.
+TEST(Seeding, AJoiningNodeSaysWhatItLacksAndKeepsWhatItIsSent) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("a"), bytes("b")}, put("v")).phase(), Attempt::Phase::committed);
+  const std::vector<Name> names{bytes("a"), bytes("b"), bytes("never")};
+  const auto headers = seed_from(acceptors, node(1), three, names, false);
+  const auto asked = acceptors.seed(node(4), node(1), headers);
+  ASSERT_FALSE(asked.answer.refused) << asked.answer.refused->why;
+  EXPECT_EQ(asked.answer.lacks, (std::vector<size_t>{0, 1})) << "a name never accepted is ignored";
+  EXPECT_FALSE(asked.keep);
+
+  const auto sent = acceptors.seed(node(4), node(1), seed_from(acceptors, node(1), three, {bytes("a"), bytes("b")}, true));
+  ASSERT_FALSE(sent.answer.refused) << sent.answer.refused->why;
+  EXPECT_TRUE(sent.answer.lacks.empty());
+  const auto& kept = acceptors.held[node(4)]["a"];
+  EXPECT_EQ(kept.accepted, ballot(1, 1));
+  EXPECT_EQ(kept.promised, ballot(1, 1));
+  EXPECT_EQ(kept.changed_at, ballot(1, 1));
+  EXPECT_EQ(kept.set_version, three.version);
+  EXPECT_EQ(text(kept.value.value()), "v");
+  EXPECT_EQ(acceptors.slots[node(4)], SlotState{}) << "a seed records no set";
+
+  const auto again = acceptors.seed(node(4), node(1), headers);
+  EXPECT_TRUE(again.answer.lacks.empty());
+  EXPECT_FALSE(again.keep);
+  const auto joining = acceptors.prepare(node(4), node(1), Prepare{three, ReplicaSet::of({node(2), node(3), node(4)}, 2), slot, ballot(2, 1), {}, true});
+  ASSERT_FALSE(joining.refused) << joining.refused->why;
+  EXPECT_EQ(joining.names, (std::vector<Name>{bytes("a"), bytes("b")}));
+}
+
+// What counts here for the set named, at a higher ballot or the same one with the same summary, stays.
+// The same ballot with another summary (a store that merged since) and a lower one are sent for, and a
+// promise already given is never lowered.
+TEST(Seeding, OnlyWhatIsOlderOrDiffersIsTaken) {
+  Acceptors acceptors;
+  const auto holding = [](Ballot accepted, const std::string& summary) {
+    AcceptorState state;
+    state.promised = state.accepted = state.changed_at = accepted;
+    state.value = bytes("mine");
+    state.has_value = true;
+    state.summary = bytes(summary);
+    state.set_version = three.version;
+    return state;
+  };
+  auto& held = acceptors.held[node(4)];
+  held["higher"] = holding(ballot(5, 1), "s");
+  held["lower"] = holding(ballot(2, 1), "s");
+  held["lower"].promised = ballot(8, 2);
+  held["merged"] = holding(ballot(3, 1), "other");
+  held["same"] = holding(ballot(3, 1), "s");
+  Seed seed{three, slot, {bytes("higher"), bytes("lower"), bytes("merged"), bytes("same")}, {}};
+  for (size_t i = 0; i < seed.names.size(); ++i) seed.states.push_back({ballot(3, 1), std::nullopt, ballot(3, 1), bytes("s"), true});
+  EXPECT_EQ(acceptors.seed(node(4), node(1), seed).answer.lacks, (std::vector<size_t>{1, 2}));
+  for (auto& state : seed.states) state.value = bytes("theirs");
+  const auto sent = acceptors.seed(node(4), node(1), seed);
+  ASSERT_TRUE(sent.keep);
+  EXPECT_EQ(sent.keep->names, (std::vector<Name>{bytes("lower"), bytes("merged")}));
+  for (const auto& state : sent.keep->states) EXPECT_FALSE(state.replaces) << "what counts may hold merge writes";
+  EXPECT_EQ(held["lower"].accepted, ballot(3, 1));
+  EXPECT_EQ(held["lower"].promised, ballot(8, 2));
+  EXPECT_EQ(text(held["lower"].value.value()), "theirs");
+  EXPECT_EQ(text(held["higher"].value.value()), "mine");
+  EXPECT_EQ(text(held["same"].value.value()), "mine");
+}
+
+// A tombstone needs no value, so its header is enough, and it replaces a value held at a lower ballot.
+TEST(Seeding, ATombstoneIsKeptFromItsHeader) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v")).phase(), Attempt::Phase::committed);
+  acceptors.seed(node(4), node(1), seed_from(acceptors, node(1), three, {bytes("k")}, true));
+  ASSERT_TRUE(acceptors.held[node(4)]["k"].value);
+  const Change absent = [](std::span<const std::optional<Bytes>> current) { return Changed{std::vector<std::optional<Bytes>>(current.size()), {}}; };
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(2, 1), {bytes("k")}, absent).phase(), Attempt::Phase::committed);
+  const auto sent = acceptors.seed(node(4), node(1), seed_from(acceptors, node(1), three, {bytes("k")}, false));
+  EXPECT_TRUE(sent.answer.lacks.empty());
+  EXPECT_EQ(acceptors.held[node(4)]["k"].accepted, ballot(2, 1));
+  EXPECT_FALSE(acceptors.held[node(4)]["k"].value);
+  EXPECT_FALSE(acceptors.seed(node(4), node(1), seed_from(acceptors, node(1), three, {bytes("k")}, false)).keep);
+}
+
+// A former member's own states count for nothing under a later set, however high their ballots, and its
+// older record of the slot does not refuse the seed.
+TEST(Seeding, AFormerMembersOlderStateIsReplaced) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(7, 1), {bytes("k")}, put("old")).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(acceptors.slots[node(1)].served, three);
+  const auto later = ReplicaSet::of({node(4), node(5), node(6)}, 3);
+  const Seed seed{later, slot, {bytes("k")}, {{ballot(4, 4), bytes("new"), ballot(4, 4), {}, true}}};
+  const auto sent = acceptors.seed(node(1), node(4), seed);
+  ASSERT_FALSE(sent.answer.refused) << sent.answer.refused->why;
+  ASSERT_TRUE(sent.keep);
+  EXPECT_TRUE(sent.keep->states.at(0).replaces);
+  const auto& kept = acceptors.held[node(1)]["k"];
+  EXPECT_EQ(kept.accepted, ballot(4, 4));
+  EXPECT_EQ(kept.promised, ballot(7, 1));
+  EXPECT_EQ(kept.set_version, 3u);
+  EXPECT_EQ(text(kept.value.value()), "new");
+  EXPECT_EQ(acceptors.slots[node(1)].served, three);
+}
+
+// Refused, with nothing kept: a sender outside the set, a member of it, another set at the same version
+// or a newer one, and counts that do not agree. A newer record says which set serves the slot.
+TEST(Seeding, IsRefusedWhereItCouldReplaceWhatCounts) {
+  Acceptors acceptors;
+  const std::vector<NameState> states{{ballot(1, 1), bytes("v"), ballot(1, 1), {}, true}};
+  const Seed seed{three, slot, {bytes("k")}, states};
+  const auto refused = [&](const identity::NodeId& at, const identity::NodeId& from, const Seed& request) {
+    const auto step = acceptors.seed(at, from, request);
+    EXPECT_TRUE(step.answer.refused);
+    EXPECT_TRUE(step.answer.lacks.empty());
+    EXPECT_FALSE(step.keep);
+    return step.answer.refused.value_or(Refusal{});
+  };
+  refused(node(4), node(5), seed);
+  refused(node(2), node(1), seed);
+  refused(node(4), node(1), Seed{three, slot, {bytes("k"), bytes("l")}, states});
+  for (const uint64_t version : {uint64_t{1}, uint64_t{2}}) {
+    const auto other = ReplicaSet::of({node(4), node(5), node(6)}, version);
+    acceptors.slots[node(4)].served = other;
+    EXPECT_EQ(refused(node(4), node(1), seed).serving, other);
+  }
+  // Recorded as served by the very set named: the node left it knowing where the slot went.
+  acceptors.slots[node(4)].served = three;
+  EXPECT_FALSE(acceptors.seed(node(4), node(1), seed).answer.refused);
+  EXPECT_EQ(text(acceptors.held[node(4)]["k"].value.value()), "v");
+}
+
+// A name forgotten between the seeding and the move stays forgotten: the joining node's copy is not
+// the old set's to vouch for, and counts for nothing once the node is a member.
+TEST(Seeding, ANameForgottenBeforeTheMoveStaysForgotten) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("gone")}, put("v")).phase(), Attempt::Phase::committed);
+  acceptors.seed(node(4), node(1), seed_from(acceptors, node(1), three, {bytes("gone")}, true));
+  for (const auto& at : three.nodes) acceptors.held[at].erase("gone");
+  const auto next = ReplicaSet::of({node(2), node(3), node(4)}, 2);
+  const auto moved = move(acceptors, three, next, node(1), ballot(2, 1));
+  ASSERT_EQ(moved.phase(), Attempt::Phase::committed) << moved.why();
+  EXPECT_TRUE(moved.names().empty());
+  const auto read = run(acceptors, next, node(4), ballot(3, 4), {bytes("gone")}, identity_change());
+  ASSERT_EQ(read.phase(), Attempt::Phase::committed);
+  EXPECT_FALSE(read.values()[0]);
 }
 
 // A plain change that commits between a transfer's prepare and its accept refuses the
@@ -1563,6 +1969,27 @@ TEST(AgreementWire, EveryMessageRoundTrips) {
     EXPECT_EQ(page.has_value, (std::vector<uint8_t>{1, 0}));
     EXPECT_TRUE(page.more);
   }
+  const SeedMessage seeding{
+      "mimir",
+      {three,
+       slot,
+       {bytes("a"), bytes("b")},
+       {{ballot(2, 1), bytes("v"), ballot(1, 1), bytes("sum"), true, false, {ballot(1, 1)}}, {ballot(2, 2), std::nullopt, ballot(2, 2), bytes("s"), true}}},
+      table};
+  const auto seeded = decode_seed(encode(seeding));
+  EXPECT_EQ(seeded.space, "mimir");
+  EXPECT_EQ(seeded.table, table);
+  EXPECT_EQ(seeded.seed.set, three);
+  EXPECT_EQ(seeded.seed.slot, slot);
+  EXPECT_EQ(seeded.seed.names, seeding.seed.names);
+  EXPECT_EQ(seeded.seed.states, seeding.seed.states);
+  const auto lacking = decode_seed_answer(encode(SeedAnswer{std::nullopt, {0, 3}}));
+  EXPECT_FALSE(lacking.refused);
+  EXPECT_EQ(lacking.lacks, (std::vector<size_t>{0, 3}));
+  const auto unseeded = decode_seed_answer(encode(SeedAnswer{Refusal{"no", std::nullopt, four, std::nullopt}}));
+  ASSERT_TRUE(unseeded.refused);
+  EXPECT_EQ(unseeded.refused->serving, four);
+
   const auto unrecorded = decode_names_answer(encode(NamesAnswer{}));
   EXPECT_FALSE(unrecorded.served);
   EXPECT_FALSE(unrecorded.pending);
@@ -1633,6 +2060,26 @@ TEST(AgreementWire, RefusesWhatItCannotTrust) {
   EXPECT_TRUE(decode_names_answer(flagged).pending);
   flagged[flagged.size() - 6] = 2;
   EXPECT_THROW(decode_names_answer(flagged), net::DecodeError);
+  // A seed's names out of order or twice, or its states of another count; an answer's indices out of
+  // order, twice or past the largest seed, or beside a refusal.
+  const NameState tombstone{ballot(1, 1), std::nullopt, ballot(1, 1), {}, false};
+  EXPECT_THROW(decode_seed(encode(SeedMessage{"mimir", {three, slot, {bytes("b"), bytes("a")}, {tombstone, tombstone}}})), net::DecodeError);
+  EXPECT_THROW(decode_seed(encode(SeedMessage{"mimir", {three, slot, {bytes("a"), bytes("a")}, {tombstone, tombstone}}})), net::DecodeError);
+  EXPECT_THROW(encode(SeedMessage{"mimir", {three, slot, {bytes("a"), bytes("b")}, {tombstone}}}), std::invalid_argument);
+  // A state for no name: a seed of nothing ends with its count of states, and one of one name with the state.
+  const auto one = encode(SeedMessage{"mimir", {three, slot, {bytes("a")}, {tombstone}}});
+  const auto state_size = encode(PrepareAnswer{std::nullopt, {}, {}, {}, {tombstone}}).size() - encode(PrepareAnswer{}).size();
+  auto uneven = encode(SeedMessage{"mimir", {three, slot, {}, {}}});
+  uneven.back() = 1;
+  uneven.insert(uneven.end(), one.end() - static_cast<std::ptrdiff_t>(state_size), one.end());
+  EXPECT_THROW(decode_seed(uneven), net::DecodeError);
+  EXPECT_THROW(decode_seed_answer(encode(SeedAnswer{std::nullopt, {3, 1}})), net::DecodeError);
+  EXPECT_THROW(decode_seed_answer(encode(SeedAnswer{std::nullopt, {1, 1}})), net::DecodeError);
+  EXPECT_THROW(decode_seed_answer(encode(SeedAnswer{std::nullopt, {max_names}})), net::DecodeError);
+  EXPECT_THROW(decode_seed_answer(encode(SeedAnswer{Refusal{"no", std::nullopt, std::nullopt, std::nullopt}, {0}})), net::DecodeError);
+  auto many = encode(SeedAnswer{});
+  many[many.size() - 2] = 0xff;
+  EXPECT_THROW(decode_seed_answer(many), net::DecodeError) << "more names lacked than a seed carries";
   // A fetch offset past the largest value.
   EXPECT_THROW(decode_fetch(encode(FetchMessage{"mimir", three, slot, bytes("k"), ballot(1, 1), max_value + 1, 0})), net::DecodeError);
 }
