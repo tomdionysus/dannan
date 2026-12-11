@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:30Z by the build machines' clock (about).
+Last updated: 2026-12-11, 04:45Z by the build machines' clock (about).
 
 **In progress:**
 - 0.14.2 is staged, reported and checked by the coordinating session, which asks the maintainer for the signature (COMPLETED.md). main is
@@ -28,27 +28,23 @@ Last updated: 2026-12-11, 04:30Z by the build machines' clock (about).
     it refuses the old set's tombstone, and the forget rightly says not every replica holds it. What must still hold: the tombstone is above
     the move's ballot, so the move made again carries no value. Mend the test: the forget is committed and not complete, the move is made
     again, the name reads absent, then a forget on the new set is complete and it still reads absent.
-  - `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate` (:2210, mend A1's own): lead, by reading: the value is sent at the
-    move's ballot, but the run's own change has by then been promised at the joining node at a higher one, and `on_accept` refuses a
-    transfer's accept where anything in the slot holds a higher ballot (caspaxos.cpp:201). If so, mend A1 does nothing in the order it was
-    written for. Safe as it is (a majority holds the value); to be settled is how the joining node gets it: by the repair, or the own
-    change waiting. Log or step it before changing code.
+  - `FormerMember.AFinishedMovesJoiningNodeIsGivenTheValueItAsksForLate` (:2210, mend A1's own), by reading: a run that finishes a move goes on
+    to its own change at once, so the joining node has promised that higher ballot before the value it asked for comes, and rightly
+    refuses it. Keeping the finished move (`Run::moves`) therefore gives nothing. **Decided:** take `moves` out again. The joining node lags
+    as any minority may: the value is on a majority of the new set. The test then says what must hold: the own change commits, and a read whose only
+    other answer is the joining node's still finds the value and leaves it there. Not sent whole at first, as a node caught up before the
+    move would be sent every value of a large slot again.
   Two warnings to mend with them: `telemetry.cpp:308/319` (a shadowed `held`) and `sim_agreement_test.cpp:2335` (an ambiguous else).
 - The format check, mended at aaa8f30, passes over 0.14.2's tree: 345 files with the header block, 344 formatted (the 345th is
   `version.h.in`; only `third_party/` is left out). Over 0.15.0's it failed on five files, now mended: `membership.{h,cpp}`,
   `class_gate.h`, `worker_pool.h`, and `nist_acvp.h`, whose vectors are kept a case to a line by `clang-format off`.
-- In `build/wt-crypto`, not committed, two more commits to be:
-  - A refused certificate says what was found, RSA only where it is RSA (Aonbharr through the coordinating session, 2026-12-11):
-    `identity::refused_algorithm`. Code, CHANGELOG and tests are in the tree (`Certificate.ARefusedAlgorithmIsNamedForWhatItIs`,
-    `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`). Red on build-3 with the old code: those three alone, 22 others
-    pass. Green runs there (`/root/dannan-crypto`, step `refgreen`, 2 cores claimed until 05:24Z), by
-    `/root/dannan-crypto-run.sh <step> <filter>`, with the counters' four tests red in it. A server with nothing but RSA ends the handshake
-    before any certificate comes, so there the reason stays the alert.
+- The refusal that names what it found is done: a16d425, pushed (COMPLETED.md).
+- In `build/wt-crypto`, not committed:
   - Node-local counters whose write fails (Manannan, by reading, 2026-12-11; confirmed by reading): `SealedCounters::advance` throws and
     yet reads back as moved; the same advance tried again returns as durable with nothing written; `rekey` keeps the new key. In every
     release from 0.8.0 to 0.14.2 (the file is the same in all). Our own caller is the hybrid clock's ceiling on a node with custody,
     where `keep_ahead()` asks for the same value again each second while no stamp is issued. Four tests are in the tree, the clock's among them, the mend in
-    `build/counter_code.py`, not applied: red with the refusal's green run, then green. **Agreed with the coordinating session: its
+    `build/counter_code.py`, not applied: **red, all four, on build-3 (step `refgreen`, 2026-12-11)**; green next. **Agreed with the coordinating session: its
     own commit, after atomic commit, red and green to it, and with it:**
     - a test at the clock: a raise fails on the disk, is tried again for the same millisecond, and no stamp past the ceiling on disk is
       issued; the same with a restart and the wall set back, no stamp twice;
@@ -545,6 +541,9 @@ once they are on apt.
 
 ## Decisions
 
+- **A joining node that asks for a value after a finished move is not waited for (2026-12-11).** The run's own change goes out at once, above
+  the move's ballot; the node lags like any minority until a read, a catch-up or a change gives it the value. Sending the value whole
+  at first would undo what the catch-up before a move is for.
 - **NIST's vectors are kept as they were generated, outside the formatter** (2026-12-11): folded, each case is hundreds of lines that no
   one reads and every later change of a formatter touches.
 - **A refused certificate is named for what it is** (2026-12-11, agreed with the coordinating session). `identity::free_of_rsa` stays the
