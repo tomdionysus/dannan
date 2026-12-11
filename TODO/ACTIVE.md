@@ -12,7 +12,9 @@ not yet built; the closed-core helper and the sweep come next there.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
-   Branch `fix/http-places`, from main (1127f40: 0.14.1 and its `LLMS.yaml`), in `build/wt-http`.
+   Branch `fix/http-places`, from main (1127f40: 0.14.1 and its `LLMS.yaml`, which adds no product code), in `build/wt-http`.
+   Until it is staged it comes before all other work, the mends included. Its tests are written; their red run on 0.14.1's code,
+   then the fixes, come next.
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
    - One owner gives an exchange's place back exactly once. Tests: more than 256 exchanges ended in each way, then a normal
      answer; the count never below zero.
