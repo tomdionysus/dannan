@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 12:35Z by the build machines' clock.
+Last updated: 2026-12-11, 12:47Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
@@ -12,17 +12,18 @@ Last updated: 2026-12-11, 12:35Z by the build machines' clock.
     build; the container's check, docs, abi and package.
   - Running: build-1 ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released), the container's deb step again. The
     first run failed on `Command.ItRunsAtItsNiceValue` alone, 1952 of 1953 passed, for the container's sake (COMPLETED.md).
-  - The history rewrite is rehearsed with every proof clean, 12:31Z (COMPLETED.md). Nothing of it is pushed.
+  - The rewrite was made again on 76d050d, 12:46Z: 1439 commits, every proof clean; both servers' refs are as the clone has them (23 and
+    31 branches, 38 tags each), and all 73 local refs and worktrees have a new commit to move to. Not pushed; made once more on this commit.
 
 **Next, in order:**
 1. The container's deb step read (docs passed in it, 12:10Z); 1953 of 1953, none left out. Then, in the same claim, check and docs on the rewritten
    head: queued on build-1 behind it, `/root/dannan-ci2/ci-container.log` (the bundle is `build/rewrite/ci-rewritten.bundle`).
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The history rewrite's force push to both servers: **approved by the maintainer, 2026-12-11, for when the deb step and the rewritten head's
-   checks have passed.** The branch is frozen at the commit that says this; `full.sh` is run on it, then `build/rewrite/push.py <server>` (checks
-   only; `--do` pushes, with a lease on each ref). CI and CodeQL are disabled before it and enabled after it. Then every local branch and
-   worktree here is moved to its new commit (`git reset --keep`), the map goes to Manannan and Lir within the hour, the ids to the
-   coordinating session. Dependabot's pull requests stay open (the maintainer); `build/rewrite/README.txt` says what to look at after.
+   checks have passed.** The branch is frozen at this commit: `full.sh` on it, fresh bundles of both servers under `../backups`, CI and CodeQL
+   disabled, `build/rewrite/push.py <server>` (checks only; `--do` pushes, with a lease on each ref), `build/rewrite/move-local.py` (the same;
+   moves every local branch, tag and worktree here, uncommitted work kept), CI and CodeQL enabled. The map goes to Manannan and Lir within the hour, the ids
+   to the coordinating session. Dependabot's pull requests stay open (the maintainer); `build/rewrite/README.txt` says what to look at after.
 4. The coordinating session told, with the list of files that differ from c8eda8e; develop, main, the tag; the debs built from the tag on the rewritten history, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
    `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told (draft:
    `build/wt-land/build/tag-note-0.15.0.md`).
@@ -171,10 +172,7 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
      notes change with it (`rewrite.py`). Both servers' refs as of 12:04Z are bundled under
      `../backups`; made again just before the push. 3) Compare every branch tip and tag with the old (`treediff.py`: the trees may differ in
      notes, comments and cited ids alone; a line of code goes to the coordinating session first), and search every version, commit message and
-     tag text (`verify.py`, `spellings.py`). Then check and docs once on the rewritten head; no suite again (agreed 2026-12-11). 4) **Ask the maintainer here before any force push**, for
-     both servers in one question, as the forge is public too and serves the old commits until then, listing
-     the refs, the moved tags (0.14.0, 0.14.1, 0.14.2), any releases and pull request refs, and that GitHub may
-     go on serving old commits by id. 5) Within the hour of the push, send Manannan and Lir the
+     tag text (`verify.py`, `spellings.py`). Then check and docs once on the rewritten head; no suite again (agreed 2026-12-11). 4) The maintainer has approved the force push to both servers (2026-12-11). 5) Within the hour of the push, send Manannan and Lir the
      map, and the coordinating session the old and new ids of 0.14.0,
      0.14.1, 0.14.2 and the 0.15.0 commit. Outside the notes the names stood in comments
      alone (three tests and cmake/DannanBoostCheck.cmake), read 2026-12-11; they are out of the head.
