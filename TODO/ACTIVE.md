@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:10Z by the build machines' clock.
+Last updated: 2026-12-11, 05:30Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -10,8 +10,10 @@ Last updated: 2026-12-11, 05:10Z by the build machines' clock.
   coordinating session has them (2026-12-11, 05:05Z). **Now: the reds, on build-3.** Each is the head with one rule taken out: the
   difference of the rule's old green and red trees, put on the head as a patch (`build/make_reds.sh`; trees in
   `/root/dannan-txn-src/reds/<name>`), and all 458 concerned tests run on each (`red_queue.sh <queue> <red>...`, log
-  `/root/dannan-txn/build/q-<queue>.log`). d1red, s3red, a2red and p5broken run as queue `one`. The patches of m2red, s1broken, a3red,
-  a2broken and g1red do not go on whole and are put on by hand (the patches: `build/wt-atomic/build/red-patches/`).
+  `/root/dannan-txn/build/q-<queue>.log`; the filter leaves out `NodeSettings`, `Telemetry*`, which no rule here touches: 425 run).
+  Queue `one`: d1red, s3red, a2red, p5broken; d1red is judged, as expected. Queue `two`, made and not started: m2red, s1broken, a3red, a2broken,
+  g1red (`build/hand_reds.py`), and the newer rules' (`build/new_reds.py`): gw1, gw2, gw3, sw1, sw2, sw3, fac1. Left to make: s2broken and adbroken
+  (their old patches, 101 and 214 lines, are in `/root/dannan-txn-src/patches/`). What each should show: step 4.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
   (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
@@ -167,7 +169,11 @@ and the rest).
      - a3red: the two straggler tests alone. a2broken: `FormerMember` 601-603, `AMoveMadeAgain*`, `AStateOfAnOlderSet*`,
        `EachHeldLeavesOut*`, `NamesPage.*`. a2red: `FormerMember.AMoveGivenUp*` alone. a1red: `FormerMember.*` 601-603.
      - p5broken: the three `TransactionProof.*`. g1red: step 5's.
-     - New: the sweep's, the purge's, the facade's and the give-way rule's.
+     - gw1 (no hold at all): `GivingWay.AMoveWhoseDriverDied*`, `AOneRoundChange*` and the starved move's 100 seeds. gw2 (a finished
+       move still holds): `AMoveThatIsOver*`. gw3 (every prepare holds anew): `AMoveThatGetsNowhere*`.
+     - sw1 (a cleared record is never forgotten): `ClearedRecords.*`. sw2 (no stamp judges an expiry): `Sweep.WithoutAStamp*`,
+       `Sweep.FinishesWhat*`. sw3 (five rules of the sweep): `Sweep.ANameOnlyPromised*`, `AStoreStill*`, `ASlotIsSwept*`,
+       `TheCallersSets*`, `OnlyItsAnswer*`. fac1 (an ended agreement still opens): `RegistersTxn.AFacadeSays*`.
      - Judged already, as expected: 03e30da, 70eade5, a9388b7, 7705b6a, 6a27e1a, 7cdf3a2, p3red, p3green, p4red.
    - Then squash it onto this branch, build green, push, move this step to COMPLETED.md, and put `feature/admission` on the result
      with `git rebase --onto`.
