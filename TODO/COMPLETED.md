@@ -3,6 +3,14 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: the docs say what the wire and the algorithms are, 2026-12-11
+
+On `feature/crypto-ports`, both remotes (ffdbc91, 692e07c, aec3e81, 3442b94); docs alone, nothing built. The CHANGELOG now opens with the
+break it had left out: wire version 3 alone, every node restarting together. LLMS.yaml (its checker passes), docs/overview.md, the nodes
+guide and README name version 3, X25519MLKEM768 and ML-DSA-65 in place of versions 1 and 2, X25519 and ES256. CONTRIBUTING.md and ci.yml no
+longer name a macOS job or Boost 1.88. New: docs/upgrading.md. Its restart claims are the tests `Recovery.MembersThatKeptTheirState*` and
+`MembersThatAllLostTheirState*`, both passed in `headgreen`. Its commands have not been tried yet (ACTIVE.md, step 8).
+
 ## 0.15.0: the atomic commit head is green, 2026-12-11 (not landed yet)
 
 `build/wt-atomic`, a7ce0ba, on build-3, release build. The tests concerned: 458 of 458 (step `headgreen`). The full suite once (step
