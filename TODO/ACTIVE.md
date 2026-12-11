@@ -1,29 +1,38 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:20Z by the build machines' clock.
+Last updated: 2026-12-11, 13:30Z by the build machines' clock.
 
-**First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on this (2026-12-11, from the coordinating session).**
-- Three live nodes A, B, C; B and C reach each other only through A. B moved to 0.14.2 about 12:15Z; A and C run an older library, its version
-  to come from Ilmarinen. Since then Dagda's calls with a deadline of about 2.5 s time out between B and C (C about B, "entry": 0 to 2 an hour
-  before, 40 from 12:23Z to 13:00Z, 17 in the next 25 minutes; B about C, "ask": 24, then 11). A with B and A with C are ordinary. Load is
-  being checked; the cause is not proven. The swap is stopped. My advice sent: restart neither A nor C.
-- Owed, by reading alone: (1) what differs from the older version to 0.14.2 on sessions, relaying, flow control, priorities, timers and path
-  choice, and whether it can slow or lose a relayed call with one new end; (2) how B and C find each other again through A after B restarts, and
-  whether a stale session or route at C or A can live on, how long, and what ends it; (3) whether the relay has a limit that a restarted
-  end uses up and does not give back; (4) which metric or log line, readable without a restart, tells these apart; and the same for 0.15.0.
-- Versions (Ilmarinen, 13:25Z): A and C run 0.14.1; B ran 0.14.1 and runs 0.14.2 since 12:13Z, that library alone replaced (Dagda 0.7.0's library
-  and the host program unchanged, built against 0.14.1's headers). Processes running since: A 12-10 11:25Z, B 12-11 12:13Z, C 12-06 20:53Z.
-- So (1) is settled: 0.14.1 to 0.14.2 changes `http/server.cpp`, `http/server.h` and the version alone; nothing of sessions, relaying, credit,
-  priorities, timers or paths. Left: B's restart (2, 3), the metrics (4), and whether 0.15.0 makes any of it worse. 0.15.0 changes
-  `reach/paths`, `net/channel`, `net/client`, `net/server` and `node.cpp`. Read 0.14.2 in `build/wt-http`.
+**First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on two things (2026-12-11).**
+
+**(a) The relayed calls between two live nodes (from the coordinating session).** Three nodes A, B, C; B and C reach each other only through A.
+- Seen: since B's restart at 12:13Z, Dagda's calls with a deadline of about 2.5 s time out between B and C (C about B, "entry": 0 to 2 an hour
+  before, 48 in the 12h hour, 17 in 13h up to 13:25Z; B about C, "ask": 26, then 11). A with B and A with C are ordinary.
+- Seen before, on 0.14.1 everywhere: 12-10 at 16h 27 and 35, at 17h 58 and 54, at 18h 18 and 6, then 0 to 3 an hour by 19h to 20h, with nobody
+  known to have mended anything. So: look for a state that forms and clears by itself within one to three hours.
+- Versions: A and C run 0.14.1; B runs our packaged 0.14.2 since 12:13Z, that one library replaced (Dagda 0.7.0 and the host program
+  unchanged, built against 0.14.1's headers). Running since: A 12-10 11:25Z, B 12-11 12:13Z, C 12-06 20:53Z.
+- Settled: 0.14.1 to 0.14.2 changes `http/server.cpp`, `http/server.h` and the version alone; nothing of sessions, relaying, credit,
+  priorities, timers or paths. No test of that exact mix of versions is on record. Both sessions told.
+- Owed, by reading alone, 0.14.2 in `build/wt-http`: what a restart of one end, or a burst through the relay, leaves at the relay or the far
+  end, what timer or limit ends it, and how long it can last; whether a relay limit is used up and not given back; which metric or log line
+  shows it without a restart; whether the replaced library was built as our package is (compiler, flags, Boost); what it costs.
+- Then: does 0.15.0 make anything worse there (`reach/paths`, `net/channel`, `net/client`, `net/server`, `node.cpp`), and should it carry a
+  mend? The coordinating session decides on the tag with that answer; if 0.15.0 makes nothing worse, the tag need not wait for the cause.
+- Read so far: `reach/paths.cpp` of 0.14.2 whole. Still to read: `net/client.cpp` (routes, reuse, the watchdog, `send_paced`), the host's
+  sweep in `node.cpp`, and the same files' changes in 0.15.0.
+- The swap is stopped. Advice given: restart neither A nor C, as that clears the state.
+
+**(b) develop's CI run 48789448212 has failures on x86-64:** clang, deb and release failed; arm64's release, deb and package passed, and abi,
+check, docs and package on x86-64. The cause is to be found, told to the maintainer, and mended; the packages being built are thrown away
+if the library or its tests change.
 
 **In progress:**
-- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 is under way. The gate
+- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 fails on x86-64, see (b). The gate
   passed whole on c8eda8e's code (COMPLETED.md).
 - **Main is merged on this machine only** (53315683, `build/wt-main`, its tree develop's); neither it nor a tag is pushed.
 
 **Next, in order:**
-1. CI green on develop, read to its end; a failure is told to the maintainer with its cause.
+1. (a) answered and (b) mended; CI green on develop, read to its end.
 2. Main and the annotated tag `0.15.0` pushed to GitHub; CI and CodeQL read to their ends on main; the run list looked at once for
    Dependabot's own runs.
 3. The arm64 packages, building now on build-1 (`/root/dannan-trial`, claim "debs") from 53315683, the commit to be tagged; thrown away if CI
@@ -37,6 +46,7 @@ Last updated: 2026-12-11, 13:20Z by the build machines' clock.
 6. Merged branches removed from both servers, `feature/crypto-ports` among them.
 
 **Open questions:**
+- The two above.
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
   cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
   the maintainer. The causes are in COMPLETED.md ("How a clock's ceiling gets far ahead"), the remedies in docs/guide/clocks.md.
