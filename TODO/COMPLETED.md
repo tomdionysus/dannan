@@ -21,7 +21,7 @@ A patch over 0.14.1, from main at 1127f40: 9a802aa, 99d28d2, and the release com
 
 ## 0.15.0: the agreement's deadline, and the hybrid clock's refusal, 2026-12-11
 
-6bc90cb and ad38dc1, on `feature/crypto-ports`.
+6bc90cb and a4cbf08, on `feature/crypto-ports`.
 - **The deadline** (found by Mimir by reading): a change could send its accepts after its call's deadline, and commit after its caller
   was told it had not. It is read again before each accept is sent.
 - **The clock** (every release from 0.9.0): a node once far fast went on from its fast stamps after its wall clock was put right, and
