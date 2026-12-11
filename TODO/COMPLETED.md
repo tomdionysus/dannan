@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## How a clock's ceiling gets far ahead (2026-12-11)
+
+The coordinating session's question, answered by reading and, for restarts, reproduced on 0.14.2's clock.
+- One node's stamps move a peer at most `max_ahead` past the peer's own wall (60 s in 0.9.x, 5 s from 0.10.0), and the reserve.
+- A whole cluster can still have far ceilings: one wrong time source for all; in 0.9.0 to 0.11.x the ceiling followed the wall each second,
+  stamps or none; in 0.9.0 to 0.14.2 restarts alone, as each one past a ceiling ahead of the wall raises it 2 s more. 0.15.0 bounds the last
+  at the limit and the reserve.
+- Reading it on 0.14: `<state>/clock/hlc-ceiling` without key custody; with it the value is sealed in `identity/counters`, which no tool of
+  0.14 reads. 0.15.0's `dannan-custody ceiling` reads both.
+- The remedies are in docs/guide/clocks.md. For one node: retire it, and join a new id on an empty state directory, never with the old one's
+  files. Raising `cluster.hlc_max_ahead_ms` is poor for days, as the reserve is two fifths of it.
+
 ## 0.15.0: `SimNodes::clock(i)` (2026-12-11)
 
 0da54da, Dagda's ask. `NodeConfig` lost its clocks in 0.15.0, so a `SimNodes::configure` hook that issues a certificate had no time to read.
