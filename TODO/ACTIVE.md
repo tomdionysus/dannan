@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:14Z by the build machines' clock.
+Last updated: 2026-12-11, 15:17Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -102,13 +102,19 @@ A first search of our tests (loops named by round, attempt or seed; others not y
     coordinating session as the plan). The runtime's are drafted, `agreement.cpp` and `admission.cpp` read whole, with isolation, the node simulations, the decided store, merge writes and the checkers (55 to 131, not yet sent).
     Order 78 (a recovery that meets a slot's second move unsettled) may be red on the code as it is: by
     reading, the recovery fails at its deadline and loses nothing. **Agreed with the coordinating session: it does not hold 0.15.0;** it is a known limit in the changelog and the first
-    test after the tag, red before any mend, ending with the node voting again. Order 87's reading is begun (below).
+    test after the tag, red before any mend, ending with the node voting again. Order 87 is read (below).
     Order 120 finds a rule of the test fixtures stricter than the contract (`fixtures/sim/durability.h`, a decided loss); the product is right.
     All of it is sent before its tests are written.
-  - **Order 87, the reading so far:** a lock's answers are lost, a reader leaves its floor S in the record and takes the kept value, another aborts,
-    resolves and clears; the lock tried again finds no intent and no record (`agreement.cpp:2708-2735`) and lays a new one with floor 0. The
-    commit's stamp is then `max(now, 1, after + 1)` (2884), which is below S if the reader's clock was ahead. A reader that met no intent at all is in
-    the same place, so what guards that one decides it: look in the atomic commit design and at `TxnChanged::after`'s contract.
+  - **Order 87 is a hole in the contract, by reading, not yet shown by a test (2026-12-11, 15:17Z). New with 0.15.0, as transactions are.**
+    `txn_state(..., at)` promises that a transaction whose floor it raised commits, if it does, above `at` (`agreement.h:604`). The order that breaks
+    it: a first part's lock is taken but its answers are lost; a reader at S raises the record's floor and takes the kept value; an older transaction
+    aborts ours, gives the names back and clears the record, whose name is then forgotten; the same lock, tried again, lays a new record
+    with floor 0 and may commit below S, if S is ahead of the owner's clock. A reader at S then sees one part old and another new.
+    - Short of the forgetting it is caught: every name's ancestry still holds the first accept, so the retry lays nothing and `locked()` finds its
+      intent taken back. A forgotten name has no ancestry, the answer is `Earlier::unknown`, and a repeatable change goes on (`caspaxos.cpp:838`).
+    - It needs the clear to be the one that fills a batch (64, `txn_cleared_batch`), or a sweep, inside the lock's own deadline. A host that gives its
+      readers' stamps in `TxnChanged::after` is covered by that.
+    - Put to the coordinating session with a recommendation; nothing is mended before its answer.
   - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
     deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
 - **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), all seven, in five test files, uncommitted and
