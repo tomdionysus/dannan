@@ -3,6 +3,13 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: HTTP/1.1 Upgrade lands, 2026-12-11
+
+Step 7 (U1, Ilmarinen's ask), on `feature/crypto-ports`: 074762c (`Exchange::upgrade()`, `Client::upgrade()`, `UpgradedStream`), f267cb8 (the client
+passes over interim answers, wrong since 0.13.0) and 0e73b05 (a stop or a failure around the answer). 105 of 105 on build-3, its reds below;
+the docs target passes on its tree. The same code and tests were built there from a tree without this branch's latest comments and two
+tests; the landed tree itself is first built when atomic commit lands.
+
 ## 0.15.0: each rule taken out, its tests seen to fail, 2026-12-11
 
 On build-3; each tree is the code with the named rules removed, and nothing else.
