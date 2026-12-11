@@ -4,6 +4,11 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0: the gate's TSan run (2026-12-11)
+
+build-2, the code of 3be8e1f: 1949 tests of 234 suites ran, 1949 passed, no warning of ThreadSanitizer's. `SimClock.WaitsMayBe*`, which only TSan
+can judge, Lir's four split tests and the two `Recovery.MembersThat*` ran. The records' mend came after it: the suites it concerns run again.
+
 ## 0.15.0: the gate's fuzzing (2026-12-11)
 
 clang 19's libFuzzer with AddressSanitizer and UBSan, the library instrumented too, 5 minutes a target, two at a time, on the code of
