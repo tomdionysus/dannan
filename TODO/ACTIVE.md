@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 05:40Z by the build machines' clock.
+Last updated: 2026-12-11, 05:22Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
@@ -237,7 +237,8 @@ and the rest).
      step, its own commit and test.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
-     crypto_openssl_certificates_test.cpp (none written yet), each through `check_node` and each "not issued by this cluster's CA"
+     crypto_openssl_certificates_test.cpp (written, uncommitted in `build/wt-crypto`, not compiled: the one file goes to
+     build-3's `/root/dannan-crypto` with step `upgrade2`, filter `Http*:CryptoOpensslCertificates*`; then each rule taken out once), each through `check_node` and each "not issued by this cluster's CA"
      unless said: the two AlgorithmIdentifiers differ; parameters in both; unused bits in the signature; an ES256 signature that is
      not DER; a TBSCertificate whose length is indefinite, or written in more than four digits (both BER that OpenSSL may read:
      `der_header` refuses them); a key OpenSSL cannot read ("the certificate's key is not the verifier's algorithm"); and, signed by
