@@ -3,6 +3,11 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: the older headers documented, 2026-12-11
+
+On `landing`, not pushed yet: every declaration 0.15.0 adds or changes in the older headers, 42 headers, comments alone. The docs target exits 0
+on build-2, and the count over the changed headers finds none of those declarations undocumented. The backfill left is 1489 declarations.
+
 ## 0.15.0: the last reds of atomic commit, 2026-12-11
 
 Queue `nine` on build-3, the tests committed as f4c1e09. The head: 17 of 17. sw4 (the sweep's membership rule out): red only in
