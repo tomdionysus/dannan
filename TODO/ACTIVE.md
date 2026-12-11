@@ -1,35 +1,16 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 07:34Z by the build machines' clock.
+Last updated: 2026-12-11, 08:13Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, rebased on this plan after each change of it, so its commits are named by
-  subject. "Hide every symbol but the interface", "Export step: CI's check and the docs", "Mark what the first pass missed, and export the
-  Boost.JSON the library carries" and "Read DANNAN_API as nothing in the documentation" become one commit. Beside them: LLMS.yaml's three (the last brings it to 0.15.0, read whole), "Name no
-  machine in the tests' comments", "Name no wire version in dannan-node's comment", "Call the library package libdannan0.15, and the documents'
-  version 0.15.0", "Say in the CHANGELOG how a program and a cluster move to 0.15.0".
-  - Done: the interface marked and the rest hidden; the check, called by `tools/ci.sh`'s `release` and `clang` steps; docs/packaging.md,
-    the CHANGELOG, LLMS.yaml (its checker passes); `head.cpp` read; the docs target passes without a warning.
-  - The first whole build failed to link four programs, and the check failed on real internals, so it is seen red. Mended: 24 functions the
-    marking had missed, and Boost.JSON, which libdannan carries for the stack (`dannan/json/json.h`), exported.
-  - The second whole build (ended 07:33Z) compiled all without a warning and failed on one link, `dannan_tests`: the friend
-    `operator==` of `identity::Secret` is not marked. The check refused `std::hash` of four Boost.JSON types, which Boost defines and
-    libdannan carries; the check is to allow them by name. No test has run yet. Claim "exports" on build-1, script
-    `build/exports-run.sh <filter>`, log `/root/dannan-exports/build/exports.log`, ending DONE.
-  - Left, in order: those two mended and the run repeated; `build/exports-more.sh` in the same tree (the fuzz targets' build, the check against small libraries
-    that each export one wrong thing, and the package step, whose consumer links the installed library; log `build/more.log`); then the
-    commits made one, landed, and Dagda told: it links all its targets, tests and fuzzers against the branch and sends any symbol missing
-    before the tag. It uses no `detail`, no listen or http header and no Boost.JSON. `build/wt-atomic` can go once this has landed.
-- **The packages' trial** runs on build-2 since 07:18Z (claim "packages", `/root/dannan-trial/trial.log`, ending DONE; script
-  `build/wt-land/build/packages-trial.sh <x.y.z>`; it builds Boost first). A first run was stopped: `debian/control` still named the library package
-  `libdannan0.14`; mended on `feature/exports`, with the version strings of README, docs/building.md and docs/packaging.md.
-- **The upgrade's trial** is written, not run: `build/wt-land/build/upgrade-trial.sh`, docs/upgrading.md's commands in order on two nodes
-  that 0.14.2 made and ran, from packages unpacked side by side. It waits for 0.15.0's packages and its `dannan-node`, and is also the
-  ceiling's remainder. On build-2, in `/root/dannan-trial`: the script, `old/` (0.14.2's packages unpacked) and `old-node`; wanted there: `new/`
-  (from `debs/`) and `new-node` (build-1's `build/rel`). Run it as root; log `upgrade.log`, ending DONE.
+- **Step 6, the exports: landed** (0ff59f6 to 3be8e1f, COMPLETED.md). Dagda is told, links all its targets, tests and fuzzers against the
+  branch, and sends any symbol missing before the tag.
+- **The packages' and the upgrade's trials: passed** (COMPLETED.md). Their scripts, for the release's own packages, are
+  `build/wt-land/build/packages-trial.sh <x.y.z>` and `upgrade-trial.sh`, with build-2's `/root/dannan-trial`.
+- **Next: step 8 and the gate**, below.
 - **The history rewrite is rehearsed** on a local clone without remotes, `build/rewrite/` (`replace.txt`, `rehearse.sh`, `compare.py`): 1456
   commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed. Outside TODO/ it changes one comment each in
   placement-vectors.txt and membership_agreed_test.cpp. Left: the strings the coordinating session's search found in four more files (asked),
@@ -38,8 +19,8 @@ Last updated: 2026-12-11, 07:34Z by the build machines' clock.
 - **The gate report's draft:** `build/wt-land/build/gate-report-0.15.0.md`, its figures to be filled from the run. For it: `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
   tests record what the code does already, so none was red first.
-- **The ceiling's remainder:** the run from an unpacked package beside an older libdannan, at packaging, and word of it. The
-  coordinating session has been told that `Hlc.TheReserveFollowsMaxAhead` changed as the specification did, 20 s to 2 s.
+- **The ceiling command ran from unpacked packages** beside 0.14.2 nodes (COMPLETED.md; the coordinating session told). Not tried from the
+  packages: a ceiling that a 0.14.2 node sealed.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
@@ -56,10 +37,9 @@ Last updated: 2026-12-11, 07:34Z by the build machines' clock.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
 3. **Atomic commit, admission, the counters' mend and the ceiling: done.**
-4. Step 6, under way above, then step 8.
+4. Step 6: done. Step 8, then the gate.
 
-**LLMS.yaml is read whole against 0.15.0 and corrected** (on `feature/exports`; its checker passes). Its path goes to the coordinating
-session before the tag.
+**LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
 in.
@@ -111,7 +91,7 @@ and the rest).
 - Known limits, documented: a machine suspended clock and all can still count a stale promise; two moves out of one set that each
   hold one acceptor block each other.
 - **Owed to the gate report: all members restarting together**, with the tests that show it: `Recovery.MembersThatKeptTheirState*`
-  and `Recovery.MembersThatAllLostTheirState*` (on `feature/admission`; confirm in the head's log that they ran). The upgrade page
+  and `Recovery.MembersThatAllLostTheirState*` (confirm in the head's log that they ran). The upgrade page
   says that a member that recovers takes at least 11 s longer to vote, that a shorter deadline is refused, and in one sentence that
   with every member's state lost `recover()` ends at its deadline, and what the operator does then.
 
@@ -151,8 +131,7 @@ and the rest).
    - **For 0.16.0, to decide:** a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read
      the steady clock; and Mimir's count of drops for `AppliedWindow`, on its condition that the count never starts over.
 5. **Node admission: done** (COMPLETED.md). The design: [`2026-12-10-admission.md`](2026-12-10-admission.md).
-6. **Hidden symbol visibility.** Hidden by default, `DANNAN_API` on the interface (Decisions); drop the abi suppressions this
-   makes unneeded; a build check that fails on an exported internal name. Under way on `feature/exports` ("In progress").
+6. **Hidden symbol visibility: done** (COMPLETED.md).
 7. **U1: HTTP/1.1 Upgrade: done** (COMPLETED.md; its rules are under Decisions). If the stream's shape changes, tell Ilmarinen first.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`. Read 2026-12-11, the tests to add to
@@ -170,16 +149,14 @@ and the rest).
      silence timeout; a node left alone by two that drained): `ASplitLongerThan*`, `ANodeLeftByTwo*`. All green 2026-12-11.
    - **The headers' documentation: done for 0.15.0** (COMPLETED.md). What 0.15.0 neither adds nor changes is the backfill, 1489
      declarations in the older headers (`build/docs-remote.sh list` in `build/wt-land` counts them on a Pi).
-   - **docs/upgrading.md** is written, the ceiling read first included. Left: a try of its commands, in order, on a 0.14.2
-     state directory before the tag: after the packages' trial, with its packages unpacked beside 0.14.2's, on the machine that has
-     0.14.2's `dannan-node` built (`/root/dannan-0142-abi/new/build`). That try is also the ceiling's remainder above.
+   - **docs/upgrading.md** is written and its commands tried in order on 0.14.2's state (COMPLETED.md).
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
      `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
      of 2026-12-10, relayed by the coordinating session; the steps are in
      `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step.
      0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. The wire, the algorithms and the
-     standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. What steps 4 to 7 add is on
-     `feature/exports`. Left: its `version` and `checked_against`, and the whole read before the tag.
+     standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. What steps 4 to 7 add is in,
+     and it is read whole against 0.15.0. Left: a last look before the tag, if the gate changes anything.
      Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
      integration route, contract, outside standard with honest conformance (the cryptographic
      ones included), package, dependency, component and document, with real limits and non-goals,
@@ -196,7 +173,7 @@ and the rest).
      intel versions of all the packages - and all the versions of all the packages"; relayed, rules in
      `../private-project/build/intel-packages-order.md`). Dannan's published versions all have them.
      The workflow is written (`.github/workflows/packages.yml`, docs/packaging.md) and has never run: its
-     commands are tried in a debian:trixie container on a claimed Pi before the tag (under way, at the top: the script
+     commands are tried in a debian:trixie container on a claimed Pi before the tag (done for arm64, COMPLETED.md; the script
      wants a bundle with a branch `trial` beside it, and leaves the tests to the gate), and it can be
      started only once it is on the default branch. Its artifact is copied to tomcully-apt/incoming.
    - The repin notes say that other projects' simulated tests may change timing (efe1126).
@@ -214,7 +191,7 @@ and the rest).
    - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three",
      relayed by the coordinating session). Live host names, lab and public addresses, private domains
      and a private repository's name leave the history as well as the files; no more are added now.
-     1) Clean the current files in a commit before the gate (the code is clean on `feature/exports`; the designs since cf596a7; left are this file and
+     1) Clean the current files in a commit before the gate (the code is clean; the designs since cf596a7; left are this file and
      COMPLETED.md, as late as possible, since both still grow). 2) Keep a local bundle of the old history,
      never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
      notes change with it (Ilmarinen has the method). 3) Compare every branch tip and tag with the old,
@@ -452,7 +429,7 @@ once they are on apt.
 
 - **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
-- **Worktrees,** under `build/`: `wt-land` (`feature/exports`, see "In progress"); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-0142` (the held
+- **Worktrees,** under `build/`: `wt-land` (`feature/exports`, landed; its `build/` holds the scripts); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-atomic` (`feature/admission`, local only); `wt-0142` (the held
   recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
@@ -469,6 +446,8 @@ once they are on apt.
   source and do not check it, so their headers say "required", and no check was added to make a sentence true.
 - **An internal function that a test calls is compiled into the tests, not exported for them (2026-12-11):** `http/head.cpp`, as
   `macha_import.cpp` already is. An export made for a test would be interface a patch may not change.
+- **The ABI suppressions stay (2026-12-11):** std's and Boost's template instances are still exported, weakly, as the interface is marked
+  without a version script, so both are still noise to abidiff.
 - **The export check runs in CI's `release` and `clang` steps, not in a step of its own (2026-12-11)**: both build the library
   anyway, and the two compilers may emit different instances.
 - **Doxygen reads `DANNAN_API` as nothing (`PREDEFINED`, 2026-12-11)**: expanded, it broke the parsing of every marked function.

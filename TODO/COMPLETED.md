@@ -3,6 +3,24 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: hidden symbols, and the packages' and the upgrade's trials, 2026-12-11
+
+0ff59f6 to 3be8e1f on `feature/crypto-ports`: every symbol hidden but what a header marks `DANNAN_API` and Boost.JSON, and
+`tools/check-exports.sh`, which CI's `release` and `clang` steps run.
+- Gate (arm64, release, warnings as errors): every target linked; 1447 of Dannan's symbols exported and nothing that is not interface;
+  388 of 388 of the concerned suites passed, no skip; the six fuzz targets linked; CI's package step passed, its consumer
+  built from the installed library. The full suite runs once, at 0.15.0's gate.
+- The check seen to fail: on the first builds' own internals, and on five small libraries, each with one fault (an inner name, a strong foreign
+  one, a weak foreign one alone, a foreign variable, nothing of Dannan's).
+- Two whole builds failed to link before it: 24 functions, then `identity::Secret`'s `operator==`, had not been marked.
+- **The packages' trial** (the packages workflow's commands in a clean trixie container, arm64): five packages, lintian without an
+  error or a warning. `debian/control` had still named `libdannan0.14`; mended.
+- **The upgrade's trial** (docs/upgrading.md's commands in order, on two nodes that 0.14.2 made and ran, from those packages unpacked side by
+  side): the node not upgraded is refused and told what to run; both upgraded keep their ids, come up together and
+  answer each other. The credential's sealed file was named by path rather than put in /etc/credstore.encrypted.
+- **The ceiling command from unpacked packages:** beside running 0.14.2 nodes, which had issued no stamp, exit 0; on plain files written by
+  hand, level 0, 60 s ahead 3, unreadable 1. Not tried so: a ceiling that a 0.14.2 node sealed.
+
 ## 0.15.0: atomic commit, admission, the counters and the clock's ceiling land, 2026-12-11
 
 On `feature/crypto-ports`, 8dc8398 on both remotes: atomic commit (38d7faf), `Admission` (26a509c), the sealed counters' mend (a48fee3), the
