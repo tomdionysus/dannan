@@ -1,22 +1,25 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:09Z by the build machines' clock.
+Last updated: 2026-12-11, 13:13Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
-- **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
-  against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
-- **The gate has passed** on c8eda8e's code, and the rewritten history is on GitHub since 13:06Z (COMPLETED.md). The forge follows at the
-  coordinating session's word, as its nodes are in maintenance.
+- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 is under way. The gate
+  passed whole on c8eda8e's code (COMPLETED.md).
+- **Main is merged on this machine only** (53315683, `build/wt-main`, its tree develop's); neither it nor a tag is pushed.
 
 **Next, in order:**
-1. 0.15.0 squashed onto develop and pushed to GitHub; CI must pass there.
-2. Main, and the tag, on GitHub; CI and CodeQL must pass on main.
-3. The forge, at the coordinating session's word: `build/rewrite/push.py forge` (checks), then `--do`; then develop, main and the new tag on
-   top. A fresh clone of it searched with `build/rewrite/names.py`. Its "checkout-7" branch is compared with GitHub's again.
-4. The debs built from the tag, staged (their sha256s to the coordinating session), and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
-   `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told (draft:
-   `build/wt-land/build/tag-note-0.15.0.md`).
+1. CI green on develop, read to its end; a failure is told to the maintainer with its cause.
+2. Main and the annotated tag `0.15.0` pushed to GitHub; CI and CodeQL read to their ends on main; the run list looked at once for
+   Dependabot's own runs.
+3. The arm64 packages built from the tag (build-1 is claimed for it), staged in `../tomcully-apt/incoming/dannan/0.15.0/`, and tried with
+   `build/wt-land/build/packages-trial.sh 0.15.0` and `upgrade-trial.sh`, and `build/kept-ceiling/sealed/`. The amd64 ones by
+   `packages.yml`, started by hand with the version once main has it. Their sha256s to the coordinating session.
+4. The gate report and the tag note (`build/wt-land/build/gate-report-0.15.0.md`, `tag-note-0.15.0.md`) filled, their old ids put through
+   the map, and sent; the maintainer flagged to publish apt.
+5. The forge, only at the coordinating session's word (its nodes are in maintenance): no local ref at an old id, `build/rewrite/push.py
+   forge`, then `--do`; then develop, main and the tag on top. A fresh clone searched with `names.py`; checkout-7 compared again.
+6. Merged branches removed from both servers, `feature/crypto-ports` among them.
 
 **Open questions:**
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
@@ -68,7 +71,7 @@ when required. Flag me to publish apt.").** Tell the coordinating session before
 gate whole; the debs are staged and the maintainer is told, and nothing is published to apt by
 this session.
 
-**0.15.0 (P0)** is on branch `feature/crypto-ports`, in `build/wt-crypto`, pushed to origin and forge.
+**0.15.0 (P0)** was built on `feature/crypto-ports` (`build/wt-crypto`) and is squashed onto develop. GitHub has it; the forge has not.
 
 **Recovery and `forget()`: done (COMPLETED.md).** What remains:
 - `fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is held, has no version, and becomes a release only if Mimir
@@ -114,25 +117,8 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
    - **The headers' documentation: done for 0.15.0** (COMPLETED.md). What 0.15.0 neither adds nor changes is the backfill, 1489
      declarations in the older headers (`build/docs-remote.sh list` in `build/wt-land` counts them on a Pi).
    - **docs/upgrading.md** is written and its commands tried in order on 0.14.2's state (COMPLETED.md).
-   - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
-     `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
-     of 2026-12-10, relayed by the coordinating session; the steps are in
-     `../private-project/build/llms-yaml-order.md`). Validated by hand, never a gate step.
-     0.14.1's is on main (1127f40) and on this branch, and the LLMS.yaml session has its answers. The wire, the algorithms and the
-     standards are 0.15.0's (ffdbc91), as are the overview, the nodes guide, README and CONTRIBUTING. What steps 4 to 7 add is in,
-     and it is read whole against 0.15.0. Left: a last look before the tag, if the gate changes anything.
-     Detailed, as the maintainer expects of a core library ("How detailed" in that file): every
-     integration route, contract, outside standard with honest conformance (the cryptographic
-     ones included), package, dependency, component and document, with real limits and non-goals,
-     each claim taken from the code or docs. Its path goes to the coordinating session before the tag.
-     It points, it does not embed (the maintainer's later ruling, relayed by the LLMS.yaml
-     session): one `interfaces` entry per contract a consumer would choose to build against, a
-     sentence or two and a `specification` naming the full reference, never classes or members.
-     Where no reference exists, point to the public header directory and report the gap. At most
-     1,000,000 bytes (the maintainer; its specification 0.2.0, section 6.4 for the rule above).
-     Standing from then on: a schema improvement found here is suggested to that session (what it
-     is, a real example, who would use it), never holding work for an answer; a field of our own
-     begins with `x-` until the maintainer has reviewed it.
+   - **`LLMS.yaml`** is read whole against 0.15.0 and its checker passes. It points and does not embed; each claim comes from the code or
+     docs; validated by hand, never a gate step (`../private-project/build/llms-yaml-order.md`).
    - **amd64 packages, straight after the tag, not holding arm64** (the maintainer, 2026-12-10: "we need
      intel versions of all the packages - and all the versions of all the packages"; relayed, rules in
      `../private-project/build/intel-packages-order.md`). Dannan's published versions all have them.
@@ -141,31 +127,9 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
      wants a bundle with a branch `trial` beside it, and leaves the tests to the gate), and it can be
      started only once it is on the default branch. Its artifact is copied to tomcully-apt/incoming.
    - The repin notes say that other projects' simulated tests may change timing (efe1126).
-   - Then tell the coordinating session, tag, stage the arm64 debs to tomcully-apt/incoming, flag
-     the maintainer to publish apt, and tell every consumer.
-
-   - **Hosted CI exists, runs on develop and main only, and passes** (the maintainer, 2026-12-10, as
-     corrected: "There absolutely should be Github CI. But it should work properly."; relayed by the
-     coordinating session, whose order file holds the rules). ci.yml's `pull_request` is gone on this
-     branch; check every trigger against the order when 0.15.0 lands (push to the two branches, and a
-     schedule that passes; sanitizers, fuzzing and the matrix stay on the Pis). CI and CodeQL pass at
-     main's tip, and CI must pass on develop when 0.15.0 lands (CodeQL has no develop trigger); Hunt stays disabled. A failing workflow is
-     off only until its cause is fixed. Every workflow is disabled before the rewrite's force push,
-     and CI and CodeQL enabled after it. Then report each one's runs to the coordinating session.
-   - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three", relayed by the
-     coordinating session). Rehearsed clean (COMPLETED.md); `build/rewrite/full.sh` does it all again in about 12 minutes: `rewrite.py`, then the
-     proofs `verify.py`, `treediff.py` and `spellings.py`. One pass over every ref, names by `replace.txt` in every file and message, cited ids replaced.
-     Commits added later leave the new ids of the older ones as they are; a changed rule does not. The rules hold the live hosts, their aliases, the build
-     machines, example.net (to example.net) and the projects that are not public, from the coordinating session's list (2026-12-11); no
-     private address is in the history; git.tomcully.com stays. 1) The current files are cleaned by the same pass; check their format after it. 2) Keep a local bundle of the old history,
-     never pushed; rewrite in a separate clone with tools already here; our own commit ids cited in the
-     notes change with it (`rewrite.py`). Both servers' refs as of 12:04Z are bundled under
-     `../backups`; made again just before the push. 3) Compare every branch tip and tag with the old (`treediff.py`: the trees may differ in
-     notes, comments and cited ids alone; a line of code goes to the coordinating session first), and search every version, commit message and
-     tag text (`verify.py`, `spellings.py`). Then check and docs once on the rewritten head; no suite again (agreed 2026-12-11). 4) The maintainer has approved the force push to both servers (2026-12-11). 5) Within the hour of the push, send Manannan and Lir the
-     map, and the coordinating session the old and new ids of 0.14.0,
-     0.14.1, 0.14.2 and the 0.15.0 commit. Outside the notes the names stood in comments
-     alone (three tests and cmake/DannanBoostCheck.cmake), read 2026-12-11; they are out of the head.
+   - **Hosted CI runs on develop and main only, and passes** (the maintainer, 2026-12-10: "There absolutely should be Github CI. But it
+     should work properly."). Hunt stays disabled; a failing workflow is off only until its cause is fixed. CI and CodeQL are on again since
+     the rewrite's push; each one's runs on both branches are reported to the coordinating session.
 
 **Lugh's 0.15.0 needs** (answered 2026-12-07): everything from step (c) and step 3 is on the
 branch (the Evp signers, verifiers, hash, HMAC, AEAD and HKDF ports, Argon2id with `verify`,
@@ -413,13 +377,17 @@ once they are on apt.
 - **Releases:** 0.14.2 is the last release, its packages staged; 0.14.1 is the newest on apt. 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
 - **Worktrees,** under `build/`: `wt-land` (`feature/exports`, landed; its `build/` holds the scripts); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-0142` (the held
-  recovery patch); `wt-main` (main at 2e06d07). The main checkout is on develop.
+  recovery patch); `wt-main` (main, merged for 0.15.0 and not pushed). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
-- **The forge:** after each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
+- **The forge** still holds the old history: nothing is pushed to it until the coordinating session says so. After that, with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
 
+- **GitHub takes the rewritten history and 0.15.0 first, the forge at the coordinating session's word (2026-12-11):** its nodes are in
+  maintenance, and GitHub does not depend on them. CI and CodeQL were off for the rewrite's push alone.
+- **0.15.0 is squashed by taking the branch's tree (2026-12-11):** develop's one commit of its own was the merge of 0.14.2, whose parents the
+  branch holds, so a three-way merge could only conflict with what is already in it.
 - **Nodes whose clocks all disagree all stop stamping (2026-12-11, agreed with the coordinating session).** No majority says which clock is
   right, and a reader that relies on the bound (`agree/operations.h`) would be wrong on every one of them. A host that would rather go on,
   as Lugh's signing does, decides so for itself from the offsets and their ages. The clocks guide says what an operator sees and does.
