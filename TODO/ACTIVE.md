@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:32Z by the build machines' clock.
+Last updated: 2026-12-11, 15:36Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on two mends (2026-12-11): the moved names, below, and a transaction's lost floor
 (order 87, under "No proof by repetition").** The relayed calls no longer hold
@@ -130,7 +130,7 @@ A first search of our tests (loops named by round, attempt or seed; others not y
       lock is taken by all and heard by none; another node reads at 5000000, revokes, finishes, and all forget the record; the owner then
       commits at 1000002 or 1000003. The ways: tried again; tried again while another has the name; the record forgotten while its owner
       waits for another's intent; the slot moved.
-    - **The mend's shape, accepted by the coordinating session, not yet written.** In `Transacting::lock(0)` (agreement.cpp:2700): (a) the record is
+    - **The mend's shape, accepted by the coordinating session; written, never built (see "Resume here").** In `Transacting::lock(0)` (agreement.cpp:2700): (a) the record is
       looked at before the names, and a decided one declines as aborted; (b) a record seen once and now missing is aborted, by a flag
       the lock's change shares over its tries; (c) where no record is, the change is not `repeatable`, so a try whose earlier accept may have
       been taken is refused as unknown and the transaction aborts; (d) `change_followed()` (3240) does not follow a moved slot
@@ -197,6 +197,23 @@ in.
 - The Claude Docs the projects started from are never read for direction.
 
 ## Resume here
+
+**STOPPED, 2026-12-11, 15:36Z (the maintainer, relayed by the coordinating session: "Ok, stop all agents except tomcully.com").** Nothing is
+started, pushed, tagged, merged, staged or deployed until the maintainer says so here, or the coordinating session passes on their word. The stop
+replaces its go-ahead to land order 87's mend. No claim, wait or process of ours is left.
+- **Cut off:** the first build of order 87's mend, on build-1, at file 1 of 52. It showed nothing: the mend has not been compiled and no test has
+  run on it. The four tests' red results on the code before it stand.
+- **Where:** `build/wt-floor`, branch `fix/floor-kept`, uncommitted: `agreement.cpp`, `agreement.h`, `agree_transaction_test.cpp` (the four tests, and the
+  fifth, `Snapshots.AFirstLockRefusedEverywhereIsMadeAgain`), `docs/guide/transactions.md`. The same files are in `/root/dannan-move`.
+  `build/mend-87.py` there is applied; not to be run again.
+- **Next:** claim 2 cores on build-1; `/root/floor-run.sh 'Snapshots.*:Transact*'`, all green; the CHANGELOG line; the whole suite once on the final
+  code; the format check. Then the order under "Next, in order". Landing on develop needs the go-ahead again.
+- **One cost to tell the coordinating session:** a first lock that only some acceptors have refused when it is tried again, a late refusal included,
+  aborts; only one that all have refused goes on.
+- **A suspicion, by reading only, older than 0.15.0's mends:** `Run::tally()` (agreement.cpp, about 890) counts an acceptor that asks for names whole as having
+  refused, and it stays counted after it is sent the accept again. If it takes that one, its answer is lost and all others refuse, the accept
+  reads as taken nowhere, and a change that is not repeatable could be applied twice. To be proven by a forced test, or refuted, and told
+  before any mend; if it holds, whether it waits for 0.16.0 is the coordinating session's ruling.
 
 **Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
 "Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
