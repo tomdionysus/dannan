@@ -1,12 +1,13 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 02:40Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
+Last updated: 2026-12-11, 02:45Z by the build machines' clock. Recovery and the `forget()` fix are proven and pushed. In
 hand: atomic commit (step 4 below), written, documented and merged with this branch as `feature/transact` (6e34e3b, local
 only); and node admission (step 5) in the same worktree `build/wt-atomic`, on `feature/admission` (d5deebd, local only), which
 also holds step 4's later fixes. **The head (d5deebd) built and is not green: 256 passed, 11 failed** (step 4 below); the causes
 are known and reported to the coordinating session, grouped. The eleven reds still to run wait for a green head, as they
-prove nothing before it. In `build/wt-crypto`, uncommitted: the `AppliedWindow` rework, green and each rule's red seen, and the two
-HTTP server fixes, green, their tests seen red.
+prove nothing before it. In `build/wt-crypto`, committed and local only until 0.14.2's gate has passed: the
+`AppliedWindow` rework (b07a20b), green and each rule's red seen, and 0.14.2's two HTTP server fixes (a122250, 8a13734), to be
+built and run on this branch.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
 not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep
 and the purge of cleared records are written with their tests (`agree_transaction_sweep_test.cpp`), and the facade's test for an
@@ -34,7 +35,8 @@ Every mend is written; next there, all of it built together.
      Both architectures staged, the sha256s to the coordinating session, the maintainer flagged to publish apt.
 2. The mends of the eleven, in `build/wt-atomic`, with the record sweep and the tombstones' bound (step 4), tests first; all built
    together, the tests concerned run, then the full suite once; the coordinating session told when the head is green.
-3. The `AppliedWindow` rework's commit, the deadline before an accept, the once-fast clock's refusal and readiness (step 4).
+3. The deadline before an accept, the once-fast clock's refusal and readiness (step 4);
+   `Http*` run on this branch at the same build.
 4. The reds; then the squash of step 4.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
@@ -260,22 +262,11 @@ found to call it.
      It relies on two things, both promised: `TxnId` begins with the begin stamp, read by `stamp()`
      (say so in the header); and a hosted resolver is called for every part given, one whose lay
      never arrived included, committed or aborted (its own test). Resolver calls may repeat.
-   - **`AppliedWindow` could take one operation twice (Mimir's reading, 2026-12-10; in 0.13.0 to 0.14.1): the fix is written on
-     this branch, uncommitted and not built, spans and tests included** after Mimir and the coordinating session found two gaps:
-     - Wall time, not the hybrid stamp (written): a node once far ahead stamps
-       far ahead for good, so its stamp proves nothing. `note(id, reply, issued_unix_ms, now_unix_ms)` takes the proposing
-       node's `WallClock`, and issuing and proposing both need `HlcClock::issuing()`, the caller's duty.
-     - Spans of dropped issue times, not one bar (written): a fast node that drops its own far-ahead id would set the bar an
-       hour on and hold everybody off. An unheld id is refused (`too_old`: told unknown) only when its issue time lies inside a
-       span the window dropped, which is exact, as a retry carries its first issue time. A drop joins the spans within a horizon
-       of it; at most 8 spans, and past that the lowest two are joined, not the two with the smallest gap: the lowest are the longest past,
-       where nobody begins an operation, while the smallest gap may be the one between now and a far-ahead time. Only a value
-       with eight far-ahead spans at once can then hold others off (told unknown), never a double apply. A window of format 1 gives one span, from 0 to its newest (or now, if that is past now) less the horizon.
-     - Kept: an issue time more than `Bounds::ahead` past `now` is refused; the change runs at the proposer only, so replicas
-       cannot differ. The limit: an id a far-ahead format 1 window dropped less than a horizon before the upgrade.
-     - Tests written. To add: the ninth span where one is far ahead, and a sentence in the header on the worst case.
-     - Left: build green; seen red with each rule taken out (`too_old`, `ahead`, one bar in place of spans, the format 1
-       settling); then tell the coordinating session, Mimir (which must choose the same for its own window) and Kvasir. Seeds 35, 36.
+   - **`AppliedWindow` could take one operation twice (Mimir's reading, 2026-12-10; in 0.13.0 to 0.14.1): fixed (b07a20b), green,
+     each rule seen red without it.** An unheld id is refused (`too_old`, told unknown) when its issue time lies in a span of times the
+     window dropped; times are wall times, at most 8 spans, and past that the two lowest are joined. The shape and its limits are in
+     the register layer's design and `operations.h`. Mimir and Kvasir are told. Left: say in the docs that the window is lost with
+     its value on `forget()`.
    - **An accept can go out after its call's deadline (Mimir's reading, 2026-12-10; confirmed in the code).** `prepared()`
      checks the deadline on this branch; `fetched_piece()`, `send_accept()` (after a slow change function) and the accept sent
      again whole in `accepted()` do not. **Decided:** 0.15.0 checks in all three, on the injected time; nothing is then sent and the call ends,
@@ -350,7 +341,8 @@ found to call it.
      - **Found by reading, since 0.13.0, a test first:** only `finish_exchange()` lowers `in_flight`, and only a completed answer
        calls it, so an exchange ended by a deadline, an abort or a failed write keeps its place for good. After `in_flight` of
        them (256 by default) the server answers 503 to everything. Its own commit.
-     - Both are fixed and green here, uncommitted, and go out first as 0.14.2; this branch takes 0.14.2's form of them.
+     - Both go out first as 0.14.2, where one object owns the place; this branch has 0.14.2's commits. 5af5355, which describes the
+       second, is on both servers already and stays as it is (the coordinating session).
      - **Found:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same step.
 8. **The docs, the restart-together procedure, and the gate.**
    - The gate includes coverage of the malformed-DER branches of `X509Certificates`.
