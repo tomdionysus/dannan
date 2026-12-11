@@ -803,6 +803,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     return std::max(std::chrono::ceil<std::chrono::milliseconds>(deadline - core->time->now()), std::chrono::milliseconds(1));
   }
 
+  bool late() const { return core->time->now() >= deadline; }
+
   // How long this attempt's prepares, accepts and fetches wait for an answer: the first round's,
   // doubled with each attempt up to the tuning's doublings, never past the deadline. A silent acceptor then counts as not
   // answering, so the attempt retries, or a fetch moves to the next holder, rather than waiting
@@ -818,7 +820,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     core->schedule(remaining, [self = shared_from_this()] {
       asio::post(self->strand, [self] {
         if (self->finished) return;
-        if (self->core->time->now() >= self->deadline) return self->fail(self->attempt ? self->attempt->why() : std::string(), true);
+        if (self->late()) return self->fail(self->attempt ? self->attempt->why() : std::string(), true);
         self->arm_watch();
       });
     });
@@ -826,7 +828,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   void begin(uint64_t above) {
     if (finished) return;
-    if (core->time->now() >= deadline) return fail(attempt ? attempt->why() : std::string(), true);
+    if (late()) return fail(attempt ? attempt->why() : std::string(), true);
     ++generation;
     ++attempts;
     began = core->time->now();
@@ -930,6 +932,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   void fetched_piece(uint64_t at, const std::shared_ptr<Fetching>& fetching, const std::optional<net::Bytes>& answer) {
     if (finished || at != generation || attempt->phase() != Attempt::Phase::fetching) return;
+    if (late()) return fail(attempt->why(), true);
     std::optional<FetchAnswer> piece;
     if (answer) {
       try {
@@ -963,6 +966,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   }
 
   void send_accept(Accept accept) {
+    // Again here, as the change function has run since: nothing new is sent past the deadline.
+    if (late()) return fail(attempt->why(), true);
     if (!accept.to) {
       // Remembered, so a later attempt that finds it newest commits it rather than changing it
       // again, and one that cannot tell never changes it twice.
@@ -1008,6 +1013,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // reservation the first carried.
     if (decoded)
       if (auto again = attempt->on_accept(node, *decoded)) {
+        if (late()) return fail(attempt->why(), true);
         if (!again->to) again->reserve = reserved;
         ++outstanding;
         return send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->fingerprint}));
