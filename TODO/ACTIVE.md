@@ -17,6 +17,11 @@ Last updated: 2026-12-11, 03:55Z by the build machines' clock (about).
     `Certificates.RefuseAnyRsa*`, `StreamConnector.RefusesAServerWithRsa*`); the code and the CHANGELOG are in the tree too. On build-3,
     2 cores claimed until 05:24Z, `/root/dannan-crypto`: red first with the old code and a stub (`build/refusal-red/`, laid over the
     synced tree), then green with the tree as it is, by `/root/dannan-crypto-run.sh <step> <filter>`.
+  - Node-local counters whose write fails (Manannan, by reading, 2026-12-11; confirmed by reading): `SealedCounters::advance` throws and
+    yet reads back as moved, and the same advance tried again returns as durable with nothing written; `rekey` keeps the new key. Our own
+    caller is the hybrid clock's ceiling on a node with custody. Three tests are in the tree (`SealedCounters.AnAdvanceWhoseWriteFails*`,
+    `ANoteOutlives*`, `ARekeyWhose*`), the mend in `build/counter_code.py`, not applied: red with the refusal's green run, then green. Its
+    own commit, landed after atomic commit; the result to the coordinating session.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2 is tagged** (e29872a; tag and main on both remotes, 03:35Z; COMPLETED.md). Left: take the two `deb` artefacts, stage both
