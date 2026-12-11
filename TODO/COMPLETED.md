@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0's gate: ASan, clang's build and the hosted CI's steps, before the final code (2026-12-11)
+
+- **ASan with UBSan, the whole suite,** on 0d74ad3 with four test lines in braces: 1953 tests of 235 suites ran, 1953 passed, no leak (build-3,
+  10:37Z to 10:53Z).
+- **Clang's whole build, past its errors (build-2, 10:59Z):** seven lines did not compile, all in tests, and nothing of the library's:
+  four in crypto_openssl_test.cpp, two in crypto_openssl_pq_test.cpp, one in listen_test.cpp. `EXPECT_THROW(T(ns::name), ...)` is a declaration
+  to clang and an expression to g++. Written `T{ns::name}`, the same tests (f978971). The suite had not run under clang yet.
+- **The hosted CI's steps in a debian:trixie container (build-1, 154227a):** check, docs, package and abi passed. clang failed on the lines
+  above. deb failed on one test of its suite, 1951 passed: `Command.ItRunsAtItsNiceValue` read 19 where it had asked for 7. The container ran at
+  nice 19 without SYS_NICE, and the kernel lets no process without it lower its niceness; command.h says that a refused value is passed over.
+  That is the reading, and the next run, with the capability, tests it.
+
 ## 0.15.0: an upgraded stream that kept its listener (2026-12-11)
 
 0d74ad3. Found by LeakSanitizer at the end of the gate's ASan run on 3be8e1f's code (1949 of 1949 passed; 466265 bytes in 1160 allocations
