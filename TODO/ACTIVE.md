@@ -1,29 +1,34 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 11:00Z by the build machines' clock.
+Last updated: 2026-12-11, 11:27Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
 - **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
   against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
-- **The gate is under way. The final code is c8eda8e**: since 0da54da it has the upgraded stream's mend (0d74ad3), seven lines of three test
-  files written with braces so that clang takes them (f978971), and one comment of `command.h` (c8eda8e). Every whole run is done once more on
-  it. Trees `/root/dannan-0150-gate`, logs in their `build/`, ending DONE; the cores are claimed, the runs not yet started at this writing:
-  - build-3: ASan with UBSan ("asan", `gate-asan.log`) and the release step in a fresh build ("release", `gate-release.log`);
-  - build-2: the clang step, then TSan ("clang", `gate-clang.log`, `gate-tsan.log`);
-  - build-1: the hosted CI's check, docs, abi, package and deb steps in a container ("ci", `/root/dannan-ci/ci-container.log`; the logs of the
-    run on 154227a are in `first/`).
-  - Passed on earlier code (COMPLETED.md): ASan on 0d74ad3, the release step and TSan on 0da54da, the six fuzz targets.
+- **The gate is under way. The final code is c8eda8e.** 7e95dbb after it changes only `tools/check-exports.sh`, so the runs stand.
+  - Passed on it (COMPLETED.md): clang's build, export check and suite; TSan whole; the container's check, docs and abi.
+  - Running: build-3, ASan with UBSan ("asan", `/root/dannan-0150-gate/build/gate-asan.log`) and the release step ("release",
+    `gate-release.log`; that tree has the export check from before 7e95dbb, so the new one is run on its library by hand); build-1, the
+    container's package and deb steps ("ci", `/root/dannan-ci/ci-container.log`). Each log ends DONE, and its claim is then released.
 
 **Next, in order:**
-1. The five runs above started and read; each claim released when its log ends. A failure is read before anything is changed.
+1. The three runs above read. A failure is read before anything is changed.
+1a. **Asked by the coordinating session before the tag (2026-12-11); none stops the gate:**
+   - **the ceiling command on a ceiling that a 0.14.2 node sealed under custody**, from the packages, as live nodes run with custody. The
+     trial nodes never stamped; `build/wt-land/build/upgrade-trial.sh` is where it goes, and it needs a 0.14.2 program that issues a stamp;
+   - **a test that after a finished move the cluster reads the value through the new set with the joining node in the majority.**
+     `FormerMember.AFinishedMovesJoiningNodeHidesNoValueItWasNotGiven` ends with such a read (the third member blocked, the driver dead): check
+     it against the fixture's sets and name it, or add one. It must pass before the tag; the gate is not repeated for a test;
+   - **AthenaSIP's address** in LLMS.yaml and README.md is `https://github.com/tomdionysus/athenasip`;
+   - **the rewrite's rules lack one of three live hosts.** The names are in Ilmarinen's untracked CLAUDE.local.md, never written here. Add it
+     to `build/rewrite/replace.txt`, rehearse again, search every commit and message for all three, and say if a line is more than a comment.
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The private names out of this file and COMPLETED.md; the history rewrite, put to the maintainer before any force push (step 8).
 4. The coordinating session told; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
    `upgrade-trial.sh` (build-2's `/root/dannan-trial`); the maintainer flagged to publish apt; every consumer told.
 
 **Open questions:**
-- To the coordinating session, for the rewrite: the strings its search found in four files (step 8).
 - To Ilmarinen, for the rewrite: how it carried the commit ids that the notes cite, as filter-repo maps those in messages alone.
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
   cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
@@ -31,7 +36,8 @@ Last updated: 2026-12-11, 11:00Z by the build machines' clock.
 
 **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
 `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
-tests record what the code does already, so none was red first; a ceiling that a 0.14.2 node sealed was not tried from the packages.
+tests record what the code does already, so none was red first; clang marks 24 classes' type information and vtables strong where g++ marks
+them weak, so it counts 1519 exported symbols for g++'s 1447, of the same names.
 
 **LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
 
@@ -193,6 +199,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   servers prefix; GET does not imply HEAD. Ilmarinen's item 10 test waits for it.
 - **D11 constants**, if ready: Aonbharr's `MemoryOwner` range (beside Dagda's 257-271 and
   Ilmarinen's from 272) and its block of message types from 512, in the registry header.
+- **`http::Client` takes `localhost` and literal addresses** (the coordinating session, 2026-12-11; Louhi needs it). The hosts file only if a
+  second project asks.
 - **`sim::Disk`: a failed sync whose bytes stay readable** (Dagda, 2026-12-11; proposed, to confirm). Linux may mark the pages clean: reads
   return them, the next sync succeeds and writes nothing, a power cut loses them. The fixture only drops them or keeps them dirty. The rule: a
   later sync keeps only what was written again, by byte range. Dagda wraps its own until then.
@@ -419,6 +427,8 @@ once they are on apt.
 
 ## Decisions
 
+- **The export check is told Asio's names (2026-12-11),** rather than the library hiding them: they are Boost's and weak, and Dannan and its
+  host must share one copy. A strong symbol of the same name is still refused.
 - **The container that stands for hosted CI is given SYS_NICE (2026-12-11),** rather than its steps running at nice 0 or the test being
   changed: the cluster's rule is nice 19, and `Command.ItRunsAtItsNiceValue` has to lower that to 7, which needs the capability.
 - **An upgraded stream lets its connection go once that has ended (2026-12-11),** rather than the guide telling a route not to keep its

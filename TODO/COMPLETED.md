@@ -4,6 +4,20 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0's gate: clang and TSan on the final code (2026-12-11)
+
+c8eda8e, build-2.
+- **TSan, the whole suite:** 1953 tests of 235 suites ran, 1953 passed, no warning; `SimClock.WaitsMayBe*` ran (11:24Z).
+- **clang 19, warnings as errors:** everything built. The step then stopped at the export check, before its tests, on three weak symbols of
+  Asio's: two with C names, and one whose mangled name c++filt leaves as it is. The check was at fault, not the library. Mended (7e95dbb): red
+  and green on clang's library, and on small libraries with one planted symbol each, where the three pass and five others (a strong one of
+  each kind, another C name, an unread name of Dannan's) are refused (`build/exports-proof.sh`). The suite was then run by itself: 1953 tests,
+  1953 passed (11:07Z).
+- clang exports 1519 strong symbols of Dannan's and g++ 1447. The names are the same: clang marks the type information, its name and the
+  vtable of 24 classes strong, g++ weak.
+- **The container (build-1):** check (397 headers, 396 files formatted), docs (591 pages, warnings as errors) and abi passed; abi had no
+  earlier 0.15 release to compare.
+
 ## 0.15.0's gate: ASan, clang's build and the hosted CI's steps, before the final code (2026-12-11)
 
 - **ASan with UBSan, the whole suite,** on 0d74ad3 with four test lines in braces: 1953 tests of 235 suites ran, 1953 passed, no leak (build-3,
