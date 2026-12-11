@@ -73,7 +73,8 @@ void set_health_advert(membership::NodeRecord& node, Health health);
 ///
 /// **Health** (0.12.0). After startup, health() is the worst of the operator's drain and every
 /// check pushed with set(). Dannan pushes its own: dannan.clock (not_ready while the node's clock
-/// is out of bounds), dannan.memory (degraded while the ledger's headroom is used up) and
+/// is out of bounds; degraded while it is right again and its stamps are still too far ahead of it
+/// to issue one, 0.15.0), dannan.memory (degraded while the ledger's headroom is used up) and
 /// dannan.certificate (degraded within seven days of expiry, not_ready past it). A hosted system
 /// pushes its own under its own prefix. The node's record advertises its health once a worse one
 /// has held for NodeConfig::health_hold, and placement demotes draining then not_ready nodes.

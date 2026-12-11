@@ -159,6 +159,14 @@
   `control_no_progress` and `data_no_progress`.
 - Breaking: `net::peer_socket_options(fd, options)` takes no logger and returns a
   `PeerSocketOutcome`: whether the socket has the congestion control asked for, and the errno if not.
+- Breaking: `contract::HlcClock::now()` also throws `ClockOutOfBounds` when its stamp would be more
+  than `max_ahead()` (five seconds by default) past this node's wall time. A node whose wall clock was
+  far fast, and was put right, went on from its fast stamps, through restarts too, and every peer
+  refused them while its health read ready. It now says so at once, until real time catches up:
+  `dannan.clock` reads degraded with the reason, and a WARN is logged. `issuing()` is false then;
+  `HlcClock::out_of_bounds()` is new and says what the peers judge, which `Nodes::clock_in_bounds()`
+  and `Time::true_time()` follow. Whatever implements `HlcClock` supplies it. Peers' stamps are
+  still admitted. Every release from 0.9.0 has the fault.
 - Fixed: a congestion control a peer socket could not have was warned of once per process, so a
   second node in the process never said so, and a connection made by a punch could use the warning
   up unseen. Each `net::Server` and `net::Client` now warns once in its own node's log.

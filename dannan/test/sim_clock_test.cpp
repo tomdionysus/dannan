@@ -87,6 +87,53 @@ TEST(SimClock, ANodeFarAheadOfTheMajorityStopsIssuingStampsAndComesBack) {
   EXPECT_NO_THROW((void)nodes.node(2).context().hlc().now());
 }
 
+// What node `i`'s check on its clock says, with its reason.
+status::CheckState clock_check(SimNodes& nodes, size_t i) {
+  for (const auto& check : nodes.node(i).context().readiness().checks())
+    if (check.name == "dannan.clock") return check;
+  return {};
+}
+
+// A wall set a minute fast, stamped from, and put right before any probe saw it (Mimir's reading,
+// 2026-12-10; the maintainer's ruling, 2026-12-11). Its peers would refuse every stamp it made until
+// the minute had passed, so it makes none: now() throws, a restart does not cure it, and its health
+// says why. Its clock is right, so it is in bounds, knows the true time and judges others' stamps.
+// Then real time catches up, and its stamps go on past the fast one.
+TEST(SimClock, ANodeOnceFarFastIssuesNoStampUntilRealTimeCatchesUp) {
+  World world(18);
+  SimNodes nodes(world, 3);
+  ASSERT_TRUE(world.run_until([&] { return joined(nodes) && all_measured(nodes); }, 2'000'000));
+  const auto began = world.now_ms();
+  nodes.step_wall(2, 60'000);
+  const auto fast = nodes.node(2).context().hlc().now();
+  nodes.step_wall(2, -60'000);
+  EXPECT_EQ(nodes.node(0).context().hlc().admit(fast, "node 2").verdict, contract::AdmitVerdict::ahead);
+  EXPECT_THROW((void)nodes.node(2).context().hlc().now(), contract::ClockOutOfBounds);
+  const auto says_so = [&] { return clock_check(nodes, 2).health == status::Health::degraded; };
+  ASSERT_TRUE(world.run_until(says_so, 2'000'000));
+  EXPECT_LT(world.now_ms(), began + 10'000);
+  EXPECT_NE(clock_check(nodes, 2).reason.find("ahead"), std::string::npos) << clock_check(nodes, 2).reason;
+  EXPECT_TRUE(in_bounds(nodes, 2));
+  EXPECT_TRUE(nodes.node(2).context().time().true_time());
+  for (size_t i = 0; i < 2; ++i) {
+    const auto stamp = nodes.node(i).context().hlc().now();
+    EXPECT_TRUE(nodes.node(2).context().hlc().admit(stamp, "a peer").admitted()) << i;
+    EXPECT_EQ(clock_check(nodes, i).health, status::Health::ready) << i;
+  }
+
+  nodes.restart(2);
+  EXPECT_THROW((void)nodes.node(2).context().hlc().now(), contract::ClockOutOfBounds);
+  ASSERT_TRUE(world.run_until([&] { return joined(nodes) && says_so(); }, 20'000'000));
+  EXPECT_LT(world.now_ms(), began + 50'000);
+  ASSERT_TRUE(world.run_until([&] { return clock_check(nodes, 2).health == status::Health::ready; }, 20'000'000));
+  // The restart began past the ceiling, the fast stamp and its reserve; the bound is 5 s.
+  EXPECT_GE(world.now_ms(), began + 55'000);
+  EXPECT_LT(world.now_ms(), began + 60'000);
+  const auto after = nodes.node(2).context().hlc().now();
+  EXPECT_GT(after, fast);
+  EXPECT_TRUE(nodes.node(0).context().hlc().admit(after, "node 2").admitted());
+}
+
 TEST(SimClock, TwoNodesFarApartAreBothWithinByTheSameRule) {
   World world(13);
   SimNodes nodes(world, 2);

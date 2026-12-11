@@ -16,6 +16,7 @@
 #include <compare>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -53,7 +54,8 @@ HlcStamp decode(std::span<const uint8_t, 8> bytes) noexcept;
 
 /// What HlcClock::receive() did with a peer's stamp.
 struct HlcReceipt {
-  /// This node's stamp for the receipt: after the received one when it was merged.
+  /// This node's stamp for the receipt: after the received one when it was merged. While this node
+  /// issues none, it is the last one it made.
   HlcStamp local;
   /// False: the stamp was further ahead of local wall time than max_ahead, and the clock was not
   /// pulled forward to it. The refusal is the clock's, not the data's.
@@ -95,8 +97,9 @@ struct Admission {
   bool admitted() const noexcept { return verdict == AdmitVerdict::admitted; }
 };
 
-/// What HlcClock::now() throws while this node's clock is out of bounds against its peers: it
-/// issues no stamp until it is back, and never waits for that.
+/// What HlcClock::now() throws while this node issues no stamp: its clock is out of bounds against
+/// its peers, or its last stamp is further ahead of its clock than max_ahead() (0.15.0). The message
+/// says which. It issues none until that is over, and never waits for it.
 class ClockOutOfBounds : public std::runtime_error {
  public:
   /// With a message for a person.
@@ -123,6 +126,11 @@ struct HlcStats {
 /// once per commit, on the commit's highest stamp; an agreement acceptor; Lir). A stamp past
 /// max_ahead is refused, so a node with a runaway clock cannot drag the cluster's stamps forward.
 ///
+/// The issuer keeps the same bound (0.15.0): a stamp never goes back, so a node whose wall was far
+/// fast and has been put right would go on from its fast stamps, through restarts too, and every
+/// peer would refuse them. It issues none, saying so, until real time is within max_ahead of its
+/// last stamp. It still judges its peers' stamps, as its wall is right again.
+///
 /// Durability: a stamp is never issued past the persisted ceiling, so after a restart the clock
 /// begins after every stamp the run before issued. now() and receive() hold no lock and wait on
 /// nothing but in one case: a stamp that would pass the ceiling raises it first, one durable
@@ -140,7 +148,8 @@ class HlcClock {
  public:
   virtual ~HlcClock() = default;
   /// A stamp for an event here: after every stamp this node has made or received.
-  /// @throws ClockOutOfBounds at once while this node's clock is out of bounds (issuing() false).
+  /// @throws ClockOutOfBounds at once while this node issues none (issuing() false): its clock is out
+  ///   of bounds, or the stamp would be more than max_ahead() past its wall time.
   /// @throws std::runtime_error when the ceiling it needs cannot be raised.
   virtual HlcStamp now() = 0;
   /// Merges a peer's stamp into this clock, unless it is more than max_ahead() ahead.
@@ -148,16 +157,20 @@ class HlcClock {
   /// The same, its offset kept per peer for Status. Takes a short lock for that table.
   /// @param peer names the peer: its node id's text.
   virtual HlcReceipt receive(HlcStamp remote, std::string_view peer) = 0;
-  /// How far ahead of local wall time a received stamp may be (NodeConfig::hlc_max_ahead, five
-  /// seconds by default).
+  /// How far ahead of local wall time a received stamp, or one issued here, may be
+  /// (NodeConfig::hlc_max_ahead, five seconds by default).
   virtual std::chrono::milliseconds max_ahead() const = 0;
   /// The one check every receiver makes of a peer's stamp before applying what it carries: merged
   /// when admitted; refused, and so never applied by its stamp, when it is past max_ahead() or when
   /// this node is out of bounds. Feeds the per-peer skew. Never throws.
   virtual Admission admit(HlcStamp remote, std::string_view peer) = 0;
-  /// Whether this node issues stamps: false while its clock offset is past the bound against more
-  /// than half of the agreed roster (the node decides, from its clock probes).
+  /// Whether this node issues stamps now: false while out_of_bounds(), and while its next stamp would
+  /// be more than max_ahead() past its wall time.
   virtual bool issuing() const = 0;
+  /// Whether this node's clock is out of bounds against its peers: its offset past the bound against
+  /// more than half of the agreed roster (the node decides, from its clock probes). False on a node
+  /// whose clock is right again and whose stamps are still ahead of it (0.15.0).
+  virtual bool out_of_bounds() const = 0;
   /// The node's call, from its clock probes.
   virtual void set_out_of_bounds(bool out) = 0;
   /// What the clock has done.
@@ -200,7 +213,9 @@ class HybridClock final : public HlcClock {
   /// As HlcClock::admit().
   Admission admit(HlcStamp remote, std::string_view peer) override;
   /// As HlcClock::issuing().
-  bool issuing() const override { return !_out_of_bounds.load(); }
+  bool issuing() const override;
+  /// As HlcClock::out_of_bounds().
+  bool out_of_bounds() const override { return _out_of_bounds.load(); }
   /// As HlcClock::set_out_of_bounds().
   void set_out_of_bounds(bool out) override { _out_of_bounds.store(out); }
   /// As HlcClock::stats().
@@ -220,6 +235,11 @@ class HybridClock final : public HlcClock {
  private:
   // A stamp past `stamp`'s physical part may be issued: raised now if not.
   void allow(uint64_t unix_ms, bool on_loop);
+  // The furthest ahead of `wall` a stamp may be.
+  uint64_t limit(uint64_t wall) const noexcept { return wall + static_cast<uint64_t>(_max_ahead.count()); }
+  // The next stamp; nothing, with how far past the wall it would have been, when that is past the
+  // limit. Never judges _out_of_bounds.
+  std::optional<HlcStamp> issue(uint64_t& ahead_ms);
   HlcReceipt merge(HlcStamp remote);
 
   const WallClock& _wall;

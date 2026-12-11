@@ -199,7 +199,7 @@ class Node::NodesNoun final : public Nodes {
     return _node._net ? _node._net->peer_latencies() : decltype(latencies()){};
   }
   std::optional<std::chrono::milliseconds> clock_offset(const identity::NodeId& node) const override { return _node._clock_offsets.offset(node); }
-  bool clock_in_bounds() const override { return _node._hlc->issuing(); }
+  bool clock_in_bounds() const override { return !_node._hlc->out_of_bounds(); }
   std::vector<membership::IdentityReset> identity_resets() const override { return _node._members.identity_resets(); }
   bool apply_identity_reset(const membership::IdentityReset& reset) override { return _node.apply_identity_reset(reset); }
   void refresh_public_connectivity(bool probe, bool force_probe, asio::any_io_executor executor,
@@ -565,7 +565,7 @@ class Node::TimeNoun final : public Time {
   asio::any_io_executor executor() const override { return _node._io.get_executor(); }
   void after(std::chrono::milliseconds delay, std::function<void()> fn) override { _node.after(delay, std::move(fn)); }
   std::optional<TrueTime> true_time() const override {
-    if (!_node._hlc->issuing()) return std::nullopt;
+    if (_node._hlc->out_of_bounds()) return std::nullopt;
     const auto wall = _node._wall->unix_ms();
     const auto bound = static_cast<uint64_t>(std::max<int64_t>(_node._config.clock_offset_bound.count(), 0));
     return TrueTime{wall > bound ? wall - bound : 0, wall + bound};
@@ -1898,7 +1898,7 @@ void Node::judge_clock() {
     for (const auto& gone : partition_locked().departed) judged.erase(gone);
   }
   const auto out = _clock_offsets.out_of_bounds(_identity.id, judged, _config.clock_offset_bound);
-  if (out == !_hlc->issuing()) return;
+  if (out == _hlc->out_of_bounds()) return;
   _hlc->set_out_of_bounds(out);
   const status::ScopedLogger log(_log, "node");
   if (out)
@@ -1924,8 +1924,22 @@ void Node::health_step() {
   // silent member passes its timeout, on time alone. The membership pass re-reads too, but it waits
   // up to exchange_budget on each peer that does not answer, so a crash would be heard that much late.
   topology_changed(true);
-  _readiness.set("dannan.clock", _hlc->issuing() ? Health::ready : Health::not_ready,
-                 "this node's clock is more than the offset bound off more than half of the agreed roster");
+  const bool out = _hlc->out_of_bounds();
+  // Its clock is right and its stamps are not yet: it serves all that needs no new stamp, so it is
+  // degraded, and clocks set fast together and put right together take no cluster out at once.
+  const bool ahead = !out && !_hlc->issuing();
+  if (ahead != _stamps_ahead) {
+    _stamps_ahead = ahead;
+    const status::ScopedLogger log(_log, "node");
+    if (ahead)
+      log.warn("this node's last hybrid-clock stamp is more than " + std::to_string(_hlc->max_ahead().count()) +
+               " ms ahead of its clock: it issues none until real time catches up");
+    else if (!out)
+      log.info("real time has caught up with this node's hybrid-clock stamps: it issues them again");
+  }
+  _readiness.set("dannan.clock", out ? Health::not_ready : (ahead ? Health::degraded : Health::ready),
+                 out ? "this node's clock is more than the offset bound off more than half of the agreed roster"
+                     : "this node's last hybrid-clock stamp is too far ahead of its clock: it issues none until real time catches up");
   const auto memory = _memory.stats();
   const bool exhausted = memory.capacity_bytes && memory.used_bytes + memory.control_reserve_bytes >= memory.capacity_bytes;
   _readiness.set("dannan.memory", exhausted ? Health::degraded : Health::ready, "the retained-memory ledger's headroom above its control reserve is used up");
