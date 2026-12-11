@@ -1,25 +1,30 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 07:15Z by the build machines' clock.
+Last updated: 2026-12-11, 07:17Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, rebased on b325a8e's successor, head f7861db and after. Commits: a6288ef, 273726a and f7861db, marked work
-  in progress, to become one with 4fcf9d2 (Doxygen told that `DANNAN_API` is nothing); d25935b, LLMS.yaml with transactions, admission and the
-  exports; 7bb3256, no machine named in the tests' comments.
+- **Step 6, the exports, `build/wt-land`, local branch `feature/exports`**, rebased on this plan after each change of it, so its commits are named by
+  subject. "Hide every symbol but the interface", "Export step: CI's check and the docs", "Mark what the first pass missed, and export the
+  Boost.JSON the library carries" and "Read DANNAN_API as nothing in the documentation" become one commit. Beside them: LLMS.yaml's two, "Name no
+  machine in the tests' comments", "Name no wire version in dannan-node's comment".
   - Done: the interface marked and the rest hidden; the check, called by `tools/ci.sh`'s `release` and `clang` steps; docs/packaging.md,
     the CHANGELOG, LLMS.yaml (its checker passes); `head.cpp` read; the docs target passes without a warning.
-  - The first whole build (113 of 225) failed to link four programs, and the check failed on real internals, so it is seen red. Mended in
-    f7861db: 24 functions the marking had missed (a defaulted `{}`, a `span<.., N>`), and Boost.JSON, which libdannan carries for the stack
-    (`dannan/json/json.h`), exported. `build/unmarked.py` lists the functions left unmarked: only `detail`, templates and the fuzz harness.
+  - The first whole build failed to link four programs, and the check failed on real internals, so it is seen red. Mended: 24 functions the
+    marking had missed, and Boost.JSON, which libdannan carries for the stack (`dannan/json/json.h`), exported.
   - Building again on build-1 since 07:07Z, warnings as errors (claim "exports", `/root/dannan-exports/build/exports.log`, ending DONE;
-    script `build/exports-run.sh <filter>`): every target, the check, then the concerned tests.
+    script `build/exports-run.sh <filter>`): every target, the check, then the concerned tests. At 89 of 197 at 07:17Z.
   - Left, in order: what that run shows; `build/exports-more.sh` in the same tree (the fuzz targets' build, the check against small libraries
     that each export one wrong thing, and the package step, whose consumer links the installed library; log `build/more.log`); then the
     commits made one, landed, and Dagda told: it links all its targets, tests and fuzzers against the branch and sends any symbol missing
     before the tag. It uses no `detail`, no listen or http header and no Boost.JSON. `build/wt-atomic` can go once this has landed.
+- **The packages' trial** runs on build-2 since 07:16Z (claim "packages", `/root/dannan-trial/trial.log`, ending DONE; script
+  `build/wt-land/build/packages-trial.sh <x.y.z>`). **Found before it got there: `debian/control` still names the library package
+  `libdannan0.14`** (two places), so this run is expected to stop at `tools/build-deb.sh`. To mend with the version strings, then run again.
+- **The upgrade's trial** is written, not run: `build/wt-land/build/upgrade-trial.sh`, docs/upgrading.md's commands in order on two nodes
+  that 0.14.2 made and ran, from packages unpacked side by side. It waits for 0.15.0's packages, and is also the ceiling's remainder.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
