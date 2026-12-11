@@ -11,7 +11,7 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
   is the first step: one that stays green does not cover the order, and the order is written.
 - Of the core's 54, 26 have such a test, in part at least; 28 have none, or only a sweep. Numbers are never reused, so later rows are out of order.
 - "None seen" means no title suggests it. The test file is read before anything is written.
-- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then sections 7 to 9.
+- **Order of work:** the orders with no test first; then those with one, each with its rule taken out; then sections 7 to 10. Order 78 comes before them all.
 - **An order that is red on the code as it is stops the work** and is told to the coordinating session before any mend.
 - **Cost:** for each rule only the changed file is compiled, into a small program of the agreement's tests, on one claimed core, and only that
   order's test is run. The changes are patches under `build/`, never a switch in the product. The whole suite runs once, at the end.
@@ -19,7 +19,7 @@ Draft, 2026-12-11. The first work after 0.15.0's tag; nothing here is built. Why
 - A rule that no order turns red without is a finding: either it is not needed, or an order is missing. It is told, not removed.
 
 The cases come from `dannan/agree/caspaxos.cpp` at develop, read from `admitted()` to `Attempt::on_accept()`. The runtime's part
-and the transactions' (sections 7 and 8) come from `agreement.cpp`, read from line 432 to its end.
+and the transactions' (sections 7 and 8) come from `agreement.cpp`, and section 9 from its head and `admission.cpp`; both are read whole.
 
 A, B, C are acceptors, P and Q proposers; P's ballot is below Q's unless said.
 
@@ -168,11 +168,35 @@ A draft, not yet sent. "Has" is by title; those marked "read" had the test's bod
 record and the genesis set is asked. A refusal starts the finishing of a move only where its `pending_from` is the set asked
 (`caspaxos.cpp:609`), which after an earlier move it is not. The recovery would then page again until its deadline and say that the slot was not
 caught up, and the node would go on refusing to vote. No value is lost, and any other call on the slot, `Admission`'s included, finishes the move
-and lets the next recovery through. To be shown in a test before anything is mended.
+and lets the next recovery through. To be shown in a test before anything is mended; the test ends with the node voting again.
+- 0.14.2, read: it finishes no such move. It sees that the node is not in the pending set, passes to the next slot, and the node votes with no
+  record of the move. So 0.15.0 is the safer, and stays out of the vote where 0.14.2 came back.
+- With the test: every place that asks under the genesis set for want of a record is looked at, and whether a pending move seen in `gather()`
+  should itself give the record. That would be the cause, and the condition at line 609 only where it shows.
 
-## 9. Still to be listed
+## 9. Holds, the fast path's cache and admission (`agreement.cpp` to line 432, and `admission.cpp` whole)
 
-- `agreement.cpp` before line 432 (its small helpers), not yet read for orders.
-- Admission, the decided store, merge writes, isolation, and the node simulations: each has a sweep, and each sweep's cases are read from its
+A draft, not yet sent. "Has" is by title.
+
+| # | Order | Rule taken out | Has |
+|---|---|---|---|
+| 95 | A move prepares again and again and gets nowhere, while a writer waits | a hold ends, and no new one starts until eight have passed | `Admission.AMoveEndsByItsFirstDriverWhateverIsWritten`, by seeds |
+| 96 | A settle of a slot's earlier move arrives after its next move has prepared | a settle ends only the hold of its own version or an older one | None seen |
+| 97 | Two changes of the same names by one node end out of order, and the older is kept for the fast path | an acceptor refuses a reserved ballot that is not its last | `FastPath.AnythingPreparedInBetweenRefusesIt`, the rule but not this way to it |
+| 98 | A space is closed with one request in its store and others queued | those queued are refused, and the store's late answer reaches nothing | None seen |
+| 99 | Two drivers want different sets, and each has one acceptor of the old set | a move is taken only from the set that serves, and one pending keeps another out | `Admission.TwoSidesThatWantDifferentSetsNeverSplitAName`, by seeds |
+| 100 | Two drivers make the same move at once | the second finds it made, and makes no other | `Admission.TwoDriversMakeOneMove` |
+| 101 | A driver stops after each step of its move | the next live node finishes it | `Admission.ADriverThatCrashesAtAnyStepLeavesTheMoveToAnother` |
+| 102 | A catch-up's answer for an attempt that is over arrives in the next one | each attempt has its own turn | None seen |
+| 103 | A catch-up answers twice, or after its half of the deadline | a node is counted once, and not after it was given up | None seen |
+| 104 | The slot moves between the reading of its record and the transfer | the refusal's set is learned and looked at now | `Admission.ADriverThatIsBehindLearnsTheNewerSet` |
+| 105 | This node's record holds a move unfinished that it has heard is made | what is learned is the word, and the move is not made again | None seen |
+| 106 | The set wanted changes while the move to the earlier one is under way | one move at a time; the new set is looked at when it ends | `Admission.ASetChangedTwiceWithinSettleMovesOnce`, before the move only |
+| 107 | `changed()` is called while a slot's record is being read | everything is looked at again after it | None seen |
+| 108 | The node ahead dies during its turn | the next one's turn is worked out again | `Admission.AFirstNodeThatLeavesTheSlotBeIsPassedOver`, for a live one |
+
+## 10. Still to be listed
+
+- The decided store, merge writes, isolation, and the node simulations: each has a sweep, and each sweep's cases are read from its
   own code before they are listed.
 - The checkers: each "TheCheckersCatch..." test finds its fault by seeds now. Each gets the one order that shows its fault, from the tables.
