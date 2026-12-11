@@ -8,9 +8,9 @@ are known and reported to the coordinating session, grouped. The eleven reds sti
 prove nothing before it. In `build/wt-crypto`, uncommitted: the `AppliedWindow` rework, green and each rule's red seen, and the two
 HTTP server fixes, green, their tests seen red.
 The three mends for a merging store and a move (`FormerMember.AMergingStore*`) are written in `build/wt-atomic`, uncommitted and
-not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep's
-and the purge's tests (`agree_transaction_sweep_test.cpp`) and `txn_sweep()`'s declaration are written; their code, then the
-give-way rule, come next there.
+not yet built, and so are the closed-core helper, all the tests' corrections (B2, C1 to C4) and the two warnings. The sweep
+and the purge of cleared records are written with their tests (`agree_transaction_sweep_test.cpp`), and the facade's test for an
+ended agreement; not built. Next there: the sweep's documents, the seed 611 test, then the give-way rule.
 
 **Next, in order (agreed with the coordinating session, 2026-12-10):**
 1. **0.14.2, a patch for the HTTP server's two faults** (ordered by the coordinating session, 2026-12-11; ahead of everything here).
@@ -20,7 +20,7 @@ give-way rule, come next there.
    tests' red run on 0.14.1's code is as expected: 13 of 40 `HttpServer.*` red, the guard for a refused body green. With the
    fixes all 40 pass. The gate runs on build-2 since 01:46Z (`/root/dannan-0142-gate.sh`, its log `/root/dannan-0142-gate.log`):
    the whole suite in release passed (1447, and one root skip, still to be run once as nobody); the ASan
-   build was a third done at 02:07Z; TSan and abidiff follow.
+   build was over half done at 02:15Z; TSan and abidiff follow.
    - No installed header changes but for one comment and `version.h`'s number, so a host built against 0.14.1 takes it by
      replacing the library (compared over all 134 headers; abidiff on the built libraries is part of the gate).
    - Both fixes and nothing else; the server's own files only, or the second waits for 0.15.0. No API, ABI or wire change.
