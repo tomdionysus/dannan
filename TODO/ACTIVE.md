@@ -1,11 +1,11 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 03:20Z by the build machines' clock.
+Last updated: 2026-12-11, 03:25Z by the build machines' clock.
 
 **In progress, two jobs on cores we hold:**
 - 0.14.2's gate, build-2 (claim to 06:00Z), `/root/dannan-0142-gate.sh`, log `/root/dannan-0142-gate.log` (ends in DONE). The
-  release suite passed (1447, one root skip) and `Http*` under ASan passed (02:46Z); `Http*` under TSan is building; the comparison
-  with 0.14.1's library follows.
+  release suite passed (1447, one root skip) and `Http*` passed under ASan (02:46Z) and TSan (49, 03:12Z), both libraries shown
+  instrumented; the comparison with 0.14.1's library is running.
 - The green run of the agreement's deadline and the hybrid clock's refusal, with `Http*`, the agreement's and the nodes' tests,
   build-3 (claim to 04:26Z), in `/root/dannan-crypto`, log `build/c-clockgreen.log` there (ends in DONE). Nothing is synced
   into that directory until it ends. The red run before it: 43 ran, exactly the ten expected failed.
@@ -14,8 +14,8 @@ Last updated: 2026-12-11, 03:20Z by the build machines' clock.
 1. **0.14.2**, the HTTP server's two faults alone. Branch `fix/http-places` (e29872a, local only) in `build/wt-http`, from main at
    1127f40. Fixes, tests, CHANGELOG, version numbers and `LLMS.yaml` are done; red as expected on 0.14.1's code (13 of 40
    `HttpServer.*`), 40 of 40 with the fixes.
-   - Left of the gate: TSan; that both sanitized libraries are instrumented; abidiff, the soname and the exported symbols against
-     0.14.1's; the one root skip run once as nobody. Then release the cores.
+   - Left of the gate: abidiff, the soname and the exported symbols against 0.14.1's; the one root skip run once as nobody. Then
+     release the cores.
    - **Nothing about it is pushed until the gate has passed, `feature/crypto-ports` and `feature/http-upgrade` included**, as both
      hold its commits. Then in one go: push to both remotes, tag (the message is in `build/wt-http/build/tag-0.14.2.txt`, and says the
      ABI is 0.14.1's, so abidiff first), main forward. The packages come from ci.yml's `deb` jobs, which take the version from the
