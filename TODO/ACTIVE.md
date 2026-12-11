@@ -7,10 +7,11 @@ Last updated: 2026-12-11, 03:45Z by the build machines' clock.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2 is tagged** (e29872a; tag and main on both remotes, 03:35Z; COMPLETED.md). Left: take the two `deb` artefacts, stage both
-   architectures in `tomcully-apt/incoming/dannan/0.14.2/`; send the sha256s to the coordinating session; flag the maintainer to
+   architectures in `tomcully-apt/incoming/dannan/0.14.2/`; compare the two packaged arm64 libraries by abidiff
+   (0.14.1's from apt); send the coordinating session the path, each sha256 and the packaged libdannan.so.0.14's; flag the maintainer to
    publish apt; tell Aonbharr; merge main into develop and this branch. `fix/http-places` was never pushed, so no branch is left on
    either server. What was held back with it may now be pushed.
-2. **The deadline and the clock: done** (6bc90cb, ad38dc1, local; COMPLETED.md). Left: both onto `build/wt-atomic`, where `Run`
+2. **The deadline and the clock: done** (6bc90cb, a4cbf08, pushed; COMPLETED.md; what a host and an operator see is in docs/guide/clocks.md and the CHANGELOG). Left: both onto `build/wt-atomic`, where `Run`
    differs. The two HTTP fixes passed on this branch in the same build (`Http*`, with 41 `HttpServer.*`).
 3. **The mends in `build/wt-atomic`**, all written: built together, the tests concerned run, the full suite once, and the
    coordinating session told when the head is green. Then the reds, then step 4 lands here as one commit.
