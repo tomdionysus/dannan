@@ -81,10 +81,10 @@ TEST(CryptoOpenssl, HashMatchesTheStandardsVectors) {
 }
 
 TEST(CryptoOpenssl, AnAlgorithmAnAdapterDoesNotOfferIsRefusedAtConstruction) {
-  EXPECT_THROW(EvpHash(alg::aes_256_gcm), std::invalid_argument);
-  EXPECT_THROW(EvpHmac(alg::ml_dsa_65), std::invalid_argument);
-  EXPECT_THROW(EvpHkdf(alg::x25519), std::invalid_argument);
-  EXPECT_THROW(EvpAead(alg::sha256), std::invalid_argument);
+  EXPECT_THROW(EvpHash{alg::aes_256_gcm}, std::invalid_argument);
+  EXPECT_THROW(EvpHmac{alg::ml_dsa_65}, std::invalid_argument);
+  EXPECT_THROW(EvpHkdf{alg::x25519}, std::invalid_argument);
+  EXPECT_THROW(EvpAead{alg::sha256}, std::invalid_argument);
 }
 
 // RFC 4231, test case 2.
