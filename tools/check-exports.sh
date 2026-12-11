@@ -29,8 +29,11 @@ foreign=$(printf '%s\n' "$symbols" | grep -E '^[0-9a-f]+ [^VWuvw] ' |
 # Weak, and neither Dannan's nor one of the three's. The compiler emits the type of a function of built-in types
 # ("typeinfo for double ()") with default visibility whatever it is told.
 builtin='typeinfo (name )?for ((un)?signed )?(void|bool|char|short|int|long|long long|float|double) \('
+# Asio's two entry points with C names, and what of Boost's c++filt cannot read: clang writes a constrained
+# template's name in a form that binutils leaves as it is.
+asio='^[0-9a-f]+ . (asio_detail_posix_thread_function$|asio_signal_handler$|_ZNK?5boost[0-9])'
 stray=$(printf '%s\n' "$symbols" | grep -E '^[0-9a-f]+ [VWuvw] ' | grep -vE 'dannan::|std::|boost::|YAML::|__gnu_cxx::|operator (new|delete)' |
-  grep -vE "$builtin" || true)
+  grep -vE "$builtin" | grep -vE "$asio" || true)
 
 if [ -n "$internal$foreign$stray" ]; then
   echo "$library exports what is not its interface (mark it DANNAN_API in its header, or keep it inside):" >&2
