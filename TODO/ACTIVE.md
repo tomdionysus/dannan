@@ -6,7 +6,7 @@ Last updated: 2026-12-11, 09:34Z by the build machines' clock.
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
   (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
 - **Atomic commit, `Admission`, the counters' mend, the clock's ceiling and the headers' documentation: landed** (COMPLETED.md).
-- **Dagda's link check passed** (09:18Z; COMPLETED.md), so the suite waits for it no more. Its fuzzers still build; their result is to come.
+- **Dagda's link check is complete** (09:52Z; COMPLETED.md): nothing of Dagda's stands before the tag.
 - **The changelog against the code: done** (COMPLETED.md).
 - **A transaction's record told to the host by recovery and repair: mended, landed** (feb38f9; COMPLETED.md). The sanitizer runs had the code
   without it: once ASan ends, both trees are synced with the final code and the agree, recovery, transaction and simulation suites (the filter
