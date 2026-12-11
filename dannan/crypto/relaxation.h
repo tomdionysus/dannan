@@ -9,9 +9,8 @@
 
 /// @file
 /// External security relaxed for compatibility (TODO/2026-12-06-crypto-ports.md, "Relaxations").
-/// The maintainer, 2026-12-06: "Each time external security is relaxed for compatibility, it shall
-/// be logged WARN, and there shall be config to reject it." Non-post-quantum crypto is accepted for
-/// external systems only, each case named in its program's root.
+/// Each use is logged WARN, and a setting refuses it. Non-post-quantum crypto is accepted for external
+/// systems only, each case named in its program's root.
 
 #include <string>
 #include <string_view>
@@ -22,13 +21,12 @@
 namespace dannan::crypto {
 
 /// One named case: accepted by default, so the external system keeps working; refused when its
-/// setting says so (a program's `tls.relaxations.<name>.refuse`, supervise::add_relaxation_setting;
-/// the node's own under `cluster.`; a consumer may name its own). A value,
-/// built in the root.
+/// setting says so (a program's `refuse` under `tls.relaxations` and its name, supervise::add_relaxation_setting;
+/// the node's own under `cluster`; a consumer may name its own). A value, built in the root.
 struct Relaxation {
-  std::string name;    ///< "dnssec.nsec3", "aws.route53"
-  std::string allows;  ///< What it lets through: "SHA-1 in NSEC3", "an RSA chain".
-  bool refuse = false;
+  std::string name;     ///< Its name: "dnssec.nsec3", "aws.route53".
+  std::string allows;   ///< What it lets through: "SHA-1 in NSEC3", "an RSA chain".
+  bool refuse = false;  ///< Whether its use is refused.
 
   /// Asked each time the relaxation would be used. Admitted: one WARN line naming the case, what
   /// was accepted and the peer (left out when empty), and true. Refused: one INFO line, and false,
@@ -43,8 +41,11 @@ struct Relaxation {
 /// Holds `inner` by reference: the root that built both keeps it alive.
 class RelaxedVerifier final : public Verifier {
  public:
+  /// `logger` writes each use's WARN.
   RelaxedVerifier(const Verifier& inner, Relaxation relaxation, status::ScopedLogger logger);
+  /// The algorithm of `inner`.
   AlgorithmId id() const noexcept override { return _inner.id(); }
+  /// As Verifier::verify(), under the relaxation.
   bool verify(std::span<const uint8_t> public_key, std::span<const uint8_t> message, std::span<const uint8_t> signature) const noexcept override;
 
  private:

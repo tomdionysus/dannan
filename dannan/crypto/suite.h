@@ -24,21 +24,36 @@ namespace dannan::crypto {
 /// compatibility). A connection to an external system that forces classical crypto gets its own,
 /// named in the root.
 struct TlsAlgorithms {
+  /// The key exchange groups, separated by colons, the preferred first.
   std::string groups;
+  /// The signature algorithms, likewise.
   std::string signature_algorithms;
 };
 
+/// The ports a program runs with, one for each use. It owns none of them: the root that built them keeps
+/// them alive while anything holds the Suite (openssl::StandardSuite does both).
 struct Suite {
+  /// Random bytes.
   Entropy& entropy;
+  /// Key exchange.
   const Kem& exchange;
+  /// Signs, for the cluster's CA and for a node.
   const Signer& identity;
+  /// Checks what `identity` signs.
   const Verifier& verifier;
+  /// Authenticated encryption.
   const Aead& frames;
+  /// Derives keys.
   const Kdf& kdf;
+  /// Authenticates messages under a shared key.
   const Mac& mac;
+  /// Hashes.
   const Hash& hash;
+  /// Issues and checks certificates.
   const Certificates& certificates;
+  /// Hashes passwords, and derives a key from one.
   const PasswordHash& passwords;
+  /// What every TLS context is given.
   TlsAlgorithms tls;
   /// HKDF-SHA256, what a version 1 custody derived node-local keys with: for a hosted system
   /// re-sealing under the new derivation (Context's derive_local_v1()), and nothing else. 0.15.x

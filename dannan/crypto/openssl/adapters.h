@@ -25,15 +25,20 @@
 
 namespace dannan::crypto::openssl {
 
-/// An algorithm fetched once from the provider, shared by every call (OpenSSL's fetched objects
+/// Frees a hash fetched once from the provider, shared by every call (OpenSSL's fetched objects
 /// are reference counted and safe to use from many threads).
 struct FreeDigest {
+  /// Frees it.
   void operator()(EVP_MD* md) const noexcept;
 };
+/// FreeDigest for a cipher.
 struct FreeCipher {
+  /// Frees it.
   void operator()(EVP_CIPHER* cipher) const noexcept;
 };
+/// A fetched hash.
 using Digest = std::unique_ptr<EVP_MD, FreeDigest>;
+/// A fetched cipher.
 using Cipher = std::unique_ptr<EVP_CIPHER, FreeCipher>;
 
 /// RAND_priv_bytes: OpenSSL's private DRBG, seeded from the system.
@@ -45,6 +50,7 @@ class SystemEntropy final : public Entropy {
 /// sha256, sha384, sha512, sha3_256, sha3_512, blake2b_512.
 class EvpHash final : public Hash {
  public:
+  /// For the hash `id`; sha1 too, for the formats that fix it.
   explicit EvpHash(AlgorithmId id);
   AlgorithmId id() const noexcept override { return _id; }
   size_t size() const noexcept override { return _size; }
@@ -60,6 +66,7 @@ class EvpHash final : public Hash {
 /// HMAC over one of EvpHash's hashes; its id is the hash's plus algorithm::hmac_offset.
 class EvpHmac final : public Mac {
  public:
+  /// HMAC over `hash`.
   explicit EvpHmac(AlgorithmId hash);
   AlgorithmId id() const noexcept override { return _id; }
   size_t size() const noexcept override { return _size; }
@@ -75,6 +82,7 @@ class EvpHmac final : public Mac {
 /// HKDF (RFC 5869) over one of EvpHash's hashes; its id is the hash's plus algorithm::hkdf_offset.
 class EvpHkdf final : public Kdf {
  public:
+  /// HKDF over `hash`; sha1 is refused.
   explicit EvpHkdf(AlgorithmId hash);
   AlgorithmId id() const noexcept override { return _id; }
   Secret derive(std::span<const uint8_t> ikm, std::span<const uint8_t> salt, std::span<const uint8_t> info, size_t length) const override;
@@ -88,6 +96,7 @@ class EvpHkdf final : public Kdf {
 /// aes_256_gcm or chacha20_poly1305: 32-byte keys, 12-byte nonces, 16-byte tags.
 class EvpAead final : public Aead {
  public:
+  /// For the cipher `id`.
   explicit EvpAead(AlgorithmId id);
   AlgorithmId id() const noexcept override { return _id; }
   size_t key_size() const noexcept override { return 32; }
@@ -114,6 +123,7 @@ class EvpAead final : public Aead {
 /// OpenSSL's own X25519MLKEM768 key takes no seed; the tests hold it to OpenSSL's.
 class EvpKem final : public Kem {
  public:
+  /// For the algorithm `id`. `entropy` outlives this.
   EvpKem(AlgorithmId id, Entropy& entropy);
   AlgorithmId id() const noexcept override { return _id; }
   size_t seed_size() const noexcept override;
@@ -133,6 +143,7 @@ class EvpKem final : public Kem {
 /// algorithm offers it.
 class EvpSigner final : public Signer {
  public:
+  /// For the algorithm `id`. `entropy` outlives this.
   EvpSigner(AlgorithmId id, Entropy& entropy);
   AlgorithmId id() const noexcept override { return _id; }
   size_t seed_size() const noexcept override;
@@ -150,6 +161,7 @@ class EvpSigner final : public Signer {
 /// (WebAuthn's RS256 credentials, DNSSEC algorithm 10): verifying a third party's signature only.
 class EvpVerifier final : public Verifier {
  public:
+  /// For the algorithm `id`.
   explicit EvpVerifier(AlgorithmId id);
   AlgorithmId id() const noexcept override { return _id; }
   bool verify(std::span<const uint8_t> public_key, std::span<const uint8_t> message, std::span<const uint8_t> signature) const noexcept override;
@@ -183,6 +195,7 @@ class X509Certificates final : public Certificates {
 /// string's costs to `limits` before spending anything.
 class Argon2id final : public PasswordHash {
  public:
+  /// `entropy` outlives this.
   explicit Argon2id(Entropy& entropy, identity::Argon2Limits limits = {}) : _entropy(entropy), _limits(limits) {}
   AlgorithmId id() const noexcept override { return algorithm::argon2id; }
   std::string hash(const Secret& password, const PasswordCost& cost) const override;
