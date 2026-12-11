@@ -1,26 +1,22 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 10:48Z by the build machines' clock.
+Last updated: 2026-12-11, 11:00Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
 - **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
   against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
-- **The gate is under way.** The final code was 0da54da; two findings since have moved it, so the release step, TSan and ASan run whole on the
-  new one. Trees `/root/dannan-0150-gate` on each machine, logs in its `build/`, ending DONE; each claim is released when its log ends:
-  - mended (COMPLETED.md): the upgraded stream's leak, 0d74ad3;
-  - **found by the container's clang step: `crypto_openssl_test.cpp` does not compile with clang** (four `EXPECT_THROW(EvpHash(alg::x), ...)`
-    are read as declarations; g++ takes them). Written with braces, the same test; not committed until clang has built everything;
-  - running: the whole clang build past its errors, then its suite (build-2, "clang", `clang-all.log`, ending FINISHED); ASan's whole suite on
-    both mends (build-3, "asan", `gate-asan.log`; the first run's are `gate-asan-first*.log`); the container's last step, deb, on 154227a
-    (build-1, "ci", `/root/dannan-ci/ci-container.log`; its check, docs, package and abi steps passed);
-  - then, on the final code: the release step, TSan whole, the format check;
-  - passed on earlier code (COMPLETED.md): the release step and TSan on 0da54da, 1952 each; the six fuzz targets.
+- **The gate is under way. The final code is c8eda8e**: since 0da54da it has the upgraded stream's mend (0d74ad3), seven lines of three test
+  files written with braces so that clang takes them (f978971), and one comment of `command.h` (c8eda8e). Every whole run is done once more on
+  it. Trees `/root/dannan-0150-gate`, logs in their `build/`, ending DONE; the cores are claimed, the runs not yet started at this writing:
+  - build-3: ASan with UBSan ("asan", `gate-asan.log`) and the release step in a fresh build ("release", `gate-release.log`);
+  - build-2: the clang step, then TSan ("clang", `gate-clang.log`, `gate-tsan.log`);
+  - build-1: the hosted CI's check, docs, abi, package and deb steps in a container ("ci", `/root/dannan-ci/ci-container.log`; the logs of the
+    run on 154227a are in `first/`).
+  - Passed on earlier code (COMPLETED.md): ASan on 0d74ad3, the release step and TSan on 0da54da, the six fuzz targets.
 
 **Next, in order:**
-1. Clang's build read: with no more errors, `crypto_openssl_test.cpp` is committed and that is the final code; otherwise all it finds is
-   mended first and ASan starts again. Then the release step (build-4) and TSan (build-2) whole on it, and the format check. The container's
-   clang step is run again only if its result could differ from build-2's, which has the same clang 19.
+1. The five runs above started and read; each claim released when its log ends. A failure is read before anything is changed.
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The private names out of this file and COMPLETED.md; the history rewrite, put to the maintainer before any force push (step 8).
 4. The coordinating session told; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
@@ -202,7 +198,8 @@ at both ends). The free identity functions stay as kept code. The sanitized -dev
   later sync keeps only what was written again, by byte range. Dagda wraps its own until then.
   - By reading, Dannan's files are not exposed: `durable_file.cpp` renames a temporary only once its sync succeeded, and nothing durable is
     an appended log opened again. Not settled: a directory's sync that fails after the rename, as a restart in the same boot then reads a
-    name that may not be durable (the sealed counters and the clock's ceiling). To be tested with the mode; proven to lose data
+    name that may not be durable. The clock is not exposed, as a restart issues no stamp before it has written a new ceiling; the sealed
+    counters' `read()` is open. To be tested with the mode; proven to lose data
     before the tag, it is 0.15.0's.
 - Lir: DTLS and UDP for `dannan::listen` stay unscheduled until a consumer needs them; the
   helper's retire command (`lir-node --retire` carries it until then).
@@ -422,6 +419,8 @@ once they are on apt.
 
 ## Decisions
 
+- **The container that stands for hosted CI is given SYS_NICE (2026-12-11),** rather than its steps running at nice 0 or the test being
+  changed: the cluster's rule is nice 19, and `Command.ItRunsAtItsNiceValue` has to lower that to 7, which needs the capability.
 - **An upgraded stream lets its connection go once that has ended (2026-12-11),** rather than the guide telling a route not to keep its
   streams: keeping them is what a service with sessions does, and its destructors would never run.
 - **TSan's and ASan's whole suites run again on the final code (2026-12-11),** not only the 382 related tests: few files are built anew, and a
