@@ -191,8 +191,8 @@ struct ListenerSettings {
 ListenerSettings listener_settings(const config::Settings& settings, const std::string& name, uint16_t default_port);
 
 /// Adds the toggle that refuses one of the program's Relaxations (0.15.0, the maintainer: "there
-/// shall be config to reject it"): tls.relaxations.<name>.refuse, default no, with its flag and
-/// variable under `prefix`. `allows` is what the case lets through, for --help.
+/// shall be config to reject it"): `refuse` in the section tls.relaxations, under `name`; default no,
+/// with its flag and variable under `prefix`. `allows` is what the case lets through, for --help.
 void add_relaxation_setting(config::Reader& reader, const std::string& prefix, const std::string& name, const std::string& allows);
 /// The Relaxation as read: `name` and `allows` as given, refused when its toggle says so.
 crypto::Relaxation relaxation_setting(const config::Settings& settings, const std::string& name, const std::string& allows);
