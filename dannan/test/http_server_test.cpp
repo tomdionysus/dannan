@@ -24,12 +24,15 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
 #include "dannan/http/server.h"
 #include "dannan/listen/listener.h"
+#include "dannan/listen/memory.h"
 #include "dannan/status/readiness.h"
 #include "dannan/test/fixtures/recording_sink.h"
 
@@ -354,6 +357,128 @@ TEST(HttpServer, OneHundredContinueComesWithTheFirstReadOnly) {
   EXPECT_EQ(answer.result(), Status::unauthorized);
   // The body was never read: the connection closes after the answer.
   EXPECT_TRUE(refused.ended());
+}
+
+// A failed 100 Continue write fails the read that asked for it, once: the handler is told, not left
+// waiting (0.14.1's review). The link is severed before the read, so the write fails every time.
+TEST(HttpServer, AFailedOneHundredContinueFailsTheReadOnce) {
+  // Held weakly: the link must go with the server's io context, not outlive it.
+  auto link = std::make_shared<std::weak_ptr<listen::MemoryLink>>();
+  auto calls = std::make_shared<std::atomic<int>>(0);
+  auto told = std::make_shared<std::promise<bool>>();
+  Router router;
+  router.add(Verb::post, "/push", [link, calls, told](std::shared_ptr<Exchange> exchange) {
+    if (auto held = link->lock()) held->sever();
+    exchange->read_body(16, [calls, told, exchange](std::optional<std::string> piece, std::string) {
+      if (calls->fetch_add(1) == 0) told->set_value(piece.has_value());
+    });
+  });
+  {
+    Served served(std::move(router));
+    auto injected = served.listener.inject(served.io.context.get_executor());
+    *link = injected.link;
+    static const std::string request = "POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n";
+    std::promise<void> sent;
+    asio::async_write(*injected.client, asio::buffer(request), [&sent](boost::system::error_code, size_t) { sent.set_value(); });
+    sent.get_future().wait();
+    auto future = told->get_future();
+    ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
+    EXPECT_FALSE(future.get());
+  }
+  // The server has stopped: nothing more can call it.
+  EXPECT_EQ(calls->load(), 1);
+}
+
+// An answer given while the 100 Continue is still being written (Aonbharr, 2026-12-11: a server that
+// drains answers 503 to a push it has begun to read). The link holds ten bytes, so the interim answer
+// is part written when `answer` runs, every time. What the client is sent in all, and what the read
+// was told.
+struct Overlapped {
+  std::optional<std::string> sent;
+  std::string told;
+};
+Overlapped overlapped(std::function<void(std::shared_ptr<Exchange>)> answer) {
+  auto told = std::make_shared<std::promise<std::string>>();
+  Router router;
+  router.add(Verb::post, "/push", [told, answer = std::move(answer)](std::shared_ptr<Exchange> exchange) {
+    exchange->read_body(16, [told](std::optional<std::string> piece, std::string why) { told->set_value(piece ? "a piece" : why); });
+    answer(std::move(exchange));
+  });
+  Overlapped out;
+  Served served(std::move(router));
+  listen::MemoryOptions narrow;
+  narrow.capacity = 10;
+  auto injected = served.listener.inject(served.io.context.get_executor(), narrow);
+  static const std::string request = "POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n";
+  std::promise<void> asked;
+  asio::async_write(*injected.client, asio::buffer(request), [&asked](boost::system::error_code, size_t) { asked.set_value(); });
+  asked.get_future().wait();
+  auto why = told->get_future();
+  auto text = std::make_shared<std::string>();
+  auto all = std::make_shared<std::promise<void>>();
+  auto ended = all->get_future();
+  // Until the server closes: the body was never read, so it does after its answer.
+  asio::async_read(*injected.client, asio::dynamic_buffer(*text), [text, all](boost::system::error_code, size_t) { all->set_value(); });
+  if (ended.wait_for(10s) == std::future_status::ready) out.sent = *text;
+  if (why.wait_for(10s) == std::future_status::ready) out.told = why.get();
+  return out;
+}
+
+constexpr std::string_view one_hundred = "HTTP/1.1 100 Continue\r\n\r\n";
+
+TEST(HttpServer, AnAnswerGivenWhileTheOneHundredIsWrittenFollowsIt) {
+  const auto got = overlapped([](std::shared_ptr<Exchange> exchange) {
+    Response response;
+    response.status = Status::service_unavailable;
+    response.body = "draining";
+    exchange->respond(std::move(response));
+  });
+  ASSERT_TRUE(got.sent);
+  EXPECT_TRUE(got.sent->starts_with(std::string(one_hundred) + "HTTP/1.1 503 ")) << *got.sent;
+  EXPECT_TRUE(got.sent->ends_with("\r\n\r\ndraining")) << *got.sent;
+  EXPECT_EQ(got.told, "the exchange is over");
+}
+
+TEST(HttpServer, AnAnswerBegunWhileTheOneHundredIsWrittenFollowsIt) {
+  const auto got = overlapped([](std::shared_ptr<Exchange> exchange) {
+    exchange->begin(Status::service_unavailable, {}, 8, [exchange](bool ok) {
+      if (ok) exchange->write("draining", [exchange](bool) { exchange->end(); });
+    });
+  });
+  ASSERT_TRUE(got.sent);
+  EXPECT_TRUE(got.sent->starts_with(std::string(one_hundred) + "HTTP/1.1 503 ")) << *got.sent;
+  EXPECT_TRUE(got.sent->ends_with("\r\n\r\ndraining")) << *got.sent;
+  EXPECT_EQ(got.told, "the exchange is over");
+}
+
+TEST(HttpServer, AnExchangeDroppedWhileTheOneHundredIsWrittenIsAnswered500AfterIt) {
+  const auto got = overlapped([](std::shared_ptr<Exchange>) {});
+  ASSERT_TRUE(got.sent);
+  EXPECT_TRUE(got.sent->starts_with(std::string(one_hundred) + "HTTP/1.1 500 ")) << *got.sent;
+  EXPECT_EQ(got.told, "the exchange is over");
+}
+
+// The 100 Continue cannot be written and an answer waits for it: the handler is told its answer did
+// not go.
+TEST(HttpServer, AnAnswerHeldForAOneHundredThatFailsIsToldSo) {
+  auto link = std::make_shared<std::weak_ptr<listen::MemoryLink>>();
+  auto went = std::make_shared<std::promise<bool>>();
+  Router router;
+  router.add(Verb::post, "/push", [link, went](std::shared_ptr<Exchange> exchange) {
+    if (auto held = link->lock()) held->sever();
+    exchange->read_body(16, [](std::optional<std::string>, std::string) {});
+    exchange->begin(Status::ok, {}, std::nullopt, [went, exchange](bool ok) { went->set_value(ok); });
+  });
+  Served served(std::move(router));
+  auto injected = served.listener.inject(served.io.context.get_executor());
+  *link = injected.link;
+  static const std::string request = "POST /push HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n";
+  std::promise<void> sent;
+  asio::async_write(*injected.client, asio::buffer(request), [&sent](boost::system::error_code, size_t) { sent.set_value(); });
+  sent.get_future().wait();
+  auto future = went->get_future();
+  ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
+  EXPECT_FALSE(future.get());
 }
 
 TEST(HttpServer, AnAnswerIsStreamedInPieces) {
