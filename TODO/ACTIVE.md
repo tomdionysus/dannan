@@ -1,38 +1,23 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 06:31Z by the build machines' clock.
+Last updated: 2026-12-11, 06:41Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
-  (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop (48711961755, all 15 jobs).
-  CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
-- **The atomic commit head, `build/wt-atomic` (local only), is green** at e0651e5 (COMPLETED.md; the coordinating session has the counts). Since:
-  d380d37, a line of a test; aa7a6bd, the one-round test; fe55fee, the sharpened `Admission.NoSetWanted*` (head 21 of 21); 3f66a7d, the merge of this
-  branch with the HTTP upgrade. **The reds are all judged (COMPLETED.md) but for two tests that were wrong as written**, neither a fault of the
-  code; queue `eight` has ended. Both are mended in `build/wt-atomic`, not committed, with a new proof beside them:
-  - `Sweep.ASlotTheCallerSaysIsServedElsewhere*` (seed 134): node 1's store now holds an unfinished move, so the caller is asked.
-  - `TransactionProof.AStepwiseOwnerThatDies*`: a dead owner's resolver does nothing, takes a step for each slot, and a death between the two
-    is required. New: `TransactionProof.ACommitOnItsWayGoesAboveASnapshotThatReadsItsRecordFirst` (seed 524); the old snapshot test stays.
-  Queue `nine` (build-3, claim "main", log `/root/dannan-txn/build/q-nine.log`): the head is green, 17 of 17. Still to come: sw4, red in the sweep
-  test only, and p5broken, red in `AnOwnerThatDies*`, `AStepwise*` and `ACommitOnItsWay*`. Then commit them, and copy them into the landing.
-- **The landing, `build/wt-land`, local branch `landing`** (cut from this branch at 93bea0a): the tree of `feature/admission` is staged, nothing
-  committed. The commits, in order: (1) the agreement layer and transactions; (2) `Admission`, which nothing else names: admission.h, admission.cpp,
-  sim_admission_test.cpp, docs/guide/admission.md, its design, and its lines in the three CMakeLists.txt, guide/index.md, founding.md and the
-  CHANGELOG (`build/split.py` there takes them out for the first commit); (3) the counters' mend (07b8f1d); (4) the ceiling (c00f3a8), with its line in docs/upgrading.md. Then one build of the top, the
-  concerned tests and the docs target; fast-forward this branch, push both remotes.
-- **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
-  step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
-  (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
-  alone; one made for another reason takes it along.
+  (789abbf) and into this branch (f318ec2), both on both remotes. CI passed on develop, CodeQL on 0.14.2.
+- **The landing, `build/wt-land`, local branch `landing`**, on 64c047d. Four commits: atomic commit (8d26ba8), `Admission` (66d1b4a), the
+  counters' mend (878fdba), the ceiling (ba29331); then the new headers' documentation, which the docs target passes. ba29331 is
+  building on build-3 (claim "main", `/root/dannan-txn/build/land.log`, ending DONE), then the concerned tests. Look in its build log for an unused
+  `met` in agreement.cpp. When green: fast-forward this branch to `landing`, push both remotes, record the counts, release build-3, tell
+  the coordinating session, Mimir, Kvasir and Dagda ("Who waits on what"), and remove the merged branches and worktrees after a
+  check; `build/wt-atomic` stays until step 6 has taken its prepared files.
+- **The older headers' documentation** (step 8), in `build/wt-land`, not committed.
 - **Step 7, the HTTP upgrade: landed** (COMPLETED.md). Left: Ilmarinen's answer on the shape (told 05:35Z).
 - **For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
   `HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
   tests record what the code does already, so none was red first.
-- **The ceiling work** (below, agreed for 0.15.0): committed on the local branch `feature/ceiling` (c00f3a8, `build/wt-ceiling`), on the
-  counters' mend, which lands first. Green (105 of 105; with the command's tests 112 of 112), red on 0.14.2's clock (6 failed, 13 passed:
-  100 restarts alone put the ceiling 200 s ahead, against a bound of 7 s), and the docs target passes. The coordinating session has the
-  figures. Left: land it after step 4; the run from an unpacked package, at packaging, and word of it. One test changed as the
-  specification did: `Hlc.TheReserveFollowsMaxAhead`, 20 s to 2 s.
+- **The ceiling's remainder:** the run from an unpacked package beside an older libdannan, at packaging, and word of it. To tell the
+  coordinating session: `Hlc.TheReserveFollowsMaxAhead` changed as the specification did, 20 s to 2 s.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: the maintainer's publishing.
@@ -58,7 +43,7 @@ Last updated: 2026-12-11, 06:31Z by the build machines' clock.
           ceiling on every node first, those that ran 0.9 to 0.11 or have crash-looped before any other.
      - Nothing is built for a whole cluster days ahead; a reading that finds one goes to the coordinating session, for the maintainer. No live
        node is read yet. Dagda, Mimir, Lugh and Manannan are being asked whether they order stored values by a stamp.
-3. **Atomic commit**: the two mended tests' reds, then step 4 lands here as one commit, then `fix/sealed-counters`, then the ceiling work above.
+3. **Atomic commit, admission, the counters' mend and the ceiling**: the landing, above.
 4. Steps 5 to 8.
 
 **0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
@@ -155,7 +140,7 @@ and the rest).
      proof, in `feature/transact` (6e34e3b) and, with later fixes, `feature/admission` (d5deebd), in `build/wt-atomic`.
    - **d5deebd was not green; its mends are 07cdeab and a7ce0ba** (COMPLETED.md). The test count must not drop.
    - Look for an unused `met` in agreement.cpp in the green build's log.
-   - **The reds:** judged (COMPLETED.md), but for what "In progress" names.
+   - **The reds:** all judged (COMPLETED.md).
    - Then land it: "The landing", under "In progress".
    - **Confirmed by Mimir and Kvasir (2026-12-10)**, the additions in the design. Promised to Kvasir: `TxnId` begins with the begin
      stamp (say so in the header), and a hosted resolver is called for every part given, one whose lay never arrived included (its
@@ -203,16 +188,12 @@ and the rest).
      `SimNodes.VotesTakenBackDuringASplit*` shows it. The design's other two promised tests are there too (a split longer than the
      silence timeout; a node left alone by two that drained): `ASplitLongerThan*`, `ANodeLeftByTwo*`. All green 2026-12-11.
    - **The headers' documentation** (the maintainer's ruling of 2026-11-23: no release is tagged without documentation for everything it adds or
-     changes; the form is in COMPLETED.md, "Documentation: a gate and a backfill"). Every header new in 0.15.0 goes on `DANNAN_DOC_HEADERS`:
-     `crypto/` (7), `ports.h`, `http/requester.h`, `storage/faulting_file_system.h`, `agree/transaction.h`, `identity/clock_ceiling.h`; with the
-     few gaps left in `agree/admission.h` and `agree/agreement.h`, about 160 declarations. In an older header that is not on it, each declaration
-     0.15.0 adds or changes is documented; the rest of it is the backfill, as it was for 0.13.0 and 0.14.0 (41 such headers, some 1750
-     declarations: counted by the docs target over all of them, 2026-12-11). Under way on this branch, not on the
-     landing (which touches none of them but docs/CMakeLists.txt): `build/doc_crypto.py` writes the crypto ports', `ports.h`'s and `requester.h`'s;
-     then `file_system.h` (the fault injector's overrides take their text from it), `faulting_file_system.h`, the adapters' constructors, the list
-     in docs/CMakeLists.txt, and the docs target. An override takes its base's text once the base is on the list. The rest after the landing.
-   - **docs/upgrading.md** is written. Left: `dannan-custody ceiling` on every node first, in its "Before the outage", with the
-     ceiling work; a try of its commands, in order, on a 0.14.2 state directory before the tag.
+     changes; the form is in COMPLETED.md, "Documentation: a gate and a backfill"). The headers new in 0.15.0 are documented and on the docs
+     gate (64c047d; admission, agreement, transaction and the clock ceiling on `landing`). Left: in the older headers not on the gate, each
+     declaration 0.15.0 adds or changes, some 165 in 42 headers, under way in `build/wt-land` (`build/undoc.py` there counts them,
+     `build/docs-remote.sh list` runs the count on a Pi). The rest of those headers is the backfill, some 1750 declarations.
+   - **docs/upgrading.md** is written, the ceiling read first included (on `landing`). Left: a try of its commands, in order, on a 0.14.2
+     state directory before the tag.
    - **`LLMS.yaml`**, written against the format's 0.7.0 (the order file's last section: manifest links, `provided_by`,
      `identifier`, `checked_against`, its checker; interface names that can be kept, as others refer to them), in the repository root, linked from README.md (the maintainer's standing order
      of 2026-12-10, relayed by the coordinating session; the steps are in
@@ -498,6 +479,9 @@ once they are on apt.
 
 ## Decisions
 
+- **The docs gate takes new headers whole, and in older ones only what 0.15.0 adds or changes (2026-12-11)**, as 0.13.0 and 0.14.0 were
+  tagged. `storage/file_system.h` is on the gate whole although older, as the fault injector's overrides take their text from it.
+  `http/carried_stream.h` is not: it is internal and not installed.
 - **Atomic commit and admission land as two commits split by file, not by history (2026-12-11).** Their mends are interleaved, and only
   `Admission`'s own files stand apart. The fixes to moves and former members go with the first, as transactions rest on them too.
 - **The landing's four commits are stacked and the top is built once (2026-12-11).** Each is proven already on its own tree.
