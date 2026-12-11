@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 13:33Z by the build machines' clock.
+Last updated: 2026-12-11, 13:38Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging past the running build WAIT on two things (2026-12-11).**
 
@@ -20,23 +20,37 @@ Dagda's calls with a deadline of about 2.5 s time out between B and C, in bursts
 - Read so far, 0.14.2: `reach/paths.cpp`, `reach/paths.h` and `net/client.cpp` whole. Still to read: `net/session.cpp`, and these files'
   changes in 0.15.0.
 
-**(b) develop's CI run 48789448212 fails on x86-64:** the same four tests in clang, deb and release (1949 of 1953 pass):
-`Stepwise.AMovedRecordIsFollowed`, `Sweep.ASlotIsSweptByTheNodesThatServeIt`, `Moves.ASlotMovedBetweenTheLockAndTheDecideIsFollowed` and
-`Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`. All concern a transaction's record whose slot moved. arm64 passes them, and our gate ran
-on arm64 alone. The cause is to be found: a fault of the library that differs by architecture is mended before the tag, and older
-releases checked for it. The maintainer and the coordinating session are told; the packages being built are thrown away if the tree changes.
+**(b) A slot's move loses every name that holds a byte of 0x80 or more, where `char` is signed.** Cause found by reading, 2026-12-11.
+- `Attempt::transfer_accept()` (`dannan/agree/caspaxos.cpp:902`) compares an answer's name, `uint8_t`, with a map's key, `char`. Signed, such
+  a byte never compares equal, the state stays empty, and the move carries the name as never accepted: its value is lost to the new set.
+- Signed on x86-64 Linux and on Macs of either kind, unsigned on arm64 Linux. What counts is the node that proposes the move. Every
+  transaction record is hit (its name begins with 0xFF), and any user name that is not ASCII: UTF-8, hashes, binary keys.
+- Introduced by 635139b9 (2026-11-15): in every release from 0.9.0 to 0.14.2, the amd64 packages on apt included, and in develop.
+- It explains the four tests that fail on x86-64 in develop's CI run 48789448212 (clang, deb, release; 1949 of 1953 pass):
+  `Stepwise.AMovedRecordIsFollowed`, `Sweep.ASlotIsSweptByTheNodesThatServeIt`, `Moves.ASlotMovedBetweenTheLockAndTheDecideIsFollowed`,
+  `Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`. They are right and do not change. The gate ran on arm64 alone and could not see it.
+- The three live nodes are arm64 (the coordinating session), so it cannot have touched them; it has told every session, and no amd64
+  package of 0.9.0 to 0.14.2 is built or signed meanwhile.
+- To prove, on build-1 with `-fsigned-char`, red then green, in `build/wt-move` (branch `fix/move-high-bytes`):
+  `Reconfiguration.ATransferCarriesANameOfAnyBytes`, then the whole suite.
+- Owed to the coordinating session: (1) the whole family searched, every comparison, order, hash or table index in `dannan/` that takes a
+  `char` from a name or payload, with what was searched for and found; (2) a test of names of every byte through write, read, move and
+  restart; (3) whether lost values can be found or brought back, until when the old set holds them, and how to look.
+- Then the maintainer is asked whether 0.14.3 is made for it; recommended, as 0.15.0 needs a whole cluster to restart. The ML-DSA widening and
+  the counters' mend go in it only if they do not lengthen its gate.
 
 **In progress:**
-- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 fails on x86-64, see (b). The gate
+- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 fails on x86-64, see (b), and only its x86-64 TSan job still runs. The gate
   passed whole on c8eda8e's code (COMPLETED.md).
-- **Main is merged on this machine only** (53315683, `build/wt-main`, its tree develop's); neither it nor a tag is pushed.
+- **Main is merged on this machine only** (53315683, `build/wt-main`); the merge is made again once (b) is on develop. Neither it nor a tag
+  is pushed.
 
 **Next, in order:**
 1. (a) answered, (b) mended; CI green on develop, read to its end.
 2. Main and the annotated tag `0.15.0` pushed to GitHub; CI and CodeQL read to their ends on main; the run list looked at once for
    Dependabot's own runs.
-3. The arm64 packages, building now on build-1 (`/root/dannan-trial`, claim "debs") from 53315683, the commit to be tagged; thrown away if CI
-   fails. Staged in `../tomcully-apt/incoming/dannan/0.15.0/`, and tried with
+3. The arm64 packages, built again from the commit to be tagged (those of 53315683 built clean at 13:33Z and are thrown away, as the tree
+   changes). Staged in `../tomcully-apt/incoming/dannan/0.15.0/`, and tried with
    `build/wt-land/build/packages-trial.sh 0.15.0` and `upgrade-trial.sh`, and `build/kept-ceiling/sealed/`. The amd64 ones by
    `packages.yml`, started by hand with the version once main has it. Their sha256s to the coordinating session.
 4. The gate report and the tag note (`build/wt-land/build/gate-report-0.15.0.md`, `tag-note-0.15.0.md`; new ids in both, the tag's and the
@@ -407,6 +421,11 @@ once they are on apt.
 
 ## Decisions
 
+- **Every gate runs the whole suite once more on a Pi built with `-fsigned-char` (2026-12-11, with the coordinating session).** Our machines are
+  arm64 Linux, where `char` is unsigned, and the move's loss of high-byte names showed on hosted x86-64 alone, for eleven releases.
+- **The move's mend is ordinary work, pushed to develop before its release (2026-12-11):** it is a correctness fault that shows when an
+  operator moves a slot, and nothing a caller does to a running service sets it off.
+- **The relayed calls hold the tag only if 0.15.0 is worse there than 0.14.2 (the coordinating session, 2026-12-11).**
 - **`issuing()` false for a ceiling far ahead does not hold the tag (2026-12-11, with the coordinating session):** it costs availability on one
   node and neither loses nor repeats a stamp. A host that issues none asks `Nodes::clock_in_bounds()`; Mimir has that in its plan, with a
   test first. The tag note says it.
