@@ -923,7 +923,7 @@ unanswered (Lir's ask).
 ## 0.14.0, 2026-12-03: the stack's Boost 1.92.0, and bulk transfers can no longer starve the control lane
 
 A new minor, cut early for one fix (the maintainer's order, relayed by the coordinating session:
-Ilmarinen's node-two, a large fetch filling reassembly and dropping the control channel). The
+on a node of Ilmarinen's, a large fetch filling reassembly and dropping the control channel). The
 maintainer chose the fix's shape ("backpressure + reserve") and a minor over a 0.13.x patch, since
 the patch ABI gate fails on `MemoryOwner`'s new value. 0.14.0 is develop as it stood (the Boost
 1.92.0 move, below) plus the fix, squashed onto develop as 623c11a. Atomic commit, check_openapi

@@ -8,7 +8,7 @@
 # Whether a Boost::headers target really is the stack's Boost. Boost's own config returns at once
 # when Boost::headers exists, so after a consumer's earlier find_package(Boost) (Debian's 1.83,
 # say), find_package(Boost 1.92.0 EXACT) succeeds and leaves the target on the other headers (Lir,
-# 2026-12-06: node-three's crash-loop). The version is read from the headers the target names.
+# 2026-12-06: a live node's crash-loop). The version is read from the headers the target names.
 #
 # dannan_boost_headers_problem(<target> <x.y.z> <out_var>) sets <out_var> to "" when <target>'s
 # headers are Boost <x.y.z>, and otherwise to what is wrong, naming the headers found.

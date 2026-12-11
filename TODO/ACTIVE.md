@@ -1,18 +1,20 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 11:42Z by the build machines' clock.
+Last updated: 2026-12-11, 11:45Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md).
 - **0.15.0: every step but the last is landed** (COMPLETED.md), the trials of its packages and of the upgrade, the changelog's check
   against the code and Dagda's link check (complete, 09:52Z) among them. Nothing outside this repository stands before the tag.
-- **The gate is under way. The final code is c8eda8e.** 7e95dbb after it changes only `tools/check-exports.sh`, so the runs stand.
+- **The gate is under way. The final code is c8eda8e.** After it only `tools/check-exports.sh` (7e95dbb) and one
+  comment each in three tests and `cmake/DannanBoostCheck.cmake` (a live host's name taken out) change, so the runs stand.
   - Passed on it (COMPLETED.md): clang's build, export check and suite; TSan, and ASan with UBSan, whole; the release step in a fresh
     build; the container's check, docs, abi and package.
   - Running: build-1, the container's deb step ("ci", `/root/dannan-ci/ci-container.log`, ends DONE; then the claim is released).
 
 **Next, in order:**
-1. The container's deb step read. The docs step run once more, for the clocks guide and the changelog (2 cores, a minute).
+1. The container's deb step read. The docs step and the format check on the head (build-4, "docs", 2 cores, minutes). The export check of
+   7e95dbb on g++'s library (build-3's `build/ci/release`), as that run had the check before it.
 2. The report's figures, in `build/wt-land/build/gate-report-0.15.0.md`.
 3. The private names out of this file and COMPLETED.md; the history rewrite, put to the maintainer before any force push (step 8).
 4. The coordinating session told; develop, main, the tag; the debs staged, and tried with `build/wt-land/build/packages-trial.sh 0.15.0` and
@@ -153,9 +155,9 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
      main's tip, and CI must pass on develop when 0.15.0 lands (CodeQL has no develop trigger); Hunt stays disabled. A failing workflow is
      off only until its cause is fixed. Every workflow is disabled before the rewrite's force push,
      and CI and CodeQL enabled after it. Then report each one's runs to the coordinating session.
-   - **The history rewrite, after the gate and before the tag.** Rehearsed on a local clone without remotes, `build/rewrite/` (`replace.txt`,
-     `rehearse.sh`, `compare.py`): 1456 commits in 25 s, the same 73 refs, no path, mode, author, date or parent changed; outside TODO/ it
-     changes one comment each in placement-vectors.txt and membership_agreed_test.cpp. (The maintainer's "Rewrite all three",
+   - **The history rewrite, after the gate and before the tag.** Rehearsed twice on a local clone without remotes, `build/rewrite/` (`replace.txt`,
+     `rehearse.sh`, `compare.py`); the second time (11:36Z) with every live host's name: 1421 commits, 71 refs, no path, mode, author, date
+     or parent changed, and none of the names left in a blob or a message. (The maintainer's "Rewrite all three",
      relayed by the coordinating session). Live host names, lab and public addresses, private domains
      and a private repository's name leave the history as well as the files; no more are added now.
      1) Clean the current files in a commit before the gate (the code is clean; the designs since cf596a7; left are this file and
@@ -165,9 +167,8 @@ Steps 1 to 7 are done (COMPLETED.md). Left of them:
      and search every version and message. 4) **Ask the maintainer here before any force push**, listing
      the refs, the moved tags (0.14.0, 0.14.1, 0.14.2), any releases and pull request refs, and that GitHub may
      go on serving old commits by id. 5) Send the coordinating session the old and new ids of 0.14.0,
-     0.14.1, 0.14.2 and the 0.15.0 commit. Touched outside the notes, by its count: sched_memory_test.cpp,
-     net_session_test.cpp, net_assembler_test.cpp and cmake/DannanBoostCheck.cmake; if any line is more
-     than a comment, it is told before the gate.
+     0.14.1, 0.14.2 and the 0.15.0 commit. Outside the notes the names stood in comments
+     alone (three tests and cmake/DannanBoostCheck.cmake), read 2026-12-11; they are out of the head.
 
 **Lugh's 0.15.0 needs** (answered 2026-12-07): everything from step (c) and step 3 is on the
 branch (the Evp signers, verifiers, hash, HMAC, AEAD and HKDF ports, Argon2id with `verify`,
