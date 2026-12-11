@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 14:06Z by the build machines' clock.
+Last updated: 2026-12-11, 14:11Z by the build machines' clock.
 
 **First: the 0.15.0 tag, main's push and all packaging WAIT on one thing (2026-12-11).** The relayed calls no longer hold
 the tag (COMPLETED.md).
@@ -20,11 +20,13 @@ the tag (COMPLETED.md).
   it. So no released program of ours can meet the fault; the packages are public, so others may. In 0.15.0 `Admission` starts moves: there the
   mend is a condition of the tag. The three live nodes are arm64 too, so it cannot have touched them; it has told every session, and no amd64
   package of 0.9.0 to 0.14.2 is built or signed meanwhile.
-- **Being proven** on build-1 (claim "debs", `/root/dannan-move`, log `/root/dannan-move.log` ending DONE, build directory `build-signed`),
-  in `build/wt-move` (branch `fix/move-high-bytes`, its script `build/move-run.sh`). Both tests are written, not committed:
-  `Reconfiguration.ATransferCarriesANameOfAnyBytes`, and `Registers.NamesOfAnyBytesLastThroughAMoveAndARestart` (every first byte, written,
-  read, moved, read on the new set, its nodes restarted, read again). The red run of the whole suite with `-fsigned-char` is building.
-  The mend is written there, uncommitted and not built: it goes to the Pi only once the red result is in.
+- **Red as expected (2026-12-11, 14:11Z):** develop's code and two new tests with `-fsigned-char` on arm64, the whole suite once: 1949 of
+  1955 pass; the six that fail are the two new tests (`Reconfiguration.ATransferCarriesANameOfAnyBytes`,
+  `Registers.NamesOfAnyBytesLastThroughAMoveAndARestart`: 130 names lost, from byte 128 on, and still lost after a restart) and the four
+  above. Log: `/root/dannan-move-red.log` on build-1.
+- **The mend is being proven** on build-1 (claim "debs", `/root/dannan-move`), from `build/wt-move` (branch `fix/move-high-bytes`, uncommitted;
+  its script `build/move-green.sh`), one after the other, each log ending in DONE: the whole suite with `-fsigned-char` (`/root/dannan-move.log`),
+  the both-ways compile (`/root/dannan-char-sign.log`), the whole suite as plain arm64 (`/root/dannan-plain.log`).
 - **Lost values, by reading, to be shown in a test:** the move's accept goes to the old set as well and carries the name with no value, so every
   replica that takes it, the old set's included, replaces its copy at the move's ballot. Only one that missed the accept (down, or cut off) still
   has the value, and no read of Dannan's returns it. A lost name is left as a state with no value and a zero `changed_at`, which
@@ -41,7 +43,7 @@ the tag (COMPLETED.md).
   file with `-fsigned-char` and `-funsigned-char` and compares each function's machine code; what differs is read one by one.
 - **CI on develop (fb71a36c) has ended:** the six x86-64 jobs that run the suite fail, each on the same four tests and no others (1949 of 1953);
   every arm64 job passed.
-- The coordinating session has been told all of this; it waits for the red result, the mend, the green runs and the comparison. Ilmarinen has the
+- The coordinating session has been told all of this; and of the red result; it waits for the green runs and the comparison. Ilmarinen has the
   package's compiler and flags.
 - Then the maintainer is asked whether 0.14.3 is made for it; recommended, as 0.15.0 needs a whole cluster to restart. The ML-DSA widening and
   the counters' mend go in it only if they do not lengthen its gate.
