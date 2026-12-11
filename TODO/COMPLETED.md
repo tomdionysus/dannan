@@ -3,10 +3,39 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: atomic commit, admission, the counters and the clock's ceiling land, 2026-12-11
+
+On `feature/crypto-ports`, 8dc8398 on both remotes: atomic commit (38d7faf), `Admission` (26a509c), the sealed counters' mend (a48fee3), the
+ceiling read and the 2 s reserve (444d4c3), the new headers' documentation (0949bb1), the older headers' (6ae9111), and two shadowed names CI
+would have stopped on (8dc8398).
+- Gate: the first four built whole on arm64, release, 900 of 900 of the concerned suites passed, no skip. The two after them change comments
+  and the docs list alone, and the docs target passes over them; 8dc8398 renames two locals and compiles with warnings as errors.
+- Each rule's red is in the entries below. `Admission.NoSetWanted*` and `TransactionProof.AStepwise*` were made stricter;
+  `Hlc.TheReserveFollowsMaxAhead` changed as the specification did, 20 s to 2 s. The full suite runs once, at 0.15.0's gate.
+- Members restarting together: `Recovery.MembersThatKeptTheirState*` and `Recovery.MembersThatAllLostTheirState*` ran and passed.
+
+Found and mended on the way to admission:
+   - **Three ways a forgotten name came back, defects since 0.9.0, fixed first** since admission makes leaving and returning
+     ordinary: a former member's copy counted on its return (9693d7f); a move's accept went to both sets at once (5d53cb5);
+     a straggler made a finished move again (ab4157b). The CHANGELOG, the AcceptorStore contract, the founding guide and
+     the agreement design say so.
+   - Step 1, `agree.seed`: ab300c9. Step 2, `Agreement::seed()`, one slot to one joining node: fe2d95e, ten tests
+     (`SeedSending.*`). Step 3, `Agreement::recorded()` and `Admission`: f96949d and 27716ba, 19 tests (`Admission.*`), the
+     note's 12 among them; built in d5deebd, see step 4. What building it settled is in the note, "How `Admission` is built".
+     Step 4, the guide's page (docs/guide/admission.md) and the CHANGELOG: cdf52b2. Its reds: judged (COMPLETED.md).
+   - Found while writing the page: the first live node drove and the rest left it to that node for good, so one that wants
+     itself kept (a node cannot retire itself) or runs no `Admission` held its slots for ever. Now each node after it takes its
+     turn a `deadline` later (cdf52b2, seed 741).
+   - fbe91d3: `seed()` no longer tells a set whose move is pending as the one that serves: until it is settled the older set may.
+   - **A merging store (Mimir's)** merged the value it was given into a forgotten name's, left from before the slot moved. 0608051:
+     the acceptor says `AcceptorState::replaces` with a value where what is held no longer counts (an accept, a seed, a catch-up);
+     what still counts is merged as before. In the same queue, g1red (four `FormerMember.AMergingStore*`,
+     `Reconfiguration.AnAcceptSays*`, `Seeding.AFormerMembersOlderState*` red, no other).
+
 ## 0.15.0: the older headers documented, 2026-12-11
 
-On `landing`, not pushed yet: every declaration 0.15.0 adds or changes in the older headers, 42 headers, comments alone. The docs target exits 0
-on build-2, and the count over the changed headers finds none of those declarations undocumented. The backfill left is 1489 declarations.
+6ae9111: every declaration 0.15.0 adds or changes in the older headers, 42 headers, comments alone. The docs target exits 0,
+and the count over the changed headers finds none of those declarations undocumented. The backfill left is 1489 declarations.
 
 ## 0.15.0: the last reds of atomic commit, 2026-12-11
 
