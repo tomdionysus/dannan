@@ -3,6 +3,17 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## 0.15.0: the last reds of atomic commit, 2026-12-11
+
+Queue `nine` on build-3, the tests committed as f4c1e09. The head: 17 of 17. sw4 (the sweep's membership rule out): red only in
+`Sweep.ASlotTheCallerSaysIsServedElsewhereIsLeftAlone`. p5broken: red only in `TransactionProof.AnOwnerThatDies*`, `AStepwise*` and
+`ACommitOnItsWay*`. `Admission.NoSetWanted*` and `TransactionProof.AStepwise*` were made stricter; no specification changed.
+
+## 0.15.0: the new headers documented, 2026-12-11
+
+64c047d, both remotes: the crypto ports and adapters, `ports.h`, `http/requester.h` and the two file system headers, on the docs gate; the
+docs target exits 0. Comments alone changed.
+
 ## 0.15.0: HTTP/1.1 Upgrade lands, 2026-12-11
 
 Step 7 (U1, Ilmarinen's ask), on `feature/crypto-ports`: 074762c (`Exchange::upgrade()`, `Client::upgrade()`, `UpgradedStream`), f267cb8 (the client
