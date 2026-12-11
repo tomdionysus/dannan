@@ -1,11 +1,11 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 04:37Z by the build machines' clock.
+Last updated: 2026-12-11, 04:45Z by the build machines' clock.
 
 **In progress:**
 - **0.14.2** is tagged, staged, reported and checked; it waits for the maintainer's signature (COMPLETED.md). main is merged into `develop`
-  (789abbf) and into this branch (f318ec2), both on both remotes. CI 48711961755 runs on develop and must pass, CodeQL too; both are then
-  reported to the coordinating session.
+  (789abbf) and into this branch (f318ec2), both on both remotes. CI 48711961755 runs on develop and must pass; it is then
+  reported to the coordinating session. CodeQL runs on main's pushes and weekly only, not on develop; it passed on 0.14.2 (48706809177).
 - **The atomic commit head, `build/wt-atomic` (a7ce0ba and a docs commit on it, local only), is committed and not built.** The last built head, 070897f, passed 433
   of the 439 tests concerned (step `concerned`), the move that ends by its first driver on all 100 seeds among them. The six failures are
   mended in a7ce0ba. Next on build-3: tree `/root/dannan-txn`, runner `/root/dannan-txn-run.sh <step> <filter or ->`, logs
@@ -26,10 +26,10 @@ Last updated: 2026-12-11, 04:37Z by the build machines' clock.
      and is taken out; the test says what must hold.
 - **Node-local counters whose write fails** (Manannan; every release from 0.8.0 to 0.14.2): all five tests red on the old code (build-3,
   step `ctrred`: 5 failed, 7 passed); the mend and its CHANGELOG entry are one commit on the local branch `fix/sealed-counters`; its green run
-  is on build-3 (step `ctrgreen`). Red and green go to the coordinating session. It lands here as its own commit after atomic commit. No
-  0.14.3 for it alone; one made for another reason takes it along.
-- **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only): the header, all the tests and the stream both ends share
-  (`carried_stream`) are written, none of it built. Next the server's `Exchange::upgrade`, then the client's, the build lists, the docs.
+  (build-3, step `ctrgreen`): 158 of 158, the five among them. It lands here as its own commit after atomic commit. No 0.14.3 for it
+  alone; one made for another reason takes it along.
+- **Step 7, the HTTP upgrade** (`build/wt-upgrade`, local only, uncommitted): the header, the shared stream, the server's and the client's
+  parts, the build lists and the tests are written; nothing is compiled. Next a build, then the docs, LLMS.yaml and the CHANGELOG.
 
 **Next, in order (the coordinating session, confirmed 2026-12-11: 0.14.2's staging, then 0.15.0):**
 1. **0.14.2: staged and reported** (COMPLETED.md). Left: CI on develop, and the maintainer's publishing.
@@ -218,11 +218,10 @@ and the rest).
    - **Client: `Client::upgrade(request, deadline, done(head, Stream | refusal))`.** A non-101
      answer comes back with its head and a bounded body; TLS verified as `ClientOptions.tls` says.
    - Dannan authenticates nothing; the handler does that before the upgrade.
-   - On `feature/http-upgrade` (0356843, local, `build/wt-upgrade`). Designed; `dannan/http/upgrade.h`
-     (the ports) is drafted there, not committed. Next the tests, in a new `dannan/test/http_upgrade_test.cpp`; then an internal carried
-     stream, and the two sides. Tell
+   - Written on `feature/http-upgrade` (f318ec2 and uncommitted work, `build/wt-upgrade`), not compiled ("In progress"). Tell
      Ilmarinen of the shape before it lands: the executor given once, no bytes for the peer's end, and the extra `protocol` and
-     `headers` arguments differ from its ask. The rules, settled 2026-12-10, are under Decisions.
+     `headers` arguments differ from its ask. The client's `protocol` may be a list, the preferred first. The rules, settled
+     2026-12-10, are under Decisions.
    - **Found by reading:** `http::Client` gives an interim answer (100, 103) as the answer, against RFC 9110 15.2. Mended in the same
      step, its own commit and test.
 8. **The docs, the restart-together procedure, and the gate.**
@@ -264,7 +263,7 @@ and the rest).
      coordinating session, whose order file holds the rules). ci.yml's `pull_request` is gone on this
      branch; check every trigger against the order when 0.15.0 lands (push to the two branches, and a
      schedule that passes; sanitizers, fuzzing and the matrix stay on the Pis). CI and CodeQL pass at
-     main's tip and must pass on develop when 0.15.0 lands; Hunt stays disabled. A failing workflow is
+     main's tip, and CI must pass on develop when 0.15.0 lands (CodeQL has no develop trigger); Hunt stays disabled. A failing workflow is
      off only until its cause is fixed. Every workflow is disabled before the rewrite's force push,
      and CI and CodeQL enabled after it. Then report each one's runs to the coordinating session.
    - **The history rewrite, after the gate and before the tag** (the maintainer's "Rewrite all three",
