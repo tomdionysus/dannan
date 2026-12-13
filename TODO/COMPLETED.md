@@ -4,6 +4,27 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Listener certificates from dannan-ca, 2026-12-13 (0.16.0 item 3), 14a1d0ed
+
+- `crypto::Certificates::issue_listener(signer, ca_key, ca, public_key, subject, names, serial, validity)`: an ML-DSA-65
+  service certificate with no node named, serverAuth, the names as its subjectAltName; refused for no names or serial 0.
+- Node zero is no node (the coordinating session's ruling, condition (a)): issue, load, the channel handshake and the kept
+  classical `CertificateAuthority` each refuse a node certificate naming it ("the certificate names node zero, which is no node").
+- A listener revocation is a `Revocation` with the zero node and a non-zero serial; `covers(cert, issuing_ca)` checks the issuer,
+  so it covers its own CA's leaf only (condition (c)). `RevocationStore::Absent::refused` reads a tool's file strictly
+  (condition (d)). `listen::ClientTls::revoked`, empty by default, may refuse a server certificate (detail.h `ServerTls::revoked`,
+  stream.cpp `revoked_server`); a throw refuses the connection with its message.
+- `dannan-ca issue-listener` (OUTDIR/cert.pem 0644, a new OUTDIR/key.pem 0600 PKCS#8, or `--key FILE` kept for a renewal;
+  `--dns`/`--ip` repeat; CN from `--name` or the first name; serial on stderr), `revoke` without `--node`, and `show` marking a
+  listener revocation. Docs: CHANGELOG Unreleased, README, docs/man/dannan-ca.1, docs/guide/nodes.md, LLMS.yaml.
+- Tests: twelve new (five crypto, `CertificateAuthority.NodeZeroIsNoNodesId`, two `RevocationStore`,
+  `TlsPolicy.AClientRefusesARevokedServerCertificate`, `Node.ANodeCertifiedAsNodeZeroIsRefused`,
+  `Channel.ACertificateNamingNodeZeroIsRefused`, `TwoProcess.AnOperatorIssuesAndRevokesAListenerCertificate`), with the
+  forger fixture (dannan/test/fixtures/forged_certificate.h).
+- Red: 11 of 11 unit tests failed against the stub, 96 others in the filter passed; the two-process test failed against
+  0.15.0's tool. Full dannan_tests once on build-3 (Release, -fsigned-char): 2003 of 2003.
+- Branch feature/listener-certificates rebased onto develop as one commit.
+
 ## The peer-learned external address, 2026-12-13 (0.16.0 item 2), ba2dd402
 
 - `PublicConnectivity` takes an injected `PeerView` (connectivity.h): the address a strict majority of the answering peers saw

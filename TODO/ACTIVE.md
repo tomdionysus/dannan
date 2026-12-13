@@ -48,42 +48,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
-- **State at 17:20Z:** the red run of the listener tests is resuming on build-3 (the fixture's `Bytes` fixed to
-  `std::vector<uint8_t>`; the first red build stopped there at 164/270); the claim on build-3 until 19:30Z, released
-  when the step ends. Develop run 49130997833 failed only in abi, as the step is built to: `tools/ci.sh` compares with the
-  newest release of the minor CMake names, and the tree said 0.15.0. CMake now says 0.16.0 (dc37b082, the maintainer's yes
-  through the coordinating session: a bump only, no tag, packages or announcement). feature/peer-address is deleted once a
-  develop run is green. Owed to the coordinating session: the node-record advert judgement (with the capacity design note),
-  and the placement and costs of Aonbharr's D1-D3, D5, D8, D13 and D14 (sent 17:20Z, below). Reported: Tir Admin's console
-  offers a paste-a-token sign-in (tir-admin docs/architecture.md, "By pasted tokens"), which the maintainer's rule forbids;
-  Dannan offers none and its kit's `TokenVerifier` is for programs, not a page.
+- **State at 17:50Z:** the listener certificates step landed (14a1d0ed; 2003 of 2003 on build-3; COMPLETED.md). CMake says
+  0.16.0 and the library package is libdannan0.16 (58191bd2): run 49135761653 passed abi and failed only in deb on the
+  package name, now renamed as the 0.14.0 bump did. No claim held. feature/peer-address and feature/listener-certificates
+  (with worktrees build/wt-peer and build/wt-listener) are deleted once a develop run is green. Owed to the coordinating
+  session: the node-record advert judgement, with the capacity design note.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
-     ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Next:
-     `dannan-ca issue-listener` (in progress: design section 3; `tools/dannan_ca.cpp` has init, issue, revoke, show; the port
-     `crypto::Certificates` (certificates.h) gains the listener issue; revocation settled by the coordinating session's ruling,
-     design section 3: zero node id plus serial and issuer, an injected `revoked` check on `listen::ClientTls`, with conditions
-     (a)-(d); (b) reported and accepted: 0.15.0 stores such a record harmlessly. Work is on `feature/listener-certificates`, worktree
-     `build/wt-listener` (uncommitted). Written: the forger fixture; the tests (crypto: listener issue and refusals,
-     zero refusals, covers with the issuer; identity: CertificateAuthority zero, RevocationStore issuer and Absent::refused;
-     channel and node zero refusals; TlsPolicy.AClientRefusesARevokedServerCertificate); the declarations; and the code, the client
-     check included (detail.h `ServerTls::revoked`, connector.cpp copy, stream.cpp `revoked_server`). Also written: `dannan-ca issue-listener` (OUTDIR/cert.pem 0644 and a new OUTDIR/key.pem
-     0600 PKCS#8 PEM, or `--key FILE` kept; `--dns`/`--ip` repeat, any other option twice refused; CN `--name` or the first name;
-     serial printed on stderr) and `revoke` without `--node` (zero node), `show` marking a listener revocation; docs (CHANGELOG
-     Unreleased, README, docs/man/dannan-ca.1, LLMS.yaml, docs/guide/nodes.md). Also written, and the changed files
-     clang-formatted: the two-process test of the tool (`TwoProcess.AnOperatorIssuesAndRevokesAListenerCertificate`: issue,
-     key mode, `--key` renewal keeps the key, serial 0, no names, an option twice and a key file holding no key refused,
-     node-less revoke covers the leaf and not its renewal, show says so). A red build of the stub version runs on build-3 under the
-     Dannan claim (until 19:30Z): `/root/dannan-listener-run.sh` over `/root/dannan-0150-gate`, logs
-     `/root/dannan-listener-{build,tests}.log`. Then: read red, rsync the worktree, green build (dannan_tests and dannan-ca), the
-     full suite, clang-format, squash, COMPLETED.md, push. Shapes as below.
-     Shapes chosen: `issue_listener(signer, ca_key, ca, public_key, subject, names, serial, validity)`; check_node's refusal "the
-     certificate names node zero, which is no node"; `ClientTls::revoked` may throw, and the connection is refused with the
-     message (how a tool's unreadable file refuses); the strict read is `RevocationStore::Absent::refused`, which a tool's root
-     wires into `revoked` (no new helper); the node kind of `covers(cert, ca)` stays as `covers(cert)`. The kept classical
-     `CertificateAuthority` refuses zero too.
-     then the two-certificate listener (CertificatePaths' second pair, header early), then the admin
-     kit, its design note to the coordinating session first. Nobody's release waits on 0.16.0 (repin-once overruled); Aonbharr's
+     ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
+     the two-certificate listener (CertificatePaths' second pair, header early), then the capacity item below, then the admin
+     kit, its design note to the coordinating session first, then Aonbharr's requests in the ruled order. Nobody's release waits on 0.16.0 (repin-once overruled); Aonbharr's
      browser fallbacks and the admin kit are the first to need it. No 0.16.0 tag, bump or staging without the coordinating
      session's fresh yes, and a version is asked for only with new functionality or a need (the maintainer, 2026-12-13).
      Mimir's need (2026-12-13): local reads after a restart must not be older than what committed while down; it pages catch_up
