@@ -77,10 +77,9 @@ Commit and push as required.").**
   longest key in use is 74 B. Recommended: one byte bound, max_advert_bytes (keys and values summed, 1 MiB, refused
   above roster_limits.max_bytes at startup), replacing max_adverts and max_advert_value; the key bound kept; fanout's
   interest bound raised with (iv). Alternative: the count raised to 65535. It changes the API, so it ships in 0.16.0.
-- **The admin kit design note (4)** has begun: inputs read are tir-admin docs/admin-api.md (at 1b6bab9) and the coordinating
-  session's admin-plugins plan ("Server side", items 1 to 9). Dannan's http/ today has server, client, head, forms,
-  static_site, carried_stream and upgrade, but no auth port, error writer, ETag helpers, page writer or CORS. The note
-  goes to the coordinating session, copied to Tir Admin, before anything is built.
+- **The admin kit design note (4) was sent to the coordinating session** (2026-12-13, 19:45Z; asked to copy it to Tir Admin):
+  [`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md). Its answer is awaited, including its four open questions:
+  the token hash (SHA-256 recommended), per-route assurance, event streams, and the tool's name. Nothing is built before then.
 - **(2), the escape helper and the HTTP handler guard, on feature/escaped-exception-log** (a2099ac0, pushed to both;
   worktree build/wt-escape). `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept` with six RunIo
   tests; the node-program helper, dannan-node and dannan-bench use it. The guard (the coordinating session, 2026-12-13,
