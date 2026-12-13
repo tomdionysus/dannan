@@ -51,8 +51,7 @@ void FaultingFileSystem::clear_all() {
 // A file opened through it: its reads may be refused (reading_files); all else is the inner file's.
 class FaultingFileSystem::FaultingFile final : public File {
  public:
-  FaultingFile(const FaultingFileSystem& owner, std::unique_ptr<File> inner, Path path)
-      : _owner(owner), _inner(std::move(inner)), _path(std::move(path)) {}
+  FaultingFile(const FaultingFileSystem& owner, std::unique_ptr<File> inner, Path path) : _owner(owner), _inner(std::move(inner)), _path(std::move(path)) {}
   Result<size_t> read_at(uint64_t offset, std::span<uint8_t> into) override {
     if (auto error = _owner.refused(reading_files, "read", _path, offset + into.size())) return *error;
     return _inner->read_at(offset, into);
