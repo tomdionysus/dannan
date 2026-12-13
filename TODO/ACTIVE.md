@@ -231,6 +231,9 @@ questions when you need to. Commit and push as required.").**
 - **Next, in order:** the reruns above; the 0.14.3 question (signed char) to the maintainer; the tag, the packages and the signing
   alert ("Next, in order" below). The worktrees `build/wt-floor`, `build/wt-whole` and `build/red87`, and the branches `fix/floor-kept`,
   `fix/whole-taken` and `fix/move-high-bytes`, go after 0.15.0.
+- **No push to develop while a gate run is open (2026-12-13):** `ci.yml`'s concurrency group cancels in-progress runs per ref; notes
+  pushes cancelled the 0.15.0 gate run on 0a773af9 (asan, tsan, coverage). Its rerun is 49101082069 on 2ee8010d. 0.16.0's first CI
+  change: `cancel-in-progress` false for refs/heads/develop (the coordinating session asked that a notes push never cancel the gate).
 - **0.16.0, first item (the coordinating session, 2026-12-13):** SimNetwork (`dannan/test/fixtures/sim/nodes.h`) holds and releases by
   message type, requests and answers separately, released in send order. Mimir's six network orders (its 0.2.4) and this project's own
   forced orders wait on it. Mimir is told it comes in 0.16.0. Then (the coordinating session, 2026-12-13): SteppedTime lets a test
