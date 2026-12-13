@@ -100,6 +100,7 @@ add_executable(dannan_tests
   sim_checkers_test.cpp
   sim_clock_test.cpp
   sim_convergence_test.cpp
+  sim_hold_test.cpp
   sim_isolation_test.cpp
   sim_nodes_test.cpp
   sim_streams_test.cpp

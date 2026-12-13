@@ -7,11 +7,14 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -191,6 +194,50 @@ class SimNetwork {
   }
   void heal() { _blocked.clear(); }
 
+  // Hold and release by message type (0.16.0; Mimir's named orders): a hold keeps each message its
+  // rule matches, in the order sent, until the test releases or drops it. A request leg is a call or
+  // a notification from `from` to `to`; an answer leg is the reply to a call of `type`, sent by the
+  // answering node (`from`) to the caller (`to`). The first open hold that matches takes a message;
+  // with no hold set nothing is drawn, so a seed replays as before.
+  enum class Leg : uint8_t { request, answer };
+  struct HoldRule {
+    net::MessageType type;
+    Leg leg = Leg::request;
+    std::optional<size_t> from = std::nullopt;
+    std::optional<size_t> to = std::nullopt;
+  };
+  // A new hold, open from now; its id names it to the calls below.
+  size_t hold(HoldRule rule) {
+    _holds.push_back({rule, true, {}});
+    return _holds.size() - 1;
+  }
+  // How many messages the hold keeps now.
+  size_t held(size_t id) const { return _holds.at(id).kept.size(); }
+  // Sends on the first `count` kept (all, if none given), in the order they were sent: each
+  // arrives 1 ms from now unless a block or partition cuts its link by then. No random draw.
+  size_t release(size_t id, std::optional<size_t> count = {}) {
+    auto taken = take(id, count);
+    for (auto& message : taken)
+      _world.after(1, [this, message] {
+        if (!blocked(message.from, message.to)) message.arrive();
+      });
+    return taken.size();
+  }
+  // Loses the first `count` kept (all, if none given).
+  size_t drop(size_t id, std::optional<size_t> count = {}) { return take(id, count).size(); }
+  // Takes no more messages; what it keeps stays until released or dropped.
+  void end(size_t id) { _holds.at(id).open = false; }
+  // For the transports: whether an open hold takes this message, keeping `arrive` for its release.
+  bool held_back(net::MessageType type, Leg leg, size_t from, size_t to, const std::function<void()>& arrive) {
+    for (auto& hold : _holds) {
+      const auto& rule = hold.rule;
+      if (!hold.open || rule.type != type || rule.leg != leg || (rule.from && *rule.from != from) || (rule.to && *rule.to != to)) continue;
+      hold.kept.push_back({from, to, arrive});
+      return true;
+    }
+    return false;
+  }
+
   // Delivery, for the transports.
   std::optional<size_t> index_of(uint16_t port) const {
     for (size_t i = 0; i < _transports.size(); ++i)
@@ -228,6 +275,24 @@ class SimNetwork {
   int copies() { return _world.random.one_in(_faults.duplicate_one_in) ? 2 : 1; }
 
  private:
+  struct Kept {
+    size_t from;
+    size_t to;
+    std::function<void()> arrive;
+  };
+  struct Hold {
+    HoldRule rule;
+    bool open;
+    std::deque<Kept> kept;
+  };
+  std::vector<Kept> take(size_t id, std::optional<size_t> count) {
+    auto& kept = _holds.at(id).kept;
+    const auto n = std::min(kept.size(), count.value_or(kept.size()));
+    std::vector<Kept> taken(std::make_move_iterator(kept.begin()), std::make_move_iterator(kept.begin() + static_cast<std::ptrdiff_t>(n)));
+    kept.erase(kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(n));
+    return taken;
+  }
+
   World& _world;
   Time _time{_world};
   NetworkFaults _faults;
@@ -235,6 +300,7 @@ class SimNetwork {
   std::set<std::pair<size_t, size_t>> _blocked;
   // in_order: when the last message on each link is due.
   std::map<std::pair<size_t, size_t>, uint64_t> _due;
+  std::vector<Hold> _holds;
 };
 
 inline void SimTransport::listen() { _serving = true; }
@@ -298,25 +364,30 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
   const auto sender = sent_as(*to);
   const int copies = network.copies();
   for (int copy = 0; copy < copies; ++copy) {
-    if (network.lost(from, *to)) continue;
-    network.world().after(network.delay(from, *to), [&network, from, to = *to, sender, type, payload, frame, executor, done, once, self] {
+    std::function<void()> arrive = [&network, from, to = *to, sender, type, payload, frame, executor, done, once, self] {
       const auto server = network.at(to);
       if (!server || !server->serving()) return;
-      server->serve(sender, frame, net::Message{type, payload, {}}, [&network, from, to, executor, done, once, self](net::Message reply) {
-        if (network.lost(to, from)) return;
-        network.world().after(network.delay(to, from), [&network, from, to, executor, done, once, self, reply = std::move(reply)]() mutable {
+      server->serve(sender, frame, net::Message{type, payload, {}}, [&network, from, to, type, executor, done, once, self](net::Message reply) {
+        auto answered = std::make_shared<net::Message>(std::move(reply));
+        std::function<void()> back = [&network, from, to, executor, done, once, self, answered] {
           const auto caller = self.lock();
           const auto answerer = network.at(to);
           if (!caller || !caller->calling() || *once) return;
           *once = true;
           const auto record = answerer ? answerer->sent_as(from) : membership::NodeRecord{};
           if (answerer) caller->heard(record);
-          boost::asio::post(executor, [done, reply = std::move(reply), record = std::make_shared<const membership::NodeRecord>(record)]() mutable {
+          boost::asio::post(executor, [done, reply = *answered, record = std::make_shared<const membership::NodeRecord>(record)]() mutable {
             done({std::move(reply), {}, record});
           });
-        });
+        };
+        if (network.held_back(type, SimNetwork::Leg::answer, to, from, back)) return;
+        if (network.lost(to, from)) return;
+        network.world().after(network.delay(to, from), std::move(back));
       });
-    });
+    };
+    if (network.held_back(type, SimNetwork::Leg::request, from, *to, arrive)) continue;
+    if (network.lost(from, *to)) continue;
+    network.world().after(network.delay(from, *to), std::move(arrive));
   }
   return handle;
 }
@@ -356,10 +427,12 @@ inline bool SimTransport::send(const identity::NodeId& peer, net::Lane, const ne
   const auto sender = sent_as(*to);
   const int copies = network.copies();
   for (int copy = 0; copy < copies; ++copy) {
-    if (network.lost(from, *to)) continue;
-    network.world().after(network.delay(from, *to), [&network, to = *to, sender, frame, message] {
+    std::function<void()> arrive = [&network, to = *to, sender, frame, message] {
       if (const auto server = network.at(to); server && server->serving()) server->serve(sender, frame, message, {});
-    });
+    };
+    if (network.held_back(message.type, SimNetwork::Leg::request, from, *to, arrive)) continue;
+    if (network.lost(from, *to)) continue;
+    network.world().after(network.delay(from, *to), std::move(arrive));
   }
   return true;
 }

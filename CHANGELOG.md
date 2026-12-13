@@ -1,3 +1,12 @@
+# Unreleased
+
+- Added, test fixtures: a simulated network holds and releases messages by type
+  (`SimNetwork::hold`, `held`, `release`, `drop`, `end` in `dannan/test/fixtures/sim/nodes.h`). A
+  `HoldRule` names a message type, the request or answer leg, and optionally the sending and receiving
+  node. Kept messages go on in the order sent, 1 ms after `release`, unless a block cuts their link by
+  then. A test can hold an accept's answers, or a prepare, while other messages pass, with no random
+  choice; seeds set no hold and replay as before.
+
 # Current release
 
 ## 0.15.0: crypto behind ports, post-quantum by default
