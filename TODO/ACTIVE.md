@@ -107,7 +107,9 @@ Commit and push as required.").**
      slots). Cost: two to three weeks for (i)-(ii), about three days for (iii), four to five for (iv). Slots (8192) and
      replicas (64) stay: they do not reach users, and are not a reason elsewhere.
      Joined to it (the coordinating session, 2026-12-13): http::StaticSite served from disk with a bounded cache, max_files and
-     max_bytes unlimited by default (about two days). Owed to the coordinating session: the node-record advert defaults (64
+     max_bytes unlimited by default (about two days). Also with it, proposed to the coordinating session 2026-12-13:
+     `ServerOptions::header_bytes` 16 KiB to 64 KiB and `header_count` 100 to 256 (nginx and Cloudflare 32 KiB, AWS 64 KiB,
+     Go 1 MiB; Aonbharr would otherwise set 32 KiB), about half a day. Owed to the coordinating session: the node-record advert defaults (64
      adverts, 256 B keys, 1 KiB values) justified as protective bounds no legitimate advert meets, or raised. Kit work for
      0.16.0 from Tir Admin (tir-admin docs/admin-api.md at 65df4fc (was 794b40c before a history rewrite), "Lists" and "Every request and answer"): server-side
      sort (fields, `-`, id tie-break, enumerated order) and filter (`filter[f]`, ranges, `q`) over whole lists, cursors that
@@ -361,8 +363,8 @@ two moves out of one set that each hold one acceptor block each other.
    capability principle). Costs sent to the coordinating session 2026-12-13: D3 5 days, D2 2, D1 3, D12 1, D13 2, D14 with
    readiness and counter 3, D5 3 (needs zlib approved: asked, recommended), D8 two to three weeks; about 6 to 7 weeks in all.
    Order ruled by the coordinating session (2026-12-13): after the admin kit, D3, D2, D1, D12, D13, D14, D5, D8 last (Aonbharr's
-   large files also wait on Dagda's G1/G2; reopened only if Aonbharr reports a block). D5 stays unbuilt until the maintainer
-   answers on zlib.
+   large files also wait on Dagda's G1/G2; reopened only if Aonbharr reports a block). zlib approved by the maintainer for D5
+   (gzip and deflate; brotli and zstd only if Aonbharr asks).
    - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. A read answers
      `contract::Outcome<Bytes>`, and empty means the end.
    - **D2**: RFC 9110 13.2.2 and `evaluate()`.
@@ -435,6 +437,8 @@ once they are on apt.
 
 ## Decisions
 
+- **zlib is a dependency, for content coding only (the maintainer, through the coordinating session, 2026-12-13):** gzip and
+  deflate for Aonbharr's D5; brotli and zstd only if Aonbharr asks. Reason: hand-written deflate is weeks for no gain.
 - **No sign-in by pasting a token into a page (the maintainer, through the coordinating session, 2026-12-13):** "You never
   sign in by pasting a token in a webpage - this is a hard rule everywhere for everything." Any Dannan web surface offering
   it is reported to the coordinating session and removed. Dannan has none; bearer tokens made by `dannan-admin token` are for
