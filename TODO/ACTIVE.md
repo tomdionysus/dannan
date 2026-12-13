@@ -61,14 +61,13 @@ Commit and push as required.").**
   client.cpp after the stall branch; CHANGELOG line) with Node.ACallFaultAnswersACallWithItsReplyBeforeTheWire, and
   Node.AnAcceptAPeerRefusesAsTooLargeEndsTheChangeWithItsReason (a 413 handed over by the call fault; node.cpp's 413
   branch is unreachable between nodes that pass the startup check). Saved as fb132e2f, pushed to both.
-  **Running on build-3** (claim "main", 2 cores, to 21:01Z), started 19:16Z: /root/capacity-green.sh (local copy
-  build/capacity-green.sh; stops on a failed build) in /root/dannan-0150-gate/build/ci/release, log
-  build/capacity-green.log there, markers BUILD-EXIT, NEW-EXIT, SUITE-EXIT; background waiter bd707mfxk. Then red, in the
+  **Green passed on build-3** (claim "main", 2 cores, to 21:01Z) at fb132e2f: build clean, the 74 new and touched
+  tests pass, the whole suite 2028 of 2028 (log /root/dannan-0150-gate/build/capacity-green.log). **Red is running** in the
   same tree: build/capacity-red.sh (patches develop's behaviour back in, keeping the new API: scheduler's too_large
   branch off and the old 1/16/64 MiB defaults, the startup check off, 413 not standing, the no-majority end off,
   CallFault::answer off; rebuilds dannan_tests; log build/capacity-red.log, markers PATCHED, RED-BUILD-EXIT, RED-EXIT),
   then rsync the green tree back. Expect red to fail the scheduler TooLarge and defaults tests, the startup test, the
-  agree TooLarge tests that end early, and both node tests. Then release build-3, squash onto develop, COMPLETED.md
+  agree TooLarge tests that end early, and both node tests. Background waiter bouz0exv7. Then release build-3, squash onto develop, COMPLETED.md
   with the counts, push both, delete the branch on both. Then capacity's rest (items (i) to (iv), the crash-point tests).
 - **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
   The 64-advert count fails the rule: fanout puts one advert per channel (`dannan.ch.<channel>`, fanout.cpp:58), and
