@@ -1,33 +1,12 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-14, 02:00Z by the build machines' clock. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-14, 00:30Z by the build machines' clock. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
 by a test that forces it; where it cannot be forced, the missing seam is the work. No seed loops, no repeats, no soak.
-- **Seven forced tests in `build/wt-races`** (branch `feature/forced-races`, committed 2a10cb40 over develop a24b7c82 and pushed to both
-  remotes, 2026-12-13); **not yet built, none seen red or green**; none needed a product seam. They rewrite the old seed-loop tests in
-  place (no test removed). State (2026-12-14, build-3, released): green, all seven pass (release, ASan,
-  TSan), and the suite 2044 of 2044 on the branch (f-commits: the join test's meeting moved to a MeetingMac, a cluster key's
-  handshake never signs; high's `stats().retired` counted; both looks named in the restart test; a dangling else braced).
-  Reds shown, each failing: completion, hlc (release and TSan), dials, call-dialled, call-place. Not yet shown, the open work:
-  - session: release red crashed (139) once, ASan red passed. Found: the AEAD reads the payload inside the crypto library,
-    which ASan does not instrument, and abandon() returns the payload to the buffer pool. The test now seals through a
-    ReadingAead that reads every byte in instrumented code first (committed); to rerun red under ASan.
-  - roster: the red now drops the lock in Membership::self() entirely; to rerun under TSan.
-  - admit: the third look found: RequestScheduler::submit() takes no job once stopping (scheduler.cpp:215 and :227). The
-    test's comment names all three; the red takes all three out; to rerun in release.
-  Scripts: build/races-run.sh, races-san.sh, races-rerun.sh, races-patch.py (copied to /root on build-3; the tree
-  /root/dannan-0150-gate holds release, asan and tsan builds). When all seven show red, squash feature/forced-races onto develop
-  with a COMPLETED entry. Each with the rule taken out for its red run:
-  - `Completion.AFinishRacingTheDeadline...`: the one `exchange` in `Completion::answer()`.
-  - `Hlc.ManyThreads...`: the compare and exchange in `issue()` (TSan covers the rest).
-  - `Session.ClosingFromAnotherThread...`: the queue dropped in `shut()`, not `mark_closed()`; red run under ASan.
-  - `Client.SimultaneousDials...`: `reconcile_locked()` keeps the lower id's session at both ends.
-  - `Client.ACallInASimultaneousConnect...`: the reconcile in `dialled()`, and the second routing in `place()`.
-  - `Node.ARestartOnASharedIoContext...`: `Session::admit()` looks whether the session closed.
-  - `Node.NodesJoinWhileAdvertsChange...`: the handshake's copy taken under the roster's lock; red run under TSan.
-  A real fault found by one goes to the coordinating session before 0.16.0 goes on.
+- **Forced races landed** (COMPLETED.md, 2026-12-14): ten forced tests, each seen red with its rule out; no fault found. The
+  restart test's guard is the stop's order; its three looks each have their own test.
 - **Named orders** ([`2026-12-11-named-orders.md`](2026-12-11-named-orders.md), 134 orders, accepted as the shape of the work): one order
   per protocol case, red with its rule taken out; a rule no order turns red is a finding. The seed sweeps stay untouched until the orders
   cover them; no test deleted, no count dropped, no seed count raised.
@@ -59,8 +38,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
-- **Next, in order:** (1) the three forced races not yet red (session, roster, admit; top of this file), then squash
-  feature/forced-races; (2) on the coordinating session's answers: the kit, the adverts, (iii), (i) then (ii), (iv), D3.
+- **Next, in order:** (1) on the coordinating session's answers: the kit, the adverts, (iii), (i) then (ii), (iv), D3;
+  (2) meanwhile, the named orders (78 first, then 114 and 120). The forced races landed (COMPLETED.md).
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.

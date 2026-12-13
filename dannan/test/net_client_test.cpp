@@ -116,6 +116,10 @@ struct Node {
     }
     for (const auto& session : held) client->admit(session);
   }
+  bool holds_inbound() {
+    std::lock_guard lock(held_mutex);
+    return !held_inbound.empty();
+  }
   std::atomic<int> slow_started{0};
   std::atomic<int> slow_finished{0};
   std::atomic<bool> slow_data{false};
@@ -376,30 +380,40 @@ TEST(Client, CallsBackOverTheSessionThePeerOpened) {
 }
 
 // Two nodes dialling each other at once settle on one session per lane, the
-// lower id's own; the other is retired, so no call on it fails.
+// lower id's own; the other is retired, so no call on it fails. Forced: neither
+// end makes the other's session its route until both have dialled, and a call is
+// waiting on each session when they do, first the lower id's end, then the
+// higher's, and the other way round. The rule is that both ends keep the same
+// one; were each to keep its own dial, each would retire the one the other kept.
 TEST(Client, SimultaneousDialsSettleOnTheLowerIdsSession) {
   Io io;
-  for (int round = 0; round < 5; ++round) {
+  for (const bool lower_first : {true, false}) {
+    SCOPED_TRACE(lower_first ? "the lower id's end first" : "the higher id's end first");
     Node a(io), b(io);
-    std::vector<std::future<CallOutcome>> outcomes;
-    for (int i = 0; i < 8; ++i) {
-      outcomes.push_back(std::async(std::launch::async, [&] { return call(a, b.self); }));
-      outcomes.push_back(std::async(std::launch::async, [&] { return call(b, a.self); }));
-    }
-    for (auto& outcome : outcomes) {
-      const auto result = outcome.get();
-      EXPECT_TRUE(result.reply) << result.failure;
-    }
-    const auto& lower = a.self.id < b.self.id ? a : b;
-    const auto& higher = a.self.id < b.self.id ? b : a;
-    EXPECT_TRUE(eventually([&] { return a.server->sessions() + b.server->sessions() == 1; }));
-    if (lower.client->stats().dials && higher.client->stats().dials) {
-      // Both dialled: the higher id's dial is the one retired.
-      EXPECT_EQ(lower.server->sessions(), 0u);
-      EXPECT_EQ(higher.server->sessions(), 1u);
-    }
-    EXPECT_TRUE(call(a, b.self).reply);
-    EXPECT_TRUE(call(b, a.self).reply);
+    auto& lower = a.self.id < b.self.id ? a : b;
+    auto& higher = a.self.id < b.self.id ? b : a;
+    lower.adopt_inbound = false;
+    higher.adopt_inbound = false;
+    auto from_lower = std::async(std::launch::async, [&] { return call(lower, higher.self, slow); });
+    auto from_higher = std::async(std::launch::async, [&] { return call(higher, lower.self, slow); });
+    ASSERT_TRUE(lower.gate.wait_for_entries(1));
+    ASSERT_TRUE(higher.gate.wait_for_entries(1));
+    ASSERT_TRUE(eventually([&] { return lower.holds_inbound() && higher.holds_inbound(); }));
+    (lower_first ? lower : higher).release_inbound();
+    (lower_first ? higher : lower).release_inbound();
+    lower.gate.open();
+    higher.gate.open();
+    const auto lowers = from_lower.get();
+    EXPECT_TRUE(lowers.reply) << lowers.failure;
+    const auto highers = from_higher.get();
+    EXPECT_TRUE(highers.reply) << highers.failure;
+    // Both dialled: the higher id's dial is the one retired.
+    EXPECT_TRUE(eventually([&] { return lower.server->sessions() == 0; }));
+    EXPECT_EQ(higher.server->sessions(), 1u);
+    EXPECT_TRUE(call(lower, higher.self).reply);
+    EXPECT_TRUE(call(higher, lower.self).reply);
+    EXPECT_EQ(lower.client->stats().dials, 1u);
+    EXPECT_EQ(higher.client->stats().dials, 1u);
   }
 }
 
@@ -1172,24 +1186,48 @@ TEST(Client, ACallIsRoutedAgainNoMoreThanItsOptionsSay) {
   EXPECT_EQ(a.client->stats().dials, 1u);
 }
 
-// In the ordinary race, not forced: the call still comes through, and the pair settles.
+// The peer's session becomes the higher id's route while its own dial is under way: once when the
+// dial is made and has not yet taken its place, and once when it has, with the call about to be
+// written on it. The call comes through on the peer's session, with no second dial, and the pair
+// settles, the higher id having retired its own dial itself. The rules are that a dial taking its
+// place looks for the peer's session too (else only the peer's retiring it settles the pair, and the
+// higher id counts no retirement), and that a call refused by a session retiring under it is routed
+// again.
 TEST(Client, ACallInASimultaneousConnectComesThrough) {
-  for (int round = 0; round < 10; ++round) {
+  for (const bool placed : {false, true}) {
+    SCOPED_TRACE(placed ? "the call about to be written" : "the dial not yet in its place");
     Io io;
-    auto first = std::make_unique<Node>(io);
-    auto second = std::make_unique<Node>(io);
-    auto& low = first->self.id < second->self.id ? *first : *second;
-    auto& high = first->self.id < second->self.id ? *second : *first;
+    std::atomic<bool> meet{false};
+    std::function<void()> meeting;
+    ClientOptions tuning;
+    if (placed)
+      tuning.place_hook = [&](Session&) {
+        if (meet.exchange(false)) meeting();
+      };
+    else
+      tuning.established = [&](const Established&) {
+        if (meet.exchange(false)) meeting();
+      };
+    Node first(io, tuning), second(io, tuning);
+    auto& low = first.self.id < second.self.id ? first : second;
+    auto& high = first.self.id < second.self.id ? second : first;
     high.adopt_inbound = false;
     ASSERT_TRUE(call(low, high.self).reply);
+    ASSERT_TRUE(eventually([&] { return high.holds_inbound(); }));
     ASSERT_FALSE(high.client->has_route(low.self.id, Lane::control));
-    auto outcome = std::async(std::launch::async, [&] { return call(high, low.self); });
-    high.release_inbound();
-    const auto answered = outcome.get();
+    meeting = [&] { high.release_inbound(); };
+    meet = true;
+    const auto answered = call(high, low.self);
+    EXPECT_FALSE(meet.load());
     EXPECT_TRUE(answered.reply) << answered.failure;
-    EXPECT_TRUE(eventually([&] { return high.client->has_route(low.self.id, Lane::control); }));
+    EXPECT_TRUE(high.client->has_route(low.self.id, Lane::control));
     EXPECT_TRUE(call(high, low.self).reply);
     EXPECT_TRUE(call(low, high.self).reply);
+    EXPECT_EQ(high.client->stats().dials, 1u);
+    EXPECT_EQ(low.client->stats().dials, 1u);
+    EXPECT_EQ(high.client->stats().retired, 1u);
+    EXPECT_TRUE(eventually([&] { return low.server->sessions() == 0; }));
+    EXPECT_EQ(high.server->sessions(), 1u);
   }
 }
 

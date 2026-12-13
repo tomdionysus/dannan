@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <functional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -361,27 +362,40 @@ TEST(Hlc, AStampPastACeilingThatCannotBeRaisedIsNotIssued) {
   EXPECT_EQ(clock.now().unix_ms(), wall.unix_ms());
 }
 
+// A wall whose next reading lets another thread go first. The clock reads it after it has looked
+// at its last stamp and before it exchanges it: the one step where two threads can meet.
+class MeetingWall final : public WallClock {
+ public:
+  explicit MeetingWall(uint64_t ms) : _ms(ms) {}
+  uint64_t unix_ms() const noexcept override {
+    if (_meet.exchange(false)) _meeting();
+    return _ms;
+  }
+  void at_the_next_reading(std::function<void()> meeting) {
+    _meeting = std::move(meeting);
+    _meet.store(true);
+  }
+
+ private:
+  const uint64_t _ms;
+  std::function<void()> _meeting;
+  mutable std::atomic<bool> _meet{false};
+};
+
+// Forced: every stamp of this thread has another thread's taken in the middle of it. The rule is
+// that the last stamp is exchanged only if it is still the one looked at; with a plain store in its
+// place, both threads get the same stamp.
 TEST(Hlc, ManyThreadsGetDistinctStampsEachIncreasing) {
-  SteppedWall wall(t0);
+  MeetingWall wall(t0);
   MemoryCeiling ceiling;
   HybridClock clock(wall, ceiling);
-  constexpr int threads = 8, each = 20'000;
-  std::vector<std::vector<uint64_t>> seen(threads);
-  std::vector<std::thread> running;
-  for (int t = 0; t < threads; ++t)
-    running.emplace_back([&, t] {
-      for (int i = 0; i < each; ++i) {
-        if (t == 0 && i % 1000 == 0) wall.step(1);
-        seen[t].push_back(clock.now().value);
-      }
-    });
-  for (auto& thread : running) thread.join();
-  std::set<uint64_t> all;
-  for (const auto& mine : seen) {
-    for (size_t i = 1; i < mine.size(); ++i) ASSERT_GT(mine[i], mine[i - 1]);
-    all.insert(mine.begin(), mine.end());
-  }
-  EXPECT_EQ(all.size(), static_cast<size_t>(threads) * each);
+  const auto before = clock.now();
+  HlcStamp theirs{};
+  wall.at_the_next_reading([&] { std::thread([&] { theirs = clock.now(); }).join(); });
+  const auto mine = clock.now();
+  EXPECT_GT(theirs, before);
+  EXPECT_GT(mine, theirs);
+  EXPECT_GT(clock.now(), mine);
 }
 
 TEST(Hlc, TheEncodingRoundTripsAndOrdersAsTheStamps) {

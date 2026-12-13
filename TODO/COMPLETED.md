@@ -4,6 +4,31 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Forced races, 2026-12-14 (the first work after 0.15.0), squashed from feature/forced-races
+
+Seven seed-loop tests rewritten in place as forced tests, and three new ones; each was seen red with its rule taken out,
+deterministically, and green with it in. No product code changed; no fault found.
+- `Completion.AFinishRacingTheDeadline...`: the one `exchange` in `Completion::answer()`. Red in release.
+- `Hlc.ManyThreads...`: the compare and exchange in `issue()`. Red in release and under TSan.
+- `Session.ClosingFromAnotherThreadMidTransferIsSafe`: the queue dropped in `shut()`, on the strand, not under the closer in
+  `mark_closed()`. It seals through a ReadingAead that reads every byte in instrumented code: the real AEAD reads inside the
+  crypto library, which ASan does not see. Red under ASan: heap-use-after-free in `Session::write_next()`'s seal.
+- `Client.SimultaneousDials...`: `reconcile_locked()` keeps the lower id's session at both ends. Red in release.
+- `Client.ACallInASimultaneousConnect...`: the reconcile in `dialled()`, and the second routing in `place()`; the higher id's
+  own retirement counted. Each red in release.
+- `Node.NodesJoinWhileAdvertsChange...`: the handshake's copy of this node's record taken under the roster's lock (its meeting
+  is a MeetingMac: a cluster key's handshake never signs). Red under TSan with the lock in `Membership::self()` removed: the
+  copy races `set_candidates()`'s write.
+- `Node.ARestartOnASharedIoContextLeavesNothingBehind`: found guarded by the stop's order, the node stopping serving (its
+  scheduler stopped, queue dropped, workers joined) before it stops calling, which closes the session; with all three
+  looks behind that taken out it stays green. Named in its comment; each look forced in its own new test:
+  - `Session.AFrameOpenedAsAnotherThreadClosesIsNotAdmitted`: `admit()`'s closed look (close() promises nothing is
+    admitted once it returns). Red in release.
+  - `Scheduler.AJobWhoseSessionClosedIsNotStarted`: `run()`'s `session_closed` look. Red in release.
+  - `Scheduler.AStoppedSchedulerRunsNothingMore`: `submit()` takes no job once stopping. Red in release.
+- Gates, build-3: the reds above; green over all ten (release, ASan, TSan); the branch's suite 2047 of 2047 (develop's
+  64 MiB test joins it on the squash, 2048). Scripts and patches: `build/races-*.sh`, `build/races-patch.py`.
+
 ## Mimir's 64 MiB failure, proven and tested, 2026-12-13 (capacity, its rest), squashed from feature/capacity-rest
 
 - `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`: a pair with B at Mimir's figures (memory_bytes 384 MiB, foreground
