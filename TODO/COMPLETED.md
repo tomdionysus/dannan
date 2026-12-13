@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0 served check, 2026-12-13: clean
+
+- **InRelease** served dated 13:53:25Z, byte-identical to the local signed copy; gpgv: good signature, EDDSA key
+  283739C01C1B0AD8CBA82925A298076054F586E4 ("tomcully.com archive key", Ed25519), taken from the served `tomcully.sources`.
+  Both served Packages files (arm64, amd64) are identical to the local ones and their sha256 is listed in InRelease.
+- **All ten debs**, fetched from the served pool: sha256 = the index = `tomcully-apt/incoming/dannan/0.15.0/`; the five amd64 ones
+  also = the builder's `build/amd64-0.15.0/staged-sums.txt`. 10 of 10.
+- **libdannan-dev installs** from the served repository in a clean debian:trixie container: arm64 on build-1 (candidate 0.15.0;
+  libdannan0.15, libdannan-dev 0.15.0 and dannan-boost1.92-dev 1.92.0-1 installed; library, headers, CMake config present) and amd64
+  on the hosted runner (the maintainer chose it: no build Pi runs amd64), run 49121578842: the same three packages at those versions,
+  version tests passed, library and headers present. The run's last line, a sum of apt's cache, found the cache emptied by the
+  image's apt settings and failed after the checks; nothing else failed. The one-off branch is deleted from both servers.
+
 ## 0.16.0 work, items 1 and 2, on develop 2026-12-13 (no version: versions wait for the coordinating session's yes)
 
 - **SimNetwork holds and releases by message type** (74eb39ad, squashed from `feature/sim-hold-by-type` 10e9b444 and fdeb8c26):
