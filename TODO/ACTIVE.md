@@ -1,25 +1,26 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-13, 21:10Z by the build machines' clock. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-14, 02:00Z by the build machines' clock. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
 by a test that forces it; where it cannot be forced, the missing seam is the work. No seed loops, no repeats, no soak.
 - **Seven forced tests in `build/wt-races`** (branch `feature/forced-races`, committed 2a10cb40 over develop a24b7c82 and pushed to both
   remotes, 2026-12-13); **not yet built, none seen red or green**; none needed a product seam. They rewrite the old seed-loop tests in
-  place (no test removed). Release stage (build-3, 2026-12-13): reds shown for completion, hlc, dials
-  (fail) and session (signal 11). Not shown, and what was found:
-  - `Node.NodesJoinWhileAdverts...` failed green: its meeting sat in the Signer, which a cluster key's handshake never calls
-    (channel.cpp:137 signs only with certificates; the hello and ack carry a MAC, :197 and :402). Moved to a MeetingMac.
-  - call-dialled red passed: low's own admit() reconcile (client.cpp:1166) retires high's dial from the other side, so the pair
-    settles either way. The test now also expects high's `stats().retired` to be 1, which only high's own reconcile counts.
-  - admit red passed: the scheduler looks again (scheduler.cpp:321, `session_closed`) before it starts the job, so either look
-    alone keeps the restart clean. The red now takes out both, and the test's comment names both.
-  - call-place red did not build (`gone` unused); patch mended.
-  Now chained on build-3 (claim "main", until 02:48Z): /root/races-san.sh (ASan: Session green and red; TSan, a new tree: the join
-  test and Hlc green, reds roster and hlc), log /root/dannan-races-san.log; then /root/races-rerun.sh (release: green over the
-  seven, reds call-dialled, call-place and admit, the suite, each run under timeout), log /root/dannan-races-rerun.log. Waiter
-  bqbwfbq9d reports both. Then squash feature/forced-races onto develop with a COMPLETED entry. Each with the rule taken out for its red run:
+  place (no test removed). State (2026-12-14, build-3, released): green, all seven pass (release, ASan,
+  TSan), and the suite 2044 of 2044 on the branch (f-commits: the join test's meeting moved to a MeetingMac, a cluster key's
+  handshake never signs; high's `stats().retired` counted; both looks named in the restart test; a dangling else braced).
+  Reds shown, each failing: completion, hlc (release and TSan), dials, call-dialled, call-place. Not yet shown, the open work:
+  - session: release red crashed (139) once, ASan red passes, so it is no deterministic red. The patch (abandon() in
+    mark_closed, under the closer) frees nothing the writer is reading: find what the writer holds while it seals (it may
+    own the fragment's bytes), and so what the rule really protects, before claiming the test.
+  - roster: TSan red passes. The patch copied `_self` before the lock but still took the lock after, and that release orders
+    the copy before the changer's locked write: no race to see. Next red: drop the lock in Membership::self() entirely.
+  - admit: passes with both admit()'s look and the scheduler's taken out, so a third thing keeps the frame out after stop
+    (likely the stopped node's dispatch or scheduler refusing): find it, name it in the test, take all out for the red.
+  Scripts: build/races-run.sh, races-san.sh, races-rerun.sh, races-patch.py (copied to /root on build-3; the tree
+  /root/dannan-0150-gate holds release, asan and tsan builds). When all seven show red, squash feature/forced-races onto develop
+  with a COMPLETED entry. Each with the rule taken out for its red run:
   - `Completion.AFinishRacingTheDeadline...`: the one `exchange` in `Completion::answer()`.
   - `Hlc.ManyThreads...`: the compare and exchange in `issue()` (TSan covers the rest).
   - `Session.ClosingFromAnotherThread...`: the queue dropped in `shut()`, not `mark_closed()`; red run under ASan.
@@ -59,19 +60,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
-- **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
-  the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
-- **Item 4, two certificates on one listener, landed** (aa420c14, COMPLETED.md, 2009 green on build-4).
-- **(3) Capacity: its first part landed** (2026-12-13; COMPLETED.md: header bounds, StaticSite on storage, the
-  scheduler's 413 and defaults, agree::Unanswered, the startup check, CallFault::answer). Next, its rest: items (i) to
-  (iv) below, starting with a deterministic red test of Mimir's 64 MiB failure, then the crash-point tests.
-  Mimir's mechanism, read from the code (2026-12-13): an accept carries its values whole (agree/wire.h max_value 256 MiB;
-  only fetches go in max_piece pieces), and agree_accept is control class, control lane (net/routes.cpp:64), so a 64 MiB
-  SET was one 64 MiB control message, over the old 16 MiB control_pending_bytes, refused "try later" until the deadline;
-  8 MiB fitted. Capacity's defaults (256 MiB) and its standing 413 answer it at the scheduler (its red run showed those
-  tests failing on develop's figures). Proven and landed (2026-12-13, COMPLETED.md): `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` red with the old queue figures,
-  green with capacity's, suite 2045 of 2045 on build-3. Next: (i) to (iv), which wait on the coordinating session's answers. The sim
-  Cluster has no scheduler, so it cannot show this.
+- **Next, in order:** (1) the three forced races not yet red (session, roster, admit; top of this file), then squash
+  feature/forced-races; (2) on the coordinating session's answers: the kit, the adverts, (iii), (i) then (ii), (iv), D3.
+- **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
+  whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
+  deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
+  Capacity's rest, (i) to (iv), waits on the answers below. 0.15.0, item 4 and capacity's first part are in COMPLETED.md.
 - **Capacity design questions sent to the coordinating session (2026-12-13, about 20:10Z), answers awaited:** (iii) digest names,
   mapped in Agreement under the reserved prefix (recommended) or in Registers only, and whether listings show the digest form; (i)
   piece registers, [`2026-12-13-piece-registers.md`](2026-12-13-piece-registers.md), owned pieces rather than shared content
