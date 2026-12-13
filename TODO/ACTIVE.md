@@ -66,7 +66,30 @@ Commit and push as required.").**
   MemoryStore (no Dagda), deadline 5 s, random values, "not committed" at 64 to 512 MiB; 8 MiB in 0.6 s; a repeated byte
   committed at every size (compressed). The lead is throughput (8 MiB in 0.6 s puts 64 MiB at the 5 s deadline). Mimir
   corrected the 19 to 33 s: its own retry window (several 5 s calls) timed by the client, no Dannan call seen to overrun.
-  StaticSite from disk is accepted (Decisions, 2026-12-13): next in this item after the experiment.
+  StaticSite from disk is accepted on storage::FileSystem (Decisions, 2026-12-13), and is being written in build/wt-capacity
+  (nothing written yet at 19:00Z). The worked design, tests first:
+  - `storage::Entry::modified_ns` (int64, default 0): PosixFileSystem list and stat from st_mtim (st_mtimespec on Darwin);
+    the sim Disk stamps a logical tick on each create, write and truncate; tests in storage_file_system_test.cpp.
+  - FaultingFileSystem: a new bit `reading_files = 1u << 12`, kept OUT of every_operation (existing Fault{under} users,
+    Dagda's included, unchanged), with `Fault::from_offset`: open wraps the file, and a read_at on a file under the path
+    fails while armed once offset + size passes from_offset; the files it opens do not outlive it. Tests in
+    storage_faulting_file_system_test.cpp.
+  - StaticSite(StaticSiteOptions, storage::FileSystem&); reload() rescans and keeps the old listing on failure. The listing
+    (path to type, recursive through list(); an `other` entry is stat'ed, following links, and served if a file, as the
+    old code served symlinked files; a linked directory is not followed) is the whitelist. Each request stats the file:
+    the size and mtime give the ETag (sha256 of path, size, modified_ns, 32 hex) and the length. max_files and max_bytes
+    become unlimited by default; cache_bytes 64 MiB, cache_file_bytes 1 MiB, piece_bytes 256 KiB. A file at or under
+    cache_file_bytes is read whole (a failure or a short read: 500, nothing cached), cached LRU keyed by path, valid while
+    size and mtime match. A larger file streams: begin(200, headers, size), read_at a piece, write, next on ready, end at
+    size; a failed or short read drops the exchange without end(), and the server closes the connection with its WARN.
+    HEAD: begin with the length, end on ready, nothing read. Reads are blocking on the server's executor (as before, now
+    per piece): noted in the docs.
+  - Tests: the old five on the new constructor; a mid-stream failure (from_offset inside a large file): the client sees
+    the connection end short, the next request is served, the file whole once the fault is cleared; a small file's failed
+    read is 500 and caches nothing; a cached file is served with reads refused (the cache seen); a same-size rewrite with a
+    new mtime changes the ETag and the body; reload() serves a new file; a symlinked file is served.
+  - Docs: the CHANGELOG (the one line each root needs: pass the root's PosixFileSystem), LLMS.yaml, the guide, and the ETag's
+    mtime-resolution note.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
@@ -428,13 +451,15 @@ once they are on apt.
 
 ## Decisions
 
-- **StaticSite serves from disk through a port (the coordinating session, 2026-12-13).** `http::SiteFiles` (list the root with
-  path, size and mtime in nanoseconds; open a reader by offset and length), `DiskSiteFiles` its adapter, and only the
-  two-argument `StaticSite(StaticSiteOptions, SiteFiles&)` in 0.16.0: a default disk adapter inside StaticSite would break IoC.
-  Bodies stream; a bounded LRU cache; the ETag is a digest of path, size and mtime in nanoseconds, which the docs say (a
-  same-size rewrite inside the clock's resolution keeps its ETag). The CHANGELOG gives the one line each root needs; Lir,
-  Louhi and Kvasir are stopped, and the coordinating session tells Mimir when it moves to 0.16.0. Why: files of any size
-  and number without loading them all, and IoC.
+- **StaticSite serves from disk through storage::FileSystem (the coordinating session, 2026-12-13).** Only
+  `StaticSite(StaticSiteOptions, storage::FileSystem&)` in 0.16.0: a default disk adapter inside StaticSite would break IoC,
+  and the existing port (list, stat, open, read_at; PosixFileSystem, FaultingFileSystem, the sim disk) beats a new
+  `SiteFiles` port: one port, the fakes exist, no second disk adapter. `storage::Entry` gains `modified_ns` (st_mtim; the
+  fakes' own clock), in the 0.16.0 ABI window. Bodies stream; a bounded LRU cache; the ETag is a digest of path, size and
+  mtime in nanoseconds, which the docs say (a same-size rewrite inside the clock's resolution keeps its ETag). A read that
+  fails mid-stream ends that response cleanly, keeps nothing broken in the cache, and is tested with FaultingFileSystem.
+  The CHANGELOG gives the one line each root needs; Lir, Louhi and Kvasir are stopped, and the coordinating session tells
+  Mimir when it moves to 0.16.0. Why: files of any size and number without loading them all, and IoC.
 - **Cluster priority (the coordinating session, 2026-12-13):** Ilmarinen first (the maintainer's P0, source management),
   ahead of Dannan.
 - **Content coding uses zlib (the maintainer, through the coordinating session, 2026-12-13):** gzip and deflate for Aonbharr's
