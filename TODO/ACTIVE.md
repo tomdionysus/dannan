@@ -123,8 +123,13 @@ Commit and push as required.").**
   develop's scheduler.cpp with the field added; green. Commit message notes why the old test's assertion changed.
 - Capacity is saved as 56b93509 on feature/capacity (pushed to both; a work-in-progress commit, squashed at landing).
   The StaticSite build's one -Wshadow (static_site.cpp:128) is fixed; the defaults are raised in scheduler.h (fast
-  32 MiB, control and data 256 MiB, with the ledger note). Still, in order: the sender stopping at once on 413, the
-  node's startup check, the docs' memory statement and CHANGELOG, then red and green.
+  32 MiB, control and data 256 MiB, with the ledger note). The sender stopping on 413 is written, unbuilt (Decisions:
+  `agree::Unanswered`): agreement.h/.cpp, node.cpp's call adapter (413 is standing), four TooLarge tests in
+  agree_registers_test.cpp on the Alone harness (every replica refusing for good ends at once taken nowhere; a majority
+  beside a lost answer ends as unknown; one refusal of three commits; plain failures retry). Still, in order: a CHANGELOG
+  line for Unanswered and the Call change; the node's startup check; the docs' memory statement and CHANGELOG; then red
+  and green. The 413 branch in node.cpp has no node-level test yet: under the startup check only nodes configured
+  differently meet it (a peer's assembler refuses an over-size message first); look for a stand-in peer fixture.
 - **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
   node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
   Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
@@ -492,6 +497,15 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A refusal for good reaches the agreement as `agree::Unanswered{why, standing}` (2026-12-13, Dannan's own, within the
+  too-large ruling below).** `Agreement::Call`'s `done` takes `Unanswered` in place of `std::string`; it is made implicitly
+  from a string, so existing callers compile unchanged. The node's adapter marks a 413 standing, and nothing else: a 501 or
+  404 may be a peer still starting. A standing refusal counts as the accept refused there (taken nowhere). The change
+  ends once every answer of the attempt is in and the refusals leave no majority, with "refused for good by too many
+  replicas to commit: <the peer's text>". Reason: ending at the second refusal while a third replica is silent would
+  call every such end unknown, and waiting for that answer is bounded by the round, not the deadline. One refusal
+  of three still lets the other two commit. The ABI changes, so this ships in 0.16.0.
 
 - **The HTTP server guards each handler call; run_io stays the last line (the coordinating session, 2026-12-13).**
   Reason: a handler's throw as it starts is one request's fault, and every hosted system (Ilmarinen, Mimir's dashboard,
