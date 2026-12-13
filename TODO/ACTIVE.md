@@ -88,18 +88,26 @@ Commit and push as required.").**
     new mtime changes the ETag and the body; reload() serves a new file; a symlinked file is served.
   - Docs: the CHANGELOG (the one line each root needs: pass the root's PosixFileSystem), LLMS.yaml, the guide, and the ETag's
     mtime-resolution note.
-- The exception-logging helper is written, unbuilt, on feature/escaped-exception-log (b34c6eee, pushed; worktree
-  build/wt-escape): `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept`
-  (dannan/supervise/run_io.h), six RunIo tests, CHANGELOG; the node-program helper, dannan-node and dannan-bench run
-  their io threads through it. The HTTP handler guard joins it on the same branch (the coordinating session,
-  2026-12-13, from Ilmarinen's finding: http/server.cpp:312 posts `call(exchange)` bare, so a handler's throw reaches
-  io.run and ends the node). The server runs each handler call under a guard: a throw before the answer has begun is
-  a 500, one after it aborts that connection; either is logged at ERROR with the method, the path and what() (or the
-  type), counted, and the server goes on. Tests red first: a handler forced to throw, then the next request served.
-  Still: the guard, one red build and one green build for both, land, tell the coordinating session (four dependants
-  wait on it).
+- **(2), the escape helper and the HTTP handler guard, on feature/escaped-exception-log** (a2099ac0, pushed to both;
+  worktree build/wt-escape). `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept` with six RunIo
+  tests; the node-program helper, dannan-node and dannan-bench use it. The guard (the coordinating session, 2026-12-13,
+  from Ilmarinen's finding that http/server.cpp:312 posted `call(exchange)` bare): each handler and fallback call runs
+  in a try; `Connection::threw` logs ERROR "<METHOD> <path>: the handler threw <type: what>" and counts
+  `Server::handler_throws()`; not answered: "; answered 500", closed after; begun, not ended: "after its answer began;
+  the connection is closed", aborted; whole: "after its answer", left. The handler still holds the only reference to
+  its exchange. `contract::describe_current_exception()` (new contract/exception.cpp) serves both. Four tests on a
+  CountingIo whose threads run on past an escape, so red is a failed expectation, not a crash:
+  AHandlerThatThrowsBeforeItsAnswerIs500AndTheServerServesOn, ...AfterItsAnswerBeganAbortsItsConnection,
+  ...AfterItsAnswerLeavesTheAnswerAndTheConnection, AThrowThatIsNoStandardExceptionIsNamedByItsType. A throw from a
+  later callback (a body read, a write's ready) is not caught by the guard; run_io is the last line (CHANGELOG says so).
+  **Running on build-2** (claim "main", 2 cores, to 20:59Z): /root/dannan-escape-run.sh, log /root/dannan-escape-run.log
+  with RED-BUILD-EXIT, RED-EXIT, GREEN-BUILD-EXIT, GREEN-NEW-EXIT, SUITE-EXIT. Red tree build/red-escape (base
+  server.cpp plus a handler_throws stub returning 0; run_io swallowing the throw). Expect red: the four guard tests and
+  the RunIo tests fail; green suite 2003 + 6 + 4 = 2013 on this branch's base. Then: release build-2, squash onto
+  develop (rebase over aa420c14 first), COMPLETED.md, push, delete the branch on both, tell the coordinating session
+  (four dependants wait).
 - **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener, landed; (2) the
-  HTTP handler guard with the thread-body logging; (3) capacity (too_large, the defaults, the startup check, then the
+  HTTP handler guard with the thread-body logging, building; (3) capacity (too_large, the defaults, the startup check, then the
   value path and items (i) to (iv)); (4) the admin kit design note; (5) Aonbharr's D-list.
 - The 16 MiB bound, found (experiment on build-4, defaults, random bytes): 1 MiB commits in 9 ms, 8 MiB in 66 ms;
   16, 32, 64, 128 MiB never, even at 120 s. agree_accept is control, not ordered (net/routes.cpp:64), so it queues
@@ -113,8 +121,10 @@ Commit and push as required.").**
   RosterLimits::max_bytes, refused naming the setting; Node::Node at node.cpp:650), the sender stopping at once
   on 413 with the reason in Outcome::why, the docs' memory statement, CHANGELOG; red = these tests over
   develop's scheduler.cpp with the field added; green. Commit message notes why the old test's assertion changed.
-- The StaticSite green build on build-3 failed on one -Wshadow (static_site.cpp:128, `types` in find), now fixed; the
-  next capacity build carries the scheduler work too.
+- Capacity is saved as 56b93509 on feature/capacity (pushed to both; a work-in-progress commit, squashed at landing).
+  The StaticSite build's one -Wshadow (static_site.cpp:128) is fixed; the defaults are raised in scheduler.h (fast
+  32 MiB, control and data 256 MiB, with the ledger note). Still, in order: the sender stopping at once on 413, the
+  node's startup check, the docs' memory statement and CHANGELOG, then red and green.
 - **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
   node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
   Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
