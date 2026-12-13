@@ -271,8 +271,9 @@
   as a refusal, though the whole value is sent after it. If that acceptor took the whole value, its answer
   was lost, and every other acceptor refused (a higher promise), the change counted as taken nowhere, and a
   retry applied it again on top. An acceptor sent the whole value is now settled only by that accept's own
-  answer, so the retry finds the change in the value it reads and commits it once. Repeatable changes, and
-  changes that send no deltas, were never affected.
+  answer, so the retry finds the change in the value it reads and commits it once. The double apply reaches
+  only changes that are not repeatable, or that claim to be repeatable without honouring it (a repeatable
+  change recognises its own mark in the value it is given). Changes that send no deltas were never affected.
 - Fixed: `agree::AppliedWindow` could let an operation be applied twice. It took a retry of an id it
   had dropped as new, so nodes' clocks apart by its horizon (120 s), or a retry that late, were
   enough. It now remembers the spans of issue times it dropped and refuses an id it does not hold
