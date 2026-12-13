@@ -51,7 +51,10 @@ Commit and push as required.").**
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Next:
-     `dannan-ca issue-listener`, then the two-certificate listener (CertificatePaths' second pair, header early), then the admin
+     `dannan-ca issue-listener` (in progress: design section 3; `tools/dannan_ca.cpp` has init, issue, revoke, show; the port
+     `crypto::Certificates` (certificates.h) gains the listener issue; open point, a listener leaf names no node while a
+     `Revocation` names one (certificate.h:125): planned as a revocation by serial alone, then who checks it on the client side),
+     then the two-certificate listener (CertificatePaths' second pair, header early), then the admin
      kit, its design note to the coordinating session first. Nobody's release waits on 0.16.0 (repin-once overruled); Aonbharr's
      browser fallbacks and the admin kit are the first to need it. No 0.16.0 tag, bump or staging without the coordinating
      session's fresh yes, and a version is asked for only with new functionality or a need (the maintainer, 2026-12-13).
