@@ -7,13 +7,19 @@ testing is poor engineering and will not be tolerated"; "No, do some actual engi
 by a test that forces it; where it cannot be forced, the missing seam is the work. No seed loops, no repeats, no soak.
 - **Seven forced tests in `build/wt-races`** (branch `feature/forced-races`, committed 2a10cb40 over develop a24b7c82 and pushed to both
   remotes, 2026-12-13); **not yet built, none seen red or green**; none needed a product seam. They rewrite the old seed-loop tests in
-  place (no test removed). The first run stopped at green: the branch's node_test.cpp
-  failed -Werror=dangling-else (fixed, f-commit on the branch). Restarted on build-3 about 21:20Z (claim "main", until 00:05Z, move it if
-  long): /root/races-run.sh (local build/races-run.sh, patches build/races-patch.py) runs green over the seven, six release reds
-  (completion, hlc, session, dials, call-dialled, call-place, admit) each in a fresh copy, then the suite; log /root/dannan-races.log,
-  markers <LABEL>-EXIT, ALL-DONE. Then /root/races-san.sh (local build/races-san.sh), log /root/dannan-races-san.log: Session green and
-  red under ASan; Node.NodesJoinWhileAdverts and Hlc green, red roster (Membership::self() copying `_self` before its lock) and red hlc
-  under TSan (a new build/ci/tsan tree). Waiter bj3g2qg3s reports the release stage. Each red must fail and green pass. Each with the rule taken out for its red run:
+  place (no test removed). Release stage (build-3, 2026-12-13): reds shown for completion, hlc, dials
+  (fail) and session (signal 11). Not shown, and what was found:
+  - `Node.NodesJoinWhileAdverts...` failed green: its meeting sat in the Signer, which a cluster key's handshake never calls
+    (channel.cpp:137 signs only with certificates; the hello and ack carry a MAC, :197 and :402). Moved to a MeetingMac.
+  - call-dialled red passed: low's own admit() reconcile (client.cpp:1166) retires high's dial from the other side, so the pair
+    settles either way. The test now also expects high's `stats().retired` to be 1, which only high's own reconcile counts.
+  - admit red passed: the scheduler looks again (scheduler.cpp:321, `session_closed`) before it starts the job, so either look
+    alone keeps the restart clean. The red now takes out both, and the test's comment names both.
+  - call-place red did not build (`gone` unused); patch mended.
+  Now chained on build-3 (claim "main", until 02:48Z): /root/races-san.sh (ASan: Session green and red; TSan, a new tree: the join
+  test and Hlc green, reds roster and hlc), log /root/dannan-races-san.log; then /root/races-rerun.sh (release: green over the
+  seven, reds call-dialled, call-place and admit, the suite, each run under timeout), log /root/dannan-races-rerun.log. Waiter
+  bqbwfbq9d reports both. Then squash feature/forced-races onto develop with a COMPLETED entry. Each with the rule taken out for its red run:
   - `Completion.AFinishRacingTheDeadline...`: the one `exchange` in `Completion::answer()`.
   - `Hlc.ManyThreads...`: the compare and exchange in `issue()` (TSan covers the rest).
   - `Session.ClosingFromAnotherThread...`: the queue dropped in `shut()`, not `mark_closed()`; red run under ASan.
