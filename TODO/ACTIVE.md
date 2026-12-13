@@ -40,24 +40,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **Next, in order:** (1) on the coordinating session's answers: the kit, the adverts, (iii), (i) then (ii), (iv), D3;
   (2) meanwhile, the named orders (78 first, then 114 and 120). The forced races landed (COMPLETED.md).
-- **Order 78, being read (2026-12-14):** its text names `SlotPager::gather()`, which no longer exists by that name; the paging is
-  now a struct in `agree/agreement.cpp` (about 1900 to 2050: `paged()`, `gather()`, `enough()`, `again()`), and the refusal rule
-  it cites is `Attempt::refuse()` at `caspaxos.cpp:609-610` (`_moving` only where `pending_from` is the set asked). Next: read
-  that paging's handling of a pending move to a set without this node, then write the forced test (a slot moved twice, every
-  replica pending, the recovery pages), red on the code as it is, ending with the node voting again; then correct the order's
-  text to the current names. Read so far: `gather()` (agreement.cpp:2013) skips a page whose record is pending to a set without
-  this node; but after a committed first move the genesis acceptors hold that set as a settled record, which paging finds, so
-  the case needs every replica paged, genesis ones included, to answer only the pending move (work out whether that can arise:
-  genesis acceptors leaving the old set's view, or the first move's record itself pending). Models to build on:
-  `Recovery.AMoveLeftUnfinishedIsFinished` and `Recovery.ATransferPreparedBeforeARestartLosesNoWrite`
-  (agree_registers_test.cpp:1722-1850; Cluster, hold/release, crash/restart, `recovered()`).
-  The case, worked out (2026-12-14): six nodes, genesis {0,1,2}, lost = 1. First move G to A = {1,2,3}, committed with 0
-  blocked from the mover, so 0 stays unrecorded. Second move A to B = {3,4,5} by node 0 (in neither set; first_round long),
-  its accepts let through to 1, 2 and 3 only (0 to 4 and 5 held after the prepare), so A has a majority and B has one acceptor:
-  pending on 2 and 3, never committed. Crash and wipe 1, recover: the pager (adverts, then genesis) finds 2 and 3 holding B
-  pending without 1 (skipped) and 0 unrecorded, so it serves under genesis; the catch-up under G is refused by 2 with
-  pending_from A, not G (caspaxos.cpp:609-610). Expected red: not caught up at the deadline. Ends: the holds released, the node
-  voting again.
+- **Order 78, shown red (2026-12-14):** `Recovery.ASecondMoveLeftUnfinishedIsFinished` on feature/order-78 (9b1bfdbd) fails on the code
+  as it is: "slot 0 was not caught up: not committed within the deadline". Cause: `gather()` (agreement.cpp:2013) skips a pending move
+  to a set without this node meaning to catch up "under the set it leaves", but the agree_names answer carries only a bool `pending`,
+  not that set, so `serving()` falls to genesis and the refusal's `pending_from` is never the set asked (caspaxos.cpp:609-610).
+  Asked the coordinating session: (a, recommended) the names answer carries the pending set and `gather()` holds the set left, a wire
+  change for 0.16.0; or (b) the recovery catches up under a refusal's `pending_from` when it holds this node. Waiting on that answer.
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
