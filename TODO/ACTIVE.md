@@ -602,6 +602,13 @@ once they are on apt.
 - **No push to develop while a gate run is open (the coordinating session, 2026-12-13):** a notes push cancelled the gate's hosted
   run. The `ci.yml` change waits for 0.16.0, since making it now would itself cancel the open run and put a workflow change between
   the gate and the tag.
+- **No call to lower the HLC ceiling (the maintainer, 2026-12-13, asked interactively):** Dagda asked for one for dagda-restamp (a
+  stopped node whose ceiling ran ahead). Of operator attestation, a floor reported by hosted systems, log only, or none: "Do not add
+  it". Lowering can reissue a (stamp, node id) in any hosted system. A node whose ceiling is ahead waits for real time, or takes a new
+  identity. Dagda and the coordinating session are told.
+- **The level-0 pinned circuit is mended in 0.15.0 (the coordinating session, 2026-12-13):** a pair that passes or fails by timing
+  is a flaky test, a gate with a red job has not passed, and a circuit pinned until a route dies is a liveness fault in the bottom
+  layer. Order: a forced test red on 2ee8010d, the mend, the input read, one hosted run and the signed-char suite on the mend.
 - **SimNetwork hold and release by message type is 0.16.0's first item (the coordinating session, 2026-12-13):** it is the seam that seed
   loops stood in for; 0.15.0 takes no new feature.
 - **Work resumes, and order 87 lands without another word (2026-12-13):** the maintainer, in this session, ended the stop of 2026-12-11;
