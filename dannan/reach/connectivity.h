@@ -48,6 +48,10 @@ struct DANNAN_API ConnectivityConfig {
     /// Refuses the built-in lookup's classical certificate (cluster.tls.relaxations.reach.external_ip.refuse,
     /// 0.15.0); false: taken, and WARNed at each lookup.
     bool refuse_classical = false;
+    /// How long after its start a node that no capable peer can answer waits before it counts as
+    /// lone and runs the lookup (cluster.external_ip.peer_wait_ms, 0.16.0): its peers may not have
+    /// been heard from yet. Zero: at once.
+    std::chrono::milliseconds peer_wait{10000};
   } external_ip;
   struct Check {
     bool enabled = false;
@@ -93,6 +97,19 @@ using ExternalIpLookup = std::function<std::string(std::chrono::milliseconds tim
 // says why not.
 using SelfProbe = std::function<bool(const net::Endpoint& endpoint, std::chrono::milliseconds timeout, std::string& error)>;
 
+// One peer's view of this node (0.16.0): the address its socket saw this node's fresh dial come from,
+// as the post-quantum handshake's ack carries it (`net::Established::observed`); empty when the dial
+// failed, with `error` saying why.
+struct DANNAN_API PeerSighting {
+  identity::NodeId peer;
+  std::string address;
+  std::string error;
+};
+// The peers' view of this node: one sighting per peer asked, those reached directly whose path class
+// is public (a peer behind a NAT sees its own NAT's view). Empty: no capable peer, so the lookup
+// may run. Nothing: not known yet (a node still joining), so neither is taken nor looked up.
+using PeerView = std::function<std::optional<std::vector<PeerSighting>>(std::chrono::milliseconds timeout)>;
+
 // A TCP connect to the endpoint, every resolved address in turn, within the
 // timeout.
 DANNAN_API bool tcp_self_probe(const net::Endpoint& endpoint, std::chrono::milliseconds timeout, std::string& error);
@@ -133,14 +150,24 @@ struct DANNAN_API ExternalIpStatus {
   // Manannan's A and AAAA records): with ExternalIp::family any, both are asked for.
   std::optional<ObservedAddress> v4;
   std::optional<ObservedAddress> v6;
-  std::string error_code;  // lookup_failed
+  // lookup_failed; peers_disagree (no address held by a majority of the peers that answered, so none
+  // is taken); peers_pending (the peers' view is not known yet, so nothing was looked up).
+  std::string error_code;
   std::string error;
+  // Where `address` came from (0.16.0): peers, lookup, or empty.
+  std::string source;
+  // The last refresh's peers: asked, and answered with an address.
+  uint32_t peers_asked = 0;
+  uint32_t peers_answered = 0;
+  // Lookups made since the start, one per family asked: the count that shows when the lookup's
+  // relaxation can be refused (it stays at zero while every refresh had a capable peer).
+  uint64_t lookups = 0;
 };
 
 struct DANNAN_API PublicConnectivityStatus {
   net::Endpoint configured;
   net::Endpoint advertised;
-  // configured, upnp, external_ip, upnp+external_ip.
+  // configured, upnp, peers, upnp+peers, external_ip, upnp+external_ip.
   std::string advertised_source = "configured";
   UpnpStatus upnp;
   ExternalIpStatus external_ip;
@@ -152,7 +179,8 @@ struct DANNAN_API PublicConnectivityStatus {
 };
 
 // What this node advertises and how it got there: a UPnP mapping it made,
-// verified and owns (removed on exit), else the external address looked up,
+// verified and owns (removed on exit), else the external address its peers
+// see (a majority of them), else the one looked up when no peer can say,
 // else the configured endpoint; and a self-probe of the result. One check
 // at a time; status() never waits on one (the work lock is taken before the
 // status lock, never inside it). A null gateway, lookup or probe is a
@@ -160,7 +188,7 @@ struct DANNAN_API PublicConnectivityStatus {
 class DANNAN_API PublicConnectivity {
  public:
   PublicConnectivity(ConnectivityConfig config, identity::NodeId node, net::Endpoint configured, std::shared_ptr<Gateway> gateway, ExternalIpLookup lookup,
-                     SelfProbe probe, const contract::WallClock* wall, std::shared_ptr<status::LogSink> log);
+                     SelfProbe probe, const contract::WallClock* wall, std::shared_ptr<status::LogSink> log, PeerView peers = {});
   ~PublicConnectivity();
   PublicConnectivity(const PublicConnectivity&) = delete;
   PublicConnectivity& operator=(const PublicConnectivity&) = delete;
@@ -178,6 +206,7 @@ class DANNAN_API PublicConnectivity {
   const identity::NodeId _node;
   const net::Endpoint _configured;
   const std::shared_ptr<Gateway> _gateway;
+  const PeerView _peers;
   const ExternalIpLookup _lookup;
   const SelfProbe _probe;
   const contract::WallClock* const _wall;

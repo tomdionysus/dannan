@@ -523,7 +523,7 @@ components:
     path: dannan/net/
     interfaces: [Dannan node API, Node wire protocol]
   - name: Reachability
-    description: How a node can be reached, hole punching and the router's port mapping.
+    description: How a node can be reached, hole punching, the router's port mapping, and the external address its peers see.
     path: dannan/reach/
   - name: Membership
     description: The roster, gossip, the agreed roster and partitions.

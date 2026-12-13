@@ -627,6 +627,29 @@ TEST(Node, APublicConnectivityRefreshRunsWhenAskedAndAnswersOnTheExecutor) {
   EXPECT_FALSE(ask().has_value());
 }
 
+// The peers' view by the node's own adapter (0.16.0, design section 4): B dials A afresh and takes
+// the address A saw its dial come from, here loopback, and never calls the lookup.
+TEST(Node, TheExternalAddressIsTheOneAPeerSawTheProbeComeFrom) {
+  std::atomic<int> lookups{0};
+  Pair pair([&](NodeConfig& b) {
+    b.connectivity.external_ip.enabled = true;
+    b.connectivity.external_ip.family = reach::AddressFamily::v4;
+    b.external_ip = [&](std::chrono::milliseconds, reach::AddressFamily) {
+      ++lookups;
+      return std::string("192.0.2.200");
+    };
+  });
+  pair.b->start();
+  ASSERT_TRUE(eventually([&] {
+    const auto status = pair.b->connectivity();
+    return status && status->external_ip.source == "peers";
+  })) << pair.b->connectivity()->external_ip.error;
+  const auto status = *pair.b->connectivity();
+  EXPECT_EQ(status.external_ip.address, "127.0.0.1");
+  EXPECT_EQ(status.external_ip.peers_answered, 1u);
+  EXPECT_EQ(lookups.load(), 0);
+}
+
 // Who a node is - its id, its durability epoch and its boot id - is drawn from its own Suite's
 // entropy: two nodes whose roots gave one seed are one another's likeness.
 TEST(Node, WhoItIsIsDrawnFromItsSuitesEntropy) {
@@ -2376,12 +2399,16 @@ TEST(Journal, AnIdentityResetThatCannotReachAPeerIsSaid) {
   a.stop();
 }
 
+// A peer that cannot say what address it saw: the external address then comes from the lookup.
+std::string unanswered(const membership::NodeRecord&, std::chrono::milliseconds) { throw std::runtime_error("no answer"); }
+
 TEST(Journal, AnEndpointThatChangesIsSaid) {
   auto log = std::make_shared<test::RecordingSink>();
   Pair pair(
       [&](NodeConfig& c) {
         c.connectivity.external_ip.enabled = true;
         c.external_ip = [](std::chrono::milliseconds, reach::AddressFamily) { return std::string("203.0.113.7"); };
+        c.peer_sighting = unanswered;
       },
       {}, false, {.log = log.get()});
   pair.b->start();
@@ -2397,7 +2424,12 @@ TEST(Node, TheExternalIpLookupTrustsWhatTheRootsEnvironmentNames) {
   std::ofstream(bundle) << "not PEM";
   const test::GivenEnvironment environment({{"SSL_CERT_FILE", bundle.string()}});
   auto log = std::make_shared<test::RecordingSink>();
-  Pair pair([&](NodeConfig& c) { c.connectivity.external_ip.enabled = true; }, {}, false, {.log = log.get(), .environment = &environment});
+  Pair pair(
+      [&](NodeConfig& c) {
+        c.connectivity.external_ip.enabled = true;
+        c.peer_sighting = unanswered;
+      },
+      {}, false, {.log = log.get(), .environment = &environment});
   pair.b->start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::warn, bundle.string() + ": not a PEM certificate bundle") >= 1; }));
 }

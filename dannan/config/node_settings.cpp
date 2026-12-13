@@ -147,6 +147,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
       "refuse the external IP service's classical certificate, otherwise taken with a WARN at each lookup (no)");
   // The rest of NodeConfig's connectivity (0.13.1, Macha's ask: every Macha node sets them).
   add("cluster.external_ip.timeout_ms", Kind::value, "milliseconds the lookup waits (3000)");
+  add("cluster.external_ip.peer_wait_ms", Kind::value, "milliseconds after start before a node no capable peer answers runs the lookup (10000)");
   add("cluster.upnp.enabled", Kind::toggle, "map the listen port on the gateway by UPnP (no)");
   add("cluster.upnp.external_port", Kind::value, "the gateway's port, 0 to 65535, 0: the listen port (0)");
   add("cluster.upnp.discovery_timeout_ms", Kind::value, "milliseconds gateway discovery waits (2000)");
@@ -227,6 +228,7 @@ NodeConfig node_config(const Settings& settings, const Environment& environment,
   if (const auto family = settings.choice("cluster.external_ip.family", {"any", "v4", "v6"}))
     out.connectivity.external_ip.family = *family == "v4" ? reach::AddressFamily::v4 : *family == "v6" ? reach::AddressFamily::v6 : reach::AddressFamily::any;
   if (const auto value = ms("cluster.external_ip.timeout_ms")) out.connectivity.external_ip.timeout = *value;
+  if (const auto value = ms_or_zero("cluster.external_ip.peer_wait_ms")) out.connectivity.external_ip.peer_wait = *value;
   if (const auto refuse = settings.toggle("cluster.tls.relaxations.reach.external_ip.refuse")) out.connectivity.external_ip.refuse_classical = *refuse;
   auto& upnp = out.connectivity.upnp;
   if (const auto on = settings.toggle("cluster.upnp.enabled")) upnp.enabled = *on;

@@ -18,6 +18,7 @@
 #include <boost/asio/ip/address.hpp>
 #include <cerrno>
 #include <cstring>
+#include <map>
 
 namespace dannan::reach {
 namespace {
@@ -94,11 +95,13 @@ bool tcp_self_probe(const net::Endpoint& endpoint, std::chrono::milliseconds tim
 }
 
 PublicConnectivity::PublicConnectivity(ConnectivityConfig config, identity::NodeId node, net::Endpoint configured, std::shared_ptr<Gateway> gateway,
-                                       ExternalIpLookup lookup, SelfProbe probe, const contract::WallClock* wall, std::shared_ptr<status::LogSink> log)
+                                       ExternalIpLookup lookup, SelfProbe probe, const contract::WallClock* wall, std::shared_ptr<status::LogSink> log,
+                                       PeerView peers)
     : _config(config),
       _node(node),
       _configured(std::move(configured)),
       _gateway(std::move(gateway)),
+      _peers(std::move(peers)),
       _lookup(std::move(lookup)),
       _probe(std::move(probe)),
       _wall(wall),
@@ -158,6 +161,8 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
   status.external_ip.address.clear();
   status.external_ip.error.clear();
   status.external_ip.error_code.clear();
+  status.external_ip.source.clear();
+  status.external_ip.peers_asked = status.external_ip.peers_answered = 0;
   status.self_probe = "not_run";
   status.self_probe_error.clear();
 
@@ -218,16 +223,59 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
 
   const bool needs_lookup = _config.external_ip.enabled &&
                             (status.advertised_source == "configured" || upnp.private_wan || (upnp.mapping_active && !ip_literal(upnp.external_address)));
+  std::string peers_agreeing;
   if (needs_lookup) {
     status.external_ip.attempted = true;
     // Each family asked apart, so both are known; the advertised one is IPv4 when found.
     std::vector<AddressFamily> families;
     if (_config.external_ip.family != AddressFamily::v6) families.push_back(AddressFamily::v4);
     if (_config.external_ip.family != AddressFamily::v4) families.push_back(AddressFamily::v6);
-    for (const auto family : families) {
+    // The peers first (0.16.0): what the direct public peers saw this node's fresh dials come from. The
+    // lookup, a classical relaxation, runs only when no peer can say.
+    bool look_up = true;
+    if (_peers) {
+      const auto sightings = _peers(_config.external_ip.timeout);
+      if (!sightings) {
+        look_up = false;
+        status.external_ip.error_code = "peers_pending";
+        status.external_ip.error = "the peers' view of this node's address is not known yet";
+      } else {
+        std::map<std::string, uint32_t> tally;
+        status.external_ip.peers_asked = static_cast<uint32_t>(sightings->size());
+        for (const auto& sighting : *sightings) {
+          boost::system::error_code bad;
+          const auto parsed = boost::asio::ip::make_address(sighting.address, bad);
+          if (bad || (parsed.is_v4() ? _config.external_ip.family == AddressFamily::v6 : _config.external_ip.family == AddressFamily::v4)) continue;
+          ++tally[parsed.to_string()];
+          ++status.external_ip.peers_answered;
+        }
+        if (status.external_ip.peers_answered) {
+          look_up = false;
+          const auto most = std::max_element(tally.begin(), tally.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+          if (most->second * 2 > status.external_ip.peers_answered) {
+            const bool v4 = boost::asio::ip::make_address(most->first).is_v4();
+            (v4 ? status.external_ip.v4 : status.external_ip.v6) = ObservedAddress{most->first, _wall->unix_ms()};
+            status.external_ip.address = most->first;
+            status.external_ip.source = "peers";
+            peers_agreeing = std::to_string(most->second);
+          } else {
+            status.external_ip.error_code = "peers_disagree";
+            status.external_ip.error = "no address held by a majority of the peers that answered:";
+            const char* separator = " ";
+            for (const auto& [address, count] : tally) {
+              status.external_ip.error += separator + address + " (" + std::to_string(count) + ")";
+              separator = ", ";
+            }
+          }
+        }
+      }
+    }
+    if (look_up) status.external_ip.source = "lookup";
+    for (const auto family : look_up ? families : std::vector<AddressFamily>{}) {
       auto& observed = family == AddressFamily::v4 ? status.external_ip.v4 : status.external_ip.v6;
       try {
         if (!_lookup) throw std::runtime_error("external IP lookup was not built");
+        ++status.external_ip.lookups;
         auto found = _lookup(_config.external_ip.timeout, family);
         // An injected lookup may answer another family than it was asked: that answer is not this one.
         boost::system::error_code bad;
@@ -243,13 +291,14 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
       }
     }
     if (!status.external_ip.address.empty()) {
-      if (families.size() > 1) {
+      if (look_up && families.size() > 1) {
         status.external_ip.error_code.clear();
         status.external_ip.error.clear();
       }
       status.advertised.host = status.external_ip.address;
       status.advertised.port = upnp.mapping_active ? external_port : _configured.port;
-      status.advertised_source = upnp.mapping_active ? "upnp+external_ip" : "external_ip";
+      const char* learned = look_up ? "external_ip" : "peers";
+      status.advertised_source = upnp.mapping_active ? std::string("upnp+") + learned : std::string(learned);
     }
   }
   status.checked_unix_ms = _wall->unix_ms();
@@ -264,7 +313,10 @@ void PublicConnectivity::refresh_locked(PublicConnectivityStatus& status) {
   }
   if (status.external_ip.attempted) {
     if (!status.external_ip.address.empty())
-      _log.info("external IP discovered source=aws address=" + status.external_ip.address);
+      _log.info("external IP discovered source=" + status.external_ip.source + " address=" + status.external_ip.address +
+                (peers_agreeing.empty() ? "" : " peers_agreeing=" + peers_agreeing + " peers_answered=" + std::to_string(status.external_ip.peers_answered)));
+    else if (status.external_ip.error_code == "peers_pending")
+      _log.debug(status.external_ip.error);
     else if (!status.external_ip.error.empty())
       _log.warn(status.external_ip.error);
   }
