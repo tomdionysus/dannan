@@ -7,12 +7,13 @@ testing is poor engineering and will not be tolerated"; "No, do some actual engi
 by a test that forces it; where it cannot be forced, the missing seam is the work. No seed loops, no repeats, no soak.
 - **Seven forced tests in `build/wt-races`** (branch `feature/forced-races`, committed 2a10cb40 over develop a24b7c82 and pushed to both
   remotes, 2026-12-13); **not yet built, none seen red or green**; none needed a product seam. They rewrite the old seed-loop tests in
-  place (no test removed). Running on build-3 since 21:05Z (claim "main",
-  until 00:05Z): /root/races-run.sh (local build/races-run.sh,
-  patches build/races-patch.py) runs green over the seven, then six reds (completion, hlc, session, dials, call-dialled, call-place,
-  admit), each in a fresh copy, then the suite; log /root/dannan-races.log, markers <LABEL>-EXIT, ALL-DONE. Each red must fail and
-  green pass. The seventh, Node.NodesJoinWhileAdverts... (TSan), still needs its red patch: find where the handshake copies the
-  node's record and take the copy outside the roster's lock, then run it in a TSan tree. Session's red is meant for ASan too. Each with the rule taken out for its red run:
+  place (no test removed). The first run stopped at green: the branch's node_test.cpp
+  failed -Werror=dangling-else (fixed, f-commit on the branch). Restarted on build-3 about 21:20Z (claim "main", until 00:05Z, move it if
+  long): /root/races-run.sh (local build/races-run.sh, patches build/races-patch.py) runs green over the seven, six release reds
+  (completion, hlc, session, dials, call-dialled, call-place, admit) each in a fresh copy, then the suite; log /root/dannan-races.log,
+  markers <LABEL>-EXIT, ALL-DONE. Then /root/races-san.sh (local build/races-san.sh), log /root/dannan-races-san.log: Session green and
+  red under ASan; Node.NodesJoinWhileAdverts and Hlc green, red roster (Membership::self() copying `_self` before its lock) and red hlc
+  under TSan (a new build/ci/tsan tree). Waiter bj3g2qg3s reports the release stage. Each red must fail and green pass. Each with the rule taken out for its red run:
   - `Completion.AFinishRacingTheDeadline...`: the one `exchange` in `Completion::answer()`.
   - `Hlc.ManyThreads...`: the compare and exchange in `issue()` (TSan covers the rest).
   - `Session.ClosingFromAnotherThread...`: the queue dropped in `shut()`, not `mark_closed()`; red run under ASan.
