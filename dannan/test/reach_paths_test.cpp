@@ -910,6 +910,14 @@ std::string counters(Cluster& cluster) {
 
 struct LostChunk {
   std::shared_ptr<std::atomic<bool>> armed = std::make_shared<std::atomic<bool>>(false);
+  // The highest of A's chunks that has reached the relay.
+  std::shared_ptr<std::atomic<int64_t>> highest = std::make_shared<std::atomic<int64_t>>(-1);
+  // If set, every chunk toward A is lost at the relay from the lost chunk on, the session's
+  // handshake long done: nothing B's node sends, a ping or an answer, reaches A's session, so
+  // no failed write there can tell A's end that it closed.
+  std::shared_ptr<std::atomic<bool>> mute_a = std::make_shared<std::atomic<bool>>(false);
+  std::shared_ptr<std::atomic<bool>> muted = std::make_shared<std::atomic<bool>>(false);
+  // Last: its nodes' hooks hold the flags above, which must exist when it is made.
   Cluster cluster;
   explicit LostChunk(bool forwarding, std::chrono::milliseconds finish_wait = 300ms, std::chrono::milliseconds dead_after = 3s,
                      const contract::TimeSource* time = nullptr)
@@ -918,8 +926,15 @@ struct LostChunk {
             [this, forwarding, finish_wait](NodeConfig& c) {
               c.relay_finish_wait = finish_wait;
               if (c.relay)
-                c.relay_drop_hook = [armed = armed, forwarding](uint64_t sequence, bool at, bool toward_b) {
-                  return at == forwarding && toward_b && sequence >= 64 && armed->exchange(false);
+                c.relay_drop_hook = [armed = armed, highest = highest, mute_a = mute_a, muted = muted, forwarding](uint64_t sequence, bool at, bool toward_b) {
+                  if (!at && !toward_b && muted->load()) return true;
+                  if (!at && toward_b) {
+                    for (auto seen = highest->load(); static_cast<int64_t>(sequence) > seen && !highest->compare_exchange_weak(seen, sequence);) {
+                    }
+                  }
+                  const bool lost = at == forwarding && toward_b && sequence >= 64 && armed->exchange(false);
+                  if (lost && mute_a->load()) muted->store(true);
+                  return lost;
                 };
             },
             time) {}
@@ -966,6 +981,51 @@ TEST(LevelZero, AFarEndStopsWaitingForAChunkThatNeverComes) {
   const auto ended = transfer.get();
   EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.finishes_expired == 1; }, 10s)) << counters(cluster) << ended.failure;
   EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= ends_before; }, 10s));
+}
+
+// A's session closes only once A's end is held by its window: chunk 64 never reached B, so B
+// paid for 64 and no more, and A has sent the 32 it may beyond them. An end that reads its
+// session only while the window is open would never see the close; it must still close,
+// with its count exact, and the bound on the node's time ends the circuit. Nothing comes
+// back over the circuit to tell A's end, and the node's time moves only once the window
+// holds and the session has closed, so no bound can pass before.
+void closes_when_held_by_its_window(bool forwarding, size_t bytes = 8 * 1024 * 1024) {
+  MovedTime time;
+  LostChunk lost(forwarding, 10min, std::chrono::hours(24 * 30), time.source());
+  auto& cluster = lost.cluster;
+  ASSERT_TRUE(eventually([&] { return cluster.ready(); }));
+  const auto peer = cluster.record(*cluster.b, *cluster.a);
+  ASSERT_TRUE(peer.has_value());
+  const auto ends_before = cluster.b->diagnostics().paths.ends;
+  *lost.mute_a = true;
+  *lost.armed = true;
+  auto transfer = std::async(std::launch::async, [&] {
+    return cluster.a->context().routes().call_and_wait(*peer, echo_data, net::Bytes(bytes, 7), sched::FrameType::foreground, 30s);
+  });
+  const int64_t last_in_window = 64 + static_cast<int64_t>(reach::relay_window_chunks) - 1;
+  ASSERT_TRUE(eventually([&] { return lost.highest->load() == last_in_window; }, 20s)) << lost.highest->load() << " " << counters(cluster);
+  cluster.a->close_route(cluster.b->context().identity().id(), net::Lane::data, "closed by the test");
+  const auto ended = transfer.get();
+  const auto expired = [&] { return cluster.hub->diagnostics().paths.relay_closes_expired + cluster.b->diagnostics().paths.finishes_expired; };
+  EXPECT_EQ(expired(), 0u) << counters(cluster);
+  EXPECT_TRUE(eventually([&] {
+    time.move(10min);
+    return expired() == 1;
+  })) << counters(cluster)
+      << ended.failure;
+  EXPECT_TRUE(eventually([&] { return data_circuits(*cluster.hub) == 0 && cluster.b->diagnostics().paths.ends <= ends_before; })) << counters(cluster);
+  EXPECT_EQ(lost.highest->load(), last_in_window) << "nothing past the window was sent";
+}
+
+TEST(LevelZero, AnEndHeldByItsWindowClosesWhenItsSessionDoesAtTheRelay) { closes_when_held_by_its_window(false); }
+
+TEST(LevelZero, AnEndHeldByItsWindowClosesWhenItsSessionDoesAtTheFarEnd) { closes_when_held_by_its_window(true); }
+
+// The session still has more than two windows of chunks to write when it closes: the end never
+// reads as far as the close, and the bound on credit is what ends it.
+TEST(LevelZero, AnEndHeldByItsWindowWithWindowsStillToReadEndsWithinTheBound) {
+  const size_t windows_left = 3;
+  closes_when_held_by_its_window(false, (64 + (1 + windows_left) * reach::relay_window_chunks) * reach::relay_chunk_bytes);
 }
 
 // Both bounds are the node's time, not the machine's: ten minutes of it pass as the test moves it.

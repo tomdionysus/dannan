@@ -274,6 +274,15 @@
   answer, so the retry finds the change in the value it reads and commits it once. The double apply reaches
   only changes that are not repeatable, or that claim to be repeatable without honouring it (a repeatable
   change recognises its own mark in the value it is given). Changes that send no deltas were never affected.
+- Fixed, from 0.11.0 to 0.14.2: a relayed circuit could stay open after its session closed. An end reads
+  its session only while its window of 32 unanswered chunks is open, and learns of the close only from a
+  failed read or a failed write. If a chunk was lost toward the far end, that end paid no more credit, the
+  window stayed full, and a close after that point was not seen until something came back over the
+  circuit. At the defaults the next health ping after a probe gives up frees it, within about dead_after /
+  ping_attempts plus a heartbeat (about 15 s). It stayed pinned only where health pings stop or the probe
+  budget is long. An end held by its window now waits for credit for at most the relay's finish bound
+  (`relay_finish_wait`) on the node's time, started again by any credit that comes, and then closes with
+  the exact count of chunks the relay took. A far end that still pays, however slowly, is not cut.
 - Fixed: `agree::AppliedWindow` could let an operation be applied twice. It took a retry of an id it
   had dropped as new, so nodes' clocks apart by its horizon (120 s), or a retry that late, were
   enough. It now remembers the spans of issue times it dropped and refuses an id it does not hold
