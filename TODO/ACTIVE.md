@@ -58,11 +58,15 @@ Commit and push as required.").**
      `build/wt-listener` (uncommitted). Written: the forger fixture; the tests (crypto: listener issue and refusals,
      zero refusals, covers with the issuer; identity: CertificateAuthority zero, RevocationStore issuer and Absent::refused;
      channel and node zero refusals; TlsPolicy.AClientRefusesARevokedServerCertificate); the declarations; and the code, the client
-     check included (detail.h `ServerTls::revoked`, connector.cpp copy, stream.cpp `revoked_server`). A red build (declarations with stubs) runs on build-3 under the Dannan claim:
-     `/root/dannan-listener-run.sh <filter>` over `/root/dannan-0150-gate` (rsynced from the worktree), logs
-     `/root/dannan-listener-{build,tests}.log`. Left: read the red log, then rsync, green build, the subcommand `dannan-ca issue-listener --dns.. --ip.. --days --out --serial
-     [--key]` (key ML-DSA-65, written 0600 PEM PKCS#8) and `revoke --serial N` without `--node` (zero node), its smoke run,
-     CHANGELOG, LLMS.yaml, README, squash, COMPLETED.md, push. Shapes as below.
+     check included (detail.h `ServerTls::revoked`, connector.cpp copy, stream.cpp `revoked_server`). Also written: `dannan-ca issue-listener` (OUTDIR/cert.pem 0644 and a new OUTDIR/key.pem
+     0600 PKCS#8 PEM, or `--key FILE` kept; `--dns`/`--ip` repeat, any other option twice refused; CN `--name` or the first name;
+     serial printed on stderr) and `revoke` without `--node` (zero node), `show` marking a listener revocation; docs (CHANGELOG
+     Unreleased, README, docs/man/dannan-ca.1, LLMS.yaml, docs/guide/nodes.md). Next: a two-process test of the tool
+     (`TwoProcess.AnOperatorIssuesAndRevokesAListenerCertificate`: issue, key mode, `--key` renewal keeps the key, serial 0 and
+     no names refused, node-less revoke covers the leaf, show says so). A red build of the stub version runs on build-3 under the
+     Dannan claim (until 19:30Z): `/root/dannan-listener-run.sh` over `/root/dannan-0150-gate`, logs
+     `/root/dannan-listener-{build,tests}.log`. Then: read red, rsync the worktree, green build (dannan_tests and dannan-ca), the
+     full suite, clang-format, squash, COMPLETED.md, push. Shapes as below.
      Shapes chosen: `issue_listener(signer, ca_key, ca, public_key, subject, names, serial, validity)`; check_node's refusal "the
      certificate names node zero, which is no node"; `ClientTls::revoked` may throw, and the connection is refused with the
      message (how a tool's unreadable file refuses); the strict read is `RevocationStore::Absent::refused`, which a tool's root
@@ -75,9 +79,8 @@ Commit and push as required.").**
      Mimir's need (2026-12-13): local reads after a restart must not be older than what committed while down; it pages catch_up
      per slot (about 100 s per restart, reads only). A "bring a ready store current" call, or anti-entropy proven to rewrite
      stale acceptor records, would replace that: planned, so in 0.16.0 unless a descope is proposed and accepted; nothing waits on it.
-     Mimir asked (2026-12-13, copy to the coordinating session): with a damaged register on one node, can a proposer take the
-     damaged value, how does one slot's acceptor abstain until repaired, and does catch_up() overwrite a state held at the same or
-     a higher ballot? Answer it from the agreement code before more work.
+     Mimir's store-repair question is answered and settled (2026-12-13): store-wide ready() false, catch_up, ready() true;
+     catch_up installs over what is held; a per-slot ready(Slot) only if Mimir's measured cost warrants asking.
   2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
      the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
      rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
