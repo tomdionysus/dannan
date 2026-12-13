@@ -60,6 +60,10 @@ Commit and push as required.").**
   figures receives the 8 then 64 MiB accept), on `feature/capacity-rest` (cc3ffdcf, worktree build/wt-capacity2). Next: run it red
   (develop's pre-capacity queue figures put back, build/mimir-run.sh) then green and the suite (2035 expected) on build-3. The sim
   Cluster has no scheduler, so it cannot show this.
+- **Capacity design questions sent to the coordinating session (2026-12-13, about 20:10Z), answers awaited:** (iii) digest names,
+  mapped in Agreement under the reserved prefix (recommended) or in Registers only, and whether listings show the digest form; (i)
+  piece registers, [`2026-12-13-piece-registers.md`](2026-12-13-piece-registers.md), owned pieces rather than shared content
+  (recommended) and a 1 h grace. (ii) waits on (i): a 512 MiB value needs accepts that no longer carry values whole.
 - **(2) The HTTP handler guard landed** (44b496af, COMPLETED.md, 2013 of 2013 green on build-2); the coordinating session was told
   (Ilmarinen, Mimir, Manannan and Aonbharr were waiting on it).
 - **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
