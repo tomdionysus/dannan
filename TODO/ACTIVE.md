@@ -55,18 +55,13 @@ Commit and push as required.").**
      coordinating session) once develop run 49120559611 ends; then send the coordinating session the first green run after it.
      Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the
      remote at server.cpp:200, the dial-back caller at node.cpp:2098, `PublicConnectivity::refresh_locked` connectivity.cpp:219), `dannan-ca issue-listener`, the two-certificate listener, the admin kit.
-     Peer-address build plan (scoped 2026-12-13, not started): (a) wire: request `address_seen{31}`, empty; reply `address_seen_reply{118}`,
-     the endpoint seen (host, port). (b) It rides the probe lane: today `Server::established` (server.cpp:229) closes a probe session at
-     once and the dialler aborts (client.cpp:1037). A probe session now admits exactly one request, `address_seen`, answered by the
-     server itself from `connection->remote` (server.cpp:200), never admitted as a route (so the canonical control session is untouched,
-     client.cpp:1145), closed after the answer or the handshake timeout; a plain probe still aborts as now. (c) `Client::ask_seen(endpoint,
-     expected, executor, done)` dials Lane::probe, keeps the session for the one call, closes it. (d) `Transport` gains a virtual with a
-     default (answers unknown) so other transports still build; `RealTransport` forwards; `SimTransport` answers from a per-node
-     `SimNetwork::seen_as(i, endpoint)` (default 127.0.0.1:port). (e) `PublicConnectivity` gains an injected peer-view function: in
-     `refresh_locked`, where `needs_lookup` holds (connectivity.cpp:219), ask direct `public` peers first; majority of hosts agreed or
-     none (`external_ip.error_code = peers_disagree`); lookup only with no capable peer; new status fields: source (peers or lookup),
-     peers asked and answered, cumulative `lookups`. advertised_source gains `peers` and `upnp+peers`. Also: the success log says
-     `source=aws` (connectivity.cpp:267), stale since checkip; fix with it. (f) Forced tests per design section 4.
+     Peer-address build plan (revised 2026-12-13, see Decisions: the handshake's observed address, no new wire type): (a) public
+     types first, on develop: `reach::PeerSighting` and an injected `PeerView` port on `PublicConnectivity`, `ExternalIpStatus` gains
+     source (peers, lookup), peers asked and answered, cumulative `lookups`, error_code `peers_disagree`; advertised_source gains
+     `peers` and `upnp+peers`. (b) Behaviour: ask the peers first; majority or none; lookup only with no capable peer; a node not
+     yet joined waits a grace before it counts as lone. (c) The node's adapter: fresh probe dials (`reach::observe_from`) to
+     active, inbound-capable `public_path` peers, run off the connectivity thread with a deadline. (d) The sim's fake port.
+     (e) Forced tests per design section 4. Fix the stale `source=aws` log (connectivity.cpp:267) with it.
      Headers first: the public type changes land on develop ahead of behaviour (Decisions, repin once onto 0.16.0); the kit's design
      note goes out as soon as it is ready. No 0.16.0 tag without the coordinating session's fresh yes.
   2. The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
@@ -384,6 +379,14 @@ once they are on apt.
 - **The forge** still holds the old history: nothing is pushed to it until the coordinating session says so. After that, with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The peer-learned address uses the handshake's observed address, with no new wire type (the maintainer, 2026-12-13).**
+  The post-quantum handshake's authenticated ack already carries the address and port the server's socket saw the dialler
+  at (`Established::observed`, channel.cpp:228), and `reach::Paths::observe` (paths.cpp:1636) already reads it from fresh
+  probe-lane dials. So design section 4's `address_seen` request is dropped: there is no wire change and no 'unknown' case.
+  `PublicConnectivity` gets an injected peer-view port. The node's adapter makes fresh probe dials to direct public peers and
+  returns each one's observed host; the address is taken on a majority, else none. The lookup runs only with no capable peer;
+  the simulated network answers through a fake of the port.
 
 - **Every dependant repins once, onto 0.16.0 (the coordinating session, 2026-12-13).** Dagda 0.9.0, and through it Manannan 0.6.0,
   Ath, Aonbharr, Ilmarinen 0.2.0 and Mimir 0.3.0, build on 0.16.0; nobody ships on 0.15. Reason: the SONAME is major.minor
