@@ -24,8 +24,14 @@ their new values after it, and `resolved` is told.
   if it was committed, and aborts it once it is past its lifetime.
   What nobody meets again is the sweep's, below.
 - Two that want each other's names never wait for each other: the older aborts the younger, whose caller is
-  told so and may try again.
-- A slot that moves in the middle is followed: every step a transaction takes can be made twice.
+  told so and may try again. It begins again as a younger transaction, since its age is its stamp at begin, and
+  so may lose again: leave a pause between tries that grows.
+- A slot that moves in the middle is followed.
+- A transaction may abort because the network lost the answers to its first lock, with no other in its way, or
+  because another change or transaction on the names of its first lock promised in the middle of it, so that
+  some replicas took that lock and others refused it. Nothing is written, `unknown` is false, and the caller
+  begins it again. Its record is laid once: a second one
+  would not have the floor a snapshot's reader may have left in the first.
 - dannan::agree::Outcome::unknown: the decision was tried and its record could not be read after. Put a mark of your own
   in what you write, and decline on seeing it, if you must try again.
 
