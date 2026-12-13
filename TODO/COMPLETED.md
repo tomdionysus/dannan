@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The peer-learned external address, 2026-12-13 (0.16.0 item 2), ba2dd402
+
+- `PublicConnectivity` takes an injected `PeerView` (connectivity.h): the address a strict majority of the answering peers saw
+  is taken (`source=peers`); disagreement gives none (`peers_disagree`); a view not known yet takes nothing (`peers_pending`);
+  the lookup runs only with no answer, counted in `ExternalIpStatus::lookups`. The stale `source=aws` log now says `source=lookup`.
+- The node's adapter (node.cpp `peer_view`, `capable_peers`): fresh probe dials by `reach::observe_from` to at most
+  `path_observers` active, inbound-capable `public_path` peers, within the lookup timeout; `NodeConfig::peer_sighting`
+  replaces the dial (the sim's fake). A node with no capable peer waits `cluster.external_ip.peer_wait_ms` (10000) from start
+  before it counts as lone; `connectivity_step` refreshes when the capable set changes or the wait ends.
+- Tests: ten `PublicConnectivity` tests (reach_test.cpp), three `SimPeerAddress` (two public nodes: no lookup; a lone node: one
+  lookup after the wait; two disagreeing peers: none), `Node.TheExternalAddressIsTheOneAPeerSawTheProbeComeFrom` (the real dial
+  on loopback), the setting's default and count (89). Two existing lookup tests (`Journal.AnEndpointThatChangesIsSaid`,
+  `Node.TheExternalIpLookupTrustsWhatTheRootsEnvironmentNames`) now give their peer a sighting that cannot answer, so the
+  lookup they test still runs; their assertions are unchanged.
+- Red: 11 of 11 new or changed `PublicConnectivity` tests failed against the stub. Full dannan_tests once on build-3 (Release,
+  -fsigned-char): 1991 of 1991. Docs: CHANGELOG Unreleased, LLMS.yaml (Reachability), docs/config.md.
+
 ## SteppedTime waits for watchers and reads, 2026-12-13 (0.16.0 item 1, third part)
 
 - `SteppedTime::await_watchers(n, within)` and `await_reads(n, within)` (dannan/test/fixtures/stepped_time.h), with tests
