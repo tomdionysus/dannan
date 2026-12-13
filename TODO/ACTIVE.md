@@ -78,7 +78,7 @@ Commit and push as required.").**
      session's fresh yes, and a version is asked for only with new functionality or a need (the maintainer, 2026-12-13).
      Mimir's need (2026-12-13): local reads after a restart must not be older than what committed while down; it pages catch_up
      per slot (about 100 s per restart, reads only). A "bring a ready store current" call, or anti-entropy proven to rewrite
-     stale acceptor records, would replace that: unnumbered backlog, for the maintainer to weigh; nothing waits on it.
+     stale acceptor records, would replace that: planned, so in 0.16.0 unless a descope is proposed and accepted; nothing waits on it.
      Mimir asked (2026-12-13, copy to the coordinating session): with a damaged register on one node, can a proposer take the
      damaged value, how does one slot's acceptor abstain until repaired, and does catch_up() overwrite a state held at the same or
      a higher ballot? Answer it from the agreement code before more work.
@@ -376,8 +376,8 @@ two moves out of one set that each hold one acceptor block each other.
    on both sets. Mimir is auditing what Dannan and Dagda already do so that it can drop its own
    copies; any gap it finds comes through the coordinator. Design note first, and settle with
    Dagda which half is whose (likely Dannan the staged, fenced placement and its notice; Dagda
-   the data movement for what it stores). Unnumbered backlog: it joins the minor in work when its
-   turn comes, unless the maintainer puts it in 0.16.0.
+   the data movement for what it stores). Planned, so in 0.16.0 unless a descope is proposed and
+   accepted.
 7. Mimir's notice ceiling (2026-12-08): no change needed; `agree.notice_ceiling` is a node setting
    (16 KiB is only its default), so Mimir sets 64 KiB alike on every node.
 
@@ -399,11 +399,11 @@ once they are on apt.
 
 ## Decisions
 
-- **Only the version in work has a number (the maintainer, through the coordinating session, 2026-12-13):** "we're either working
-  on a set of new features which is a minor, or a set of bugfixes which is a patch. There's no 0.4.0, 0.5.0, 0.6.0 plan. It all goes
-  in 0.4.0" (the numbers were examples). Work not in the version in work is unnumbered backlog and joins whichever minor is in work
-  when its turn comes; nothing is put on a later numbered version. Reason: plans keyed to future numbers go stale and invite
-  releases nobody needs.
+- **Everything planned is in the minor in work (the maintainer, through the coordinating session, 2026-12-13):** "ALL new
+  functionality planned until the end of time is 0.3.0. We MIGHT descope and leave more for 0.4.0, but we only plan one minor
+  version ahead" (Mimir's numbers as the example). For Dannan every planned feature is 0.16.0's; leaving one out is a deliberate
+  descope, proposed to the coordinating session with its reason, which takes it to the maintainer. No later version is numbered
+  or planned. Reason: one minor ahead is the only plan; work does not drift onto future numbers.
 - **A listener certificate is revoked by a zero-node revocation (the coordinating session's ruling, 2026-12-13):** zero node id,
   non-zero serial, matched only against a no-node, non-CA leaf of the same issuer; `listen::ClientTls` gets an injected `revoked`
   check; a tool's revocations file goes through the gossip decoder and refuses the connection when named but unreadable. Reason:
