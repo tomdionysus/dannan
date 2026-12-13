@@ -31,6 +31,13 @@ struct DANNAN_API CertificatePaths {
   std::filesystem::path chain;
   std::filesystem::path key;
   std::filesystem::path client_ca;
+  /// A second chain and key, ECDSA, served to a client that cannot verify the first (a browser
+  /// without ML-DSA; the 0.16.0 design, section 2). Both or neither; with them, `key` must be
+  /// ML-DSA or SLH-DSA. OpenSSL picks one pair per handshake from the client's signature
+  /// algorithms, and a handshake that served this one is admitted under
+  /// ClassicalTls::certificate.
+  std::filesystem::path classical_chain = {};
+  std::filesystem::path classical_key = {};
 };
 
 // The protocol versions a context may use. TLS 1.0 and 1.1 are there for old devices on a
@@ -54,7 +61,9 @@ struct DANNAN_API ClassicalTls {
   /// A group without ML-KEM in `TlsTuning::groups`; each connection that negotiates one WARNs.
   std::optional<crypto::Relaxation> groups;
   /// This end's own classical certificate (an operator's ECDSA chain for browsers, a client's
-  /// own), WARNed per handshake (the maintainer, 2026-12-07).
+  /// own), WARNed per handshake that serves it (the maintainer, 2026-12-07). Beside a
+  /// post-quantum certificate (CertificatePaths::classical_chain) `refuse` is judged per
+  /// handshake: the classical clients are turned away and the rest carry on.
   std::optional<crypto::Relaxation> certificate;
   /// A peer's classical certificate (a server's WebPKI chain, a client's certificate), WARNed per
   /// handshake; ClientTls::allow_rsa needs it.
@@ -120,8 +129,9 @@ class DANNAN_API Certificates {
   Certificates(const Certificates&) = delete;
   Certificates& operator=(const Certificates&) = delete;
 
-  // Loads the files again, the client bundle included. On failure keeps what it had
-  // and throws std::runtime_error naming the path. Waits on the device.
+  // Loads the files again, the client bundle and the classical pair included, and swaps them
+  // in together. On any failure keeps everything it had and throws std::runtime_error naming
+  // the path. Waits on the device.
   void reload();
 
   std::shared_ptr<const Material> current() const;

@@ -37,6 +37,14 @@ names no node, so it never joins a cluster, and lets the cluster's own clients t
 through the CA alone. It is revoked by its serial (`dannan-ca revoke --serial N`, no `--node`); a
 client wires its revocations into `listen::ClientTls::revoked` and refuses a revoked server.
 
+A port with clients that take only classical TLS (browsers, for now) serves two certificates: the
+post-quantum one (`<name>.tls.certificate` and `.key`) and, beside it, an ECDSA one
+(`<name>.tls.classical_certificate` and `.classical_key`, given together; `listen::CertificatePaths`
+`classical_chain` and `classical_key`). Each handshake gets the one the client's signature algorithms
+allow. A client served the ECDSA certificate is let in under the Relaxation `certificate`, with a WARN
+per handshake, counted in `ListenerCounters::classical_certificates`; refusing it turns away only
+those clients. A reload swaps both pairs or neither, and an RSA key in either is refused.
+
 Both are proofs within wire version 3, the only one 0.15.0 speaks. A node of 0.14 or earlier cannot talk
 to one of 0.15.0, so every node of a cluster stops and restarts together (docs/upgrading.md).
 

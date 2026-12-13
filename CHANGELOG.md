@@ -1,5 +1,13 @@
 # Unreleased
 
+- Added, listeners: two certificates on one port. `listen::CertificatePaths` gains `classical_chain` and `classical_key`,
+  given together beside a post-quantum (ML-DSA or SLH-DSA) pair; OpenSSL serves each handshake the one the client's
+  signature algorithms allow. The classical key must be ECDSA. A client served it comes in under the Relaxation
+  `ClassicalTls::certificate`, with a WARN per handshake, and is counted in `ListenerCounters::classical_certificates`;
+  `refuse` turns away those clients only, and the rest are served. A reload reads, checks and swaps both pairs together,
+  or keeps everything. A node program sets them as `<name>.tls.classical_certificate` and `<name>.tls.classical_key`,
+  refused one without the other or without `<name>.tls.certificate`.
+
 - Added, `dannan-ca issue-listener`: a certificate for a service's TLS port, signed by the cluster's CA (ML-DSA-65 key,
   serverAuth, the `--dns` and `--ip` names as its subjectAltName, no node named, not a CA). It writes `cert.pem` and a new
   `key.pem` (0600) to `--out`, or keeps the key given with `--key`. The port `crypto::Certificates` gains `issue_listener`.

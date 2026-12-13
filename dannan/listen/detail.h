@@ -40,6 +40,9 @@ struct Certificates::Material {
   std::string chain;
   std::string key;
   std::string client_ca;
+  // CertificatePaths' classical pair; empty: none.
+  std::string classical_chain;
+  std::string classical_key;
 };
 
 namespace detail {
@@ -61,7 +64,7 @@ struct ServerTls {
   // ClientTls::revoked: asked of the server's leaf once its chain is trusted.
   std::function<bool(const identity::Certificate&)> revoked;
   // What the context may use that is not post-quantum, judged after each handshake, and whether
-  // its own certificate is classical.
+  // it holds a classical certificate of its own (alone, or beside a post-quantum one).
   ClassicalTls classical;
   bool own_classical = false;
 };
@@ -75,9 +78,13 @@ void apply_tuning(SSL_CTX* native, TlsVersion minimum, const TlsTuning& tuning, 
 bool post_quantum_key(const EVP_PKEY* key) noexcept;
 
 // Takes `classical` onto `tls`, and judges the certificate its context now holds: a classical one
-// needs the certificate Relaxation, and one refused fails with its INFO line. Throws
-// std::runtime_error naming `who`.
-void own_certificate(ServerTls& tls, const ClassicalTls& classical, const std::string& who);
+// needs the certificate Relaxation, and one refused fails with its INFO line, unless it is
+// `beside_post_quantum` (CertificatePaths' classical pair), when a refusal is judged per handshake.
+// Throws std::runtime_error naming `who`.
+void own_certificate(ServerTls& tls, const ClassicalTls& classical, const std::string& who, bool beside_post_quantum = false);
+
+// Whether a finished handshake on `session` served this end's classical certificate.
+bool served_classical(const ServerTls& tls, SSL* session) noexcept;
 
 // What a finished handshake on `session` used that is not post-quantum (a classical group, this
 // end's classical certificate, the peer's classical leaf), each admitted under its Relaxation in

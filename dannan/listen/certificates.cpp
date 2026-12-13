@@ -33,6 +33,7 @@ namespace ssl = boost::asio::ssl;
 
 Certificates::Material::~Material() {
   if (!key.empty()) OPENSSL_cleanse(key.data(), key.size());
+  if (!classical_key.empty()) OPENSSL_cleanse(classical_key.data(), classical_key.size());
 }
 
 namespace {
@@ -80,17 +81,17 @@ void refuse_rsa_in(const std::string& pem, const std::filesystem::path& path) {
   ERR_clear_error();
 }
 
-// Builds and checks a load under a default policy: the chain, the key that is its
-// leaf's, the client bundle. Each failure names the path, never what was in it.
-void check(const Certificates::Material& material, const CertificatePaths& paths) {
-  ssl::context context(ssl::context::tls_server);
+// One chain and the key that is its leaf's, put on `context` (OpenSSL keeps one pair per key
+// type); returns the key. Each failure names the path, never what was in it.
+std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> check_pair(ssl::context& context, const std::string& chain, const std::string& key_pem,
+                                                               const std::filesystem::path& chain_path, const std::filesystem::path& key_path) {
   boost::system::error_code error;
-  context.use_certificate_chain(asio::buffer(material.chain), error);
-  if (error) throw std::runtime_error(paths.chain.string() + ": not a PEM certificate chain");
+  context.use_certificate_chain(asio::buffer(chain), error);
+  if (error) throw std::runtime_error(chain_path.string() + ": not a PEM certificate chain");
   // The key read apart from the chain, then matched to its leaf: OpenSSL's
   // use_private_key refuses a mismatched pair itself, which read as "not a key"
   // (Lugh's finding), so each failure is told for what it is.
-  std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(material.key.data(), static_cast<int>(material.key.size())), BIO_free);
+  std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(key_pem.data(), static_cast<int>(key_pem.size())), BIO_free);
   // A passphrase is never prompted for (OpenSSL's default would ask a terminal, and fail
   // under systemd): an encrypted key given no passphrase is refused for
   // what it is (Lugh).
@@ -103,16 +104,40 @@ void check(const Certificates::Material& material, const CertificatePaths& paths
                                                           EVP_PKEY_free);
   if (!key) {
     ERR_clear_error();
-    throw std::runtime_error(paths.key.string() + (encrypted ? ": an encrypted key, and no passphrase given for it" : ": not a PEM private key"));
+    throw std::runtime_error(key_path.string() + (encrypted ? ": an encrypted key, and no passphrase given for it" : ": not a PEM private key"));
   }
   X509* leaf = SSL_CTX_get0_certificate(context.native_handle());
   if (!leaf || X509_check_private_key(leaf, key.get()) != 1) {
     ERR_clear_error();
-    throw std::runtime_error(paths.key.string() + ": not the key of " + paths.chain.string());
+    throw std::runtime_error(key_path.string() + ": not the key of " + chain_path.string());
   }
-  refuse_rsa_in(material.chain, paths.chain);
-  context.use_private_key(asio::buffer(material.key), ssl::context::pem, error);
-  if (error) throw std::runtime_error(paths.key.string() + ": not a PEM private key");
+  refuse_rsa_in(chain, chain_path);
+  context.use_private_key(asio::buffer(key_pem), ssl::context::pem, error);
+  if (error) throw std::runtime_error(key_path.string() + ": not a PEM private key");
+  return key;
+}
+
+// The classical pair is given whole or not at all; refused naming the path given, before
+// anything is read.
+void check_paths(const CertificatePaths& paths) {
+  if (paths.classical_chain.empty() == paths.classical_key.empty()) return;
+  const auto& given = paths.classical_chain.empty() ? paths.classical_key : paths.classical_chain;
+  throw std::runtime_error(given.string() + ": the classical chain and its key are given together");
+}
+
+// Builds and checks a load under a default policy: each pair (the first post-quantum where a
+// classical one is beside it, the classical one ECDSA), the client bundle. Each failure names the
+// path, never what was in it.
+void check(const Certificates::Material& material, const CertificatePaths& paths) {
+  ssl::context context(ssl::context::tls_server);
+  boost::system::error_code error;
+  const auto first = check_pair(context, material.chain, material.key, paths.chain, paths.key);
+  if (!paths.classical_chain.empty()) {
+    if (!detail::post_quantum_key(first.get()))
+      throw std::runtime_error(paths.key.string() + ": not ML-DSA or SLH-DSA, which a classical pair beside it needs");
+    const auto second = check_pair(context, material.classical_chain, material.classical_key, paths.classical_chain, paths.classical_key);
+    if (EVP_PKEY_get_base_id(second.get()) != EVP_PKEY_EC) throw std::runtime_error(paths.classical_key.string() + ": not an ECDSA key");
+  }
   if (!paths.client_ca.empty()) {
     context.add_certificate_authority(asio::buffer(material.client_ca), error);
     if (error) throw std::runtime_error(paths.client_ca.string() + ": not a PEM certificate bundle");
@@ -212,13 +237,21 @@ bool post_quantum_key(const EVP_PKEY* key) noexcept {
   return name.rfind("ML-DSA", 0) == 0 || name.rfind("SLH-DSA", 0) == 0;
 }
 
-void own_certificate(ServerTls& tls, const ClassicalTls& classical, const std::string& who) {
+void own_certificate(ServerTls& tls, const ClassicalTls& classical, const std::string& who, bool beside_post_quantum) {
   tls.classical = classical;
-  tls.own_classical = !post_quantum_key(SSL_CTX_get0_privatekey(tls.context.native_handle()));
+  tls.own_classical = beside_post_quantum || !post_quantum_key(SSL_CTX_get0_privatekey(tls.context.native_handle()));
   if (!tls.own_classical) return;
   const std::string what = "a classical certificate of its own";
   if (!classical.certificate) throw std::runtime_error(who + ": its certificate is classical, which needs the classical certificate Relaxation");
-  if (classical.certificate->refuse) refused(*classical.certificate, *classical.logger, who, what);
+  // Beside a post-quantum certificate a refusal is judged per handshake: the classical clients
+  // are turned away and the rest carry on (the 0.16.0 design, section 2).
+  if (classical.certificate->refuse && !beside_post_quantum) refused(*classical.certificate, *classical.logger, who, what);
+}
+
+bool served_classical(const ServerTls& tls, SSL* session) noexcept {
+  if (!tls.own_classical) return false;
+  X509* own = SSL_get_certificate(session);
+  return own && !post_quantum_key(X509_get0_pubkey(own));
 }
 
 std::string admit_classical(const ServerTls& tls, SSL* session, const std::string& peer) {
@@ -238,7 +271,7 @@ std::string admit_classical(const ServerTls& tls, SSL* session, const std::strin
   if (!post_quantum_group(group)) {
     if (auto why = admit(classical.groups, "the classical group " + (group.empty() ? std::string("(unnamed)") : group)); !why.empty()) return why;
   }
-  if (tls.own_classical && SSL_get_certificate(session)) {
+  if (served_classical(tls, session)) {
     if (auto why = admit(classical.certificate, "a classical certificate of its own"); !why.empty()) return why;
   }
   if (X509* leaf = SSL_get0_peer_certificate(session); leaf && !post_quantum_key(X509_get0_pubkey(leaf))) {
@@ -302,10 +335,16 @@ Certificates::Certificates(CertificatePaths paths, std::function<std::string()> 
 Certificates::~Certificates() = default;
 
 void Certificates::reload() {
+  check_paths(_paths);
   auto material = std::make_shared<Material>();
   material->chain = read(_paths.chain);
   material->key = read(_paths.key);
   if (_passphrase) material->key = decrypted(material->key, _passphrase, _paths.key);
+  if (!_paths.classical_chain.empty()) {
+    material->classical_chain = read(_paths.classical_chain);
+    material->classical_key = read(_paths.classical_key);
+    if (_passphrase) material->classical_key = decrypted(material->classical_key, _passphrase, _paths.classical_key);
+  }
   if (!_paths.client_ca.empty()) material->client_ca = read(_paths.client_ca);
   check(*material, _paths);
   contract::Lock lock(_mutex);
@@ -337,7 +376,15 @@ std::shared_ptr<ServerTls> server_tls(const Certificates::Material& material, co
   context.use_certificate_chain(asio::buffer(material.chain), error);
   if (!error) context.use_private_key(asio::buffer(material.key), ssl::context::pem, error);
   if (error) throw std::runtime_error(listener + ": cannot use its certificate");
-  own_certificate(*out, policy.tuning.classical, listener);
+  // The classical pair beside it, in its own slot: OpenSSL picks one per handshake from the
+  // client's signature algorithms.
+  const bool two = !material.classical_chain.empty();
+  if (two) {
+    context.use_certificate_chain(asio::buffer(material.classical_chain), error);
+    if (!error) context.use_private_key(asio::buffer(material.classical_key), ssl::context::pem, error);
+    if (error) throw std::runtime_error(listener + ": cannot use its classical certificate");
+  }
+  own_certificate(*out, policy.tuning.classical, listener, two);
   out->client_bundle = !material.client_ca.empty();
   if (out->client_bundle) {
     context.add_certificate_authority(asio::buffer(material.client_ca), error);

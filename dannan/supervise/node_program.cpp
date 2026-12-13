@@ -257,6 +257,9 @@ void add_listener_settings(config::Reader& reader, const std::string& prefix, co
   add_setting(reader, prefix, name + ".tls.certificate", Kind::value, "a PEM chain, leaf first, for " + name + "'s TLS");
   add_setting(reader, prefix, name + ".tls.key", Kind::value, "the PEM key of " + name + "'s certificate");
   add_setting(reader, prefix, name + ".tls.ca", Kind::value, "a PEM bundle " + name + " checks client certificates against");
+  add_setting(reader, prefix, name + ".tls.classical_certificate", Kind::value,
+              "a second PEM chain, ECDSA, leaf first, for " + name + "'s clients without ML-DSA (its certificate then ML-DSA)");
+  add_setting(reader, prefix, name + ".tls.classical_key", Kind::value, "the PEM key of " + name + "'s classical certificate");
 }
 
 ListenerSettings listener_settings(const config::Settings& settings, const std::string& name, uint16_t default_port) {
@@ -266,10 +269,23 @@ ListenerSettings listener_settings(const config::Settings& settings, const std::
   const auto certificate = settings.path_of(name + ".tls.certificate");
   const auto key = settings.path_of(name + ".tls.key");
   const auto ca = settings.path_of(name + ".tls.ca");
+  const auto classical_certificate = settings.path_of(name + ".tls.classical_certificate");
+  const auto classical_key = settings.path_of(name + ".tls.classical_key");
   if (certificate.has_value() != key.has_value())
     throw settings.refuse(certificate ? name + ".tls.certificate" : name + ".tls.key", "given with its pair (a certificate and its key together)");
+  if (classical_certificate.has_value() != classical_key.has_value())
+    throw settings.refuse(classical_certificate ? name + ".tls.classical_certificate" : name + ".tls.classical_key",
+                          "given with its pair (a certificate and its key together)");
   if (ca && !certificate) throw settings.refuse(name + ".tls.ca", "given with a certificate and key");
-  if (certificate) out.tls = listen::CertificatePaths{*certificate, *key, ca.value_or("")};
+  if (classical_certificate && !certificate) throw settings.refuse(name + ".tls.classical_certificate", "given with a certificate and key");
+  if (!certificate) return out;
+  listen::CertificatePaths paths;
+  paths.chain = *certificate;
+  paths.key = *key;
+  paths.client_ca = ca.value_or("");
+  paths.classical_chain = classical_certificate.value_or("");
+  paths.classical_key = classical_key.value_or("");
+  out.tls = std::move(paths);
   return out;
 }
 

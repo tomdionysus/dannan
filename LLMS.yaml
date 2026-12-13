@@ -293,8 +293,10 @@ interfaces:
     direction: provides
     description: >-
       Accepts and opens TCP and TLS streams in C++, with certificates chosen by
-      name and reloaded, client certificates, the PROXY protocol and limits on
-      callers; a client may check the server's certificate against revocations.
+      name and reloaded, a post-quantum and a classical (ECDSA) certificate on
+      one port for classical-only clients, client certificates, the PROXY
+      protocol and limits on callers; a client may check the server's
+      certificate against revocations.
     specification:
       - path: dannan/listen/listener.h
         authority: normative

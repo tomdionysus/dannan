@@ -78,9 +78,11 @@ struct Io {
 
 using Key = std::shared_ptr<EVP_PKEY>;
 
-// "ML-DSA-65" or "EC" (P-256).
+// "ML-DSA-65", "EC" (P-256) or "RSA" (2048 bits, to be refused).
 Key key_of(const std::string& type) {
-  EVP_PKEY* key = type == "EC" ? EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256") : EVP_PKEY_Q_keygen(nullptr, nullptr, type.c_str());
+  EVP_PKEY* key = type == "EC"    ? EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256")
+                  : type == "RSA" ? EVP_PKEY_Q_keygen(nullptr, nullptr, "RSA", static_cast<size_t>(2048))
+                                  : EVP_PKEY_Q_keygen(nullptr, nullptr, type.c_str());
   if (!key) throw std::runtime_error("cannot generate " + type);
   return Key(key, EVP_PKEY_free);
 }
@@ -126,7 +128,7 @@ struct Pki {
     X509_add_ext(certificate.get(), extension, -1);
     X509_EXTENSION_free(extension);
     // ML-DSA signs the whole message: no digest is named.
-    X509_sign(certificate.get(), ca_key.get(), type == "EC" ? EVP_sha256() : nullptr);
+    X509_sign(certificate.get(), ca_key.get(), type == "EC" || type == "RSA" ? EVP_sha256() : nullptr);
     return certificate;
   }
 
@@ -143,13 +145,25 @@ struct Pki {
     return dir.path() / name;
   }
 
-  // A leaf naming 127.0.0.1, its chain and key on disk, with the CA as the client bundle.
-  std::shared_ptr<Certificates> leaf(const std::string& name) {
+  // A leaf naming 127.0.0.1, its chain (leaf first) and key written as `name`.crt and `name`.key,
+  // over what was there.
+  struct Issued {
+    std::shared_ptr<X509> leaf;
+    std::filesystem::path chain;
+    std::filesystem::path key;
+  };
+  Issued issue(const std::string& name) {
     const auto key = key_of(type);
-    const auto certificate = make(key.get(), ca.get(), false, "IP:127.0.0.1");
+    auto certificate = make(key.get(), ca.get(), false, "IP:127.0.0.1");
     const auto chain = write(name + ".crt", pem(certificate.get()) + ca_pem);
     const auto key_path = write(name + ".key", pem_of_key(key.get()));
-    return std::make_shared<Certificates>(CertificatePaths{chain, key_path, dir.path() / "ca.pem"});
+    return {std::move(certificate), chain, key_path};
+  }
+
+  // A leaf as issue() makes it, with the CA as the client bundle.
+  std::shared_ptr<Certificates> leaf(const std::string& name) {
+    const auto issued = issue(name);
+    return std::make_shared<Certificates>(CertificatePaths{.chain = issued.chain, .key = issued.key, .client_ca = dir.path() / "ca.pem"});
   }
 
   std::shared_ptr<ClientTrust> trust() const { return std::make_shared<ClientTrust>(dir.path() / "ca.pem"); }
@@ -467,6 +481,180 @@ TEST(TlsPolicy, AConnectionWhoseWarnCannotBeWrittenIsRefused) {
   EXPECT_FALSE(out.stream);
   EXPECT_TRUE(contains(out.why, "WARN")) << out.why;
   EXPECT_EQ(connector.counters().handshakes_failed, 1u);
+}
+
+// The 0.16.0 design, section 2: a listener with two certificates, ML-DSA for the stack's own
+// clients and ECDSA for a browser that cannot verify ML-DSA, under two CAs a client trusts both
+// of. The server's lists are the admin kit's default.
+struct TwoCertificates {
+  Pki post_quantum{"ML-DSA-65"};
+  Pki classical{"EC"};
+  Pki::Issued first = post_quantum.issue("server");
+  Pki::Issued second = classical.issue("server");
+  std::filesystem::path both = post_quantum.write("both.pem", post_quantum.ca_pem + classical.ca_pem);
+  std::shared_ptr<test::RecordingSink> server_log = std::make_shared<test::RecordingSink>();
+
+  CertificatePaths paths() const { return {first.chain, first.key, {}, second.chain, second.key}; }
+
+  TlsTuning served(bool refuse = false) const {
+    auto tuning = suite_tuning();
+    tuning.signature_algorithms = "mldsa65:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384";
+    tuning.classical.logger.emplace(server_log, "listen");
+    tuning.classical.certificate = relaxation("test.certificate", "an ECDSA certificate for browsers", refuse);
+    return tuning;
+  }
+
+  // A client offering ML-DSA alone, or ECDSA alone (as a browser without ML-DSA does).
+  ClientTls ml_dsa_client() const { return client(suite_tuning()); }
+  ClientTls ecdsa_client() const {
+    auto tuning = suite_tuning();
+    tuning.signature_algorithms = "ecdsa_secp256r1_sha256";
+    tuning.classical.logger.emplace(std::make_shared<test::RecordingSink>(), "out");
+    tuning.classical.peer = relaxation("test.peer", "the listener's ECDSA certificate");
+    return client(std::move(tuning));
+  }
+  ClientTls client(TlsTuning tuning) const {
+    ClientTls tls;
+    tls.trust = std::make_shared<ClientTrust>(both);
+    tls.tuning = std::move(tuning);
+    return tls;
+  }
+};
+
+std::array<uint8_t, 32> thumbprint_of(X509* certificate) {
+  std::array<uint8_t, 32> out{};
+  unsigned int size = 0;
+  X509_digest(certificate, EVP_sha256(), out.data(), &size);
+  return out;
+}
+
+// The thumbprint of the leaf a connection was served, or zeroes when it was refused.
+std::array<uint8_t, 32> served_leaf(StreamConnector& connector, Io& io, uint16_t port, ClientTls tls) {
+  const auto out = connect(connector, io, port, std::move(tls));
+  EXPECT_TRUE(out.stream) << out.why;
+  if (!out.stream || !out.stream->peer_certificate()) return {};
+  return out.stream->peer_certificate()->thumbprint;
+}
+
+// Test 1: a client offering ML-DSA alone is served the ML-DSA leaf, and nothing is WARNed or
+// counted, though the listener also holds an ECDSA certificate.
+TEST(TwoCertificateListener, AnMlDsaClientIsServedTheMlDsaLeaf) {
+  Io io;
+  TwoCertificates two;
+  Server server(io, std::make_shared<Certificates>(two.paths()), two.served());
+  StreamConnector connector(io.context.get_executor(), connector_config(), &io.time);
+  EXPECT_EQ(served_leaf(connector, io, server.listener.port(), two.ml_dsa_client()), thumbprint_of(two.first.leaf.get()));
+  ASSERT_TRUE(eventually([&] { return server.served.count() == 1; }));
+  EXPECT_EQ(two.server_log->count(LogLevel::warn, "test.certificate"), 0u);
+  EXPECT_EQ(server.listener.counters().classical_certificates, 0u);
+  connector.close_all();
+}
+
+// Test 2: a client offering ECDSA alone is served the ECDSA leaf, WARNed once naming the peer and
+// counted; an ML-DSA client after it adds neither.
+TEST(TwoCertificateListener, AnEcdsaClientIsServedTheEcdsaLeafWithOneWarn) {
+  Io io;
+  TwoCertificates two;
+  Server server(io, std::make_shared<Certificates>(two.paths()), two.served());
+  StreamConnector connector(io.context.get_executor(), connector_config(), &io.time);
+  EXPECT_EQ(served_leaf(connector, io, server.listener.port(), two.ecdsa_client()), thumbprint_of(two.second.leaf.get()));
+  ASSERT_TRUE(eventually([&] { return server.served.count() == 1; }));
+  EXPECT_EQ(two.server_log->count(LogLevel::warn, "test.certificate"), 1u);
+  EXPECT_EQ(two.server_log->count(LogLevel::warn, "127.0.0.1"), 1u);
+  EXPECT_EQ(server.listener.counters().classical_certificates, 1u);
+  EXPECT_EQ(served_leaf(connector, io, server.listener.port(), two.ml_dsa_client()), thumbprint_of(two.first.leaf.get()));
+  ASSERT_TRUE(eventually([&] { return server.served.count() == 2; }));
+  EXPECT_EQ(two.server_log->count(LogLevel::warn, "test.certificate"), 1u);
+  EXPECT_EQ(server.listener.counters().classical_certificates, 1u);
+  connector.close_all();
+}
+
+// Test 3, retirement: with the certificate Relaxation set to refuse, the listener still starts;
+// an ECDSA client is turned away with the Relaxation's INFO line and no WARN, and an ML-DSA
+// client carries on.
+TEST(TwoCertificateListener, RefusingTheClassicalCertificateTurnsAwayOnlyEcdsaClients) {
+  Io io;
+  TwoCertificates two;
+  Server server(io, std::make_shared<Certificates>(two.paths()), two.served(true));
+  StreamConnector connector(io.context.get_executor(), connector_config(), &io.time);
+  connect(connector, io, server.listener.port(), two.ecdsa_client());
+  ASSERT_TRUE(eventually([&] { return server.listener.counters().handshakes_failed == 1; }));
+  EXPECT_EQ(server.served.count(), 0u);
+  EXPECT_EQ(two.server_log->count(LogLevel::info, "test.certificate"), 1u);
+  EXPECT_EQ(two.server_log->count(LogLevel::warn, "test.certificate"), 0u);
+  EXPECT_EQ(server.listener.counters().classical_certificates, 0u);
+  EXPECT_EQ(served_leaf(connector, io, server.listener.port(), two.ml_dsa_client()), thumbprint_of(two.first.leaf.get()));
+  ASSERT_TRUE(eventually([&] { return server.served.count() == 1; }));
+  EXPECT_EQ(server.listener.counters().handshakes_failed, 1u);
+  connector.close_all();
+}
+
+// Test 4: a reload whose classical pair is broken fails naming its path, and both old chains go
+// on serving; a good reload swaps both.
+TEST(TwoCertificateListener, AReloadSwapsBothPairsOrNeither) {
+  Io io;
+  TwoCertificates two;
+  const auto certificates = std::make_shared<Certificates>(two.paths());
+  Server server(io, certificates, two.served());
+  StreamConnector connector(io.context.get_executor(), connector_config(), &io.time);
+  const auto port = server.listener.port();
+  EXPECT_EQ(served_leaf(connector, io, port, two.ml_dsa_client()), thumbprint_of(two.first.leaf.get()));
+  EXPECT_EQ(served_leaf(connector, io, port, two.ecdsa_client()), thumbprint_of(two.second.leaf.get()));
+  // A new ML-DSA pair, beside an ECDSA key that is not its leaf's.
+  const auto old_first = two.first;
+  const auto old_second = two.second;
+  two.first = two.post_quantum.issue("server");
+  two.classical.write("server.key", pem_of_key(key_of("EC").get()));
+  try {
+    certificates->reload();
+    ADD_FAILURE() << "a reload with a broken classical pair succeeded";
+  } catch (const std::runtime_error& error) {
+    EXPECT_TRUE(contains(error.what(), two.second.key.string())) << error.what();
+  }
+  EXPECT_EQ(certificates->generation(), 1u);
+  EXPECT_EQ(served_leaf(connector, io, port, two.ml_dsa_client()), thumbprint_of(old_first.leaf.get()));
+  EXPECT_EQ(served_leaf(connector, io, port, two.ecdsa_client()), thumbprint_of(old_second.leaf.get()));
+  two.second = two.classical.issue("server");
+  certificates->reload();
+  EXPECT_EQ(certificates->generation(), 2u);
+  EXPECT_EQ(served_leaf(connector, io, port, two.ml_dsa_client()), thumbprint_of(two.first.leaf.get()));
+  EXPECT_EQ(served_leaf(connector, io, port, two.ecdsa_client()), thumbprint_of(two.second.leaf.get()));
+  connector.close_all();
+}
+
+// The load's checks of the classical pair: both paths or neither, a post-quantum first key, an
+// ECDSA second key and never RSA, and each key its own leaf's. Each refusal names its path.
+TEST(TwoCertificateListener, TheClassicalPairIsCheckedAtTheLoad) {
+  TwoCertificates two;
+  const auto refused = [](CertificatePaths paths, const std::string& part) {
+    try {
+      Certificates certificates(std::move(paths));
+      ADD_FAILURE() << "loaded, though it should have been refused for " << part;
+    } catch (const std::runtime_error& error) {
+      EXPECT_TRUE(contains(error.what(), part)) << error.what();
+    }
+  };
+  auto half = two.paths();
+  half.classical_key.clear();
+  refused(half, two.second.chain.string());
+  half = two.paths();
+  half.classical_chain.clear();
+  refused(half, two.second.key.string());
+  // The first pair classical too.
+  Pki other("EC");
+  const auto classical_first = other.issue("first");
+  refused({classical_first.chain, classical_first.key, {}, two.second.chain, two.second.key}, classical_first.key.string());
+  // A second pair that is not ECDSA: ML-DSA, or RSA.
+  const auto pq_second = two.post_quantum.issue("second");
+  refused({two.first.chain, two.first.key, {}, pq_second.chain, pq_second.key}, pq_second.key.string());
+  Pki rsa("RSA");
+  const auto rsa_second = rsa.issue("second");
+  refused({two.first.chain, two.first.key, {}, rsa_second.chain, rsa_second.key}, "RSA");
+  // A second key that is not its leaf's.
+  const auto stray = two.classical.write("stray.key", pem_of_key(key_of("EC").get()));
+  refused({two.first.chain, two.first.key, {}, two.second.chain, stray}, stray.string());
+  // The pair as made loads.
+  EXPECT_NO_THROW(Certificates certificates(two.paths()));
 }
 
 }  // namespace

@@ -134,6 +134,10 @@ void Stream::handshake(std::function<void(std::string)> done) {
     }
     SSL* session = self->_tls->native_handle();
     if (self->refuse_classical(session, done)) return;
+    if (detail::served_classical(*self->_context, session)) {
+      contract::Lock lock(self->_shared->mutex);
+      ++self->_shared->counters.classical_certificates;
+    }
     self->_client_certificate = presented(session, self->_context->client_bundle);
     const unsigned char* protocol = nullptr;
     unsigned int length = 0;

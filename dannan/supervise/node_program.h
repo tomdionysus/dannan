@@ -171,8 +171,9 @@ DANNAN_API void add_program_settings(config::Reader& reader, const std::string& 
 DANNAN_API int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramSpec spec, std::function<void(Program&)> host);
 
 /// Adds a listener's settings under `name`, so each program names its listeners alike:
-/// name.listen.address, name.listen.port, name.tls.certificate, name.tls.key and name.tls.ca, with
-/// their flags and variables under `prefix`.
+/// name.listen.address, name.listen.port, name.tls.certificate, name.tls.key, name.tls.ca, and
+/// name.tls.classical_certificate and name.tls.classical_key (listen::CertificatePaths' ECDSA pair,
+/// 0.16.0), with their flags and variables under `prefix`.
 /// @param default_port the port when none is given, as listener_settings() is told too.
 DANNAN_API void add_listener_settings(config::Reader& reader, const std::string& prefix, const std::string& name, uint16_t default_port);
 
@@ -188,7 +189,7 @@ struct DANNAN_API ListenerSettings {
 };
 /// Reads a listener's settings under `name`.
 /// @throws config::ConfigError for a port out of range, a certificate without its key or a key
-///   without its certificate, or a ca without either.
+///   without its certificate (either pair), or a ca or classical pair without the certificate.
 DANNAN_API ListenerSettings listener_settings(const config::Settings& settings, const std::string& name, uint16_t default_port);
 
 /// Adds the toggle that refuses one of the program's Relaxations (0.15.0, the maintainer: "there
