@@ -48,16 +48,22 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
-- **State at 17:55Z:** the listener certificates step landed (14a1d0ed; 2003 of 2003 on build-3; COMPLETED.md) and is
-  pushed (develop fdb8a9c0, both remotes); the coordinating session told. CMake says 0.16.0 and the library package is
-  libdannan0.16 (58191bd2): run 49135761653 passed abi and failed only in deb on the package name, now renamed as the 0.14.0
-  bump did. Runs 49140497766 (58191bd2) and the next (fdb8a9c0) are to confirm develop green; then delete feature/peer-address
-  and feature/listener-certificates on both remotes and locally, with worktrees build/wt-peer and build/wt-listener.
-  In progress: item 4, the two-certificate listener (design section 2, four tests), branch feature/two-certificate-listener,
-  worktree build/wt-twocert from fdb8a9c0; nothing written yet. Start by reading dannan/listen/certificates.cpp (383 lines;
-  `Material`, the load at about 85-88, `own_classical` at about 217), detail.h, stream.cpp's `admit_classical`, and
-  listen_tls_policy_test.cpp for how its clients are made. No claim held. develop runs queue, not cancel (ci.yml:28), so a
-  push during a run is safe. Owed to the coordinating session: the node-record advert judgement, with the capacity design note.
+- **State at 18:15Z:** item 3 accepted by the coordinating session (2003 of 2003). Develop run 49140497766 (58191bd2)
+  green; feature/peer-address and feature/listener-certificates deleted everywhere, worktrees removed. In progress: item 4,
+  the two-certificate listener, branch feature/two-certificate-listener, worktree build/wt-twocert (uncommitted):
+  written so far are the headers (CertificatePaths classical_chain/classical_key, Material's two strings,
+  ListenerCounters::classical_certificates), five tests in dannan/test/listen_tls_policy_test.cpp (TwoCertificateListener:
+  the design's four plus the load checks), and node_program's name.tls.classical_certificate/classical_key settings with
+  a new test (NodeProgram.AListenersSettingsAreReadAsPairs; listener_settings had none). The red tree is
+  build/red-twocert (the worktree with develop's node_program.cpp); to be built on build-4 (claim held), in a fresh
+  dir with cmake Release -fsigned-char -DDANNAN_BUILD_TESTING=ON, and the six tests seen red. Then the code:
+  check() loads and checks the second pair (both or neither, first key ML-DSA/SLH-DSA, second ECDSA, never RSA, each
+  key its leaf's, the path named); server_tls loads both pairs; own_certificate throws only when every certificate is
+  classical; admit_classical judges SSL_get_certificate's key per handshake and reports a classical served
+  certificate so stream.cpp counts it; Material's destructor clears the second key. Docs: CHANGELOG, LLMS.yaml,
+  docs listen page. The maintainer's standing order (2026-12-13, via the coordinating session): work continuously,
+  queue for cores in the background and do non-cluster work meanwhile. Owed to the coordinating session: the
+  node-record advert judgement, with the capacity design note.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
