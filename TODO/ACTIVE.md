@@ -57,15 +57,30 @@ Commit and push as required.").**
   and the Call change (Decisions); node.cpp's adapter (413 is standing); the startup check in node.cpp `prepared()`
   (control, data and ordered queues, and the ordered queue less its control share, >= session max_message_bytes; fast
   control >= roster max_bytes; refused naming `limits.<setting>`); docs/running.md "Queues are shares of the budget";
-  CHANGELOG. Since the last commit: agreement.cpp's notice send took the old `std::string` reply (fixed), and the node test
+  CHANGELOG; `net::CallFault::answer(Message)` (a new Kind: the call ends at once with that reply, nothing on the wire;
+  client.cpp after the stall branch; CHANGELOG line) with Node.ACallFaultAnswersACallWithItsReplyBeforeTheWire, and
   Node.AnAcceptAPeerRefusesAsTooLargeEndsTheChangeWithItsReason (a 413 handed over by the call fault; node.cpp's 413
-  branch is unreachable between nodes that pass the startup check), which needs `net::CallFault::answer(Message)` (a new
-  Kind, test-only like refuse and stall; Client::call posts the reply as the call's outcome), being written.
-  **Running on build-3** (claim "main", 2 cores, to 20:39Z): /root/capacity-green.sh (now stops on a failed build) in
-  /root/dannan-0150-gate/build/ci/release, log build/capacity-green.log there, markers BUILD-EXIT, NEW-EXIT, SUITE-EXIT;
-  waited on in the background. Next: CallFault::answer and its CHANGELOG line, rebuild; red (develop's scheduler, node.cpp
-  and agreement with these tests), green, land; then capacity's rest (items (i) to (iv), the crash-point tests, the
-  node-record advert judgement).
+  branch is unreachable between nodes that pass the startup check). Saved as fb132e2f, pushed to both.
+  **Running on build-3** (claim "main", 2 cores, to 21:01Z), started 19:16Z: /root/capacity-green.sh (local copy
+  build/capacity-green.sh; stops on a failed build) in /root/dannan-0150-gate/build/ci/release, log
+  build/capacity-green.log there, markers BUILD-EXIT, NEW-EXIT, SUITE-EXIT; background waiter bd707mfxk. Then red, in the
+  same tree: build/capacity-red.sh (patches develop's behaviour back in, keeping the new API: scheduler's too_large
+  branch off and the old 1/16/64 MiB defaults, the startup check off, 413 not standing, the no-majority end off,
+  CallFault::answer off; rebuilds dannan_tests; log build/capacity-red.log, markers PATCHED, RED-BUILD-EXIT, RED-EXIT),
+  then rsync the green tree back. Expect red to fail the scheduler TooLarge and defaults tests, the startup test, the
+  agree TooLarge tests that end early, and both node tests. Then release build-3, squash onto develop, COMPLETED.md
+  with the counts, push both, delete the branch on both. Then capacity's rest (items (i) to (iv), the crash-point tests).
+- **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
+  The 64-advert count fails the rule: fanout puts one advert per channel (`dannan.ch.<channel>`, fanout.cpp:58), and
+  Membership::advertise throws past 64 (membership.cpp:204), so a node's 65th channel fails at a user. The 1 KiB value
+  never fails anyone (the interest coarsens to "everything" past 1 KiB, fanout.cpp:64). The 256 B key passes: the
+  longest key in use is 74 B. Recommended: one byte bound, max_advert_bytes (keys and values summed, 1 MiB, refused
+  above roster_limits.max_bytes at startup), replacing max_adverts and max_advert_value; the key bound kept; fanout's
+  interest bound raised with (iv). Alternative: the count raised to 65535. It changes the API, so it ships in 0.16.0.
+- **The admin kit design note (4)** has begun: inputs read are tir-admin docs/admin-api.md (at 1b6bab9) and the coordinating
+  session's admin-plugins plan ("Server side", items 1 to 9). Dannan's http/ today has server, client, head, forms,
+  static_site, carried_stream and upgrade, but no auth port, error writer, ETag helpers, page writer or CORS. The note
+  goes to the coordinating session, copied to Tir Admin, before anything is built.
 - **(2), the escape helper and the HTTP handler guard, on feature/escaped-exception-log** (a2099ac0, pushed to both;
   worktree build/wt-escape). `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept` with six RunIo
   tests; the node-program helper, dannan-node and dannan-bench use it. The guard (the coordinating session, 2026-12-13,
