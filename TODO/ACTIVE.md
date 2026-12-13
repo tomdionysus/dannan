@@ -55,9 +55,20 @@ Commit and push as required.").**
      session the first green run after the pins, then push the local plan commits. In progress: `build/wt-peer`
      (`feature/peer-address`, uncommitted): `PeerSighting`, `PeerView` (a defaulted last constructor argument) and the
      `ExternalIpStatus` fields in connectivity.h; ten `PublicConnectivity` tests in reach_test.cpp; the red run on build-3
-     (`/root/dannan-hold-run.sh "PublicConnectivity.*"`). Next: `refresh_locked`, green, then the adapter and the sim tests.
+     (`bash /root/dannan-hold-run.sh "PublicConnectivity.*"`, watcher b0fqwqj9k). Written since, unbuilt: `refresh_locked`
+     peers-first (connectivity.cpp); `external_ip.peer_wait` (10 s, `cluster.external_ip.peer_wait_ms`, 0 allowed) with its
+     config test; `NodeConfig::peer_sighting` (node.h; default `reach::observe_from` over `_paths`' credentials, none in the sim);
+     `ConnectivityState::capable`/`waited` (node.cpp:1647). Still to write: the node's PeerView lambda at node.cpp:986 (active
+     peers, inbound-capable, `public_path`, host and port, at most `path_observers`; none and before `_peer_wait_until`: nullopt;
+     each dial within what is left of `external_ip.timeout`); in `connectivity_step`, refresh again when the capable set changes
+     or the wait has just ended, only if the last status `external_ip.attempted`; the sim tests in a SimNodes test with
+     `configure` setting `peer_sighting` and a counting `external_ip` (two public nodes: zero lookups; lone: one, one WARN; two
+     disagreeing: none, peers_disagree); a loopback node_test for the real adapter. Then green, CHANGELOG, LLMS.yaml, gate.
      Answered Mimir (2026-12-13): no rolling link from 0.14.2 to 0.15+ (wire 3 alone); no call brings a ready() store current,
-     catch_up per slot is the building block; a real gap goes to the maintainer if Mimir shows its need.
+     catch_up per slot is the building block. Mimir's need (2026-12-13): local reads after a restart must not be older than
+     what committed while down; it keeps strict reads and pages catch_up per slot (about 100 s per restart, reads only, safety
+     unaffected). A Dannan "bring a ready store current" call, or anti-entropy proven to rewrite stale acceptor records, would
+     replace that: for the maintainer to weigh, after 0.16.0's order; nothing waits on it.
      Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the
      remote at server.cpp:200, the dial-back caller at node.cpp:2098, `PublicConnectivity::refresh_locked` connectivity.cpp:219), `dannan-ca issue-listener`, the two-certificate listener, the admin kit.
      Peer-address build plan (revised 2026-12-13, see Decisions: the handshake's observed address, no new wire type): (a) public
@@ -395,7 +406,12 @@ once they are on apt.
   returns each one's observed host; the address is taken on a majority, else none. The lookup runs only with no capable peer;
   the simulated network answers through a fake of the port.
 
-- **Every dependant repins once, onto 0.16.0 (the coordinating session, 2026-12-13).** Dagda 0.9.0, and through it Manannan 0.6.0,
+- **Repin-once overruled (the maintainer, relayed by the coordinating session, 2026-12-13):** consumers release on 0.15.0 now
+  and move to 0.16 only for its own features (Aonbharr's listener and stand_down, perhaps Mimir's ML-DSA certificates). 0.16.0
+  is built in its order as before; its public types still land early. The forge's Dependabot branch stays as it is until the
+  maintainer decides. The entry below is superseded.
+
+- **(Superseded) Every dependant repins once, onto 0.16.0 (the coordinating session, 2026-12-13).** Dagda 0.9.0, and through it Manannan 0.6.0,
   Ath, Aonbharr, Ilmarinen 0.2.0 and Mimir 0.3.0, build on 0.16.0; nobody ships on 0.15. Reason: the SONAME is major.minor
   (dannan/CMakeLists.txt:132), so 0.16.0 forces a rebuild anyway. Effects: 0.16.0 is on the critical path; the order stands; the
   public type changes (`listen::CertificatePaths`' second pair, the reach status fields, the kit's interfaces) land early and
