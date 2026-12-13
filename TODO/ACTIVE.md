@@ -48,6 +48,14 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
+- **State at 16:40Z:** the red run of the listener tests is resuming on build-3 (the fixture's `Bytes` fixed to
+  `std::vector<uint8_t>`; the first red build stopped there at 164/270); the claim on build-3 until 19:30Z, released
+  when the step ends. Develop run 49130997833 (b06d64fa) FAILED only in abi (x86-64, arm64): abidiff against 0.15.0 shows
+  NodeConfig, Context and the status sizes grown by the peer-learned address. To find: how `tools/ci.sh` judges abi on develop
+  between minors (the previous run passed), then fix or report; develop (12 commits ahead) is not pushed until that is
+  understood. feature/peer-address is not deleted until develop is green. The maintainer answered "Doesn't apply to you" to
+  adding the capability principle to CLAUDE.md: not added. Waiting on Tir Admin's kit items' placement reply (below) and the
+  advert-defaults answer to the coordinating session.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Next:
@@ -97,6 +105,13 @@ Commit and push as required.").**
      slow transaction forced with the stepped clock, repair and a move carrying pieces, a two-node 600 MB EXEC over many
      slots). Cost: two to three weeks for (i)-(ii), about three days for (iii), four to five for (iv). Slots (8192) and
      replicas (64) stay: they do not reach users, and are not a reason elsewhere.
+     Joined to it (the coordinating session, 2026-12-13): http::StaticSite served from disk with a bounded cache, max_files and
+     max_bytes unlimited by default (about two days). Owed to the coordinating session: the node-record advert defaults (64
+     adverts, 256 B keys, 1 KiB values) justified as protective bounds no legitimate advert meets, or raised. Kit work for
+     0.16.0 from Tir Admin (tir-admin docs/admin-api.md at 794b40c, "Lists" and "Every request and answer"): server-side
+     sort (fields, `-`, id tie-break, enumerated order) and filter (`filter[f]`, ranges, `q`) over whole lists, cursors that
+     carry them, 400 on unknown fields; a page ceiling setting (1000); request deadline and body bound as settings,
+     overridable per route, imports streamed. Placed with the admin kit (step 5), after the capacity item.
   2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
      the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
      rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
