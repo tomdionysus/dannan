@@ -49,45 +49,23 @@ Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
 - **Item 4, two certificates on one listener, landed** (aa420c14, COMPLETED.md, 2009 green on build-4).
-- **The capacity item has begun** in build/wt-capacity (feature/capacity, uncommitted): header bounds 64 KiB / 256 fields
-  with the red test HttpServer.TheDefaultHeadBoundsAre64KiBAnd256Fields and a CHANGELOG entry. Mimir's 64 MiB failure, as
-  Mimir ran it (2026-12-13): three loopback nodes, all Dannan defaults, Dannan 0.14.1, Registers straight on Dannan with
-  MemoryStore (no Dagda), deadline 5 s, random values, "not committed" at 64 to 512 MiB; 8 MiB in 0.6 s; a repeated byte
-  committed at every size (compressed). The lead is throughput (8 MiB in 0.6 s puts 64 MiB at the 5 s deadline). Mimir
-  corrected the 19 to 33 s: its own retry window (several 5 s calls) timed by the client, no Dannan call seen to overrun.
-  StaticSite from disk is accepted on storage::FileSystem (Decisions, 2026-12-13), and is being written in build/wt-capacity
-  (at 19:40Z code written, unbuilt: Entry::modified_ns in file_system.h/.cpp and the sim Disk (a logical clock, touch on
-  create, write, truncate); the StaticSite tests rewritten for the new constructor plus eight new ones; FaultingFileSystem
-  `reading_files`/`from_offset` written (a FaultingFile wrapper whose read_at refuses past the offset); StaticSite rewritten
-  (a listing under a mutex, reload(), an LRU cache of small files, large files streamed by Exchange::begin/write/end).
-  CHANGELOG written (no other doc names StaticSite). 18:43Z: the green build runs on build-3 (/root/dannan-0150-gate,
-  log build/capacity-green-build.log, claim "main" to 20:13Z); compile errors first, then the new tests, then red.
-  Earlier, the storage tests, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
-  PosixFileSystemTime.TheModificationTimeIsTheDevicesToTheNanosecond, SimulatedDisk.EachChangeToAFileMovesItsModificationTimeOn,
-  FaultingFileSystem.AReadOfAnOpenFileFailsPastItsOffset and .EveryOperationLeavesAnOpenFilesReadsAlone; the StaticSite
-  tests next). The worked design, tests first:
-  - `storage::Entry::modified_ns` (int64, default 0): PosixFileSystem list and stat from st_mtim (st_mtimespec on Darwin);
-    the sim Disk stamps a logical tick on each create, write and truncate; tests in storage_file_system_test.cpp.
-  - FaultingFileSystem: a new bit `reading_files = 1u << 12`, kept OUT of every_operation (existing Fault{under} users,
-    Dagda's included, unchanged), with `Fault::from_offset`: open wraps the file, and a read_at on a file under the path
-    fails while armed once offset + size passes from_offset; the files it opens do not outlive it. Tests in
-    storage_faulting_file_system_test.cpp.
-  - StaticSite(StaticSiteOptions, storage::FileSystem&); reload() rescans and keeps the old listing on failure. The listing
-    (path to type, recursive through list(); an `other` entry is stat'ed, following links, and served if a file, as the
-    old code served symlinked files; a linked directory is not followed) is the whitelist. Each request stats the file:
-    the size and mtime give the ETag (sha256 of path, size, modified_ns, 32 hex) and the length. max_files and max_bytes
-    become unlimited by default; cache_bytes 64 MiB, cache_file_bytes 1 MiB, piece_bytes 256 KiB. A file at or under
-    cache_file_bytes is read whole (a failure or a short read: 500, nothing cached), cached LRU keyed by path, valid while
-    size and mtime match. A larger file streams: begin(200, headers, size), read_at a piece, write, next on ready, end at
-    size; a failed or short read drops the exchange without end(), and the server closes the connection with its WARN.
-    HEAD: begin with the length, end on ready, nothing read. Reads are blocking on the server's executor (as before, now
-    per piece): noted in the docs.
-  - Tests: the old five on the new constructor; a mid-stream failure (from_offset inside a large file): the client sees
-    the connection end short, the next request is served, the file whole once the fault is cleared; a small file's failed
-    read is 500 and caches nothing; a cached file is served with reads refused (the cache seen); a same-size rewrite with a
-    new mtime changes the ETag and the body; reload() serves a new file; a symlinked file is served.
-  - Docs: the CHANGELOG (the one line each root needs: pass the root's PosixFileSystem), LLMS.yaml, the guide, and the ETag's
-    mtime-resolution note.
+- **(3) Capacity, on feature/capacity** (worktree build/wt-capacity; 22c964f9 pushed to both as work in progress, squashed
+  at landing). Written: the header bounds (64 KiB / 256 fields); StaticSite on storage::FileSystem (Entry::modified_ns,
+  FaultingFileSystem `reading_files`/`from_offset`, the LRU cache and streaming; Decisions, 2026-12-13); the scheduler's
+  413 too_large (WARN, WorkStats::too_large) and the defaults (fast 32 MiB, control and data 256 MiB; the 16 MiB bound
+  was agree_accept, a control message, under control_pending_bytes, refused "try later" for ever); `agree::Unanswered`
+  and the Call change (Decisions); node.cpp's adapter (413 is standing); the startup check in node.cpp `prepared()`
+  (control, data and ordered queues, and the ordered queue less its control share, >= session max_message_bytes; fast
+  control >= roster max_bytes; refused naming `limits.<setting>`); docs/running.md "Queues are shares of the budget";
+  CHANGELOG. Since the last commit: agreement.cpp's notice send took the old `std::string` reply (fixed), and the node test
+  Node.AnAcceptAPeerRefusesAsTooLargeEndsTheChangeWithItsReason (a 413 handed over by the call fault; node.cpp's 413
+  branch is unreachable between nodes that pass the startup check), which needs `net::CallFault::answer(Message)` (a new
+  Kind, test-only like refuse and stall; Client::call posts the reply as the call's outcome), being written.
+  **Running on build-3** (claim "main", 2 cores, to 20:39Z): /root/capacity-green.sh (now stops on a failed build) in
+  /root/dannan-0150-gate/build/ci/release, log build/capacity-green.log there, markers BUILD-EXIT, NEW-EXIT, SUITE-EXIT;
+  waited on in the background. Next: CallFault::answer and its CHANGELOG line, rebuild; red (develop's scheduler, node.cpp
+  and agreement with these tests), green, land; then capacity's rest (items (i) to (iv), the crash-point tests, the
+  node-record advert judgement).
 - **(2), the escape helper and the HTTP handler guard, on feature/escaped-exception-log** (a2099ac0, pushed to both;
   worktree build/wt-escape). `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept` with six RunIo
   tests; the node-program helper, dannan-node and dannan-bench use it. The guard (the coordinating session, 2026-12-13,
@@ -109,45 +87,6 @@ Commit and push as required.").**
 - **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener, landed; (2) the
   HTTP handler guard with the thread-body logging, building; (3) capacity (too_large, the defaults, the startup check, then the
   value path and items (i) to (iv)); (4) the admin kit design note; (5) Aonbharr's D-list.
-- The 16 MiB bound, found (experiment on build-4, defaults, random bytes): 1 MiB commits in 9 ms, 8 MiB in 66 ms;
-  16, 32, 64, 128 MiB never, even at 120 s. agree_accept is control, not ordered (net/routes.cpp:64), so it queues
-  under control_pending_bytes, 16 MiB (net/scheduler.h:63); scheduler.cpp:245 refused it as "try later" for ever,
-  unlogged. Same trap: `members` is fast-control under a 1 MiB fast queue, a roster up to 16 MiB. Ruling below.
-  In build/wt-capacity, unbuilt: too_large (413, WARN, WorkStats::too_large) written in scheduler.cpp/.h; tests
-  written in net_scheduler_test.cpp (AQueueOverItsByteBoundRefusesAndCounts now asserts too_large; new
-  AQueueHoldingTooMuchForANewRequestRefusesItToTryLater, ARequestTooLargeForItsQueueIsSaidAtWarn,
-  TheDefaultQueuesHoldAnyMessageTheDefaultSessionAccepts). Still: the defaults (control and data 256 MiB, fast
-  32 MiB), the node's startup check (a ServerLimits queue below SessionLimits::max_message_bytes, or fast below
-  RosterLimits::max_bytes, refused naming the setting; Node::Node at node.cpp:650), the sender stopping at once
-  on 413 with the reason in Outcome::why, the docs' memory statement, CHANGELOG; red = these tests over
-  develop's scheduler.cpp with the field added; green. Commit message notes why the old test's assertion changed.
-- Capacity is saved as 56b93509 on feature/capacity (pushed to both; a work-in-progress commit, squashed at landing).
-  The StaticSite build's one -Wshadow (static_site.cpp:128) is fixed; the defaults are raised in scheduler.h (fast
-  32 MiB, control and data 256 MiB, with the ledger note). The sender stopping on 413 is written, unbuilt (Decisions:
-  `agree::Unanswered`): agreement.h/.cpp, node.cpp's call adapter (413 is standing), four TooLarge tests in
-  agree_registers_test.cpp on the Alone harness (every replica refusing for good ends at once taken nowhere; a majority
-  beside a lost answer ends as unknown; one refusal of three commits; plain failures retry). Still, in order: a CHANGELOG
-  line for Unanswered and the Call change; the node's startup check; the docs' memory statement and CHANGELOG; then red
-  and green. Since then, written: CHANGELOG lines (the scheduler's 413 and defaults; the agreement's Unanswered), the
-  memory statement in docs/running.md ("Queues are shares of the budget"), the startup check in node.cpp `prepared()`
-  (control, data and ordered queues >= session_limits.max_message_bytes; the ordered queue less its control share too,
-  unless the share is 100; fast control >= roster_limits.max_bytes; refused naming `limits.<setting>`), with the test
-  Node.AQueueThatCannotHoldTheLargestMessageIsRefusedAtStartup. Also fixed: node.cpp's agreement adapter declared its
-  done as taking std::string (now agree::Unanswered). **Running on build-3** (claim "main", 2 cores, to 20:39Z):
-  /root/capacity-green.sh in /root/dannan-0150-gate/build/ci/release, log build/capacity-green.log there, markers
-  BUILD-EXIT, NEW-EXIT, SUITE-EXIT; this session waits on it in the background. Next: the 413 branch at node.cpp's
-  adapter is unreachable between nodes that pass the startup check (a session refuses past max_message_bytes, and the
-  scheduler counts payload bytes), so its test needs a stand-in reply: add `net::CallFault::answer(Message)` (a new
-  Kind, test-only like refuse and stall; Client::call posts the reply as the call's outcome), then a node test
-  (agree_now on a Pair with call_fault answering agree_accept with a 413 refusal) expecting "refused for good" well
-  inside the deadline. Then red (develop's scheduler, node.cpp and agreement) and green, then land.
-- **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
-  node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
-  Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
-  unchanged. Test it with an injected logger and terminate hook. Accepted by the coordinating session with two notes. First,
-  the path is noexcept: if logging throws, fall back to a raw write to stderr and still terminate. Second, it is a public
-  helper that dependants call, with the logger and terminate hook passed in and no default held inside, and one CHANGELOG
-  line; the coordinating session tells dependants when it lands.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
