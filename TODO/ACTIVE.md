@@ -57,14 +57,10 @@ Commit and push as required.").**
      (a)-(d); (b) reported and accepted: 0.15.0 stores such a record harmlessly. Work is on `feature/listener-certificates`, worktree
      `build/wt-listener` (uncommitted). Written: the forger fixture; the tests (crypto: listener issue and refusals,
      zero refusals, covers with the issuer; identity: CertificateAuthority zero, RevocationStore issuer and Absent::refused;
-     channel and node zero refusals; TlsPolicy.AClientRefusesARevokedServerCertificate); the declarations; and the code for all
-     but the client check. A red build (declarations with stubs) runs on build-3 under the Dannan claim:
+     channel and node zero refusals; TlsPolicy.AClientRefusesARevokedServerCertificate); the declarations; and the code, the client
+     check included (detail.h `ServerTls::revoked`, connector.cpp copy, stream.cpp `revoked_server`). A red build (declarations with stubs) runs on build-3 under the Dannan claim:
      `/root/dannan-listener-run.sh <filter>` over `/root/dannan-0150-gate` (rsynced from the worktree), logs
-     `/root/dannan-listener-{build,tests}.log`. Left: read the red log; `ClientTls::revoked` copied into `detail::ServerTls` in
-     `detail::client_tls` (connector.cpp:124-133) and checked in stream.cpp after the pinned check (:213-222):
-     SSL_get1_peer_certificate, i2d, `Certificate::from_der`; true refuses "the server's certificate (serial N) is revoked", a
-     throw refuses "cannot check the server's certificate for revocation: " + what(), each counting handshakes_failed and
-     finish(false). Then rsync, green build, the subcommand `dannan-ca issue-listener --dns.. --ip.. --days --out --serial
+     `/root/dannan-listener-{build,tests}.log`. Left: read the red log, then rsync, green build, the subcommand `dannan-ca issue-listener --dns.. --ip.. --days --out --serial
      [--key]` (key ML-DSA-65, written 0600 PEM PKCS#8) and `revoke --serial N` without `--node` (zero node), its smoke run,
      CHANGELOG, LLMS.yaml, README, squash, COMPLETED.md, push. Shapes as below.
      Shapes chosen: `issue_listener(signer, ca_key, ca, public_key, subject, names, serial, validity)`; check_node's refusal "the
