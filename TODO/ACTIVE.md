@@ -202,39 +202,34 @@ in.
 questions when you need to. Commit and push as required.").**
 - **Order 87 (a transaction's lost floor):** committed on `fix/floor-kept` (`build/wt-floor`) as 70f1bf6f, not pushed; build-1's
   `/root/dannan-move` holds the same tree (`/root/floor-run.sh '<filter>'`). `Snapshots.*:Transact*` 30 of 30, the four floor tests red
-  before the mend. Input read done: no new bytes parsed. The whole suite once: 1960 ran, 1959 passed; the failure is
-  `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` (agree_registers_transaction_test.cpp:520): under ordinary contention a
-  first lock refused by only some acceptors is not laid again, and node 0's transaction ends with an `unknown` outcome
-  ("an earlier accept of this change may be in the value found ... unknown", from `change_bases`).
-- **The coordinating session's ruling on it (2026-12-13), option (a), keep the floor, three conditions:** 1. unknown is not an abort:
-  the mend makes this case end definitely aborted, with evidence that nothing of it was laid at a majority, before any test changes; if
-  unknown can stay only because a minority's record might be read later, show why that is not a write of unknown fate, and stop there.
-  2. the test rebuilt without its 20-seed loop: the crossing order forced with named messages, committed or aborted with nothing
-  written, never unknown, red before the mend, every other check kept. 3. a line in the guide and the changelog: contention on a first
-  lock's names can abort a transaction, and the caller begins again. Then the whole suite once and the squash; send it the count, the
-  red-then-green tests and the squash sha.
-- **The `need_whole` double apply: PROVEN RED (2026-12-13).** `Run::tally()` (agreement.cpp:894) counts a need_whole answer as refused,
-  though the whole value is sent after it; if that acceptor takes it and its answer is lost while the others refuse, `may_be_taken()`
-  is empty and a retry applies a non-repeatable change again. From 0.10.0 (e0f744b9); it corrupts data. The forced test
-  `Simulation.AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice` (World 618, `build/wt-whole`, branch `fix/whole-taken` on 23a2a28b,
-  uncommitted, synced to build-1) ran once: every setup check held, and the read gave "vxx" where "vx" was written. The higher prepare
-  is given straight to nodes 0 and 1 by `serve_request` at the first remote promise, since a proposer's own acceptor cannot be held.
-  Mend shape, not written: in `tally()` a need_whole answer counts as neither refused nor taken; only the whole accept's own answer
-  settles that acceptor. Told to the coordinating session; it rules whether it goes into 0.15.0 (it corrupts data, so likely yes).
-- **87's forced test, in progress** (`build/wt-floor`, uncommitted on 70f1bf6f, synced to build-1): the seed loop of
-  `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` is replaced by a forced order (hold(0,1), hold(0,2); node 2's change
-  promises at {2,0} with block(2,1); node 0's accept held on the way to node 1 while node 1's crossing transaction commits; then
-  release). Every step of the order happens, but node 0 still commits with the mend, so the retry's `earlier()` (caspaxos.cpp:485)
-  does not find Earlier::unknown in this order: read it to learn which order gives it (seed 411's), then force that one. Also
-  done, uncommitted: `locked()` gives part 0's unknown refusal as "was not locked, and nothing of this transaction is written ...";
-  the guide and changelog line on contention (condition 3). `block(from,to)` also loses `from`'s answers to `to`'s requests
-  (fixture line 425); `hold` holds requests only.
+  before the mend. The whole suite once gave 1960 ran, 1959 passed: `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount`
+  under contention ended node 0's transaction aborted with a reason quoting CASPaxos's "unknown".
+- **The coordinating session's ruling (2026-12-13), option (a), keep the floor:** condition 1 is ACCEPTED, the outcome was never unknown
+  (only `decide()` sets `TxnOutcome::unknown`; `give_up` tells aborted, unknown=false, nothing written), and the reason text is
+  corrected (uncommitted: "was not locked, and nothing of this transaction is written ..."). Condition 3 is done (guide and changelog
+  line, uncommitted). Condition 2 is IN PROGRESS: the test is rebuilt without its seed loop, but the first forced order (hold(0,1),
+  hold(0,2); node 2's change at {2,0}; node 1's crossing transaction while node 0's accept is held) has node 0 commit, so `earlier()`
+  (caspaxos.cpp:485) does not find Earlier::unknown there. Next: a probe run of seed 411 on build-1 with the fixture's `recording` (the
+  probe lives only in build-1's copy, never committed) to learn the order that gives it, then force that one, red before and green
+  with the mend. Then the whole suite once (with the need_whole mend, one run), the squash, and the report (count, red-then-green
+  tests, sha).
+- **The `need_whole` double apply: PROVEN RED; ruled into 0.15.0 (the coordinating session, 2026-12-13)** as its own squash commit.
+  `Run::tally()` (agreement.cpp:894) counts a need_whole answer as refused, though the whole value is sent after it; if that acceptor
+  takes it, its answer is lost, and the others refuse, `may_be_taken()` is empty and a retry applies a non-repeatable change again.
+  From 0.10.0 (e0f744b9). The forced test `Simulation.AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice` (World 618, `build/wt-whole`,
+  branch `fix/whole-taken` on 23a2a28b, uncommitted, synced to build-1) gave "vxx" where "vx" was written. The mend: in `tally()` a
+  need_whole answer counts as neither refused nor taken; only the whole accept's own answer settles that acceptor. Owed: red before,
+  green after, once each; a second test of the same order with a repeatable change, which must still commit.
+- **Owed to the coordinating session, by reading:** 1. who is exposed on the live nodes: Mimir 0.2.1 links libdannan 0.14.1 to <0.15
+  (its debian/control); every Mimir change sets `repeatable = true` (mimir/cluster/agreements.cpp:301), so the double apply cannot hit
+  it, since the retry's guard is only for non-repeatable changes; whether its changes take the delta path is still to be read.
+  2. 0.14.3 with only this mend, or Mimir moving to 0.15.0: a recommendation.
 - **Answered 2026-12-13:** the coordinating session's fuzz question (handshake bodies reach `server_handshake` raw, parsed before any MAC;
   only the 4-byte length and 16 KiB cap, session.cpp:578-583, are outside the fuzzer); Mimir's star question (a dial-back probe is due
   at start, `ConnectivityState::next` starts at zero, node.cpp:1650, retried each heartbeat until a capable peer with a CONTROL route
   answers; the 10 minutes run only after an unreachable answer; C needs only B's gossiped record with inbound_capable=true).
-- **Next, in order:** 87's conditions 1 to 3, the suite, squash, report; the `need_whole` test; both mends to develop and GitHub, the
-  hosted jobs once; the 0.14.3 question to the maintainer; the 0.15.0 tag steps ("Next, in order" below).
+- **Next, in order:** answer the two exposure questions; 87's forced order; the need_whole mend and its two tests; the whole suite once;
+  both squashes onto develop; the report; both mends and the notes commits to GitHub, the hosted jobs once; the 0.14.3 question to the maintainer; the 0.15.0 tag steps ("Next, in order" below).
 - **0.16.0, first item (the coordinating session, 2026-12-13):** SimNetwork (`dannan/test/fixtures/sim/nodes.h`) holds and releases by
   message type, requests and answers separately, released in send order. Mimir's six network orders (its 0.2.4) and this project's own
   forced orders wait on it. Mimir is told it comes in 0.16.0.
@@ -588,6 +583,11 @@ once they are on apt.
 
 ## Decisions
 
+- **The need_whole double apply goes into 0.15.0, as its own squash commit (the coordinating session, 2026-12-13):** it corrupts data,
+  which is the stated exception to "anything found from now on goes to 0.16.0". The mend counts a need_whole answer as neither refused
+  nor taken. A second test of the same order with a repeatable change is owed, so the mend cannot turn every need_whole into unknown.
+- **Order 87's outcome was never unknown (the coordinating session accepted, 2026-12-13):** only `decide()` sets a transaction's
+  unknown, so condition 1 was met by the code as it was; only the reason text changed.
 - **Order 87 keeps the floor; contention on a first lock may abort, never end unknown (the coordinating session, 2026-12-13):** of
   (a) accept the cost or (b) hold 87 for a mend keeping the older transaction committing under partial refusal, (a). Its reason: no sound
   way is known to tell whether a reader saw a record laid at a minority, and a client can act on an abort but not on unknown, so the
