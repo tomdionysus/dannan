@@ -53,7 +53,7 @@ Commit and push as required.").**
      staging, and the dev package installing on both architectures (the coordinating session asked). Then tell the consumers.
   2. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order: SimNetwork hold by
      type (`feature/sim-hold-by-type`), ci.yml concurrency, the SteppedTime wait, the peer-learned address, `dannan-ca issue-listener`,
-     the two-certificate listener, the admin kit.
+     the two-certificate listener, the admin kit. In progress: `build/wt-hold` (branch `feature/sim-hold-by-type`, from b50ab42e), nothing written yet. Spec: hold and release by message type, requests and answers separately, released in send order, one seed and no random choice (Mimir's ask: `../mimir/TODO/2026-12-11-named-orders.md`:62, `../mimir/TODO/ACTIVE.md`:504). Seam: `SimTransport::place()` and `send()` in `dannan/test/fixtures/sim/nodes.h`:270-365.
   3. Done 2026-12-13: the five landed fix branches and their worktrees (and `build/wt-main`) removed, locally and from both servers
      (only `fix/window-close` was on them). The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
      pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
