@@ -82,6 +82,14 @@ Commit and push as required.").**
      stale acceptor records, would replace that: planned, so in 0.16.0 unless a descope is proposed and accepted; nothing waits on it.
      Mimir's store-repair question is answered and settled (2026-12-13): store-wide ready() false, catch_up, ready() true;
      catch_up installs over what is held; a per-slot ready(Slot) only if Mimir's measured cost warrants asking.
+     Required in 0.16.0 (the coordinating session, 2026-12-13, on the maintainer's rule below): transact() commits an
+     all-or-nothing transaction of any size, bounded only by configuration. Reported before building: the design (values and
+     records over a configured piece size held as content-addressed piece registers in their own slot, a manifest in the
+     register, locks batched by bytes, parts up to the slot count, a swept grace; no store interface or signature change),
+     about two to three weeks, and every limit that reaches a dependant's users (value 256 MiB wire and 128 MiB message, record,
+     256 parts, 4096 names, 64 KiB names, 8192 slots, fanout topic 4096 and 1024 interests). Waits on the coordinating
+     session: the design's yes, and whether long keys are mapped in Dannan (recommended) or in Mimir. Mimir asked where its
+     8-64 MiB figure comes from and whether Redis pub/sub rides the fanout.
   2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
      the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
      rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
@@ -399,6 +407,10 @@ once they are on apt.
 
 ## Decisions
 
+- **A dependant is never capped by Dannan (the maintainer, through the coordinating session, 2026-12-13):** "We don't limit
+  functionality to make things easier for ourselves or because of some arbitary underlying limit. Mimir is a Redis compatible
+  server, so it must ALWAYS be as capable as Redis." A bound of Dannan's that reaches a dependant's users is a defect: it is
+  made configurable or lifted. First consequence: transactions of any size, required in 0.16.0.
 - **Everything planned is in the minor in work (the maintainer, through the coordinating session, 2026-12-13):** "ALL new
   functionality planned until the end of time is 0.3.0. We MIGHT descope and leave more for 0.4.0, but we only plan one minor
   version ahead" (Mimir's numbers as the example). For Dannan every planned feature is 0.16.0's; leaving one out is a deliberate
