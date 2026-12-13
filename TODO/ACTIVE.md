@@ -53,9 +53,8 @@ Commit and push as required.").**
      staging, and the dev package installing on both architectures (the coordinating session asked). Then tell the consumers.
   2. The 0.16.0 design note to the coordinating session, before anything is built: the admin kit, the two-certificate listener, the
      `dannan-ca` listener certificates and the peer-learned address (all below).
-  3. Remove the worktrees `build/wt-floor`, `build/wt-whole`, `build/red87`, `build/wt-window`, `build/wt-main`, and the branches
-     `fix/floor-kept`, `fix/whole-taken`, `fix/whole-marked`, `fix/window-close`, `fix/move-high-bytes` (both servers). The forge bundle
-     and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
+  3. Done 2026-12-13: the five landed fix branches and their worktrees (and `build/wt-main`) removed, locally and from both servers
+     (only `fix/window-close` was on them). The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
      pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
   4. The forced tests and named orders (top of this file).
 - **0.16.0, the admin server kit (the coordinating session, 2026-12-13; its plan `2026-12-13-admin-plugins.md`,
