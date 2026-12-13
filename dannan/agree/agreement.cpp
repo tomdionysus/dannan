@@ -1203,6 +1203,9 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       if (auto again = attempt->on_accept(node, *decoded)) {
         if (late()) return fail(attempt->why(), true);
         if (!again->to) again->reserve = reserved;
+        // Nothing was kept, but the value now goes whole and may be taken: only that accept's own answer settles this acceptor.
+        for (auto& each : sent)
+          if (each.generation == at) each.refused.erase(node);
         ++outstanding;
         return send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->fingerprint}), at);
       }
