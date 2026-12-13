@@ -331,7 +331,10 @@
   meets an intent needs, a snapshot's floor included. `Agreement::txn_sweep()` finishes the records that owners
   died and left, and forgets the names of cleared ones: a host whose space has transactions calls it on every
   member after a start and now and again. `AgreementTuning::txn_cleared_batch` and `txn_cleared_max` bound the
-  cleared names a node keeps before it has them forgotten.
+  cleared names a node keeps before it has them forgotten. A transaction's record is laid once: where its first
+  lock cannot be told taken or not (its answers lost, or refused by only some replicas), the transaction ends
+  aborted, never `unknown`, with nothing written, and begun again it is a new and younger one. So contention on
+  the names of a transaction's first lock can abort it, and the caller begins it again.
 - Breaking: a register may hold a transaction's intent. `Registers` never shows one; a system that
   reads by `Agreement::read()` names that others transact on checks `agree::is_intent()`.
   Names beginning `0xFF 0x00 "dannan.txn/"` (`agree::reserved_prefix()`) are the transactions' records.

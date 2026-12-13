@@ -2498,6 +2498,10 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   uint64_t after = 0;
   // What resolves a part that names no register.
   Resolver resolver;
+  // Whether a try of the first lock has found this transaction's record: from then on one that is missing was
+  // decided and cleared. The transaction is one object, held by its steps and never copied, and the first
+  // lock's tries follow one another, so each sees what the last one found; no other part is tried before it.
+  std::shared_ptr<bool> record_seen = std::make_shared<bool>(false);
 
   // What a change or a read of one record found: where it stands and the record, or no state and
   // the outcome's reason.
@@ -2623,17 +2627,20 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   }
 
   // A change of `names` where `slot` is now served, which every later step of this transaction begins at.
-  void change(Slot slot, ReplicaSet set, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then) {
+  // `again`: as change_followed()'s.
+  void change(Slot slot, ReplicaSet set, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true) {
     const auto known = set.version;
-    Agreement::change_followed(core, space, slot, std::move(set), std::move(names), std::move(make), by, steps,
-                               [self = shared_from_this(), slot, known, then = std::move(then)](Outcome result, const ReplicaSet& ended) {
-                                 const auto& served = !result.committed && result.serving && result.serving->version > ended.version ? *result.serving : ended;
-                                 if (served.version > known) self->moved(slot, served);
-                                 then(std::move(result));
-                               });
+    Agreement::change_followed(
+        core, space, slot, std::move(set), std::move(names), std::move(make), by, steps,
+        [self = shared_from_this(), slot, known, then = std::move(then)](Outcome result, const ReplicaSet& ended) {
+          const auto& served = !result.committed && result.serving && result.serving->version > ended.version ? *result.serving : ended;
+          if (served.version > known) self->moved(slot, served);
+          then(std::move(result));
+        },
+        0, again);
   }
-  void change(size_t i, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then) {
-    change(parts[i].slot, ReplicaSet::of(parts[i].replicas, parts[i].version), std::move(names), std::move(make), by, std::move(then));
+  void change(size_t i, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true) {
+    change(parts[i].slot, ReplicaSet::of(parts[i].replicas, parts[i].version), std::move(names), std::move(make), by, std::move(then), again);
   }
   // Two steps may learn of moves out of order: the newest is kept.
   void moved(Slot slot, const ReplicaSet& set) {
@@ -2696,7 +2703,11 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   }
 
   // Lays this transaction's intent on each of the part's names, and on the first part the record,
-  // pending. Repeatable: an intent of its own is laid again as it is.
+  // pending. Repeatable, an intent of its own being laid again as it is, but for the laying of the record:
+  // that is done once. A record laid by a try that was not heard may have had its floor raised by a reader,
+  // been aborted, cleared and forgotten; a second would have no floor, and could commit below that reader.
+  // So where no record is found and an earlier try may have laid one, the transaction ends aborted. A try
+  // that every acceptor refused laid none, and is made again.
   void lock(size_t i) {
     auto names = parts[i].names;
     const bool carries_record = i == 0;
@@ -2705,11 +2716,23 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     pending.expiry_stamp = id.stamp() + options.lifetime;
     // Another transaction's intent on one of them, as the change last found it.
     auto theirs = std::make_shared<std::optional<Intent>>();
-    Change lay = [id = id, record_slot = home, carries_record, pending, theirs](std::span<const std::optional<Bytes>> values) {
+    Change lay = [id = id, record_slot = home, carries_record, pending, theirs, seen = record_seen](std::span<const std::optional<Bytes>> values) {
       Changed made;
       made.repeatable = true;
       theirs->reset();
       const auto count = values.size() - (carries_record ? 1 : 0);
+      // The record before the names: once it is decided, whoever has them now is no matter.
+      if (carries_record) {
+        const bool missing = !values.back();
+        if (missing ? *seen : decode_record(*values.back()).state != TxnState::pending) {
+          made.decline = true;
+          return made;
+        }
+        if (missing)
+          made.repeatable = false;
+        else
+          *seen = true;
+      }
       for (size_t n = 0; n < count; ++n) {
         if (values[n]) {
           if (auto held = decode_intent(*values[n])) {
@@ -2724,21 +2747,21 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
         }
         made.values.push_back(encode_intent(Intent{id, record_slot, values[n]}));
       }
-      if (carries_record) {
-        if (values.back() && decode_record(*values.back()).state != TxnState::pending) {
-          made.decline = true;
-          return made;
-        }
-        made.values.push_back(values.back() ? values.back() : std::optional<Bytes>(encode_record(pending)));
-      }
+      if (carries_record) made.values.push_back(values.back() ? values.back() : std::optional<Bytes>(encode_record(pending)));
       return made;
     };
-    change(i, std::move(names), std::move(lay), until, [self = shared_from_this(), i, theirs](Outcome result) { self->locked(i, *theirs, std::move(result)); });
+    change(
+        i, std::move(names), std::move(lay), until, [self = shared_from_this(), i, theirs](Outcome result) { self->locked(i, *theirs, std::move(result)); },
+        !carries_record);
   }
 
   void locked(size_t i, const std::optional<Intent>& theirs, Outcome result) {
     if (result.declined && theirs) return meet(i, *theirs);
     if (result.declined) return part_done(i, "'s record was aborted by another before it was locked");
+    // The change's outcome may be unknown, the transaction's is not: without a record laid there is no commit.
+    if (!result.committed && i == 0 && result.unknown)
+      return part_done(
+          i, " was not locked, and nothing of this transaction is written: its record is laid once, and an earlier try may have laid it (" + result.why + ")");
     if (!result.committed)
       return part_done(i, (looks[i] ? " holds a name another transaction had locked, and" : "") + std::string(" was not locked: ") + result.why);
     std::string why;
@@ -2846,7 +2869,9 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     return {};
   }
 
-  // Not committed, and never will be: told at once, then every name given back.
+  // Not committed, and never will be: told at once, then every name given back and the record cleared. Never
+  // unknown: the owner's own decide is all that writes a commit, and it was not sent, or was answered with
+  // the record already decided or gone. A lock still on its way lays nothing that commits.
   void give_up() {
     tell(out);
     resolve(TxnState::aborted, {});
@@ -3238,8 +3263,8 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
 };
 
 void Agreement::change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
-                                contract::TimePoint until, asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done,
-                                uint32_t moves) {
+                                contract::TimePoint until, asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done, uint32_t moves,
+                                bool again) {
   Outcome refused;
   // A record is another node's bytes, and a slot it names may be past the table here.
   if (slot >= core->table.slots) refused.why = "it is past this cluster's table of " + std::to_string(core->table.slots);
@@ -3250,12 +3275,13 @@ void Agreement::change_followed(const std::shared_ptr<Core>& core, const std::st
   if (!refused.why.empty()) return asio::post(executor, [done = std::move(done), refused = std::move(refused), set = std::move(set)] { done(refused, set); });
   const auto left = std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
   any_change_on(core, space, slot, names, set.nodes, set.version, make, {}, left, executor,
-                [core, space, slot, set, names, make, until, executor, done = std::move(done), moves](Outcome result) mutable {
-                  // Followed though it may have been taken where it was: every change made here is repeatable.
-                  const bool moved = !result.committed && !result.declined && result.serving && result.serving->version > set.version;
+                [core, space, slot, set, names, make, until, executor, done = std::move(done), moves, again](Outcome result) mutable {
+                  // Followed though it may have been taken where it was, unless the caller's change is not to be made twice.
+                  const bool moved =
+                      !result.committed && !result.declined && (again || !result.unknown) && result.serving && result.serving->version > set.version;
                   if (moved && moves < core->tuning.registers_moves && core->time->now() < until)
                     return change_followed(core, space, slot, *result.serving, std::move(names), std::move(make), until, std::move(executor), std::move(done),
-                                           moves + 1);
+                                           moves + 1, again);
                   done(std::move(result), set);
                 });
 }

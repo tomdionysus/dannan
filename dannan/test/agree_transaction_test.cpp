@@ -1244,6 +1244,220 @@ TEST(Snapshots, ACommitIsAboveEveryFloorItsRecordCarries) {
   EXPECT_GT(out->commit_stamp, snapshot);
 }
 
+// A transaction of node 0's on "a" in slot 0 and "b" in slot 1, whose first lock is taken by every acceptor
+// and heard by none: the owner waits out a first round of 4 s and tries again. Meanwhile node 1 reads at a
+// snapshot, takes the kept value, and aborts it. Cleared records are forgotten one at a time.
+struct FirstLockUnheard {
+  static constexpr uint64_t snapshot = 5'000'000;
+  static constexpr uint64_t first_round_ms = 4000;
+  Txn t;
+  Intent ours;
+  uint64_t began = 0;
+  std::optional<TxnOutcome> out;
+  std::optional<std::string> resolved;
+
+  explicit FirstLockUnheard(uint64_t seed) : t(seed) {
+    t.cluster.tuning_for = [](size_t) {
+      Agreement::Tuning tuning;
+      tuning.txn_cleared_batch = 1;
+      tuning.first_round = std::chrono::milliseconds(first_round_ms);
+      return tuning;
+    };
+    for (size_t i = 0; i < t.cluster.size(); ++i) t.cluster.restart(i);
+    EXPECT_TRUE(t.set(1, 0, bytes("a"), bytes("1")).committed);
+    EXPECT_TRUE(t.set(1, 1, bytes("b"), bytes("2")).committed);
+    // The answers those writes did not wait for, gone by.
+    pass(100);
+    // The first promise from another node is the majority: from then on the owner hears nobody.
+    t.cluster.altered = [this](size_t to, net::MessageType type, net::Bytes answer) {
+      if (to != 0 && type == net::message::agree_prepare && !decode_prepare_answer(answer).refused)
+        for (const size_t from : {1, 2}) t.cluster.block(from, 0);
+      return answer;
+    };
+    began = t.world.now_ms();
+    t.cluster.agreement(0).transact(
+        Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[this] { return ++t.clock; }, 60'000},
+        [](const auto&) { return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false}; }, 20000ms, t.world.io.get_executor(),
+        [this](TxnOutcome o) { out = std::move(o); }, [this](std::string why) { resolved = std::move(why); });
+    t.world.run_until([&] { return !record_in(t.cluster, 1, 0).empty() && !record_in(t.cluster, 2, 0).empty(); }, 4'000'000);
+    pass(100);
+    t.cluster.altered = {};
+    t.cluster.unblock_all();
+    const auto name = record_in(t.cluster, 1, 0);
+    EXPECT_FALSE(name.empty()) << "the first lock was not taken";
+    if (!name.empty()) std::copy(name.end() - 40, name.end(), ours.id.bytes.begin());
+    EXPECT_EQ(told([&](auto done) {
+                t.cluster.agreement(1).txn_state(Cluster::space, ours, t.cluster.genesis().nodes, 0, 5000ms, t.world.io.get_executor(), done, snapshot);
+              }),
+              TxnState::pending);
+    EXPECT_EQ(told([&](auto done) {
+                t.cluster.agreement(1).txn_revoke(Cluster::space, ours, t.cluster.genesis().nodes, 0, 5000ms, t.world.io.get_executor(), done);
+              }),
+              TxnState::aborted);
+  }
+
+  void pass(uint64_t ms) {
+    bool there = false;
+    t.world.after(ms, [&] { there = true; });
+    t.world.run_until([&] { return there; }, 4'000'000);
+    EXPECT_TRUE(there);
+  }
+  template <class Ask>
+  std::optional<TxnState> told(Ask&& ask) {
+    std::optional<std::optional<TxnState>> state;
+    ask([&](std::optional<TxnState> found, TxnRecord, Outcome) { state = found; });
+    t.world.run_until([&] { return state.has_value(); }, 4'000'000);
+    EXPECT_TRUE(state);
+    return state.value_or(std::nullopt);
+  }
+  // How many replicas keep anything of its record's name, a cleared one included.
+  size_t keep_its_name() {
+    size_t held = 0;
+    for (size_t i = 0; i < t.cluster.size(); ++i)
+      t.cluster.store(i).each_name(
+          [&](Slot slot, const std::string& name, const AcceptorState&) { held += slot == 0 && Name(name.begin(), name.end()) == record_name(ours.id); });
+    return held;
+  }
+  // Its intents given back, its record cleared, and the name forgotten by every replica.
+  void finish_and_forget() {
+    EXPECT_EQ(told([&](auto done) {
+                t.cluster.agreement(1).txn_finish(Cluster::space, ours, t.part(0, {bytes("a")}), {}, 0, 5000ms, t.world.io.get_executor(), done);
+              }),
+              TxnState::aborted);
+    t.world.run_until([&] { return keep_its_name() == 0; }, 4'000'000);
+    EXPECT_EQ(keep_its_name(), 0u);
+  }
+  bool tried_again() const { return t.world.now_ms() >= began + first_round_ms; }
+
+  // The reader took the kept values at `snapshot`, so it may not commit at or below it. It was aborted, and its
+  // owner is told so: nothing of it is unknown.
+  void ends_aborted() {
+    t.world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+    ASSERT_TRUE(out && resolved);
+    EXPECT_TRUE(!out->committed || out->commit_stamp > snapshot) << "committed at " << out->commit_stamp << ", below a snapshot read at " << snapshot;
+    EXPECT_FALSE(out->committed);
+    EXPECT_FALSE(out->unknown) << out->why;
+    EXPECT_EQ(*resolved, "");
+  }
+};
+
+// The lock tried again, its record forgotten: it must not lay a new one, whose floor would be zero.
+TEST(Snapshots, AFloorOutlivesItsForgottenRecord) {
+  FirstLockUnheard order(137);
+  order.finish_and_forget();
+  ASSERT_FALSE(order.tried_again());
+  order.ends_aborted();
+  EXPECT_EQ(order.t.get(0, bytes("a")), bytes("1"));
+  EXPECT_EQ(order.t.get(1, bytes("b")), bytes("2"));
+}
+
+// The same, and another transaction has the name when it is tried again.
+TEST(Snapshots, AFloorOutlivesItsForgottenRecordWhenAnotherHoldsTheName) {
+  FirstLockUnheard order(138);
+  order.finish_and_forget();
+  const Intent theirs{TxnId::of(10, node(7), node(7)), 2, bytes("1")};
+  ASSERT_TRUE(order.t.set(1, 0, bytes("a"), encode_intent(theirs)).committed);
+  ASSERT_FALSE(order.tried_again());
+  order.ends_aborted();
+}
+
+// Its record is still there, aborted, when it is tried again and meets an older live transaction's intent; and is
+// forgotten before that one ends.
+TEST(Snapshots, AFloorOutlivesARecordForgottenWhileItsOwnerWaits) {
+  FirstLockUnheard order(139);
+  auto& t = order.t;
+  const Intent theirs{TxnId::of(10, node(7), node(7)), 2, bytes("1")};
+  TxnRecord live;
+  live.expiry_stamp = 900'000'000;
+  ASSERT_TRUE(t.set(1, 2, record_name(theirs.id), encode_record(live)).committed);
+  ASSERT_TRUE(t.set(1, 0, bytes("a"), encode_intent(theirs)).committed);
+  ASSERT_FALSE(order.tried_again());
+  order.pass(order.began + FirstLockUnheard::first_round_ms + 500 - t.world.now_ms());
+  order.finish_and_forget();
+  live.state = TxnState::aborted;
+  ASSERT_TRUE(t.set(1, 2, record_name(theirs.id), encode_record(live)).committed);
+  order.ends_aborted();
+}
+
+// The slot has moved when it is tried again: followed to the new set, where nothing is known of the first try.
+TEST(Snapshots, AFloorOutlivesItsForgottenRecordInASlotThatMoved) {
+  FirstLockUnheard order(140);
+  order.finish_and_forget();
+  order.t.move(1, 0, order.t.cluster.genesis().nodes);
+  ASSERT_FALSE(order.tried_again());
+  order.ends_aborted();
+}
+
+// A first lock that every acceptor refused laid no record, so it is made again and commits; above the floor
+// that a reader raises in the record it then lays.
+TEST(Snapshots, AFirstLockRefusedEverywhereIsMadeAgain) {
+  Txn t(141);
+  ASSERT_TRUE(t.set(1, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(1, 1, bytes("b"), bytes("2")).committed);
+  bool there = false;
+  t.world.after(100, [&] { there = true; });
+  t.world.run_until([&] { return there; }, 4'000'000);
+  // Once one other acceptor has promised, and before its promise arrives, a proposer that then goes promises
+  // above it at all three. The owner's own acceptor, served without the network, refuses its accept at once;
+  // the others when it arrives.
+  Prepare above;
+  above.set = t.cluster.genesis();
+  above.slot = 0;
+  above.ballot = Ballot{1'000'000, t.cluster.id(1), {}};
+  above.names = {bytes("a")};
+  const net::Message higher{
+      net::message::agree_prepare, encode(PrepareMessage{Cluster::space, above, table_fingerprint(Cluster::slots, t.cluster.genesis())}), {}};
+  size_t promised = 0;
+  size_t higher_promised = 0;
+  size_t refused = 0;
+  t.cluster.altered = [&](size_t, net::MessageType type, net::Bytes answer) {
+    if (type == net::message::agree_prepare && !decode_prepare_answer(answer).refused && ++promised == 1)
+      for (const size_t at : {0, 1, 2}) {
+        const auto count = [&higher_promised](net::Message m) {
+          if (!net::refusal_of(m) && !decode_prepare_answer(m.payload).refused) ++higher_promised;
+        };
+        if (auto now = t.cluster.agreement(at).serve_request(t.cluster.id(1), higher, count)) count(std::move(*now));
+      }
+    if (type == net::message::agree_accept && decode_accept_answer(answer).refused) ++refused;
+    return answer;
+  };
+  std::optional<TxnOutcome> out;
+  std::optional<std::string> resolved;
+  bool computed = false;
+  t.cluster.agreement(0).transact(
+      Cluster::space, {t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, {[&] { return ++t.clock; }, 60'000},
+      [&](const auto&) {
+        for (const size_t to : {1, 2}) t.cluster.block(0, to);
+        computed = true;
+        return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false};
+      },
+      10000ms, t.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+  t.world.run_until([&] { return computed || out.has_value(); }, 4'000'000);
+  EXPECT_EQ(higher_promised, 3u);
+  EXPECT_EQ(refused, 2u) << "both others refused the first try";
+  ASSERT_TRUE(computed) << (out ? out->why : "no answer");
+  auto name = record_in(t.cluster, 1, 0);
+  if (name.empty()) name = record_in(t.cluster, 2, 0);
+  ASSERT_FALSE(name.empty());
+  Intent met;
+  std::copy(name.end() - 40, name.end(), met.id.bytes.begin());
+  constexpr uint64_t snapshot = 5'000'000;
+  std::optional<TxnState> state;
+  t.cluster.agreement(1).txn_state(
+      Cluster::space, met, t.cluster.genesis().nodes, 0, 5000ms, t.world.io.get_executor(), [&](std::optional<TxnState> s, TxnRecord, Outcome) { state = s; },
+      snapshot);
+  t.world.run_until([&] { return state.has_value(); }, 4'000'000);
+  ASSERT_EQ(state, TxnState::pending);
+  ASSERT_FALSE(out) << "decided before the reader came";
+  t.cluster.unblock_all();
+  t.world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out && resolved);
+  EXPECT_TRUE(out->committed) << out->why;
+  EXPECT_GT(out->commit_stamp, snapshot);
+  EXPECT_EQ(*resolved, "");
+  EXPECT_EQ(t.get(0, bytes("a")), bytes("3"));
+}
+
 // And above what its function says it must follow, a stamp nothing can follow being refused.
 TEST(Snapshots, ACommitIsAboveWhatItsFunctionReadAfter) {
   Txn t(78);

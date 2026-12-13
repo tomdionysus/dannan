@@ -571,7 +571,9 @@ class DANNAN_API Agreement {
   /// is followed there at every step (`TxnOutcome::moved`), up to AgreementTuning::registers_moves. A part
   /// that cannot be locked, or an `fn` that declines, throws, or answers the wrong shape or a value that is
   /// itself an intent, aborts it: the caller is told why, and every name goes back to the value its intent
-  /// kept.
+  /// kept. So does a first lock whose answers were lost, or which only some replicas refused, when it cannot
+  /// be told afterwards whether it was taken: the record is laid once, and never again without the floor a
+  /// reader may have left in it (txn_state()).
   ///
   /// `TxnOutcome::unknown`: the record could not be read after a commit of it was tried. The record
   /// says which way it went until it is cleared, and nothing does after. A caller that may try again
@@ -581,7 +583,8 @@ class DANNAN_API Agreement {
   /// the lock is tried again, within the deadline. While it is live, the older of the two wins, by their
   /// ids: an older one aborts the younger at once (txn_revoke()), and a younger one waits. So two that
   /// want each other's names never wait for each other. One aborted so is told it was, and may begin
-  /// again. An intent or a record this build cannot read aborts this one, saying so.
+  /// again: as a new transaction, younger than it was, since an id is its stamp at begin. An intent or a record this build cannot read aborts this one, saying
+  /// so.
   ///
   /// Refused at once: a part whose set excludes this node, more than `max_txn_parts` parts, and a part of
   /// more than `max_names` names (one fewer in the first, beside the record). All the new values go in one
@@ -829,11 +832,12 @@ class DANNAN_API Agreement {
                        std::function<void()> task);
   static void catch_up_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                           uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
-  // A change that bears repeating, on `set` and again on each newer set a refusal names, up to
-  // tuning.registers_moves; told the outcome and the set it ended on.
+  // A change, on `set` and again on each newer set a refusal names, up to tuning.registers_moves; told the
+  // outcome and the set it ended on. `again`: it bears repeating, so it is made on the newer set even when it
+  // may have been taken where it was; else it then ends there, its outcome unknown.
   static void change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
                               contract::TimePoint until, boost::asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done,
-                              uint32_t moves = 0);
+                              uint32_t moves = 0, bool again = true);
   static Change identity_change();
   // Starts anti-entropy's rounds for a space just served.
   static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);

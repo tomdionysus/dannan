@@ -16,6 +16,7 @@
 
 #include "dannan/agree/registers.h"
 #include "dannan/agree/transaction.h"
+#include "dannan/agree/wire.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 
 namespace dannan::agree {
@@ -502,28 +503,74 @@ TEST(RegistersTxn, ATransactionLearnsWhereItsSlotsAre) {
   EXPECT_EQ(again.values.at(1), bytes("++"));
 }
 
-// Changes and transactions of the same names from every node at once: each that commits is in every name
-// it changed, once.
+// Changes and transactions of the same names from every node, crossing: each that commits is in every name
+// it changed, once. Node 0's first lock, of a and its record (slot 0), is promised by its own acceptor and by
+// node 1's, and taken by its own; the accepts to nodes 1 and 2 wait on the way. Node 1's crossing transaction
+// fetches a from node 0's acceptor and builds on node 0's lock; from then on it reaches node 0 no more, and
+// settles node 0's record with node 2 alone, not built on it. Node 2's change of a follows. Tried again, the
+// first lock finds its accept under a and not under its record: it cannot tell whether its record was laid,
+// and a record is laid once, so node 0's transaction ends aborted, not unknown, and nothing of it is written.
 TEST(RegistersTxn, ChangesAndTransactionsOfTheSameNamesAllCount) {
-  for (uint64_t seed = 400; seed < 420; ++seed) {
-    Bench t(seed);
-    auto transacting = t.on(0);
-    auto crossing = t.on(1);
-    auto changing = t.plain(2);
-    std::array<std::optional<Outcome>, 3> out;
-    const auto into = [&](size_t i) { return [&out, i](Outcome o) { out[i] = std::move(o); }; };
-    transacting.transact({a, b}, all_appended, 10000ms, t.executor(), into(0));
-    crossing.transact({b, a}, all_appended, 10000ms, t.executor(), into(1));
-    changing.change(a, appended, 10000ms, t.executor(), into(2));
-    t.world.run_until([&] { return out[0] && out[1] && out[2]; }, 8'000'000);
-    ASSERT_TRUE(out[0] && out[1] && out[2]) << seed;
-    EXPECT_TRUE(out[0]->committed) << seed << ": " << out[0]->why;
-    EXPECT_TRUE(out[2]->committed) << seed << ": " << out[2]->why;
-    const size_t both = size_t(out[0]->committed) + size_t(out[1]->committed);
-    auto reading = t.plain(2);
-    EXPECT_EQ(t.read(reading, a).values.at(0), Bytes(both + size_t(out[2]->committed), '+')) << seed;
-    EXPECT_EQ(t.read(reading, b).values.at(0), Bytes(both, '+')) << seed;
-  }
+  Bench t(400);
+  auto transacting = t.on(0);
+  auto crossing = t.on(1);
+  auto changing = t.plain(2);
+  std::array<std::optional<Outcome>, 3> out;
+  const auto into = [&](size_t i) { return [&out, i](Outcome o) { out[i] = std::move(o); }; };
+  const auto settle = [&] {
+    bool there = false;
+    t.world.after(100, [&] { there = true; });
+    t.world.run_until([&] { return there; }, 4'000'000);
+  };
+  bool promised = false;
+  bool fetched = false;
+  size_t refused = 0;
+  t.cluster.altered = [&](size_t to, net::MessageType type, net::Bytes answer) {
+    // Node 1's promise lets node 0 send its accept, which waits on the way to node 1.
+    if (type == net::message::agree_prepare && to == 1 && !promised && !decode_prepare_answer(answer).refused) {
+      promised = true;
+      t.cluster.hold(0, 1);
+    }
+    // Node 0 gives node 1 the value under its lock; that answer arrives, and nothing between them after it.
+    if (type == net::message::agree_fetch && to == 0 && promised && !fetched) {
+      fetched = true;
+      t.cluster.unblock_all();
+      t.cluster.block(1, 0);
+      t.cluster.block(2, 0);
+    }
+    if (type == net::message::agree_accept && to == 1 && decode_accept_answer(answer).refused) ++refused;
+    return answer;
+  };
+  t.cluster.hold(0, 2);
+  transacting.transact({a, b}, all_appended, 10000ms, t.executor(), into(0));
+  ASSERT_TRUE(t.world.run_until([&] { return promised; }, 4'000'000));
+  settle();
+
+  t.cluster.block(1, 2);
+  crossing.transact({b, a}, all_appended, 10000ms, t.executor(), into(1));
+  ASSERT_TRUE(t.world.run_until([&] { return out[1].has_value(); }, 8'000'000));
+  EXPECT_TRUE(fetched) << "node 1 fetched a from node 0";
+  changing.change(a, appended, 10000ms, t.executor(), into(2));
+  ASSERT_TRUE(t.world.run_until([&] { return out[2].has_value(); }, 8'000'000));
+  EXPECT_FALSE(out[0]) << out[0]->why;
+
+  t.cluster.unblock_all();
+  refused = 0;
+  t.cluster.release(0, 1);
+  t.cluster.release(0, 2);
+  ASSERT_TRUE(t.world.run_until([&] { return out[0].has_value(); }, 8'000'000));
+  t.cluster.altered = nullptr;
+  EXPECT_EQ(refused, 1u) << "node 1 refused the first try";
+  EXPECT_TRUE(out[1]->committed) << out[1]->why;
+  EXPECT_TRUE(out[2]->committed) << out[2]->why;
+  EXPECT_FALSE(out[0]->committed);
+  EXPECT_FALSE(out[0]->unknown) << out[0]->why;
+  EXPECT_NE(out[0]->why.find("nothing of this transaction is written"), std::string::npos) << out[0]->why;
+  const size_t both = size_t(out[0]->committed) + size_t(out[1]->committed);
+  t.quiet();
+  auto reading = t.plain(2);
+  EXPECT_EQ(t.read(reading, a).values.at(0), Bytes(both + size_t(out[2]->committed), '+'));
+  EXPECT_EQ(t.read(reading, b).values.at(0), Bytes(both, '+'));
 }
 
 // A change that was taken before the lock was laid over it, its answers lost: it is in the value the lock
