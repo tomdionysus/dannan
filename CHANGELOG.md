@@ -6,6 +6,20 @@
   0.15.0 together: one left on 0.14 or earlier is refused, and refuses (docs/upgrading.md). Session keys come from
   X25519MLKEM768 and HKDF-SHA384. A node proves itself by an ML-DSA-65 certificate or the cluster key
   (HMAC-SHA384), both in the one version. Frames are sealed with AES-256-GCM as before.
+- Fixed, data loss: moving a slot lost the value of every name holding a byte of 0x80 or more, where `char` is
+  signed: x86-64 Linux, and Macs of either kind. arm64 Linux is not affected. In every release from 0.9.0 to
+  0.14.2. Transaction records have such names, as do names in UTF-8 beyond ASCII, hashes and binary keys.
+  - Which node counts: the one that carries the names, which is the one that asked for the move
+    (`Registers::found_on()`, `Agreement::transfer()`) or any whose own call on the slot met the move
+    unfinished and finished it. One such node in a cluster of arm64 ones is enough.
+  - In those releases nothing in Dannan starts a move by itself: only a program's call to one of those two does.
+    A cluster whose programs make neither call has lost nothing to this.
+  - A lost name reads as one never written. It can be neither told apart for certain nor read back through
+    Dannan: the move replaces the value on the old set's nodes as well. Restore it from a backup, or from the
+    program's own records. If a loss is suspected, keep the store of any node that was down or cut off during
+    the move, and do not wipe it: it may still hold the value.
+  - Until every node that runs the agreement has this fix, or is arm64 Linux, move no slots from any node.
+    Where one must be moved, take a backup first.
 - Breaking: `Node(io, ports, config)` takes a `dannan::Ports` (`dannan/ports.h`), which the root builds
   and keeps alive past the node: the steady clock, the wall clock, the environment, the files, the log
   and the `crypto::Suite`. `NodeConfig::time`, `wall` and `log` are gone.

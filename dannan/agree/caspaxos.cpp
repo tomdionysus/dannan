@@ -894,13 +894,13 @@ std::optional<Accept> Attempt::transfer_accept() {
   };
   for (size_t at = 0; at < _answers.size(); ++at)
     if (vouches(at))
-      for (const auto& name : _answers[at].names) by_name.try_emplace(std::string(name.begin(), name.end()));
-  for (auto& [key, states] : by_name)
-    for (const auto& answer : _answers) {
-      NameState state;
-      for (size_t i = 0; i < answer.names.size(); ++i)
-        if (answer.names[i].size() == key.size() && std::equal(answer.names[i].begin(), answer.names[i].end(), key.begin())) state = answer.states[i];
-      states.push_back(std::move(state));
+      for (const auto& name : _answers[at].names) by_name.try_emplace(std::string(name.begin(), name.end()), _answers.size());
+  // Each state is filed under its own name, found the one way: a name that is carried cannot go without it.
+  for (size_t at = 0; at < _answers.size(); ++at)
+    for (size_t i = 0; i < _answers[at].names.size(); ++i) {
+      const auto& name = _answers[at].names[i];
+      const auto held = by_name.find(std::string(name.begin(), name.end()));
+      if (held != by_name.end()) held->second[at] = _answers[at].states[i];
     }
   _names.clear();
   _per_name.clear();

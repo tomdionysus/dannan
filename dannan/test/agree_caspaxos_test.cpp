@@ -973,6 +973,25 @@ TEST(Reconfiguration, ATransferMovesEveryNameAndRefusesTheOldSet) {
   EXPECT_EQ(text(*read.values()[2]), "new");
 }
 
+// A name is bytes, whatever they are: a move carries one of 0x80 or more where char is signed (x86-64 Linux,
+// any Mac) as where it is not (arm64 Linux). The gate runs the suite with -fsigned-char to see the first.
+TEST(Reconfiguration, ATransferCarriesANameOfAnyBytes) {
+  Acceptors acceptors;
+  std::vector<Name> names;
+  for (int byte = 0; byte < 256; ++byte) names.push_back(Name{static_cast<uint8_t>(byte)});
+  names.push_back(Name{'a', 0x80, 'b'});
+  names.push_back(Name{0xC3, 0xA9});
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), names, put("x")).phase(), Attempt::Phase::committed);
+  const auto next = ReplicaSet::of({node(2), node(3), node(4)}, 2);
+  ASSERT_EQ(move(acceptors, three, next, node(2), ballot(2, 2)).phase(), Attempt::Phase::committed);
+  const auto read = run(acceptors, next, node(4), ballot(3, 4), names, identity_change());
+  ASSERT_EQ(read.phase(), Attempt::Phase::committed);
+  for (size_t i = 0; i < names.size(); ++i) {
+    ASSERT_TRUE(read.values()[i]) << "lost by the move: name " << i;
+    EXPECT_EQ(text(*read.values()[i]), "x") << i;
+  }
+}
+
 // A committed move made again, by a proposer that did not hear it was: what was written since is on
 // the new set alone, here on its two joining nodes, and the move made again keeps it.
 TEST(Reconfiguration, AMoveMadeAgainKeepsAWriteOnlyTheJoiningNodesHold) {
