@@ -1,189 +1,35 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-11, 15:36Z by the build machines' clock.
+Last updated: 2026-12-13, 13:50Z by the build machines' clock. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
-**First: the 0.15.0 tag, main's push and all packaging WAIT on two mends (2026-12-11): the moved names, below, and a transaction's lost floor
-(order 87, under "No proof by repetition").** The relayed calls no longer hold
-the tag (COMPLETED.md).
-
-**A slot's move loses every name that holds a byte of 0x80 or more, where `char` is signed.** Cause found by reading, 2026-12-11.
-- `Attempt::transfer_accept()` (`dannan/agree/caspaxos.cpp:902`) compares an answer's name, `uint8_t`, with a map's key, `char`. Signed, such
-  a byte never compares equal, the state stays empty, and the move carries the name as never accepted: its value is lost to the new set.
-- Signed on x86-64 Linux and on Macs of either kind, unsigned on arm64 Linux. Every
-  transaction record is hit (its name begins with 0xFF), and any user name that is not ASCII: UTF-8, hashes, binary keys.
-- Introduced by 635139b9 (2026-11-15): in every release from 0.9.0 to 0.14.2, the amd64 packages on apt included, and in develop.
-- It explains the four tests that fail on x86-64 in develop's CI run 48789448212:
-  `Stepwise.AMovedRecordIsFollowed`, `Sweep.ASlotIsSweptByTheNodesThatServeIt`, `Moves.ASlotMovedBetweenTheLockAndTheDecideIsFollowed`,
-  `Moves.ADeadOwnersRecordIsFoundWhereItsSlotWent`. They are right and do not change. The gate ran on arm64 alone and could not see it.
-- Of the projects on Dannan only Mimir runs the agreement, on arm64 Linux, and it calls neither `found_on()` nor `transfer()` (the coordinating
-  session's search; Mimir is asked to confirm). In the 0.14.2 tag nothing in the library starts a move but those two calls, read and searched
-  there: `Agreement::transfer()` has one caller, `Registers::found_on()`, which has none, and a call that meets an unfinished move only finishes
-  it. So no released program of ours can meet the fault; the packages are public, so others may. In 0.15.0 `Admission` starts moves: there the
-  mend is a condition of the tag. The three live nodes are arm64 too, so it cannot have touched them; it has told every session, and no amd64
-  package of 0.9.0 to 0.14.2 is built or signed meanwhile.
-- **Red as expected (2026-12-11, 14:11Z):** develop's code and two new tests with `-fsigned-char` on arm64, the whole suite once: 1949 of
-  1955 pass; the six that fail are the two new tests (`Reconfiguration.ATransferCarriesANameOfAnyBytes`,
-  `Registers.NamesOfAnyBytesLastThroughAMoveAndARestart`: 130 of 258 names lost, each one that
-  holds a byte of 0x80 or more: 128 by the first byte and two longer ones; still lost after a restart) and the four
-  above. Log: `/root/dannan-move-red.log` on build-1.
-- **Green with the mend (14:16Z):** the whole suite once with `-fsigned-char` on build-1: 1955 of 1955. The mend is committed on its branch,
-  `fix/move-high-bytes` (23a2a28b, `build/wt-move`), and not pushed.
-- **Both-ways comparison ended (14:46Z):** all 123 library files compiled with a signed and an unsigned `char`, without optimisation (with it, the
-  compiler's widening of a char that is only copied drowns the list). 407 functions differ: 133 of our own lines in 26 files, and 329 library
-  functions or groups. `dannan/agree/` has none of our lines on the list. Result: `build/wt-move/build/char-sign-final.txt`.
-  - Our 133 lines are read: each compares with an ASCII constant, copies a char, or casts it to `unsigned char` first. Harmless. The constant data told
-    as different in five files is the compiler's own numbering of its constants (`C.77.0` against `C.76.0`), seen in the part printed for each.
-  - The comparison was tried on the old `caspaxos.cpp`: it finds the fault, but as the library's
-    `std::__equal<false>::equal<unsigned char const*, char const*>`, not as our line 902. So our lines alone prove nothing, and the library's
-    functions are read too. No other file has a compare that mixes the two types.
-  - The library's places are all read too (the standard library, Beast, Asio, Boost.JSON and its SSE2 code, which only x86-64 compiles and so was
-    read, not compared): harmless. One depends on the sign and cannot be reached by us: Boost.JSON's `detail/charconv/detail/parser.hpp:94` takes
-    a byte of 0xBB at a number's start for 0 where `char` is signed; its one caller is under precise number parsing, which we never ask for, and
-    hands it only text already scanned as a number. What was read in each file: `build/wt-move/build/char-sign-read.md`.
-- **Still to come before develop, on build-1** (claim "debs", `/root/dannan-move`): the plain arm64 build is whole (268 of 268); its suite was stopped
-  before it began, at the coordinating session's word. The floor's test and mend are built in the same tree, and the whole suite
-  runs once, on the final code. No second `-fsigned-char` run and no sanitizers on the Pis. The changed files pass the format check.
-- **Decided (the coordinating session, 2026-12-11):** one whole-suite run with `-fsigned-char` on a Pi stands in for x86-64 here, as it showed the
-  four CI failures on arm64; it is a step of every gate from now on. If all is clean, 0.15.0 goes on without another word: main and the tag to
-  GitHub only until the forge is released, and the packages made again.
-- **Lost values, by reading, to be shown in a test:** the move's accept goes to the old set as well and carries the name with no value, so every
-  replica that takes it, the old set's included, replaces its copy at the move's ballot. Only one that missed the accept (down, or cut off) still
-  has the value, and no read of Dannan's returns it. A lost name is left as a state with no value and a zero `changed_at`, which
-  a name only ever read, never written, has too. So they cannot be brought back from the replicas in general; a backup or the host's own store can.
-- **Who sets it off, by reading:** the node that carries the names, which is the one that asked for the move or any node whose own call meets the
-  move unfinished and finishes it (`agreement.cpp:1246-1253`, then 1009). One node with a signed `char` among others is enough. The library moves
-  slots only when a host calls `found_on()` or `transfer()`, and, unreleased, through `Admission`.
-- **Until the mend, the advice:** move no slots, from any node, while any node running the agreement has a signed `char`; a backup first if one must
-  be moved. Keep, not wipe, the store of a node that was down or cut off during a move. A loss can be neither detected for certain nor read back.
-- **The mend's shape:** each answer's state is filed under its own name in the string-keyed map, so no second comparison of bytes is left and a
-  name read cannot come out without its state. An acceptor cannot object: it may rightly hold a value no majority took.
-- **The rest of the family:** the pattern search of `dannan/` outside the tests, `examples/` and `tools/` is done: line 902 is the only mixed
-  comparison it found, and no ordering found differs between machines. The comparison above is the check of that.
-- **CI on develop (fb71a36c) has ended:** the six x86-64 jobs that run the suite fail, each on the same four tests and no others (1949 of 1953);
-  every arm64 job passed.
-- The coordinating session has been told all of this, the green signed run and the comparison's list included (2026-12-11); it is still to be told of
-  the plain suite and the hosted jobs.
-- Then the maintainer is asked whether 0.14.3 is made for it; recommended, as 0.15.0 needs a whole cluster to restart. The ML-DSA widening and
-  the counters' mend go in it only if they do not lengthen its gate.
-
-**In progress:**
-- **0.15.0 is on develop and on GitHub (fb71a36c, 13:10Z)**, its tree the gated branch's; its CI run 48789448212 failed on x86-64, see the top of this file. The gate
-  passed whole on c8eda8e's code (COMPLETED.md).
-- **Main is merged on this machine only** (53315683, `build/wt-main`); the merge is made again once the mend is on develop. Neither it nor a tag
-  is pushed.
-
-**Next, in order:**
-1. Order 87's test, red; the paragraph to the coordinating session; its mend; the whole suite once on the final code. Then both mends on develop,
-   as two commits; CI green there, read to its end. Then the question to the maintainer about 0.14.3.
-2. Main and the annotated tag `0.15.0` pushed to GitHub; CI and CodeQL read to their ends on main; the run list looked at once for
-   Dependabot's own runs.
-3. The arm64 packages, built again from the commit to be tagged (those of 53315683 built clean at 13:33Z and are thrown away, as the tree
-   changes). Staged in `../tomcully-apt/incoming/dannan/0.15.0/`, and tried with
-   `build/wt-land/build/packages-trial.sh 0.15.0` and `upgrade-trial.sh`, and `build/kept-ceiling/sealed/`. The amd64 ones by
-   `packages.yml`, started by hand with the version once main has it. Their sha256s to the coordinating session.
-4. The gate report and the tag note (`build/wt-land/build/gate-report-0.15.0.md`, `tag-note-0.15.0.md`; new ids in both, the tag's and the
-   packages' lines left to fill) sent; the tag's message is `build/tag-msg-0.15.0.txt`; the maintainer flagged to publish apt.
-5. The forge, only at the coordinating session's word (its nodes are in maintenance): no local ref at an old id, `build/rewrite/push.py
-   forge`, then `--do`; then develop, main and the tag on top. A fresh clone searched with `names.py`; checkout-7 compared again.
-6. Merged branches removed from both servers, `feature/crypto-ports` among them.
-
-**No proof by repetition (the maintainer, 2026-12-11, to all agents, relayed):** "bullshit brute force 1000 run testing is poor engineering and
-will not be tolerated." A race is found by reading and shown by a test that forces it; where it cannot be forced, the missing seam is the work.
-A first search of our tests (loops named by round, attempt or seed; others not yet looked for). No gate script reruns a test.
-- **Real races run in rounds and not forced, to be made forced tests, each red without its rule:** `Completion.AFinishRacingTheDeadlineAnswersExactlyOnce`
-  (200), `Client.SimultaneousDialsSettleOnTheLowerIdsSession` (5), `Client.ACallInASimultaneousConnectComesThrough` (10),
-  `Session.ClosingFromAnotherThreadMidTransferIsSafe` (20), the churn test at `node_test.cpp:355` (12),
-  `Node.ARestartOnASharedIoContextLeavesNothingBehind` (3); `Hlc.ManyThreadsGetDistinctStampsEachIncreasing` (8 threads, 20,000 each).
-- **Sweeps over seeds in the simulations** (each seed another fixed order of messages and faults, the same every time):
-  `Agreement.RacingProposersNeverBothWin` (3000), the rest 4 to 150. They give way to named orders: asked by another project about the
-  same kind of test, the maintainer said "No, do some actual engineering please" (relayed by the coordinating session, 2026-12-11).
-  - One order for each case of the protocol, red with its rule taken out: each rule that keeps two proposers from both winning; each point
-    where a message is lost, doubled, late or overtaken; each restart between a promise and an accept; a move met half done; a member
-    added or gone in between. A rule that no order turns red without is itself a finding, and is told.
-  - The list of orders goes to the coordinating session before any is written. Its draft is
-    [`2026-12-11-named-orders.md`](2026-12-11-named-orders.md): the protocol's core is listed (54 orders, accepted by the
-    coordinating session as the plan). The runtime's are drafted, `agreement.cpp` and `admission.cpp` read whole, with isolation, the node simulations, the decided store, merge writes and the checkers (55 to 134).
-    Order 78 (a recovery that meets a slot's second move unsettled) may be red on the code as it is: by
-    reading, the recovery fails at its deadline and loses nothing. **Agreed with the coordinating session: it does not hold 0.15.0;** it is a known limit in the changelog and the first
-    test after the tag, red before any mend, ending with the node voting again. Order 87 is read (below).
-    Order 120 finds a rule of the test fixtures stricter than the contract (`fixtures/sim/durability.h`, a decided loss); the product is right.
-    All of it is sent, and accepted as the shape of the work after the tag. Its three more orders, 132 to 134, are added. On order 120: not on reasoning
-    alone; first one forced order in which correct code loses a `decided` value after a majority lost power with one of them synced, and
-    one beside it, with less than a majority down, that the checker must still catch. On order 114 it asks: how much later is a peer known only
-    through gossip dropped, is that bounded and written anywhere, and can a roster read meanwhile name a dead node as active. **Not yet answered.**
-  - **Order 87 is a hole in the contract, by reading, not yet shown by a test (2026-12-11, 15:17Z). New with 0.15.0, as transactions are.**
-    `txn_state(..., at)` promises that a transaction whose floor it raised commits, if it does, above `at` (`agreement.h:604`). The order that breaks
-    it: a first part's lock is taken but its answers are lost; a reader at S raises the record's floor and takes the kept value; an older transaction
-    aborts ours, gives the names back and clears the record, whose name is then forgotten; the same lock, tried again, lays a new record
-    with floor 0 and may commit below S, if S is ahead of the owner's clock. A reader at S then sees one part old and another new.
-    - Short of the forgetting it is caught: every name's ancestry still holds the first accept, so the retry lays nothing and `locked()` finds its
-      intent taken back. A forgotten name has no ancestry, the answer is `Earlier::unknown`, and a repeatable change goes on (`caspaxos.cpp:838`).
-    - It needs the clear to be the one that fills a batch (64, `txn_cleared_batch`), or a sweep, inside the lock's own deadline. A host that gives its
-      readers' stamps in `TxnChanged::after` is covered by that.
-    - **Ruled (the coordinating session, 2026-12-11): into 0.15.0, before the tag,** as it breaks a written promise of an interface 0.15.0
-      brings in, which others are to build on. The test first, red, with `txn_cleared_batch` 1; if it is not red, it is told before anything else. Then one
-      paragraph to it on the mend's cause and shape, with its three questions answered; then the mend, in its own commit; then develop
-      to GitHub, the hosted jobs once for both. 87 is no part of the question to the maintainer.
-    - Branch `fix/floor-kept` in `build/wt-floor`, on top of `fix/move-high-bytes`; built on build-1 in `/root/dannan-move/build-plain`
-      (claim "debs", 2 cores) by `/root/floor-run.sh <filter>`, log `/root/floor-red.log`.
-    - **Red, 2026-12-11, each forced and run once:** four tests, `Snapshots.AFloorOutlives...` in `agree_transaction_test.cpp`, uncommitted. The first
-      lock is taken by all and heard by none; another node reads at 5000000, revokes, finishes, and all forget the record; the owner then
-      commits at 1000002 or 1000003. The ways: tried again; tried again while another has the name; the record forgotten while its owner
-      waits for another's intent; the slot moved.
-    - **The mend's shape, accepted by the coordinating session; written, never built (see "Resume here").** In `Transacting::lock(0)` (agreement.cpp:2700): (a) the record is
-      looked at before the names, and a decided one declines as aborted; (b) a record seen once and now missing is aborted, by a flag
-      the lock's change shares over its tries; (c) where no record is, the change is not `repeatable`, so a try whose earlier accept may have
-      been taken is refused as unknown and the transaction aborts; (d) `change_followed()` (3240) does not follow a moved slot
-      for this change when its outcome is `unknown`. `Run::may_be_taken()` (879) already leaves out an accept every recipient refused.
-    - **Its four points, to be settled in comments or docs:** 1. the memory is set before the accept is handed out (`Run::sent`: check it);
-      2. a try that certainly laid nothing goes on as today, with a fifth test: refused everywhere, it goes on and commits above any floor
-      raised meanwhile; and a line in the docs that one begun again is younger, as its id is its stamp; 3. say that the state is one
-      object, never copied, and that the other parts are locked only after the first; 4. say what an aborted owner does (`give_up()` resolves at
-      once) and why "not committed, unknown false" holds: only the owner's decide commits, and it has not begun.
-    - Then: the five green, the whole suite once, the format check, CHANGELOG; land on develop and go on to GitHub without waiting, unless
-      one of the four points turned out otherwise: then tell it first.
-  - **Order 114, read:** the row in the orders file misquoted the test: its comment is about a live peer on the same side, dropped before it is
-    reached. A finding beside it: the members answer carries every known record, and one heard for the first time counts as heard now, so a new
-    or wiped node names a dead node active for `dead_after` from then. Written nowhere. After the tag: the text (saying so plainly,
-    as hosts count majorities and rosters by it) and a forced test.
-  - The sweeps stay untouched until the orders cover what they check; then the tests keep their names and hold the orders. No test is
-    deleted and the count does not drop. Meanwhile no seed count is raised and no sweep added.
-- **The forced tests are written in `build/wt-races`** (branch `feature/forced-races`, from develop), all seven, in five test files, uncommitted and
-  **not yet built, so none is yet seen green or red**. None needed a new seam in the product. What each forces, and the rule to take out
-  for its red run:
-  - `Completion.AFinishRacingTheDeadline...`: `late` finishes between the two steps. Rule: the one `exchange` in `Completion::answer()`.
-  - `Hlc.ManyThreads...`: the wall clock's reading lets another thread take a stamp. Rule: the compare and exchange in `issue()`. TSan
-    covers the rest.
-  - `Session.ClosingFromAnotherThread...`: the drawing of a frame's nonce lets another thread close. Rule: the queue is dropped in `shut()`,
-    not `mark_closed()`; its red run is under ASan.
-  - `Client.SimultaneousDials...`: both ends dial and hold the other's session, then take it in either order. Rule: `reconcile_locked()`
-    keeps the lower id's at both ends.
-  - `Client.ACallInASimultaneousConnect...`: the peer's session arrives through `established` (the dial not yet in its place) and
-    through `place_hook` (the call about to be written). Rules: the reconcile in `dialled()`, and the second routing in `place()`.
-  - `Node.ARestartOnASharedIoContext...`: the opening of a frame lets another thread stop the node, and goes on once the session is closed.
-    Rule: `Session::admit()` looks whether the session closed.
-  - `Node.NodesJoinWhileAdvertsChange...`: each node's advert changes while it signs its half of the handshake, its record already in it.
-    Rule: the handshake carries a copy, taken under the roster's lock (`Membership::self()`); its red run is under TSan. The old test was
-    written to look for a race Lir reported and never found one (78eafb15).
-- Fuzzing at a release stays, once, with its time limit.
-- **When:** the first work after 0.15.0's tag, which it does not hold. The mend of the moved names comes first and shares no commit with it.
-  A real fault found by a forced test is told to the coordinating session before 0.16.0 goes on.
+**Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
+testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
+by a test that forces it; where it cannot be forced, the missing seam is the work. No seed loops, no repeats, no soak.
+- **Seven forced tests written in `build/wt-races`** (branch `feature/forced-races`, from develop), uncommitted, **not yet built, none seen
+  red or green**; none needed a product seam. Each with the rule taken out for its red run:
+  - `Completion.AFinishRacingTheDeadline...`: the one `exchange` in `Completion::answer()`.
+  - `Hlc.ManyThreads...`: the compare and exchange in `issue()` (TSan covers the rest).
+  - `Session.ClosingFromAnotherThread...`: the queue dropped in `shut()`, not `mark_closed()`; red run under ASan.
+  - `Client.SimultaneousDials...`: `reconcile_locked()` keeps the lower id's session at both ends.
+  - `Client.ACallInASimultaneousConnect...`: the reconcile in `dialled()`, and the second routing in `place()`.
+  - `Node.ARestartOnASharedIoContext...`: `Session::admit()` looks whether the session closed.
+  - `Node.NodesJoinWhileAdvertsChange...`: the handshake's copy taken under the roster's lock; red run under TSan.
+  A real fault found by one goes to the coordinating session before 0.16.0 goes on.
+- **Named orders** ([`2026-12-11-named-orders.md`](2026-12-11-named-orders.md), 134 orders, accepted as the shape of the work): one order
+  per protocol case, red with its rule taken out; a rule no order turns red is a finding. The seed sweeps stay untouched until the orders
+  cover them; no test deleted, no count dropped, no seed count raised.
+  - **Order 78 first** (a recovery meeting a slot's second move unsettled): may be red on the code as it is; by reading it fails at its
+    deadline and loses nothing. Red before any mend, ending with the node voting again. A known limit in the changelog.
+  - **Order 114:** the members answer counts a record heard for the first time as heard now, so a new or wiped node names a dead node
+    active for `dead_after`. Written nowhere: the text, and a forced test.
+  - **Order 120:** a fixture rule stricter than the contract (`fixtures/sim/durability.h`); first a forced order where correct code loses a
+    `decided` value after a majority lost power with one synced, and one with less than a majority down that the checker must catch.
+  - **Orders 132 to 134** added. Many orders wait on SimNetwork's hold by type (0.16.0, below).
 
 **Open questions:**
-- Whether 0.14.3 is made for the moved names: the maintainer is asked once the mend is proven.
 - Whether Dagda, Mimir, Lugh and Manannan order stored values by a stamp (asked by the coordinating session). Nothing is built for a whole
-  cluster whose ceilings are days ahead, and no live node is read for it yet; a reading that finds one goes to the coordinating session, for
-  the maintainer. The causes are in COMPLETED.md ("How a clock's ceiling gets far ahead"), the remedies in docs/guide/clocks.md.
-
-**For the gate report:** `verify_revocation`'s last catch is reached by no input, as the verifier port is noexcept;
-`HttpUpgrade.AConnectionThatFailsWhileThe100Goes*` stays green without r3's rules, as the write fails by itself; the split's simulation
-tests record what the code does already, so none was red first; clang marks 24 classes' type information and vtables strong where g++ marks
-them weak, so it counts 1519 exported symbols for g++'s 1447, of the same names.
-
-**LLMS.yaml is read whole against 0.15.0 and corrected** (its checker passes; the coordinating session has its path).
-
-**0.15.0's scope is closed:** what is found from now on goes to 0.16.0, unless it loses or corrupts data or 0.15.0 itself brings it
-in.
+  cluster whose ceilings are days ahead; the causes are in COMPLETED.md ("How a clock's ceiling gets far ahead"), the remedies in
+  docs/guide/clocks.md.
 
 - This file is the plan: the current state, the open items, and the decisions that still govern
   work.
@@ -198,60 +44,20 @@ in.
 
 ## Resume here
 
-**In progress, 2026-12-13 (resumed 09:34Z on the maintainer's word: "Continue autonomously, until you need me. Ask interactive
-questions when you need to. Commit and push as required.").**
-- **Landed on develop (2026-12-13), on GitHub and the forge:** 2651e1a7 moved names; 277a6dfc order 87 (the contended first lock
-  aborts, nothing written; `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` a forced order, no seed loop); 0a773af9
-  need_whole; 2ee8010d the marked repeatable case. Suite once on build-1 (before the marked test): 1962 of 1962. Red then green,
-  once each: 87's forced order; both need_whole tests ("vxx" without the mend, "vx" with it). The marked case (build-3, once each):
-  "vx" with and without the mend, accepted by the coordinating session. Committed locally, NOT pushed (a gate run is open):
-  859cff2f (the no-push rule), c7905131 (the exposure statement in CHANGELOG, the coordinating session's words).
-- **Exposure: nobody we run is exposed.** Mimir's changes are repeatable and send no deltas, and Dagda calls no `dannan/agree`. So
-  there is no 0.14.3 for it (the coordinating session, 2026-12-13).
-- **Answered 2026-12-13:** the coordinating session's fuzz question (handshake bodies reach `server_handshake` raw, parsed before any MAC;
-  only the 4-byte length and 16 KiB cap, session.cpp:578-583, are outside the fuzzer); Mimir's star question (a dial-back probe is due
-  at start, `ConnectivityState::next` starts at zero, node.cpp:1650, retried each heartbeat until a capable peer with a CONTROL route
-  answers; the 10 minutes run only after an unreachable answer; C needs only B's gossiped record with inbound_capable=true).
-- **Forge (2026-12-13):** the hold is over (the maintainer, relayed). The rewritten history was force-pushed there under the maintainer's
-  "Push to both"; every GitHub branch and tag now matches. The forge's old refs are in `build/forge-before-rewrite-2026-12-13.bundle`.
-  Eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a,
-  verify/0.11.0-batch) and the bundle are left untouched until the branches order's content check (the coordinating session). From
-  now on, plain pushes of named branches plus --tags, never force.
-- **0.15.0 gate reruns (agreed with the coordinating session):**
-  1. Hosted run 49099695886 on 0a773af9: CANCELLED by notes pushes (asan both, tsan, coverage); does not count.
-  2. Hosted run 49101082069 on 2ee8010d: tsan x86-64 1961/2/0; every other test job 1963/0/0; abi, package, docs, check
-     green. The two LevelZero `*IsTheNodesTime` tests ran out their waits (about 30 s, no race reported; the hub kept one circuit).
-     Read as a level-0 fault from before 0.11.0 (e797fe82, 3f8773e5): an end learns its session closed only from a failed read
-     (paths.cpp:700-705), and `Pump::read()` issues none while 32 chunks are unanswered, so a close after a lost chunk fills A's
-     window is never seen. Neither side has a session-ended callback (the correction is sent and accepted).
-  3. The -fsigned-char whole suite once on build-3 from 2ee8010d's tree: 1963 of 1963. Sent to the coordinating session.
-- **The level-0 mend landed on develop as aceb0859 (2026-12-13)**, squashed from `fix/window-close`, with the CHANGELOG entry in the
-  coordinating session's wording (the narrower reach). Held by its window, an end waits for credit up to `finish_wait` on the node's
-  time, restarted by any credit, then closes with `_taken` exact. Red then green on build-3, once each: the three forced tests
-  `LevelZero.AnEndHeldByItsWindow*` fail on 2ee8010d in the tsan failure's own state (hub circuits=1, A's end kept, nothing
-  expired); with the mend all 31 `LevelZero.*` pass, the two `*IsTheNodesTime` tests untouched. Isolation: the relay loses every chunk
-  toward A from the lost chunk on, so nothing B's node sends can tell A's end by a failed write (pings alone were not all of it), and
-  the node's time (`MovedTime`, 10 min) moves only after the close. The input read: nothing new is decoded; a far end that withholds
-  credit now ends the circuit after the bound. Accepted by the coordinating session.
-  - Found on the way, sent and accepted: the fault's reach is narrower than first said. Health pings go over the relayed DATA lane
-    (client.cpp:1656-1662), so at the defaults the next ping after a probe gives up frees the circuit (about dead_after /
-    ping_attempts plus a heartbeat). It stays pinned only where pings stop or the probe budget is long.
-- **The 0.15.0 gate on df87ae45 is green and accepted (the coordinating session, 2026-12-13: "tag 0.15.0"):** hosted run 49107614876,
-  15 of 15 jobs; 1966 of 1966 in asan (x86-64, arm64), tsan (x86-64), clang, coverage, release (x86-64, arm64); check, docs, abi,
-  package and deb both architectures green. The -fsigned-char whole suite once on build-3 from df87ae45's tree: 1966 of 1966, 235
-  suites. 1966 is 1963 and the three forced tests. The maintainer chose no 0.14.3 (below, Decisions).
-- **In progress: the 0.15.0 release.** LLMS.yaml read against the four mends since fb71a36c: no interface, path or limit it names
-  changed (transactions.md, which it points to, moved with the code); its checker passes; no edit. **Tagged 2026-12-13:** main
-  remade as 71bc650f, a `--no-ff` merge of develop cd50a636 (tree equal to develop's); annotated tag `0.15.0` (object 30a1fc3d) on
-  it; develop, main and the tag on GitHub and the forge, checked by ls-remote. Running: CI 49114039790 and CodeQL 49114039736 on
-  main, Packages (amd64) 49114052233, the arm64 debs on build-3 (`/root/pkg-0.15.0`, from a bundle of 71bc650f).
-- **Next, in order:** CI and CodeQL on main read to their ends; the arm64 debs read, `packages-trial.sh 0.15.0`,
-  `upgrade-trial.sh`, the sealed ceiling trial; amd64 by `packages.yml` dispatch; both staged unsigned in
-  `../tomcully-apt/incoming/dannan/0.15.0/`; sha256s to the coordinating session for the signing alert; the maintainer flagged to
-  publish apt; consumers told; the handoff in COMPLETED.md. After 0.15.0 these go: the worktrees `build/wt-floor`, `build/wt-whole`,
-  `build/red87`, `build/wt-window` and `build/wt-main`, and the branches `fix/floor-kept`, `fix/whole-taken`, `fix/whole-marked`,
-  `fix/window-close` and `fix/move-high-bytes` (both servers). To tell the coordinating session: an earlier slip, a push with the
-  origin/* refspec to the forge made a branch named HEAD there, deleted at once.
+**In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
+Commit and push as required.").**
+- **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
+  the signing alert. **Waiting on the maintainer:** the apt upload.
+- **Next, in order:**
+  1. When the maintainer has uploaded: check the served packages as Dagda did for 0.8.5: InRelease, every deb against the index and the
+     staging, and the dev package installing on both architectures (the coordinating session asked). Then tell the consumers.
+  2. The 0.16.0 design note to the coordinating session, before anything is built: the admin kit, the two-certificate listener, the
+     `dannan-ca` listener certificates and the peer-learned address (all below).
+  3. Remove the worktrees `build/wt-floor`, `build/wt-whole`, `build/red87`, `build/wt-window`, `build/wt-main`, and the branches
+     `fix/floor-kept`, `fix/whole-taken`, `fix/whole-marked`, `fix/window-close`, `fix/move-high-bytes` (both servers). The forge bundle
+     and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
+     pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
+  4. The forced tests and named orders (top of this file).
 - **0.16.0, the admin server kit (the coordinating session, 2026-12-13; its plan `2026-12-13-admin-plugins.md`,
   items 2, 8 and 9 under "Server side"):** the auth port with a node-configured hashed bearer-token adapter (no RSA; Lugh's adapter
   lives outside Dannan), the error writer, ETag and If-Match, the cursor-page writer, /health and /ready, the manifest and static files,
@@ -299,75 +105,9 @@ forge, and is compared again after the history rewrite.
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
 waits in the queue. Sync to a Pi with `rsync -rlpc` (not `-a`), or ninja may rebuild nothing.
 
-**Resumed (the maintainer, 2026-12-10: "Complete all TODO autonomously please. Commit and push
-when required. Flag me to publish apt.").** Tell the coordinating session before the tag; keep the
-gate whole; the debs are staged and the maintainer is told, and nothing is published to apt by
-this session.
-
-**0.15.0 (P0)** was built on `feature/crypto-ports` (`build/wt-crypto`) and is squashed onto develop. GitHub has it; the forge has not.
-
-**Recovery and `forget()`: done (COMPLETED.md).** What remains:
-- `fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is held, has no version, and becomes a release only if Mimir
-  needs a change here. Mimir's 0.3.0 stays on 0.14.x; it moves to `recover()` when it repins to 0.15.0.
-- Known limits, documented: a machine suspended clock and all can still count a stale promise; two moves out of one set that each
-  hold one acceptor block each other.
-- **Owed to the gate report: all members restarting together**, with the tests that show it: `Recovery.MembersThatKeptTheirState*`
-  and `Recovery.MembersThatAllLostTheirState*` (confirm in the head's log that they ran). The upgrade page
-  says that a member that recovers takes at least 11 s longer to vote, that a shorter deadline is refused, and in one sentence that
-  with every member's state lost `recover()` ends at its deadline, and what the operator does then.
-
-- Dagda's durable store (2026-12-10): opens ready after a crash, told that a node may start ready only
-  when it forgot nothing it answered; `fresh` is for an id that never voted; a synced-sequence record
-  in two copies detects a damaged tail (its option 2), as treating every dropped tail as lost state
-  would leave a whole cluster unready after a power cut: `recover()` needs a majority of ready peers.
-- **Told (2026-12-10):** Mimir (ask both peers; list names holding only a promise, which
-  `MemoryStore::each_held` leaves out and `load(slot, {}, true, false)` gives; 0.14.1 is enough for A),
-  the coordinating session (A, B, the clock), Dagda (the clock; what `load` and `ready()` owe a
-  recovery). All three know that B has landed (4372dbd).
-
-**Then the rest of 0.15.0, in order. Each step is test first.**
-Steps 1 to 7 are done (COMPLETED.md). Left of them:
-- The audit's items that the IoC check does not cover, still open: raw sockets (6), `Session::create` (9, needs a ruling), the hosted
-  Context (10, 11, the maintainer's call), `std::mutex` beside `contract::Lock` (12), the lifecycle audit (14). The threads components
-  start themselves (5) are on its list as debt.
-- Reported to the maintainer and left as it is: `supervised_loop` without `SupervisedThreads` never resets its backoff, which
-  supervised.h says; a Node's own loops all have them.
-- Argon2's `failed` verdict has no test: only a failed allocation reaches it.
-- The atomic commit's design is [`2026-11-29-atomic-commit.md`](2026-11-29-atomic-commit.md), admission's
-  [`2026-12-10-admission.md`](2026-12-10-admission.md).
-- If the HTTP upgrade's stream changes shape, Ilmarinen is told first.
-
-8. **The docs, the restart-together procedure, and the gate.**
-   - The malformed-DER branches of `X509Certificates` are covered (COMPLETED.md). For the report: `der_header`'s other refusals cannot be
-     reached through `Certificate`, which has parsed the bytes already.
-   - Lir's two questions, answered in the gate report: (1) does a given-up vote change only the
-     reading, or also Agreement's and Registers' quorums? From the code, only the reading: CASPaxos
-     counts its own replica sets. `SimNodes.ADrainThenASplit*` shows it. (2) Which test shows a node that gave notice, then
-     returned during a split unseen? It can vote on its own side, the documented return limit.
-     `SimNodes.VotesTakenBackDuringASplit*` shows it. The design's other two promised tests are there too (a split longer than the
-     silence timeout; a node left alone by two that drained): `ASplitLongerThan*`, `ANodeLeftByTwo*`. All green 2026-12-11.
-   - **The headers' documentation: done for 0.15.0** (COMPLETED.md). What 0.15.0 neither adds nor changes is the backfill, 1489
-     declarations in the older headers (`build/docs-remote.sh list` in `build/wt-land` counts them on a Pi).
-   - **docs/upgrading.md** is written and its commands tried in order on 0.14.2's state (COMPLETED.md).
-   - **`LLMS.yaml`** is read whole against 0.15.0 and its checker passes. It points and does not embed; each claim comes from the code or
-     docs; validated by hand, never a gate step (`../private-project/build/llms-yaml-order.md`).
-   - **amd64 packages, straight after the tag, not holding arm64** (the maintainer, 2026-12-10: "we need
-     intel versions of all the packages - and all the versions of all the packages"; relayed, rules in
-     `../private-project/build/intel-packages-order.md`). Dannan's published versions all have them.
-     The workflow is written (`.github/workflows/packages.yml`, docs/packaging.md) and has never run: its
-     commands are tried in a debian:trixie container on a claimed Pi before the tag (done for arm64, COMPLETED.md; the script
-     wants a bundle with a branch `trial` beside it, and leaves the tests to the gate), and it can be
-     started only once it is on the default branch. Its artifact is copied to tomcully-apt/incoming.
-   - The repin notes say that other projects' simulated tests may change timing (efe1126).
-   - **Hosted CI runs on develop and main only, and passes** (the maintainer, 2026-12-10: "There absolutely should be Github CI. But it
-     should work properly."). Hunt stays disabled; a failing workflow is off only until its cause is fixed. CI and CodeQL are on again since
-     the rewrite's push; each one's runs on both branches are reported to the coordinating session.
-
-**Lugh's 0.15.0 needs** (answered 2026-12-07): everything from step (c) and step 3 is on the
-branch (the Evp signers, verifiers, hash, HMAC, AEAD and HKDF ports, Argon2id with `verify`,
-SystemEntropy, `dannan-custody upgrade`, ML-DSA-65 identity and handshake v3, the TLS group list
-at both ends). The free identity functions stay as kept code. The sanitized -dev packages are
-0.16.0's.
+**Kept from 0.15.0's work:** `fix/recover-every-name` (from the 0.14.1 tag, `build/wt-0142`) is held, with no version, and becomes a
+release only if Mimir needs a change here. Known limits, documented: a machine suspended clock and all can still count a stale promise;
+two moves out of one set that each hold one acceptor block each other.
 
 **0.16.0, after the 0.15.0 tag:**
 - To decide: a clock that counts a suspend (CLOCK_BOOTTIME), given to the agreement alone, as Asio's timers read the steady clock; and
@@ -631,6 +371,15 @@ once they are on apt.
 
 ## Decisions
 
+- **Post-quantum only where both ends are ours, fallbacks retired (the maintainer, relayed 2026-12-13):** "move all encryption that
+  we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks." Every fallback is a
+  named Relaxation with a WARN per use, a refuse setting and a named retirement step; one without a retirement step is a finding. For
+  Dannan: `reach.external_ip` retires by the peer-learned address (0.16.0); the kit's ECDSA browser certificate retires by its refuse
+  setting once browsers take ML-DSA. Why: it extends P0, and a fallback with no end stays for ever.
+- **The two-certificate listener WARNs per handshake that used ECDSA, plus a count (2026-12-13):** not once where configured, as the
+  coordinating session first wrote; P0's "WARN per connection" (the maintainer) governs, and the coordinating session agreed.
+- **The release's trials are rebuilt against the tagged packages (2026-12-13):** the upgrade trial's `dannan-node` is compiled against the
+  unpacked libdannan-dev 0.15.0 by its CMake package, not reused from an earlier build, so the trial runs the shipped library.
 - **No 0.14.3 for the signed-char moved names (the maintainer, 2026-12-13, asked with a 0.14.3 recommended):** "0.15.0 only". The fix
   ships in 0.15.0; no amd64 package of 0.9.0 to 0.14.2 exists, and nobody we run is exposed.
 - **"Agreement" in the admin routes meant the partition reading (the coordinating session, 2026-12-13):** served as
