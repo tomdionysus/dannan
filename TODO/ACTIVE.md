@@ -241,10 +241,11 @@ questions when you need to. Commit and push as required.").**
   package and deb both architectures green. The -fsigned-char whole suite once on build-3 from df87ae45's tree: 1966 of 1966, 235
   suites. 1966 is 1963 and the three forced tests. The maintainer chose no 0.14.3 (below, Decisions).
 - **In progress: the 0.15.0 release.** LLMS.yaml read against the four mends since fb71a36c: no interface, path or limit it names
-  changed (transactions.md, which it points to, moved with the code); its checker passes; no edit.
-- **Next, in order:** main remade as a merge of develop (the old local 53315683 in `build/wt-main` thrown away), with the release's
-  message; `build/tag-msg-0.15.0.txt` updated for the four mends; the annotated tag; main and the tag to GitHub and the forge (explicit
-  refspecs); CI and CodeQL on main read to their ends; arm64 debs from the tagged commit, `packages-trial.sh 0.15.0`,
+  changed (transactions.md, which it points to, moved with the code); its checker passes; no edit. **Tagged 2026-12-13:** main
+  remade as 71bc650f, a `--no-ff` merge of develop cd50a636 (tree equal to develop's); annotated tag `0.15.0` (object 30a1fc3d) on
+  it; develop, main and the tag on GitHub and the forge, checked by ls-remote. Running: CI 49114039790 and CodeQL 49114039736 on
+  main, Packages (amd64) 49114052233, the arm64 debs on build-3 (`/root/pkg-0.15.0`, from a bundle of 71bc650f).
+- **Next, in order:** CI and CodeQL on main read to their ends; the arm64 debs read, `packages-trial.sh 0.15.0`,
   `upgrade-trial.sh`, the sealed ceiling trial; amd64 by `packages.yml` dispatch; both staged unsigned in
   `../tomcully-apt/incoming/dannan/0.15.0/`; sha256s to the coordinating session for the signing alert; the maintainer flagged to
   publish apt; consumers told; the handoff in COMPLETED.md. After 0.15.0 these go: the worktrees `build/wt-floor`, `build/wt-whole`,
@@ -257,6 +258,13 @@ questions when you need to. Commit and push as required.").**
   whoami, cluster and node, and the read-only `/api/v1/dannan/` routes `members`, `peers`, `partition`, `clock` (`/agreement`
   reserved), as written in tir-admin's `docs/admin-api.md` at 5672ba4, under `<service>:read`. The design note goes to the coordinating
   session before anything is built.
+- **0.16.0, post-quantum where both ends are ours (the maintainer, relayed 2026-12-13: "move all encryption that we control both
+  ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks").** Dannan is already post-quantum-only
+  on every path whose two ends are ours (sessions, custody, the CA, certificates, revocations, its listeners by default). Its one live
+  fallback is `reach.external_ip` (checkip's WebPKI chain, external). To design for 0.16.0: retire it by learning the external address
+  from a capable peer over the session (the dial-back probe's path), the lookup kept only for a node with no such peer; and a
+  `dannan-ca` issue of listener certificates (ML-DSA, DNS names) so our own listeners need no outside CA. The inventory went to the
+  coordinating session.
 - **No push to develop while a gate run is open (2026-12-13):** `ci.yml`'s concurrency group cancels in-progress runs per ref; notes
   pushes cancelled the 0.15.0 gate run on 0a773af9 (asan, tsan, coverage). Its rerun is 49101082069 on 2ee8010d. 0.16.0's first CI
   change: `cancel-in-progress` false for refs/heads/develop (the coordinating session asked that a notes push never cancel the gate).
