@@ -437,6 +437,29 @@ TEST(SimNodes, ACleanSplitIsSeenFromBothSidesAndHealed) {
   }
 }
 
+// Named order 114: the split comes while two peers on one side know each other only through gossip, and neither hears of
+// the other until both have dropped it. Each comes back to the other once they can reach each other, the split still on.
+TEST(SimNodes, APeerKnownOnlyThroughGossipComesBackOnItsOwnSideOfASplit) {
+  World world(114);
+  SimNodes nodes(world, 5);
+  auto& network = nodes.network();
+  network.block(1, 2);
+  network.block(2, 1);
+  ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
+  network.partition({{0, 1, 2}, {3, 4}});
+  for (const size_t cut : {1, 2}) {
+    network.block(0, cut);
+    network.block(cut, 0);
+  }
+  ASSERT_TRUE(world.run_until([&] { return !knows(nodes.node(1), nodes.id(2)) && !knows(nodes.node(2), nodes.id(1)); }, 2'000'000));
+  // Only the two reopened to each other: nobody relays either's record, so each must reach the other itself.
+  network.unblock(1, 2);
+  network.unblock(2, 1);
+  ASSERT_TRUE(world.run_until([&] { return knows(nodes.node(1), nodes.id(2)) && knows(nodes.node(2), nodes.id(1)); }, 2'000'000));
+  for (const size_t a : {0, 1, 2})
+    for (const size_t b : {3, 4}) EXPECT_FALSE(knows(nodes.node(a), nodes.id(b)));
+}
+
 // Mimir's second ask: a node restarted with its state keeps its identity; restarted wiped it is a
 // new node, which the others learn.
 TEST(SimNodes, ANodeRestartedKeepsItsIdentityOrWipedComesBackAsANewOne) {

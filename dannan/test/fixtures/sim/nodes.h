@@ -184,6 +184,7 @@ class SimNetwork {
 
   // Messages from `from` to `to` lost until unblocked.
   void block(size_t from, size_t to) { _blocked.insert({from, to}); }
+  void unblock(size_t from, size_t to) { _blocked.erase({from, to}); }
   // A clean split: nobody in one group reaches anybody in another.
   void partition(const std::vector<std::vector<size_t>>& groups) {
     for (size_t a = 0; a < groups.size(); ++a)
