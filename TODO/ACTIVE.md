@@ -432,7 +432,10 @@ once they are on apt.
 - **A dependant is never capped by Dannan (the maintainer, through the coordinating session, 2026-12-13):** "We don't limit
   functionality to make things easier for ourselves or because of some arbitary underlying limit. Mimir is a Redis compatible
   server, so it must ALWAYS be as capable as Redis." A bound of Dannan's that reaches a dependant's users is a defect: it is
-  made configurable or lifted. First consequence: transactions of any size, required in 0.16.0.
+  made configurable or lifted. First consequence: transactions of any size, required in 0.16.0. Clarified (the maintainer,
+  through the coordinating session, 2026-12-13): "Dannan / Dagda are special cases. Their capabilties are what other sessions
+  need from them." Dannan's yardstick is what its dependants need, not a reference system, so CLAUDE.md gains no line; the
+  capacity item stands in full. The CMake bump to 0.16.0 on develop (to clear the abi job) is with the maintainer, not a yes.
 - **Everything planned is in the minor in work (the maintainer, through the coordinating session, 2026-12-13):** "ALL new
   functionality planned until the end of time is 0.3.0. We MIGHT descope and leave more for 0.4.0, but we only plan one minor
   version ahead" (Mimir's numbers as the example). For Dannan every planned feature is 0.16.0's; leaving one out is a deliberate
