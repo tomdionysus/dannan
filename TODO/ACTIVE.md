@@ -48,22 +48,27 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
-- **State at 18:15Z:** item 3 accepted by the coordinating session (2003 of 2003). Develop run 49140497766 (58191bd2)
-  green; feature/peer-address and feature/listener-certificates deleted everywhere, worktrees removed. In progress: item 4,
-  the two-certificate listener, branch feature/two-certificate-listener, worktree build/wt-twocert (uncommitted):
-  written so far are the headers (CertificatePaths classical_chain/classical_key, Material's two strings,
-  ListenerCounters::classical_certificates), five tests in dannan/test/listen_tls_policy_test.cpp (TwoCertificateListener:
-  the design's four plus the load checks), and node_program's name.tls.classical_certificate/classical_key settings with
-  a new test (NodeProgram.AListenersSettingsAreReadAsPairs; listener_settings had none). The red tree is
-  build/red-twocert (the worktree with develop's node_program.cpp); to be built on build-4 (claim held), in a fresh
-  dir with cmake Release -fsigned-char -DDANNAN_BUILD_TESTING=ON, and the six tests seen red. Then the code:
-  check() loads and checks the second pair (both or neither, first key ML-DSA/SLH-DSA, second ECDSA, never RSA, each
-  key its leaf's, the path named); server_tls loads both pairs; own_certificate throws only when every certificate is
-  classical; admit_classical judges SSL_get_certificate's key per handshake and reports a classical served
-  certificate so stream.cpp counts it; Material's destructor clears the second key. Docs: CHANGELOG, LLMS.yaml,
-  docs listen page. The maintainer's standing order (2026-12-13, via the coordinating session): work continuously,
-  queue for cores in the background and do non-cluster work meanwhile. Owed to the coordinating session: the
-  node-record advert judgement, with the capacity design note.
+- **State at 19:10Z:** item 4, the two-certificate listener, is implemented, uncommitted, in build/wt-twocert
+  (branch feature/two-certificate-listener): certificates.cpp (check_pair and check_paths: both or neither, first key
+  ML-DSA/SLH-DSA, second ECDSA, each key its leaf's, the path named; reload reads and decrypts both; server_tls puts the
+  second pair in its own slot; own_certificate refuses at build only a classical certificate alone; served_classical
+  judges the certificate each handshake served), stream.cpp counts `classical_certificates`, detail.h, the docs
+  (CHANGELOG, LLMS.yaml, docs/guide/nodes.md). Positional `CertificatePaths{a, b, c}` broke under
+  -Wmissing-field-initializers, so the tests and node_program use designated initializers (a dependant's positional
+  form breaks alike: say so in the CHANGELOG). The red tree build/red-twocert (develop's certificates.cpp, stream.cpp,
+  detail.h and node_program.cpp) is to be synced to build-4's /root/dannan-0150-gate and built (build/ci/release,
+  dannan_tests, -j2), the six new tests seen red; then the green full suite (above 2003 + 6). The red tree's node_test.cpp
+  carries an uncommitted experiment (build/capacity/experiment.inc, never committed): Experiment.LargeValuesDefaults,
+  random values 1 to 128 MiB on a real loopback pair at 5 s and 120 s deadlines.
+- **The capacity item has begun** in build/wt-capacity (feature/capacity, uncommitted): header bounds 64 KiB / 256 fields
+  with the red test HttpServer.TheDefaultHeadBoundsAre64KiBAnd256Fields and a CHANGELOG entry. Mimir's 64 MiB failure, as
+  Mimir ran it (2026-12-13 reply): three loopback nodes, all Dannan defaults, Dannan 0.14.1, Registers straight on
+  Dannan with MemoryStore (no Dagda; the 384 MiB / 96 MiB / 64 MiB figures were not that run's), deadline 5 s, random
+  values, "not committed within the deadline" after 19 to 33 s at 64 to 512 MiB; 8 MiB in 0.6 s; a repeated byte committed
+  at every size (compressed). Two leads: throughput (8 MiB in 0.6 s puts 64 MiB at the 5 s deadline) and an answer far
+  past its deadline (a call never waits past its deadline: a defect of its own). Asked of the coordinating session: the
+  StaticSite-from-disk constructor (recommended: a SiteFiles port, StaticSite(options, files), batched into 0.16.0 as an API
+  change); going ahead with that unless told otherwise.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
