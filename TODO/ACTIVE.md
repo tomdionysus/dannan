@@ -82,14 +82,21 @@ Commit and push as required.").**
      stale acceptor records, would replace that: planned, so in 0.16.0 unless a descope is proposed and accepted; nothing waits on it.
      Mimir's store-repair question is answered and settled (2026-12-13): store-wide ready() false, catch_up, ready() true;
      catch_up installs over what is held; a per-slot ready(Slot) only if Mimir's measured cost warrants asking.
-     Required in 0.16.0 (the coordinating session, 2026-12-13, on the maintainer's rule below): transact() commits an
-     all-or-nothing transaction of any size, bounded only by configuration. Reported before building: the design (values and
-     records over a configured piece size held as content-addressed piece registers in their own slot, a manifest in the
-     register, locks batched by bytes, parts up to the slot count, a swept grace; no store interface or signature change),
-     about two to three weeks, and every limit that reaches a dependant's users (value 256 MiB wire and 128 MiB message, record,
-     256 parts, 4096 names, 64 KiB names, 8192 slots, fanout topic 4096 and 1024 interests). Waits on the coordinating
-     session: the design's yes, and whether long keys are mapped in Dannan (recommended) or in Mimir. Mimir asked where its
-     8-64 MiB figure comes from and whether Redis pub/sub rides the fanout.
+     Required in 0.16.0, accepted by the coordinating session (2026-12-13), after the listener steps and before the admin kit:
+     no bound of Dannan's reaches a dependant's users. (i) transact() takes an all-or-nothing transaction of any size: values
+     and records over cluster.agree.piece (default 4 MiB) held as content-addressed piece registers in their own slot, a
+     manifest in the register, locks batched by bytes as well as names, parts up to the slot count, unreferenced pieces swept
+     after a grace that a transaction checks before its commit point; Registers and transact() keep their signatures, no
+     store interface changes. (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
+     (iii) Names over the name bound mapped to a digest name by Dannan, the full name kept with the value. (iv) Fanout: topic
+     length and the interest bound as settings, payloads over the piece size sent in pieces on the data lane. First: a
+     deterministic red test of Mimir's measured failure (2026-12-10: 8 MiB SET committed, 64 MiB "not committed within the
+     deadline" after about 20 s with memory_bytes 384 MiB, foreground reserve 96 MiB, Dagda data_inflight_bytes 64 MiB;
+     cause unknown: round waits, reserves or inflight cap), its mechanism proven before the change. Tests at every crash point
+     (piece without manifest, manifest refused for a missing piece, crash between commit point and resolve, the sweep racing a
+     slow transaction forced with the stepped clock, repair and a move carrying pieces, a two-node 600 MB EXEC over many
+     slots). Cost: two to three weeks for (i)-(ii), about three days for (iii), four to five for (iv). Slots (8192) and
+     replicas (64) stay: they do not reach users, and are not a reason elsewhere.
   2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
      the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
      rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
