@@ -264,7 +264,16 @@ questions when you need to. Commit and push as required.").**
   fallback is `reach.external_ip` (checkip's WebPKI chain, external). To design for 0.16.0: retire it by learning the external address
   from a capable peer over the session (the dial-back probe's path), the lookup kept only for a node with no such peer; and a
   `dannan-ca` issue of listener certificates (ML-DSA, DNS names) so our own listeners need no outside CA. The inventory went to the
-  coordinating session.
+  coordinating session, which accepted both items (2026-12-13; the order within 0.16.0 is Dannan's). Forced test for the first: a
+  two-node cluster never calls the lookup; a lone node calls it, with its WARN. The second pairs with the two-certificate listener.
+- **0.16.0, the kit's listener holds two certificates (the coordinating session, 2026-12-13):** an ML-DSA-65 chain for clients whose
+  signature_algorithms offer it, and an ECDSA chain for browsers under a named Relaxation; OpenSSL 3.5 chooses per handshake;
+  X25519MLKEM768 and TLS 1.3 only (tir-admin's admin-api.md, f7f097a). Today `listen::CertificatePaths` and the context take one
+  chain (certificates.cpp:85-88), so this needs a second chain in the server context, reloaded with the first, and the served
+  certificate read after each handshake. The ECDSA one WARNs per handshake that used it (P0, the maintainer: "WARN per connection"),
+  plus a count; its refuse setting is the retirement step. Tests: an ML-DSA-only client gets ML-DSA, an ECDSA-only client gets
+  ECDSA, with refuse set the ECDSA client is refused, and a reload swaps both chains or neither (a failed reload of one leaves both
+  old chains serving). Fits 0.16.0; accepted by the coordinating session; for the design note.
 - **No push to develop while a gate run is open (2026-12-13):** `ci.yml`'s concurrency group cancels in-progress runs per ref; notes
   pushes cancelled the 0.15.0 gate run on 0a773af9 (asan, tsan, coverage). Its rerun is 49101082069 on 2ee8010d. 0.16.0's first CI
   change: `cancel-in-progress` false for refs/heads/develop (the coordinating session asked that a notes push never cancel the gate).
