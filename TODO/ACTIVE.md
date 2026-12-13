@@ -200,44 +200,26 @@ in.
 
 **In progress, 2026-12-13 (resumed 09:34Z on the maintainer's word: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").**
-- **Order 87 (a transaction's lost floor):** committed on `fix/floor-kept` (`build/wt-floor`) as 70f1bf6f, not pushed; build-1's
-  `/root/dannan-move` holds the same tree (`/root/floor-run.sh '<filter>'`). `Snapshots.*:Transact*` 30 of 30, the four floor tests red
-  before the mend. The whole suite once gave 1960 ran, 1959 passed: `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount`
-  under contention ended node 0's transaction aborted with a reason quoting CASPaxos's "unknown".
-- **The coordinating session's ruling (2026-12-13), option (a), keep the floor:** condition 1 ACCEPTED (the outcome was never unknown;
-  only `decide()` sets it); condition 3 done (guide and changelog line, uncommitted in `build/wt-floor`). Condition 2 IN PROGRESS: the
-  seed loop is gone. Two forced orders were tried and did not give it: in one node 0 committed; in the other node 2's change met node
-  0's lock on a and waited it out. The state probe of seed 411 (scratch copies in `build/probe/`, run on build-1 only; a fixture
-  `all(slot)` listing was added there only) showed the real order. Slot 0 holds a and node 0's record. Node 0's own acceptor takes both
-  at 1n0, and its accepts to 1 and 2 are refused. Node 1's crossing reads a from node 0's acceptor (a prepare, then a fetch, the
-  "other" answered by node 0) and lays a at 3n1 built on 1n0. To settle node 0's lock, it writes node 0's record at {1,2} only, at
-  7n1/9n2, not built on 1n0. The retry finds its accept under a and not under the record: Earlier::unknown.
-  To force it:
-  1. hold(0,2) from the start; on node 1's first prepare promise, hold(0,1).
-  2. block(1,2), so that node 1's prepare and fetch of a go to node 0.
-  3. On node 0's fetch answer (`altered`, by 0, of a type neither prepare nor accept): unblock_all, then block(1,0) and block(2,0). A
-     block set in `altered` keeps the answer in flight, because `lost(to,from)` is checked first (fixture line 425).
-  4. Run node 1's crossing and node 2's change to their outcomes.
-  5. unblock_all, release(0,1), release(0,2).
-  WRITTEN in wt-floor and GREEN with the mend, once (build-1's fixture restored). Then red before (agreement.cpp of 23a2a28b), the whole suite once with the need_whole mend, and the squashes.
-- **need_whole: written in `build/wt-whole` (uncommitted, not yet run).** The mend is in agreement.cpp, in the resend branch of the
-  accept answer handler. When the whole value is sent, that acceptor is erased from the generation's `refused`, so only the whole
-  accept's answer settles it. An acceptor never sent the whole value stays refused, so a need_whole alone never turns an outcome
-  unknown. The test is now a helper, `asked_whole_then_taken(bool repeatable)`, with two tests:
-  `AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice` and `ARepeatableAcceptTakenAfterItWasAskedWholeStillCommits`. Both expect
-  committed, not unknown, and "vx". The CHANGELOG fix entry is written (0.10.0 to 0.14.2, non-repeatable delta changes only, and what
-  it takes). Owed: red before, once; green after, once.
+- **Landed on develop and pushed to GitHub (2026-12-13), forge held:** 2651e1a7 moved names; 277a6dfc order 87 (with the contended
+  first lock aborting, nothing written, and `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` a forced order from the seed
+  411 probe, no seed loop); 0a773af9 need_whole. The whole suite once on build-1: 1962 of 1962 (1953 at 0.14.2, +2 moved names, +5
+  floor, +2 need_whole). Format clean. Red then green, once each: 87's forced order (before the mend the contended lock committed,
+  values consistent: the red is ruling (a)'s change of outcome, not a lost write); both need_whole tests ("vxx" before; the repeatable
+  one too, since its bare append has no mark, which the repeatable contract, caspaxos.h:333, requires; with the mend "vx"). Reported
+  to the coordinating session. Hosted CI on 0a773af9 running (run 49099695886).
 - **Exposure: nobody we run is exposed.** Mimir's changes are repeatable and send no deltas, and Dagda calls no `dannan/agree`. So
   there is no 0.14.3 for it (the coordinating session, 2026-12-13).
 - **Answered 2026-12-13:** the coordinating session's fuzz question (handshake bodies reach `server_handshake` raw, parsed before any MAC;
   only the 4-byte length and 16 KiB cap, session.cpp:578-583, are outside the fuzzer); Mimir's star question (a dial-back probe is due
   at start, `ConnectivityState::next` starts at zero, node.cpp:1650, retried each heartbeat until a capable peer with a CONTROL route
   answers; the 10 minutes run only after an unreachable answer; C needs only B's gossiped record with inbound_capable=true).
-- **Next, in order:** 87's forced order; the need_whole mend and its two tests; the whole suite once;
-  both squashes onto develop; the report; both mends and the notes commits to GitHub, the hosted jobs once; the 0.14.3 question to the maintainer; the 0.15.0 tag steps ("Next, in order" below).
+- **Next, in order:** read the hosted jobs to the end; the 0.14.3 question (signed char) to the maintainer; the 0.15.0 tag steps
+  ("Next, in order" below). The worktrees `build/wt-floor`, `build/wt-whole` and `build/red87` and branches `fix/floor-kept`,
+  `fix/whole-taken`, `fix/move-high-bytes` go once 0.15.0 is out (squashed, content on develop).
 - **0.16.0, first item (the coordinating session, 2026-12-13):** SimNetwork (`dannan/test/fixtures/sim/nodes.h`) holds and releases by
   message type, requests and answers separately, released in send order. Mimir's six network orders (its 0.2.4) and this project's own
-  forced orders wait on it. Mimir is told it comes in 0.16.0.
+  forced orders wait on it. Mimir is told it comes in 0.16.0. Then (the coordinating session, 2026-12-13): SteppedTime lets a test
+  wait, with a deadline, for its watcher count to reach n, a condition and not a poll (Mimir wraps it as TellingTime today).
 
 **Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
 "Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
