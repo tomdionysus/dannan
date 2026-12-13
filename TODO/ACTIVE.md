@@ -11,13 +11,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
   TSan), and the suite 2044 of 2044 on the branch (f-commits: the join test's meeting moved to a MeetingMac, a cluster key's
   handshake never signs; high's `stats().retired` counted; both looks named in the restart test; a dangling else braced).
   Reds shown, each failing: completion, hlc (release and TSan), dials, call-dialled, call-place. Not yet shown, the open work:
-  - session: release red crashed (139) once, ASan red passes, so it is no deterministic red. The patch (abandon() in
-    mark_closed, under the closer) frees nothing the writer is reading: find what the writer holds while it seals (it may
-    own the fragment's bytes), and so what the rule really protects, before claiming the test.
-  - roster: TSan red passes. The patch copied `_self` before the lock but still took the lock after, and that release orders
-    the copy before the changer's locked write: no race to see. Next red: drop the lock in Membership::self() entirely.
-  - admit: passes with both admit()'s look and the scheduler's taken out, so a third thing keeps the frame out after stop
-    (likely the stopped node's dispatch or scheduler refusing): find it, name it in the test, take all out for the red.
+  - session: release red crashed (139) once, ASan red passed. Found: the AEAD reads the payload inside the crypto library,
+    which ASan does not instrument, and abandon() returns the payload to the buffer pool. The test now seals through a
+    ReadingAead that reads every byte in instrumented code first (committed); to rerun red under ASan.
+  - roster: the red now drops the lock in Membership::self() entirely; to rerun under TSan.
+  - admit: the third look found: RequestScheduler::submit() takes no job once stopping (scheduler.cpp:215 and :227). The
+    test's comment names all three; the red takes all three out; to rerun in release.
   Scripts: build/races-run.sh, races-san.sh, races-rerun.sh, races-patch.py (copied to /root on build-3; the tree
   /root/dannan-0150-gate holds release, asan and tsan builds). When all seven show red, squash feature/forced-races onto develop
   with a COMPLETED entry. Each with the rule taken out for its red run:
