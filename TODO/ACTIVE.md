@@ -51,8 +51,10 @@ Commit and push as required.").**
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad)
      ci.yml (466bb452) and the SteppedTime waits (1977 of 1977, COMPLETED.md). Next: the peer-learned address.
-     Also waiting to push: develop f45c82b4 (actions pinned by commit, `permissions: {}` per workflow, least per job; accepted by the
-     coordinating session) once develop run 49120559611 ends; then send the coordinating session the first green run after it.
+     Pushed: develop af3e3d16 (pins f45c82b4, SteppedTime a8a193ef, records); run 49125272067 open: send the coordinating
+     session the first green run after the pins. In progress: `build/wt-peer` (`feature/peer-address`), public types first.
+     Answered Mimir (2026-12-13): no rolling link from 0.14.2 to 0.15+ (wire 3 alone); no call brings a ready() store current,
+     catch_up per slot is the building block; a real gap goes to the maintainer if Mimir shows its need.
      Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the
      remote at server.cpp:200, the dial-back caller at node.cpp:2098, `PublicConnectivity::refresh_locked` connectivity.cpp:219), `dannan-ca issue-listener`, the two-certificate listener, the admin kit.
      Peer-address build plan (revised 2026-12-13, see Decisions: the handshake's observed address, no new wire type): (a) public
