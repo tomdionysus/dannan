@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.16.0 work, items 1 and 2, on develop 2026-12-13 (no version: versions wait for the coordinating session's yes)
+
+- **SimNetwork holds and releases by message type** (74eb39ad, squashed from `feature/sim-hold-by-type` 10e9b444 and fdeb8c26):
+  `hold(HoldRule{type, Leg::request|answer, from, to})`, `held`, `release(id, count)`, `drop(id, count)`, `end(id)` in
+  `dannan/test/fixtures/sim/nodes.h`; the check sits in `SimTransport::place()` (both legs) and `send()` before `lost()`, so
+  no draw is added when no hold is set. Nine tests in `dannan/test/sim_hold_test.cpp`, seen red 9 of 9 against stubs, then
+  green. Every simulated suite once on build-3 (Release, `-fsigned-char` tree): 95 of 95 passed (`Sim*:SimClock*`), the
+  seed-replay tests among them. CHANGELOG "Unreleased" and LLMS.yaml name it. Mimir's six network orders can now be built.
+- **ci.yml: a gate run on develop is never cancelled by a later push** (466bb452, from `feature/ci-develop-concurrency`
+  0dc9d9ae): `cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}`; other refs still cancel.
+
 ## 0.15.0 released, 2026-12-13: crypto behind ports, post-quantum by default
 
 **Tagged and staged.** Main remade as 71bc650f, a `--no-ff` merge of develop cd50a636 with an identical tree; annotated tag `0.15.0`
