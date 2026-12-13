@@ -50,9 +50,13 @@ Commit and push as required.").**
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad)
-     and ci.yml (466bb452). In progress: `build/wt-stepped` (`feature/stepped-time-waits`): `SteppedTime::await_watchers` and
-     `await_reads` and two tests in contract_test.cpp; red seen (2 of 2 new fail against `build/stepped-stub.h`, 3 old pass) on build-3
-     (`/root/dannan-0150-gate/build/signed-char`, script `/root/dannan-hold-run.sh <filter>`); green: SteppedTime.* 5 of 5; next the suites using SteppedTime once, then land, then Mimir retires TellingTime.
+     and ci.yml (466bb452). In progress: `build/wt-stepped` (`feature/stepped-time-waits`, one commit 8eba6b3e with its CHANGELOG
+     line): `SteppedTime::await_watchers` and `await_reads`; red 2 of 2 against `build/stepped-stub.h`, green SteppedTime.* 5 of 5; the
+     full dannan_tests runs once on build-3 (`/root/dannan-0150-gate/build/signed-char`, log `/root/dannan-hold-tests.log`). When
+     green: release the build-3 claim, push the branch, squash onto develop, record, delete it; tell Mimir (retire TellingTime) and
+     the coordinating session.
+     Also waiting to push: develop f45c82b4 (actions pinned by commit, `permissions: {}` per workflow, least per job; accepted by the
+     coordinating session) once develop run 49120559611 ends; then send the coordinating session the first green run after it.
      Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the
      remote at server.cpp:200, the dial-back caller at node.cpp:2098, `PublicConnectivity::refresh_locked` connectivity.cpp:219), `dannan-ca issue-listener`, the two-certificate listener, the admin kit.
      Peer-address build plan (scoped 2026-12-13, not started): (a) wire: request `address_seen{31}`, empty; reply `address_seen_reply{118}`,
@@ -383,6 +387,11 @@ once they are on apt.
 - **The forge** still holds the old history: nothing is pushed to it until the coordinating session says so. After that, with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Workflow actions pinned by commit (the coordinating session, 2026-12-13, at Ilmarinen's notice).** Every action in every
+  workflow is named by full commit sha with its version in a comment; each workflow grants `permissions: {}` and each job the
+  least it needs (contents: read; CodeQL analyze also security-events: write). Reason: a moved tag must not change what runs.
+  Dependabot updates the pins; its pull requests are reviewed like any change and fall under the develop and main CI rule.
 
 - **The peer-learned address is asked over a fresh dial (the maintainer, 2026-12-13):** a peer sees a node's real source address
   only on a connection the node opened; two peers share one control session, so for one of them the peer dialled and sees only the
