@@ -106,7 +106,20 @@ Commit and push as required.").**
   build/wt-escape): `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept`
   (dannan/supervise/run_io.h), six RunIo tests, CHANGELOG; the node-program helper, dannan-node and dannan-bench run
   their io threads through it. Still: red (run_io as a bare io.run()), green, land, tell the coordinating session.
-- The 16 MiB bound: candidates are membership.h:58 and scheduler.h:63 (both 16 MiB defaults); 64 MiB also fails.
+- The 16 MiB bound, found (experiment on build-4, defaults, random bytes): 1 MiB commits in 9 ms, 8 MiB in 66 ms;
+  16, 32, 64, 128 MiB never, even at 120 s. agree_accept is control, not ordered (net/routes.cpp:64), so it queues
+  under control_pending_bytes, 16 MiB (net/scheduler.h:63); scheduler.cpp:245 refused it as "try later" for ever,
+  unlogged. Same trap: `members` is fast-control under a 1 MiB fast queue, a roster up to 16 MiB. Ruling below.
+  In build/wt-capacity, unbuilt: too_large (413, WARN, WorkStats::too_large) written in scheduler.cpp/.h; tests
+  written in net_scheduler_test.cpp (AQueueOverItsByteBoundRefusesAndCounts now asserts too_large; new
+  AQueueHoldingTooMuchForANewRequestRefusesItToTryLater, ARequestTooLargeForItsQueueIsSaidAtWarn,
+  TheDefaultQueuesHoldAnyMessageTheDefaultSessionAccepts). Still: the defaults (control and data 256 MiB, fast
+  32 MiB), the node's startup check (a ServerLimits queue below SessionLimits::max_message_bytes, or fast below
+  RosterLimits::max_bytes, refused naming the setting; Node::Node at node.cpp:650), the sender stopping at once
+  on 413 with the reason in Outcome::why, the docs' memory statement, CHANGELOG; red = these tests over
+  develop's scheduler.cpp with the field added; green. Commit message notes why the old test's assertion changed.
+- The two-certificate green run (build + full suite) runs on build-4, log build/twocert-green.log in
+  /root/dannan-0150-gate, wait bp5saz4aa; the claim ends 19:58Z (Tir Admin then).
 - **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
   node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
   Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
@@ -474,6 +487,18 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A request larger than its queue's whole bound is refused as 413 too_large, and no default queue is below what
+  a default session accepts (the coordinating session, 2026-12-13).** Reason: such a request can never be served,
+  so "overloaded, try later" made every large commit retry to its deadline and fail as a bare "not committed".
+  It is refused as a standing refusal, logged at WARN and counted; the sender fails at once with the reason.
+  control_pending_bytes and data_pending_bytes default to 256 MiB, the fast queue holds a whole roster, and a
+  node refuses at startup a ServerLimits below its SessionLimits::max_message_bytes (fast: RosterLimits) naming
+  the setting. AQueueOverItsByteBoundRefusesAndCounts changes its assertion to too_large, with the coordinating
+  session's yes: every case in it was a lone oversized message, and none was overload; a true-overload test
+  sits beside it. Memory: the queues are class shares of the node's 768 MiB RetainedMemoryLedger, which leases
+  every queued frame, so the worst case stays 768 MiB per node and does not grow with peers; the docs say so.
+  512 MiB values come through pieces, not larger messages.
 
 - **StaticSite serves from disk through storage::FileSystem (the coordinating session, 2026-12-13).** Only
   `StaticSite(StaticSiteOptions, storage::FileSystem&)` in 0.16.0: a default disk adapter inside StaticSite would break IoC,
