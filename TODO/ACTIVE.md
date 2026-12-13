@@ -128,8 +128,19 @@ Commit and push as required.").**
   agree_registers_test.cpp on the Alone harness (every replica refusing for good ends at once taken nowhere; a majority
   beside a lost answer ends as unknown; one refusal of three commits; plain failures retry). Still, in order: a CHANGELOG
   line for Unanswered and the Call change; the node's startup check; the docs' memory statement and CHANGELOG; then red
-  and green. The 413 branch in node.cpp has no node-level test yet: under the startup check only nodes configured
-  differently meet it (a peer's assembler refuses an over-size message first); look for a stand-in peer fixture.
+  and green. Since then, written: CHANGELOG lines (the scheduler's 413 and defaults; the agreement's Unanswered), the
+  memory statement in docs/running.md ("Queues are shares of the budget"), the startup check in node.cpp `prepared()`
+  (control, data and ordered queues >= session_limits.max_message_bytes; the ordered queue less its control share too,
+  unless the share is 100; fast control >= roster_limits.max_bytes; refused naming `limits.<setting>`), with the test
+  Node.AQueueThatCannotHoldTheLargestMessageIsRefusedAtStartup. Also fixed: node.cpp's agreement adapter declared its
+  done as taking std::string (now agree::Unanswered). **Running on build-3** (claim "main", 2 cores, to 20:39Z):
+  /root/capacity-green.sh in /root/dannan-0150-gate/build/ci/release, log build/capacity-green.log there, markers
+  BUILD-EXIT, NEW-EXIT, SUITE-EXIT; this session waits on it in the background. Next: the 413 branch at node.cpp's
+  adapter is unreachable between nodes that pass the startup check (a session refuses past max_message_bytes, and the
+  scheduler counts payload bytes), so its test needs a stand-in reply: add `net::CallFault::answer(Message)` (a new
+  Kind, test-only like refuse and stall; Client::call posts the reply as the call's outcome), then a node test
+  (agree_now on a Pair with call_fault answering agree_accept with a 413 refusal) expecting "refused for good" well
+  inside the deadline. Then red (develop's scheduler, node.cpp and agreement) and green, then land.
 - **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
   node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
   Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
@@ -498,6 +509,9 @@ once they are on apt.
 
 ## Decisions
 
+- **Manannan's conditional write is already offered (2026-12-13, answered to the coordinating session).** Registers::change
+  (one name, decline to write nothing) and Registers::transact (several names, locked and read at the agreed state, all or
+  none) are the call; no 0.16.0 item. The caveat given: a value over 16 MiB never commits in 0.15.0 (the capacity fix).
 - **A refusal for good reaches the agreement as `agree::Unanswered{why, standing}` (2026-12-13, Dannan's own, within the
   too-large ruling below).** `Agreement::Call`'s `done` takes `Unanswered` in place of `std::string`; it is made implicitly
   from a string, so existing callers compile unchanged. The node's adapter marks a 413 standing, and nothing else: a 501 or
