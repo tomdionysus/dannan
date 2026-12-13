@@ -375,6 +375,13 @@ once they are on apt.
 
 ## Decisions
 
+- **A release only for new functionality, a need, or batched fixes to a version in use (the maintainer, relayed by the
+  coordinating session, 2026-12-13):** "there should only ever be a release if we have new functionality or something needs
+  it", amended: "Or, if there's software in the wild and it's a bug fix - but not 10 patch versions for ten bugs - one patch
+  version for 10 bugs." Being staged or tagged is no reason to ship. A request for a version names the new functionality or
+  what needs it; fixes alone wait, or go out together in one patch. No tag, bump or staging without the coordinating
+  session's yes, as before. Reason: less version churn. 0.16.0 passes the test: it adds functionality.
+
 - **The peer-learned address uses the handshake's observed address, with no new wire type (the maintainer, 2026-12-13).**
   The post-quantum handshake's authenticated ack already carries the address and port the server's socket saw the dialler
   at (`Established::observed`, channel.cpp:228), and `reach::Paths::observe` (paths.cpp:1636) already reads it from fresh
