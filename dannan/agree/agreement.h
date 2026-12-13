@@ -41,6 +41,18 @@ namespace dannan::agree {
 /// acceptor never holds a change until its deadline.
 inline constexpr std::chrono::milliseconds first_round{250};
 
+/// Why a call to a peer brought no answer. `standing` when the peer refused the request for good: it is larger
+/// than the peer will ever queue (413 too_large), so asked again it is refused again, and a change that a
+/// majority refuses so ends at once with the reason rather than at its deadline. A plain reason is not standing.
+struct DANNAN_API Unanswered {
+  std::string why;
+  bool standing = false;
+
+  Unanswered() = default;
+  Unanswered(std::string reason, bool for_good = false) : why(std::move(reason)), standing(for_good) {}
+  Unanswered(const char* reason) : why(reason) {}
+};
+
 /// One space's acceptor state, the hosted system's to keep: in memory (MemoryStore), or durably
 /// before keep() says it is done.
 ///
@@ -372,7 +384,7 @@ class DANNAN_API Agreement {
  public:
   /// The way to call a peer: the reply's payload, or nothing and why. Told once.
   using Call = std::function<void(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-                                  std::function<void(std::optional<net::Bytes>, std::string)> done)>;
+                                  std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
   /// Whether a node advertises `capability` (a space's owner's).
   using Advertises = std::function<bool(const identity::NodeId& node, const std::string& capability)>;
   /// Runs `task` once `after` has passed on the injected time: retries' backoff and the deadline.

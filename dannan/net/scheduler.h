@@ -57,12 +57,16 @@ struct DANNAN_API ServerLimits {
   size_t data_workers = 8;
   /// DATA workers only foreground work may take, so lower classes never hold every one (law 2).
   size_t foreground_data_reserve = 2;
-  /// Fast-control bytes queued at most.
-  size_t fast_control_pending_bytes = 1ull * 1024 * 1024;
-  /// Control bytes queued at most.
-  size_t control_pending_bytes = 16ull * 1024 * 1024;
-  /// DATA bytes queued at most.
-  size_t data_pending_bytes = 64ull * 1024 * 1024;
+  // Each queue's byte bound holds the largest message its class may carry by default, so a
+  // request is refused as too large (413) only when a caller has set its bounds against each
+  // other; the node refuses that at startup. They are shares of the node's retained-memory ledger,
+  // which every queued frame leases from, so their sum is not the memory a node may hold.
+  /// Fast-control bytes queued at most: at least a whole roster (RosterLimits::max_bytes).
+  size_t fast_control_pending_bytes = 32ull * 1024 * 1024;
+  /// Control bytes queued at most: at least the largest message (SessionLimits::max_message_bytes).
+  size_t control_pending_bytes = 256ull * 1024 * 1024;
+  /// DATA bytes queued at most: at least the largest message (SessionLimits::max_message_bytes).
+  size_t data_pending_bytes = 256ull * 1024 * 1024;
   /// Jobs per queue, beside the byte bounds.
   size_t max_queued_jobs = max_pending_replies;
   /// Requests of one work class running or answered later (Handled::deferred()) at once; past it
@@ -115,6 +119,9 @@ struct DANNAN_API WorkStats {
   size_t data_pending_bytes = 0;
   /// Other requests refused: a queue full, or a deferral bound reached.
   uint64_t rejected = 0;
+  /// Of the refused, ordered or not, those larger than their queue's whole bound: refused as
+  /// 413 too_large, a refusal that stands, since no wait could make them fit.
+  uint64_t too_large = 0;
   /// Sessions the server holds, filled by the server: proof that finished ones are reaped. Not part
   /// of Status.
   size_t sessions = 0;
@@ -333,6 +340,7 @@ class DANNAN_API RequestScheduler {
   size_t _nonforeground_active DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _rejected DANNAN_GUARDED_BY(_mutex) = 0;
   uint64_t _ordered_rejected DANNAN_GUARDED_BY(_mutex) = 0;
+  uint64_t _too_large DANNAN_GUARDED_BY(_mutex) = 0;
   bool _stopping DANNAN_GUARDED_BY(_mutex) = false;
 
   // Statistics only; never held across anything.

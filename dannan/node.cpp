@@ -628,6 +628,26 @@ namespace {
 NodeConfig prepared(NodeConfig config) {
   // Refused before anything is built, rather than when start() builds level 0's paths.
   if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
+  // A queue that cannot hold the largest message its class carries would refuse that message as
+  // too large on every call (the capacity ruling, 2026-12-13): refused here, naming the setting.
+  const auto must_hold = [](std::string_view setting, uint64_t holds, std::string_view bound_name, uint64_t bound) {
+    if (holds >= bound) return;
+    throw std::invalid_argument("limits." + std::string(setting) + " holds " + std::to_string(holds) + " bytes, less than " + std::string(bound_name) + " " +
+                                std::to_string(bound) + ": a message that large would be refused on every call; raise it or lower " + std::string(bound_name));
+  };
+  const auto& limits = config.limits;
+  const uint64_t largest = config.session_limits.max_message_bytes;
+  must_hold("control_pending_bytes", limits.control_pending_bytes, "session_limits.max_message_bytes", largest);
+  must_hold("data_pending_bytes", limits.data_pending_bytes, "session_limits.max_message_bytes", largest);
+  must_hold("ordered_pending_bytes", limits.ordered_pending_bytes, "session_limits.max_message_bytes", largest);
+  // Background work queues the ordered queue less the control share, as the scheduler counts it;
+  // a share of 100 is the setting's way to queue none.
+  if (const auto share = std::min<size_t>(limits.ordered_control_share, 100); share < 100) {
+    const auto whole = limits.ordered_pending_bytes;
+    must_hold("ordered_pending_bytes less ordered_control_share", whole - (whole / 100 * share + whole % 100 * share / 100), "session_limits.max_message_bytes",
+              largest);
+  }
+  must_hold("fast_control_pending_bytes", limits.fast_control_pending_bytes, "roster_limits.max_bytes", config.roster_limits.max_bytes);
   if (!config.memory_fitted) {
     std::vector<sched::MemoryPart> none;
     fit_memory_limit(config, none);
@@ -776,7 +796,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       agree::Agreement::Table{_config.agreement_slots,
                               _config.agreement_genesis.empty() ? agree::ReplicaSet{} : agree::ReplicaSet::of(_config.agreement_genesis, 0)},
       [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-             std::function<void(std::optional<net::Bytes>, std::string)> done) {
+             std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
         std::optional<NodeRecord> peer;
         for (auto& node : _members.active())
           if (node.id == to) peer = std::move(node);
@@ -784,7 +804,9 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
         (void)place_call(*peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
                          [done](net::CallOutcome outcome) {
                            if (!outcome.reply) return done(std::nullopt, outcome.failure);
-                           if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, refusal->message);
+                           // A request larger than the peer will ever queue is refused the same however often it is sent.
+                           if (const auto refusal = net::refusal_of(*outcome.reply))
+                             return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413});
                            done(std::move(outcome.reply->payload), {});
                          });
       },

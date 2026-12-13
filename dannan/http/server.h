@@ -214,10 +214,11 @@ class DANNAN_API Router {
 
 /// The server's bounds and policy. Nothing is refused or added that is not asked for here.
 struct DANNAN_API ServerOptions {
-  /// The request head's bytes at most: past it, 431.
-  size_t header_bytes = 16 * 1024;
+  /// The request head's bytes at most: past it, 431. 64 KiB, as AWS's load balancers take (nginx
+  /// and Cloudflare 32 KiB).
+  size_t header_bytes = 64 * 1024;
   /// The request head's fields at most: past it, 431.
-  size_t header_count = 100;
+  size_t header_count = 256;
   /// Exchanges in flight at once, over every connection: past it, 503 with Retry-After: 1.
   size_t in_flight = 256;
   /// How long a request head may take to arrive, from the connection's start or the last answer:

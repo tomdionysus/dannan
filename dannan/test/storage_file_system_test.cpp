@@ -139,6 +139,19 @@ TEST_P(Contract, ListsEntriesSortedWithTypeAndSize) {
   EXPECT_EQ(fs().list(root() / "none").error().kind, ErrorClass::absent);
 }
 
+// 0.16.0, the StaticSite on this port: a file's modification time, in nanoseconds, from list and
+// stat alike, so a reader can tell a rewrite from the same file.
+TEST_P(Contract, ListAndStatGiveAFilesModificationTime) {
+  write(fs(), root() / "a", "one");
+  const auto stat = fs().stat(root() / "a");
+  ASSERT_TRUE(stat);
+  EXPECT_GT(stat.value().modified_ns, 0);
+  const auto listed = fs().list(root());
+  ASSERT_TRUE(listed);
+  ASSERT_EQ(listed.value().size(), 1u);
+  EXPECT_EQ(listed.value()[0].modified_ns, stat.value().modified_ns);
+}
+
 TEST_P(Contract, MakesDirectoriesLeavesThosePresentAndRefusesAFileInTheWay) {
   ASSERT_TRUE(fs().make_directories(root() / "x" / "y"));
   ASSERT_TRUE(fs().make_directories(root() / "x" / "y"));
@@ -207,6 +220,39 @@ TEST_P(Contract, AStateLockRefusesASecondHolder) {
 INSTANTIATE_TEST_SUITE_P(FileSystems, Contract, ::testing::Values(Kind::posix, Kind::simulated), [](const ::testing::TestParamInfo<Kind>& which) {
   return which.param == Kind::posix ? std::string("Posix") : std::string("Simulated");
 });
+
+// The device's own time, to the nanosecond: a same-size rewrite within a second is told apart.
+TEST(PosixFileSystemTime, TheModificationTimeIsTheDevicesToTheNanosecond) {
+  test::TempDir dir;
+  PosixFileSystem fs;
+  write(fs, dir.path() / "a", "one");
+  const auto when = std::filesystem::file_time_type(std::chrono::nanoseconds(1'765'000'000'123'456'789));
+  std::filesystem::last_write_time(dir.path() / "a", when);
+  // The file_time_type epoch is the library's and the stat time is the Unix epoch's: they differ by
+  // a constant, so two times a nanosecond apart are compared.
+  const auto first = fs.stat(dir.path() / "a").value().modified_ns;
+  std::filesystem::last_write_time(dir.path() / "a", when + std::chrono::nanoseconds(1));
+  const auto second = fs.stat(dir.path() / "a").value().modified_ns;
+  EXPECT_EQ(second - first, 1);
+  EXPECT_EQ(fs.list(dir.path()).value()[0].modified_ns, second);
+}
+
+// The simulated disk's own clock: each change to a file moves its time on.
+TEST(SimulatedDisk, EachChangeToAFileMovesItsModificationTimeOn) {
+  Random random(1);
+  Disk disk(random);
+  write(disk, "/a", "one");
+  const auto first = disk.stat("/a").value().modified_ns;
+  ASSERT_TRUE(disk.open("/a", OpenMode::writing()).value()->write_at(0, bytes("two")));
+  const auto second = disk.stat("/a").value().modified_ns;
+  EXPECT_GT(second, first);
+  ASSERT_TRUE(disk.open("/a", OpenMode::writing()).value()->truncate(1));
+  const auto third = disk.stat("/a").value().modified_ns;
+  EXPECT_GT(third, second);
+  // A read changes nothing.
+  (void)contents(disk, "/a");
+  EXPECT_EQ(disk.stat("/a").value().modified_ns, third);
+}
 
 // --- The simulated disk under a crash ----------------------------------------------------------
 

@@ -109,13 +109,17 @@ DANNAN_API std::chrono::milliseconds no_progress_of(const RouteTable& routes, Me
 // stalled call is held unanswered, as one to a peer whose link has died: its
 // idleness grows from when it was made, and it ends as any unanswered call
 // does, by its no-progress watch, its deadline, a cancel or stop, or when the
-// test releases the stall. Neither puts a byte on the wire.
+// test releases the stall. An answered call ends at once with `reply`, as if the
+// peer had sent it: a stand-in for an answer no live peer would give (a refusal
+// past a bound the startup check keeps out of reach). None puts a byte on the wire.
 struct DANNAN_API CallFault {
-  enum class Kind { none, refuse, stall };
+  enum class Kind { none, refuse, stall, answer };
   Kind kind = Kind::none;
   std::string why;
-  static CallFault refuse(std::string why) { return {Kind::refuse, std::move(why)}; }
-  static CallFault stall() { return {Kind::stall, {}}; }
+  Message reply;
+  static CallFault refuse(std::string why) { return {Kind::refuse, std::move(why), {}}; }
+  static CallFault stall() { return {Kind::stall, {}, {}}; }
+  static CallFault answer(Message reply) { return {Kind::answer, {}, std::move(reply)}; }
 };
 
 struct DANNAN_API ClientOptions {

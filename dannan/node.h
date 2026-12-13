@@ -214,7 +214,7 @@ struct DANNAN_API NodeConfig {
   std::chrono::milliseconds exchange_budget{30000};
   /// Tests only: refuses a dial by naming why (net::ClientOptions::dial_hook).
   std::function<std::string(const net::Endpoint&, net::Lane)> dial_hook;
-  /// Tests only: refuses or stalls one call by peer and type, the node's own calls included
+  /// Tests only: refuses, stalls or answers one call by peer and type, the node's own calls included
   /// (net::CallFault).
   std::function<net::CallFault(const std::optional<identity::NodeId>& peer, const net::Endpoint& endpoint, net::MessageType type)> call_fault;
   /// How long a relayed circuit waits for chunks that may have died with a session; none:

@@ -186,6 +186,57 @@ TEST(Node, PathsWithNoWorkerOrObserverAreRefused) {
   EXPECT_THROW(Node(io.context, io.root.ports(), blind), std::invalid_argument);
 }
 
+// A queue that cannot hold the largest message its class may carry would refuse that message
+// as too large (413) on every call: the node refuses its settings at startup instead, naming the
+// queue's setting and the bound it must hold (the capacity ruling, 2026-12-13). A queue set
+// exactly to that bound is accepted.
+TEST(Node, AQueueThatCannotHoldTheLargestMessageIsRefusedAtStartup) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  const auto refused_naming = [&](const std::string& name, const std::function<void(NodeConfig&)>& set, const std::string& setting, const std::string& bound) {
+    auto bad = config(dir.path() / name, key);
+    set(bad);
+    try {
+      Node node(io.context, io.root.ports(), bad);
+      ADD_FAILURE() << name << ": accepted";
+    } catch (const std::invalid_argument& e) {
+      const std::string what = e.what();
+      EXPECT_NE(what.find(setting), std::string::npos) << what;
+      EXPECT_NE(what.find(bound), std::string::npos) << what;
+    }
+  };
+  refused_naming(
+      "control", [](NodeConfig& c) { c.limits.control_pending_bytes = c.session_limits.max_message_bytes - 1; }, "control_pending_bytes", "max_message_bytes");
+  refused_naming(
+      "data", [](NodeConfig& c) { c.limits.data_pending_bytes = c.session_limits.max_message_bytes - 1; }, "data_pending_bytes", "max_message_bytes");
+  refused_naming(
+      "ordered", [](NodeConfig& c) { c.limits.ordered_pending_bytes = c.session_limits.max_message_bytes - 1; }, "ordered_pending_bytes", "max_message_bytes");
+  // Background work queues only the part of the ordered queue not kept for control.
+  refused_naming(
+      "background",
+      [](NodeConfig& c) {
+        c.limits.ordered_pending_bytes = c.session_limits.max_message_bytes + c.session_limits.max_message_bytes / 2;
+        c.limits.ordered_control_share = 50;
+      },
+      "ordered_control_share", "max_message_bytes");
+  refused_naming("fast", [](NodeConfig& c) { c.limits.fast_control_pending_bytes = c.roster_limits.max_bytes - 1; }, "fast_control_pending_bytes", "max_bytes");
+  refused_naming(
+      "raised", [](NodeConfig& c) { c.session_limits.max_message_bytes = c.limits.control_pending_bytes + 1; }, "control_pending_bytes", "max_message_bytes");
+
+  // Exactly the bound is enough, and a share of 100 queues no background ordered work at all, as
+  // its setting says, rather than being refused.
+  auto exact = config(dir.path() / "exact", key);
+  exact.limits.control_pending_bytes = exact.session_limits.max_message_bytes;
+  exact.limits.data_pending_bytes = exact.session_limits.max_message_bytes;
+  exact.limits.ordered_pending_bytes = exact.session_limits.max_message_bytes;
+  exact.limits.ordered_control_share = 100;
+  exact.limits.fast_control_pending_bytes = exact.roster_limits.max_bytes;
+  EXPECT_NO_THROW(Node(io.context, io.root.ports(), exact));
+  auto defaults = config(dir.path() / "defaults", key);
+  EXPECT_NO_THROW(Node(io.context, io.root.ports(), defaults));
+}
+
 // A founding node and one that bootstraps from it: each lists the other,
 // directly, and each has the other's telemetry.
 TEST(Node, TwoNodesFormOneCluster) {
@@ -844,6 +895,31 @@ TEST(Node, ACallFaultRefusesACallByPeerAndTypeBeforeTheWire) {
   EXPECT_EQ(by_address.failure, "link refused by the test");
   EXPECT_EQ(handled.load(), 1);
   EXPECT_EQ(plan->taken.load(), 2);
+}
+
+// An answered call ends at once with the fault's reply, as if the peer had sent
+// it, and never reaches the peer; another type passes.
+TEST(Node, ACallFaultAnswersACallWithItsReplyBeforeTheWire) {
+  std::atomic<int> handled{0};
+  auto plan = std::make_shared<FaultPlan>();
+  Pair pair([&](NodeConfig& b) { b.call_fault = FaultPlan::hook(plan); }, counted_types(handled));
+  const auto a = pair.a->context().identity().id();
+  plan->set(a, {faulted_type}, net::CallFault::answer(net::error_reply(413, "too_large", "larger than the test allows")));
+  pair.b->start();
+  ASSERT_TRUE(eventually([&] { return record_of(*pair.b, a).has_value(); }));
+  const auto record = *record_of(*pair.b, a);
+  const auto passed = pair.b->context().routes().call_and_wait(record, passed_type, {}, FrameType::control, 5s);
+  EXPECT_TRUE(passed.reply) << passed.failure;
+  const auto answered = pair.b->context().routes().call_and_wait(record, faulted_type, {}, FrameType::control, 5s);
+  ASSERT_TRUE(answered.reply) << answered.failure;
+  EXPECT_TRUE(answered.failure.empty());
+  EXPECT_EQ(answered.reply->type, net::message::error);
+  const auto refusal = net::refusal_of(*answered.reply);
+  ASSERT_TRUE(refusal);
+  EXPECT_EQ(refusal->status, 413);
+  EXPECT_EQ(refusal->code, "too_large");
+  EXPECT_EQ(handled.load(), 1);
+  EXPECT_EQ(plan->taken.load(), 1);
 }
 
 // A stalled call is held unanswered, as one to a dead link: its idleness grows
@@ -3089,6 +3165,63 @@ TEST(Node, AgreementCommitsAcrossTheClusterAndRefusesANodeWithoutTheCapability) 
   const auto refused = agree_now(*pair.b, {a, b}, 1, put("stranger"), 500ms, pair.io);
   EXPECT_FALSE(refused.committed);
   EXPECT_FALSE(refused.why.empty());
+}
+
+// A peer that refuses an accept as larger than it will ever queue (413 too_large) refuses it for
+// good: the change ends with the peer's reason once its answers are in, not by its deadline after
+// retrying (the capacity ruling, 2026-12-13). Between nodes that pass the startup check no queue
+// is below the largest message, so the peer's refusal is handed over by the call fault, as
+// a peer set up otherwise would send it.
+TEST(Node, AnAcceptAPeerRefusesAsTooLargeEndsTheChangeWithItsReason) {
+  auto refusing = std::make_shared<std::optional<identity::NodeId>>();
+  auto mutex = std::make_shared<std::mutex>();
+  const std::string reason = "request of 9 bytes is larger than the whole queue (control_pending_bytes 8)";
+  Pair pair(
+      [refusing, mutex, reason](NodeConfig& c) {
+        c.call_fault = [refusing, mutex, reason](const std::optional<identity::NodeId>& peer, const net::Endpoint&, net::MessageType type) {
+          std::lock_guard lock(*mutex);
+          if (type == net::message::agree_accept && peer && *refusing && *peer == **refusing)
+            return net::CallFault::answer(net::error_reply(413, "too_large", reason));
+          return net::CallFault{};
+        };
+      },
+      {}, true);
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
+  for (auto* node : {pair.a.get(), pair.b.get()}) {
+    node->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+    node->context().nodes().advertise("test", {});
+  }
+  const auto advertising = [](Node& node, const identity::NodeId& id) {
+    for (const auto& record : node.context().nodes().active())
+      if (record.id == id) return record.adverts.contains("test");
+    return false;
+  };
+  ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
+  const auto put = [](std::span<const std::optional<agree::Bytes>> current) {
+    return agree::Changed{std::vector<std::optional<agree::Bytes>>(current.size(), agree::Bytes{'v'}), {}};
+  };
+  const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(founded.committed) << founded.why;
+  const auto grown = told_within(
+      [&](auto done) { pair.a->context().agreement().transfer("test", k_slot, {a}, 0, {a, b}, 1, 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(grown.committed) << grown.why;
+  // Until now B's accepts reach A: the change commits.
+  ASSERT_TRUE(agree_now(*pair.b, {a, b}, 1, put, 10s, pair.io).committed);
+
+  {
+    std::lock_guard lock(*mutex);
+    *refusing = a;
+  }
+  // Of two replicas, A refusing for good leaves no majority. The reason is the peer's, which a
+  // deadline's end would not carry. (B's own accept may be carried on by a later proposer, so
+  // the outcome may say unknown.)
+  const auto refused = agree_now(*pair.b, {a, b}, 1, put, 20s, pair.io);
+  EXPECT_FALSE(refused.committed);
+  EXPECT_NE(refused.why.find("refused for good"), std::string::npos) << refused.why;
+  EXPECT_NE(refused.why.find(reason), std::string::npos) << refused.why;
 }
 
 // A schedule the test runs by hand (NodeConfig::schedule): each task with the delay it was

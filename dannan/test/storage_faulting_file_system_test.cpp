@@ -316,5 +316,61 @@ TEST(FaultingFileSystem, PassesTheInnerFileSystemsOwnAnswers) {
   EXPECT_TRUE(fs.sync_all(dir.path()));
 }
 
+// 0.16.0, for the StaticSite's streamed answers: a read that fails part way through a file, as a
+// failing disk does. A read on a file open under the fault's path fails while it is armed once it
+// reaches past from_offset; what comes before passes, and so does everything once it is cleared.
+TEST(FaultingFileSystem, AReadOfAnOpenFileFailsPastItsOffset) {
+  test::TempDir dir;
+  PosixFileSystem disk;
+  FaultingFileSystem fs(disk);
+  const auto path = dir.path() / "big";
+  put(disk, path, "hello world");
+  auto file = std::move(fs.open(path, OpenMode::reading())).or_throw();
+  std::string piece(4, '\0');
+  const auto into = std::span(reinterpret_cast<uint8_t*>(piece.data()), piece.size());
+  const auto handle = fs.arm({.under = path, .operations = reading_files, .code = EIO, .from_offset = 4});
+  // Up to the offset: read.
+  ASSERT_EQ(file->read_at(0, into).value(), 4u);
+  EXPECT_EQ(piece, "hell");
+  // Reaching past it: refused, as the POSIX adapter reports a failed read.
+  const auto refused = file->read_at(4, into);
+  ASSERT_FALSE(refused);
+  EXPECT_EQ(refused.error().code, EIO);
+  EXPECT_EQ(refused.error().kind, ErrorClass::io);
+  EXPECT_EQ(refused.error().operation, "read");
+  EXPECT_EQ(refused.error().path, path);
+  EXPECT_FALSE(file->read_at(2, into));
+  // A file opened after it is armed is refused alike; one elsewhere is not.
+  auto later = std::move(fs.open(path, OpenMode::reading())).or_throw();
+  EXPECT_FALSE(later->read_at(8, into));
+  put(disk, dir.path() / "other", "other file");
+  EXPECT_TRUE(std::move(fs.open(dir.path() / "other", OpenMode::reading())).or_throw()->read_at(8, into));
+  fs.clear(handle);
+  ASSERT_EQ(file->read_at(4, into).value(), 4u);
+  EXPECT_EQ(piece, "o wo");
+}
+
+// Kept out of every_operation, so a fault armed for every operation leaves a file already open to
+// be read, as it always has; and the file it hands out passes everything else to the inner one.
+TEST(FaultingFileSystem, EveryOperationLeavesAnOpenFilesReadsAlone) {
+  test::TempDir dir;
+  PosixFileSystem disk;
+  FaultingFileSystem fs(disk);
+  const auto path = dir.path() / "file";
+  auto file = std::move(fs.open(path, OpenMode::creating())).or_throw();
+  fs.arm({path, every_operation, EIO});
+  EXPECT_EQ((every_operation & reading_files), 0u);
+  EXPECT_FALSE(fs.open(path, OpenMode::reading()));
+  EXPECT_EQ(file->write_at(0, bytes("abc")).value(), 3u);
+  EXPECT_EQ(file->append(bytes("de")).value(), 2u);
+  EXPECT_TRUE(file->truncate(4));
+  EXPECT_EQ(file->size().value(), 4u);
+  EXPECT_TRUE(file->sync());
+  std::string all(4, '\0');
+  EXPECT_EQ(file->read_at(0, std::span(reinterpret_cast<uint8_t*>(all.data()), all.size())).value(), 4u);
+  EXPECT_EQ(all, "abcd");
+  EXPECT_TRUE(file->close());
+}
+
 }  // namespace
 }  // namespace dannan::storage

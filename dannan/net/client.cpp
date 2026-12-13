@@ -426,6 +426,11 @@ void Client::call(Target target, Call call) {
     auto fault = _options.call_fault(target.id, target.endpoint, call.type);
     if (fault.kind == CallFault::Kind::refuse) return fail(call, std::move(fault.why));
     if (fault.kind == CallFault::Kind::stall) return stall(std::move(target), std::move(call));
+    if (fault.kind == CallFault::Kind::answer) {
+      if (call.handle) call.handle->finished();
+      asio::post(call.executor, [done = std::move(call.done), reply = std::move(fault.reply)]() mutable { done(CallOutcome{std::move(reply), {}, {}}); });
+      return;
+    }
   }
   const auto lane = lane_for(call.type);
   const auto backoff_key = address_of(target.endpoint) + "/" + lane_name(lane);

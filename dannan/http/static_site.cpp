@@ -7,11 +7,13 @@
 
 #include "dannan/http/static_site.h"
 
+#include <algorithm>
 #include <boost/beast/http/field.hpp>
-#include <fstream>
-#include <iterator>
+#include <list>
+#include <span>
 #include <stdexcept>
 
+#include "dannan/contract/thread_safety.h"
 #include "dannan/identity/crypto.h"
 
 namespace dannan::http {
@@ -49,56 +51,176 @@ std::string lowered(std::string text) {
   return text;
 }
 
-}  // namespace
-
-struct StaticSite::Loaded {
-  StaticSiteOptions options;
-  // By path from the root, "/" first: "/index.html", "/assets/app.js".
-  std::map<std::string, File> files;
+// What may be served: by path from the root, "/" first ("/index.html", "/assets/app.js"), each
+// with its type.
+struct Listing {
+  std::map<std::string, std::string> types;
   uint64_t bytes = 0;
 };
 
-StaticSite::StaticSite(StaticSiteOptions options) {
-  auto loaded = std::make_shared<Loaded>();
-  std::error_code error;
-  if (!std::filesystem::is_directory(options.root, error)) throw std::runtime_error("a static site's root is not a directory: " + options.root.string());
-  auto types = built_in_types();
-  for (const auto& [extension, type] : options.types) types[lowered(extension)] = type;
-  for (auto it = std::filesystem::recursive_directory_iterator(options.root, error); !error && it != std::filesystem::recursive_directory_iterator();
-       it.increment(error)) {
-    if (!it->is_regular_file(error)) continue;
-    if (loaded->files.size() >= options.max_files) throw std::runtime_error("a static site holds more than " + std::to_string(options.max_files) + " files");
-    std::ifstream input(it->path(), std::ios::binary);
-    if (!input) throw std::runtime_error("a static site's file cannot be read: " + it->path().string());
-    std::string body{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-    loaded->bytes += body.size();
-    if (loaded->bytes > options.max_bytes) throw std::runtime_error("a static site holds more than " + std::to_string(options.max_bytes) + " bytes");
-    const auto relative = "/" + std::filesystem::relative(it->path(), options.root).generic_string();
-    const auto type = types.find(lowered(it->path().extension().string()));
-    const auto digest = identity::sha256(std::span(reinterpret_cast<const uint8_t*>(body.data()), body.size()));
-    File file{std::move(body), type == types.end() ? "application/octet-stream" : type->second, "\"" + identity::hex(digest).substr(0, 32) + "\""};
-    loaded->files.emplace(relative, std::move(file));
+}  // namespace
+
+struct StaticSite::Shared {
+  Shared(StaticSiteOptions o, storage::FileSystem& f) : options(std::move(o)), files(f) {
+    types = built_in_types();
+    for (const auto& [extension, type] : options.types) types[lowered(extension)] = type;
   }
-  if (error) throw std::runtime_error("a static site's root cannot be read: " + error.message());
-  loaded->options = std::move(options);
-  _loaded = std::move(loaded);
+
+  const StaticSiteOptions options;
+  storage::FileSystem& files;
+  std::map<std::string, std::string> types;
+
+  struct Cached {
+    uint64_t size = 0;
+    int64_t modified_ns = 0;
+    std::shared_ptr<const std::string> body;
+    std::list<std::string>::iterator used;
+  };
+
+  mutable contract::Mutex mutex;
+  std::shared_ptr<const Listing> listing DANNAN_GUARDED_BY(mutex);
+  std::map<std::string, Cached> cache DANNAN_GUARDED_BY(mutex);
+  // Most recently served first.
+  std::list<std::string> recency DANNAN_GUARDED_BY(mutex);
+  uint64_t cached_bytes DANNAN_GUARDED_BY(mutex) = 0;
+
+  std::shared_ptr<const Listing> current() const {
+    contract::Lock lock(mutex);
+    return listing;
+  }
+
+  // Every file under the root, read through `files`; throws past a bound or when a directory
+  // cannot be listed.
+  std::shared_ptr<const Listing> list() const {
+    auto out = std::make_shared<Listing>();
+    walk(*out, options.root, "");
+    return out;
+  }
+
+  void walk(Listing& out, const std::filesystem::path& directory, const std::string& relative) const {
+    auto entries = files.list(directory);
+    if (!entries) throw std::runtime_error("a static site's directory cannot be listed: " + directory.string() + ": " + storage::describe(entries.error()));
+    for (const auto& entry : entries.value()) {
+      const auto path = directory / entry.name;
+      const auto name = relative + "/" + entry.name;
+      auto size = entry.size;
+      if (entry.type == storage::EntryType::directory) {
+        walk(out, path, name);
+        continue;
+      }
+      if (entry.type == storage::EntryType::other) {
+        // A link, perhaps: served if it leads to a file; a link to a directory is not followed.
+        const auto target = files.stat(path);
+        if (!target || target.value().type != storage::EntryType::file) continue;
+        size = target.value().size;
+      }
+      if (out.types.size() >= options.max_files) throw std::runtime_error("a static site holds more than " + std::to_string(options.max_files) + " files");
+      if (size > options.max_bytes - out.bytes) throw std::runtime_error("a static site holds more than " + std::to_string(options.max_bytes) + " bytes");
+      out.bytes += size;
+      const auto type = types.find(lowered(path.extension().string()));
+      out.types.emplace(name, type == types.end() ? "application/octet-stream" : type->second);
+    }
+  }
+
+  // The listed path `path` names, and its type: the file, a directory's index, or the fallback.
+  std::optional<std::pair<std::string, std::string>> find(const std::string& path) const {
+    const auto held = current();
+    const auto& listed = held->types;
+    auto clean = path.empty() ? std::string("/") : path;
+    if (clean.front() != '/') clean.insert(clean.begin(), '/');
+    // A path with ".." in it names nothing: only what was listed is served.
+    if (const auto found = listed.find(clean); found != listed.end()) return *found;
+    const auto index = clean + (clean.back() == '/' ? "" : "/") + options.index;
+    if (const auto found = listed.find(index); found != listed.end()) return *found;
+    if (options.spa_fallback && std::filesystem::path(clean).extension().empty())
+      if (const auto found = listed.find("/" + options.index); found != listed.end()) return *found;
+    return std::nullopt;
+  }
+
+  std::shared_ptr<const std::string> cached(const std::string& path, const storage::Entry& entry) {
+    contract::Lock lock(mutex);
+    const auto found = cache.find(path);
+    if (found == cache.end()) return nullptr;
+    if (found->second.size != entry.size || found->second.modified_ns != entry.modified_ns) {
+      cached_bytes -= found->second.body->size();
+      recency.erase(found->second.used);
+      cache.erase(found);
+      return nullptr;
+    }
+    recency.splice(recency.begin(), recency, found->second.used);
+    return found->second.body;
+  }
+
+  void keep(const std::string& path, const storage::Entry& entry, std::shared_ptr<const std::string> body) {
+    if (body->size() > options.cache_bytes) return;
+    contract::Lock lock(mutex);
+    if (const auto found = cache.find(path); found != cache.end()) {
+      cached_bytes -= found->second.body->size();
+      recency.erase(found->second.used);
+      cache.erase(found);
+    }
+    while (!recency.empty() && cached_bytes + body->size() > options.cache_bytes) {
+      const auto last = cache.find(recency.back());
+      cached_bytes -= last->second.body->size();
+      cache.erase(last);
+      recency.pop_back();
+    }
+    recency.push_front(path);
+    cached_bytes += body->size();
+    cache.emplace(path, Cached{entry.size, entry.modified_ns, std::move(body), recency.begin()});
+  }
+};
+
+namespace {
+
+// One streamed answer: a piece read, written, and the next once it has gone. A read that fails or
+// comes up short drops the exchange unended, and the server closes the connection.
+struct Stream : std::enable_shared_from_this<Stream> {
+  Stream(std::shared_ptr<Exchange> e, std::unique_ptr<storage::File> f, uint64_t s, size_t p)
+      : exchange(std::move(e)), file(std::move(f)), size(s), piece(std::max<size_t>(p, 1)) {}
+  void next() {
+    if (offset == size) return exchange->end();
+    std::string out(static_cast<size_t>(std::min<uint64_t>(piece, size - offset)), '\0');
+    const auto read = file->read_at(offset, std::span(reinterpret_cast<uint8_t*>(out.data()), out.size()));
+    if (!read || read.value() == 0) return;
+    out.resize(read.value());
+    offset += read.value();
+    exchange->write(std::move(out), [self = shared_from_this()](bool ok) {
+      if (ok) self->next();
+    });
+  }
+  std::shared_ptr<Exchange> exchange;
+  std::unique_ptr<storage::File> file;
+  const uint64_t size;
+  const size_t piece;
+  uint64_t offset = 0;
+};
+
+Response plain(Status status, std::string text) {
+  Response out;
+  out.status = status;
+  out.headers.set(bhttp::field::content_type, "text/plain; charset=utf-8");
+  out.body = std::move(text);
+  return out;
 }
 
-const StaticSite::File* StaticSite::find(const std::string& path) const {
-  const auto& files = _loaded->files;
-  const auto& options = _loaded->options;
-  auto clean = path.empty() ? std::string("/") : path;
-  if (clean.front() != '/') clean.insert(clean.begin(), '/');
-  // A path with ".." in it names nothing: only what was loaded is served anyway.
-  if (const auto found = files.find(clean); found != files.end()) return &found->second;
-  const auto index = clean + (clean.back() == '/' ? "" : "/") + options.index;
-  if (const auto found = files.find(index); found != files.end()) return &found->second;
-  if (options.spa_fallback && std::filesystem::path(clean).extension().empty())
-    if (const auto found = files.find("/" + options.index); found != files.end()) return &found->second;
-  return nullptr;
+}  // namespace
+
+StaticSite::StaticSite(StaticSiteOptions options, storage::FileSystem& files) : _shared(std::make_shared<Shared>(std::move(options), files)) {
+  const auto root = files.stat(_shared->options.root);
+  if (!root || root.value().type != storage::EntryType::directory)
+    throw std::runtime_error("a static site's root is not a directory: " + _shared->options.root.string());
+  reload();
+}
+
+void StaticSite::reload() {
+  auto listing = _shared->list();
+  contract::Lock lock(_shared->mutex);
+  _shared->listing = std::move(listing);
 }
 
 void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const {
+  auto& shared = *_shared;
   const auto method = exchange->head().method();
   if (method != Verb::get && method != Verb::head) {
     Response refused;
@@ -106,27 +228,61 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
     refused.headers.set(bhttp::field::allow, "GET, HEAD");
     return exchange->respond(std::move(refused));
   }
-  const auto* file = find(path);
-  if (!file) {
-    Response missing;
-    missing.status = Status::not_found;
-    missing.headers.set(bhttp::field::content_type, "text/plain; charset=utf-8");
-    missing.body = "nothing is here\n";
-    return exchange->respond(std::move(missing));
-  }
+  const auto found = shared.find(path);
+  if (!found) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
+  const auto& [name, type] = *found;
+  const auto file_path = shared.options.root / name.substr(1);
+  const auto stat = shared.files.stat(file_path);
+  if (!stat && stat.error().kind == storage::ErrorClass::absent) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
+  if (!stat) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+  if (stat.value().type != storage::EntryType::file) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
+  const auto& entry = stat.value();
+
+  const auto tag = name + "\n" + std::to_string(entry.size) + "\n" + std::to_string(entry.modified_ns);
+  const auto digest = identity::sha256(std::span(reinterpret_cast<const uint8_t*>(tag.data()), tag.size()));
+  const auto etag = "\"" + identity::hex(digest).substr(0, 32) + "\"";
   Response response;
-  response.headers.set(bhttp::field::etag, file->etag);
-  const auto& prefix = _loaded->options.immutable_prefix;
+  response.headers.set(bhttp::field::etag, etag);
+  const auto& prefix = shared.options.immutable_prefix;
   const auto clean = path.empty() || path.front() != '/' ? "/" + path : path;
   response.headers.set(bhttp::field::cache_control, !prefix.empty() && clean.starts_with(prefix) ? "public, max-age=31536000, immutable" : "no-cache");
   const std::string_view asked = exchange->head()[bhttp::field::if_none_match];
-  if (!asked.empty() && (asked == "*" || asked.find(file->etag) != std::string_view::npos)) {
+  if (!asked.empty() && (asked == "*" || asked.find(etag) != std::string_view::npos)) {
     response.status = Status::not_modified;
     return exchange->respond(std::move(response));
   }
-  response.headers.set(bhttp::field::content_type, file->type);
-  response.body = file->body;
-  exchange->respond(std::move(response));
+  response.headers.set(bhttp::field::content_type, type);
+
+  if (method == Verb::head)
+    return exchange->begin(Status::ok, std::move(response.headers), entry.size, [exchange](bool ok) {
+      if (ok) exchange->end();
+    });
+
+  if (entry.size <= shared.options.cache_file_bytes) {
+    auto body = shared.cached(name, entry);
+    if (!body) {
+      auto opened = shared.files.open(file_path, storage::OpenMode::reading());
+      if (!opened) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+      std::string read_body(static_cast<size_t>(entry.size), '\0');
+      size_t at = 0;
+      while (at < read_body.size()) {
+        const auto read = opened.value()->read_at(at, std::span(reinterpret_cast<uint8_t*>(read_body.data() + at), read_body.size() - at));
+        if (!read || read.value() == 0) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+        at += read.value();
+      }
+      body = std::make_shared<const std::string>(std::move(read_body));
+      shared.keep(name, entry, body);
+    }
+    response.body = *body;
+    return exchange->respond(std::move(response));
+  }
+
+  auto opened = shared.files.open(file_path, storage::OpenMode::reading());
+  if (!opened) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+  auto stream = std::make_shared<Stream>(exchange, std::move(opened.value()), entry.size, shared.options.piece_bytes);
+  exchange->begin(Status::ok, std::move(response.headers), entry.size, [stream](bool ok) {
+    if (ok) stream->next();
+  });
 }
 
 void StaticSite::add_routes(Router& router, const std::string& mount) const {
@@ -143,8 +299,8 @@ void StaticSite::add_routes(Router& router, const std::string& mount) const {
   }
 }
 
-size_t StaticSite::files() const noexcept { return _loaded->files.size(); }
+size_t StaticSite::files() const noexcept { return _shared->current()->types.size(); }
 
-uint64_t StaticSite::bytes() const noexcept { return _loaded->bytes; }
+uint64_t StaticSite::bytes() const noexcept { return _shared->current()->bytes; }
 
 }  // namespace dannan::http

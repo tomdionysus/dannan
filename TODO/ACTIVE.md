@@ -49,26 +49,9 @@ Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
 - **Item 4, two certificates on one listener, landed** (aa420c14, COMPLETED.md, 2009 green on build-4).
-- **(3) Capacity, on feature/capacity** (worktree build/wt-capacity; 22c964f9 pushed to both as work in progress, squashed
-  at landing). Written: the header bounds (64 KiB / 256 fields); StaticSite on storage::FileSystem (Entry::modified_ns,
-  FaultingFileSystem `reading_files`/`from_offset`, the LRU cache and streaming; Decisions, 2026-12-13); the scheduler's
-  413 too_large (WARN, WorkStats::too_large) and the defaults (fast 32 MiB, control and data 256 MiB; the 16 MiB bound
-  was agree_accept, a control message, under control_pending_bytes, refused "try later" for ever); `agree::Unanswered`
-  and the Call change (Decisions); node.cpp's adapter (413 is standing); the startup check in node.cpp `prepared()`
-  (control, data and ordered queues, and the ordered queue less its control share, >= session max_message_bytes; fast
-  control >= roster max_bytes; refused naming `limits.<setting>`); docs/running.md "Queues are shares of the budget";
-  CHANGELOG; `net::CallFault::answer(Message)` (a new Kind: the call ends at once with that reply, nothing on the wire;
-  client.cpp after the stall branch; CHANGELOG line) with Node.ACallFaultAnswersACallWithItsReplyBeforeTheWire, and
-  Node.AnAcceptAPeerRefusesAsTooLargeEndsTheChangeWithItsReason (a 413 handed over by the call fault; node.cpp's 413
-  branch is unreachable between nodes that pass the startup check). Saved as fb132e2f, pushed to both.
-  **Green passed on build-3** (claim "main", 2 cores, to 21:01Z) at fb132e2f: build clean, the 74 new and touched
-  tests pass, the whole suite 2028 of 2028 (log /root/dannan-0150-gate/build/capacity-green.log). **Red is running** in the
-  same tree: build/capacity-red.sh (patches develop's behaviour back in, keeping the new API: scheduler's too_large
-  branch off and the old 1/16/64 MiB defaults, the startup check off, 413 not standing, the no-majority end off,
-  CallFault::answer off; rebuilds dannan_tests; log build/capacity-red.log, markers PATCHED, RED-BUILD-EXIT, RED-EXIT),
-  then rsync the green tree back. Expect red to fail the scheduler TooLarge and defaults tests, the startup test, the
-  agree TooLarge tests that end early, and both node tests. Background waiter bouz0exv7. Then release build-3, squash onto develop, COMPLETED.md
-  with the counts, push both, delete the branch on both. Then capacity's rest (items (i) to (iv), the crash-point tests).
+- **(3) Capacity: its first part landed** (2026-12-13; COMPLETED.md: header bounds, StaticSite on storage, the
+  scheduler's 413 and defaults, agree::Unanswered, the startup check, CallFault::answer). Next, its rest: items (i) to
+  (iv) below, starting with a deterministic red test of Mimir's 64 MiB failure, then the crash-point tests.
 - **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
   The 64-advert count fails the rule: fanout puts one advert per channel (`dannan.ch.<channel>`, fanout.cpp:58), and
   Membership::advertise throws past 64 (membership.cpp:204), so a node's 65th channel fails at a user. The 1 KiB value

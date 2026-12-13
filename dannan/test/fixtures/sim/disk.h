@@ -121,13 +121,14 @@ class Disk final : public storage::FileSystem {
       if (mode.truncate) {
         if (auto cut = s.step("open", path)) return *cut;
         s.inodes[found->second.inode].data.clear();
+        s.touch(found->second.inode);
       }
       return file(found->second.inode, path, mode);
     }
     if (!mode.create) return fault("open", path, ENOENT);
     if (auto cut = s.step("open", path)) return *cut;
     const auto inode = s.next_inode++;
-    s.inodes[inode];
+    s.touch(inode);
     s.names[path] = Name{false, inode};
     return file(inode, path, mode);
   }
@@ -267,7 +268,7 @@ class Disk final : public storage::FileSystem {
     if (!s.names.contains(path)) {
       if (auto cut = s.step("open lock", path)) return *cut;
       const auto inode = s.next_inode++;
-      s.inodes[inode];
+      s.touch(inode);
       s.names[path] = Name{false, inode};
     }
     if (s.locks.contains(path)) return fault("lock", path, EWOULDBLOCK);
@@ -279,6 +280,8 @@ class Disk final : public storage::FileSystem {
   struct Inode {
     std::vector<uint8_t> data;
     std::vector<uint8_t> durable;
+    // The disk's own clock at its last change: its modification time.
+    int64_t modified = 0;
   };
   struct Name {
     bool directory = false;
@@ -296,6 +299,8 @@ class Disk final : public storage::FileSystem {
     uint64_t operations = 0;
     uint64_t generation = 0;
     uint64_t next_inode = 1;
+    // A logical clock, one tick a change, for modification times.
+    int64_t clock = 0;
     std::map<uint64_t, Inode> inodes;
     std::map<storage::Path, Name> names;
     std::map<storage::Path, Name> durable_names;
@@ -320,6 +325,8 @@ class Disk final : public storage::FileSystem {
       return std::nullopt;
     }
     bool fails() { return fail_one_in && random.one_in(fail_one_in); }
+    // Made, or changed: its modification time moves on.
+    void touch(uint64_t inode) { inodes[inode].modified = ++clock; }
     // A failed sync: Linux may drop the dirty pages and report the next sync good.
     void drop_dirty_maybe() {
       for (auto& [id, inode] : inodes)
@@ -335,7 +342,8 @@ class Disk final : public storage::FileSystem {
     }
     storage::Entry entry(const storage::Path& path, const Name& name) const {
       if (name.directory) return storage::Entry{path.filename().string(), storage::EntryType::directory, 0};
-      return storage::Entry{path.filename().string(), storage::EntryType::file, inodes.at(name.inode).data.size()};
+      const auto& inode = inodes.at(name.inode);
+      return storage::Entry{path.filename().string(), storage::EntryType::file, inode.data.size(), inode.modified};
     }
   };
 
@@ -370,6 +378,7 @@ class Disk final : public storage::FileSystem {
       if (size > data.size() && _state->used() + (size - data.size()) > _state->capacity) return error("truncate", _path, ENOSPC);
       if (auto cut = _state->step("truncate", _path)) return *cut;
       data.resize(size);
+      _state->touch(_inode);
       return {};
     }
     storage::Result<uint64_t> size() override {
@@ -406,6 +415,7 @@ class Disk final : public storage::FileSystem {
       if (auto cut = _state->step("write", _path)) return *cut;
       if (end > data.size()) data.resize(end);
       std::copy(bytes.begin(), bytes.end(), data.begin() + static_cast<std::ptrdiff_t>(offset));
+      _state->touch(_inode);
       return bytes.size();
     }
 

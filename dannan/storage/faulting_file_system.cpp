@@ -48,10 +48,33 @@ void FaultingFileSystem::clear_all() {
   _faults.clear();
 }
 
-std::optional<Error> FaultingFileSystem::refused(uint32_t operation, const char* name, const Path& path) const {
+// A file opened through it: its reads may be refused (reading_files); all else is the inner file's.
+class FaultingFileSystem::FaultingFile final : public File {
+ public:
+  FaultingFile(const FaultingFileSystem& owner, std::unique_ptr<File> inner, Path path)
+      : _owner(owner), _inner(std::move(inner)), _path(std::move(path)) {}
+  Result<size_t> read_at(uint64_t offset, std::span<uint8_t> into) override {
+    if (auto error = _owner.refused(reading_files, "read", _path, offset + into.size())) return *error;
+    return _inner->read_at(offset, into);
+  }
+  Result<size_t> write_at(uint64_t offset, std::span<const uint8_t> bytes) override { return _inner->write_at(offset, bytes); }
+  Result<size_t> append(std::span<const uint8_t> bytes) override { return _inner->append(bytes); }
+  Result<void> truncate(uint64_t size) override { return _inner->truncate(size); }
+  Result<uint64_t> size() override { return _inner->size(); }
+  Result<void> sync() override { return _inner->sync(); }
+  Result<void> close() override { return _inner->close(); }
+
+ private:
+  const FaultingFileSystem& _owner;
+  std::unique_ptr<File> _inner;
+  const Path _path;
+};
+
+std::optional<Error> FaultingFileSystem::refused(uint32_t operation, const char* name, const Path& path, uint64_t end) const {
   contract::Lock lock(_mutex);
   for (const auto& armed : _faults) {
     if ((armed.fault.operations & operation) == 0 || !is_under(path, armed.fault.under)) continue;
+    if (operation == reading_files && end <= armed.fault.from_offset) continue;
     return Error{name, path, armed.fault.code, class_of(armed.fault.code)};
   }
   return std::nullopt;
@@ -60,7 +83,9 @@ std::optional<Error> FaultingFileSystem::refused(uint32_t operation, const char*
 Result<std::unique_ptr<File>> FaultingFileSystem::open(const Path& path, OpenMode mode) {
   const bool changes = mode.write || mode.create || mode.truncate;
   if (auto error = refused(changes ? opening_to_write : opening_to_read, "open", path)) return *error;
-  return _inner.open(path, mode);
+  auto opened = _inner.open(path, mode);
+  if (!opened) return opened.error();
+  return std::unique_ptr<File>(std::make_unique<FaultingFile>(*this, std::move(opened.value()), path));
 }
 
 Result<void> FaultingFileSystem::rename(const Path& from, const Path& to) {

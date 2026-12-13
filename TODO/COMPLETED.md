@@ -4,6 +4,31 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Capacity, first part, 2026-12-13 (0.16.0 item 3), squashed from feature/capacity
+
+- HTTP: a request head may be 64 KiB with 256 fields by default (`ServerOptions::header_bytes`, `header_count`), the
+  bounds nginx, Cloudflare and AWS's load balancers pass.
+- `http::StaticSite(options, files)` reads through the root's `storage::FileSystem` per request: no bound of its own,
+  files of at most `cache_file_bytes` (1 MiB) cached in an LRU of `cache_bytes` (64 MiB), larger ones streamed
+  `piece_bytes` (256 KiB) at a time; ETag from path, size and modification time; `reload()` keeps the old listing on
+  failure. `storage::Entry::modified_ns`; FaultingFileSystem `reading_files` and `Fault::from_offset`.
+- The scheduler refuses a request larger than its queue's byte bound for good, 413 too_large (WARN,
+  `WorkStats::too_large`), where it was "try later" for ever; the defaults are fast 32 MiB, control and data 256 MiB.
+- Agreement: `agree::Unanswered` (only a 413 stands as a refusal for good); a change every replica, or a majority,
+  refuses for good ends at once with the reason, or as unknown beside a lost answer. node.cpp passes a peer's 413 on.
+- The startup check in `Node::prepared()`: each queue must hold the largest message the session accepts, and the fast
+  control queue the largest roster; refused naming `limits.<setting>`. docs/running.md "Queues are shares of the budget".
+- Test seam `net::CallFault::answer(reply)`: a call ended at once with a given reply, nothing on the wire.
+- Gates, build-3, release, at fb132e2f (before the rebase over aa420c14; the rebase touched CHANGELOG.md only, and
+  capacity's files are identical after it): green build clean, the 74 new and touched tests pass, the whole suite 2028
+  of 2028. Red (build/capacity-red.sh, develop's behaviour patched back in the same tree): 8 of the filter's 39 fail,
+  as expected: Node.ACallFaultAnswersACallWithItsReplyBeforeTheWire, Node.AnAcceptAPeerRefusesAsTooLargeEndsTheChange-
+  WithItsReason, Node.AQueueThatCannotHoldTheLargestMessageIsRefusedAtStartup, Scheduler.AQueueOverItsByteBoundRefuses-
+  AndCounts, Scheduler.ARequestTooLargeForItsQueueIsSaidAtWarn, Scheduler.TheDefaultQueuesHoldAnyMessageTheDefault-
+  SessionAccepts, TooLarge.AMajorityRefusingForGoodBesideALostAnswerEndsAsUnknown, TooLarge.AnAcceptEveryReplica-
+  RefusesForGoodEndsTheChangeAtOnceTakenNowhere. Develop now holds 2034 tests (2009 + 25); hosted CI runs them on push.
+- Left for capacity's rest: items (i) to (iv) in ACTIVE.md, and the crash-point tests.
+
 ## Two certificates on one listener, 2026-12-13 (0.16.0 item 4), aa420c14
 
 - `listen::CertificatePaths` gains `classical_chain` and `classical_key` (both default empty, so a positional

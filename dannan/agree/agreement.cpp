@@ -30,7 +30,7 @@
 namespace dannan::agree {
 
 namespace asio = boost::asio;
-using Reply = std::function<void(std::optional<net::Bytes>, std::string)>;
+using Reply = std::function<void(std::optional<net::Bytes>, Unanswered)>;
 
 // Anti-entropy's state for one space (the register layer, 0.13.0): per slot, the XOR over its
 // names of SHA-256(name, version) as notices have told this node, so a notice delivered costs
@@ -766,7 +766,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
         if (values[i] && values[i]->size() <= bound) notice.value = values[i];
       }
       const auto payload = encode_notice(notice);
-      for (const auto& node : asking) send(node, net::message::agree_notice, payload, tuning.notice_wait, [](std::optional<net::Bytes>, std::string) {});
+      for (const auto& node : asking) send(node, net::message::agree_notice, payload, tuning.notice_wait, [](std::optional<net::Bytes>, Unanswered) {});
     }
   }
 
@@ -917,6 +917,9 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // When the current attempt began.
   contract::TimePoint began{};
   size_t outstanding = 0;
+  // The current attempt's recipients that refused its accept for good.
+  std::set<identity::NodeId> standing;
+  std::string standing_why;
   // The current attempt's fetches already asked for, by their id.
   std::set<size_t> fetches_started;
   bool finished = false;
@@ -994,6 +997,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     ++attempts;
     began = core->time->now();
     fetches_started.clear();
+    standing.clear();
     const auto ballot = core->next_ballot(above);
     // The first try of a plain change whose names this node committed last: one round.
     if (!finishing && attempts == 1 && make_fast) {
@@ -1015,7 +1019,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     const auto request = encode(PrepareMessage{space, attempt->prepare(), core->fingerprint});
     for (const auto& node : attempt->recipients())
       core->send(node, net::message::agree_prepare, request, std::min(round(), promise_life),
-                 [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, std::string) {
+                 [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered) {
                    asio::post(self->strand, [self, at, node, answer = std::move(answer)] { self->prepared(at, node, answer); });
                  });
   }
@@ -1091,7 +1095,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     const auto request =
         encode(FetchMessage{space, prepare.set, slot, fetching->key, fetching->ballot, fetching->value.size(), core->fingerprint, fetching->since, prepare.to});
     core->send(fetching->holders[fetching->holder], net::message::agree_fetch, request, round(),
-               [self = shared_from_this(), at = generation, fetching](std::optional<net::Bytes> answer, std::string) {
+               [self = shared_from_this(), at = generation, fetching](std::optional<net::Bytes> answer, Unanswered) {
                  asio::post(self->strand, [self, at, fetching, answer = std::move(answer)] { self->fetched_piece(at, fetching, answer); });
                });
   }
@@ -1171,9 +1175,30 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // `made_by` is the generation whose accept it is, which its answer is given to.
   void send_accept_to(const identity::NodeId& to, net::Bytes request, uint64_t made_by) {
     core->send(to, net::message::agree_accept, std::move(request), round(),
-               [self = shared_from_this(), at = made_by, to](std::optional<net::Bytes> replied, std::string) {
-                 asio::post(self->strand, [self, at, to, replied = std::move(replied)] { self->accepted(at, to, replied); });
+               [self = shared_from_this(), at = made_by, to](std::optional<net::Bytes> replied, Unanswered unanswered) {
+                 asio::post(self->strand, [self, at, to, replied = std::move(replied), unanswered = std::move(unanswered)] {
+                   if (!replied && unanswered.standing) self->refused_for_good(at, to, std::move(unanswered.why));
+                   self->accepted(at, to, replied);
+                 });
                });
+  }
+
+  // `node` will never take generation `at`'s accept: it is larger than the node will queue, and every retry is
+  // refused the same. Taken nowhere there; settle_or_retry() ends the change once too few are left to commit it.
+  void refused_for_good(uint64_t at, const identity::NodeId& node, std::string why) {
+    for (auto& each : sent)
+      if (each.generation == at) each.refused.insert(node);
+    if (finished || at != generation) return;
+    standing.insert(node);
+    standing_why = std::move(why);
+  }
+
+  // Whether the current attempt's set can no longer make a majority of acceptors that would take its accept.
+  bool no_majority_left() const {
+    if (standing.empty()) return false;
+    const auto& set = attempt->prepare().set;
+    const auto refusing = static_cast<size_t>(std::count_if(set.nodes.begin(), set.nodes.end(), [this](const auto& each) { return standing.contains(each); }));
+    return set.nodes.size() - refusing < set.majority();
   }
 
   void accepted(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer) {
@@ -1221,7 +1246,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (prepare.to) {
       const auto request = encode(SettleMessage{space, Settle{prepare.set, *prepare.to, slot, prepare.ballot}, core->fingerprint});
       for (const auto& node : attempt->recipients())
-        core->send(node, net::message::agree_settle, request, left(), [](std::optional<net::Bytes>, std::string) {});
+        core->send(node, net::message::agree_settle, request, left(), [](std::optional<net::Bytes>, Unanswered) {});
     }
     if (finishing) {
       finishing.reset();
@@ -1236,6 +1261,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // Refused, or every recipient heard from without enough: another ballot, a transfer to
   // finish, or the end.
   void settle_or_retry() {
+    // Every answer in and too many acceptors refusing for good: no retry can commit it, so the end, with their reason.
+    if (outstanding == 0 && no_majority_left()) return fail("refused for good by too many replicas to commit: " + standing_why, false);
     // The owner declined its value-less change: the end, at once.
     if (attempt->declined()) return fail(attempt->why(), false);
     // An earlier accept of a change that is not repeatable may be in the value found: the end,
@@ -1683,8 +1710,7 @@ namespace {
 
 // Sends one request to every node and collects each answer (none for a node that did not
 // answer), told once all are in.
-void fan_out(const std::function<void(const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds,
-                                      std::function<void(std::optional<net::Bytes>, std::string)>)>& send,
+void fan_out(const std::function<void(const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, Reply)>& send,
              const std::vector<identity::NodeId>& nodes, net::MessageType type, const net::Bytes& payload, std::chrono::milliseconds deadline,
              asio::any_io_executor executor, std::function<void(std::vector<std::optional<net::Bytes>>)> done) {
   struct Gathered {
@@ -1697,7 +1723,7 @@ void fan_out(const std::function<void(const identity::NodeId&, net::MessageType,
   gathered->left = nodes.size();
   auto shared = std::make_shared<std::function<void(std::vector<std::optional<net::Bytes>>)>>(std::move(done));
   for (size_t i = 0; i < nodes.size(); ++i)
-    send(nodes[i], type, payload, deadline, [gathered, shared, executor, i](std::optional<net::Bytes> answer, std::string) {
+    send(nodes[i], type, payload, deadline, [gathered, shared, executor, i](std::optional<net::Bytes> answer, Unanswered) {
       bool last = false;
       {
         std::lock_guard lock(gathered->mutex);
@@ -1925,7 +1951,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     }
     NamesMessage request{space, slot, core->fingerprint, after, max_names_page};
     core->send(peers[peer], net::message::agree_names, encode(request), std::min(remaining, core->tuning.page_wait),
-               [self = this->shared_from_this()](std::optional<net::Bytes> reply, std::string) {
+               [self = this->shared_from_this()](std::optional<net::Bytes> reply, Unanswered) {
                  asio::post(self->executor, [self, reply = std::move(reply)]() mutable { self->paged(std::move(reply)); });
                });
   }
@@ -2328,8 +2354,8 @@ struct Agreement::Seeding : std::enable_shared_from_this<Seeding> {
       return finish(refused.what());
     }
     core->send(to, net::message::agree_seed, std::move(payload), remaining,
-               [self = shared_from_this(), then = std::move(then)](std::optional<net::Bytes> reply, std::string why) mutable {
-                 asio::post(self->executor, [self, then = std::move(then), reply = std::move(reply), why = std::move(why)] {
+               [self = shared_from_this(), then = std::move(then)](std::optional<net::Bytes> reply, Unanswered unanswered) mutable {
+                 asio::post(self->executor, [self, then = std::move(then), reply = std::move(reply), why = std::move(unanswered.why)] {
                    if (!reply) return self->finish("the node did not answer: " + why);
                    SeedAnswer answer;
                    try {
