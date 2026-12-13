@@ -67,7 +67,10 @@ Commit and push as required.").**
   committed at every size (compressed). The lead is throughput (8 MiB in 0.6 s puts 64 MiB at the 5 s deadline). Mimir
   corrected the 19 to 33 s: its own retry window (several 5 s calls) timed by the client, no Dannan call seen to overrun.
   StaticSite from disk is accepted on storage::FileSystem (Decisions, 2026-12-13), and is being written in build/wt-capacity
-  (nothing written yet at 19:00Z). The worked design, tests first:
+  (at 19:20Z the storage tests are written, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
+  PosixFileSystemTime.TheModificationTimeIsTheDevicesToTheNanosecond, SimulatedDisk.EachChangeToAFileMovesItsModificationTimeOn,
+  FaultingFileSystem.AReadOfAnOpenFileFailsPastItsOffset and .EveryOperationLeavesAnOpenFilesReadsAlone; the StaticSite
+  tests next). The worked design, tests first:
   - `storage::Entry::modified_ns` (int64, default 0): PosixFileSystem list and stat from st_mtim (st_mtimespec on Darwin);
     the sim Disk stamps a logical tick on each create, write and truncate; tests in storage_file_system_test.cpp.
   - FaultingFileSystem: a new bit `reading_files = 1u << 12`, kept OUT of every_operation (existing Fault{under} users,
