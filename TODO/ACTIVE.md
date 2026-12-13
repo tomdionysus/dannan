@@ -213,9 +213,24 @@ questions when you need to. Commit and push as required.").**
   only the 4-byte length and 16 KiB cap, session.cpp:578-583, are outside the fuzzer); Mimir's star question (a dial-back probe is due
   at start, `ConnectivityState::next` starts at zero, node.cpp:1650, retried each heartbeat until a capable peer with a CONTROL route
   answers; the 10 minutes run only after an unreachable answer; C needs only B's gossiped record with inbound_capable=true).
-- **Next, in order:** read the hosted jobs to the end; the 0.14.3 question (signed char) to the maintainer; the 0.15.0 tag steps
-  ("Next, in order" below). The worktrees `build/wt-floor`, `build/wt-whole` and `build/red87` and branches `fix/floor-kept`,
-  `fix/whole-taken`, `fix/move-high-bytes` go once 0.15.0 is out (squashed, content on develop).
+- **Forge (2026-12-13):** the hold is over (the maintainer, relayed). The rewritten history was force-pushed there under the maintainer's
+  "Push to both"; every GitHub branch and tag now matches. The forge's old refs are in `build/forge-before-rewrite-2026-12-13.bundle`.
+  Eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a,
+  verify/0.11.0-batch) and the bundle are left untouched until the branches order's content check (the coordinating session). From
+  now on, plain pushes of named branches plus --tags, never force.
+- **In progress: the marked repeatable case** (the coordinating session, 2026-12-13), on `fix/whole-marked` in `build/red87`,
+  uncommitted: `Simulation.AMarkedRepeatableAcceptTakenAfterItWasAskedWholeIsInTheValueOnce`. The helper takes `Append::once`,
+  `repeated` or `marked`; a marked append adds its byte only where it is absent, and with no delta when present. It expects "vx"
+  before the mend (277a6dfc's agreement.cpp) and after it, once each. It backs the changelog's "repeatable never affected" and the
+  exposure answer. Claim: build-3, 2 cores, tree `/root/dannan-0150-gate`.
+- **0.15.0 gate reruns on 0a773af9 (agreed with the coordinating session):**
+  1. The hosted run 49099695886: every job read to its end, failures and skips included, with the job list and counts sent.
+  2. The -fsigned-char whole suite, once, on a Pi.
+  3. The marked case, red then green.
+  The input-handling read of the need_whole diff is done and sent (agreement.cpp:1206-1208: no new input; it leans to unknown only).
+- **Next, in order:** the reruns above; the 0.14.3 question (signed char) to the maintainer; the tag, the packages and the signing
+  alert ("Next, in order" below). The worktrees `build/wt-floor`, `build/wt-whole` and `build/red87`, and the branches `fix/floor-kept`,
+  `fix/whole-taken` and `fix/move-high-bytes`, go after 0.15.0.
 - **0.16.0, first item (the coordinating session, 2026-12-13):** SimNetwork (`dannan/test/fixtures/sim/nodes.h`) holds and releases by
   message type, requests and answers separately, released in send order. Mimir's six network orders (its 0.2.4) and this project's own
   forced orders wait on it. Mimir is told it comes in 0.16.0. Then (the coordinating session, 2026-12-13): SteppedTime lets a test
