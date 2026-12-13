@@ -52,8 +52,9 @@ Commit and push as required.").**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Next:
      `dannan-ca issue-listener` (in progress: design section 3; `tools/dannan_ca.cpp` has init, issue, revoke, show; the port
-     `crypto::Certificates` (certificates.h) gains the listener issue; open point, a listener leaf names no node while a
-     `Revocation` names one (certificate.h:125): planned as a revocation by serial alone, then who checks it on the client side),
+     `crypto::Certificates` (certificates.h) gains the listener issue; revocation settled by the coordinating session's ruling,
+     design section 3: zero node id plus serial and issuer, an injected `revoked` check on `listen::ClientTls`, with conditions
+     (a)-(d); (b), what a 0.15.0 node does with such a record by gossip, is being read and reported before building further),
      then the two-certificate listener (CertificatePaths' second pair, header early), then the admin
      kit, its design note to the coordinating session first. Nobody's release waits on 0.16.0 (repin-once overruled); Aonbharr's
      browser fallbacks and the admin kit are the first to need it. No 0.16.0 tag, bump or staging without the coordinating
@@ -378,6 +379,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A listener certificate is revoked by a zero-node revocation (the coordinating session's ruling, 2026-12-13):** zero node id,
+  non-zero serial, matched only against a no-node, non-CA leaf of the same issuer; `listen::ClientTls` gets an injected `revoked`
+  check; a tool's revocations file goes through the gossip decoder and refuses the connection when named but unreadable. Reason:
+  `Revocation` names a node and a listener leaf names none, and no client checked revocations; dropping revocation would leave a
+  leaked admin key trusted until expiry. Details and conditions in the design note, section 3.
 - **A release only for new functionality, a need, or batched fixes to a version in use (the maintainer, relayed by the
   coordinating session, 2026-12-13):** "there should only ever be a release if we have new functionality or something needs
   it", amended: "Or, if there's software in the wild and it's a bug fix - but not 10 patch versions for ten bugs - one patch
