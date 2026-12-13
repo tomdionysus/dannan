@@ -635,7 +635,8 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   }
   // The far end took `chunks` more off the circuit.
   void credit(uint64_t chunks) {
-    asio::post(_strand, [self = shared_from_this(), chunks] {
+    asio::post(_strand, [self = shared_from_this(), chunks, now = _time.now()] {
+      self->_credit_due_since = now;
       self->_unanswered -= std::min(chunks, self->_unanswered);
       self->far_end_moved();
       self->read();
@@ -693,7 +694,9 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   // has a few chunks of this circuit's already: the session writing into the far
   // side of the socket feels a slow circuit as a slow socket.
   void read() {
-    if (_closed || _draining || _reading || _unanswered >= relay_window_chunks || _waiting.size() + _sending >= relay_pipeline_chunks) return;
+    if (_closed || _draining || _reading) return;
+    if (_unanswered >= relay_window_chunks) return hold_for_credit();
+    if (_waiting.size() + _sending >= relay_pipeline_chunks) return;
     _reading = true;
     _socket.async_read_some(asio::buffer(_buffer), [self = shared_from_this()](const boost::system::error_code& error, size_t got) {
       self->_reading = false;
@@ -710,6 +713,39 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
       self->carry();
       self->read();
     });
+  }
+  // Held by its window, the end reads nothing of its session, so it would never see the
+  // session close: credit that has not come within the finish bound, from the hold or the
+  // last that came, is not coming. The end then drains what it has handed the relay and
+  // closes with that count, exact. A far end that still pays, however slowly, is not cut.
+  void hold_for_credit() {
+    if (_closed || _credit_watch) return;
+    _credit_watch = true;
+    Paths::with(_owner, [&](Paths& paths) {
+      _credit_due_since = paths._config.time->now();
+      watch_credit(paths, _credit_due_since + paths._config.finish_wait);
+    });
+  }
+  void watch_credit(Paths& paths, contract::TimePoint at) {
+    paths.once_at(at, [self = shared_from_this(), bound = paths._config.finish_wait](Paths&) {
+      asio::post(self->_strand, [self, bound, now = self->_time.now()] { self->credit_bound_passed(bound, now); });
+    });
+  }
+  void credit_bound_passed(std::chrono::milliseconds bound, contract::TimePoint now) {
+    if (_closed || _draining || _unanswered < relay_window_chunks) {
+      _credit_watch = false;
+      return read();
+    }
+    if (now - _credit_due_since < bound) {
+      Paths::with(_owner, [&](Paths& paths) { watch_credit(paths, _credit_due_since + bound); });
+      return;
+    }
+    _credit_watch = false;
+    _draining = true;
+    _drained_why = "the far end gave no credit within the finish bound";
+    // Read and never handed to the relay: not in the count, so the far end does not wait for them.
+    _waiting.clear();
+    end_if_drained();
   }
   void end_if_drained() {
     if (_draining && _waiting.empty() && _sending == 0) ended(_drained_why, true);
@@ -837,6 +873,9 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   uint64_t _unanswered = 0;
   uint64_t _owed = 0;
   bool _reading = false;
+  // Waiting for credit while held by the window, and since when, on the node's time.
+  bool _credit_watch = false;
+  contract::TimePoint _credit_due_since{};
   bool _paying = false;
   bool _finishing = false;
   bool _closed = false;
