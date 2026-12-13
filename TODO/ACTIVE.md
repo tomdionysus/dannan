@@ -62,6 +62,9 @@ Commit and push as required.").**
   (node.cpp:1823) to `active()` leaves it green, and bootstrap is node 0 alone (fixtures/sim/nodes.h:518). Next: find what else reaches a
   peer dropped from active (merge() at node.cpp:1555, reach::Paths, the transport's maintained peers; check the drop really happened by
   logging the world time at the drop and the return), take that out, see it red, then land with the finding.
+  Then (feature/order-114 head): 10 s of world time after the drop, still dropped, before reopening; green, and still green with
+  `membership_step` active-only, both 87 ms. Check first that the edit reaches the binary (libdannan rebuilt; log a line in
+  membership_next), then look at the transport's inbound accept and `observe(record, direct)` from a handshake.
 - **Hosted CI on develop 2c365616:** `check (x86-64)` failed (the earlier d614ba65 run failed check, docs and tsan); logs come when the run
   ends (watched in the background). Reproduce in debian:trixie before changing anything.
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
