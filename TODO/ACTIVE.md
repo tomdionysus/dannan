@@ -85,18 +85,20 @@ Commit and push as required.").**
   from Ilmarinen's finding that http/server.cpp:312 posted `call(exchange)` bare): each handler and fallback call runs
   in a try; `Connection::threw` logs ERROR "<METHOD> <path>: the handler threw <type: what>" and counts
   `Server::handler_throws()`; not answered: "; answered 500", closed after; begun, not ended: "after its answer began;
-  the connection is closed", aborted; whole: "after its answer", left. The handler still holds the only reference to
-  its exchange. `contract::describe_current_exception()` (new contract/exception.cpp) serves both. Four tests on a
+  the connection is closed", aborted; whole: "after its answer", left. The throw is posted, not judged inline, and the
+  exchange held until then (3bbae1c2): the handler's respond, begin and release are all posted, so judged inline the
+  throw came before them (a whole answer became 500; a begun one was aborted by the release's WARN first). `contract::describe_current_exception()` (new contract/exception.cpp) serves both. Four tests on a
   CountingIo whose threads run on past an escape, so red is a failed expectation, not a crash:
   AHandlerThatThrowsBeforeItsAnswerIs500AndTheServerServesOn, ...AfterItsAnswerBeganAbortsItsConnection,
   ...AfterItsAnswerLeavesTheAnswerAndTheConnection, AThrowThatIsNoStandardExceptionIsNamedByItsType. A throw from a
   later callback (a body read, a write's ready) is not caught by the guard; run_io is the last line (CHANGELOG says so).
-  **Running on build-2** (claim "main", 2 cores, to 20:59Z): /root/dannan-escape-run.sh, log /root/dannan-escape-run.log
-  with RED-BUILD-EXIT, RED-EXIT, GREEN-BUILD-EXIT, GREEN-NEW-EXIT, SUITE-EXIT. Red tree build/red-escape (base
-  server.cpp plus a handler_throws stub returning 0; run_io swallowing the throw). Expect red: the four guard tests and
-  the RunIo tests fail; green suite 2003 + 6 + 4 = 2013 on this branch's base. Then: release build-2, squash onto
-  develop (rebase over aa420c14 first), COMPLETED.md, push, delete the branch on both, tell the coordinating session
-  (four dependants wait).
+  **First run** (build-2, 2026-12-13): red failed as expected (the four guard tests, the five RunIo tests); green
+  failed three, both real: the two after-the-answer tests (the order above) and IocCheck (the last resort's
+  `::write(STDERR_FILENO)` in supervise/node_program.cpp; it writes through `std::cerr` now, as the file's other stderr
+  lines do). **Green rerun running on build-2** (claim "main", 2 cores, to 21:04Z): /root/escape-green2.sh (local copy
+  build/escape-green2.sh), log /root/dannan-escape-green2.log, markers GREEN-BUILD-EXIT, GREEN-NEW-EXIT, SUITE-EXIT
+  (2013 expected); waiter btvp5nwfi. Then rebase over develop, squash, COMPLETED.md, push both, delete the branch on
+  both, and tell the coordinating session (Ilmarinen, Mimir, Manannan and Aonbharr wait on it).
 - **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener, landed; (2) the
   HTTP handler guard with the thread-body logging, building; (3) capacity (too_large, the defaults, the startup check, then the
   value path and items (i) to (iv)); (4) the admin kit design note; (5) Aonbharr's D-list.
