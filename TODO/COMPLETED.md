@@ -4,6 +4,48 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## 0.15.0 released, 2026-12-13: crypto behind ports, post-quantum by default
+
+**Tagged and staged.** Main remade as 71bc650f, a `--no-ff` merge of develop cd50a636 with an identical tree; annotated tag `0.15.0`
+(object 30a1fc3d) on it; develop, main and the tag on GitHub and the forge, by explicit refspecs, checked by ls-remote. On main: CI
+49114039790, CodeQL 49114039736 and Packages (amd64) 49114052233 all succeeded. Ten debs staged unsigned in
+`tomcully-apt/incoming/dannan/0.15.0/`; the coordinating session matched all ten sums and raised the signing alert. arm64 built on
+build-3 from a bundle of 71bc650f with packages.yml's commands in debian:trixie, lintian clean; amd64 from the run's artifact, its staged
+sums equal to those printed in the run's log. The shipped arm64 library's sha256 (libdannan0.15 deb) begins 79271a55.
+- **Trials on the tagged arm64 packages, build-3, once each.** docs/upgrading.md on two nodes made by 0.14.2 (certificates, custody under
+  a systemd credential, one revocation): a node not upgraded is refused, saying to run `dannan-custody upgrade`; after it ids are kept,
+  the old revocations moved to `revocations.v1`, and both nodes answer echoes (14 and 13 status lines); `dannan-node` built against the
+  unpacked libdannan-dev 0.15.0 (`build/upg-0.15.0`). The sealed ceiling: a 0.14.2 node's ceiling read by 0.15.0's `dannan-custody`, the
+  state unchanged; 1.9 s ahead exits 0, an hour ahead exits 3, without the credential exits 1.
+- **LLMS.yaml** read against the four mends below: nothing it names changed; its checker passes; no edit.
+- **The gate, on df87ae45 (code equal to the tag's):** hosted run 49107614876, 15 of 15 jobs; 1966 of 1966 in asan (x86-64, arm64),
+  tsan (x86-64), clang, coverage, release (x86-64, arm64); check, docs, abi, package and deb on both architectures green. The
+  `-fsigned-char` whole suite once on build-3: 1966 of 1966, 235 suites. Accepted by the coordinating session ("tag 0.15.0").
+  An earlier run, 49099695886 on 0a773af9, was cancelled by notes pushes and does not count; 49101082069 on 2ee8010d found the level-0
+  fault below (tsan x86-64 1961/2/0).
+- **The maintainer chose no 0.14.3** (2026-12-13, "0.15.0 only"): nobody we run is exposed to the faults below.
+
+**Four mends after fb71a36c, each red then green, once each:**
+- **Moved names with a high byte** (2651e1a7; 0.9.0 to 0.14.2): `Attempt::transfer_accept()` compared a `uint8_t` name with a `char` key,
+  so where `char` is signed (x86-64, Macs) a name holding a byte of 0x80 or more moved with no value. Each answer's state is now filed
+  under its own name. Red with `-fsigned-char`: 1949 of 1955 (the two new tests, 130 of 258 names lost, and four x86-64 CI failures);
+  green 1955 of 1955. Both-ways compile of all 123 library files: no other mixed compare (`build/wt-move/build/char-sign-final.txt`,
+  `char-sign-read.md`). A `-fsigned-char` whole-suite run is now a step of every gate.
+- **Order 87** (277a6dfc; new in 0.15.0): a retried first lock could commit below a reader's floor after the record was forgotten. The
+  contended first lock now aborts, nothing written; `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` is a forced order.
+- **need_whole applied twice** (0a773af9, 2ee8010d; data corruption, 0.10.0 to 0.14.2): a non-repeatable delta change applied twice
+  ("vxx" without the mend, "vx" with it); the marked repeatable case too.
+- **A relayed circuit kept open** (aceb0859, from `fix/window-close`; 0.11.0 to 0.14.2): an end held by its relay window (32 unanswered
+  chunks) never learnt its session closed. It now waits for credit up to `finish_wait` on the node's time, restarted by any credit, then
+  closes with an exact count. Red: the three `LevelZero.AnEndHeldByItsWindow*` on 2ee8010d (hub circuits=1, A's end kept); green: 31 of
+  31 `LevelZero.*`. Reach narrower than first said: health pings go over the relayed DATA lane, so at the defaults the next ping after a
+  probe gives up frees the circuit.
+
+**Answered on the way (2026-12-13):** the fuzz question (handshake bodies reach `server_handshake` raw; only the 4-byte length and the
+16 KiB cap are outside the fuzzer); Mimir's star question (the dial-back probe is due at start and retried each heartbeat). The forge: the
+rewritten history force-pushed under the maintainer's "Push to both"; its old refs in `build/forge-before-rewrite-2026-12-13.bundle`. A
+push with the origin/* refspec once made a branch named HEAD there, deleted at once and told.
+
 ## The relayed path read in 0.14.2 and 0.15.0 (2026-12-11, 13:50Z)
 
 - Why: Dagda's calls between two live nodes that meet only through a third timed out in bursts, near maintenance runs. They proved mostly
