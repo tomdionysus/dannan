@@ -273,6 +273,10 @@ class DANNAN_API Server {
   void stop(std::function<void()> done = {});
   /// Exchanges in flight now.
   size_t in_flight() const noexcept;
+  /// Handler calls that threw as they started, since the server was made. Each was logged ERROR
+  /// with the method, the path and what was thrown; its exchange was answered 500 if its answer had
+  /// not begun, its connection aborted if the answer had begun and not ended, and the server served on.
+  uint64_t handler_throws() const noexcept;
 
   /// @cond internal
   struct Shared;

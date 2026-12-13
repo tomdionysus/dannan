@@ -4,6 +4,27 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The escape helper and the HTTP handler guard, 2026-12-13 (0.16.0 item 2), squashed from feature/escaped-exception-log
+
+- `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept`: an exception escaping a completion
+  handler is logged ERROR with its type and what, flushed, and the process ends as it would anyway; a logger or flush
+  that throws leaves the line to the last resort, which ends the process even when it throws itself. The node-program
+  helper, dannan-node and dannan-bench run their threads through it; the helper's last resort writes through std::cerr.
+- The HTTP server runs every handler and fallback call in a try (Ilmarinen's finding: server.cpp posted `call(exchange)`
+  bare). A throw is logged ERROR "<METHOD> <path>: the handler threw <type: what>" and counted in
+  `Server::handler_throws()`: before an answer, "; answered 500" and the connection closed after it; with an answer
+  begun and not ended, "after its answer began; the connection is closed", aborted; after a whole answer, "after its
+  answer", left as it was. The throw is posted and judged after what the handler asked before it (its respond, begin
+  and release are all posted), and the exchange held until then. `contract::describe_current_exception()` serves both.
+  A throw from a later callback (a body read, a write's ready) is run_io's.
+- Gates, build-2, release: red (the branch's tests against develop's server.cpp and a swallowing run_io) failed the
+  four guard tests and the five RunIo tests that need the escape. The first green failed three, both defects real: the
+  two after-the-answer tests (the throw judged inline, ahead of the handler's posted answer) and IocCheck (the last
+  resort's `::write` outside the root's allowance); fixed in a18f8f1e. Green again: the 18 filtered tests (HttpServer
+  handler throws and drops, RunIo, IocCheck) pass, the whole suite 2013 of 2013. Develop after the squash, with
+  capacity's 25 and the listener's: hosted CI runs the combined tree.
+- Ilmarinen, Mimir, Manannan and Aonbharr were waiting on this; the coordinating session is told.
+
 ## Capacity, first part, 2026-12-13 (0.16.0 item 3), squashed from feature/capacity
 
 - HTTP: a request head may be 64 KiB with 256 fields by default (`ServerOptions::header_bytes`, `header_count`), the

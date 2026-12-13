@@ -16,6 +16,7 @@ add_library(dannan SHARED
   encoding/percent.cpp
   encoding/zlib.cpp
   contract/completion.cpp
+  contract/exception.cpp
   contract/hlc.cpp
   contract/thread_safety.cpp
   contract/time_wait.cpp
@@ -106,6 +107,7 @@ add_library(dannan SHARED
   storage/file_system.cpp
   supervise/command.cpp
   supervise/node_program.cpp
+  supervise/run_io.cpp
   supervise/startup.cpp
   supervise/supervised.cpp
   supervise/supervisor.cpp

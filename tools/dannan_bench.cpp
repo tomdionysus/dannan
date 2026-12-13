@@ -55,6 +55,7 @@
 #include "dannan/identity/node_identity.h"
 #include "dannan/node.h"
 #include "dannan/storage/file_system.h"
+#include "dannan/supervise/run_io.h"
 
 namespace {
 
@@ -328,8 +329,6 @@ int main(int argc, char** argv) {
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   std::vector<std::thread> threads;
-  if (io_threads == 0) io_threads = std::max(4U, std::thread::hardware_concurrency());
-  for (unsigned i = 0; i < io_threads; ++i) threads.emplace_back([&] { io.run(); });
   const auto finish = [&](int code) {
     work.reset();
     io.stop();
@@ -345,6 +344,16 @@ int main(int argc, char** argv) {
   const contract::SystemWallClock wall;
   storage::PosixFileSystem files;
   const auto log = status::console_sink(status::LogFormat::text, status::LogLevel::warn, wall);
+  // An exception escaping a handler ends the process, as it would anyway, but says why first.
+  const supervise::Escape escape{status::ScopedLogger(log, "dannan-bench"),
+                                 {},
+                                 [](std::string_view line) {
+                                   const std::string text = std::string(line) + "\n";
+                                   (void)!::write(STDERR_FILENO, text.data(), text.size());
+                                 },
+                                 [] { std::terminate(); }};
+  if (io_threads == 0) io_threads = std::max(4U, std::thread::hardware_concurrency());
+  for (unsigned i = 0; i < io_threads; ++i) threads.emplace_back([&] { supervise::run_io(io, escape); });
   const config::ProcessEnvironment environment;
   const Ports ports{steady, wall, environment, files, *log, crypto.suite()};
   const auto load_key = [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); };

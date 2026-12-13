@@ -30,6 +30,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "dannan/contract/exception.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/http/carried_stream.h"
@@ -119,6 +120,7 @@ struct Server::Shared : std::enable_shared_from_this<Shared> {
   status::Readiness* readiness = nullptr;
   const status::ScopedLogger logger;
   std::atomic<size_t> in_flight{0};
+  std::atomic<uint64_t> handler_throws{0};
   std::mutex mutex;
   std::vector<listen::StreamListener*> listeners;
   std::set<detail::Connection*> connections;
@@ -309,7 +311,21 @@ struct Connection : std::enable_shared_from_this<Connection> {
       contract::Lock lock(serials_mutex);
       serials[exchange.get()] = serial;
     }
-    asio::post(executor(), [call = std::move(call), exchange = std::move(exchange)]() mutable { call(std::move(exchange)); });
+    // The handler runs guarded: what it throws as it starts is its own fault, never the node's. What
+    // it asked before throwing (an answer, a begun one) is already posted, so the throw is posted
+    // after it and judged on what it did; the exchange is held until then, so that its release is
+    // judged after the throw, never in its place.
+    asio::post(executor(), [self = shared_from_this(), of = serial, call = std::move(call), exchange = std::move(exchange)]() mutable {
+      const auto method = exchange->head().method();
+      auto path = exchange->path();
+      auto held = exchange;
+      try {
+        call(std::move(exchange));
+      } catch (...) {
+        asio::post(self->executor(),
+                   [self, of, method, path = std::move(path), why = contract::describe_current_exception()] { self->threw(of, method, path, why); });
+      }
+    });
   }
 
   // --- Deadlines ---------------------------------------------------------
@@ -563,6 +579,25 @@ struct Connection : std::enable_shared_from_this<Connection> {
     }
   }
 
+  // A handler that threw as it started (Ilmarinen, 2026-12-13): logged ERROR with the method, the
+  // path and what was thrown, and counted. Its exchange is answered 500 if nothing was begun, or
+  // its connection aborted if its answer had begun and not ended; an answer already whole stands.
+  void threw(uint64_t of, Verb method, const std::string& path, const std::string& why) {
+    ++shared->handler_throws;
+    const auto what = std::string(bhttp::to_string(method)) + " " + path + ": the handler threw " + why;
+    if (!current(of) || closing) return shared->logger.error(what);
+    if (!answered) {
+      shared->logger.error(what + "; answered 500");
+      answered = begun = ended = true;
+      return after_interim([this] { write_whole(made(Status::internal_server_error, "the request failed"), false, head().version(), false); });
+    }
+    if (!ended) {
+      shared->logger.error(what + " after its answer began; the connection is closed");
+      return abort();
+    }
+    shared->logger.error(what + " after its answer");
+  }
+
   // --- Bodies --------------------------------------------------------------
 
   // `Expect: 100-continue` is answered by the first read. `then` is told once: empty, or why there
@@ -790,6 +825,8 @@ void Server::stop(std::function<void()> done) {
     _shared->finish_stop_locked(lock);
   }
 }
+
+uint64_t Server::handler_throws() const noexcept { return _shared->handler_throws.load(); }
 
 size_t Server::in_flight() const noexcept { return _shared->in_flight.load(); }
 
