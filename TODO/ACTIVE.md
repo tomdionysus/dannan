@@ -57,7 +57,9 @@ Commit and push as required.").**
   `{chain, key, ca}` still compiles under -Wextra -Werror (GCC 14 warns on a missing field without a default, even in a
   designated initializer; proven on build-4). The red tree build/red-twocert (develop's certificates.cpp, stream.cpp,
   detail.h and node_program.cpp) is building on build-4's /root/dannan-0150-gate (claim "main", 2 cores, until 19:58Z),
-  the six new tests to be seen red; then the green full suite (above 2003 + 6). The red tree's node_test.cpp carries an
+  RED SEEN 19:35Z: 5 of the 6 fail on develop's code (AnMlDsaClientIsServedTheMlDsaLeaf passes, as it should: it is
+  the unchanged post-quantum path). Next: the Experiment run on the same binary, the claim released, then the green full suite
+  (above 2003 + 6). The red tree's node_test.cpp carries an
   uncommitted experiment (build/capacity/experiment.inc, never committed): Experiment.LargeValuesDefaults, random values
   1 to 128 MiB on a real loopback pair at 5 s and 120 s deadlines.
 - **The capacity item has begun** in build/wt-capacity (feature/capacity, uncommitted): header bounds 64 KiB / 256 fields
@@ -67,7 +69,9 @@ Commit and push as required.").**
   committed at every size (compressed). The lead is throughput (8 MiB in 0.6 s puts 64 MiB at the 5 s deadline). Mimir
   corrected the 19 to 33 s: its own retry window (several 5 s calls) timed by the client, no Dannan call seen to overrun.
   StaticSite from disk is accepted on storage::FileSystem (Decisions, 2026-12-13), and is being written in build/wt-capacity
-  (at 19:20Z the storage tests are written, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
+  (at 19:40Z code written, unbuilt: Entry::modified_ns in file_system.h/.cpp and the sim Disk (a logical clock, touch on
+  create, write, truncate); the StaticSite tests rewritten for the new constructor plus eight new ones; FaultingFileSystem
+  `reading_files`/`from_offset` and StaticSite itself still to write. Earlier, the storage tests, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
   PosixFileSystemTime.TheModificationTimeIsTheDevicesToTheNanosecond, SimulatedDisk.EachChangeToAFileMovesItsModificationTimeOn,
   FaultingFileSystem.AReadOfAnOpenFileFailsPastItsOffset and .EveryOperationLeavesAnOpenFilesReadsAlone; the StaticSite
   tests next). The worked design, tests first:
@@ -93,6 +97,13 @@ Commit and push as required.").**
     new mtime changes the ETag and the body; reload() serves a new file; a symlinked file is served.
   - Docs: the CHANGELOG (the one line each root needs: pass the root's PosixFileSystem), LLMS.yaml, the guide, and the ETag's
     mtime-resolution note.
+- **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
+  node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
+  Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
+  unchanged. Test it with an injected logger and terminate hook. Accepted by the coordinating session with two notes. First,
+  the path is noexcept: if logging throws, fall back to a raw write to stderr and still terminate. Second, it is a public
+  helper that dependants call, with the logger and terminate hook passed in and no default held inside, and one CHANGELOG
+  line; the coordinating session tells dependants when it lands.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
