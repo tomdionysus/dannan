@@ -16,11 +16,13 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <boost/asio/local/connect_pair.hpp>
 #include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <thread>
 
@@ -105,7 +107,7 @@ struct Pair {
        sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<const RouteTable> dialler_routes = nullptr,
        std::shared_ptr<status::LogSink> log = nullptr, bool start_dialler = true, bool start_acceptor = true,
        std::function<void(MessageType, std::function<void()>)> acceptor_written = nullptr, OutboundLimits dialler_outbound = {},
-       std::function<void(MessageType, std::function<void()>)> dialler_written = nullptr)
+       std::function<void(MessageType, std::function<void()>)> dialler_written = nullptr, const crypto::Suite* dialler_frames = nullptr)
       : io(on) {
     asio::local::stream_protocol::socket a(io.context), b(io.context);
     asio::local::connect_pair(a, b);
@@ -129,6 +131,8 @@ struct Pair {
     });
     auto d = dialled.get_future().get();
     auto c = accepted.get_future().get();
+    // For a test to stand inside the sealing of the dialler's frames: the handshake had the real one.
+    if (dialler_frames) d.suite = dialler_frames;
     dialler_handlers.closed = [this, inner = dialler_handlers.closed](std::string why) {
       if (inner) inner(why);
       dialler_closing.set_value(why);
@@ -508,30 +512,148 @@ TEST(Session, APeersRetirementRetiresThisEndToo) {
   EXPECT_FALSE(pair.dialler->usable());
 }
 
-// Closing from any thread while the writer is sealing a fragment is safe:
-// the queue the fragment lives in is dropped on the session's strand, not
-// under the closer (a use-after-free the liveness close found). The peer holds
-// each request unanswered: an echo could answer the whole transfer before the
-// close lands (macOS CI did), and the answer is not what this proves.
+// Draws from the real entropy, and lets another thread go first once. A frame's nonce is drawn after
+// the writer has taken the fragment from the queue and before its payload is read to be sealed.
+class MeetingEntropy final : public crypto::Entropy {
+ public:
+  explicit MeetingEntropy(crypto::Entropy& inner) : _inner(inner) {}
+  void fill(std::span<uint8_t> out) override {
+    if (_meet.exchange(false)) _meeting();
+    _inner.fill(out);
+  }
+  void at_the_next_draw(std::function<void()> meeting) {
+    _meeting = std::move(meeting);
+    _meet.store(true);
+  }
+
+ private:
+  crypto::Entropy& _inner;
+  std::function<void()> _meeting;
+  std::atomic<bool> _meet{false};
+};
+
+// Seals as the real one does, having first read every byte it is given in this, instrumented, code:
+// the real one reads them inside the crypto library, which ASan does not see.
+class ReadingAead final : public crypto::Aead {
+ public:
+  explicit ReadingAead(const crypto::Aead& real) : _real(real) {}
+  crypto::AlgorithmId id() const noexcept override { return _real.id(); }
+  size_t key_size() const noexcept override { return _real.key_size(); }
+  size_t nonce_size() const noexcept override { return _real.nonce_size(); }
+  size_t tag_size() const noexcept override { return _real.tag_size(); }
+  crypto::Bytes seal(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> plaintext,
+                     std::span<const uint8_t> aad) const override {
+    read(plaintext);
+    return _real.seal(key, nonce, plaintext, aad);
+  }
+  std::optional<crypto::Secret> open(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> sealed,
+                                     std::span<const uint8_t> aad) const override {
+    return _real.open(key, nonce, sealed, aad);
+  }
+  void seal_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> in, std::span<uint8_t> out,
+                 std::span<const uint8_t> aad, std::span<uint8_t> tag) const override {
+    read(in);
+    _real.seal_into(key, nonce, in, out, aad, tag);
+  }
+  bool open_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> tag, std::span<const uint8_t> in,
+                 std::span<uint8_t> out, std::span<const uint8_t> aad) const noexcept override {
+    return _real.open_into(key, nonce, tag, in, out, aad);
+  }
+
+ private:
+  void read(std::span<const uint8_t> bytes) const {
+    uint8_t sum = 0;
+    for (const auto byte : bytes) sum = static_cast<uint8_t>(sum + byte);
+    _sum.fetch_add(sum, std::memory_order_relaxed);
+  }
+  const crypto::Aead& _real;
+  mutable std::atomic<uint8_t> _sum{0};
+};
+
+// Forced: another thread closes the session, and its close() has returned, while the writer is
+// sealing a fragment. The rule is that the queue the fragment lives in is dropped on the session's
+// strand, not under the closer; dropped by the closer, the payload being sealed is freed memory,
+// which ASan shows (the liveness close found it) through the reading Aead.
 TEST(Session, ClosingFromAnotherThreadMidTransferIsSafe) {
   Io io;
-  std::mutex mutex;
-  std::vector<Reply> held;
-  SessionHandlers holding;
-  holding.request = [&](Frame, Reply reply) {
-    std::lock_guard lock(mutex);
-    held.push_back(std::move(reply));
-  };
-  for (int round = 0; round < 20; ++round) {
-    Pair pair(io, echo(), holding, Lane::data, 4096);
-    auto done = std::make_shared<std::promise<CallOutcome>>();
-    pair.dialler->call(MessageType{1029}, Bytes(2 << 20, 9), FrameType::loader, io.context.get_executor(),
-                       [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
-    while (pair.traffic->out_bytes[static_cast<size_t>(FrameType::loader)].load() < 64 * 1024) std::this_thread::yield();
-    pair.dialler->close("closed mid-transfer");
-    const auto outcome = done->get_future().get();
-    EXPECT_FALSE(outcome.reply);
+  const crypto::Suite& s = io.crypto.suite();
+  MeetingEntropy entropy(s.entropy);
+  ReadingAead reading(s.frames);
+  const crypto::Suite meeting{entropy, s.exchange, s.identity, s.verifier, reading, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+  Pair pair(io, {}, {}, Lane::data, 4096, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, &meeting);
+  std::atomic<bool> closed_inside{false};
+  entropy.at_the_next_draw([&] {
+    std::thread([&] { pair.dialler->close("closed mid-transfer"); }).join();
+    closed_inside.store(pair.dialler->is_closed());
+  });
+  const auto outcome = call_and_wait(*pair.dialler, MessageType{1029}, Bytes(2 << 20, 9), FrameType::loader, io.context.get_executor());
+  EXPECT_FALSE(outcome.reply);
+  EXPECT_EQ(outcome.failure, "peer channel closed: closed mid-transfer");
+  ASSERT_EQ(pair.dialler_closed.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(pair.dialler_closed.get(), "closed mid-transfer");
+  // The strand ran the sealing to its end before it dropped the queue and told the owner.
+  EXPECT_TRUE(closed_inside.load());
+}
+
+// Opens as the real one does, and once, on opening the frame whose plaintext is `marked`, lets
+// another thread go first: after the frame is read and opened, before the session admits it.
+class MeetingOpener final : public crypto::Aead {
+ public:
+  MeetingOpener(const crypto::Aead& real, Bytes marked) : _real(real), _marked(std::move(marked)) {}
+  std::function<void()> met;
+  crypto::AlgorithmId id() const noexcept override { return _real.id(); }
+  size_t key_size() const noexcept override { return _real.key_size(); }
+  size_t nonce_size() const noexcept override { return _real.nonce_size(); }
+  size_t tag_size() const noexcept override { return _real.tag_size(); }
+  crypto::Bytes seal(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> plaintext,
+                     std::span<const uint8_t> aad) const override {
+    return _real.seal(key, nonce, plaintext, aad);
   }
+  std::optional<crypto::Secret> open(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> sealed,
+                                     std::span<const uint8_t> aad) const override {
+    return _real.open(key, nonce, sealed, aad);
+  }
+  void seal_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> in, std::span<uint8_t> out,
+                 std::span<const uint8_t> aad, std::span<uint8_t> tag) const override {
+    _real.seal_into(key, nonce, in, out, aad, tag);
+  }
+  bool open_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> tag, std::span<const uint8_t> in,
+                 std::span<uint8_t> out, std::span<const uint8_t> aad) const noexcept override {
+    const bool opened = _real.open_into(key, nonce, tag, in, out, aad);
+    if (opened && std::equal(out.begin(), out.end(), _marked.begin(), _marked.end()) && !_met.exchange(true) && met) met();
+    return opened;
+  }
+
+ private:
+  const crypto::Aead& _real;
+  const Bytes _marked;
+  mutable std::atomic<bool> _met{false};
+};
+
+// Forced: another thread closes the session, and its close() has returned, after the reader has read
+// and opened a frame and before the session admits it. close() promises nothing is admitted once it
+// returns: admit() looks whether the session closed, and the frame goes no further. Without that look
+// the handler, not yet cleared (that is shut()'s, on the strand), is handed the frame.
+TEST(Session, AFrameOpenedAsAnotherThreadClosesIsNotAdmitted) {
+  Io io;
+  const crypto::Suite& s = io.crypto.suite();
+  const Bytes marked(64, 5);
+  MeetingOpener opener(s.frames, marked);
+  const crypto::Suite meeting{s.entropy, s.exchange, s.identity, s.verifier, opener, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+  std::atomic<int> heard{0};
+  SessionHandlers listening;
+  listening.request = [&](Frame, Reply) { ++heard; };
+  Pair pair(io, std::move(listening), {}, Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, &meeting);
+  std::atomic<bool> closed_inside{false};
+  opener.met = [&] {
+    std::thread([&] { pair.dialler->close("closed as it read"); }).join();
+    closed_inside.store(pair.dialler->is_closed());
+  };
+  pair.acceptor->notify({message::telemetry, marked, {}}, FrameType::control, io.context.get_executor(), [](bool) {});
+  ASSERT_EQ(pair.dialler_closed.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(pair.dialler_closed.get(), "closed as it read");
+  EXPECT_TRUE(closed_inside.load());
+  EXPECT_EQ(heard.load(), 0);
 }
 
 // A user type's notification is the user's: it reaches the handler whether or

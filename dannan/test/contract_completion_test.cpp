@@ -117,18 +117,24 @@ TEST(Completion, ADeadlineFiringAfterTheCompletionIsGoneDoesNothing) {
   EXPECT_EQ(answers, 1);
 }
 
+// Forced, on one thread: late() runs after the deadline has seen no answer and before it gives
+// its own, so a finish made there is the race at its one step. The rule is that the answer is taken
+// by one exchange; with a look and then a store in its place, both answer.
 TEST(Completion, AFinishRacingTheDeadlineAnswersExactlyOnce) {
-  for (int round = 0; round < 200; ++round) {
-    boost::asio::io_context io;
-    ManualSchedule schedule;
-    std::atomic<int> answers{0};
-    auto completion = Completion<int>::start(5s, io.get_executor(), [&](int) { ++answers; }, [] { return -1; }, schedule.schedule());
-    std::thread deadline([&] { schedule.fire_all(); });
-    completion->finish(1);
-    deadline.join();
-    io.run();
-    ASSERT_EQ(answers.load(), 1) << "round " << round;
-  }
+  boost::asio::io_context io;
+  ManualSchedule schedule;
+  std::vector<int> answers;
+  std::shared_ptr<Completion<int>> completion;
+  completion = Completion<int>::start(
+      5s, io.get_executor(), [&](int v) { answers.push_back(v); },
+      [&completion] {
+        completion->finish(1);
+        return -1;
+      },
+      schedule.schedule());
+  schedule.fire_all();
+  io.run();
+  EXPECT_EQ(answers, std::vector<int>{1});
 }
 
 TEST(Completion, TheDefaultTimerAnswersLateOnItsExecutor) {

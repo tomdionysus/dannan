@@ -378,51 +378,90 @@ TEST(Node, ANodeWithAnotherSlotTableIsRefusedAtJoin) {
   }
 }
 
-// Lir's TSan report against 0.8.3 (run 43773090610): nodes joining while adverts change and
-// dials run, in one process on one io_context of four threads. A dial's handshake carries a
-// copy of its node's record and the server observes the peer's; neither may share anything
-// with the other or with the roster. Every join completes, and under TSan nothing races.
+// Authenticates as the real one does. At the first tag computed once armed, another thread makes `change`,
+// and the tag waits for it. A cluster key's handshake computes its tag over the hello or the ack after
+// the node's record is encoded into it, so the change comes too late for the handshake to carry. The two meet through relaxed atomics alone, which order
+// nothing, so TSan sees whatever the change and the signer's own thread share without a lock.
+class MeetingMac final : public crypto::Mac {
+ public:
+  explicit MeetingMac(const crypto::Mac& real) : _real(real) {}
+
+  void arm(std::function<void()> change) {
+    _changer = std::jthread([this, change = std::move(change)](std::stop_token stop) {
+      while (_step.load(std::memory_order_relaxed) != Step::asked) {
+        if (stop.stop_requested()) return;
+        std::this_thread::yield();
+      }
+      change();
+      _step.store(Step::changed, std::memory_order_relaxed);
+    });
+    _step.store(Step::armed, std::memory_order_relaxed);
+  }
+  bool met() const { return _step.load(std::memory_order_relaxed) == Step::changed; }
+
+  crypto::AlgorithmId id() const noexcept override { return _real.id(); }
+  size_t size() const noexcept override { return _real.size(); }
+  crypto::Bytes compute(std::span<const uint8_t> key, std::span<const uint8_t> data) const override {
+    auto armed = Step::armed;
+    if (_step.compare_exchange_strong(armed, Step::asked, std::memory_order_relaxed))
+      while (!met()) std::this_thread::yield();
+    return _real.compute(key, data);
+  }
+  bool verify(std::span<const uint8_t> key, std::span<const uint8_t> data, std::span<const uint8_t> tag) const noexcept override {
+    return _real.verify(key, data, tag);
+  }
+
+ private:
+  enum class Step { idle, armed, asked, changed };
+  const crypto::Mac& _real;
+  mutable std::atomic<Step> _step{Step::idle};
+  std::jthread _changer;
+};
+
+// The shape of Lir's TSan report against 0.8.3 (run 43773090610): a node joins while both nodes' adverts
+// change. A dial's handshake carries a copy of its node's record and the server observes the peer's; neither
+// shares anything with the other or with the roster. Each node's advert is made to change while it computes
+// the tag on its half of the handshake, when its record is already in it: the join completes, under TSan nothing races, and
+// the change, which the handshake was too early to carry, still reaches the other node.
 TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, io.root.ports(), config(dir.path() / "a", key));
+  const auto& s = io.crypto.suite();
+  const net::Bytes before{1}, during{2, 2};
+  MeetingMac a_tags(s.mac), b_tags(s.mac);
+  const auto meeting = [&](const crypto::Mac& mac) {
+    return crypto::Suite{s.entropy, s.exchange, s.identity, s.verifier, s.frames, s.kdf, mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+  };
+  const auto a_suite = meeting(a_tags);
+  const auto b_suite = meeting(b_tags);
+  test::RootPorts a_root(a_suite), b_root(b_suite);
+
+  Node a(io.context, a_root.ports(), config(dir.path() / "a", key));
   a.start();
-  std::atomic<bool> churning{true};
-  // The node joining this round, held under the mutex while the churn uses it.
-  std::mutex joining_mutex;
-  Node* joining = nullptr;
-  // Adverts change on both sides throughout, as a hosted system's subscriptions do.
-  std::thread churn([&] {
-    for (uint64_t i = 0; churning; ++i) {
-      const auto name = "interest/" + std::to_string(i % 7);
-      const net::Bytes value(1 + i % 13, static_cast<uint8_t>(i));
-      a.context().nodes().advertise(name, value);
-      if (i % 3 == 0) a.context().nodes().withdraw(name);
-      std::lock_guard lock(joining_mutex);
-      if (!joining) continue;
-      joining->context().nodes().advertise(name, value);
-      if (i % 3 == 0) joining->context().nodes().withdraw(name);
-      std::this_thread::yield();
-    }
+  Node b(io.context, b_root.ports(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  a.context().nodes().advertise("interest", before);
+  b.context().nodes().advertise("interest", before);
+  std::atomic<bool> b_started{false};
+  a_tags.arm([&] { a.context().nodes().advertise("interest", during); });
+  b_tags.arm([&] {
+    b_started.wait(false);
+    b.context().nodes().advertise("interest", during);
   });
-  for (int round = 0; round < 12; ++round) {
-    auto b = std::make_unique<Node>(io.context, io.root.ports(), config(dir.path() / ("b" + std::to_string(round)), key, {{"127.0.0.1", a.port()}}));
-    b->start();
-    {
-      std::lock_guard lock(joining_mutex);
-      joining = b.get();
-    }
-    const auto id = b->context().identity().id();
-    EXPECT_TRUE(eventually([&] { return knows(a, id) && knows(*b, a.context().identity().id()); })) << "round " << round;
-    {
-      std::lock_guard lock(joining_mutex);
-      joining = nullptr;
-    }
-    b->stop();
-  }
-  churning = false;
-  churn.join();
+  b.start();
+  b_started = true;
+  b_started.notify_all();
+
+  const auto sees = [&](const Node& at, const Node& other) {
+    for (const auto& node : at.context().nodes().active())
+      if (node.id == other.context().identity().id())
+        if (const auto value = node.advert("interest")) return net::Bytes(value->begin(), value->end()) == during;
+    return false;
+  };
+  EXPECT_TRUE(eventually([&] { return sees(a, b) && sees(b, a); }));
+  EXPECT_TRUE(a_tags.met());
+  EXPECT_TRUE(b_tags.met());
+  b.stop();
   a.stop();
 }
 
@@ -2920,50 +2959,139 @@ TEST(Node, APeersFirstRequestFindsItOnTheRoster) {
   a.stop();
 }
 
-// A node stopped and destroyed while its io context runs on, with a peer still
-// sending: nothing read before the stop reaches it afterwards. Dagda's in-process
-// restart, under its delete stress.
+// Opens frames as the real one does, and once, on opening one that carries `wanted`, runs `met` before
+// the session has the frame.
+class MeetingAead final : public crypto::Aead {
+ public:
+  MeetingAead(const crypto::Aead& real, net::Bytes wanted) : _real(real), _wanted(std::move(wanted)) {}
+  std::function<void()> met;
+
+  crypto::AlgorithmId id() const noexcept override { return _real.id(); }
+  size_t key_size() const noexcept override { return _real.key_size(); }
+  size_t nonce_size() const noexcept override { return _real.nonce_size(); }
+  size_t tag_size() const noexcept override { return _real.tag_size(); }
+  crypto::Bytes seal(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> plaintext,
+                     std::span<const uint8_t> aad) const override {
+    return _real.seal(key, nonce, plaintext, aad);
+  }
+  std::optional<crypto::Secret> open(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> sealed,
+                                     std::span<const uint8_t> aad) const override {
+    return _real.open(key, nonce, sealed, aad);
+  }
+  void seal_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> in, std::span<uint8_t> out,
+                 std::span<const uint8_t> aad, std::span<uint8_t> tag) const override {
+    _real.seal_into(key, nonce, in, out, aad, tag);
+  }
+  bool open_into(std::span<const uint8_t> key, std::span<const uint8_t> nonce, std::span<const uint8_t> tag, std::span<const uint8_t> in,
+                 std::span<uint8_t> out, std::span<const uint8_t> aad) const noexcept override {
+    const bool opened = _real.open_into(key, nonce, tag, in, out, aad);
+    if (opened && out.size() >= _wanted.size() && std::equal(_wanted.begin(), _wanted.end(), out.end() - static_cast<std::ptrdiff_t>(_wanted.size())) &&
+        !_was_met.exchange(true))
+      met();
+    return opened;
+  }
+
+ private:
+  const crypto::Aead& _real;
+  const net::Bytes _wanted;
+  mutable std::atomic<bool> _was_met{false};
+};
+
+// A node stopped and destroyed while its io context runs on, with a peer still sending: a message read
+// before the stop does not reach it afterwards. Dagda's in-process restart, under its delete stress. The
+// stop is made to come between a message's opening and its delivery: it has closed the session once a
+// call the node had waiting there has failed. What keeps it out here is the stop's order: the node
+// stops serving, which stops its scheduler, dropping what is queued and joining the workers, before it
+// stops calling, which closes the session the call waits on; so the message, opened as that call fails,
+// finds no worker to run it. The looks behind that (Session::admit() looks whether its session closed,
+// the stopping scheduler takes no job, and its run() looks whether the session closed) are not reached
+// by this order; each is forced in its own test (Session.AFrameOpenedAsAnotherThreadClosesIsNotAdmitted,
+// Scheduler.AJobWhoseSessionClosedIsNotStarted).
 TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   constexpr net::MessageType news{4246};
+  constexpr net::MessageType held{4247};
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
+  const net::Bytes told(4096, 1);
+
+  std::promise<void> let_go;
+  const auto released = let_go.get_future().share();
+  std::promise<void> holding;
   Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
+  b.context().routes().add(held, {"held", net::Lanes::control, net::Frames::any, false},
+                           [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
+                             holding.set_value();
+                             released.wait();
+                             return net::Handled::processed({net::message::ok, {}, {}});
+                           });
   b.context().routes().add(news, {"news", net::Lanes::control, net::Frames::any, true},
                            [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed(); });
   b.start();
-  for (int round = 0; round < 3; ++round) {
-    auto a = std::make_unique<Node>(io.context, io.root.ports(), config(dir.path() / "a", key, {{"127.0.0.1", b.port()}}));
+
+  const auto& s = io.crypto.suite();
+  MeetingAead meeting(s.frames, told);
+  const crypto::Suite met_suite{s.entropy, s.exchange, s.identity, s.verifier, meeting, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+  test::RootPorts a_root(met_suite);
+  auto a_config = config(dir.path() / "a", key, {{"127.0.0.1", b.port()}});
+  a_config.leave_notice = 0ms;  // A stop that says goodbye first would wait for the session held here.
+  std::atomic<int> heard{0};
+  const auto started = [&](const Ports& ports) {
+    auto a = std::make_unique<Node>(io.context, ports, a_config);
     a->context().routes().add(news, {"news", net::Lanes::control, net::Frames::any, true},
-                              [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed(); });
+                              [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
+                                ++heard;
+                                return net::Handled::processed();
+                              });
     a->start();
-    const auto a_id = a->context().identity().id();
-    ASSERT_TRUE(eventually([&] { return knows(b, a_id); }));
-    std::atomic<bool> sending{true};
-    std::thread flood([&] {
-      std::optional<membership::NodeRecord> to;
-      for (const auto& node : b.context().nodes().active())
-        if (node.id == a_id) to = node;
-      if (!to) return;
-      std::atomic<int> outstanding{0};
-      while (sending) {
-        if (outstanding.load() > 64) {
-          std::this_thread::yield();
-          continue;
-        }
-        ++outstanding;
-        (void)b.context().routes().call(*to, news, net::Bytes(4096, 1), sched::FrameType::control, 2s, io.context.get_executor(),
-                                        [&outstanding](net::CallOutcome) { --outstanding; });
-      }
-      while (outstanding.load() > 0) std::this_thread::sleep_for(10ms);
-    });
-    std::this_thread::sleep_for(100ms);
-    a->stop();
-    a.reset();
-    std::this_thread::sleep_for(50ms);
-    sending = false;
-    flood.join();
+    return a;
+  };
+  const auto record_of = [](const Node& at, const identity::NodeId& id) {
+    std::optional<membership::NodeRecord> out;
+    for (const auto& node : at.context().nodes().active())
+      if (node.id == id) out = node;
+    return out;
+  };
+
+  auto a = started(a_root.ports());
+  const auto a_id = a->context().identity().id();
+  const auto b_id = b.context().identity().id();
+  ASSERT_TRUE(eventually([&] { return knows(b, a_id) && knows(*a, b_id); }));
+
+  std::promise<net::CallOutcome> waiting;
+  auto failed = waiting.get_future();
+  std::thread stopping;
+  std::promise<void> met;
+  bool closed_first = false;
+  meeting.met = [&] {
+    stopping = std::thread([&] { a->stop(); });
+    closed_first = failed.wait_for(10s) == std::future_status::ready;
+    met.set_value();
+  };
+  (void)a->context().routes().call(*record_of(*a, b_id), held, {}, sched::FrameType::control, 30s, io.context.get_executor(),
+                                   [&](net::CallOutcome outcome) { waiting.set_value(std::move(outcome)); });
+  ASSERT_EQ(holding.get_future().wait_for(10s), std::future_status::ready);
+  (void)b.context().routes().call(*record_of(b, a_id), news, net::Bytes(told), sched::FrameType::control, 2s, io.context.get_executor(),
+                                  [](net::CallOutcome) {});
+  const bool was_met = met.get_future().wait_for(20s) == std::future_status::ready;
+  EXPECT_TRUE(was_met);
+  if (stopping.joinable()) stopping.join();
+  let_go.set_value();
+  EXPECT_TRUE(closed_first);
+  if (was_met) {
+    EXPECT_FALSE(failed.get().reply);
   }
+  EXPECT_EQ(heard.load(), 0);
+  a.reset();
+
+  // Started again on the same io, it hears what is sent to it now, and that alone.
+  a = started(io.root.ports());
+  ASSERT_TRUE(eventually([&] { return a->context().nodes().directly_reachable(b_id) && b.context().nodes().directly_reachable(a_id); }));
+  (void)b.context().routes().call(*record_of(b, a_id), news, net::Bytes(told), sched::FrameType::control, 5s, io.context.get_executor(),
+                                  [](net::CallOutcome) {});
+  EXPECT_TRUE(eventually([&] { return heard.load() > 0; }));
+  EXPECT_EQ(heard.load(), 1);
+  a->stop();
   b.stop();
 }
 

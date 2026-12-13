@@ -97,6 +97,54 @@ TEST(Scheduler, NeedsALog) {
   EXPECT_NO_THROW(RequestScheduler(routes(), ServerLimits{}, handled, &ledger_clock, std::make_shared<status::NullSink>()));
 }
 
+// A job whose session closed while it waited is not started: its asker has gone and no reply can
+// reach it. One worker takes the class's jobs in order, so once the job behind it is answered, the
+// closed session's job has been passed over, or run.
+TEST(Scheduler, AJobWhoseSessionClosedIsNotStarted) {
+  ServerLimits limits;
+  limits.control_workers = 1;
+  std::atomic<int> started_closed{0};
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message& request, Answer&) {
+        if (request.payload == Bytes{1}) ++started_closed;
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock, std::make_shared<status::NullSink>());
+  auto closed = std::make_shared<std::atomic<bool>>(true);
+  scheduler.submit(peer(1), Frame{1, FrameType::control, {have_object, Bytes{1}, {}}, closed}, Reply([](Message) {}));
+  auto behind = ask(scheduler, peer(1), 3, have_object, FrameType::control, Bytes{2});
+  ASSERT_TRUE(answered_within(behind, 5s));
+  EXPECT_EQ(started_closed.load(), 0);
+  scheduler.stop();
+}
+
+// A stopped scheduler takes no job, not even one handled on its arrival: whatever reaches it from a
+// session still closing is not run. The arrival-handled kind shows it, being run inline or not at all.
+TEST(Scheduler, AStoppedSchedulerRunsNothingMore) {
+  constexpr MessageType arrived{2010};
+  auto table = RouteTable::with_dannan_types();
+  Registration on_arrival;
+  on_arrival.name = "arrived";
+  on_arrival.frames = Frames::any;
+  on_arrival.notification = true;
+  on_arrival.on_session = true;
+  table.add(arrived, on_arrival);
+  std::atomic<int> handled{0};
+  RequestScheduler scheduler(
+      std::make_shared<const RouteTable>(std::move(table)), ServerLimits{},
+      [&](const membership::NodeRecord&, FrameType, const Message&, Answer&) {
+        ++handled;
+        return Handled::processed();
+      },
+      &ledger_clock, std::make_shared<status::NullSink>());
+  scheduler.submit(peer(1), Frame{0, FrameType::control, {arrived, {}, {}}}, Reply{});
+  ASSERT_EQ(handled.load(), 1);
+  scheduler.stop();
+  scheduler.submit(peer(1), Frame{0, FrameType::control, {arrived, {}, {}}}, Reply{});
+  EXPECT_EQ(handled.load(), 1);
+}
+
 // A handler may answer later from any thread: a deferred request holds no
 // worker, so many more wait than there are workers, the class's other work
 // still runs, and every answer arrives (P8: a group commit answers from its
