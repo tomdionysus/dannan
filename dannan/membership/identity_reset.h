@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/export.h"
 #include "dannan/identity/node_id.h"
 #include "dannan/net/codec.h"
 
@@ -22,7 +23,7 @@ namespace dannan::membership {
 // stale association is dropped everywhere, and only a direct connection or
 // gossip newer than the reset re-establishes a node there. A freshness
 // boundary, not a blacklist. The newest epoch for an endpoint wins.
-struct IdentityReset {
+struct DANNAN_API IdentityReset {
   std::string host;
   // Zero: every port on the host.
   uint16_t port = 0;
@@ -44,7 +45,7 @@ struct IdentityReset {
 // The gossip payload (DNNRST01), the identity_resets request and its
 // reply. Decoding throws net::DecodeError for a bad magic, more than
 // 65536 records, or a record with no host or epoch.
-net::Bytes encode_identity_resets(const std::vector<IdentityReset>& resets);
-std::vector<IdentityReset> decode_identity_resets(std::span<const uint8_t> payload);
+DANNAN_API net::Bytes encode_identity_resets(const std::vector<IdentityReset>& resets);
+DANNAN_API std::vector<IdentityReset> decode_identity_resets(std::span<const uint8_t> payload);
 
 }  // namespace dannan::membership

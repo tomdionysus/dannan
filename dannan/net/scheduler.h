@@ -22,6 +22,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/membership/node_record.h"
 #include "dannan/net/message.h"
 #include "dannan/net/session.h"
@@ -36,7 +37,7 @@ namespace dannan::net {
 
 /// The server's executors and their bounds, in NodeConfig. Each class of work has its own workers,
 /// so no class waits behind another's (laws 1 to 4).
-struct ServerLimits {
+struct DANNAN_API ServerLimits {
   /// Workers for health and membership, never behind storage-backed control work.
   size_t fast_control_workers = 2;
   /// Workers for the rest of CONTROL.
@@ -77,7 +78,7 @@ struct ServerLimits {
 };
 
 /// How long requests waited and ran, per frame type or message type.
-struct Timing {
+struct DANNAN_API Timing {
   /// Requests handled.
   uint64_t requests = 0;
   /// Of those, the handler failed.
@@ -97,7 +98,7 @@ struct Timing {
 };
 
 /// The scheduler's state and counts, for Status.
-struct WorkStats {
+struct DANNAN_API WorkStats {
   /// Ordered jobs queued now.
   size_t ordered_pending_jobs = 0;
   /// Ordered bytes queued now.
@@ -124,7 +125,7 @@ struct WorkStats {
 };
 
 /// What a handler did with a request. Each kind is counted per type.
-class Handled {
+class DANNAN_API Handled {
  public:
   /// The four things a handler can do.
   enum class Outcome : uint8_t {
@@ -178,7 +179,7 @@ class Handled {
 ///   return net::Handled::deferred();
 /// });
 /// @endcode
-class Answer {
+class DANNAN_API Answer {
  public:
   /// Holds `bytes` for the answer while it waits (0.12.0; Macha: a deferring handler knows its
   /// reply's size when it parks), charged to the node's retained-memory ledger under the request's
@@ -228,7 +229,7 @@ using DeferringHandler = std::function<Handled(const membership::NodeRecord& pee
 /// A request that cannot be queued (its queue full, its class's or its peer's deferral bound
 /// reached, or the ledger refusing its bytes) is answered at once with a 503 to try later, and
 /// counted. All public members are thread-safe.
-class RequestScheduler {
+class DANNAN_API RequestScheduler {
  public:
   /// @param routes each type's rules: its lane, whether it is ordered or fast control.
   /// @param limits the workers and bounds.
@@ -236,14 +237,12 @@ class RequestScheduler {
   /// @param memory what a queued request's bytes are charged to; none: nothing is charged.
   /// @param time when a request was queued and ran, for the timings.
   /// @param threads where the workers are recorded; none: they are not.
-  /// @param log where the workers log; none: nowhere.
-  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, sched::RetainedMemoryLedger* memory = nullptr,
-                   const contract::TimeSource* time = &contract::steady_time_source(), supervise::SupervisedThreads* threads = nullptr,
-                   std::shared_ptr<status::LogSink> log = nullptr);
+  /// @param log where the workers log. Required; null is std::invalid_argument.
+  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, DeferringHandler handler, const contract::TimeSource* time,
+                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr);
   /// The same, for a handler that always answers by returning.
-  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, sched::RetainedMemoryLedger* memory = nullptr,
-                   const contract::TimeSource* time = &contract::steady_time_source(), supervise::SupervisedThreads* threads = nullptr,
-                   std::shared_ptr<status::LogSink> log = nullptr);
+  RequestScheduler(std::shared_ptr<const RouteTable> routes, ServerLimits limits, RequestHandler handler, const contract::TimeSource* time,
+                   std::shared_ptr<status::LogSink> log, sched::RetainedMemoryLedger* memory = nullptr, supervise::SupervisedThreads* threads = nullptr);
   /// Stops.
   ~RequestScheduler();
   /// Not copyable.

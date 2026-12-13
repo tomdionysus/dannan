@@ -82,19 +82,21 @@ OperationId Agreement::operation_id();  // thread-safe, never repeats
 
 // A value's record of operations already applied to it, with each one's reply, kept inside the
 // value by the hosted system's own encoding (encode() and decode()). Bounded by count and by a
-// horizon measured against the newest issue time noted, never the wall clock.
+// horizon measured against the proposing node's wall clock.
 class AppliedWindow {
  public:
-  struct Bounds { size_t count = 1024; std::chrono::milliseconds horizon{120000}; };
+  struct Bounds { size_t count = 1024; std::chrono::milliseconds horizon{120000}, ahead{5000}; };
   explicit AppliedWindow(Bounds bounds = {});
   static AppliedWindow decode(std::span<const uint8_t> bytes, Bounds bounds = {});  // throws on malformed
   Bytes encode() const;
   // The reply an operation was applied with, or nothing if it was not.
   std::optional<Bytes> find(const OperationId& id) const;
-  // Notes `id` as applied with `reply`, issued at `issued_unix_ms` (the HLC's). Ids past the horizon
-  // are dropped first. Full of live ids: refuses (false) rather than evict one, so the change is
-  // refused, never applied twice.
-  bool note(const OperationId& id, Bytes reply, uint64_t issued_unix_ms);
+  // Notes `id` as applied with `reply`, issued at `issued_unix_ms` (its first try's, by the
+  // wall clock). Ids past the horizon are dropped first, and the spans of issue times dropped are
+  // remembered, at most 8. Refuses, rather than apply twice: full of live ids (full); not held and
+  // issued within such a span (too_old: perhaps applied); issued more than `ahead` past `now`
+  // (ahead). 0.15.0.
+  Noted note(const OperationId& id, Bytes reply, uint64_t issued_unix_ms, uint64_t now_unix_ms);
   size_t size() const noexcept;
 };
 ```
@@ -181,9 +183,9 @@ struct ServeOptions {
 // For a store that restarted without its state: finds every slot of `space` whose set includes
 // this node, pages each slot's names from a ready replica (never a whole slot in one message),
 // catches them up in batches, hands each register to `on_register` (slot, name, value, version),
-// and calls the store's caught_up() at the end. A peer that fails or is silent for a second is
-// left for the next. Committed when every such slot is caught up; `why` names the first that was
-// not.
+// and calls the store's caught_up() at the end. Committed when every such slot is caught up; `why`
+// names the first that was not. Since 0.15.0: waits recovery_wait first, takes a slot's names from
+// enough replicas to meet every majority, and asks a silent replica again until the deadline (below).
 void Agreement::recover(std::string space, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                         std::function<void(Slot, const Name&, const std::optional<Bytes>&, const Bytes& version)> on_register,
                         std::function<void(Outcome)> done);
@@ -198,6 +200,33 @@ virtual void caught_up() {}
   lost everything learns which slots it serves. Paging a slot of 10^6 names loads the slot once
   per page; a store with a ranged load is a later addition if that proves slow.
 - Waits: every page and every batch has the call's deadline; nothing waits without one.
+
+### What 0.15.0 changes, and why
+
+The first build could let a recovered node vote against what it had forgotten. Each case has a test
+in `agree_registers_test.cpp` (`Recovery.*`, `PromiseLife.*`):
+
+1. **Names from one replica.** A register, or a promise for a name never written, that only the lost
+   node and one other held was missed. A slot's names are now the union from enough of the other
+   replicas to share a node with every majority: both others of three, three others of five.
+2. **A promise forgotten in the restart, counted after it.** A proposer still collecting promises
+   could count one the node gave before it restarted, though the node had since voted for another
+   value under a lower ballot. A proposer now counts a promise for at most `agree::promise_life`
+   (10 s) and never past its call's deadline, and `recover()` waits `agree::recovery_wait` (**11 s**,
+   a tenth more, for clocks that run at different rates) before it reads anything. A deadline within
+   the wait is refused at once, saying so. A cluster of one does not wait. Only the collecting of
+   promises needs the bound: a complete prepare majority always meets the recovery's read.
+3. **A slot with no names, or one that has moved.** It was left with no record, so the node could vote
+   in a set that no longer served it. Every slot is caught up once, names or none. The names answer
+   says whether the move in its record is known to be committed (`NamesAnswer::pending`): a committed
+   one is recorded, and one left unfinished is finished.
+
+A slot none of whose replicas answers is asked again until the caller's deadline, since nodes
+restarting together are not ready for a while.
+
+Limits: the bound trusts a steady clock that does not stop, so a proposer whose whole machine was
+suspended could still count an old promise. A caller that recovers by `catch_up()` alone owes the same
+wait, from its restart.
 
 ## Wire and settings
 

@@ -49,8 +49,12 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/node_identity.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 namespace {
 
@@ -246,7 +250,6 @@ NodeConfig base(const std::filesystem::path& state, const identity::ClusterKey& 
   config.inbound = reach::Inbound::yes;
   config.max_frame = frame;
   config.version = "bench";
-  config.log = status::console_sink(status::LogFormat::text, status::LogLevel::warn);
   config.observation_interval = 0ms;
   return config;
 }
@@ -263,6 +266,8 @@ std::optional<membership::NodeRecord> find_peer(Node& node, const std::string& n
 }  // namespace
 
 int main(int argc, char** argv) {
+  // The stack's Suite: the CA and node keys are ML-DSA-65.
+  const crypto::openssl::StandardSuite crypto;
   uint64_t megabytes = 32;
   int rounds = 3;
   size_t frame = 256 * 1024;
@@ -332,18 +337,29 @@ int main(int argc, char** argv) {
     return code;
   };
   const auto root = std::filesystem::current_path() / (".dannan-bench-" + std::to_string(::getpid()));
+  // The root: the cluster key v2 under Dannan's suite (SHA-384, HKDF-SHA384).
+  const crypto::openssl::EvpHash hash(crypto::algorithm::sha384);
+  const auto kdf = std::make_shared<const crypto::openssl::EvpHkdf>(crypto::algorithm::sha384);
+  // The root's adapters.
+  const contract::SteadyTimeSource steady;
+  const contract::SystemWallClock wall;
+  storage::PosixFileSystem files;
+  const auto log = status::console_sink(status::LogFormat::text, status::LogLevel::warn, wall);
+  const config::ProcessEnvironment environment;
+  const Ports ports{steady, wall, environment, files, *log, crypto.suite()};
+  const auto load_key = [&](const std::filesystem::path& path) { return identity::load_cluster_key(files, path, hash, kdf, identity::cluster_key_v2); };
   try {
     std::filesystem::create_directories(root);
     if (command == "serve") {
       // The far end on another machine: echoes, until SIGTERM or SIGINT.
-      auto config = base(root / "s", identity::load_cluster_key(key_file), frame);
+      auto config = base(root / "s", load_key(key_file), frame);
       config.listen_host = "0.0.0.0";
       config.advertise_host = advertise;
       config.port = port;
       config.node_name = name;
       config.heartbeat = 500ms;
       config.telemetry_interval = 1000ms;
-      Node node(io, config);
+      Node node(io, ports, config);
       registered(node);
       node.start();
       std::printf("{\"event\":\"listening\",\"port\":%u,\"io_threads\":%u}\n", static_cast<unsigned>(node.port()), io_threads);
@@ -354,7 +370,7 @@ int main(int argc, char** argv) {
       node.stop();
     } else if (!bootstrap.empty()) {
       const auto colon = bootstrap.rfind(':');
-      auto config = base(root / "a", identity::load_cluster_key(key_file), frame);
+      auto config = base(root / "a", load_key(key_file), frame);
       config.listen_host = "0.0.0.0";
       config.advertise_host = advertise;
       config.port = port;
@@ -363,7 +379,7 @@ int main(int argc, char** argv) {
       config.telemetry_interval = 1000ms;
       config.node_name = "bench";
       config.bootstrap.push_back({bootstrap.substr(0, colon), static_cast<uint16_t>(std::stoi(bootstrap.substr(colon + 1)))});
-      Node node(io, config);
+      Node node(io, ports, config);
       registered(node);
       node.start();
       std::optional<membership::NodeRecord> peer;
@@ -379,13 +395,13 @@ int main(int argc, char** argv) {
       node.stop();
     } else {
       std::ofstream(root / "cluster.key") << "bench";
-      const auto key = identity::load_cluster_key(root / "cluster.key");
-      Node a(io, base(root / "a", key, frame));
+      const auto key = load_key(root / "cluster.key");
+      Node a(io, ports, base(root / "a", key, frame));
       registered(a);
       a.start();
       auto b_config = base(root / "b", key, frame);
       b_config.bootstrap.push_back({"127.0.0.1", a.port()});
-      Node b(io, b_config);
+      Node b(io, ports, b_config);
       registered(b);
       b.start();
       const auto a_id = a.context().identity().id();

@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/export.h"
 #include "dannan/reach/connectivity.h"
 
 // A UPnP Internet Gateway Device client, written by hand: SSDP discovery,
@@ -23,37 +24,37 @@
 // Enough to make, check and remove one port mapping (TCP, or UDP when asked); nothing more.
 namespace dannan::reach {
 
-struct Url {
+struct DANNAN_API Url {
   std::string host;
   uint16_t port = 80;
   std::string path = "/";
 };
 
 // The LOCATION header of an SSDP answer, any case.
-std::optional<std::string> ssdp_location(std::string_view answer);
+DANNAN_API std::optional<std::string> ssdp_location(std::string_view answer);
 // An http:// URL; nothing for any other scheme.
-std::optional<Url> parse_url(std::string_view url);
+DANNAN_API std::optional<Url> parse_url(std::string_view url);
 
-struct ConnectionService {
+struct DANNAN_API ConnectionService {
   std::string service_type;
   std::string control_url;
 };
 // The WANIPConnection (preferred) or WANPPPConnection service in a device
 // description, its control URL made absolute against `location`.
-std::optional<ConnectionService> connection_service(std::string_view description, std::string_view location);
+DANNAN_API std::optional<ConnectionService> connection_service(std::string_view description, std::string_view location);
 
-std::string soap_request(std::string_view action, std::string_view service_type, const std::vector<std::pair<std::string, std::string>>& arguments);
+DANNAN_API std::string soap_request(std::string_view action, std::string_view service_type, const std::vector<std::pair<std::string, std::string>>& arguments);
 // Every NewXxx element of a SOAP response, unescaped.
-std::map<std::string, std::string> soap_values(std::string_view response);
-bool soap_fault(std::string_view response);
+DANNAN_API std::map<std::string, std::string> soap_values(std::string_view response);
+DANNAN_API bool soap_fault(std::string_view response);
 
 // RFC 1918, carrier-grade NAT (100.64/10) and the unspecified address.
-bool private_ipv4(const std::string& address);
+DANNAN_API bool private_ipv4(const std::string& address);
 
 // A Gateway over UPnP. `locations` given: their descriptions are read
 // instead of searching by SSDP (a known gateway, or a test). Not
 // thread-safe: PublicConnectivity holds its work lock across every call.
-class UpnpGateway final : public Gateway {
+class DANNAN_API UpnpGateway final : public Gateway {
  public:
   // `max_response`: the most of any one answer a device on the LAN is held to (its body, whatever
   // length it claims); past it the call fails, saying so. A LAN device is not trusted.

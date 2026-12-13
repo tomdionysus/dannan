@@ -17,6 +17,7 @@
 #include <span>
 #include <stdexcept>
 
+#include "dannan/export.h"
 #include "dannan/net/message.h"
 #include "dannan/sched/buffer_pool.h"
 #include "dannan/sched/retained_memory.h"
@@ -41,7 +42,7 @@ inline constexpr size_t max_outbound_with_refusals = max_outbound_messages + max
 
 // One session's outbound bounds (0.13.0, the audit: the caller's, through SessionLimits; the
 // constants above are the defaults).
-struct OutboundLimits {
+struct DANNAN_API OutboundLimits {
   // Calls awaiting their replies at once.
   size_t max_pending_replies = net::max_pending_replies;
   // Messages and bytes queued.
@@ -61,10 +62,10 @@ struct OutboundLimits {
 
 // Why a message of `payload` bytes may not join a queue holding `queued`
 // messages of `queued_bytes`; null when it may.
-const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload, const OutboundLimits& limits = {}) noexcept;
+DANNAN_API const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload, const OutboundLimits& limits = {}) noexcept;
 
 // A request or notification the queue would not take, and why.
-class OutboundRefused : public std::runtime_error {
+class DANNAN_API OutboundRefused : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
 };
@@ -78,7 +79,7 @@ class OutboundRefused : public std::runtime_error {
 // Not synchronised: owned by the session's strand. The writer takes a
 // fragment with next(), writes it, then calls written(); a promotion or
 // cancellation in between applies to the rest of that message.
-class OutboundQueue {
+class DANNAN_API OutboundQueue {
  public:
   // Told once whether a notification went out (true) or was abandoned.
   using Sent = std::function<void(bool sent)>;

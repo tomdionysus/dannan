@@ -46,7 +46,7 @@ release keeps the ABI, so any later patch of the same minor is accepted and
 loads:
 
 ```cmake
-find_package(dannan 0.14.2 CONFIG REQUIRED)
+find_package(dannan 0.15.0 CONFIG REQUIRED)
 target_link_libraries(my_system PRIVATE dannan::dannan)
 ```
 
@@ -63,9 +63,16 @@ message types before it starts, start it, and call peers.
 ```cpp
 #include <boost/asio/io_context.hpp>
 #include <cstdio>
+#include <memory>
 #include <thread>
 
+#include "dannan/config/config.h"
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
+#include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 using namespace std::chrono_literals;
 
@@ -76,13 +83,26 @@ int main() {
   auto work = boost::asio::make_work_guard(io);
   std::thread runner([&] { io.run(); });
 
+  // The root makes the ports: the clocks, the disk, the log, the environment and the crypto; nothing
+  // below names them. StandardSuite is the stack's choice of algorithms, lent to the node as a Suite.
+  const dannan::crypto::openssl::StandardSuite crypto;
+  const dannan::contract::SteadyTimeSource steady;
+  const dannan::contract::SystemWallClock wall;
+  dannan::storage::PosixFileSystem files;
+  const dannan::config::ProcessEnvironment environment;
+  dannan::status::ConsoleSink log(wall);
+  const dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};
+  const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
+  const auto hkdf = std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384);
+
   dannan::NodeConfig config;
   config.state_path = "/var/lib/my-system/node";  // roster, node id, state lock
-  config.key = dannan::identity::load_cluster_key("/etc/my-system/cluster.key");
+  config.key = dannan::identity::load_cluster_key(files, "/etc/my-system/cluster.key", sha384, hkdf,
+                                                  dannan::identity::cluster_key_v2);
   config.advertise_host = "192.0.2.10";
   config.bootstrap = {{"192.0.2.11", 7437}};  // seeds, not masters
 
-  dannan::Node node(io, config);
+  dannan::Node node(io, ports, config);
   auto& context = node.context();
 
   // Answer greet on the CONTROL lane with the request's own payload.
@@ -140,7 +160,8 @@ one settings reader every node binary in the stack shares, and the `cluster.*`
 settings are every node binary's (`dannan/config/node_settings.h`), each under
 its own project's prefix; [`docs/config.md`](docs/config.md) has its layers and
 the naming rule every binary follows, and [`docs/running.md`](docs/running.md)
-what bounds a node's memory.
+what bounds a node's memory. [`docs/upgrading.md`](docs/upgrading.md) has what a
+cluster's upgrade takes.
 
 ### Run a cluster on certificates
 
@@ -176,6 +197,11 @@ dannan-custody show --state /var/lib/node --credential dannan-root \
 #   {"id":"<node id>","public_key":"<hex>"}
 ```
 
+`dannan-custody ceiling` says how far ahead of the machine's clock a node's
+stamps may already be. It only reads, needs no node stopped, and takes a state
+directory of 0.9.0 or later: run it on every node before an upgrade to 0.15.0
+(docs/guide/clocks.md).
+
 To remove a node, revoke it and hand the revocation to any node; it
 reaches the rest within one gossip round:
 
@@ -188,7 +214,7 @@ dannan-node ... --cluster-identity-revocations revocation.bin
 ## Build from source
 
 Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.92.0 exactly (headers
-only), OpenSSL 3, yaml-cpp and zlib; GoogleTest for the tests. The stack's Boost is
+only), OpenSSL 3.5 or later, yaml-cpp and zlib; GoogleTest for the tests. The stack's Boost is
 the package `dannan-boost1.92-dev`
 ([dannan-boost](https://github.com/tomdionysus/dannan-boost)), installed under
 `/opt/dannan/boost-1.92.0`, where the build finds it.
@@ -224,14 +250,14 @@ them: a piece needed by more than one lives in exactly one.
 - [Kvasir](https://github.com/tomdionysus/kvasir): a distributed SQL database
   speaking the MySQL protocol.
 - [Macha](https://github.com/tomdionysus/macha): a media filesystem.
-- [AthenaSIP](https://github.com/blackravenltd/athenasip): a SIP server.
+- [AthenaSIP](https://github.com/tomdionysus/athenasip): a SIP server.
 
 Hosted systems never address one another. They exchange frames through
 Dannan and, where they share state, share it through Dagda.
 
 ## Status
 
-Version 0.14.2. The library, wire versions 1 and 2, reachability, identity and
+Version 0.15.0. The library, wire version 3, reachability, identity and
 agreement are complete and tested. Within a minor the ABI is kept; interfaces
 may change between minors while the hosted systems are built on them.
 

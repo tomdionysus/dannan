@@ -22,6 +22,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/contract/unique_function.h"
+#include "dannan/export.h"
 #include "dannan/sched/class_gate.h"
 #include "dannan/sched/work.h"
 
@@ -34,13 +35,13 @@ namespace dannan::sched {
 // The calling thread's CPU seconds since some fixed point; the real one reads
 // CLOCK_THREAD_CPUTIME_ID.
 using ThreadCpu = std::function<double()>;
-double thread_cpu_seconds() noexcept;
+DANNAN_API double thread_cpu_seconds() noexcept;
 
 // Indexed by WorkClass: control, foreground, loader, speculative.
 template <typename T>
 using PerClass = std::array<T, 4>;
 
-struct WorkerPoolConfig {
+struct DANNAN_API WorkerPoolConfig {
   // Its threads, named "<name>-<n>".
   size_t threads = 4;
   std::string name = "work";
@@ -69,7 +70,7 @@ struct WorkerPoolConfig {
 // A task may block only within its WorkContext's declared waits and before its
 // deadline: one that would wait on a peer for long is a callback, not a held worker.
 // Thread-safe.
-class WorkerPool {
+class DANNAN_API WorkerPool {
  public:
   enum class Refused : uint8_t { none, queue_full, stopped };
   struct Submitted {
@@ -115,10 +116,10 @@ class WorkerPool {
     std::chrono::milliseconds rested{0};
   };
 
-  // `threads` supervises its threads (none: an unrecorded supervisor). Throws
-  // std::invalid_argument for no threads or reserves that leave none.
-  WorkerPool(WorkerPoolConfig config, ClassGates& gates, supervise::SupervisedThreads* threads = nullptr,
-             const contract::TimeSource* time = &contract::steady_time_source(), ThreadCpu thread_cpu = thread_cpu_seconds);
+  /// `threads` supervises its threads (none: an unrecorded supervisor). Throws
+  /// std::invalid_argument for no threads or reserves that leave none.
+  WorkerPool(WorkerPoolConfig config, ClassGates& gates, const contract::TimeSource* time, supervise::SupervisedThreads* threads = nullptr,
+             ThreadCpu thread_cpu = thread_cpu_seconds);
   ~WorkerPool();
   WorkerPool(const WorkerPool&) = delete;
   WorkerPool& operator=(const WorkerPool&) = delete;
@@ -187,7 +188,7 @@ class WorkerPool {
   std::vector<std::jthread> _workers;
 };
 
-const char* refused_name(WorkerPool::Refused) noexcept;
-const char* end_name(WorkerPool::End) noexcept;
+DANNAN_API const char* refused_name(WorkerPool::Refused) noexcept;
+DANNAN_API const char* end_name(WorkerPool::End) noexcept;
 
 }  // namespace dannan::sched

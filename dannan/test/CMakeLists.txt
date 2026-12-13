@@ -19,19 +19,31 @@ add_executable(dannan_tests
   agree_caspaxos_test.cpp
   agree_memory_store_test.cpp
   agree_registers_test.cpp
+  agree_stepwise_test.cpp
+  agree_transaction_proof_test.cpp
+  agree_transaction_sweep_test.cpp
+  agree_transaction_test.cpp
+  agree_registers_transaction_test.cpp
   encoding_zlib_test.cpp
   contract_completion_test.cpp
   contract_test.cpp
   config_node_settings_test.cpp
+  crypto_openssl_test.cpp
+  crypto_openssl_certificates_test.cpp
+  crypto_fakes_test.cpp
+  crypto_openssl_pq_test.cpp
+  crypto_relaxation_test.cpp
   custody_tool_test.cpp
   json_test.cpp
   fixtures_test.cpp
   fuzz_harness_test.cpp
   fuzz_smoke_test.cpp
   identity_certificate_test.cpp
+  identity_cluster_key_test.cpp
   identity_crypto_test.cpp
   identity_durable_directories_test.cpp
   identity_durable_file_test.cpp
+  identity_clock_ceiling_test.cpp
   identity_key_custody_test.cpp
   identity_node_identity_test.cpp
   identity_password_test.cpp
@@ -41,16 +53,19 @@ add_executable(dannan_tests
   identity_sha1_test.cpp
   dns_test.cpp
   identity_signing_test.cpp
+  ioc_check_test.cpp
   http_client_test.cpp
   http_forms_test.cpp
   http_server_test.cpp
   http_static_site_test.cpp
+  http_upgrade_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
   listen_prefix_test.cpp
   listen_proxy_test.cpp
   listen_rate_limiter_test.cpp
   listen_test.cpp
+  listen_tls_policy_test.cpp
   membership_agreed_test.cpp
   membership_clock_offsets_test.cpp
   membership_stamp_test.cpp
@@ -80,6 +95,7 @@ add_executable(dannan_tests
   sched_walk_retry_test.cpp
   sched_work_test.cpp
   sched_worker_pool_test.cpp
+  sim_admission_test.cpp
   sim_agreement_test.cpp
   sim_checkers_test.cpp
   sim_clock_test.cpp
@@ -87,6 +103,7 @@ add_executable(dannan_tests
   sim_isolation_test.cpp
   sim_nodes_test.cpp
   sim_streams_test.cpp
+  storage_faulting_file_system_test.cpp
   storage_file_system_test.cpp
   status_log_injection_test.cpp
   status_log_test.cpp
@@ -96,6 +113,8 @@ add_executable(dannan_tests
   status_telemetry_test.cpp
   macha_import_test.cpp
   ${PROJECT_SOURCE_DIR}/tools/macha_import.cpp
+  # Internal to the library, which does not export it: the tests' own copy.
+  ${PROJECT_SOURCE_DIR}/dannan/http/head.cpp
   sched_class_waits_test.cpp
   status_readiness_test.cpp
   status_thread_cpu_test.cpp

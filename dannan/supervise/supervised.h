@@ -19,11 +19,12 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/status/log.h"
 
 namespace dannan::supervise {
 
-struct SupervisedThreadStatus {
+struct DANNAN_API SupervisedThreadStatus {
   std::string name;
   // Threads of this name inside their body, and waiting out a backoff.
   size_t running = 0;
@@ -39,12 +40,13 @@ struct SupervisedThreadStatus {
 // exception escaping a thread would end the process; these catch it at the
 // boundary, record it by name, and do what the thread's kind says. One per
 // node, injected; names stay listed once seen. Thread-safe.
-class SupervisedThreads {
+class DANNAN_API SupervisedThreads {
  public:
-  explicit SupervisedThreads(std::chrono::milliseconds initial = std::chrono::seconds(1), std::chrono::milliseconds ceiling = std::chrono::seconds(60),
-                             const contract::WallClock* wall = &contract::system_wall_clock(),
-                             const contract::TimeSource* time = &contract::steady_time_source(), std::shared_ptr<status::LogSink> log = nullptr)
-      : _initial(initial), _ceiling(ceiling), _wall(wall), _time(time), _log(log ? std::move(log) : status::null_sink(), "supervise") {}
+  /// A thread that is started again waits `initial` first, then twice as long each time, to `ceiling`. `wall` and `time` are required and outlive it; a null
+  /// `log` is std::invalid_argument.
+  explicit SupervisedThreads(const contract::WallClock* wall, const contract::TimeSource* time, std::shared_ptr<status::LogSink> log,
+                             std::chrono::milliseconds initial = std::chrono::seconds(1), std::chrono::milliseconds ceiling = std::chrono::seconds(60))
+      : _initial(initial), _ceiling(ceiling), _wall(wall), _time(time), _log(std::move(log), "supervise") {}
 
   // A service loop: `body` runs until `stop`; if it throws it runs again
   // after a backoff (doubling from initial to the ceiling, back to initial
@@ -78,7 +80,8 @@ class SupervisedThreads {
 };
 
 // A service loop under `threads`, or, for a component given none (a test's,
-// usually), under a record nobody reads: either way nothing escapes the thread.
-void supervised_loop(SupervisedThreads* threads, std::string_view name, std::stop_token stop, const std::function<void()>& body) noexcept;
+// usually), unrecorded: either way nothing escapes the thread. Unrecorded, a
+// fault backs off as loop() does but never resets after a long healthy run.
+DANNAN_API void supervised_loop(SupervisedThreads* threads, std::string_view name, std::stop_token stop, const std::function<void()>& body) noexcept;
 
 }  // namespace dannan::supervise

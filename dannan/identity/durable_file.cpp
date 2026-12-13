@@ -7,10 +7,8 @@
 
 #include "dannan/identity/durable_file.h"
 
-#include <unistd.h>
-
-#include <atomic>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -31,14 +29,22 @@ void must(const storage::Result<void>& result, const std::string& what) {
   if (!result) fail(what, result.error());
 }
 
-// A temporary beside `path`, written and synced; its name. Unique per process and call, so two
-// writers never share one.
+// A temporary beside `path`, written and synced; its name. The first free name, taken by exclusive
+// create, so two writers never share one and no counter outlives the call (0.15.0, the IoC audit).
 storage::Path written_temporary(storage::FileSystem& fs, const storage::Path& path, std::string_view contents, unsigned mode) {
-  static std::atomic<uint64_t> sequence{0};
-  const storage::Path temp = path.string() + ".tmp." + std::to_string(::getpid()) + "." + std::to_string(sequence.fetch_add(1));
   auto open = storage::OpenMode::creating(true);
   open.permissions = mode;
-  auto file = must(fs.open(temp, open), "cannot create durable state " + temp.string());
+  storage::Path temp;
+  std::unique_ptr<storage::File> file;
+  for (uint64_t n = 0;; ++n) {
+    temp = path.string() + ".tmp." + std::to_string(n);
+    auto opened = fs.open(temp, open);
+    if (opened) {
+      file = std::move(opened).value();
+      break;
+    }
+    if (opened.error().kind != storage::ErrorClass::exists) fail("cannot create durable state " + temp.string(), opened.error());
+  }
   try {
     const auto bytes = std::span(reinterpret_cast<const uint8_t*>(contents.data()), contents.size());
     must(file->write_at(0, bytes), "durable state write failed");

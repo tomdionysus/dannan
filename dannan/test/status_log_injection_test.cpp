@@ -26,16 +26,20 @@
 namespace dannan::status {
 namespace {
 
-// Records from `floor` up.
+// Records from `floor` up, and adds each write to `total` as well when one is given.
 class Floor final : public LogSink {
  public:
-  explicit Floor(LogLevel floor) : _floor(floor) {}
+  explicit Floor(LogLevel floor, std::atomic<int>* total = nullptr) : _floor(floor), _total(total) {}
   bool enabled(LogLevel level) const noexcept override { return static_cast<int>(level) >= static_cast<int>(_floor); }
-  void write(LogLevel, std::string_view, std::string_view) override { ++written; }
+  void write(LogLevel, std::string_view, std::string_view) override {
+    ++written;
+    if (_total != nullptr) ++*_total;
+  }
   std::atomic<int> written{0};
 
  private:
   const LogLevel _floor;
+  std::atomic<int>* const _total;
 };
 
 TEST(SwappableSink, AnswersFromItsFirstSinkBeforeAnyIsSet) {
@@ -74,7 +78,8 @@ TEST(SwappableSink, ALoggerHandedOutBeforeASwapWritesToTheNewSink) {
 TEST(SwappableSink, SwapsWhileOtherThreadsLogFreeNoSinkInUse) {
   constexpr int threads = 4;
   constexpr int each = 2000;
-  auto sink = std::make_shared<SwappableSink>(std::make_shared<Floor>(LogLevel::all));
+  std::atomic<int> total{0};
+  auto sink = std::make_shared<SwappableSink>(std::make_shared<Floor>(LogLevel::all, &total));
   std::atomic<bool> go{false};
   std::atomic<int> done{0};
   std::vector<std::shared_ptr<Floor>> seen;
@@ -92,17 +97,16 @@ TEST(SwappableSink, SwapsWhileOtherThreadsLogFreeNoSinkInUse) {
   // Each replaced sink is released here as soon as it is swapped out: only the swap's own
   // handoff may keep it alive for a write still inside it.
   while (done.load() < threads) {
-    auto next = std::make_shared<Floor>(LogLevel::all);
+    auto next = std::make_shared<Floor>(LogLevel::all, &total);
     seen.push_back(next);
     sink->set(next);
     if (seen.size() > 8) seen.erase(seen.begin() + 1, seen.end() - 4);
   }
   for (auto& w : writers) w.join();
-  // Not every sink is still held here, so the total is not summed; the test is that no write
-  // landed in a freed sink (ASan and TSan at the minor's end) and the writers ran through.
-  int counted = 0;
-  for (const auto& s : seen) counted += s->written.load();
-  EXPECT_GT(counted, 0);
+  // No write landed in a freed sink (ASan and TSan at the minor's end), and every write landed in
+  // exactly one sink. Not every sink is still held here, so the count is the shared total, not a
+  // sum over `seen`: the writers may finish inside sinks already dropped from it.
+  EXPECT_EQ(total.load(), threads * each);
 }
 
 TEST(SwappableSink, EnabledReadsTheFilterTakenAtSet) {

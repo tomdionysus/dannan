@@ -10,7 +10,16 @@
 include(CMakeFindDependencyMacro)
 # The Boost Dannan was built with, exactly: its types are in Dannan's ABI.
 find_dependency(Boost @DANNAN_BOOST_VERSION@ EXACT CONFIG COMPONENTS headers HINTS "@DANNAN_BOOST_PREFIX@")
-find_dependency(OpenSSL 3 COMPONENTS Crypto SSL)
+# EXACT holds the config found, not a Boost::headers an earlier find_package(Boost) made.
+include("${CMAKE_CURRENT_LIST_DIR}/DannanBoostCheck.cmake")
+dannan_boost_headers_problem(Boost::headers @DANNAN_BOOST_VERSION@ _dannan_boost_problem)
+if(_dannan_boost_problem)
+  set(dannan_FOUND FALSE)
+  set(dannan_NOT_FOUND_MESSAGE "${_dannan_boost_problem}")
+  unset(_dannan_boost_problem)
+  return()
+endif()
+find_dependency(OpenSSL 3.5 COMPONENTS Crypto SSL)
 find_dependency(Threads)
 # config::Settings hands the caller yaml-cpp's node (0.13.0).
 find_dependency(yaml-cpp 0.7 CONFIG)

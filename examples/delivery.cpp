@@ -22,12 +22,18 @@
 #include <fstream>
 #include <future>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
+#include "dannan/config/config.h"
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
@@ -67,12 +73,24 @@ int main(int argc, char** argv) {
   auto work = boost::asio::make_work_guard(io);
   std::vector<std::thread> threads;
   for (int i = 0; i < 4; ++i) threads.emplace_back([&io] { io.run(); });
+  dannan::storage::PosixFileSystem files;
+  // The root builds the ports a node runs on: the clocks, the disk, the log, the environment and
+  // the crypto suite.
+  const dannan::crypto::openssl::StandardSuite crypto;
+  const dannan::contract::SteadyTimeSource steady;
+  const dannan::contract::SystemWallClock wall;
+  dannan::status::ConsoleSink log(wall);
+  const dannan::config::ProcessEnvironment environment;
+  const dannan::Ports ports{steady, wall, environment, files, log, crypto.suite()};
   std::ofstream(root / "cluster.key") << "an example cluster's key, made for this run";
-  const auto key = dannan::identity::load_cluster_key(root / "cluster.key");
+  const dannan::crypto::openssl::EvpHash sha384(dannan::crypto::algorithm::sha384);
+  const auto key = dannan::identity::load_cluster_key(files, root / "cluster.key", sha384,
+                                                      std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha384),
+                                                      dannan::identity::cluster_key_v2);
 
-  dannan::Node publisher(io, settings(root / "publisher", key, {}));
+  dannan::Node publisher(io, ports, settings(root / "publisher", key, {}));
   publisher.start();
-  dannan::Node subscriber(io, settings(root / "subscriber", key, {{"127.0.0.1", publisher.port()}}));
+  dannan::Node subscriber(io, ports, settings(root / "subscriber", key, {{"127.0.0.1", publisher.port()}}));
   subscriber.start();
 
   // Every node that publishes or subscribes opens the channel alike, with its delivery kind.

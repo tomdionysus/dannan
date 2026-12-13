@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -19,6 +20,7 @@
 #include <string>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/net/scheduler.h"
 #include "dannan/net/session.h"
@@ -27,13 +29,18 @@
 
 namespace dannan::net {
 
-// Applies `options` to a peer socket. Returns whether it got the congestion control asked for.
-// Its absence is warned of once per process, through `log`, naming the reason. Where the platform
-// has no choice of congestion control, or none is asked for, nothing is.
-bool peer_socket_options(int fd, const status::ScopedLogger& log, const PeerSocketOptions& options = {});
-std::string congestion_control_unavailable(int error, const std::string& name = "bbr");
+/// What became of the congestion control a peer socket was asked to use.
+struct DANNAN_API PeerSocketOutcome {
+  bool congestion_control = false;  ///< The socket has the one asked for.
+  /// Why it does not, an errno; 0 when none was asked for, or the platform has no choice of one.
+  int error = 0;
+};
+/// Applies `options` to a peer socket. It logs nothing: the Server and the Client each warn once of a
+/// congestion control they could not have, so every node in a process says so in its own log.
+DANNAN_API PeerSocketOutcome peer_socket_options(int fd, const PeerSocketOptions& options = {});
+DANNAN_API std::string congestion_control_unavailable(int error, const std::string& name = "bbr");
 
-struct ServerOptions {
+struct DANNAN_API ServerOptions {
   // How this node proves itself and checks its peers.
   Credentials credentials;
   // The node's current record, read at each handshake.
@@ -45,8 +52,8 @@ struct ServerOptions {
   // The node's transfer buffers, for its sessions; none, plain allocation.
   std::shared_ptr<sched::BufferPool> buffers;
   std::shared_ptr<TransportTraffic> traffic;
-  const contract::TimeSource* time = &contract::steady_time_source();
-  // Where the server writes its journal lines; none, nowhere.
+  const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
+  // Where the server writes its journal lines. Required; null is std::invalid_argument.
   std::shared_ptr<status::LogSink> log;
   // Where the workers' faults are recorded; none, nowhere readable.
   supervise::SupervisedThreads* threads = nullptr;
@@ -71,7 +78,7 @@ struct ServerOptions {
 // through the scheduler. An established session is offered to `admitted`
 // (the client, so it can call back over it); a probe is closed once it has
 // authenticated. Thread-safe.
-class Server {
+class DANNAN_API Server {
  public:
   using Admitted = std::function<void(const std::shared_ptr<Session>&)>;
 
@@ -125,6 +132,8 @@ class Server {
   std::map<const Handshaking*, std::shared_ptr<Handshaking>> _handshaking DANNAN_GUARDED_BY(_mutex);
   size_t _operations DANNAN_GUARDED_BY(_mutex) = 0;
   bool _stopped DANNAN_GUARDED_BY(_mutex) = false;
+  // The congestion control's absence is warned of once.
+  std::atomic<bool> _warned_of_congestion_control{false};
 };
 
 }  // namespace dannan::net

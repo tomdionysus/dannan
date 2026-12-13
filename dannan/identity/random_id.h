@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 
+#include "dannan/crypto/ports.h"
 #include "dannan/identity/crypto.h"
 
 // A random 16-byte id (TODO/2026-11-20-stack-plan.md, item 16): a task, a request, a record, a
@@ -34,6 +35,12 @@ struct RandomId {
     RandomId id;
     const auto drawn = random_bytes(id.bytes.size());
     std::copy(drawn.begin(), drawn.end(), id.bytes.begin());
+    return id;
+  }
+  /// Drawn from `entropy`, the root's.
+  static RandomId random(crypto::Entropy& entropy) {
+    RandomId id;
+    entropy.fill(id.bytes);
     return id;
   }
   // Thirty-two hex digits, either case; nothing on anything else.

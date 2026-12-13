@@ -184,7 +184,7 @@ build node needs no extra install.
 
 **Waits on the maintainer:** the real IGD run. It adds and removes a port mapping on the live
 gateway, so it is his to allow, along with which machine runs it. Running anything
-on node-one or node-two is too.
+on a live node is too.
 
 ## 9. Smaller
 
@@ -196,14 +196,14 @@ on node-one or node-two is too.
   no difference found** in `water_level`, the quotas, the sample, the domains,
   `within`, the extra-domain step or the fallback order, given Macha's salts and a
   capacity advert. Reading is not proof, so a known-answer case pins the one reference
-  set, which is Macha's to produce: the Macha session generates it on node-one
+  set, which is Macha's to produce: the Macha session generates it on a live node
   from `capacity_placement_nodes`, `rendezvous_nodes` and
   `placement_logical_capacity`, for R = 1 to 3 over 2 to 6 nodes, distinct and
   shared failure domains, unequal capacities and nodes without `hosts_extents`,
   with a README naming the commit and host. Dagda pins the same set. Dannan does
   not compile `placement.cpp` itself.
 - **Checked, 2026-11-04:** Macha's reference set
-  (`../macha/build/macha-fixtures/placement/placement-vectors.json`, node-one,
+  (`../macha/build/macha-fixtures/placement/placement-vectors.json`, a live node,
   `5776392`, 113-bit mantissa) was run once against Dannan 0.4.1's `by_capacity`,
   `rendezvous` and `logical_capacity` from a scratch program, under Macha's salts:
   2,704 orders and 26 capacities, no differences. Still to do: pin it as a case

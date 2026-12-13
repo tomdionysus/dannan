@@ -13,25 +13,33 @@
 #include <optional>
 #include <string>
 
+#include "dannan/export.h"
+
+namespace dannan::crypto {
+class Entropy;
+}  // namespace dannan::crypto
+
 namespace dannan::identity {
 
 // A node's identity on the wire: sixteen random bytes, created once and kept
 // under the state path. Until protocol 25 it is self-chosen; from then it is
 // the certificate's. Ordered, because a simultaneous dial is settled by
 // which node id is lower.
-struct NodeId {
+struct DANNAN_API NodeId {
   std::array<uint8_t, 16> bytes{};
   auto operator<=>(const NodeId&) const = default;
 
   static NodeId random();
+  /// Drawn from `entropy`, the root's: what every component of Dannan's uses.
+  static NodeId random(crypto::Entropy& entropy);
   // Thirty-two hex digits, either case; empty on anything else.
   static std::optional<NodeId> parse(const std::string& text);
 };
 
 // Thirty-two lowercase hex digits.
-std::string to_string(const NodeId&);
+DANNAN_API std::string to_string(const NodeId&);
 
-struct NodeIdHash {
+struct DANNAN_API NodeIdHash {
   size_t operator()(const NodeId& id) const noexcept;
 };
 

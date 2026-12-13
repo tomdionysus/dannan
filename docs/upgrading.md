@@ -1,0 +1,96 @@
+# Upgrading a cluster
+
+A patch release (0.14.1 to 0.14.2) is installed one node at a time: it keeps the ABI and the wire. A
+minor release says in `CHANGELOG.md` what it changes. This page is for the releases that need more than
+that.
+
+## To 0.15.0: every node restarts together
+
+0.15.0 speaks wire version 3 alone, and 0.14 and earlier do not speak it. A node of one refuses a node of
+the other, so the whole cluster stops and starts again together. Plan an outage as long as the steps
+below take on the slowest node.
+
+A node keeps its id, its state directory and the hosted systems' data. What changes is its proof:
+
+- **with a cluster key**, the file stays as it is. The keys derived from it are new;
+- **with certificates**, the CA and every node key are new (ML-DSA-65), and so is every node certificate.
+
+Either way the **cluster id** changes, as it is a hash of the CA's key or is derived from the cluster key. A
+hosted system that keyed anything by the old id moves it to the new one.
+
+There is no way back for a node once it has started on 0.15.0: 0.14 cannot open what it has written.
+
+### Before the outage
+
+1. **OpenSSL 3.5 or later** is on every node (Debian 13 has it).
+2. **Every node's clock ceiling has been read**, with 0.15.0's `dannan-custody`, before any other step. Read
+   first the nodes that ran 0.9 to 0.11 or have restarted over and over:
+
+   ```
+   dannan-custody ceiling --state /path/to/state
+   ```
+
+   It only reads, and 0.15.0's own runs from unpacked packages beside the older release (man
+   dannan-custody). 0 is well, 3 is a node that would refuse to stamp: what to do with it is in
+   [the clocks](guide/clocks.md), "How far ahead a node already is".
+3. **Every node's wall clock is right**, and kept so by time synchronisation. A node whose clock was once
+   far fast keeps its fast stamps through the upgrade, and from 0.15.0 refuses to issue more until real
+   time catches up ([the clocks](guide/clocks.md), "When a node refuses to stamp").
+4. **Each hosted system's own notes** are read: what it sealed under a node-local key it re-seals once, on
+   its first start.
+5. **With certificates, the new CA is made**, on the operator's machine and in a new directory, as
+   `dannan-ca` never replaces a CA:
+
+   ```
+   dannan-ca init --dir /path/to/new-ca --name "my cluster" --passphrase-env CA_PASSPHRASE
+   ```
+
+   It prints the new cluster id.
+
+### The restart
+
+1. Stop every node of the cluster.
+2. Install 0.15.0 on every node, and the hosted systems built on it.
+3. On each node that has key custody, upgrade it once, with the credential or the passphrase it already
+   has:
+
+   ```
+   systemd-run --wait --pipe -p LoadCredentialEncrypted=dannan-root \
+     dannan-custody upgrade --state /var/lib/node --credential dannan-root
+   ```
+
+   It keeps the node's id and the seal root, makes the new node key, re-seals the node's counters, and
+   prints the id and the public key as one line of JSON. A 0.14 revocation set is moved aside, to
+   `identity/revocations.v1`. A node whose custody was not upgraded refuses to start, and says to run this.
+4. With certificates, issue each node its certificate from the new CA, with the id and the public key just
+   printed:
+
+   ```
+   dannan-ca issue --dir /path/to/new-ca --passphrase-env CA_PASSPHRASE --node ID --public-key HEX > node.pem
+   ```
+
+   Put `node.pem` where the node's `cluster.identity.certificate` names it, and the new CA's `ca.pem` where
+   `cluster.identity.ca` does. A node that was revoked is not issued one; the old revocations are not
+   needed again, as nothing trusts the CA that signed them.
+5. Start every node. In any order: none waits for another to be ready before it starts.
+
+### What to expect as they come up
+
+- **A member that kept its state** votes as soon as its store is ready.
+- **A member that lost its state**, or keeps none on disk, recovers it from the others
+  (dannan::agree::Agreement::recover) before it votes. From 0.15.0 that takes at least 11 seconds, so that
+  no promise it gave before the restart can still be counted. A recovery given a deadline shorter than that is
+  refused at once.
+- **Unless a majority of a slot's members kept their state, recovery cannot finish.** It ends at its
+  deadline, saying so. So a space whose members all keep their state in memory alone does not survive this
+  restart: its hosted system writes the contents out first, or founds the space again and fills it from
+  its own source.
+- **TLS to outside systems**: a connection that has to take a classical algorithm logs one WARN each time,
+  naming the case. Its setting, `cluster.tls.relaxations.reach.external_ip.refuse` for Dannan's one case,
+  refuses it instead.
+
+### For a program built on Dannan
+
+The SONAME is new, and a program is rebuilt. `CHANGELOG.md`'s 0.15.0 section lists every changed interface.
+The first one met is that the program's root chooses the algorithms: it makes a
+dannan::crypto::openssl::StandardSuite and hands its Suite to the node.

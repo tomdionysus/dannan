@@ -66,6 +66,8 @@ std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const
   bool too_long = false;
   for (size_t i = 0; i < held.states.size(); ++i) {
     auto state = held.states[i];
+    // Every value taken here replaces the one held, so it says nothing new.
+    state.replaces = false;
     if (state == AcceptorState{}) {
       out.push_back(std::move(state));
       continue;
@@ -158,9 +160,11 @@ void MemoryStore::each_held(Slot slot, const std::optional<Name>& after, const s
   const auto found = _slots.find(slot);
   if (found == _slots.end()) return;
   const auto& names = found->second.names;
+  // What an older set left here is not the slot's any more.
+  const auto version = found->second.record.served ? found->second.record.served->version : 0;
   // The keys compare as unsigned bytes (char_traits<char>), so this is the names' bytes order.
   for (auto it = after ? names.upper_bound(key_of(*after)) : names.begin(); it != names.end(); ++it) {
-    if (!it->second.has_value) continue;
+    if (!it->second.has_value || !counts_for(it->second, version)) continue;
     if (!visit(Name(it->first.begin(), it->first.end()), it->second)) return;
   }
 }

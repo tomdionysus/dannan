@@ -48,7 +48,8 @@ class Recording final : public storage::FileSystem {
   std::vector<storage::Path> synced;
 
  private:
-  static storage::FileSystem& real() { return storage::posix_file_system(); }
+  storage::FileSystem& real() { return _real; }
+  storage::PosixFileSystem _real;
 };
 
 std::filesystem::perms mode_of(const std::filesystem::path& p) { return std::filesystem::status(p).permissions() & std::filesystem::perms::all; }
@@ -74,7 +75,8 @@ TEST(DurableCreateDirectories, DirectoriesAlreadyThereNeedNoSync) {
 
 TEST(DurableCreateDirectories, MakesThemWithTheModeGiven) {
   test::TempDir dir;
-  durable_create_directories(dir.path() / "shared" / "spool", 0750);
+  storage::PosixFileSystem files;
+  durable_create_directories(dir.path() / "shared" / "spool", 0750, files);
   const auto expected = std::filesystem::perms::owner_all | std::filesystem::perms::group_read | std::filesystem::perms::group_exec;
   EXPECT_EQ(mode_of(dir.path() / "shared"), expected);
   EXPECT_EQ(mode_of(dir.path() / "shared" / "spool"), expected);
@@ -82,8 +84,9 @@ TEST(DurableCreateDirectories, MakesThemWithTheModeGiven) {
 
 TEST(DurableCreateDirectories, FailsUnderAFile) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   std::ofstream(dir.path() / "file") << "x";
-  EXPECT_THROW(durable_create_directories(dir.path() / "file" / "sub"), std::runtime_error);
+  EXPECT_THROW(durable_create_directories(dir.path() / "file" / "sub", 0700, files), std::runtime_error);
 }
 
 TEST(DurableSyncDirectory, SyncsTheOneDirectory) {
@@ -95,18 +98,20 @@ TEST(DurableSyncDirectory, SyncsTheOneDirectory) {
 
 TEST(DurableSyncDirectory, FailsForADirectoryThatIsNotThere) {
   test::TempDir dir;
-  EXPECT_THROW(durable_sync_directory(dir.path() / "absent"), std::runtime_error);
+  storage::PosixFileSystem files;
+  EXPECT_THROW(durable_sync_directory(dir.path() / "absent", files), std::runtime_error);
 }
 
 TEST(DurableFile, MakesItsDirectoriesWithTheModeGivenAndTheFileOwnerOnly) {
   test::TempDir dir;
+  storage::PosixFileSystem files;
   const auto path = dir.path() / "lib" / "macha" / "hints";
-  durable_replace_file(path, "x", storage::posix_file_system(), 0750);
+  durable_replace_file(path, "x", files, 0750);
   const auto group = std::filesystem::perms::owner_all | std::filesystem::perms::group_read | std::filesystem::perms::group_exec;
   EXPECT_EQ(mode_of(dir.path() / "lib"), group);
   EXPECT_EQ(mode_of(dir.path() / "lib" / "macha"), group);
   EXPECT_EQ(mode_of(path), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
-  durable_create_file(dir.path() / "lib" / "other" / "once", "y", storage::posix_file_system(), 0750);
+  durable_create_file(dir.path() / "lib" / "other" / "once", "y", files, 0750);
   EXPECT_EQ(mode_of(dir.path() / "lib" / "other"), group);
 }
 

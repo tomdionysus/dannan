@@ -16,6 +16,7 @@
 #include "dannan/identity/cluster_key.h"
 #include "dannan/test/fixtures/bare_peer.h"
 #include "dannan/test/fixtures/child_process.h"
+#include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -259,7 +260,7 @@ bool within(std::chrono::milliseconds bound, const std::function<bool()>& condit
 TEST(BarePeer, IsMetUnderItsIdWithItsAdvertsTelemetryAndAnswers) {
   TempDir dir;
   std::ofstream(dir.path() / "cluster.key") << "bare peer test";
-  const auto key = identity::load_cluster_key(dir.path() / "cluster.key");
+  const auto key = test::load_cluster_key(dir.path() / "cluster.key");
   constexpr net::MessageType echo{1321};
   constexpr uint16_t hosted_field = status::field::first_hosted;
   BarePeer under_test(dir.path() / "node", key);
