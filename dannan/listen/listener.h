@@ -88,6 +88,9 @@ struct DANNAN_API ListenerCounters {
   uint64_t slow_readers = 0;
   // From a proxy, without a good PROXY header in time.
   uint64_t refused_proxy = 0;
+  // Handshakes that served the listener's classical certificate, each WARNed (refused ones
+  // are in handshakes_failed instead).
+  uint64_t classical_certificates = 0;
   uint64_t open = 0;
 };
 

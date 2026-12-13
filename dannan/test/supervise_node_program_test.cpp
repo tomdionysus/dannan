@@ -285,5 +285,50 @@ TEST(NodeProgram, ARelaxationIsAcceptedUnlessItsSettingRefusesIt) {
   EXPECT_TRUE(relaxation_setting(reader.read({"--tls-relaxations-aws-route53-refuse=yes"}), "aws.route53", "an RSA chain").refuse);
 }
 
+// A listener's settings, named alike in every program: the address and port, the certificate and
+// key with the client bundle, and the 0.16.0 classical pair. Each pair is given whole, and the
+// bundle and the classical pair only with the certificate.
+TEST(NodeProgram, AListenersSettingsAreReadAsPairs) {
+  config::Reader reader;
+  NoEnvironment none;
+  reader.environment = &none;
+  add_listener_settings(reader, "LUGH", "https", 443);
+  const auto read = [&](std::vector<std::string> args) { return listener_settings(reader.read(args), "https", 443); };
+  const auto bare = read({});
+  EXPECT_EQ(bare.address, "");
+  EXPECT_EQ(bare.port, 443);
+  EXPECT_FALSE(bare.tls);
+  const auto full = read({"--https-listen-address=127.0.0.1", "--https-listen-port=8443", "--https-tls-certificate=a.crt", "--https-tls-key=a.key",
+                          "--https-tls-ca=ca.pem", "--https-tls-classical-certificate=b.crt", "--https-tls-classical-key=b.key"});
+  EXPECT_EQ(full.address, "127.0.0.1");
+  EXPECT_EQ(full.port, 8443);
+  ASSERT_TRUE(full.tls);
+  EXPECT_EQ(full.tls->chain, "a.crt");
+  EXPECT_EQ(full.tls->key, "a.key");
+  EXPECT_EQ(full.tls->client_ca, "ca.pem");
+  EXPECT_EQ(full.tls->classical_chain, "b.crt");
+  EXPECT_EQ(full.tls->classical_key, "b.key");
+  const auto single = read({"--https-tls-certificate=a.crt", "--https-tls-key=a.key"});
+  ASSERT_TRUE(single.tls);
+  EXPECT_TRUE(single.tls->client_ca.empty());
+  EXPECT_TRUE(single.tls->classical_chain.empty());
+  EXPECT_TRUE(single.tls->classical_key.empty());
+  const auto refused = [&](std::vector<std::string> args, const std::string& key) {
+    try {
+      read(std::move(args));
+      ADD_FAILURE() << "read, though " << key << " should have been refused";
+    } catch (const config::ConfigError& error) {
+      EXPECT_NE(std::string(error.what()).find(key), std::string::npos) << error.what();
+    }
+  };
+  refused({"--https-tls-certificate=a.crt"}, "https.tls.certificate");
+  refused({"--https-tls-key=a.key"}, "https.tls.key");
+  refused({"--https-tls-ca=ca.pem"}, "https.tls.ca");
+  refused({"--https-tls-certificate=a.crt", "--https-tls-key=a.key", "--https-tls-classical-certificate=b.crt"}, "https.tls.classical_certificate");
+  refused({"--https-tls-certificate=a.crt", "--https-tls-key=a.key", "--https-tls-classical-key=b.key"}, "https.tls.classical_key");
+  refused({"--https-tls-classical-certificate=b.crt", "--https-tls-classical-key=b.key"}, "https.tls.classical_certificate");
+  refused({"--https-listen-port=65536"}, "https.listen.port");
+}
+
 }  // namespace
 }  // namespace dannan::supervise
