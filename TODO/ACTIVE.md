@@ -40,6 +40,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **Next, in order:** (1) on the coordinating session's answers: the kit, the adverts, (iii), (i) then (ii), (iv), D3;
   (2) meanwhile, the named orders (78 first, then 114 and 120). The forced races landed (COMPLETED.md).
+- **Order 78, being read (2026-12-14):** its text names `SlotPager::gather()`, which no longer exists by that name; the paging is
+  now a struct in `agree/agreement.cpp` (about 1900 to 2050: `paged()`, `gather()`, `enough()`, `again()`), and the refusal rule
+  it cites is `Attempt::refuse()` at `caspaxos.cpp:609-610` (`_moving` only where `pending_from` is the set asked). Next: read
+  that paging's handling of a pending move to a set without this node, then write the forced test (a slot moved twice, every
+  replica pending, the recovery pages), red on the code as it is, ending with the node voting again; then correct the order's
+  text to the current names.
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
