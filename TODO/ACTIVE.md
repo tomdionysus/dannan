@@ -48,14 +48,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
-- **State at 16:40Z:** the red run of the listener tests is resuming on build-3 (the fixture's `Bytes` fixed to
+- **State at 17:20Z:** the red run of the listener tests is resuming on build-3 (the fixture's `Bytes` fixed to
   `std::vector<uint8_t>`; the first red build stopped there at 164/270); the claim on build-3 until 19:30Z, released
-  when the step ends. Develop run 49130997833 (b06d64fa) FAILED only in abi (x86-64, arm64): abidiff against 0.15.0 shows
-  NodeConfig, Context and the status sizes grown by the peer-learned address. To find: how `tools/ci.sh` judges abi on develop
-  between minors (the previous run passed), then fix or report; develop (12 commits ahead) is not pushed until that is
-  understood. feature/peer-address is not deleted until develop is green. The maintainer answered "Doesn't apply to you" to
-  adding the capability principle to CLAUDE.md: not added. Waiting on Tir Admin's kit items' placement reply (below) and the
-  advert-defaults answer to the coordinating session.
+  when the step ends. Develop run 49130997833 failed only in abi, as the step is built to: `tools/ci.sh` compares with the
+  newest release of the minor CMake names, and the tree said 0.15.0. CMake now says 0.16.0 (dc37b082, the maintainer's yes
+  through the coordinating session: a bump only, no tag, packages or announcement). feature/peer-address is deleted once a
+  develop run is green. Owed to the coordinating session: the node-record advert judgement (with the capacity design note),
+  and the placement and costs of Aonbharr's D1-D3, D5, D8, D13 and D14 (sent 17:20Z, below). Reported: Tir Admin's console
+  offers a paste-a-token sign-in (tir-admin docs/architecture.md, "By pasted tokens"), which the maintainer's rule forbids;
+  Dannan offers none and its kit's `TokenVerifier` is for programs, not a page.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Next:
@@ -429,6 +430,12 @@ once they are on apt.
 
 ## Decisions
 
+- **No sign-in by pasting a token into a page (the maintainer, through the coordinating session, 2026-12-13):** "You never
+  sign in by pasting a token in a webpage - this is a hard rule everywhere for everything." Any Dannan web surface offering
+  it is reported to the coordinating session and removed. Dannan has none; bearer tokens made by `dannan-admin token` are for
+  programs. Aonbharr counts as a dependant under the capability principle: its asks of Dannan are dependant need.
+- **CMake says 0.16.0 on develop (the maintainer's yes, 2026-12-13):** a version bump only, so the abi job compares with the
+  minor in work; a release still needs a fresh yes.
 - **A dependant is never capped by Dannan (the maintainer, through the coordinating session, 2026-12-13):** "We don't limit
   functionality to make things easier for ourselves or because of some arbitary underlying limit. Mimir is a Redis compatible
   server, so it must ALWAYS be as capable as Redis." A bound of Dannan's that reaches a dependant's users is a defect: it is
