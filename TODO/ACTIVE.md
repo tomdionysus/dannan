@@ -213,12 +213,22 @@ questions when you need to. Commit and push as required.").**
   written, never unknown, red before the mend, every other check kept. 3. a line in the guide and the changelog: contention on a first
   lock's names can abort a transaction, and the caller begins again. Then the whole suite once and the squash; send it the count, the
   red-then-green tests and the squash sha.
-- **The `need_whole` suspicion** (`tally()` keeps an acceptor that asked whole as refused after it is sent the whole value; a lost
-  answer and every other refusal leave `may_be_taken()` empty, and a retry lays a non-repeatable change twice; from 0.10.0, e0f744b9):
-  its forced test `Simulation.AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice` (World 618, `build/wt-whole`, branch
-  `fix/whole-taken` on 23a2a28b, uncommitted) built and ran once on build-1; it failed at its own setup check (sim_agreement_test.cpp:3059,
-  `refused` 1, not 2), so the order it means to force did not happen: neither proof nor refutation yet. Rework the steering, run once,
-  then red or refutation to the coordinating session before any mend.
+- **The `need_whole` double apply: PROVEN RED (2026-12-13).** `Run::tally()` (agreement.cpp:894) counts a need_whole answer as refused,
+  though the whole value is sent after it; if that acceptor takes it and its answer is lost while the others refuse, `may_be_taken()`
+  is empty and a retry applies a non-repeatable change again. From 0.10.0 (e0f744b9); it corrupts data. The forced test
+  `Simulation.AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice` (World 618, `build/wt-whole`, branch `fix/whole-taken` on 23a2a28b,
+  uncommitted, synced to build-1) ran once: every setup check held, and the read gave "vxx" where "vx" was written. The higher prepare
+  is given straight to nodes 0 and 1 by `serve_request` at the first remote promise, since a proposer's own acceptor cannot be held.
+  Mend shape, not written: in `tally()` a need_whole answer counts as neither refused nor taken; only the whole accept's own answer
+  settles that acceptor. Told to the coordinating session; it rules whether it goes into 0.15.0 (it corrupts data, so likely yes).
+- **87's forced test, in progress** (`build/wt-floor`, uncommitted on 70f1bf6f, synced to build-1): the seed loop of
+  `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` is replaced by a forced order (hold(0,1), hold(0,2); node 2's change
+  promises at {2,0} with block(2,1); node 0's accept held on the way to node 1 while node 1's crossing transaction commits; then
+  release). Every step of the order happens, but node 0 still commits with the mend, so the retry's `earlier()` (caspaxos.cpp:485)
+  does not find Earlier::unknown in this order: read it to learn which order gives it (seed 411's), then force that one. Also
+  done, uncommitted: `locked()` gives part 0's unknown refusal as "was not locked, and nothing of this transaction is written ...";
+  the guide and changelog line on contention (condition 3). `block(from,to)` also loses `from`'s answers to `to`'s requests
+  (fixture line 425); `hold` holds requests only.
 - **Answered 2026-12-13:** the coordinating session's fuzz question (handshake bodies reach `server_handshake` raw, parsed before any MAC;
   only the 4-byte length and 16 KiB cap, session.cpp:578-583, are outside the fuzzer); Mimir's star question (a dial-back probe is due
   at start, `ConnectivityState::next` starts at zero, node.cpp:1650, retried each heartbeat until a capable peer with a CONTROL route
