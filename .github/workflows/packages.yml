@@ -19,11 +19,13 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
+# Nothing by default; each job names the least it needs.
+permissions: {}
 
 jobs:
   amd64:
+    permissions:
+      contents: read
     name: packages ${{ inputs.version }} (x86-64)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -35,7 +37,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends dpkg-dev debhelper git ca-certificates curl lintian
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ inputs.version }}
           fetch-depth: 0  # tags, for the package's version
@@ -70,7 +72,7 @@ jobs:
       - name: Checksums
         run: sha256sum build-deb/*_amd64.deb
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: deb-${{ inputs.version }}-amd64
           path: build-deb/*_amd64.deb

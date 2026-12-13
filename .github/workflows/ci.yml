@@ -27,11 +27,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 
-permissions:
-  contents: read
+# Nothing by default; each job names the least it needs.
+permissions: {}
 
 jobs:
   linux:
+    permissions:
+      contents: read
     name: ${{ matrix.step }} (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -62,7 +64,7 @@ jobs:
             g++ clang clang-format cmake ninja-build git ca-certificates openssl doxygen \
             curl dpkg-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -78,6 +80,8 @@ jobs:
   # A patch keeps the ABI (the maintainer, 2026-11-13): the library against its minor's last
   # release, on both architectures, by abidiff.
   abi:
+    permissions:
+      contents: read
     name: abi (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -97,7 +101,7 @@ jobs:
             g++ cmake ninja-build git ca-certificates binutils abigail-tools \
             curl dpkg-dev libssl-dev libyaml-cpp-dev zlib1g-dev
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0  # the release tags
 
@@ -113,6 +117,8 @@ jobs:
   # The Debian packages, on both architectures (arm64 as a Pi builds them): the
   # tests run inside the build, and lintian fails them on any error or warning.
   deb:
+    permissions:
+      contents: read
     name: deb (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -130,7 +136,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends dpkg-dev debhelper git ca-certificates curl lintian
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0  # tags, for the package's version
 
@@ -150,12 +156,14 @@ jobs:
       - name: Lint
         run: lintian --fail-on error,warning build-deb/*.changes
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: deb-${{ matrix.arch }}
           path: build-deb/*.deb
 
   coverage:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container:
@@ -169,7 +177,7 @@ jobs:
             curl dpkg-dev libssl-dev libyaml-cpp-dev zlib1g-dev libgtest-dev libgmock-dev lcov \
             curl gnupg  # Codecov's uploader verifies its own signature
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -181,7 +189,7 @@ jobs:
         run: tools/ci.sh coverage
 
       - name: Upload coverage
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
         with:
           files: build-ci/coverage.info
           disable_search: true
