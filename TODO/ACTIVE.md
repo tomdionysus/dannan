@@ -202,14 +202,26 @@ in.
 questions when you need to. Commit and push as required."). That ends the stop of 2026-12-11 (15:36Z). The coordinating session says its
 go-ahead for order 87 stands: squash onto develop once the whole suite passes once and every changed file that takes peer, stored or
 network bytes has been read for unchecked input; then send it the suite count, the red-then-green tests and the squash sha.
-- **In progress:** the first build of order 87's mend, on build-1 (claim "floor"), with `/root/floor-run.sh 'Snapshots.*:Transact*'`.
-- **Where:** `build/wt-floor`, branch `fix/floor-kept`, uncommitted: `agreement.cpp`, `agreement.h`, `agree_transaction_test.cpp` (the four tests, and the
-  fifth, `Snapshots.AFirstLockRefusedEverywhereIsMadeAgain`), `docs/guide/transactions.md`. The same files are in `/root/dannan-move`.
-  `build/mend-87.py` there is applied; not to be run again.
-- **Next:** all green; the CHANGELOG line; the whole suite once on the final code; the format check; the input read; squash onto develop.
-  Then the order under "Next, in order".
-- **Asked by the coordinating session, not urgent:** confirm the fuzz targets cover what a stranger reaches before authentication (the
-  server handshake parse: envelope, hello, the node record, inside a 16 KiB body) at 0.14.2 and on develop.
+- **Done on build-1 (claim "floor"):** the mend builds; `Snapshots.*:Transact*` 30 of 30 green, the four floor tests (red before the mend)
+  and the fifth. The fifth was reworked twice before it ran green, never against the mend: node 1's writes had their fast path refused
+  (not the transaction's), and a node's own acceptor is served without the network (agreement.cpp:732), so it cannot be held; it now
+  gives a higher prepare straight to all three acceptors when the first remote promise is seen. The CHANGELOG line is in 0.15.0's
+  atomic commit entry (transactions are new in 0.15.0, so no "Fixed"). Input read: the mend parses no new bytes; `decode_record` of the
+  stored record moved before the names loop, the same call on the same path.
+- **Where:** `build/wt-floor`, branch `fix/floor-kept`, uncommitted: `agreement.cpp`, `agreement.h`, `agree_transaction_test.cpp`,
+  `docs/guide/transactions.md`, `CHANGELOG.md`; the same in build-1's `/root/dannan-move`. `build/mend-87.py` is applied; not to be run again.
+- **Next:** the whole suite once on build-1 (`/root/floor-run.sh '*'`, 1960 expected: 1955 and the five); the format check; commit on
+  `fix/floor-kept`; squash onto develop; send the coordinating session the count, the red-then-green tests and the squash sha. Then
+  the `need_whole` test below, then 2 under "Next, in order" (develop to GitHub, hosted jobs once for both mends).
+- **The `need_whole` suspicion holds by reading:** `Attempt::unknown()` covers only `own()`; `tally()` keeps an acceptor that asked
+  whole as refused after it is sent the whole value, so its lost answer and every other's refusal leave `may_be_taken()` empty and a
+  retry lays a non-repeatable change again on that acceptor's value. From 0.10.0 (e0f744b9). The forced test is written, not built:
+  `build/wt-whole` (branch `fix/whole-taken` on 23a2a28b), `Simulation.AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice` (World 618)
+  in `sim_agreement_test.cpp`. Build it on build-1 after 87's suite (sync that one file); if red, tell the coordinating session
+  before any mend; whether it waits for 0.16.0 is its ruling (it would corrupt data, so likely 0.15.0).
+- **Answered 2026-12-13:** the coordinating session's fuzz question: `handshake_hello` and `handshake_hello_v2` feed raw bodies to
+  `server_handshake`, which parses envelope, hello and node record before any MAC, at 0.14.2 and on develop; only the 4-byte length
+  and 16 KiB cap (session.cpp:578-583) are outside the fuzzer.
 - **One cost to tell the coordinating session:** a first lock that only some acceptors have refused when it is tried again, a late refusal included,
   aborts; only one that all have refused goes on.
 - **A suspicion, by reading only, older than 0.15.0's mends:** `Run::tally()` (agreement.cpp, about 890) counts an acceptor that asks for names whole as having
