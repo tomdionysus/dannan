@@ -225,15 +225,27 @@ questions when you need to. Commit and push as required.").**
      (paths.cpp:700-705), and `Pump::read()` issues none while 32 chunks are unanswered, so a close after a lost chunk fills A's
      window is never seen. Neither side has a session-ended callback (the correction is sent and accepted).
   3. The -fsigned-char whole suite once on build-3 from 2ee8010d's tree: 1963 of 1963. Sent to the coordinating session.
-- **In progress: the level-0 mend in 0.15.0**, branch `fix/window-close`, worktree `build/wt-window`, from 2ee8010d, not pushed:
-  447f2ea9 and 7aaf3bf3, three forced tests (`LevelZero.AnEndHeldByItsWindow*`: close at the relay, at the far end, and with three
-  windows of chunks still to write); d6722ed5, the mend in the coordinating session's shape (see Decisions): held by its window, the
-  pump waits for credit up to `finish_wait` on the node's time, restarted by any credit, then drains and closes with `_taken` exact.
-  **Finding, 2026-12-13 11:43Z (build-3, once each): the three forced tests PASS on 2ee8010d's code**, so they do not force the fault.
-  With the mend, all 31 `LevelZero.*` tests pass, the two `*IsTheNodesTime` tests untouched. Not yet sent. Before anything else: find
-  how the end closes in the forced tests without the mend (the route close may reach it another way), make the test hold it as the
-  tsan run did, and see it red. Then the input read (done for d6722ed5: nothing new is decoded; a far end that withholds credit now
-  ends the circuit after the bound, where it pinned it before), the squash, one hosted run and the signed-char suite.
+- **In progress: the level-0 mend in 0.15.0**, branch `fix/window-close`, worktree `build/wt-window`, from 2ee8010d, not pushed.
+  Commits: 447f2ea9 and 7aaf3bf3 (three forced tests, `LevelZero.AnEndHeldByItsWindow*`); d6722ed5 (the mend: held by its window,
+  the pump waits for credit up to `finish_wait` on the node's time, restarted by any credit, then drains and closes with `_taken`
+  exact); 1cc5d69d then d2022235 (the forced tests' isolation, below). The CHANGELOG entry is drafted in `build/changelog-window.txt`
+  (the narrower reach, the coordinating session's wording) and goes in with the squash.
+  - **Found (2026-12-13), sent and accepted:** the first forced tests passed without the mend. A node pings every peer on every lane
+    each heartbeat, the relayed DATA lane included (client.cpp:1656-1662). Whatever comes back over the circuit is written into the
+    closed session, the write fails (paths.cpp:752-756), and the end closes exact. So at the defaults the next ping after a probe gives
+    up frees the circuit (about dead_after / ping_attempts plus a heartbeat). It stays pinned only where pings stop or the probe budget
+    is long, as in the `*IsTheNodesTime` tests (dead_after 30 days, so one unanswered ping inside the window holds the health pass for
+    10 days of node time). The ruling stands: the flaky pair and the red job decide it.
+  - With heartbeats off (1cc5d69d) the forced tests still passed on 2ee8010d: something else from B still arrived (instrumented on
+    build-3: "Broken pipe", unanswered=32). d2022235 instead loses every chunk toward A at the relay from arming (`LostChunk::mute_a`),
+    and moves the node's time (`MovedTime`, bound 10 min) only after the close. **Wrong as written:** muting from arming also loses
+    the relayed session's handshake toward A (relays_made=0, relayed=2884 bytes). Mute only once the window holds (highest == 95),
+    before the close.
+  - **build-3's runs since about 11:55Z do not count:** the test binary fails at load with `undefined symbol: syscall, version
+    GLIBC_2.17`, so the machine changed under the run. Find out what changed (another session's upgrade?) before any further run
+    there; the two existing LevelZero tests that failed in that run are not findings until rerun on a sound machine.
+  - Then: red on 2ee8010d once, green with the mend once (all LevelZero), the input read (done for d6722ed5), the squash with the
+    CHANGELOG entry, one hosted run, the signed-char suite.
 - **Next, in order:** the red test above; the squash onto develop and the push of the local notes commits (859cff2f, c7905131,
   740bae40, 748124d7, e31605ad and this one), then no develop push while that gate run is open; the 0.14.3 question; the tag, the
   packages and the signing alert. After 0.15.0 these go: the worktrees `build/wt-floor`, `build/wt-whole`, `build/red87` and
