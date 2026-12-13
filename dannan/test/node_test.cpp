@@ -2970,6 +2970,13 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
 // An acceptor store as a hosted system would keep one in memory.
 class MemoryStore final : public agree::AcceptorStore {
  public:
+  // The size of the value kept under a name; none when nothing is.
+  std::optional<size_t> value_size(agree::Slot slot, const std::string& name) {
+    std::lock_guard lock(_mutex);
+    const auto found = _held.find({slot, name});
+    if (found == _held.end() || !found->second.value) return std::nullopt;
+    return found->second.value->size();
+  }
   void load(agree::Slot slot, std::span<const agree::Name> names, bool every, bool values, std::function<void(agree::Held)> done) override {
     agree::Held out;
     {
@@ -3222,6 +3229,52 @@ TEST(Node, AnAcceptAPeerRefusesAsTooLargeEndsTheChangeWithItsReason) {
   EXPECT_FALSE(refused.committed);
   EXPECT_NE(refused.why.find("refused for good"), std::string::npos) << refused.why;
   EXPECT_NE(refused.why.find(reason), std::string::npos) << refused.why;
+}
+
+// Mimir's measured failure (2026-12-10): with memory_bytes 384 MiB and a 96 MiB foreground
+// reserve an 8 MiB SET committed and a 64 MiB one was "not committed within the deadline". An
+// accept carries its values whole, on the control lane, and the control queue held 16 MiB, so the
+// peer refused it "try later" until the deadline. Every queue now holds the largest message a
+// session accepts (the capacity ruling, 2026-12-13): A proposes, and B, set as Mimir was,
+// receives the 64 MiB accept and keeps it.
+TEST(Node, ASixtyFourMebibyteValueCommitsOnMimirsBudget) {
+  Pair pair(
+      [](NodeConfig& c) {
+        c.memory_bytes = 384ull << 20;
+        c.foreground_reserve_bytes = 96ull << 20;
+      },
+      {}, true);
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  ASSERT_TRUE(eventually([&] { return knows(*pair.a, b) && knows(*pair.b, a); }));
+  auto kept = std::make_shared<MemoryStore>();
+  pair.a->context().agreement().serve("test", "test", std::make_shared<MemoryStore>());
+  pair.b->context().agreement().serve("test", "test", kept);
+  for (auto* node : {pair.a.get(), pair.b.get()}) node->context().nodes().advertise("test", {});
+  const auto advertising = [](Node& node, const identity::NodeId& id) {
+    for (const auto& record : node.context().nodes().active())
+      if (record.id == id) return record.adverts.contains("test");
+    return false;
+  };
+  ASSERT_TRUE(eventually([&] { return advertising(*pair.a, b) && advertising(*pair.b, a); }));
+  const auto founded = told_within([&](auto done) { pair.a->context().agreement().found("test", 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(founded.committed) << founded.why;
+  const auto grown = told_within(
+      [&](auto done) { pair.a->context().agreement().transfer("test", k_slot, {a}, 0, {a, b}, 1, 10s, pair.io.context.get_executor(), std::move(done)); });
+  ASSERT_TRUE(grown.committed) << grown.why;
+  const auto put_of = [](size_t bytes) {
+    return [bytes](std::span<const std::optional<agree::Bytes>> current) {
+      return agree::Changed{std::vector<std::optional<agree::Bytes>>(current.size(), agree::Bytes(bytes, 'v')), {}};
+    };
+  };
+  // The size that committed for Mimir, then the size that did not.
+  for (const size_t bytes : {size_t{8} << 20, size_t{64} << 20}) {
+    const auto written = agree_now(*pair.a, {a, b}, 1, put_of(bytes), 20s, pair.io);
+    ASSERT_TRUE(written.committed) << bytes << " bytes: " << written.why;
+    EXPECT_GE(written.accepted.size(), 2u);
+    EXPECT_EQ(kept->value_size(k_slot, "k"), std::optional<size_t>(bytes));
+  }
 }
 
 // A schedule the test runs by hand (NodeConfig::schedule): each task with the delay it was

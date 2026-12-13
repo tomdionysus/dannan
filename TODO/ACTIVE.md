@@ -1,14 +1,14 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-13, 13:50Z by the build machines' clock. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-13, 21:10Z by the build machines' clock. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
 by a test that forces it; where it cannot be forced, the missing seam is the work. No seed loops, no repeats, no soak.
 - **Seven forced tests in `build/wt-races`** (branch `feature/forced-races`, committed 2a10cb40 over develop a24b7c82 and pushed to both
   remotes, 2026-12-13); **not yet built, none seen red or green**; none needed a product seam. They rewrite the old seed-loop tests in
-  place (no test removed). Chained on build-3 after Mimir's run (claim "main" moved to cover both,
-  until 00:05Z): /root/races-after-mimir.sh waits for Mimir's SUITE-EXIT, then /root/races-run.sh (local build/races-run.sh,
+  place (no test removed). Running on build-3 since 21:05Z (claim "main",
+  until 00:05Z): /root/races-run.sh (local build/races-run.sh,
   patches build/races-patch.py) runs green over the seven, then six reds (completion, hlc, session, dials, call-dialled, call-place,
   admit), each in a fresh copy, then the suite; log /root/dannan-races.log, markers <LABEL>-EXIT, ALL-DONE. Each red must fail and
   green pass. The seventh, Node.NodesJoinWhileAdverts... (TSan), still needs its red patch: find where the handshake copies the
@@ -62,11 +62,8 @@ Commit and push as required.").**
   only fetches go in max_piece pieces), and agree_accept is control class, control lane (net/routes.cpp:64), so a 64 MiB
   SET was one 64 MiB control message, over the old 16 MiB control_pending_bytes, refused "try later" until the deadline;
   8 MiB fitted. Capacity's defaults (256 MiB) and its standing 413 answer it at the scheduler (its red run showed those
-  tests failing on develop's figures). The test is written: `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (B at Mimir's
-  figures receives the 8 then 64 MiB accept), on `feature/capacity-rest` (cc3ffdcf, worktree build/wt-capacity2). Running since
-  about 20:00Z on build-3 (claim "main", 2 cores, until 21:27Z): /root/mimir-run.sh (local build/mimir-run.sh: develop's
-  pre-capacity queue figures put back for red, then green, then the suite), log /root/dannan-mimir.log, markers RED-EXIT,
-  GREEN-EXIT, SUITE-EXIT; background waiter bxrvx1506. Red must fail, green pass; then squash onto develop with a COMPLETED entry. The sim
+  tests failing on develop's figures). Proven and landed (2026-12-13, COMPLETED.md): `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` red with the old queue figures,
+  green with capacity's, suite 2045 of 2045 on build-3. Next: (i) to (iv), which wait on the coordinating session's answers. The sim
   Cluster has no scheduler, so it cannot show this.
 - **Capacity design questions sent to the coordinating session (2026-12-13, about 20:10Z), answers awaited:** (iii) digest names,
   mapped in Agreement under the reserved prefix (recommended) or in Registers only, and whether listings show the digest form; (i)
@@ -108,10 +105,8 @@ Commit and push as required.").**
      after a grace that a transaction checks before its commit point; Registers and transact() keep their signatures, no
      store interface changes. (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
      (iii) Names over the name bound mapped to a digest name by Dannan, the full name kept with the value. (iv) Fanout: topic
-     length and the interest bound as settings, payloads over the piece size sent in pieces on the data lane. First: a
-     deterministic red test of Mimir's measured failure (2026-12-10: 8 MiB SET committed, 64 MiB "not committed within the
-     deadline" after about 20 s with memory_bytes 384 MiB, foreground reserve 96 MiB, Dagda data_inflight_bytes 64 MiB;
-     cause unknown: round waits, reserves or inflight cap), its mechanism proven before the change. Tests at every crash point
+     length and the interest bound as settings, payloads over the piece size sent in pieces on the data lane. Mimir's measured failure is proven
+     (the control queue bound) and its test landed. Tests at every crash point
      (piece without manifest, manifest refused for a missing piece, crash between commit point and resolve, the sweep racing a
      slow transaction forced with the stepped clock, repair and a move carrying pieces, a two-node 600 MB EXEC over many
      slots). Cost: two to three weeks for (i)-(ii), about three days for (iii), four to five for (iv). Slots (8192) and
