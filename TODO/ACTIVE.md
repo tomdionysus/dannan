@@ -219,15 +219,26 @@ questions when you need to. Commit and push as required.").**
   now on, plain pushes of named branches plus --tags, never force.
 - **0.15.0 gate reruns (agreed with the coordinating session):**
   1. Hosted run 49099695886 on 0a773af9: CANCELLED by notes pushes (asan both, tsan, coverage); does not count.
-  2. Hosted run 49101082069 on 2ee8010d: FAILED. 14 of 15 jobs passed (asan both, coverage among them); tsan (x86-64) failed:
-     `LevelZero.ARelaysBoundOnACountedCloseIsTheNodesTime` and `LevelZero.AFarEndsBoundOnItsLastChunksIsTheNodesTime`
-     (reach_paths_test.cpp:991 and :996, each about 30 s, a wait running out). Log `build/ci-0a773af9/tsan.log`. Being read; a
-     finding to report to the coordinating session before any mend. Not code this release changed (reach, not agree).
-  3. The -fsigned-char whole suite once on build-3 from 2ee8010d's tree: running; 1963 expected.
-- **Next, in order:** read the tsan failure to its cause and report it (findings before fixing); the signed-char count; push the two
-  local notes commits once no gate run is open; the 0.14.3 question (signed char) to the maintainer; the tag, the packages and the
-  signing alert ("Next, in order" below). The worktrees `build/wt-floor`, `build/wt-whole` and `build/red87`, and the branches
-  `fix/floor-kept`, `fix/whole-taken`, `fix/whole-marked` and `fix/move-high-bytes`, go after 0.15.0.
+  2. Hosted run 49101082069 on 2ee8010d: tsan x86-64 1961/2/0; every other test job 1963/0/0; abi, package, docs, check
+     green. Sent to the coordinating session. The two LevelZero `*IsTheNodesTime` tests ran out their waits: a level-0 fault
+     from before 0.11.0 (e797fe82, 3f8773e5). An end learns its session closed only from a failed read (paths.cpp:700-705),
+     and `Pump::read()` issues none while 32 chunks are unanswered (paths.cpp:696). A chunk lost toward B stops B's credit, so a
+     close after A's window fills is never seen: no counted close, and the hub's circuit is pinned. CORRECTION still to send: the
+     callback at paths.cpp:1336 is adopt's handshake outcome (client.h:272-275), not a session-ended callback; neither side has one.
+  3. The -fsigned-char whole suite once on build-3 from 2ee8010d's tree: running; 1963 expected; send its count anyway.
+- **In progress: the level-0 mend in 0.15.0 (the coordinating session's ruling)**, branch `fix/window-close`, worktree
+  `build/wt-window`, from 2ee8010d. Written, uncommitted, not yet built: the forced tests
+  `LevelZero.AnEndHeldByItsWindowClosesWhenItsSessionDoesAtTheRelay` and `...AtTheFarEnd`. The fixture `LostChunk` records the
+  highest of A's chunks to reach the relay. The test waits until it is 64 + 32 - 1 = 95 (A blocked by its window), then closes.
+  Expected red on 2ee8010d. The mend proposed, to send with the correction before writing it: the pump keeps one read open while
+  blocked by its window, the chunk parked and not sent past the window. On end-of-file with chunks that cannot go, it waits the
+  finish bound for credit, then closes with its exact count of chunks taken. Then the input read, one hosted run and the
+  signed-char suite on the mend.
+- **Next, in order:** the forced tests red (all four Pis were full at 11:4xZ; build-3's claim is still on the signed-char run);
+  the correction and mend design to the coordinating session; the mend; push the local notes commits (859cff2f, c7905131,
+  740bae40, 748124d7, and this one) once no gate run is open; the 0.14.3 question; the tag, the packages and the signing alert.
+  After 0.15.0 these go: the worktrees `build/wt-floor`, `build/wt-whole`, `build/red87` and `build/wt-window`, and the
+  branches `fix/floor-kept`, `fix/whole-taken`, `fix/whole-marked`, `fix/window-close` and `fix/move-high-bytes`.
 - **No push to develop while a gate run is open (2026-12-13):** `ci.yml`'s concurrency group cancels in-progress runs per ref; notes
   pushes cancelled the 0.15.0 gate run on 0a773af9 (asan, tsan, coverage). Its rerun is 49101082069 on 2ee8010d. 0.16.0's first CI
   change: `cancel-in-progress` false for refs/heads/develop (the coordinating session asked that a notes push never cancel the gate).
