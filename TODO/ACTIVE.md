@@ -56,10 +56,12 @@ Commit and push as required.").**
   only fetches go in max_piece pieces), and agree_accept is control class, control lane (net/routes.cpp:64), so a 64 MiB
   SET was one 64 MiB control message, over the old 16 MiB control_pending_bytes, refused "try later" until the deadline;
   8 MiB fitted. Capacity's defaults (256 MiB) and its standing 413 answer it at the scheduler (its red run showed those
-  tests failing on develop's figures). Being written: a Node test at Mimir's figures (memory_bytes 384 MiB, foreground
-  reserve 96 MiB) committing a 64 MiB value on a Pair, red with the old control default, beside node_test.cpp's
-  AnAcceptAPeerRefusesAsTooLarge... (NodeConfig: memory_bytes, foreground_reserve_bytes; session max_message_bytes
-  is in net/session.h:122). The sim Cluster has no scheduler, so it cannot show this.
+  tests failing on develop's figures). The test is written: `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (B at Mimir's
+  figures receives the 8 then 64 MiB accept), on `feature/capacity-rest` (cc3ffdcf, worktree build/wt-capacity2). Next: run it red
+  (develop's pre-capacity queue figures put back, build/mimir-run.sh) then green and the suite (2035 expected) on build-3. The sim
+  Cluster has no scheduler, so it cannot show this.
+- **(2) The HTTP handler guard landed** (44b496af, COMPLETED.md, 2013 of 2013 green on build-2); the coordinating session was told
+  (Ilmarinen, Mimir, Manannan and Aonbharr were waiting on it).
 - **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
   The 64-advert count fails the rule: fanout puts one advert per channel (`dannan.ch.<channel>`, fanout.cpp:58), and
   Membership::advertise throws past 64 (membership.cpp:204), so a node's 65th channel fails at a user. The 1 KiB value
@@ -71,7 +73,7 @@ Commit and push as required.").**
   [`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md). Its answer is awaited, including its four open questions:
   the token hash (SHA-256 recommended), per-route assurance, event streams, and the tool's name. Nothing is built before then.
 - **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener, landed; (2) the
-  HTTP handler guard with the thread-body logging, building; (3) capacity (too_large, the defaults, the startup check, then the
+  HTTP handler guard with the thread-body logging, landed; (3) capacity (too_large, the defaults, the startup check, then the
   value path and items (i) to (iv)); (4) the admin kit design note; (5) Aonbharr's D-list.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
@@ -139,9 +141,6 @@ Commit and push as required.").**
   plus a count; its refuse setting is the retirement step. Tests: an ML-DSA-only client gets ML-DSA, an ECDSA-only client gets
   ECDSA, with refuse set the ECDSA client is refused, and a reload swaps both chains or neither (a failed reload of one leaves both
   old chains serving). Fits 0.16.0; accepted by the coordinating session; for the design note.
-- **No push to develop while a gate run is open (2026-12-13):** `ci.yml`'s concurrency group cancels in-progress runs per ref; notes
-  pushes cancelled the 0.15.0 gate run on 0a773af9 (asan, tsan, coverage). Its rerun is 49101082069 on 2ee8010d. 0.16.0's first CI
-  change: `cancel-in-progress` false for refs/heads/develop (the coordinating session asked that a notes push never cancel the gate).
 - **0.16.0, first item (the coordinating session, 2026-12-13):** SimNetwork (`dannan/test/fixtures/sim/nodes.h`) holds and releases by
   message type, requests and answers separately, released in send order. Mimir's six network orders (its 0.2.4) and this project's own
   forced orders wait on it. Mimir is told it comes in 0.16.0. Then (the coordinating session, 2026-12-13): SteppedTime lets a test
@@ -434,6 +433,9 @@ once they are on apt.
 
 ## Decisions
 
+- **The escape's last resort writes through std::cerr (2026-12-13, Dannan's own).** IocCheck flagged a `::write(STDERR_FILENO)`
+  in node_program.cpp; adding the root to the check's file-write allowance would loosen a test, so the last resort uses the
+  stream the file's other stderr lines already use.
 - **Manannan's conditional write is already offered (2026-12-13, answered to the coordinating session).** Registers::change
   (one name, decline to write nothing) and Registers::transact (several names, locked and read at the agreed state, all or
   none) are the call; no 0.16.0 item. The caveat given: a value over 16 MiB never commits in 0.15.0 (the capacity fix).
