@@ -102,10 +102,11 @@ Commit and push as required.").**
     new mtime changes the ETag and the body; reload() serves a new file; a symlinked file is served.
   - Docs: the CHANGELOG (the one line each root needs: pass the root's PosixFileSystem), LLMS.yaml, the guide, and the ETag's
     mtime-resolution note.
-- The exception-logging helper is written, unbuilt, in build/wt-escape (feature/escaped-exception-log):
-  `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept` (dannan/supervise/run_io.h), six RunIo
-  tests, node_program's io threads wired to it. Still: tools/dannan_node.cpp:305 and dannan_bench.cpp:332, CHANGELOG,
-  red (run_io as a bare io.run()) and green.
+- The exception-logging helper is written, unbuilt, on feature/escaped-exception-log (b34c6eee, pushed; worktree
+  build/wt-escape): `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept`
+  (dannan/supervise/run_io.h), six RunIo tests, CHANGELOG; the node-program helper, dannan-node and dannan-bench run
+  their io threads through it. Still: red (run_io as a bare io.run()), green, land, tell the coordinating session.
+- The 16 MiB bound: candidates are membership.h:58 and scheduler.h:63 (both 16 MiB defaults); 64 MiB also fails.
 - **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
   node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
   Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
