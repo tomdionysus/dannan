@@ -52,6 +52,14 @@ Commit and push as required.").**
 - **(3) Capacity: its first part landed** (2026-12-13; COMPLETED.md: header bounds, StaticSite on storage, the
   scheduler's 413 and defaults, agree::Unanswered, the startup check, CallFault::answer). Next, its rest: items (i) to
   (iv) below, starting with a deterministic red test of Mimir's 64 MiB failure, then the crash-point tests.
+  Mimir's mechanism, read from the code (2026-12-13): an accept carries its values whole (agree/wire.h max_value 256 MiB;
+  only fetches go in max_piece pieces), and agree_accept is control class, control lane (net/routes.cpp:64), so a 64 MiB
+  SET was one 64 MiB control message, over the old 16 MiB control_pending_bytes, refused "try later" until the deadline;
+  8 MiB fitted. Capacity's defaults (256 MiB) and its standing 413 answer it at the scheduler (its red run showed those
+  tests failing on develop's figures). Being written: a Node test at Mimir's figures (memory_bytes 384 MiB, foreground
+  reserve 96 MiB) committing a 64 MiB value on a Pair, red with the old control default, beside node_test.cpp's
+  AnAcceptAPeerRefusesAsTooLarge... (NodeConfig: memory_bytes, foreground_reserve_bytes; session max_message_bytes
+  is in net/session.h:122). The sim Cluster has no scheduler, so it cannot show this.
 - **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
   The 64-advert count fails the rule: fanout puts one advert per channel (`dannan.ch.<channel>`, fanout.cpp:58), and
   Membership::advertise throws past 64 (membership.cpp:204), so a node's 65th channel fails at a user. The 1 KiB value
