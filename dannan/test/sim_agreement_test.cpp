@@ -2978,16 +2978,23 @@ TEST(Simulation, ASeedReplaysExactly) {
 // An acceptor that asks for a change's names whole, is sent them, takes them and whose answer is
 // lost, while every other acceptor refuses: the change may be in that acceptor's value, so a retry
 // does not lay it again on top. It finds the change in the value it reads, and commits.
-void asked_whole_then_taken(bool repeatable) {
+// How the append is made: once only; repeated, though a bare append cannot tell that it is in the value
+// already; or marked, repeatable as the contract asks, appending only where its byte is not there yet.
+enum class Append { once, repeated, marked };
+
+void asked_whole_then_taken(Append kind) {
   World world(618);
   Cluster cluster(world, 3, NetworkFaults{});
   const agree::Name name{'w'};
-  // An append, sent as a delta to every acceptor that holds its base.
-  const auto append = [repeatable](uint8_t byte) {
-    return agree::Change([byte, repeatable](std::span<const std::optional<agree::Bytes>> current) {
+  // An append, sent as a delta to every acceptor that holds its base; a marked one that finds its byte
+  // changes nothing and sends no delta.
+  const auto append = [kind](uint8_t byte) {
+    return agree::Change([byte, kind](std::span<const std::optional<agree::Bytes>> current) {
       agree::Bytes value = current[0].value_or(agree::Bytes{});
+      const bool there = kind == Append::marked && std::find(value.begin(), value.end(), byte) != value.end();
+      if (there) return agree::Changed{{value}, {}, {}, true};
       value.push_back(byte);
-      return agree::Changed{{value}, {}, {agree::Bytes{byte}}, repeatable};
+      return agree::Changed{{value}, {}, {agree::Bytes{byte}}, kind != Append::once};
     });
   };
   const agree::Change read = [](std::span<const std::optional<agree::Bytes>> current) {
@@ -3069,10 +3076,14 @@ void asked_whole_then_taken(bool repeatable) {
 }
 
 // A change that is not repeatable is applied at most once.
-TEST(Simulation, AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice) { asked_whole_then_taken(false); }
+TEST(Simulation, AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice) { asked_whole_then_taken(Append::once); }
 
 // A repeatable one too, and it still commits: being asked whole does not make an outcome unknown.
-TEST(Simulation, ARepeatableAcceptTakenAfterItWasAskedWholeStillCommits) { asked_whole_then_taken(true); }
+TEST(Simulation, ARepeatableAcceptTakenAfterItWasAskedWholeStillCommits) { asked_whole_then_taken(Append::repeated); }
+
+// A repeatable change that recognises its own mark, as the contract asks, is in the value once, whether
+// or not the retry knows that its earlier accept was taken.
+TEST(Simulation, AMarkedRepeatableAcceptTakenAfterItWasAskedWholeIsInTheValueOnce) { asked_whole_then_taken(Append::marked); }
 
 }  // namespace
 }  // namespace dannan::test::sim
