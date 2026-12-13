@@ -219,8 +219,7 @@ questions when you need to. Commit and push as required.").**
      block set in `altered` keeps the answer in flight, because `lost(to,from)` is checked first (fixture line 425).
   4. Run node 1's crossing and node 2's change to their outcomes.
   5. unblock_all, release(0,1), release(0,2).
-  build-1's `/root/dannan-move` test file and fixture hold the probe: rsync wt-floor's copies back over them before the next run. Then
-  red before (agreement.cpp of 23a2a28b) and green with the mend, the whole suite once with the need_whole mend, and the squashes.
+  WRITTEN in wt-floor and GREEN with the mend, once (build-1's fixture restored). Then red before (agreement.cpp of 23a2a28b), the whole suite once with the need_whole mend, and the squashes.
 - **need_whole: written in `build/wt-whole` (uncommitted, not yet run).** The mend is in agreement.cpp, in the resend branch of the
   accept answer handler. When the whole value is sent, that acceptor is erased from the generation's `refused`, so only the whole
   accept's answer settles it. An acceptor never sent the whole value stays refused, so a need_whole alone never turns an outcome
