@@ -55,6 +55,18 @@ Commit and push as required.").**
      (`/root/dannan-0150-gate/build/signed-char`, script `/root/dannan-hold-run.sh <filter>`); green: SteppedTime.* 5 of 5; next the suites using SteppedTime once, then land, then Mimir retires TellingTime.
      Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the
      remote at server.cpp:200, the dial-back caller at node.cpp:2098, `PublicConnectivity::refresh_locked` connectivity.cpp:219), `dannan-ca issue-listener`, the two-certificate listener, the admin kit.
+     Peer-address build plan (scoped 2026-12-13, not started): (a) wire: request `address_seen{31}`, empty; reply `address_seen_reply{118}`,
+     the endpoint seen (host, port). (b) It rides the probe lane: today `Server::established` (server.cpp:229) closes a probe session at
+     once and the dialler aborts (client.cpp:1037). A probe session now admits exactly one request, `address_seen`, answered by the
+     server itself from `connection->remote` (server.cpp:200), never admitted as a route (so the canonical control session is untouched,
+     client.cpp:1145), closed after the answer or the handshake timeout; a plain probe still aborts as now. (c) `Client::ask_seen(endpoint,
+     expected, executor, done)` dials Lane::probe, keeps the session for the one call, closes it. (d) `Transport` gains a virtual with a
+     default (answers unknown) so other transports still build; `RealTransport` forwards; `SimTransport` answers from a per-node
+     `SimNetwork::seen_as(i, endpoint)` (default 127.0.0.1:port). (e) `PublicConnectivity` gains an injected peer-view function: in
+     `refresh_locked`, where `needs_lookup` holds (connectivity.cpp:219), ask direct `public` peers first; majority of hosts agreed or
+     none (`external_ip.error_code = peers_disagree`); lookup only with no capable peer; new status fields: source (peers or lookup),
+     peers asked and answered, cumulative `lookups`. advertised_source gains `peers` and `upnp+peers`. Also: the success log says
+     `source=aws` (connectivity.cpp:267), stale since checkip; fix with it. (f) Forced tests per design section 4.
      No 0.16.0 tag without the coordinating session's fresh yes.
   2. The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
      pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
