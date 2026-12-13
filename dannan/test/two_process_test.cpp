@@ -15,6 +15,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <regex>
@@ -23,6 +24,7 @@
 #include <vector>
 
 #include "dannan/crypto/openssl/standard.h"
+#include "dannan/identity/certificate.h"
 #include "dannan/node.h"
 #include "dannan/test/fixtures/child_process.h"
 #include "dannan/test/fixtures/cluster_key.h"
@@ -193,6 +195,89 @@ TEST(TwoProcess, TheNodeReadsAConfigurationFile) {
   std::ifstream log(dir.path() / "refused.log");
   const std::string said((std::istreambuf_iterator<char>(log)), std::istreambuf_iterator<char>());
   EXPECT_NE(said.find(config + ": cluster.listen.port is a number, 0 to 65535, not \"seventy\""), std::string::npos) << said;
+}
+
+// A service's TLS certificate from the cluster's CA (the 0.16.0 design, section 3), by the binary
+// alone: issued over a new key kept 0600, renewed over the same key, refused without a name or with
+// serial 0, and revoked by its serial with no node, a revocation that covers it and no other.
+TEST(TwoProcess, AnOperatorIssuesAndRevokesAListenerCertificate) {
+  test::TempDir dir;
+  const auto deadline = [] { return std::chrono::steady_clock::now() + 30s; };
+  const auto run = [&](std::vector<std::string> argv, const std::string& log) {
+    test::ChildOptions options;
+    options.environment = std::vector<std::string>{"CA_PASS=the ca passphrase"};
+    test::ChildProcess child(argv, dir.path() / log, options);
+    auto out = child.read_all(deadline());
+    return std::make_pair(child.wait(deadline()), out);
+  };
+  const auto read = [](const std::filesystem::path& path) {
+    std::ifstream input(path);
+    return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+  };
+  const auto ca_dir = (dir.path() / "ca").string();
+  const std::vector<std::string> ca{"--dir", ca_dir, "--passphrase-env", "CA_PASS"};
+  const auto with_ca = [&](std::vector<std::string> head, std::vector<std::string> tail) {
+    head.insert(head.begin() + 2, ca.begin(), ca.end());
+    head.insert(head.end(), tail.begin(), tail.end());
+    return head;
+  };
+  ASSERT_EQ(run({DANNAN_CA_BINARY, "init", "--dir", ca_dir, "--name", "listeners", "--passphrase-env", "CA_PASS"}, "init.log").first, 0);
+  const auto authority = identity::Certificate::from_pem(read(dir.path() / "ca" / "ca.pem"));
+
+  const auto first = dir.path() / "first";
+  ASSERT_EQ(run(with_ca({DANNAN_CA_BINARY, "issue-listener"},
+                        {"--dns", "admin.example.net", "--dns", "admin.internal", "--ip", "192.0.2.9", "--serial", "41", "--out", first.string()}),
+                "issue.log")
+                .first,
+            0);
+  const auto leaf = identity::Certificate::from_pem(read(first / "cert.pem"));
+  EXPECT_FALSE(leaf.node_id());
+  EXPECT_FALSE(leaf.is_ca());
+  EXPECT_EQ(leaf.serial(), 41u);
+  EXPECT_EQ(leaf.subject(), "CN=admin.example.net");
+  EXPECT_EQ(std::filesystem::status(first / "key.pem").permissions() & std::filesystem::perms::all,
+            std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+  EXPECT_EQ(read(first / "key.pem").rfind("-----BEGIN PRIVATE KEY-----\n", 0), 0u);
+  const auto shown = run({DANNAN_CA_BINARY, "show", (first / "cert.pem").string()}, "show-leaf.log");
+  EXPECT_NE(shown.second.find("node none"), std::string::npos) << shown.second;
+
+  // A renewal over the key given keeps it, and writes no key of its own.
+  const auto renewed = dir.path() / "renewed";
+  ASSERT_EQ(run(with_ca({DANNAN_CA_BINARY, "issue-listener"},
+                        {"--dns", "admin.example.net", "--key", (first / "key.pem").string(), "--name", "admin", "--out", renewed.string()}),
+                "renew.log")
+                .first,
+            0);
+  const auto again = identity::Certificate::from_pem(read(renewed / "cert.pem"));
+  EXPECT_EQ(again.public_key(), leaf.public_key());
+  EXPECT_EQ(again.subject(), "CN=admin");
+  EXPECT_NE(again.serial(), leaf.serial());
+  EXPECT_FALSE(std::filesystem::exists(renewed / "key.pem"));
+
+  EXPECT_EQ(run(with_ca({DANNAN_CA_BINARY, "issue-listener"}, {"--out", (dir.path() / "nameless").string()}), "nameless.log").first, 1);
+  EXPECT_EQ(
+      run(with_ca({DANNAN_CA_BINARY, "issue-listener"}, {"--dns", "a.example", "--serial", "0", "--out", (dir.path() / "zero").string()}), "zero.log").first,
+      1);
+  EXPECT_EQ(run(with_ca({DANNAN_CA_BINARY, "issue-listener"}, {"--dns", "a.example", "--out", "x", "--out", "y"}), "twice.log").first, 1);
+  EXPECT_EQ(run(with_ca({DANNAN_CA_BINARY, "issue-listener"},
+                        {"--dns", "a.example", "--key", (first / "cert.pem").string(), "--out", (dir.path() / "nokey").string()}),
+                "nokey.log")
+                .first,
+            1);
+
+  // Revoked by its serial alone: node zero, covering this CA's leaf of serial 41 and not the renewal.
+  const auto revocation = (dir.path() / "listener.revoked").string();
+  ASSERT_EQ(run(with_ca({DANNAN_CA_BINARY, "revoke"}, {"--serial", "41", "--reason", "rotated", "--out", revocation}), "revoke.log").first, 0);
+  const auto bytes = read(revocation);
+  const auto revocations = identity::decode_revocations(std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+  ASSERT_EQ(revocations.size(), 1u);
+  EXPECT_EQ(revocations[0].node, identity::NodeId{});
+  EXPECT_TRUE(revocations[0].covers(leaf, authority));
+  EXPECT_FALSE(revocations[0].covers(again, authority));
+  const auto said = run({DANNAN_CA_BINARY, "show", revocation}, "show-revocation.log");
+  EXPECT_NE(said.second.find("serial 41 (a listener's certificate)"), std::string::npos) << said.second;
+  // Without --node a serial is needed: node zero with serial 0 would name every certificate of no node.
+  EXPECT_EQ(run(with_ca({DANNAN_CA_BINARY, "revoke"}, {"--reason", "none", "--out", (dir.path() / "none.revoked").string()}), "revoke-none.log").first, 1);
 }
 
 TEST(TwoProcess, AnOperatorCertifiesTwoNodesThatMeetOnCertificatesAlone) {

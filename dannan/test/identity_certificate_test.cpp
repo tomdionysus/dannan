@@ -246,6 +246,16 @@ TEST(Revocation, TheSetIsVersionTwoAndHoldsEverySignerTheSuiteOffers) {
   EXPECT_THROW(decode_revocations(version1), net::DecodeError);
 }
 
+// The kept classical CA keeps node zero for listener revocations as the ports do (the 0.16.0
+// design, section 3): it issues no certificate naming zero, nor a revocation of zero with no serial.
+TEST(CertificateAuthority, NodeZeroIsNoNodesId) {
+  const auto ca = CertificateAuthority::create("c", now);
+  const auto key = SigningKey::generate(SigningAlgorithm::es256);
+  EXPECT_THROW(ca.issue(NodeId(), key.public_key(), 1, now), std::invalid_argument);
+  EXPECT_THROW(ca.revoke(NodeId(), 0, now, "every listener"), std::invalid_argument);
+  EXPECT_EQ(ca.revoke(NodeId(), 4, now, "a listener").serial, 4u);
+}
+
 // A node's revocations, checked through the Certificates and Verifier ports: only the CA's are
 // kept, each once; they survive a restart; a file holding a forged one is refused rather than
 // half read.
@@ -299,6 +309,42 @@ TEST(RevocationStore, WithoutALocationPersistsNothing) {
   EXPECT_EQ(store.add({ca.revoke(node(8), 3, "lost")}).size(), 1u);
   EXPECT_TRUE(store.revoked(ca.issue(node(8), 3)));
   EXPECT_TRUE(std::filesystem::is_empty(dir.path()));
+}
+
+// A listener's leaf (node zero and its serial, the 0.16.0 design, section 3) is revoked in the store
+// only when it is the store's CA's: another CA's leaf of the same serial is not.
+TEST(RevocationStore, RevokesAListenerLeafOfItsOwnCaOnly) {
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  const PortCa other(crypto::algorithm::ml_dsa_65);
+  const auto leaf_of = [](const PortCa& issuer, uint64_t serial) {
+    return issuer.certificates.issue_listener(issuer.signer, issuer.key, issuer.certificate, issuer.signer.public_key(issuer.signer.generate()), "admin",
+                                              {{AltName::Kind::dns, "admin.example.net"}}, serial, {now, std::chrono::hours(24)});
+  };
+  RevocationStore store(ca.certificates, ca.verifier, ca.certificate);
+  ASSERT_EQ(store.add({ca.revoke(NodeId(), 5, "admin key lost")}).size(), 1u);
+  EXPECT_TRUE(store.revoked(leaf_of(ca, 5)));
+  EXPECT_FALSE(store.revoked(leaf_of(ca, 6)));
+  EXPECT_FALSE(store.revoked(leaf_of(other, 5)));
+  EXPECT_FALSE(store.revoked(ca.issue(node(8), 5)));
+}
+
+// Condition (d): a tool names its revocations file, and a file named that is absent is refused like
+// one that cannot be read, when the caller asks; a node's store takes an absent file as none.
+TEST(RevocationStore, AnAbsentFileIsRefusedWhenTheCallerSaysSo) {
+  test::TempDir dir;
+  const PortCa ca(crypto::algorithm::ml_dsa_65);
+  storage::PosixFileSystem files;
+  const auto path = dir.path() / "revocations";
+  EXPECT_NO_THROW(RevocationStore(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path)));
+  try {
+    RevocationStore refused(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path), RevocationStore::Absent::refused);
+    ADD_FAILURE() << "a store opened over a file that is not there";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find(path.string()), std::string::npos) << error.what();
+  }
+  const auto encoded = encode_revocations({ca.revoke(NodeId(), 5, "lost")});
+  durable_create_file(path, std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size()), files);
+  EXPECT_EQ(RevocationStore(ca.certificates, ca.verifier, ca.certificate, storage::Location(files, path), RevocationStore::Absent::refused).all().size(), 1u);
 }
 
 // A file that is there but cannot be read refuses the store, naming the path, rather than being

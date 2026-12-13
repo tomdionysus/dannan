@@ -16,6 +16,10 @@
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/write.hpp>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "dannan/identity/certificate.h"
 #include "dannan/listen/detail.h"
@@ -32,6 +36,25 @@ namespace {
 std::string refused_in(STACK_OF(X509) * chain) {
   for (int i = 0; chain && i < sk_X509_num(chain); ++i)
     if (auto refused = identity::refused_algorithm(sk_X509_value(chain, i)); !refused.empty()) return refused;
+  return {};
+}
+
+// Why the server's leaf is refused by the caller's revocation check; empty when it is not. No
+// leaf, or a check that throws, is a refusal saying so.
+std::string revoked_server(SSL* session, const std::function<bool(const identity::Certificate&)>& revoked) {
+  std::unique_ptr<X509, decltype(&X509_free)> leaf(SSL_get1_peer_certificate(session), X509_free);
+  if (!leaf) return "cannot check the server's certificate for revocation: it presented none";
+  try {
+    const int size = i2d_X509(leaf.get(), nullptr);
+    if (size <= 0) throw std::runtime_error("it cannot be encoded");
+    std::vector<uint8_t> der(static_cast<size_t>(size));
+    unsigned char* cursor = der.data();
+    i2d_X509(leaf.get(), &cursor);
+    const auto certificate = identity::Certificate::from_der(der);
+    if (revoked(certificate)) return "the server's certificate (serial " + std::to_string(certificate.serial()) + ") is revoked";
+  } catch (const std::exception& error) {
+    return std::string("cannot check the server's certificate for revocation: ") + error.what();
+  }
   return {};
 }
 
@@ -219,6 +242,20 @@ void Stream::client_handshake(std::shared_ptr<detail::ServerTls> context, const 
       self->finish(false);
       done("the server's certificate is not one of those pinned");
       return;
+    }
+    // Revoked: the caller's check, asked of the leaf the chain check trusted (the 0.16.0 design,
+    // section 3). One that cannot answer refuses too: a revocation unread is a leaf let back in.
+    if (const auto& revoked = self->_context->revoked) {
+      std::string why = revoked_server(established, revoked);
+      if (!why.empty()) {
+        {
+          contract::Lock lock(self->_shared->mutex);
+          ++self->_shared->counters.handshakes_failed;
+        }
+        self->finish(false);
+        done(why);
+        return;
+      }
     }
     if (self->refuse_classical(established, done)) return;
     const unsigned char* protocol = nullptr;

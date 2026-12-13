@@ -58,6 +58,8 @@ struct ServerTls {
   bool partial_wildcards = false;
   // ClientTls::allow_rsa: this connection may meet an RSA server.
   bool allow_rsa = false;
+  // ClientTls::revoked: asked of the server's leaf once its chain is trusted.
+  std::function<bool(const identity::Certificate&)> revoked;
   // What the context may use that is not post-quantum, judged after each handshake, and whether
   // its own certificate is classical.
   ClassicalTls classical;

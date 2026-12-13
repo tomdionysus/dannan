@@ -14,11 +14,12 @@
 
 namespace dannan::identity {
 
-RevocationStore::RevocationStore(const crypto::Certificates& certificates, const crypto::Verifier& verifier, Certificate ca, storage::Location at)
+RevocationStore::RevocationStore(const crypto::Certificates& certificates, const crypto::Verifier& verifier, Certificate ca, storage::Location at,
+                                 Absent absent)
     : _certificates(certificates), _verifier(verifier), _ca(std::move(ca)), _at(std::move(at)) {
   if (!_at) return;
   auto held = storage::read_whole(*_at.files, _at.path);
-  if (!held && held.error().kind == storage::ErrorClass::absent) return;
+  if (!held && held.error().kind == storage::ErrorClass::absent && absent == Absent::empty) return;
   if (!held) throw std::runtime_error("the revocations at " + _at.path.string() + " cannot be read: " + storage::describe(held.error()));
   const Bytes& bytes = held.value();
   std::vector<Revocation> loaded;
@@ -55,7 +56,7 @@ std::vector<Revocation> RevocationStore::add(const std::vector<Revocation>& revo
 
 bool RevocationStore::revoked(const Certificate& certificate) const {
   contract::Lock lock(_mutex);
-  return std::any_of(_held.begin(), _held.end(), [&](const Revocation& r) { return r.covers(certificate); });
+  return std::any_of(_held.begin(), _held.end(), [&](const Revocation& r) { return r.covers(certificate, _ca); });
 }
 
 std::vector<Revocation> RevocationStore::all() const {

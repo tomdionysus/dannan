@@ -32,6 +32,7 @@
 
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/relaxation.h"
+#include "dannan/identity/certificate.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/listen/connector.h"
 #include "dannan/listen/listener.h"
@@ -254,6 +255,35 @@ TEST(TlsPolicy, AnMlDsaListenerMeetsAnMlDsaClientOverTheHybridGroup) {
   EXPECT_EQ(server.served.at(0)->group(), hybrid);
   ASSERT_TRUE(out.stream->peer_certificate());
   EXPECT_TRUE(out.stream->peer_certificate()->verified);
+  connector.close_all();
+}
+
+// The 0.16.0 design, section 3: a stack client asks the revocation check it was given about the
+// server's leaf once the chain is trusted. A revoked leaf is refused, naming its serial; a check
+// that cannot answer refuses too, saying why; with no check the leaf is taken.
+TEST(TlsPolicy, AClientRefusesARevokedServerCertificate) {
+  Io io;
+  Pki pki("ML-DSA-65");
+  Server server(io, pki.leaf("server"), suite_tuning());
+  StreamConnector connector(io.context.get_executor(), connector_config(), &io.time);
+  std::vector<uint64_t> asked;
+  auto tls = client_tls(pki, suite_tuning());
+  tls.revoked = [&](const identity::Certificate& leaf) {
+    asked.push_back(leaf.serial());
+    return false;
+  };
+  const auto taken = connect(connector, io, server.listener.port(), tls);
+  ASSERT_TRUE(taken.stream) << taken.why;
+  EXPECT_EQ(asked, std::vector<uint64_t>{2});
+  tls.revoked = [](const identity::Certificate& leaf) { return leaf.serial() == 2; };
+  const auto revoked = connect(connector, io, server.listener.port(), tls);
+  EXPECT_FALSE(revoked.stream);
+  EXPECT_TRUE(contains(revoked.why, "the server's certificate (serial 2) is revoked")) << revoked.why;
+  tls.revoked = [](const identity::Certificate&) -> bool { throw std::runtime_error("the revocations file is gone"); };
+  const auto unchecked = connect(connector, io, server.listener.port(), tls);
+  EXPECT_FALSE(unchecked.stream);
+  EXPECT_TRUE(contains(unchecked.why, "cannot check the server's certificate for revocation: the revocations file is gone")) << unchecked.why;
+  EXPECT_TRUE(connect(connector, io, server.listener.port(), client_tls(pki, suite_tuning())).stream);
   connector.close_all();
 }
 

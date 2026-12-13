@@ -1,5 +1,21 @@
 # Unreleased
 
+- Added, `dannan-ca issue-listener`: a certificate for a service's TLS port, signed by the cluster's CA (ML-DSA-65 key,
+  serverAuth, the `--dns` and `--ip` names as its subjectAltName, no node named, not a CA). It writes `cert.pem` and a new
+  `key.pem` (0600) to `--out`, or keeps the key given with `--key`. The port `crypto::Certificates` gains `issue_listener`.
+  A listener certificate is revoked by `dannan-ca revoke --serial N` without `--node`: a revocation of node zero, which
+  `Revocation::covers(cert, issuing_ca)` matches only against a no-node, non-CA certificate of that serial issued by that CA
+  (`covers(cert)` never matches one). `RevocationStore::revoked` uses it.
+
+- Added, listeners: `listen::ClientTls::revoked`, a check asked of the server's certificate once its chain is trusted. A
+  revoked server is refused ("the server's certificate (serial N) is revoked"), and so is a check that throws, with its
+  reason. Empty by default. `RevocationStore` gains `Absent::refused`, so a tool can read a revocations file it was named
+  strictly: absent is unreadable.
+
+- Changed, identity: node zero is no node's id. Issuing a node certificate naming it, loading one, and a handshake
+  presenting one are each refused ("the certificate names node zero, which is no node"), and so is a revocation of node zero
+  with serial 0, by the port and by the classical `CertificateAuthority`.
+
 - Changed, reachability: a node learns its external address from its peers. With `cluster.external_ip.enabled`, it dials its
   direct public peers (at most `cluster.paths.observers` of them) and takes the address a majority saw the dial come from.
   Peers that disagree give no address, and the status says so (`peers_disagree`). The lookup service, a classical relaxation

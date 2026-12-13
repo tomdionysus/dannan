@@ -49,6 +49,14 @@ class DANNAN_API Certificates {
   /// @throws std::invalid_argument too for an address that is not one.
   virtual identity::Certificate self_signed(const Signer& signer, const Secret& key, const std::string& subject, const std::vector<AltName>& names,
                                             uint64_t serial, const Validity& validity) const = 0;
+  /// A listener's certificate over `public_key`, issued by `ca` for a service's TLS port (the 0.16.0
+  /// design, section 3): CA:FALSE, digitalSignature, serverAuth, `names` as its subjectAltName, no
+  /// node named. Revoked by a revocation of node zero and `serial`.
+  /// @throws std::invalid_argument too for serial zero, no names, an address that is not one, `ca`
+  /// no CA's certificate, or `ca_key` not its key.
+  virtual identity::Certificate issue_listener(const Signer& signer, const Secret& ca_key, const identity::Certificate& ca, std::span<const uint8_t> public_key,
+                                               const std::string& subject, const std::vector<AltName>& names, uint64_t serial,
+                                               const Validity& validity) const = 0;
   /// A revocation of `node`'s certificate `serial`, made at `now_unix_ms`, signed with the CA's key.
   virtual identity::Revocation revoke(const Signer& signer, const Secret& ca_key, const identity::NodeId& node, uint64_t serial, uint64_t now_unix_ms,
                                       std::string reason) const = 0;

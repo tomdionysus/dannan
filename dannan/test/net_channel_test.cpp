@@ -25,6 +25,7 @@
 #include "dannan/net/channel.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
+#include "dannan/test/fixtures/forged_certificate.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -568,6 +569,30 @@ TEST_F(Channel, ACertificateIsCheckedBothWays) {
   cluster.wall.advance(-std::chrono::hours(24 * 365 * 3));
   // And the client checks the server's the same way.
   EXPECT_THROW(handshake(Credentials(suite(), cluster.credential(a)), a, Credentials(suite(), other.credential(b)), b), HandshakeRefused);
+}
+
+// Condition (a) of the 0.16.0 design, section 3: node zero names a listener's revocation, so a hello
+// from node zero with this CA's certificate naming zero is refused, both ways.
+TEST_F(Channel, ACertificateNamingNodeZeroIsRefused) {
+  Cluster cluster{suite()};
+  auto zero = node("10.0.0.1");
+  zero.id = identity::NodeId();
+  const auto b = node("10.0.0.2");
+  auto key = std::make_shared<const crypto::Secret>(suite().identity.generate());
+  auto forged = test::forged_node_certificate(cluster.ca_key, cluster.ca, zero.id, suite().identity.public_key(*key), 99, now_ms, std::chrono::hours(24));
+  const CertificateCredential credential{cluster.ca, std::move(forged), std::move(key), {}, &cluster.wall};
+  try {
+    (void)handshake(Credentials(suite(), credential), zero, Credentials(suite(), cluster.credential(b)), b);
+    ADD_FAILURE() << "a certificate naming node zero was taken";
+  } catch (const HandshakeRefused& refused) {
+    EXPECT_NE(std::string(refused.what()).find("node zero"), std::string::npos) << refused.what();
+  }
+  try {
+    (void)handshake(Credentials(suite(), cluster.credential(b)), b, Credentials(suite(), credential), zero);
+    ADD_FAILURE() << "a server's certificate naming node zero was taken";
+  } catch (const HandshakeRefused& refused) {
+    EXPECT_NE(std::string(refused.what()).find("node zero"), std::string::npos) << refused.what();
+  }
 }
 
 // The signature binds the hello: an altered byte is refused.

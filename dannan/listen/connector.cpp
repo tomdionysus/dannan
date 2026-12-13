@@ -131,6 +131,7 @@ std::shared_ptr<ServerTls> client_tls(const std::shared_ptr<X509_STORE>& store, 
   out->sni = tls.sni;
   out->partial_wildcards = tls.partial_wildcards;
   out->allow_rsa = tls.allow_rsa;
+  out->revoked = tls.revoked;
   // The store is shared, read once (Lugh's review): the context takes a reference. Under
   // record_only and none the chain is still checked when there is a store, for the verdict.
   const bool refusing = tls.verify == ServerVerify::chain_and_name || tls.verify == ServerVerify::chain_only;
