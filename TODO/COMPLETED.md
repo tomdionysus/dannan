@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Mimir's 64 MiB failure, proven and tested, 2026-12-13 (capacity, its rest), squashed from feature/capacity-rest
+
+- `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`: a pair with B at Mimir's figures (memory_bytes 384 MiB, foreground
+  reserve 96 MiB) commits an 8 MiB then a 64 MiB value through agree_now within 20 s, accepted by both, and B keeps the
+  whole value (`MemoryStore::value_size` added to the test's store).
+- The mechanism: an accept carries its value whole on the control lane, so the 64 MiB accept met the old 16 MiB
+  control queue bound and was refused "try later" until the deadline. Capacity's first part (256 MiB defaults) had
+  already removed it; this test pins it.
+- Gates, build-3: red (develop's pre-capacity scheduler and queue figures put back) fails, "67108864 bytes: not
+  committed within the deadline"; green passes; whole suite 2045 of 2045.
+
 ## The escape helper and the HTTP handler guard, 2026-12-13 (0.16.0 item 2), squashed from feature/escaped-exception-log
 
 - `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept`: an exception escaping a completion
