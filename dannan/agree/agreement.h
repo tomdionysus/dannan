@@ -45,11 +45,16 @@ inline constexpr std::chrono::milliseconds first_round{250};
 /// than the peer will ever queue (413 too_large), so asked again it is refused again, and a change that a
 /// majority refuses so ends at once with the reason rather than at its deadline. A plain reason is not standing.
 struct DANNAN_API Unanswered {
+  /// The reason, as the transport or the peer gave it.
   std::string why;
+  /// True when the peer refused for good: asked again, it refuses again.
   bool standing = false;
 
+  /// No reason.
   Unanswered() = default;
+  /// A reason, standing when `for_good`.
   Unanswered(std::string reason, bool for_good = false) : why(std::move(reason)), standing(for_good) {}
+  /// A plain reason, never standing.
   Unanswered(const char* reason) : why(reason) {}
 };
 
