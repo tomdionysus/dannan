@@ -68,6 +68,38 @@ TEST(SteppedTime, CountsReads) {
   EXPECT_EQ(time.reads(), before + 1);
 }
 
+// A test parks until another thread has watched the clock, or read it, as a condition and not a
+// poll, with a deadline (0.16.0; Mimir's TellingTime wrapped it): a count already reached answers
+// at once, one never reached answers no at the deadline, and the other thread's watch or read
+// wakes it whichever comes first.
+TEST(SteppedTime, AWaitForWatchersEndsWhenTheCountIsReached) {
+  test::SteppedTime time;
+  EXPECT_TRUE(time.await_watchers(0, std::chrono::milliseconds(0)));
+  EXPECT_FALSE(time.await_watchers(1, std::chrono::milliseconds(10)));
+  bool reached = false;
+  std::thread waiter([&] { reached = time.await_watchers(2, std::chrono::hours(1)); });
+  const auto first = time.watch([] {});
+  const auto second = time.watch([] {});
+  waiter.join();
+  EXPECT_TRUE(reached);
+  time.unwatch(first);
+  time.unwatch(second);
+  EXPECT_FALSE(time.await_watchers(1, std::chrono::milliseconds(0)));
+}
+
+TEST(SteppedTime, AWaitForReadsEndsWhenTheCountIsReached) {
+  test::SteppedTime time;
+  const auto before = time.reads();
+  EXPECT_TRUE(time.await_reads(before, std::chrono::milliseconds(0)));
+  EXPECT_FALSE(time.await_reads(before + 1, std::chrono::milliseconds(10)));
+  bool reached = false;
+  std::thread waiter([&] { reached = time.await_reads(before + 2, std::chrono::hours(1)); });
+  (void)time.now();
+  (void)time.now();
+  waiter.join();
+  EXPECT_TRUE(reached);
+}
+
 TEST(Published, IsEmptyBeforeTheFirstPublish) {
   Published<std::string> published;
   EXPECT_EQ(published.handle(), nullptr);
