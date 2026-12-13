@@ -198,16 +198,18 @@ in.
 
 ## Resume here
 
-**STOPPED, 2026-12-11, 15:36Z (the maintainer, relayed by the coordinating session: "Ok, stop all agents except tomcully.com").** Nothing is
-started, pushed, tagged, merged, staged or deployed until the maintainer says so here, or the coordinating session passes on their word. The stop
-replaces its go-ahead to land order 87's mend. No claim, wait or process of ours is left.
-- **Cut off:** the first build of order 87's mend, on build-1, at file 1 of 52. It showed nothing: the mend has not been compiled and no test has
-  run on it. The four tests' red results on the code before it stand.
+**Resumed, 2026-12-13, 09:34Z, on the maintainer's word in this session** ("Continue autonomously, until you need me. Ask interactive
+questions when you need to. Commit and push as required."). That ends the stop of 2026-12-11 (15:36Z). The coordinating session says its
+go-ahead for order 87 stands: squash onto develop once the whole suite passes once and every changed file that takes peer, stored or
+network bytes has been read for unchecked input; then send it the suite count, the red-then-green tests and the squash sha.
+- **In progress:** the first build of order 87's mend, on build-1 (claim "floor"), with `/root/floor-run.sh 'Snapshots.*:Transact*'`.
 - **Where:** `build/wt-floor`, branch `fix/floor-kept`, uncommitted: `agreement.cpp`, `agreement.h`, `agree_transaction_test.cpp` (the four tests, and the
   fifth, `Snapshots.AFirstLockRefusedEverywhereIsMadeAgain`), `docs/guide/transactions.md`. The same files are in `/root/dannan-move`.
   `build/mend-87.py` there is applied; not to be run again.
-- **Next:** claim 2 cores on build-1; `/root/floor-run.sh 'Snapshots.*:Transact*'`, all green; the CHANGELOG line; the whole suite once on the final
-  code; the format check. Then the order under "Next, in order". Landing on develop needs the go-ahead again.
+- **Next:** all green; the CHANGELOG line; the whole suite once on the final code; the format check; the input read; squash onto develop.
+  Then the order under "Next, in order".
+- **Asked by the coordinating session, not urgent:** confirm the fuzz targets cover what a stranger reaches before authentication (the
+  server handshake parse: envelope, hello, the node record, inside a 16 KiB body) at 0.14.2 and on develop.
 - **One cost to tell the coordinating session:** a first lock that only some acceptors have refused when it is tried again, a late refusal included,
   aborts; only one that all have refused goes on.
 - **A suspicion, by reading only, older than 0.15.0's mends:** `Run::tally()` (agreement.cpp, about 890) counts an acceptor that asks for names whole as having
@@ -564,6 +566,9 @@ once they are on apt.
 
 ## Decisions
 
+- **Work resumes, and order 87 lands without another word (2026-12-13):** the maintainer, in this session, ended the stop of 2026-12-11;
+  the coordinating session confirmed its go-ahead for 87 stands, on the whole suite once and a read of every changed file that takes
+  peer, stored or network bytes. Its reason: the mend's four points were checked by reading and accepted before the stop.
 - **A recovery that cannot finish a slot's second move does not hold 0.15.0 (2026-12-11, with the coordinating session; order 78, by reading):**
   the node goes on refusing to vote, so no value is lost, and any other call on the slot ends it. 0.14.2 finishes no such move either: it
   passes to the next slot and votes with no record of the move, so 0.15.0 is the safer, though 0.14.2 comes back where 0.15.0 may not.
