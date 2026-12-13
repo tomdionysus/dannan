@@ -422,6 +422,10 @@ once they are on apt.
 
 ## Decisions
 
+- **A guard a whole-node test cannot reach is forced in its own unit test (2026-12-14, Dannan's own).** The restart test's frame
+  is kept out by the stop's order before any of the three looks behind it is reached, so taking them out left it green. Rather
+  than reorder the stop for a red that would race, each look got a test where the order is the test's own (Session, Scheduler),
+  and the restart test names the order as its guard. Reason: a red must fail every time (deterministic proof).
 - **The escape's last resort writes through std::cerr (2026-12-13, Dannan's own).** IocCheck flagged a `::write(STDERR_FILENO)`
   in node_program.cpp; adding the root to the check's file-write allowance would loosen a test, so the last resort uses the
   stream the file's other stderr lines already use.
