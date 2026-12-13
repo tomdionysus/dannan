@@ -46,6 +46,19 @@ Commit and push as required.").**
   not that set, so `serving()` falls to genesis and the refusal's `pending_from` is never the set asked (caspaxos.cpp:609-610).
   Asked the coordinating session: (a, recommended) the names answer carries the pending set and `gather()` holds the set left, a wire
   change for 0.16.0; or (b) the recovery catches up under a refusal's `pending_from` when it holds this node. Waiting on that answer.
+- **Order 120, asked (2026-12-14):** the decided-loss rule of `test/fixtures/sim/durability.h:59-69` (a majority of the killed unsynced)
+  is stricter than the contract (`contract/ack_level.h:32`: a majority losing power together). Proposed: one kill of at least a majority
+  after the write, at least 2m - n of them unsynced since the answer. It flips `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121
+  (sim_agreement_test.cpp), so the coordinating session was asked before anything changes. Waiting on that answer.
+- **Order 114, being read (2026-12-14):** the side note holds in the code: `Membership::observe()` (membership.cpp:245) gives a node first
+  heard of by gossip `seen = now`, whatever its record's `seen_unix_ms`, so a long-dead node is active for `dead_after`; written nowhere.
+  For the test: maintained peers are `_members.active()` only (node.cpp:980-985) and the health pass probes existing routes only
+  (client.cpp:1647), so a same-side peer dropped from active may be reached again only through gossip relayed by another. Plan: a fixture
+  `unblock(from, to)` beside `block()` (fixtures/sim/nodes.h:186); 1 and 2 blocked from each other from the start, a split {0,1,2}/{3,4}
+  with 0 also cut from 1 and 2 until 1 and 2 drop each other, then reopened; the test expects them to know each other again with the
+  sides still apart. Report the finding (and whether gossip should back-date `seen`) before mending.
+- **Hosted CI on develop 2c365616:** `check (x86-64)` failed (the earlier d614ba65 run failed check, docs and tsan); logs come when the run
+  ends (watched in the background). Reproduce in debian:trixie before changing anything.
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
