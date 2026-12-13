@@ -365,8 +365,9 @@ two moves out of one set that each hold one acceptor block each other.
    Order ruled by the coordinating session (2026-12-13): after the admin kit, D3, D2, D1, D12, D13, D14, D5, D8 last (Aonbharr's
    large files also wait on Dagda's G1/G2; reopened only if Aonbharr reports a block). D5 uses Dannan's existing zlib wrapper
    (gzip and deflate; brotli and zstd only if Aonbharr asks).
-   - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. A read answers
-     `contract::Outcome<Bytes>`, and empty means the end.
+   - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. Design note
+     [`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), sent to the coordinating session 2026-12-13; a read
+     answers `contract::Outcome<std::string>` (the piece type `write` takes), and empty means the end.
    - **D2**: RFC 9110 13.2.2 and `evaluate()`.
    - **D1**: ranges, multipart and If-Range. It follows Macha 0.97.2's rules, with the range bound
      a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
