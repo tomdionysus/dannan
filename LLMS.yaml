@@ -633,7 +633,7 @@ verification:
   - title: Unit and simulated cluster tests
     path: dannan/test/
     kind: tests
-    description: Clusters run in one process on a simulated network and clock, with faults, so a failure can be repeated from its seed.
+    description: Clusters run in one process on a simulated network and clock, with faults, and messages of a chosen type held and released in a named order, so a failure can be repeated from its seed.
   - title: Fuzz targets
     path: dannan/fuzz/
     kind: fuzzing
