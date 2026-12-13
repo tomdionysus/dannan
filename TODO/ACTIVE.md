@@ -5,8 +5,12 @@ Last updated: 2026-12-13, 13:50Z by the build machines' clock. 0.15.0 is release
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
 by a test that forces it; where it cannot be forced, the missing seam is the work. No seed loops, no repeats, no soak.
-- **Seven forced tests written in `build/wt-races`** (branch `feature/forced-races`, from develop), uncommitted, **not yet built, none seen
-  red or green**; none needed a product seam. Each with the rule taken out for its red run:
+- **Seven forced tests in `build/wt-races`** (branch `feature/forced-races`, committed 2a10cb40 over develop a24b7c82 and pushed to both
+  remotes, 2026-12-13); **not yet built, none seen red or green**; none needed a product seam. They rewrite the old seed-loop tests in
+  place (no test removed). Next: build them in build-3's tree (/root/dannan-0150-gate, incremental) once Mimir's run frees it, green,
+  then one red run per test. Red patches worked out so far: Completion, `if (_answered.exchange(true)) return;` becomes
+  `_answered.store(true);` (completion.h:182, leaving only answer_late's look); Hlc, issue()'s `compare_exchange_weak` (hlc.cpp:98)
+  becomes a plain store. Each with the rule taken out for its red run:
   - `Completion.AFinishRacingTheDeadline...`: the one `exchange` in `Completion::answer()`.
   - `Hlc.ManyThreads...`: the compare and exchange in `issue()` (TSan covers the rest).
   - `Session.ClosingFromAnotherThread...`: the queue dropped in `shut()`, not `mark_closed()`; red run under ASan.
@@ -57,13 +61,17 @@ Commit and push as required.").**
   SET was one 64 MiB control message, over the old 16 MiB control_pending_bytes, refused "try later" until the deadline;
   8 MiB fitted. Capacity's defaults (256 MiB) and its standing 413 answer it at the scheduler (its red run showed those
   tests failing on develop's figures). The test is written: `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (B at Mimir's
-  figures receives the 8 then 64 MiB accept), on `feature/capacity-rest` (cc3ffdcf, worktree build/wt-capacity2). Next: run it red
-  (develop's pre-capacity queue figures put back, build/mimir-run.sh) then green and the suite (2035 expected) on build-3. The sim
+  figures receives the 8 then 64 MiB accept), on `feature/capacity-rest` (cc3ffdcf, worktree build/wt-capacity2). Running since
+  about 20:00Z on build-3 (claim "main", 2 cores, until 21:27Z): /root/mimir-run.sh (local build/mimir-run.sh: develop's
+  pre-capacity queue figures put back for red, then green, then the suite), log /root/dannan-mimir.log, markers RED-EXIT,
+  GREEN-EXIT, SUITE-EXIT; background waiter bxrvx1506. Red must fail, green pass; then squash onto develop with a COMPLETED entry. The sim
   Cluster has no scheduler, so it cannot show this.
 - **Capacity design questions sent to the coordinating session (2026-12-13, about 20:10Z), answers awaited:** (iii) digest names,
   mapped in Agreement under the reserved prefix (recommended) or in Registers only, and whether listings show the digest form; (i)
   piece registers, [`2026-12-13-piece-registers.md`](2026-12-13-piece-registers.md), owned pieces rather than shared content
   (recommended) and a 1 h grace. (ii) waits on (i): a 512 MiB value needs accepts that no longer carry values whole.
+- **D3's design note was sent** (2026-12-13, [`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md)); D3 is built
+  after the admin kit unless the coordinating session says D3 first while the kit waits.
 - **(2) The HTTP handler guard landed** (44b496af, COMPLETED.md, 2013 of 2013 green on build-2); the coordinating session was told
   (Ilmarinen, Mimir, Manannan and Aonbharr were waiting on it).
 - **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
