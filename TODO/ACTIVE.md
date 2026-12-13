@@ -108,7 +108,7 @@ Commit and push as required.").**
      Joined to it (the coordinating session, 2026-12-13): http::StaticSite served from disk with a bounded cache, max_files and
      max_bytes unlimited by default (about two days). Owed to the coordinating session: the node-record advert defaults (64
      adverts, 256 B keys, 1 KiB values) justified as protective bounds no legitimate advert meets, or raised. Kit work for
-     0.16.0 from Tir Admin (tir-admin docs/admin-api.md at 794b40c, "Lists" and "Every request and answer"): server-side
+     0.16.0 from Tir Admin (tir-admin docs/admin-api.md at 65df4fc (was 794b40c before a history rewrite), "Lists" and "Every request and answer"): server-side
      sort (fields, `-`, id tie-break, enumerated order) and filter (`filter[f]`, ranges, `q`) over whole lists, cursors that
      carry them, 400 on unknown fields; a page ceiling setting (1000); request deadline and body bound as settings,
      overridable per route, imports streamed. Placed with the admin kit (step 5), after the capacity item.
