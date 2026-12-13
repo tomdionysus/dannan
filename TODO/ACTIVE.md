@@ -73,7 +73,10 @@ Commit and push as required.").**
   create, write, truncate); the StaticSite tests rewritten for the new constructor plus eight new ones; FaultingFileSystem
   `reading_files`/`from_offset` written (a FaultingFile wrapper whose read_at refuses past the offset); StaticSite rewritten
   (a listing under a mutex, reload(), an LRU cache of small files, large files streamed by Exchange::begin/write/end).
-  Next: the docs (CHANGELOG, LLMS.yaml, the guide), then red and green builds on the cluster. Earlier, the storage tests, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
+  CHANGELOG written (no other doc names StaticSite). 18:43Z: the green build runs on build-3 (/root/dannan-0150-gate,
+  log build/capacity-green-build.log, claim "main" to 20:13Z); compile errors first, then the new tests, then red.
+  The experiment (red binary, build-4): with defaults 8 MiB commits in 66 ms; 16 MiB and 32 MiB never commit, even
+  with a 120 s deadline. A hard bound between 8 and 16 MiB, not slowness: find it (the frame or message limit) next. Earlier, the storage tests, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
   PosixFileSystemTime.TheModificationTimeIsTheDevicesToTheNanosecond, SimulatedDisk.EachChangeToAFileMovesItsModificationTimeOn,
   FaultingFileSystem.AReadOfAnOpenFileFailsPastItsOffset and .EveryOperationLeavesAnOpenFilesReadsAlone; the StaticSite
   tests next). The worked design, tests first:
@@ -99,6 +102,10 @@ Commit and push as required.").**
     new mtime changes the ETag and the body; reload() serves a new file; a symlinked file is served.
   - Docs: the CHANGELOG (the one line each root needs: pass the root's PosixFileSystem), LLMS.yaml, the guide, and the ETag's
     mtime-resolution note.
+- The exception-logging helper is written, unbuilt, in build/wt-escape (feature/escaped-exception-log):
+  `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept` (dannan/supervise/run_io.h), six RunIo
+  tests, node_program's io threads wired to it. Still: tools/dannan_node.cpp:305 and dannan_bench.cpp:332, CHANGELOG,
+  red (run_io as a bare io.run()) and green.
 - **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
   node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
   Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
