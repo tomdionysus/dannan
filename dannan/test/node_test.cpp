@@ -26,10 +26,13 @@
 #include <thread>
 
 #include "dannan/crypto/openssl/standard.h"
+#include "dannan/identity/durable_file.h"
+#include "dannan/identity/node_identity.h"
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/environment.h"
+#include "dannan/test/fixtures/forged_certificate.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/recording_sink.h"
@@ -1685,6 +1688,40 @@ NodeConfig certified(test::RootPorts& root, const std::filesystem::path& state, 
   out.ca_certificate = ca.certificate();
   out.certificate = ca.issue(id, key, static_cast<uint64_t>(id.bytes[0]) + 1, contract::SystemWallClock().unix_ms() - 1000);
   return out;
+}
+
+// Condition (a) of the 0.16.0 design, section 3: node zero names a listener's revocation, so a node
+// whose id is zero, holding a certificate its CA signed naming zero, refuses to start.
+TEST(Node, ANodeCertifiedAsNodeZeroIsRefused) {
+  Io io;
+  test::TempDir dir;
+  const SuiteCa ca(io.crypto.suite(), a_minute_ago());
+  const auto state = dir.path() / "zero";
+  identity::durable_create_directories(state, 0777, io.root.files());
+  identity::durable_replace_file(state / "node-id", std::string(32, '0') + "\n", io.root.files());
+  // certified() makes the custody and reads the id; its own issue is refused for zero, so its
+  // certificate is replaced by one forged as a CA holding its key could.
+  const auto& suite = io.root.suite();
+  const identity::NodeId zero;
+  ASSERT_EQ(identity::load_node_id(state, io.root.files()), zero);
+  const auto source = identity::KeySource::typed_passphrase(
+      [] {
+        const std::string p = "node";
+        return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
+      },
+      identity::Argon2Costs{1024, 1, 1});
+  (void)identity::KeyCustody::create(io.root.files(), state, source, suite);
+  const auto key = identity::KeyCustody::open(io.root.files(), state, source, suite).public_key();
+  auto zero_config = config(state, std::nullopt, {});
+  zero_config.custody = source;
+  zero_config.ca_certificate = ca.certificate();
+  zero_config.certificate = test::forged_node_certificate(ca.key, ca.certificate(), zero, key, 3, a_minute_ago(), std::chrono::hours(24));
+  try {
+    Node refused(io.context, io.root.ports(), zero_config);
+    ADD_FAILURE() << "a node certified as node zero was made";
+  } catch (const std::invalid_argument& error) {
+    EXPECT_NE(std::string(error.what()).find("node zero"), std::string::npos) << error.what();
+  }
 }
 
 // Certificates end to end: nodes holding only certificates form a

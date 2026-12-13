@@ -292,6 +292,19 @@ bool Revocation::covers(const Certificate& certificate) const {
   return named && *named == node && (serial == 0 || serial == certificate.serial());
 }
 
+bool Revocation::covers(const Certificate& certificate, const Certificate& issuing_ca) const {
+  if (node != NodeId()) return covers(certificate);
+  // A listener's revocation (the 0.16.0 design, section 3): the serial of a leaf that names no
+  // node, is no CA, and that this CA signed, unaltered. Serials are unique only within a CA.
+  if (serial == 0 || certificate.node_id() || certificate.is_ca() || certificate.serial() != serial) return false;
+  X509* leaf = certificate.native_handle();
+  X509* ca = issuing_ca.native_handle();
+  EVP_PKEY* key = X509_get0_pubkey(ca);
+  const bool issued = key && X509_check_issued(ca, leaf) == X509_V_OK && X509_verify(leaf, key) == 1;
+  ERR_clear_error();
+  return issued;
+}
+
 bool verify_revocation(const Revocation& revocation, const Certificate& ca) noexcept {
   try {
     const auto key = ca.public_key();
@@ -366,6 +379,8 @@ CertificateAuthority::CertificateAuthority(SigningKey key, Certificate certifica
 
 Certificate CertificateAuthority::issue(const NodeId& node, std::span<const uint8_t> public_key, uint64_t serial, uint64_t now_unix_ms,
                                         std::chrono::hours validity) const {
+  // Node zero names a listener's revocation (the 0.16.0 design, section 3), so it is no node's id.
+  if (node == NodeId()) throw std::invalid_argument("node zero is no node's id");
   const unsigned char* cursor = public_key.data();
   Pkey subject_key(d2i_PUBKEY(nullptr, &cursor, static_cast<long>(public_key.size())), EVP_PKEY_free);
   if (!subject_key || cursor != public_key.data() + public_key.size() || !algorithm_of_public_key(public_key))
@@ -391,6 +406,7 @@ Certificate CertificateAuthority::issue(const NodeId& node, std::span<const uint
 }
 
 Revocation CertificateAuthority::revoke(const NodeId& node, uint64_t serial, uint64_t now_unix_ms, std::string reason) const {
+  if (node == NodeId() && serial == 0) throw std::invalid_argument("a listener's revocation names its serial");
   Revocation out{node, serial, now_unix_ms, std::move(reason), {}};
   out.signature = _key.sign(unsigned_revocation(out));
   return out;

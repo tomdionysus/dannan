@@ -163,7 +163,7 @@ integration:
       - CMake 3.24 or later, Boost 1.92.0 exactly, OpenSSL 3.5 or later, yaml-cpp and zlib.
   - kind: command-line
     name: Manage a cluster's certificates
-    description: Make a cluster's certificate authority, issue and revoke its nodes' certificates, and seal a node's key.
+    description: Make a cluster's certificate authority, issue and revoke its nodes' certificates and its services' TLS (listener) certificates, and seal a node's key.
     use_when: You operate a cluster that proves its nodes by certificate.
     interfaces: [Operator tools]
     entry_point: docs/man/dannan-ca.1
@@ -294,7 +294,7 @@ interfaces:
     description: >-
       Accepts and opens TCP and TLS streams in C++, with certificates chosen by
       name and reloaded, client certificates, the PROXY protocol and limits on
-      callers.
+      callers; a client may check the server's certificate against revocations.
     specification:
       - path: dannan/listen/listener.h
         authority: normative
@@ -352,8 +352,8 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc5280
     relationship: uses
     conformance: >-
-      Node certificates are ML-DSA-65 and issued directly by the cluster's
-      authority. Revocations are Dannan's own signed records, not CRLs.
+      Node and listener certificates are ML-DSA-65 and issued directly by the
+      cluster's authority. Revocations are Dannan's own signed records, not CRLs.
   - name: X25519
     title: Elliptic Curves for Security
     publisher: IETF

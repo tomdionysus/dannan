@@ -28,8 +28,14 @@ a member.
 Or by **certificates**: the cluster's CA (`dannan-ca`) issues each node a certificate over
 its own key, naming its id. The node's private key never leaves its **key custody**
 (`cluster.custody.*`), sealed under a systemd credential or a passphrase. A revoked certificate is
-refused everywhere once the revocation has spread. A cluster can move from the key to
+refused everywhere once the revocation has spread. Node zero (the all-zero id) is no node's:
+a certificate naming it is never issued, loaded or accepted. A cluster can move from the key to
 certificates while running, with both accepted meanwhile (`use_cluster_key`).
+
+The same CA can certify a service's TLS port (`dannan-ca issue-listener`): a certificate that
+names no node, so it never joins a cluster, and lets the cluster's own clients trust the port
+through the CA alone. It is revoked by its serial (`dannan-ca revoke --serial N`, no `--node`); a
+client wires its revocations into `listen::ClientTls::revoked` and refuses a revoked server.
 
 Both are proofs within wire version 3, the only one 0.15.0 speaks. A node of 0.14 or earlier cannot talk
 to one of 0.15.0, so every node of a cluster stops and restarts together (docs/upgrading.md).

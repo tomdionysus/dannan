@@ -211,6 +211,18 @@ dannan-ca revoke --dir ./ca --passphrase-env CA_PASS --node <node id> \
 dannan-node ... --cluster-identity-revocations revocation.bin
 ```
 
+A service's TLS port can carry a certificate from the same CA, so that
+the cluster's own clients need no outside CA. It names no node, so it
+cannot join a cluster; revoke it by its serial alone:
+
+```
+dannan-ca issue-listener --dir ./ca --passphrase-env CA_PASS \
+  --dns admin.example.net --ip 192.0.2.9 --out ./admin-tls
+#   ./admin-tls/cert.pem, ./admin-tls/key.pem (0600); stderr says the serial
+dannan-ca revoke --dir ./ca --passphrase-env CA_PASS --serial <serial> \
+  --reason "key rotated" --out listener-revocation.bin
+```
+
 ## Build from source
 
 Dannan needs a C++20 compiler, CMake 3.24 or later, Boost 1.92.0 exactly (headers

@@ -33,6 +33,10 @@
 // connecting out over TCP or TLS, handing up the same Stream an accepted
 // connection is, so a protocol's framing serves both ends. Asked by Lir (its
 // client library), Lugh (its publisher and HTTPS exchange) and Mimir.
+namespace dannan::identity {
+class Certificate;
+}
+
 namespace dannan::listen {
 
 struct ListenerShared;
@@ -125,6 +129,11 @@ struct DANNAN_API ClientTls {
   bool allow_rsa = false;
   // Offered in order; the server's choice is Stream::alpn().
   std::vector<std::string> alpn;
+  // Asked of the server's leaf once its chain is trusted: true refuses it as revoked, naming
+  // its serial, and a throw refuses it with the reason (the 0.16.0 design, section 3: a stack
+  // client wires its RevocationStore here). Empty: nothing is asked. Called on the connection's
+  // strand, during the handshake.
+  std::function<bool(const identity::Certificate&)> revoked;
 };
 
 struct DANNAN_API ConnectorConfig {

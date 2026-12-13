@@ -185,6 +185,8 @@ class DANNAN_API X509Certificates final : public Certificates {
                                    std::span<const uint8_t> node_public_key, uint64_t serial, const Validity& validity) const override;
   identity::Certificate self_signed(const Signer& signer, const Secret& key, const std::string& subject, const std::vector<AltName>& names, uint64_t serial,
                                     const Validity& validity) const override;
+  identity::Certificate issue_listener(const Signer& signer, const Secret& ca_key, const identity::Certificate& ca, std::span<const uint8_t> public_key,
+                                       const std::string& subject, const std::vector<AltName>& names, uint64_t serial, const Validity& validity) const override;
   identity::Revocation revoke(const Signer& signer, const Secret& ca_key, const identity::NodeId& node, uint64_t serial, uint64_t now_unix_ms,
                               std::string reason) const override;
   std::string check_node(const Verifier& verifier, const identity::Certificate& node, const identity::Certificate& ca, uint64_t now_unix_ms) const override;

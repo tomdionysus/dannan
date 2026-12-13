@@ -27,12 +27,30 @@ dannan-ca \- a Dannan cluster's certificate authority
 .RB [ \-\-days
 .IR N ]
 .br
+.B dannan-ca issue-listener
+.B \-\-dir
+.I DIR
+.I KEY
+.RB ( \-\-dns
+.IR NAME " | " \-\-ip
+.IR ADDR )...
+.B \-\-out
+.I OUTDIR
+.RB [ \-\-name
+.IR CN ]
+.RB [ \-\-key
+.IR FILE ]
+.RB [ \-\-serial
+.IR N ]
+.RB [ \-\-days
+.IR N ]
+.br
 .B dannan-ca revoke
 .B \-\-dir
 .I DIR
 .I KEY
-.B \-\-node
-.I ID
+.RB [ \-\-node
+.IR ID ]
 .RB [ \-\-serial
 .IR N ]
 .B \-\-reason
@@ -70,6 +88,25 @@ as
 .B dannan-node \-\-show-identity
 printed them. The serial is random unless given.
 .TP
+.B issue-listener
+Writes a certificate for a service's TLS port to
+.IR OUTDIR /cert.pem,
+over a new ML-DSA-65 key written to
+.IR OUTDIR /key.pem
+(mode 0600), or over the key in
+.I FILE
+(PKCS#8 PEM) so that a renewal keeps it. The certificate names no node, is not
+a CA, carries serverAuth, and has each
+.B \-\-dns
+and
+.B \-\-ip
+given (each may repeat) as its subjectAltName; its common name is
+.IR CN ,
+or the first name given. A client that trusts the cluster's CA then needs no
+outside CA. The serial is random unless given, and is never 0; it is printed,
+for
+.BR revoke .
+.TP
 .B revoke
 Writes a revocation of node
 .IR ID 's
@@ -81,7 +118,12 @@ for
 .B dannan-node \-\-revocations
 .I FILE
 on any node. With no serial, or serial 0, every certificate of the node is
-revoked.
+revoked. Without
+.BR \-\-node ,
+it revokes the listener certificate with serial
+.IR N ,
+which must be given; it matches only a listener certificate this CA issued.
+A client given the revocations refuses a server presenting it.
 .TP
 .B show
 Says what a certificate (PEM) or a revocation file holds.

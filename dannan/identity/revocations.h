@@ -29,13 +29,19 @@ class DANNAN_API RevocationStore {
  public:
   /// Persisted at `at` (its file system outlives the store); empty, nothing persisted. A file that
   /// cannot be read, or holds a revocation the CA did not sign, is refused (std::runtime_error): a
-  /// revocation silently lost is a node silently let back in.
-  RevocationStore(const crypto::Certificates& certificates, const crypto::Verifier& verifier, Certificate ca, storage::Location at = {});
+  /// revocation silently lost is a node silently let back in. An absent file is none held, or with
+  /// Absent::refused is refused as one that cannot be read: a tool that names its revocations file
+  /// is never quietly given none (the 0.16.0 design, section 3, condition (d)).
+  enum class Absent { empty, refused };
+  RevocationStore(const crypto::Certificates& certificates, const crypto::Verifier& verifier, Certificate ca, storage::Location at = {},
+                  Absent absent = Absent::empty);
 
   // Keeps those the CA signed and this store did not hold; the ones kept,
   // for the caller to act on (close the revoked node's sessions) and pass
   // on. Persists before returning when any was kept.
   std::vector<Revocation> add(const std::vector<Revocation>& revocations);
+  // Whether a revocation held covers `certificate`, a listener's leaf only when this store's CA
+  // issued it (Revocation::covers with the CA).
   bool revoked(const Certificate& certificate) const;
   std::vector<Revocation> all() const;
 

@@ -982,6 +982,8 @@ identity::Certificate X509Certificates::issue_node(const Signer& signer, const S
   required_x509_signature(signer);
   if (!ca.is_ca()) throw std::invalid_argument("not a CA's certificate");
   if (signer.public_key(ca_key) != ca.public_key()) throw std::invalid_argument("the key is not the CA certificate's");
+  // Node zero names a listener's revocation (the 0.16.0 design, section 3), so it is no node's id.
+  if (node == identity::NodeId()) throw std::invalid_argument("node zero is no node's id");
   const auto id = identity::to_string(node);
   auto x509 = unsigned_certificate(serial, validity, id, node_public_key);
   if (X509_set_issuer_name(x509.get(), X509_get_subject_name(ca.native_handle())) != 1) throw std::runtime_error("cannot make a node certificate");
@@ -1006,8 +1008,29 @@ identity::Certificate X509Certificates::self_signed(const Signer& signer, const 
   return signed_through(x509.get(), signer, key);
 }
 
+identity::Certificate X509Certificates::issue_listener(const Signer& signer, const Secret& ca_key, const identity::Certificate& ca,
+                                                       std::span<const uint8_t> public_key, const std::string& subject, const std::vector<AltName>& names,
+                                                       uint64_t serial, const Validity& validity) const {
+  required_x509_signature(signer);
+  // Serial zero would make its revocation (node zero, serial zero) one that is refused.
+  if (serial == 0) throw std::invalid_argument("a listener's certificate needs a serial other than zero");
+  if (names.empty()) throw std::invalid_argument("a listener's certificate needs a name to be checked against");
+  if (!ca.is_ca()) throw std::invalid_argument("not a CA's certificate");
+  if (signer.public_key(ca_key) != ca.public_key()) throw std::invalid_argument("the key is not the CA certificate's");
+  auto x509 = unsigned_certificate(serial, validity, subject, public_key);
+  if (X509_set_issuer_name(x509.get(), X509_get_subject_name(ca.native_handle())) != 1) throw std::runtime_error("cannot make a listener's certificate");
+  add_extension(x509.get(), NID_basic_constraints, "critical,CA:FALSE");
+  add_extension(x509.get(), NID_key_usage, "critical,digitalSignature");
+  add_extension(x509.get(), NID_ext_key_usage, "serverAuth");
+  add_alt_names(x509.get(), names);
+  add_subject_key_id(x509.get());
+  add_authority_key_id(x509.get(), ca.native_handle());
+  return signed_through(x509.get(), signer, ca_key);
+}
+
 identity::Revocation X509Certificates::revoke(const Signer& signer, const Secret& ca_key, const identity::NodeId& node, uint64_t serial, uint64_t now_unix_ms,
                                               std::string reason) const {
+  if (node == identity::NodeId() && serial == 0) throw std::invalid_argument("a listener's revocation names its serial");
   identity::Revocation out{node, serial, now_unix_ms, std::move(reason), {}};
   out.signature = signer.sign(ca_key, unsigned_revocation(out));
   return out;
@@ -1025,6 +1048,7 @@ std::string X509Certificates::check_node(const Verifier& verifier, const identit
   try {
     if (node.is_ca()) return "a CA's certificate is no node's";
     if (!node.node_id()) return "the certificate names no node";
+    if (*node.node_id() == identity::NodeId()) return "the certificate names node zero, which is no node";
     if (X509_check_issued(ca.native_handle(), node.native_handle()) != X509_V_OK || !signature_holds(verifier, nid, node, ca.public_key()))
       return "the certificate was not issued by this cluster's CA";
     if (now_unix_ms < node.not_before_unix_ms()) return "the certificate is not valid yet";

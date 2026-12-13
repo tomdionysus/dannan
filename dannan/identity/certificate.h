@@ -121,7 +121,8 @@ DANNAN_API int verify_without_rsa(int preverified, x509_store_ctx_st* context) n
 
 // A revocation the CA signed: the node, the certificate serial (zero: every
 // certificate of that node), when and why. Grow-only, gossiped, checked at
-// every certificate handshake.
+// every certificate handshake. Node zero names a listener's leaf by its serial
+// (never zero), and is no node's id (the 0.16.0 design, section 3).
 struct DANNAN_API Revocation {
   NodeId node;
   uint64_t serial = 0;
@@ -129,7 +130,11 @@ struct DANNAN_API Revocation {
   std::string reason;
   Bytes signature;
 
+  // A node's certificate this revocation names; never a listener's leaf.
   bool covers(const Certificate& certificate) const;
+  // As above for a node's revocation; a listener's revocation covers the leaf of its serial
+  // that names no node, is no CA, and `issuing_ca` signed.
+  bool covers(const Certificate& certificate, const Certificate& issuing_ca) const;
   bool operator==(const Revocation&) const = default;
 };
 

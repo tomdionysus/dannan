@@ -25,6 +25,7 @@
 #include "dannan/crypto/certificates.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/certificate.h"
+#include "dannan/test/fixtures/forged_certificate.h"
 
 namespace dannan::crypto {
 namespace {
@@ -533,6 +534,109 @@ TEST(CryptoOpensslCertificates, RefusesWhatCannotBeIssued) {
   };
   EXPECT_EQ(certificates.check_node(UnknownVerifier(), node, cluster.ca, now_ms), "the verifier's algorithm has no X.509 identifier here");
   EXPECT_FALSE(certificates.verify_revocation(UnknownVerifier(), certificates.revoke(signer, cluster.ca_key, cluster.node, 0, now_ms, ""), cluster.ca));
+}
+
+// The 0.16.0 design, section 3: a listener's leaf, signed by the cluster CA for a service's TLS port,
+// so the stack's own clients trust the cluster CA and no outside one.
+const std::vector<AltName> listener_names{{AltName::Kind::dns, "admin.example.net"}, {AltName::Kind::ip, "192.0.2.9"}};
+
+Certificate listener_leaf(const Cluster& cluster, uint64_t serial) {
+  return cluster.certificates.issue_listener(cluster.scheme.signer, cluster.ca_key, cluster.ca, cluster.scheme.signer.public_key(cluster.node_key), "admin",
+                                             listener_names, serial, year);
+}
+
+TEST(CryptoOpensslCertificates, IssuesAListenerCertificateItsCaSigns) {
+  const Cluster cluster(alg::ml_dsa_65);
+  const auto leaf = listener_leaf(cluster, 77);
+  EXPECT_FALSE(leaf.is_ca());
+  EXPECT_FALSE(leaf.node_id());
+  EXPECT_EQ(leaf.subject(), "CN=admin");
+  EXPECT_EQ(leaf.serial(), 77u);
+  EXPECT_EQ(leaf.public_key(), cluster.scheme.signer.public_key(cluster.node_key));
+  EXPECT_EQ(signature_nid(leaf), NID_ML_DSA_65);
+  EXPECT_TRUE(openssl_verifies(leaf, cluster.ca.public_key()));
+  EXPECT_EQ(X509_check_issued(cluster.ca.native_handle(), leaf.native_handle()), X509_V_OK);
+  EXPECT_EQ(leaf.alt_names(), listener_names);
+  EXPECT_EQ(X509_check_host(leaf.native_handle(), "admin.example.net", 0, 0, nullptr), 1);
+  EXPECT_EQ(X509_check_host(leaf.native_handle(), "other.example.net", 0, 0, nullptr), 0);
+  EXPECT_EQ(X509_check_ip_asc(leaf.native_handle(), "192.0.2.9", 0), 1);
+  EXPECT_EQ(X509_get_key_usage(leaf.native_handle()), static_cast<uint32_t>(KU_DIGITAL_SIGNATURE));
+  EXPECT_EQ(X509_get_extended_key_usage(leaf.native_handle()), static_cast<uint32_t>(XKU_SSL_SERVER));
+  auto* constraints = static_cast<BASIC_CONSTRAINTS*>(X509_get_ext_d2i(leaf.native_handle(), NID_basic_constraints, nullptr, nullptr));
+  ASSERT_NE(constraints, nullptr);
+  EXPECT_FALSE(constraints->ca);
+  BASIC_CONSTRAINTS_free(constraints);
+  ASSERT_NE(X509_get0_authority_key_id(leaf.native_handle()), nullptr);
+  EXPECT_EQ(octets(X509_get0_authority_key_id(leaf.native_handle())), octets(X509_get0_subject_key_id(cluster.ca.native_handle())));
+  EXPECT_EQ(octets(X509_get0_subject_key_id(leaf.native_handle())), rfc7093_key_id(leaf));
+  // It is no node's certificate.
+  EXPECT_EQ(cluster.certificates.check_node(cluster.scheme.verifier, leaf, cluster.ca, now_ms), "the certificate names no node");
+}
+
+TEST(CryptoOpensslCertificates, RefusesWhatCannotBeIssuedAsAListener) {
+  const Cluster cluster(alg::ml_dsa_65);
+  const auto& certificates = cluster.certificates;
+  const auto& signer = cluster.scheme.signer;
+  const auto key = signer.public_key(cluster.node_key);
+  // Serial zero, which a listener revocation cannot name.
+  EXPECT_THROW(certificates.issue_listener(signer, cluster.ca_key, cluster.ca, key, "admin", listener_names, 0, year), std::invalid_argument);
+  // No names: a leaf no client could check.
+  EXPECT_THROW(certificates.issue_listener(signer, cluster.ca_key, cluster.ca, key, "admin", {}, 1, year), std::invalid_argument);
+  // A certificate that is not a CA's, and a key that is not the CA's.
+  EXPECT_THROW(certificates.issue_listener(signer, cluster.ca_key, cluster.issue(), key, "admin", listener_names, 1, year), std::invalid_argument);
+  EXPECT_THROW(certificates.issue_listener(signer, cluster.node_key, cluster.ca, key, "admin", listener_names, 1, year), std::invalid_argument);
+  // An IP name that is not an address, and a key that is no SubjectPublicKeyInfo.
+  EXPECT_THROW(certificates.issue_listener(signer, cluster.ca_key, cluster.ca, key, "admin", {{AltName::Kind::ip, "nowhere"}}, 1, year), std::invalid_argument);
+  EXPECT_THROW(certificates.issue_listener(signer, cluster.ca_key, cluster.ca, Bytes{1, 2, 3}, "admin", listener_names, 1, year), std::invalid_argument);
+  EXPECT_THROW(certificates.issue_listener(UnknownSigner(), Secret(), cluster.ca, key, "admin", listener_names, 1, year), std::invalid_argument);
+}
+
+// Condition (a): node zero names a listener's revocation, so it is never a node's id. Not issued,
+// and not accepted when a certificate naming it is made some other way.
+TEST(CryptoOpensslCertificates, NodeZeroIsNeitherIssuedNorAccepted) {
+  const Cluster cluster(alg::ml_dsa_65);
+  const NodeId zero;
+  const auto key = cluster.scheme.signer.public_key(cluster.node_key);
+  EXPECT_THROW(cluster.certificates.issue_node(cluster.scheme.signer, cluster.ca_key, cluster.ca, zero, key, 7, year), std::invalid_argument);
+  const auto forged = test::forged_node_certificate(cluster.ca_key, cluster.ca, zero, key, 7, now_ms, std::chrono::hours(24));
+  ASSERT_EQ(forged.node_id(), zero);
+  ASSERT_TRUE(openssl_verifies(forged, cluster.ca.public_key()));
+  EXPECT_EQ(cluster.certificates.check_node(cluster.scheme.verifier, forged, cluster.ca, now_ms), "the certificate names node zero, which is no node");
+  // The forger makes what the checks accept, so the refusal is zero's.
+  const auto named = test::forged_node_certificate(cluster.ca_key, cluster.ca, cluster.node, key, 7, now_ms, std::chrono::hours(24));
+  EXPECT_EQ(cluster.certificates.check_node(cluster.scheme.verifier, named, cluster.ca, now_ms), "");
+}
+
+TEST(CryptoOpensslCertificates, AListenerRevocationNamesASerial) {
+  const Cluster cluster(alg::ml_dsa_65);
+  EXPECT_THROW(cluster.certificates.revoke(cluster.scheme.signer, cluster.ca_key, NodeId(), 0, now_ms, "every listener"), std::invalid_argument);
+  const auto revocation = cluster.certificates.revoke(cluster.scheme.signer, cluster.ca_key, NodeId(), 77, now_ms, "admin key lost");
+  EXPECT_EQ(revocation.node, NodeId());
+  EXPECT_EQ(revocation.serial, 77u);
+  EXPECT_TRUE(cluster.certificates.verify_revocation(cluster.scheme.verifier, revocation, cluster.ca));
+}
+
+// Condition (c): the issuer check lives in covers() itself. Without the issuing CA a listener
+// revocation matches nothing; with it, only that CA's leaf of that serial.
+TEST(CryptoOpensslCertificates, AListenerRevocationCoversOnlyItsCasLeaf) {
+  const Cluster cluster(alg::ml_dsa_65);
+  const Cluster other(alg::ml_dsa_65);
+  const auto leaf = listener_leaf(cluster, 77);
+  const auto revocation = cluster.certificates.revoke(cluster.scheme.signer, cluster.ca_key, NodeId(), 77, now_ms, "admin key lost");
+  EXPECT_FALSE(revocation.covers(leaf));
+  EXPECT_TRUE(revocation.covers(leaf, cluster.ca));
+  // Another serial, another CA's leaf of the same serial and subject, a node's certificate of that
+  // serial, the CA itself, and the leaf with its signature altered.
+  EXPECT_FALSE(revocation.covers(listener_leaf(cluster, 78), cluster.ca));
+  EXPECT_FALSE(revocation.covers(listener_leaf(other, 77), cluster.ca));
+  EXPECT_FALSE(revocation.covers(cluster.issue(77), cluster.ca));
+  const auto of_ca = cluster.certificates.revoke(cluster.scheme.signer, cluster.ca_key, NodeId(), cluster.ca.serial(), now_ms, "x");
+  EXPECT_FALSE(of_ca.covers(cluster.ca, cluster.ca));
+  EXPECT_FALSE(revocation.covers(Certificate::from_der(flipped(leaf.der(), 10)), cluster.ca));
+  // A node's revocation reads as before with the CA given, and never covers a listener's leaf.
+  const auto node_revocation = cluster.certificates.revoke(cluster.scheme.signer, cluster.ca_key, cluster.node, 0, now_ms, "lost");
+  EXPECT_TRUE(node_revocation.covers(cluster.issue(77), cluster.ca));
+  EXPECT_FALSE(node_revocation.covers(leaf, cluster.ca));
 }
 
 }  // namespace
