@@ -47,7 +47,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
-  the signing alert. **Waiting on the maintainer:** the apt upload.
+  the signing alert. The maintainer signed it (local InRelease 13:53:25Z), but at 13:55Z the server still served the 11:09:30Z index and 404 for the 0.15.0 debs: the copy to the server is not done. Consumers are told not to move; the coordinating session has asked the maintainer to send the copy and will say when. Then the full served check.
 - **Next, in order:**
   1. When the maintainer has uploaded: check the served packages as Dagda did for 0.8.5: InRelease, every deb against the index and the
      staging, and the dev package installing on both architectures (the coordinating session asked). Then tell the consumers.
