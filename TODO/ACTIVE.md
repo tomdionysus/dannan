@@ -71,7 +71,9 @@ Commit and push as required.").**
   StaticSite from disk is accepted on storage::FileSystem (Decisions, 2026-12-13), and is being written in build/wt-capacity
   (at 19:40Z code written, unbuilt: Entry::modified_ns in file_system.h/.cpp and the sim Disk (a logical clock, touch on
   create, write, truncate); the StaticSite tests rewritten for the new constructor plus eight new ones; FaultingFileSystem
-  `reading_files`/`from_offset` and StaticSite itself still to write. Earlier, the storage tests, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
+  `reading_files`/`from_offset` written (a FaultingFile wrapper whose read_at refuses past the offset); StaticSite rewritten
+  (a listing under a mutex, reload(), an LRU cache of small files, large files streamed by Exchange::begin/write/end).
+  Next: the docs (CHANGELOG, LLMS.yaml, the guide), then red and green builds on the cluster. Earlier, the storage tests, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
   PosixFileSystemTime.TheModificationTimeIsTheDevicesToTheNanosecond, SimulatedDisk.EachChangeToAFileMovesItsModificationTimeOn,
   FaultingFileSystem.AReadOfAnOpenFileFailsPastItsOffset and .EveryOperationLeavesAnOpenFilesReadsAlone; the StaticSite
   tests next). The worked design, tests first:
