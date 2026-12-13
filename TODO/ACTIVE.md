@@ -52,8 +52,9 @@ Commit and push as required.").**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad)
      and ci.yml (466bb452). In progress: `build/wt-stepped` (`feature/stepped-time-waits`): `SteppedTime::await_watchers` and
      `await_reads` and two tests in contract_test.cpp; red seen (2 of 2 new fail against `build/stepped-stub.h`, 3 old pass) on build-3
-     (`/root/dannan-0150-gate/build/signed-char`, script `/root/dannan-hold-run.sh <filter>`); green next, then Mimir retires TellingTime.
-     Then the peer-learned address (design section 4), `dannan-ca issue-listener`, the two-certificate listener, the admin kit.
+     (`/root/dannan-0150-gate/build/signed-char`, script `/root/dannan-hold-run.sh <filter>`); green: SteppedTime.* 5 of 5; next the suites using SteppedTime once, then land, then Mimir retires TellingTime.
+     Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the
+     remote at server.cpp:200, the dial-back caller at node.cpp:2098, `PublicConnectivity::refresh_locked` connectivity.cpp:219), `dannan-ca issue-listener`, the two-certificate listener, the admin kit.
      No 0.16.0 tag without the coordinating session's fresh yes.
   2. The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
      pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
@@ -371,6 +372,12 @@ once they are on apt.
 
 ## Decisions
 
+- **The peer-learned address is asked over a fresh dial (the maintainer, 2026-12-13):** a peer sees a node's real source address
+  only on a connection the node opened; two peers share one control session, so for one of them the peer dialled and sees only the
+  address it dialled, and the design's two-node test (zero lookups) would fail. The asker sends "the address you see" on a short
+  connection it dials itself, as the dial-back probe does, and the peer answers with that connection's source address. Still a new
+  request type, as designed; the handshake is unchanged. Rejected: carrying it in the handshake (changes the handshake), counting only
+  answers on accepted sessions (a node only ever dialled would fall back to checkip).
 - **Versions wait for the coordinating session's yes (the maintainer, relayed 2026-12-13: less version churn):** no tag,
   version bump, release, package build or staging, or announcement of a version without asking it first and waiting for a fresh
   yes, given when the work is done; that includes versions already planned or approved (0.16.0, any 0.15.x). Feature branches,
