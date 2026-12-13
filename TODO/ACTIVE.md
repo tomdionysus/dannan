@@ -362,9 +362,9 @@ two moves out of one set that each hold one acceptor block each other.
 2. **Aonbharr's requests**, in order, each with a design note first. The full list is
    `../aonbharr/TODO/2026-12-06-requests.md`, section "Dannan". All in 0.16.0 (Aonbharr is a dependant under the
    capability principle). Costs sent to the coordinating session 2026-12-13: D3 5 days, D2 2, D1 3, D12 1, D13 2, D14 with
-   readiness and counter 3, D5 3 (needs zlib approved: asked, recommended), D8 two to three weeks; about 6 to 7 weeks in all.
+   readiness and counter 3, D5 3, D8 two to three weeks; about 6 to 7 weeks in all.
    Order ruled by the coordinating session (2026-12-13): after the admin kit, D3, D2, D1, D12, D13, D14, D5, D8 last (Aonbharr's
-   large files also wait on Dagda's G1/G2; reopened only if Aonbharr reports a block). zlib approved by the maintainer for D5
+   large files also wait on Dagda's G1/G2; reopened only if Aonbharr reports a block). D5 uses Dannan's existing zlib wrapper
    (gzip and deflate; brotli and zstd only if Aonbharr asks).
    - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. A read answers
      `contract::Outcome<Bytes>`, and empty means the end.
@@ -438,8 +438,9 @@ once they are on apt.
 
 ## Decisions
 
-- **zlib is a dependency, for content coding only (the maintainer, through the coordinating session, 2026-12-13):** gzip and
-  deflate for Aonbharr's D5; brotli and zstd only if Aonbharr asks. Reason: hand-written deflate is weeks for no gain.
+- **Content coding uses zlib (the maintainer, through the coordinating session, 2026-12-13):** gzip and deflate for Aonbharr's
+  D5, on the `dannan/encoding/zlib` wrapper Dannan already has (zlib was a dependency already; the ask for approval was
+  needless, and corrected with the coordinating session). Brotli and zstd only if Aonbharr asks.
 - **No sign-in by pasting a token into a page (the maintainer, through the coordinating session, 2026-12-13):** "You never
   sign in by pasting a token in a webpage - this is a hard rule everywhere for everything." Any Dannan web surface offering
   it is reported to the coordinating session and removed. Dannan has none; bearer tokens made by `dannan-admin token` are for
