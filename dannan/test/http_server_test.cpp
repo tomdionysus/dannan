@@ -31,11 +31,18 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/http/head.h"
 #include "dannan/http/server.h"
 #include "dannan/listen/listener.h"
 #include "dannan/listen/memory.h"
 #include "dannan/status/readiness.h"
 #include "dannan/test/fixtures/recording_sink.h"
+
+namespace {
+// These wait on real time and read the real wall clock, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+const dannan::contract::SystemWallClock real_wall;
+}  // namespace
 
 namespace dannan::http {
 namespace {
@@ -69,14 +76,19 @@ listen::ListenerConfig plain() {
 // A server on a plain listener of its own.
 struct Served {
   Io io;
-  listen::StreamListener listener{io.context, plain()};
+  listen::StreamListener listener{io.context, plain(), &real_time};
   std::unique_ptr<Server> server;
   Served(Router router, ServerOptions options = {}, status::Readiness* readiness = nullptr) {
-    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), readiness);
+    // A test that steps time sets it; the rest run on real time.
+    if (!options.time) options.time = &real_time;
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), readiness,
+                                      status::ScopedLogger(std::make_shared<status::NullSink>(), "http"));
     server->serve(listener);
   }
   Served(Router router, status::ScopedLogger logger) {
-    server = std::make_unique<Server>(io.context.get_executor(), ServerOptions{}, std::move(router), nullptr, std::move(logger));
+    ServerOptions options;
+    options.time = &real_time;
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), nullptr, std::move(logger));
     server->serve(listener);
   }
   ~Served() {
@@ -567,6 +579,31 @@ TEST(HttpServer, AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHan
   EXPECT_EQ(client.answer().result(), Status::accepted);
 }
 
+// An exchange keeps its own request's head, client and scheme: read after its answer, while the
+// connection's next request is in flight, it still names its own (0.14.1's review). The read is made
+// in the next request's handler, so the order is fixed.
+TEST(HttpServer, AnExchangeKeepsItsOwnHeadAfterItsAnswer) {
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  Router router;
+  router.add(Verb::get, "/held", [held](std::shared_ptr<Exchange> exchange) {
+    exchange->respond({});
+    *held = std::move(exchange);
+  });
+  router.add(Verb::get, "/next", [held](std::shared_ptr<Exchange> exchange) {
+    const auto& stale = **held;
+    Response seen;
+    seen.body = std::string(stale.head().target()) + " " + std::string(stale.head()["X-Mark"]) + " " + stale.scheme() + " " + stale.client().to_string();
+    held->reset();
+    exchange->respond(std::move(seen));
+  });
+  Served served(std::move(router));
+  Client client(served.port());
+  client.send(get("/held", "X-Mark: one\r\n"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  client.send(get("/next", "X-Mark: two\r\n"));
+  EXPECT_EQ(client.answer().body(), "/held one http 127.0.0.1");
+}
+
 TEST(HttpServer, AnExchangeCalledAfterItsAnswerTouchesNothingOfTheNextRequest) {
   auto held = std::make_shared<std::shared_ptr<Exchange>>();
   auto written = std::make_shared<std::promise<bool>>();
@@ -957,7 +994,7 @@ TEST(HttpServer, AnExchangeIsClosedAtItsTotalDeadlineThoughItProgresses) {
 // --- Health ------------------------------------------------------------------
 
 TEST(HttpServer, TheHealthRouteFollowsReadiness) {
-  status::Readiness readiness;
+  status::Readiness readiness(&real_wall);
   readiness.close_declarations();
   readiness.control_plane(true);
   Served served(Router{}, {}, &readiness);
@@ -1007,8 +1044,10 @@ TEST(HttpServer, StopClosesIdleConnectionsAndTellsWhenAllHaveGone) {
   Router router;
   router.add(Verb::get, "/", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
   Io io;
-  listen::StreamListener listener(io.context, plain());
-  Server server(io.context.get_executor(), {}, std::move(router));
+  listen::StreamListener listener(io.context, plain(), &real_time);
+  ServerOptions options;
+  options.time = &real_time;
+  Server server(io.context.get_executor(), std::move(options), std::move(router), nullptr, status::ScopedLogger(std::make_shared<status::NullSink>(), "http"));
   server.serve(listener);
   Client client(listener.port());
   client.send(get("/"));

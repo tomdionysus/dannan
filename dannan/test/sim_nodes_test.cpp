@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <boost/asio/post.hpp>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -22,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/contract/time_wait.h"
 #include "dannan/test/fixtures/sim/history.h"
 #include "dannan/test/fixtures/sim/linearizable.h"
 #include "dannan/test/fixtures/sim/models.h"
@@ -44,6 +46,110 @@ bool everyone_knows_everyone(SimNodes& nodes) {
   return true;
 }
 
+// The world's clocks and the waits on them (Lir, 2026-12-10). A wait ends at its simulated point,
+// not once that much real time has passed: an event far past the point is there in each test, for
+// the world to step to if nothing woke it sooner.
+TEST(SimClock, AWaitOnTheWorldsTimeEndsAtItsPoint) {
+  World world(1);
+  Time time(world);
+  const auto began = world.now_ms();
+  uint64_t fired = 0;
+  const auto wait = contract::TimeWait::start(world.io.get_executor(), time, time.now() + 5s, [&] { fired = world.now_ms(); });
+  world.after(60'000, [] {});
+  ASSERT_TRUE(world.run_until([&] { return fired != 0; }, 100));
+  EXPECT_EQ(fired, began + 5'000);
+  EXPECT_TRUE(wait->over());
+}
+
+// A node's clock runs fast or slow by its drift: the wait ends in the first of the world's
+// milliseconds at which that clock has reached the point.
+TEST(SimClock, AWaitOnADriftingClockEndsWhenThatClockReachesIt) {
+  for (const int64_t drift : {-200'000, -5'000, 0, 5'000, 200'000}) {
+    SCOPED_TRACE("drift " + std::to_string(drift));
+    World world(1);
+    NodeClock clock(world, 137, drift);
+    const auto at = clock.now() + 10s;
+    std::optional<contract::TimePoint> fired;
+    // The clock as each step begins: at the last one before the wait ended it was short of the point.
+    contract::TimePoint before = clock.now();
+    (void)contract::TimeWait::start(world.io.get_executor(), clock, at, [&] { fired = clock.now(); });
+    for (uint64_t ms = 1; ms <= 20'000; ++ms)
+      world.after(ms, [&] {
+        if (!fired && clock.now() < at) before = clock.now();
+      });
+    ASSERT_TRUE(world.run_until([&] { return fired.has_value(); }, 100'000));
+    EXPECT_GE(*fired, at);
+    EXPECT_LT(before, at);
+    EXPECT_LE(*fired - before, 2ms) << "a millisecond of the world's is at most two of this clock's";
+  }
+}
+
+// A clock stepped on by an operator brings every wait on it nearer by as much.
+TEST(SimClock, AClockSteppedOnBringsItsWaitsNearer) {
+  World world(1);
+  NodeClock clock(world, 0, 0);
+  const auto began = world.now_ms();
+  std::vector<std::pair<int, uint64_t>> fired;
+  const auto wait_on = [&](int name, std::chrono::seconds in) {
+    return contract::TimeWait::start(world.io.get_executor(), clock, clock.now() + in, [&, name] { fired.emplace_back(name, world.now_ms() - began); });
+  };
+  (void)wait_on(1, 5s);
+  (void)wait_on(2, 60s);
+  world.after(1'000, [&] { clock.step(10'000); });
+  world.after(100'000, [] {});
+  ASSERT_TRUE(world.run_until([&] { return fired.size() == 2; }, 100));
+  EXPECT_EQ(fired, (std::vector<std::pair<int, uint64_t>>{{1, 1'000}, {2, 50'000}}));
+}
+
+// What is cancelled leaves nothing in the world, which then has nothing left to step to; one wait's
+// end may cancel another due at the same moment.
+TEST(SimClock, ACancelledWaitLeavesNothingInTheWorld) {
+  World world(1);
+  NodeClock clock(world, 0, 0);
+  const auto began = world.now_ms();
+  int fired = 0;
+  const auto cancelled = contract::TimeWait::start(world.io.get_executor(), clock, clock.now() + 5s, [&] { ++fired; });
+  cancelled->cancel();
+  EXPECT_FALSE(world.run_until([] { return false; }, 100));
+  EXPECT_EQ(world.now_ms(), began);
+  EXPECT_EQ(fired, 0);
+  std::shared_ptr<contract::TimeWait> second;
+  const auto first = contract::TimeWait::start(world.io.get_executor(), clock, clock.now() + 1s, [&] {
+    ++fired;
+    second->cancel();
+  });
+  second = contract::TimeWait::start(world.io.get_executor(), clock, clock.now() + 2s, [&] { ++fired; });
+  EXPECT_FALSE(world.run_until([] { return false; }, 100));
+  EXPECT_EQ(world.now_ms(), began + 1'000);
+  EXPECT_EQ(fired, 1);
+}
+
+// A world that ends with waits still on a clock it keeps frees them, in whatever order they go: one
+// held by its clock alone, one by an event, one by a handler not yet run.
+TEST(SimClock, AWorldEndsWithWaitsOutstanding) {
+  const auto held = std::make_shared<int>(0);
+  {
+    World world(1);
+    const auto clock = std::make_shared<NodeClock>(world, 0, 0);
+    world.keep(clock);
+    const auto wait = [&] { return contract::TimeWait::start(world.io.get_executor(), *clock, clock->now() + 5s, [held] { ++*held; }); };
+    (void)wait();
+    world.after(10'000, [wait = wait()] { wait->cancel(); });
+    boost::asio::post(world.io, [wait = wait()] { wait->cancel(); });
+  }
+  EXPECT_EQ(held.use_count(), 1);
+  EXPECT_EQ(*held, 0);
+  // A clock that goes before its world leaves events that do nothing.
+  World world(1);
+  {
+    Time time(world);
+    (void)contract::TimeWait::start(world.io.get_executor(), time, time.now() + 5s, [held] { ++*held; });
+  }
+  EXPECT_EQ(held.use_count(), 1);
+  EXPECT_FALSE(world.run_until([] { return false; }, 100));
+  EXPECT_EQ(*held, 0);
+}
+
 TEST(SimNodes, FiveNodesJoinAndEveryOneKnowsEveryOther) {
   World world(1);
   NetworkFaults faults;
@@ -51,6 +157,77 @@ TEST(SimNodes, FiveNodesJoinAndEveryOneKnowsEveryOther) {
   faults.max_delay_ms = 20;
   SimNodes nodes(world, 5, faults);
   ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
+}
+
+// The partition design (2026-12-08), step 6: with NodeConfig::silent_vote_timeout set, a member
+// unheard for longer than it, counted from when it was last heard, loses its vote in this node's
+// reading until it is seen again; it stays in the roster. Off by default: silent is silent.
+struct SilentPair {
+  World world{11};
+  SimNodes nodes;
+  explicit SilentPair(std::optional<std::chrono::milliseconds> timeout) : nodes(world, 3, {}, 0, 0, false) {
+    nodes.configure = [timeout](size_t, NodeConfig& c) { c.silent_vote_timeout = timeout; };
+    nodes.start_all();
+    EXPECT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes) && reading().voting == 3; }, 2'000'000));
+  }
+  membership::Partition reading() { return nodes.node(0).context().nodes().partition(); }
+  void run_for(uint64_t ms) {
+    const auto until = world.now_ms() + ms;
+    world.run_until([&] { return world.now_ms() >= until; }, 20'000'000);
+  }
+};
+
+TEST(SimNodes, AMemberSilentPastTheTimeoutLosesItsVoteUntilSeen) {
+  SilentPair pair(10s);
+  // Step 8: a watcher hears each change of reading, of the voters, and of who is silent or departed.
+  std::vector<membership::Partition> heard;
+  const auto watching =
+      pair.nodes.node(0).context().nodes().watch_partition(pair.world.io.get_executor(), [&](membership::Partition side) { heard.push_back(std::move(side)); });
+  const auto was_heard = [&](auto&& match) { return std::any_of(heard.begin(), heard.end(), match); };
+  pair.nodes.stop(1);
+  pair.nodes.stop(2);
+  pair.run_for(9'000);
+  EXPECT_TRUE(was_heard([](const auto& side) { return side.reading == membership::Reading::minority && side.unreachable.size() == 2; }));
+  auto silent = pair.reading();
+  EXPECT_EQ(silent.reading, membership::Reading::minority) << "within the timeout, one of three";
+  EXPECT_EQ(silent.unreachable.size(), 2u);
+  pair.run_for(1'500);
+  auto gone = pair.reading();
+  EXPECT_EQ(gone.reading, membership::Reading::whole) << "past it, the two are departed";
+  EXPECT_EQ(gone.voting, 1u);
+  EXPECT_EQ(gone.departed, (std::vector<identity::NodeId>{std::min(pair.nodes.id(1), pair.nodes.id(2)), std::max(pair.nodes.id(1), pair.nodes.id(2))}));
+  EXPECT_EQ(gone.members, 3u) << "still members";
+  EXPECT_TRUE(was_heard([](const auto& side) { return side.reading == membership::Reading::whole && side.departed.size() == 2 && side.voting == 1; }));
+  pair.nodes.start(1);
+  ASSERT_TRUE(pair.world.run_until([&] { return pair.reading().voting == 2; }, 2'000'000)) << "seen again, it votes";
+  EXPECT_EQ(pair.reading().reading, membership::Reading::whole);
+  EXPECT_EQ(pair.reading().departed, (std::vector<identity::NodeId>{pair.nodes.id(2)}));
+  pair.run_for(100);  // the watcher's notice is posted after the reading changes
+  EXPECT_TRUE(was_heard([](const auto& side) { return side.voting == 2 && side.departed.size() == 1; }));
+  pair.nodes.node(0).context().nodes().unwatch_partition(watching);
+}
+
+TEST(SimNodes, TheSilenceTimeoutHoldsAcrossARestart) {
+  SilentPair pair(10s);
+  pair.nodes.stop(2);
+  pair.run_for(11'000);
+  ASSERT_EQ(pair.reading().voting, 2u);
+  pair.nodes.restart(0);
+  ASSERT_TRUE(pair.world.run_until([&] { return knows(pair.nodes.node(0), pair.nodes.id(1)); }, 2'000'000));
+  EXPECT_EQ(pair.reading().departed, (std::vector<identity::NodeId>{pair.nodes.id(2)})) << "last heard is kept with the roster";
+  EXPECT_EQ(pair.reading().reading, membership::Reading::whole);
+}
+
+TEST(SimNodes, WithNoSilenceTimeoutASilentMemberKeepsItsVote) {
+  SilentPair pair(std::nullopt);
+  pair.nodes.stop(1);
+  pair.nodes.stop(2);
+  pair.run_for(3'000);
+  EXPECT_EQ(pair.reading().reading, membership::Reading::minority) << "heard within dead_after and a health step, not after the exchanges' budget";
+  EXPECT_EQ(pair.reading().unreachable.size(), 2u);
+  pair.run_for(60'000);
+  EXPECT_EQ(pair.reading().reading, membership::Reading::minority);
+  EXPECT_EQ(pair.reading().voting, 3u);
 }
 
 // An ordered channel across the world (0.11.1, Lir's MQTT 5.0 ordered QoS 0): what arrives from
@@ -76,6 +253,31 @@ std::vector<uint64_t> ordered_across(bool in_order) {
   for (uint8_t i = 1; i <= 20; ++i) nodes.node(0).context().channels().publish("q0", "t", net::Bytes{i});
   world.run_until([] { return false; }, 2'000);
   return got;
+}
+
+// Lir's acknowledgement (2026-12-10): a subscription's interest pushed to every peer, one of them
+// not answering, is told at that peer's own bound, in the world's time, naming it slow.
+TEST(SimNodes, APushIsToldAtASilentPeersBoundInTheWorldsTime) {
+  World world(9);
+  SimNodes nodes(world, 5);
+  ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
+  nodes.node(0).context().channels().open("subs", net::Delivery::notify);
+  nodes.network().block(0, 4);
+  const auto began = world.now_ms();
+  std::optional<membership::Pushed> pushed;
+  uint64_t told = 0;
+  (void)nodes.node(0).context().channels().subscribe(
+      "subs", "", world.io.get_executor(), [](net::ChannelMessage) {}, 5s, net::PeerBound{500ms, 0}, world.io.get_executor(),
+      [&](membership::Pushed reached) {
+        pushed = std::move(reached);
+        told = world.now_ms() - began;
+      });
+  ASSERT_TRUE(world.run_until([&] { return pushed.has_value() || world.now_ms() > began + 20'000; }, 2'000'000));
+  ASSERT_TRUE(pushed) << "never told";
+  EXPECT_EQ(pushed->held.size(), 3u);
+  EXPECT_EQ(pushed->slow, (std::vector<identity::NodeId>{nodes.id(4)}));
+  EXPECT_TRUE(pushed->missed.empty());
+  EXPECT_EQ(told, 500u);
 }
 
 TEST(SimNodes, AnOrderedChannelDeliversInOrderAtMostOnce) {
@@ -120,6 +322,69 @@ TEST(SimNodes, AHostedTypeRegisteredInPrepareIsServed) {
   ASSERT_TRUE(world.run_until([&] { return answer.has_value(); }, 2'000'000));
   ASSERT_TRUE(answer->reply) << answer->failure;
   EXPECT_EQ(answer->reply->payload, net::Bytes{7});
+}
+
+// How a call ended, and when after it was made: node 1 calling node 0, whose link is cut.
+struct Ended {
+  net::CallOutcome outcome;
+  uint64_t after_ms = 0;
+};
+
+// A call of a type with `registered` as its own deadline, on a node whose CONTROL calls have 3 s
+// and DATA calls 2 s; `by_address` uses the transport's other form.
+Ended lost_call(net::Lanes lanes, std::optional<std::chrono::milliseconds> registered, net::CallWatch watch, bool by_address = false) {
+  World world(3);
+  SimNodes nodes(world, 2, {}, 0, 0, false);
+  constexpr net::MessageType notice{2000};
+  nodes.configure = [](size_t, NodeConfig& config) {
+    config.control_no_progress = 3s;
+    config.data_no_progress = 2s;
+  };
+  nodes.prepare = [&](size_t, Node& node) {
+    net::Registration rules{"notice", lanes, net::Frames::any, false};
+    rules.no_progress = registered;
+    node.context().routes().add(notice, rules, [](const membership::NodeRecord&, sched::FrameType, const net::Message& request) {
+      return net::Handled::processed({net::message::ok, request.payload, {}});
+    });
+  };
+  nodes.start_all();
+  if (!world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000)) return {{std::nullopt, "never joined", {}}, 0};
+  membership::NodeRecord peer;
+  for (const auto& record : nodes.node(1).context().nodes().active())
+    if (record.id == nodes.id(0)) peer = record;
+  nodes.network().block(1, 0);
+  const auto began = world.now_ms();
+  std::optional<Ended> ended;
+  auto done = [&](net::CallOutcome outcome) { ended = Ended{std::move(outcome), world.now_ms() - began}; };
+  auto& routes = nodes.node(1).context().routes();
+  if (by_address)
+    (void)routes.call(net::Endpoint{peer.host, peer.port}, notice, net::Bytes{7}, sched::FrameType::control, 5s, world.io.get_executor(), done, watch);
+  else
+    (void)routes.call(peer, notice, net::Bytes{7}, sched::FrameType::control, 5s, world.io.get_executor(), done, watch);
+  if (!world.run_until([&] { return ended.has_value(); }, 2'000'000)) return {{std::nullopt, "never ended", {}}, 0};
+  return *ended;
+}
+
+// A call the network loses ends as the real client ends it, at its no-progress deadline: its own,
+// else its type's, else its lane's (Dagda, 2026-12-10: it ended only at the caller's deadline).
+TEST(SimNodes, ALostCallEndsAtItsNoProgressDeadline) {
+  const auto own = lost_call(net::Lanes::control, 1s, {.no_progress = 500ms});
+  EXPECT_FALSE(own.outcome.reply);
+  EXPECT_EQ(own.after_ms, 500u);
+  EXPECT_TRUE(own.outcome.failure.starts_with("RPC made no progress for 500 ms (")) << own.outcome.failure;
+  EXPECT_TRUE(own.outcome.failure.ends_with(" message=notice age_ms=500; cancelled for retry")) << own.outcome.failure;
+  EXPECT_EQ(lost_call(net::Lanes::control, 1s, {.no_progress = 500ms}, true).after_ms, 500u);
+  EXPECT_EQ(lost_call(net::Lanes::control, 1s, {}).after_ms, 1000u);
+  EXPECT_EQ(lost_call(net::Lanes::control, std::nullopt, {}).after_ms, 3000u);
+  EXPECT_EQ(lost_call(net::Lanes::data, std::nullopt, {}).after_ms, 2000u);
+}
+
+// Zero turns the watch off, as on the real client: the caller's deadline ends the call.
+TEST(SimNodes, ALostCallWatchedForNothingEndsAtItsCallersDeadline) {
+  const auto ended = lost_call(net::Lanes::control, 1s, {.no_progress = 0ms});
+  EXPECT_FALSE(ended.outcome.reply);
+  EXPECT_EQ(ended.after_ms, 5000u);
+  EXPECT_EQ(ended.outcome.failure, "deadline of 5000 ms passed before an answer");
 }
 
 // The world's time at which everyone first knows everyone: the same for the same seed.
@@ -366,6 +631,139 @@ TEST(SimNodes, AnAdvertSetBeforeAPeerIsMetReachesItAtFirstContact) {
     world.run_until([&] { return held() || world.now_ms() >= until; }, 2'000'000);
     EXPECT_TRUE(held());
   }
+}
+
+// Who may act, end to end (the partition design's simulation tests): five nodes that serve one
+// agreement space over all five, settled until each has reached every other.
+struct Voters {
+  World world;
+  SimNodes nodes;
+  std::vector<std::shared_ptr<Store>> stores;
+  explicit Voters(uint64_t seed, size_t count = 5, std::optional<std::chrono::milliseconds> timeout = std::nullopt)
+      : world(seed), nodes(world, count, {}, 0, 0, false) {
+    for (size_t i = 0; i < count; ++i) stores.push_back(std::make_shared<Store>(true));
+    nodes.configure = [this, timeout](size_t, NodeConfig& config) {
+      config.agreement_genesis = nodes.ids();
+      config.agreement_slots = 4;
+      config.silent_vote_timeout = timeout;
+    };
+    nodes.host = [this](size_t i, Node& node, bool) {
+      node.context().agreement().serve("sim", "sim", stores[i]);
+      node.context().nodes().advertise("sim", {});
+    };
+    nodes.start_all();
+    EXPECT_TRUE(until([&] { return everyone_knows_everyone(nodes) && all(0, count, membership::Reading::whole, count); }));
+    run_for(1'000);
+  }
+  bool until(const std::function<bool()>& done) {
+    const auto end = world.now_ms() + 60'000;
+    world.run_until([&] { return done() || world.now_ms() >= end; }, 20'000'000);
+    return done();
+  }
+  void run_for(uint64_t ms) {
+    const auto end = world.now_ms() + ms;
+    world.run_until([&] { return world.now_ms() >= end; }, 20'000'000);
+  }
+  membership::Partition side(size_t i) { return nodes.node(i).context().nodes().partition(); }
+  // Whether each of the nodes [first, last) reads `reading`, with that many voters.
+  bool all(size_t first, size_t last, membership::Reading reading, size_t voting) {
+    for (size_t i = first; i < last; ++i)
+      if (const auto mine = side(i); mine.reading != reading || mine.voting != voting) return false;
+    return true;
+  }
+  bool majority(size_t first, size_t last) {
+    for (size_t i = first; i < last; ++i)
+      if (!side(i).majority) return false;
+    return true;
+  }
+  void drain(size_t first, size_t last, bool on) {
+    for (size_t i = first; i < last; ++i) nodes.node(i).context().readiness().drain(on);
+  }
+  // Whether a change that node `i` makes over every node of the space commits.
+  bool commits(size_t i) {
+    auto told = std::make_shared<std::optional<bool>>();
+    nodes.node(i).context().agreement().change(
+        "sim", 0, {agree::Name{'c'}}, nodes.ids(), 0, [](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{1}}, {}}; }, {},
+        3000ms, world.io.get_executor(), [told](const agree::Outcome& outcome) { *told = outcome.committed; });
+    EXPECT_TRUE(until([&] { return told->has_value(); })) << "never told";
+    return told->value_or(false);
+  }
+};
+
+// Three of five give up their votes, then are split from the other two: one side only may act for the
+// cluster. The vote given up is the reading's alone. Agreement counts its own replica sets, so the three
+// still carry a change, and the two, though they read whole, cannot.
+TEST(SimNodes, ADrainThenASplitGivesOneSideOnlyAndAgreementStillCountsItsReplicas) {
+  Voters five(12);
+  five.drain(0, 3, true);
+  ASSERT_TRUE(five.until([&] { return five.all(3, 5, membership::Reading::whole, 2); })) << "the two hear it";
+  EXPECT_TRUE(five.commits(0)) << "drained, and not split";
+  five.nodes.network().partition({{0, 1, 2}, {3, 4}});
+  ASSERT_TRUE(five.until([&] { return !knows(five.nodes.node(0), five.nodes.id(3)) && !knows(five.nodes.node(3), five.nodes.id(0)); }));
+  five.run_for(5'000);
+  for (const size_t i : {0, 1, 2}) {
+    EXPECT_EQ(five.side(i).reading, membership::Reading::leaving) << i;
+    EXPECT_FALSE(five.side(i).majority) << i;
+  }
+  EXPECT_TRUE(five.all(3, 5, membership::Reading::whole, 2));
+  EXPECT_TRUE(five.majority(3, 5));
+  EXPECT_TRUE(five.commits(0)) << "three of the five replicas";
+  EXPECT_FALSE(five.commits(3)) << "two of the five replicas";
+}
+
+// The limit docs/guide/membership.md states, recorded and not mended (the maintainer, 2026-12-08): votes
+// taken back during a split are seen on their own side alone, so both sides read a majority. It is over
+// once the split heals; and agreement, which counts its own replica sets, never had two sides.
+TEST(SimNodes, VotesTakenBackDuringASplitGiveBothSidesAMajorityUntilItHeals) {
+  Voters five(13);
+  five.drain(0, 3, true);
+  ASSERT_TRUE(five.until([&] { return five.all(3, 5, membership::Reading::whole, 2); }));
+  five.nodes.network().partition({{0, 1, 2}, {3, 4}});
+  ASSERT_TRUE(five.until([&] { return !knows(five.nodes.node(0), five.nodes.id(3)) && !knows(five.nodes.node(3), five.nodes.id(0)); }));
+  five.drain(0, 3, false);
+  ASSERT_TRUE(five.until([&] { return five.all(0, 3, membership::Reading::majority, 5); })) << "three of five, as they see it";
+  EXPECT_TRUE(five.all(3, 5, membership::Reading::whole, 2)) << "two of two, as they see it";
+  EXPECT_TRUE(five.majority(0, 5)) << "both sides at once: the limit";
+  EXPECT_TRUE(five.commits(0));
+  EXPECT_FALSE(five.commits(3));
+  five.nodes.network().heal();
+  EXPECT_TRUE(five.until([&] { return five.all(0, 5, membership::Reading::whole, 5); }));
+}
+
+// The silence timeout's stated cost: a split that outlasts it gives both sides a majority.
+TEST(SimNodes, ASplitLongerThanTheSilenceTimeoutGivesBothSidesAMajority) {
+  Voters five(14, 5, 10s);
+  five.nodes.network().partition({{0, 1, 2}, {3, 4}});
+  ASSERT_TRUE(five.until([&] { return five.all(0, 3, membership::Reading::majority, 5) && five.all(3, 5, membership::Reading::minority, 5); }))
+      << "within the timeout, one side only";
+  EXPECT_FALSE(five.side(3).majority);
+  five.run_for(12'000);
+  EXPECT_TRUE(five.all(0, 3, membership::Reading::whole, 3));
+  EXPECT_TRUE(five.all(3, 5, membership::Reading::whole, 2));
+  EXPECT_TRUE(five.majority(0, 5)) << "the cost";
+  EXPECT_FALSE(five.commits(3)) << "agreement's own sets do not shrink";
+  five.nodes.network().heal();
+  EXPECT_TRUE(five.until([&] { return five.all(0, 5, membership::Reading::whole, 5); }));
+}
+
+// The night the design began with: two of three say they go, then stop. The one left is the whole
+// cluster, for as long as they are away, and counts them again once they are back.
+TEST(SimNodes, ANodeLeftByTwoThatDrainedReadsWholeUntilTheyReturn) {
+  Voters three(15, 3);
+  three.drain(1, 3, true);
+  ASSERT_TRUE(three.until([&] { return three.all(0, 1, membership::Reading::whole, 1); }));
+  three.nodes.stop(1);
+  three.nodes.stop(2);
+  for (int i = 0; i < 60; ++i) {
+    three.run_for(1'000);
+    ASSERT_TRUE(three.all(0, 1, membership::Reading::whole, 1)) << "second " << i;
+  }
+  EXPECT_TRUE(three.side(0).majority);
+  EXPECT_EQ(three.side(0).departed.size(), 2u);
+  // A drain is not kept across a start: both vote again.
+  three.nodes.start(1);
+  three.nodes.start(2);
+  EXPECT_TRUE(three.until([&] { return three.all(0, 3, membership::Reading::whole, 3); }));
 }
 
 // The fixed seeds, or DANNAN_SIM_SEEDS for a longer run by hand.

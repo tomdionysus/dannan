@@ -27,8 +27,16 @@
 #include <future>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/net/server.h"
+#include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/temp_dir.h"
+
+namespace {
+// These wait on real time, as they always have.
+const dannan::contract::SteadyTimeSource real_time;
+}  // namespace
 
 namespace dannan::net {
 namespace {
@@ -37,7 +45,9 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
+// An io context on its own threads, and the Suite its sessions use.
 struct Io {
+  crypto::openssl::StandardSuite crypto;
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -51,10 +61,10 @@ struct Io {
   }
 };
 
-identity::ClusterKey key_from(const std::string& secret) {
+Credentials key_from(const Io& io, const std::string& secret) {
   test::TempDir dir;
   std::ofstream(dir.path() / "k") << secret;
-  return identity::load_cluster_key(dir.path() / "k");
+  return Credentials(io.crypto.suite(), test::load_cluster_key(dir.path() / "k"));
 }
 
 membership::NodeRecord record(const std::string& host) {
@@ -66,8 +76,10 @@ membership::NodeRecord record(const std::string& host) {
 
 std::shared_ptr<const RouteTable> routes() { return std::make_shared<const RouteTable>(RouteTable::with_dannan_types()); }
 
-ServerOptions options(const identity::ClusterKey& key) {
+ServerOptions options(const Credentials& key) {
   ServerOptions out;
+  out.time = &real_time;
+  out.log = std::make_shared<status::NullSink>();
   out.credentials = key;
   const auto self = record("127.0.0.1");
   out.local = [self] { return self; };
@@ -83,7 +95,8 @@ struct Dialled {
   std::string refused;
 };
 
-Dialled dial(Io& io, uint16_t port, const identity::ClusterKey& key, Lane lane = Lane::control) {
+Dialled dial(Io& io, uint16_t port, const Credentials& key, Lane lane = Lane::control,
+             std::shared_ptr<status::LogSink> log = std::make_shared<status::NullSink>()) {
   asio::ip::tcp::socket tcp(io.context);
   tcp.connect({asio::ip::address_v4::loopback(), port});
   auto socket = std::make_shared<Session::Socket>(io.context, Session::Socket::protocol_type(AF_INET, SOCK_STREAM), tcp.release());
@@ -98,7 +111,11 @@ Dialled dial(Io& io, uint16_t port, const identity::ClusterKey& key, Lane lane =
       return {nullptr, e.what()};
     }
   }
-  auto session = Session::create(std::move(*socket), std::move(established), Role::dialler, routes(), {});
+  SessionHandlers handlers;
+  SessionOptions options;
+  options.time = &real_time;
+  options.log = std::move(log);
+  auto session = Session::create(std::move(*socket), std::move(established), Role::dialler, routes(), std::move(handlers), options);
   session->start();
   return {session, {}};
 }
@@ -127,9 +144,36 @@ bool eventually(const std::function<bool()>& condition) {
   return condition();
 }
 
+// A server or a session given no log names the option; one that wants none is given a NullSink.
+TEST(Server, NeedsALog) {
+  Io io;
+  auto without = options(key_from(io, "cluster"));
+  without.log = nullptr;
+  try {
+    Server server(io.context, "127.0.0.1", 0, without, members_reply());
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("ServerOptions::log"), std::string::npos) << refused.what();
+  }
+}
+
+TEST(Session, NeedsALog) {
+  Io io;
+  const auto key = key_from(io, "cluster");
+  Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
+  server.start();
+  try {
+    (void)dial(io, server.bound_port(), key, Lane::control, nullptr);
+    FAIL() << "taken";
+  } catch (const std::invalid_argument& refused) {
+    EXPECT_NE(std::string(refused.what()).find("SessionOptions::log"), std::string::npos) << refused.what();
+  }
+  server.stop();
+}
+
 TEST(Server, AnswersADialledSessionsCalls) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   auto dialled = dial(io, server.bound_port(), key);
@@ -145,7 +189,7 @@ TEST(Server, AnswersADialledSessionsCalls) {
 // Finished sessions are reaped: the count follows them down.
 TEST(Server, ReapsSessionsThatEnd) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   std::vector<std::shared_ptr<Session>> sessions;
@@ -166,7 +210,7 @@ TEST(Server, ReapsSessionsThatEnd) {
 // A probe authenticates and is closed: it never becomes a session.
 TEST(Server, AProbeAuthenticatesAndIsNeverASession) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   auto probe = dial(io, server.bound_port(), key, Lane::probe);
@@ -178,9 +222,9 @@ TEST(Server, AProbeAuthenticatesAndIsNeverASession) {
 
 TEST(Server, RefusesAnotherClustersKey) {
   Io io;
-  Server server(io.context, "127.0.0.1", 0, options(key_from("ours")), members_reply());
+  Server server(io.context, "127.0.0.1", 0, options(key_from(io, "ours")), members_reply());
   server.start();
-  const auto dialled = dial(io, server.bound_port(), key_from("theirs"));
+  const auto dialled = dial(io, server.bound_port(), key_from(io, "theirs"));
   EXPECT_FALSE(dialled.session);
   EXPECT_EQ(server.sessions(), 0u);
   server.stop();
@@ -190,7 +234,7 @@ TEST(Server, RefusesAnotherClustersKey) {
 // idle one is closed at once; the bound frees as they go.
 TEST(Server, BoundsUnauthenticatedConnections) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   auto opts = options(key);
   opts.max_pre_auth = 8;
   Server server(io.context, "127.0.0.1", 0, opts, members_reply());
@@ -227,7 +271,7 @@ TEST(Server, BoundsUnauthenticatedConnections) {
 // A connection that never completes its handshake is closed at the timeout.
 TEST(Server, ClosesAHandshakeThatNeverCompletes) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   auto opts = options(key);
   opts.handshake_timeout = 200ms;
   Server server(io.context, "127.0.0.1", 0, opts, members_reply());
@@ -256,7 +300,7 @@ TEST(PeerSocket, KeepsAliveAtSixtySecondsWithoutNagle) {
   auto accepted = acceptor.accept();
   for (auto* socket : {&dialled, &accepted}) {
     const int fd = socket->native_handle();
-    (void)peer_socket_options(fd, status::ScopedLogger(status::null_sink(), "net"));
+    (void)peer_socket_options(fd);
     int value = 0;
     socklen_t length = sizeof(value);
     ASSERT_EQ(::getsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &value, &length), 0);
@@ -292,7 +336,9 @@ TEST(PeerSocket, TheCallersOptionsAreApplied) {
   tuned.keepalive_count = 9;
   tuned.congestion_control.clear();
   const int fd = dialled.native_handle();
-  EXPECT_FALSE(peer_socket_options(fd, status::ScopedLogger(status::null_sink(), "net"), tuned));
+  const auto untuned = peer_socket_options(fd, tuned);
+  EXPECT_FALSE(untuned.congestion_control);
+  EXPECT_EQ(untuned.error, 0) << "none was asked for";
 #ifdef TCP_KEEPIDLE
   EXPECT_EQ(read(fd, IPPROTO_TCP, TCP_KEEPIDLE), 7);
 #else
@@ -304,7 +350,7 @@ TEST(PeerSocket, TheCallersOptionsAreApplied) {
   off.no_delay = false;
   off.keepalive = false;
   const int other = accepted.native_handle();
-  (void)peer_socket_options(other, status::ScopedLogger(status::null_sink(), "net"), off);
+  (void)peer_socket_options(other, off);
   EXPECT_EQ(read(other, IPPROTO_TCP, TCP_NODELAY), 0);
   EXPECT_EQ(read(other, SOL_SOCKET, SO_KEEPALIVE), 0);
 }
@@ -313,7 +359,7 @@ TEST(PeerSocket, TheCallersOptionsAreApplied) {
 // a stranger what we speak.
 TEST(Server, ClosesAHelloOfAnotherVersionUnanswered) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), [](const membership::NodeRecord&, FrameType, const Message&) { return Handled::processed(); });
   server.start();
   ClientHandshake hello(key, record("127.0.0.1"), 65536, Lane::control);
@@ -349,9 +395,10 @@ TEST(PeerSocket, ChoosesBbrWhereOffered) {
   static constexpr char bbr[] = "bbr";
   const bool offered = ::setsockopt(plain, IPPROTO_TCP, TCP_CONGESTION, bbr, sizeof(bbr) - 1) == 0;
   ::close(plain);
-  const status::ScopedLogger quiet(status::null_sink(), "net");
   for (auto* socket : {&dialled, &accepted}) {
-    EXPECT_EQ(peer_socket_options(socket->native_handle(), quiet), offered);
+    const auto applied = peer_socket_options(socket->native_handle());
+    EXPECT_EQ(applied.congestion_control, offered);
+    EXPECT_EQ(applied.error == 0, offered);
     if (!offered) continue;
     char chosen[16] = {};
     socklen_t length = sizeof(chosen);
@@ -363,11 +410,53 @@ TEST(PeerSocket, ChoosesBbrWhereOffered) {
 #endif
 }
 
+// One that is not there is named to the caller with its reason, and logged by nobody here.
+TEST(PeerSocket, ACongestionControlItCannotHaveIsToldToTheCaller) {
+#ifdef TCP_CONGESTION
+  asio::io_context io;
+  asio::ip::tcp::socket socket(io, asio::ip::tcp::v4());
+  PeerSocketOptions options;
+  options.congestion_control = "no-such-one";
+  const auto applied = peer_socket_options(socket.native_handle(), options);
+  EXPECT_FALSE(applied.congestion_control);
+  EXPECT_EQ(applied.error, ENOENT);
+#else
+  GTEST_SKIP() << "no choice of congestion control here";
+#endif
+}
+
+// Each server in a process warns in its own log, once, however many peers come: the warning had
+// been one for the process, so a second node never said it.
+TEST(Server, EachWarnsOnceOfACongestionControlItCannotHave) {
+#ifdef TCP_CONGESTION
+  Io io;
+  const auto key = key_from(io, "cluster");
+  for (int node = 0; node < 2; ++node) {
+    SCOPED_TRACE("server " + std::to_string(node));
+    const auto log = std::make_shared<test::RecordingSink>();
+    auto opts = options(key);
+    opts.log = log;
+    opts.socket.congestion_control = "no-such-one";
+    Server server(io.context, "127.0.0.1", 0, opts, members_reply());
+    server.start();
+    for (int peer = 0; peer < 2; ++peer) {
+      const auto dialled = dial(io, server.bound_port(), key);
+      ASSERT_TRUE(dialled.session) << dialled.refused;
+      dialled.session->close("done");
+    }
+    EXPECT_EQ(log->count(status::LogLevel::warn, congestion_control_unavailable(ENOENT, "no-such-one")), 1u);
+    server.stop();
+  }
+#else
+  GTEST_SKIP() << "no choice of congestion control here";
+#endif
+}
+
 // A connection reset the moment it lands costs the listener nothing: Macha's
 // loop catches around each connection's setup, and this must too.
 TEST(Server, ConnectionsResetAsTheyLandDoNotStopTheListener) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   for (int i = 0; i < 200; ++i) {
@@ -392,7 +481,7 @@ TEST(Server, ConnectionsResetAsTheyLandDoNotStopTheListener) {
 // an io thread, and takes connections again once they free.
 TEST(Server, OutOfDescriptorsItPausesAndRecovers) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   Server server(io.context, "127.0.0.1", 0, options(key), members_reply());
   server.start();
   const int waiting = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -435,7 +524,7 @@ TEST(Server, OutOfDescriptorsItPausesAndRecovers) {
 // taken, and stop() does not wait on what the throw skipped.
 TEST(Server, AThrowInAdmittingClosesThatConnectionAndTheListenerGoesOn) {
   Io io;
-  const auto key = key_from("cluster");
+  const auto key = key_from(io, "cluster");
   auto opts = options(key);
   std::atomic<int> throws{3};
   opts.admit_hook = [&] {

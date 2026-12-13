@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 
+#include "dannan/export.h"
 #include "dannan/net/channel.h"
 #include "dannan/net/message.h"
 #include "dannan/sched/buffer_pool.h"
@@ -27,7 +28,7 @@ namespace dannan::net {
 // data lane's apart from the control lane's, 0.14.0); the leases travel with
 // the finished message. A fragment that breaks a rule throws FrameRefused and
 // the session ends. Single owner: the session's reader.
-class MessageAssembler {
+class DANNAN_API MessageAssembler {
  public:
   // Throws std::invalid_argument for a zero bound. `memory` may be null. `buffers`, if given, is
   // where a joined message comes from and where its fragments go back.

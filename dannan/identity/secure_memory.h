@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "dannan/export.h"
+
 // Memory for key material, for the whole stack: Dannan's cluster and node
 // keys, Dagda's domain keys, Lugh's master key and signing keys. One home,
 // so no project keeps its own (the maintainer, 2026-11-03).
@@ -28,7 +30,7 @@ namespace dannan::identity {
 // SecureBuffer there crashes. A forked child (a fork-based test, a helper)
 // makes or derives its own keys. Fixed size, zeroed at the start. Movable, never
 // copied. Not thread-safe; owned by one component.
-class SecureBytes {
+class DANNAN_API SecureBytes {
  public:
   // Throws std::runtime_error if the pages cannot be mapped. Locking is best
   // effort and reported by locked().
@@ -77,8 +79,8 @@ struct SecureAllocator {
 };
 
 // The pages behind SecureAllocator.
-void* secure_allocate(size_t bytes);
-void secure_deallocate(void* pointer, size_t bytes) noexcept;
+DANNAN_API void* secure_allocate(size_t bytes);
+DANNAN_API void secure_deallocate(void* pointer, size_t bytes) noexcept;
 
 template <class T>
 T* SecureAllocator<T>::allocate(size_t count) {
@@ -96,7 +98,7 @@ using SecureBuffer = std::vector<uint8_t, SecureAllocator<uint8_t>>;
 // A secret value: key material, a password, a token. It has no conversion
 // to text and no stream operator, so it cannot reach a log by accident; it
 // is revealed only by asking. Compared in constant time.
-class Secret {
+class DANNAN_API Secret {
  public:
   // Empty (size 0, nothing mapped), so a struct or a result can hold one
   // before it has a value.
@@ -116,7 +118,7 @@ class Secret {
 
   // Constant time in the length of the shorter; secrets of different
   // lengths are unequal.
-  friend bool operator==(const Secret& a, const Secret& b) noexcept;
+  friend DANNAN_API bool operator==(const Secret& a, const Secret& b) noexcept;
 
  private:
   SecureBytes _bytes;
@@ -126,17 +128,17 @@ class Secret {
 // SecureAllocator) could not be locked into RAM since the process started:
 // their pages may be swapped. A node says so once, at start, after loading
 // its keys (RLIMIT_MEMLOCK is the usual cause). Thread-safe.
-uint64_t unlocked_secure_allocations() noexcept;
+DANNAN_API uint64_t unlocked_secure_allocations() noexcept;
 
 // What harden_process() managed.
-struct Hardening {
+struct DANNAN_API Hardening {
   bool core_dumps_disabled = false;
   bool attach_refused = false;
   std::string detail;
 };
 
 // What harden_process() is asked to do (0.13.0, the audit: it did both, always).
-struct HardeningOptions {
+struct DANNAN_API HardeningOptions {
   // No core file.
   bool disable_core_dumps = true;
   // No attaching by another process of the same user, where the platform can refuse it (Linux's
@@ -146,6 +148,6 @@ struct HardeningOptions {
 
 // Process-wide, once at start, by a node that will hold keys: what `options` asks for. Never
 // fails; reports what it could not do, and leaves false what it was not asked to do.
-Hardening harden_process(const HardeningOptions& options = {}) noexcept;
+DANNAN_API Hardening harden_process(const HardeningOptions& options = {}) noexcept;
 
 }  // namespace dannan::identity

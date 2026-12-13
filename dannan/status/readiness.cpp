@@ -46,7 +46,7 @@ namespace {
 constexpr const char* drain_check = "dannan.drain";
 }
 
-Readiness::Readiness(std::vector<std::string> planes, const contract::WallClock* wall) : _wall(wall), _started_unix_ms(wall->unix_ms()) {
+Readiness::Readiness(const contract::WallClock* wall, std::vector<std::string> planes) : _wall(wall), _started_unix_ms(wall->unix_ms()) {
   contract::Lock lock(_mutex);
   for (auto& plane : planes) _planes.emplace(std::move(plane), false);
 }
@@ -203,6 +203,11 @@ void Readiness::drain(bool on, std::string reason) {
     set_locked(drain_check, Health::draining, std::move(reason), 0);
   else if (_checks.erase(drain_check))
     changed_locked();
+}
+
+bool Readiness::draining() const {
+  contract::Lock lock(_mutex);
+  return _checks.contains(drain_check);
 }
 
 Health Readiness::health() const {

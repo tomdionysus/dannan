@@ -54,13 +54,14 @@ system needs in its own shape stays in that system.
   reconnect) and adverts (small values a hosted system publishes in its
   node's record). A feed of joins, departures and changes, and how long a
   node has been absent, kept across a restart.
-- **Identity.** A node proves itself by a shared cluster key (wire version
-  1), by an X.509 certificate from the cluster's own CA (wire version 2),
-  or both while a cluster moves from one to the other. A revocation signed
+- **Identity.** A node proves itself by a shared cluster key, by an X.509
+  certificate from the cluster's own CA, or by both while a cluster moves
+  from one to the other. A revocation signed
   by the CA cuts a node off at once and reaches every node within one
   gossip round. Each node's private key is held in key custody, sealed
   under a systemd credential or an Argon2id passphrase, and kept in locked
-  memory.
+  memory. Every algorithm is the composition root's choice, through the
+  crypto Suite; the stack's is post-quantum (ML-DSA-65 keys).
 - **Placement.** Pure functions over the roster: given a key, the ordered
   nodes that should hold it, spread across failure domains, under each
   hosted system's own salts.
@@ -70,8 +71,8 @@ system needs in its own shape stays in that system.
   and a weighted duty cycle for background loops.
 - **Status.** Telemetry gossiped between nodes, readiness, counters,
   structured JSON logs, observations, and supervision of every thread.
-- **Shared foundations.** Secure memory, signing (ES256 and Ed25519),
-  X25519, Argon2id, durable files, percent-encoding, the layered settings
+- **Shared foundations.** Secure memory, the crypto ports (key exchange,
+  signing, sealing, hashing) and their OpenSSL adapters, Argon2id, durable files, percent-encoding, the layered settings
   reader every node binary uses, fuzz targets and test fixtures, written once here and used
   by every project above.
 

@@ -62,7 +62,17 @@ struct Supervisor::Entry {
   std::jthread lifecycle;
 };
 
-Supervisor::Supervisor(SupervisorOptions options) : _options(std::move(options)), _log(_options.log ? _options.log : status::null_sink(), "subsystem") {}
+namespace {
+
+SupervisorOptions checked(SupervisorOptions options) {
+  if (!options.time) throw std::invalid_argument("a supervisor needs a time source (SupervisorOptions::time)");
+  if (!options.log) throw std::invalid_argument("a supervisor needs a log (SupervisorOptions::log; status::NullSink for none)");
+  return options;
+}
+
+}  // namespace
+
+Supervisor::Supervisor(SupervisorOptions options) : _options(checked(std::move(options))), _log(_options.log, "subsystem") {}
 
 Supervisor::~Supervisor() { stop(); }
 
@@ -76,6 +86,7 @@ void Supervisor::add_builtin(std::string name, SubsystemFactory factory) {
 }
 
 void Supervisor::start(SubsystemContext context) {
+  if (!context.time) throw std::invalid_argument("a subsystem context needs a time source (SubsystemContext::time)");
   _context = std::move(context);
   discover();
   for (auto& entry : _entries) {
@@ -90,22 +101,32 @@ void Supervisor::start(SubsystemContext context) {
 }
 
 void Supervisor::discover() {
-  std::error_code error;
-  if (_options.plugin_dir.empty() || !std::filesystem::is_directory(_options.plugin_dir, error)) return;
-  const std::filesystem::directory_iterator listing(_options.plugin_dir, error);
-  if (error) _log.warn("subsystem plugin discovery failed dir=" + _options.plugin_dir.string() + " error=" + error.message());
-  for (const auto& candidate : listing) {
-    const auto extension = candidate.path().extension();
-    if (!candidate.is_regular_file() || (extension != ".so" && extension != ".dylib")) continue;
+  const auto& plugins = _options.plugins;
+  if (!plugins) return;
+  const auto listing = plugins.files->list(plugins.path);
+  if (!listing) {
+    if (listing.error().kind != storage::ErrorClass::absent)
+      _log.warn("subsystem plugin discovery failed dir=" + plugins.path.string() + " error=" + storage::describe(listing.error()));
+    return;
+  }
+  for (const auto& listed : listing.value()) {
+    const auto path = plugins.path / listed.name;
+    const auto extension = path.extension();
+    if (extension != ".so" && extension != ".dylib") continue;
+    // A link counts as what it names, as a library's usual name is a link to its versioned file.
+    if (listed.type != storage::EntryType::file) {
+      const auto target = plugins.files->stat(path);
+      if (!target || target.value().type != storage::EntryType::file) continue;
+    }
     auto entry = std::make_unique<Entry>();
-    entry->name = candidate.path().stem().string();
+    entry->name = path.stem().string();
     const auto refuse = [&](std::string why) {
       contract::Lock lock(entry->mutex);
       entry->state = SubsystemState::disabled;
       entry->last_fault = std::move(why);
     };
-    entry->path = candidate.path().string();
-    entry->handle = ::dlopen(candidate.path().c_str(), RTLD_NOW | RTLD_LOCAL);
+    entry->path = path.string();
+    entry->handle = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!entry->handle) {
       const std::string why = ::dlerror();
       _log.error("subsystem plugin '" + entry->name + "' failed to load: " + why);

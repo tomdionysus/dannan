@@ -17,8 +17,10 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/membership/identity_reset.h"
 #include "dannan/membership/node_record.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::membership {
 
@@ -34,22 +36,23 @@ namespace dannan::membership {
 //
 // A file replaced durably by states encoded under one lock and written outside
 // it: a state encoded earlier that reaches the file later is skipped, so the
-// file never goes backwards. An empty path writes nothing. Thread-safe; waits
+// file never goes backwards. An empty location writes nothing. Thread-safe; waits
 // on the file.
-class SequencedFile {
+class DANNAN_API SequencedFile {
  public:
-  explicit SequencedFile(std::filesystem::path path) : _path(std::move(path)) {}
+  /// Writes to `at`, whose file system outlives it.
+  explicit SequencedFile(storage::Location at) : _at(std::move(at)) {}
   void write(uint64_t sequence, const std::string& bytes);
 
  private:
-  const std::filesystem::path _path;
+  const storage::Location _at;
   contract::IoMutex _mutex;
   uint64_t _written DANNAN_GUARDED_BY(_mutex) = 0;
 };
 
 // How large a roster file this node writes and reads (0.13.0, the audit: a cluster larger than
 // these persists its roster by raising them). The counts are u32 on the wire.
-struct RosterLimits {
+struct DANNAN_API RosterLimits {
   uint32_t max_nodes = 65536;
   uint32_t max_resets = 65536;
   uint64_t max_bytes = 16ull * 1024 * 1024;
@@ -61,14 +64,13 @@ struct RosterLimits {
 // Thread-safe. Waits only to write the roster file, never while holding
 // the roster: it is encoded under _mutex and written by a SequencedFile, in
 // sequence order (_mutex is not held across the write).
-class Membership {
+class DANNAN_API Membership {
  public:
-  // `known_path` empty: nothing persisted. `forget_after` is taken as given
-  // (0.13.0, the audit: it was raised to twice dead_after). Throws if a roster
-  // file exists and cannot be read (DecodeError if corrupt), or is past `limits`.
-  Membership(NodeRecord self, std::chrono::milliseconds dead_after, std::filesystem::path known_path = {},
-             std::chrono::milliseconds forget_after = std::chrono::milliseconds::max(), const contract::TimeSource* time = &contract::steady_time_source(),
-             const contract::WallClock* wall = &contract::system_wall_clock(), RosterLimits limits = {});
+  /// `known` empty: nothing persisted. `forget_after` is taken as given
+  /// (0.13.0, the audit: it was raised to twice dead_after). Throws if a roster
+  /// file exists and cannot be read (DecodeError if corrupt), or is past `limits`.
+  Membership(NodeRecord self, std::chrono::milliseconds dead_after, const contract::TimeSource* time, const contract::WallClock* wall,
+             storage::Location known = {}, std::chrono::milliseconds forget_after = std::chrono::milliseconds::max(), RosterLimits limits = {});
   Membership(const Membership&) = delete;
   Membership& operator=(const Membership&) = delete;
 
@@ -151,7 +153,7 @@ class Membership {
 
   const std::chrono::milliseconds _dead_after;
   const std::chrono::milliseconds _forget_after;
-  const std::filesystem::path _path;
+  const storage::Location _known;
   const contract::TimeSource* const _time;
   const contract::WallClock* const _wall;
   const RosterLimits _limits;
@@ -163,7 +165,7 @@ class Membership {
   uint64_t _sequence DANNAN_GUARDED_BY(_mutex) = 0;
 
   // Guards nothing but the order of writes.
-  SequencedFile _file{_path};
+  SequencedFile _file{_known};
   std::function<void()> _wake_writer DANNAN_GUARDED_BY(_mutex);
   bool _unwritten DANNAN_GUARDED_BY(_mutex) = false;
 };

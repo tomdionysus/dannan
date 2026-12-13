@@ -7,6 +7,7 @@
 
 #include "dannan/identity/certificate.h"
 
+#include <arpa/inet.h>
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
 #include <openssl/err.h>
@@ -17,7 +18,10 @@
 #include <openssl/x509.h>
 #include <openssl/x509_vfy.h>
 #include <openssl/x509v3.h>
+#include <sys/socket.h>
 
+#include <algorithm>
+#include <array>
 #include <ctime>
 #include <stdexcept>
 
@@ -30,7 +34,7 @@ using X509Pointer = std::unique_ptr<X509, decltype(&X509_free)>;
 using Pkey = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 using Bio = std::unique_ptr<BIO, decltype(&BIO_free)>;
 
-constexpr std::array<uint8_t, 8> revocation_magic{'D', 'N', 'N', 'R', 'E', 'V', '0', '1'};
+constexpr std::array<uint8_t, 8> revocation_magic{'D', 'N', 'N', 'R', 'E', 'V', '0', '2'};
 constexpr std::string_view revocation_label = "dannan/revocation/1";
 constexpr std::string_view node_uri_prefix = "dannan:node:";
 constexpr uint32_t max_revocations = 65536;
@@ -137,6 +141,28 @@ std::optional<NodeId> Certificate::node_id() const {
   return out;
 }
 
+std::vector<AltName> Certificate::alt_names() const {
+  auto* names = static_cast<GENERAL_NAMES*>(X509_get_ext_d2i(_x509.get(), NID_subject_alt_name, nullptr, nullptr));
+  if (!names) return {};
+  std::vector<AltName> out;
+  for (int i = 0; i < sk_GENERAL_NAME_num(names); ++i) {
+    const GENERAL_NAME* name = sk_GENERAL_NAME_value(names, i);
+    if (name->type == GEN_DNS || name->type == GEN_URI) {
+      const ASN1_IA5STRING* text = name->type == GEN_DNS ? name->d.dNSName : name->d.uniformResourceIdentifier;
+      out.push_back({name->type == GEN_DNS ? AltName::Kind::dns : AltName::Kind::uri,
+                     std::string(reinterpret_cast<const char*>(ASN1_STRING_get0_data(text)), static_cast<size_t>(ASN1_STRING_length(text)))});
+    } else if (name->type == GEN_IPADD) {
+      const int size = ASN1_STRING_length(name->d.iPAddress);
+      if (size != 4 && size != 16) continue;
+      std::array<char, INET6_ADDRSTRLEN> text{};
+      inet_ntop(size == 4 ? AF_INET : AF_INET6, ASN1_STRING_get0_data(name->d.iPAddress), text.data(), text.size());
+      out.push_back({AltName::Kind::ip, text.data()});
+    }
+  }
+  GENERAL_NAMES_free(names);
+  return out;
+}
+
 uint64_t Certificate::serial() const {
   uint64_t out = 0;
   if (ASN1_INTEGER_get_uint64(&out, X509_get0_serialNumber(_x509.get())) != 1) throw std::runtime_error("a certificate serial past 64 bits");
@@ -155,12 +181,19 @@ std::string Certificate::subject() const {
   return std::string(data, static_cast<size_t>(size));
 }
 
-Hash256 Certificate::fingerprint() const { return sha256(der()); }
+Digest48 Certificate::fingerprint(const crypto::Hash& hash) const {
+  Digest48 out;
+  if (hash.size() != out.bytes.size()) throw std::invalid_argument("a fingerprint is a 48-byte digest");
+  const auto digest = hash.digest(der());
+  std::copy_n(digest.begin(), out.bytes.size(), out.bytes.begin());
+  return out;
+}
 
-std::array<uint8_t, 16> cluster_id_of(const Certificate& ca) {
-  const auto hash = sha256(ca.public_key());
+std::array<uint8_t, 16> cluster_id_of(const Certificate& ca, const crypto::Hash& hash) {
+  const auto digest = hash.digest(ca.public_key());
   std::array<uint8_t, 16> out{};
-  std::copy_n(hash.bytes.begin(), out.size(), out.begin());
+  if (digest.size() < out.size()) throw std::invalid_argument("a cluster id is 16 bytes of a longer digest");
+  std::copy_n(digest.begin(), out.size(), out.begin());
   return out;
 }
 
@@ -186,19 +219,62 @@ std::string check_node_certificate(const Certificate& node, const Certificate& c
   return {};
 }
 
+namespace {
+
+// ML-DSA and SLH-DSA, pure: a key of one and a signature by one share the parameter set's id.
+constexpr std::array<int, 15> post_quantum_signers{NID_ML_DSA_44,          NID_ML_DSA_65,          NID_ML_DSA_87,          NID_SLH_DSA_SHA2_128s,
+                                                   NID_SLH_DSA_SHA2_128f,  NID_SLH_DSA_SHA2_192s,  NID_SLH_DSA_SHA2_192f,  NID_SLH_DSA_SHA2_256s,
+                                                   NID_SLH_DSA_SHA2_256f,  NID_SLH_DSA_SHAKE_128s, NID_SLH_DSA_SHAKE_128f, NID_SLH_DSA_SHAKE_192s,
+                                                   NID_SLH_DSA_SHAKE_192f, NID_SLH_DSA_SHAKE_256s, NID_SLH_DSA_SHAKE_256f};
+
+bool post_quantum_key(const EVP_PKEY* key) noexcept {
+  return std::any_of(post_quantum_signers.begin(), post_quantum_signers.end(), [key](int nid) { return EVP_PKEY_is_a(key, OBJ_nid2sn(nid)) == 1; });
+}
+
+bool taken_key(const EVP_PKEY* key) noexcept {
+  return EVP_PKEY_is_a(key, "EC") || EVP_PKEY_is_a(key, "ED25519") || EVP_PKEY_is_a(key, "ED448") || post_quantum_key(key);
+}
+
+}  // namespace
+
 bool free_of_rsa(const X509* certificate) noexcept {
   if (!certificate) return false;
   const EVP_PKEY* key = X509_get0_pubkey(certificate);
-  if (!key || !(EVP_PKEY_is_a(key, "EC") || EVP_PKEY_is_a(key, "ED25519") || EVP_PKEY_is_a(key, "ED448"))) return false;
+  if (!key || !taken_key(key)) return false;
+  const int signature = X509_get_signature_nid(certificate);
+  if (std::find(post_quantum_signers.begin(), post_quantum_signers.end(), signature) != post_quantum_signers.end()) return true;
   int digest = NID_undef;
   int signer = NID_undef;
   if (OBJ_find_sigid_algs(X509_get_signature_nid(certificate), &digest, &signer) != 1) return false;
   return signer == NID_X9_62_id_ecPublicKey || signer == NID_ED25519 || signer == NID_ED448;
 }
 
+std::string refused_algorithm(const X509* certificate) {
+  if (!certificate) return "no certificate";
+  if (free_of_rsa(certificate)) return {};
+  const std::string from_no_one = ", which the stack takes from no one";
+  const std::string unlisted = ", which is not on the list the stack takes (EC, Ed25519, Ed448, ML-DSA, SLH-DSA)";
+  const EVP_PKEY* key = X509_get0_pubkey(certificate);
+  if (!key) {
+    ERR_clear_error();
+    return "a key that cannot be read";
+  }
+  if (EVP_PKEY_is_a(key, "RSA") || EVP_PKEY_is_a(key, "RSA-PSS")) return "an RSA key" + from_no_one;
+  if (!taken_key(key)) {
+    const char* name = EVP_PKEY_get0_type_name(key);
+    return std::string("a key of ") + (name ? name : "an unknown algorithm") + unlisted;
+  }
+  const int signature = X509_get_signature_nid(certificate);
+  int digest = NID_undef;
+  int signer = NID_undef;
+  OBJ_find_sigid_algs(signature, &digest, &signer);
+  if (signature == NID_rsassaPss || signer == NID_rsaEncryption || signer == NID_rsassaPss) return "an RSA signature" + from_no_one;
+  return std::string("a signature by ") + (signature == NID_undef ? "an unknown algorithm" : OBJ_nid2sn(signature)) + unlisted;
+}
+
 void refuse_rsa(SSL_CTX* context, const std::string& who) {
   if (SSL_CTX_set_cipher_list(context, "DEFAULT:!kRSA:!aRSA") != 1 ||
-      SSL_CTX_set1_sigalgs_list(context, "ECDSA+SHA256:ECDSA+SHA384:ECDSA+SHA512:ed25519:ed448") != 1) {
+      SSL_CTX_set1_sigalgs_list(context, "mldsa65:mldsa87:mldsa44:ECDSA+SHA256:ECDSA+SHA384:ECDSA+SHA512:ed25519:ed448") != 1) {
     ERR_clear_error();
     throw std::runtime_error(who + ": cannot refuse RSA");
   }
@@ -253,7 +329,7 @@ std::vector<Revocation> decode_revocations(std::span<const uint8_t> bytes) {
     revocation.serial = reader.u64();
     revocation.revoked_unix_ms = reader.u64();
     revocation.reason = reader.string(4096);
-    revocation.signature = reader.bytes(512);
+    revocation.signature = reader.bytes(max_revocation_signature);
     out.push_back(std::move(revocation));
   }
   reader.finish();

@@ -19,6 +19,7 @@
 #include <string>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/export.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/listen/limits.h"
 #include "dannan/listen/memory.h"
@@ -26,7 +27,7 @@
 
 namespace dannan::listen {
 
-struct ListenerConfig {
+struct DANNAN_API ListenerConfig {
   // Names the listener in its counters and its streams.
   std::string name;
   std::string host = "0.0.0.0";
@@ -75,7 +76,7 @@ struct ListenerConfig {
   std::chrono::milliseconds stop_wait{5000};
 };
 
-struct ListenerCounters {
+struct DANNAN_API ListenerCounters {
   uint64_t accepted = 0;
   uint64_t refused_cap = 0;
   uint64_t refused_rate = 0;
@@ -95,11 +96,12 @@ struct ListenerCounters {
 // binding. Each connection served is handed up as a Stream on a strand of the
 // executor given to start(). Parsing what flows over it is the hosted system's.
 // Thread-safe.
-class StreamListener {
+class DANNAN_API StreamListener {
  public:
   using Accepted = std::function<void(std::shared_ptr<Stream>)>;
 
-  StreamListener(boost::asio::io_context& io, ListenerConfig config, const contract::TimeSource* time = &contract::steady_time_source());
+  /// Binds nothing until start(). `io` outlives it and every stream it hands up. `time` is required and outlives it.
+  StreamListener(boost::asio::io_context& io, ListenerConfig config, const contract::TimeSource* time);
   ~StreamListener();
   StreamListener(const StreamListener&) = delete;
   StreamListener& operator=(const StreamListener&) = delete;

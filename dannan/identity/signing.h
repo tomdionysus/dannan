@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 
+#include "dannan/export.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/identity/secure_memory.h"
 
@@ -27,10 +28,10 @@ namespace dannan::identity {
 // JOSE wants it).
 enum class SigningAlgorithm : uint8_t { es256, ed25519 };
 // JOSE's names: "ES256", "EdDSA".
-const char* algorithm_name(SigningAlgorithm) noexcept;
+DANNAN_API const char* algorithm_name(SigningAlgorithm) noexcept;
 
 // A private signing key. Immutable once made; thread-safe for signing.
-class SigningKey {
+class DANNAN_API SigningKey {
  public:
   // Throws std::runtime_error if the generator fails.
   static SigningKey generate(SigningAlgorithm algorithm);
@@ -61,10 +62,11 @@ class SigningKey {
 // Whether `signature` is `algorithm`'s signature of `message` under the
 // SubjectPublicKeyInfo `public_key`. Malformed input is false, never an
 // exception: whatever arrives from outside is checked here.
-bool verify(SigningAlgorithm algorithm, std::span<const uint8_t> public_key, std::span<const uint8_t> message, std::span<const uint8_t> signature) noexcept;
+DANNAN_API bool verify(SigningAlgorithm algorithm, std::span<const uint8_t> public_key, std::span<const uint8_t> message,
+                       std::span<const uint8_t> signature) noexcept;
 
 // Which algorithm a SubjectPublicKeyInfo is for; nothing for anything else.
-std::optional<SigningAlgorithm> algorithm_of_public_key(std::span<const uint8_t> public_key) noexcept;
+DANNAN_API std::optional<SigningAlgorithm> algorithm_of_public_key(std::span<const uint8_t> public_key) noexcept;
 
 // No RSA: RS256 (verify_rs256, for WebAuthn's COSE RSA keys) refused everything in 0.12.3 and
 // is gone from 0.13.0 (the maintainer, 2026-11-30: RSA-2048 may have been broken).

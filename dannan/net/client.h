@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -24,6 +25,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/export.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/membership/identity_reset.h"
 #include "dannan/net/scheduler.h"
@@ -36,7 +38,7 @@ namespace dannan::net {
 // Where requests that arrive on the sessions this client dialled go: the
 // node's server scheduler, so every request is served by the same workers
 // whichever end dialled.
-struct InboundHandlers {
+struct DANNAN_API InboundHandlers {
   // The peer's record is shared by every request on its session, never copied per request.
   std::function<void(std::shared_ptr<const membership::NodeRecord> peer, Frame, Reply)> request;
   std::function<void(const identity::NodeId& peer, uint64_t request_id, sched::FrameType)> promoted;
@@ -45,7 +47,7 @@ struct InboundHandlers {
 
 // A call placed through the client: control over it while it is pending.
 // Thread-safe; every operation waits on nothing.
-class CallHandle {
+class DANNAN_API CallHandle {
  public:
   // Completes the call at once as cancelled and tells the peer; before the
   // dial finished, the call is never placed. Best effort: "cancelled" means
@@ -58,8 +60,8 @@ class CallHandle {
   // reply is dropped.
   void abort();
   void promote(sched::FrameType frame);
-  // Made with the clock its idleness is read on.
-  explicit CallHandle(const contract::TimeSource* time = &contract::steady_time_source());
+  /// Made with the clock its idleness is read on.
+  explicit CallHandle(const contract::TimeSource* time);
 
   // How long the call has gone without a byte of its reply, from when it was
   // made: its dial and its wait to be placed count; max() once it is done.
@@ -91,10 +93,16 @@ class CallHandle {
 // How one call is watched for progress, in place of its type's and its lane's
 // settings: a deadline cancels it, a notice only logs. Macha watches a synchronous
 // call and leaves an asynchronous one to its caller, so a call says which it is.
-struct CallWatch {
+struct DANNAN_API CallWatch {
   std::optional<std::chrono::milliseconds> no_progress = std::nullopt;
   std::optional<std::chrono::milliseconds> stall_notice = std::nullopt;
 };
+
+/// The no-progress deadline that watches a call of `type`: the call's own, else its type's, else its
+/// lane's, of `control` and `data`. Zero: none. A transport of the harness's own asks it too, so a
+/// call is watched by the same rule there.
+DANNAN_API std::chrono::milliseconds no_progress_of(const RouteTable& routes, MessageType type, const CallWatch& watch, std::chrono::milliseconds control,
+                                                    std::chrono::milliseconds data);
 
 // What a test makes of one call before it is placed (ClientOptions::call_fault).
 // A refused call fails at once with `why`, as if the network had refused it. A
@@ -102,7 +110,7 @@ struct CallWatch {
 // idleness grows from when it was made, and it ends as any unanswered call
 // does, by its no-progress watch, its deadline, a cancel or stop, or when the
 // test releases the stall. Neither puts a byte on the wire.
-struct CallFault {
+struct DANNAN_API CallFault {
   enum class Kind { none, refuse, stall };
   Kind kind = Kind::none;
   std::string why;
@@ -110,7 +118,7 @@ struct CallFault {
   static CallFault stall() { return {Kind::stall, {}}; }
 };
 
-struct ClientOptions {
+struct DANNAN_API ClientOptions {
   // How this node proves itself and checks its peers.
   Credentials credentials;
   // The node's current record, read at each dial.
@@ -122,7 +130,7 @@ struct ClientOptions {
   std::shared_ptr<sched::BufferPool> buffers;
   // Shared with the node's server: the node's whole cluster traffic.
   std::shared_ptr<TransportTraffic> traffic;
-  const contract::TimeSource* time = &contract::steady_time_source();
+  const contract::TimeSource* time = nullptr;  ///< Required: the root's clock; null is std::invalid_argument.
   // What liveness is judged on: the heartbeat's pings, a call's no-progress watch, a session's
   // path progress. None: `time`. A test that steps `time` far ahead keeps its links on another.
   const contract::TimeSource* liveness_time = nullptr;
@@ -149,7 +157,7 @@ struct ClientOptions {
   // for none. A type's registration may name its own, as for the deadlines.
   std::chrono::milliseconds control_stall_notice{0};
   std::chrono::milliseconds data_stall_notice{0};
-  // Where the client writes its journal lines; none, nowhere.
+  // Where the client writes its journal lines. Required; null is std::invalid_argument.
   std::shared_ptr<status::LogSink> log;
   // Health: every heartbeat each peer with a route is pinged on each lane
   // it has; a ping that hangs is abandoned after dead_after / ping_attempts
@@ -195,7 +203,7 @@ struct ClientOptions {
   std::chrono::milliseconds path_timeout{15000};
 };
 
-struct ClientStats {
+struct DANNAN_API ClientStats {
   uint64_t dials = 0;
   // Calls that waited on a dial already on its way to their peer, by its id or its address,
   // rather than starting one.
@@ -236,7 +244,7 @@ struct ClientStats {
 // All public members are thread-safe; every completion is posted to the
 // executor the caller passed. `local` is called with the route table held,
 // so it must not call into the client.
-class Client {
+class DANNAN_API Client {
  public:
   using Done = std::function<void(CallOutcome)>;
 
@@ -468,6 +476,8 @@ class Client {
   boost::asio::io_context& _io;
   ClientOptions _options;
   const status::ScopedLogger _log;
+  // The congestion control's absence is warned of once.
+  std::atomic<bool> _warned_of_congestion_control{false};
   const identity::NodeId _self;
   boost::asio::strand<boost::asio::io_context::executor_type> _health_strand;
   // The health pass running; on the health strand.

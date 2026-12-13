@@ -17,6 +17,7 @@
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/strand.hpp>
+#include <cerrno>
 #include <fstream>
 #include <future>
 #include <map>
@@ -24,9 +25,15 @@
 #include <set>
 #include <thread>
 
+#include "dannan/crypto/openssl/standard.h"
+#include "dannan/storage/faulting_file_system.h"
+#include "dannan/test/fixtures/cluster_key.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
+#include "dannan/test/fixtures/environment.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/ports.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/root_ports.h"
 #include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
@@ -37,7 +44,10 @@ namespace asio = boost::asio;
 using namespace std::chrono_literals;
 using sched::FrameType;
 
+// The io and the crypto a test's nodes share: the stack's Suite (ML-DSA-65).
 struct Io {
+  crypto::openssl::StandardSuite crypto;
+  test::RootPorts root{crypto.suite()};
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
@@ -53,10 +63,10 @@ struct Io {
 
 identity::ClusterKey cluster_key(const std::filesystem::path& dir) {
   std::ofstream(dir / "cluster.key") << "node test";
-  return identity::load_cluster_key(dir / "cluster.key");
+  return test::load_cluster_key(dir / "cluster.key");
 }
 
-NodeConfig config(const std::filesystem::path& state, const identity::ClusterKey& key, std::vector<net::Endpoint> bootstrap = {}) {
+NodeConfig config(const std::filesystem::path& state, const std::optional<identity::ClusterKey>& key, std::vector<net::Endpoint> bootstrap = {}) {
   NodeConfig out;
   out.state_path = state;
   out.key = key;
@@ -94,20 +104,22 @@ struct Pair {
   std::unique_ptr<Node> a;
   std::unique_ptr<Node> b;
   // `setup_a` runs before A starts: a hosted system registers its routes then. With
-  // `genesis_on_a`, A alone is the agreement genesis set of both.
-  explicit Pair(const std::function<void(NodeConfig&)>& tune_b = {}, const std::function<void(Node&)>& setup_a = {}, bool genesis_on_a = false) {
+  // `genesis_on_a`, A alone is the agreement genesis set of both. `b_ports` gives B its own
+  // sink, time or wall.
+  explicit Pair(const std::function<void(NodeConfig&)>& tune_b = {}, const std::function<void(Node&)>& setup_a = {}, bool genesis_on_a = false,
+                test::RootPorts::With b_ports = {}) {
     auto a_config = config(dir.path() / "a", key);
     if (genesis_on_a) {
       // A's id is made with its state; a node built and dropped unstarted leaves it there.
-      a_config.agreement_genesis = {Node(io.context, a_config).context().identity().id()};
+      a_config.agreement_genesis = {Node(io.context, io.root.ports(), a_config).context().identity().id()};
     }
-    a = std::make_unique<Node>(io.context, a_config);
+    a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
     if (setup_a) setup_a(*a);
     a->start();
     auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a->port()}});
     b_config.agreement_genesis = a_config.agreement_genesis;
     if (tune_b) tune_b(b_config);
-    b = std::make_unique<Node>(io.context, b_config);
+    b = std::make_unique<Node>(io.context, io.root.ports(b_ports), b_config);
   }
   ~Pair() {
     if (b) b->stop();
@@ -125,17 +137,16 @@ TEST(Node, AnUnreachableNodeIsWarnedOfAndStartsUnlessToldToRefuse) {
   auto lonely = config(dir.path() / "lonely", key);
   lonely.inbound = reach::Inbound::no;
   auto log = std::make_shared<test::RecordingSink>();
-  lonely.log = log;
   EXPECT_TRUE(lonely.relay);
   EXPECT_FALSE(lonely.refuse_unreachable_cluster);
   {
-    Node node(io.context, lonely);
+    Node node(io.context, io.root.ports({.log = log.get()}), lonely);
     EXPECT_NO_THROW(node.start());
     EXPECT_GE(log->count(status::LogLevel::warn, "starting anyway"), 1u);
     node.stop();
   }
   lonely.refuse_unreachable_cluster = true;
-  Node strict(io.context, lonely);
+  Node strict(io.context, io.root.ports({.log = log.get()}), lonely);
   EXPECT_THROW(strict.start(), std::runtime_error);
 }
 
@@ -146,9 +157,8 @@ TEST(Node, TrueTimeIsTheWallWidenedByTheBoundAndNothingOutOfBounds) {
   test::TempDir dir;
   test::SteppedWall wall(1793700000000ull);
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
-  settings.wall = &wall;
   settings.clock_offset_bound = 2s;
-  Node node(io.context, settings);
+  Node node(io.context, io.root.ports({.wall = &wall}), settings);
   const auto interval = node.context().time().true_time();
   ASSERT_TRUE(interval);
   EXPECT_EQ(interval->earliest_unix_ms, 1793700000000ull - 2000);
@@ -167,10 +177,10 @@ TEST(Node, PathsWithNoWorkerOrObserverAreRefused) {
   const auto key = cluster_key(dir.path());
   auto idle = config(dir.path() / "idle", key);
   idle.path_workers = 0;
-  EXPECT_THROW(Node(io.context, idle), std::invalid_argument);
+  EXPECT_THROW(Node(io.context, io.root.ports(), idle), std::invalid_argument);
   auto blind = config(dir.path() / "blind", key);
   blind.path_observers = 0;
-  EXPECT_THROW(Node(io.context, blind), std::invalid_argument);
+  EXPECT_THROW(Node(io.context, io.root.ports(), blind), std::invalid_argument);
 }
 
 // A founding node and one that bootstraps from it: each lists the other,
@@ -187,6 +197,67 @@ TEST(Node, TwoNodesFormOneCluster) {
     return std::any_of(all.begin(), all.end(), [&](const status::Telemetry& t) { return t.node_id() == b && t.text(status::field::version) == "0.1.0-test"; });
   }));
   EXPECT_TRUE(eventually([&] { return pair.b->context().nodes().latency(a).has_value(); }));
+}
+
+// Several nodes in one process, each with its own root (Ath: one daemon on several clusters): two
+// clusters of two, each on its own suite, ports, state and io, and each node with its own log. One
+// knocks at the other cluster's door and is refused there; no roster, log or stop crosses over.
+TEST(Node, TwoClustersInOneProcessTouchNothingOfEachOther) {
+  test::TempDir dir;
+  struct Side {
+    Io io;
+    identity::ClusterKey key;
+    test::RecordingSink first_log;
+    test::RecordingSink second_log;
+    std::unique_ptr<Node> first;
+    std::unique_ptr<Node> second;
+    Side(const std::filesystem::path& at, std::string_view secret, std::vector<net::Endpoint> also) : key(key_in(at, secret)) {
+      first = std::make_unique<Node>(io.context, io.root.ports({.log = &first_log}), config(at / "first", key, std::move(also)));
+      first->start();
+      second = std::make_unique<Node>(io.context, io.root.ports({.log = &second_log}), config(at / "second", key, {{"127.0.0.1", first->port()}}));
+      second->start();
+    }
+    ~Side() { stop(); }
+    static identity::ClusterKey key_in(const std::filesystem::path& at, std::string_view secret) {
+      std::filesystem::create_directories(at);
+      return test::write_cluster_key(at / "cluster.key", secret);
+    }
+    void stop() {
+      second->stop();
+      first->stop();
+    }
+    std::set<identity::NodeId> ids() const { return {first->context().identity().id(), second->context().identity().id()}; }
+    bool says(std::string_view text) const { return (first_log.text() + second_log.text()).find(text) != std::string::npos; }
+  };
+  const auto roster = [](const Node& node) {
+    std::set<identity::NodeId> ids;
+    for (const auto& member : node.context().nodes().active()) ids.insert(member.id);
+    return ids;
+  };
+  Side one(dir.path() / "one", "the first cluster", {});
+  Side two(dir.path() / "two", "the second cluster", {{"127.0.0.1", one.first->port()}});
+  const auto whole = [&](const Side& side) { return roster(*side.first) == side.ids() && roster(*side.second) == side.ids(); };
+  EXPECT_TRUE(eventually([&] { return whole(one) && whole(two); }));
+  // They have met, and nobody was let in.
+  ASSERT_TRUE(eventually([&] { return one.first_log.text().find("wrong cluster") != std::string::npos; })) << one.first_log.text();
+  EXPECT_TRUE(whole(one));
+  EXPECT_TRUE(whole(two));
+  for (const auto& id : one.ids()) EXPECT_FALSE(two.says(identity::to_string(id))) << "the second cluster's log names a node of the first";
+  for (const auto& id : two.ids()) EXPECT_FALSE(one.says(identity::to_string(id))) << "the first cluster's log names a node of the second";
+  // One stops; the other's nodes still hold each other, and its telemetry goes on.
+  one.stop();
+  const auto said = one.first_log.lines().size() + one.second_log.lines().size();
+  const auto other = two.second->context().identity().id();
+  const auto heard = [&]() -> uint64_t {
+    for (const auto& telemetry : two.first->context().telemetry().all())
+      if (telemetry.node_id() == other) return telemetry.sequence();
+    return 0;
+  };
+  const auto before = heard();
+  EXPECT_TRUE(eventually([&] { return heard() > before; }));
+  EXPECT_TRUE(whole(two));
+  EXPECT_TRUE(two.first->context().nodes().directly_reachable(other));
+  EXPECT_EQ(one.first_log.lines().size() + one.second_log.lines().size(), said) << "a stopped node's log was written to";
 }
 
 // Large transfers go round the node's pool (0.11.0): a request's fragments and joined payload
@@ -236,12 +307,11 @@ TEST(Node, ANodeWithAnotherSlotTableIsRefusedAtJoin) {
     const auto key = cluster_key(dir.path());
     auto log = std::make_shared<test::RecordingSink>();
     auto a_config = config(dir.path() / "a", key);
-    a_config.log = log;
-    Node a(io.context, a_config);
+    Node a(io.context, io.root.ports({.log = log.get()}), a_config);
     a.start();
     auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a.port()}});
     other(b_config);
-    Node b(io.context, b_config);
+    Node b(io.context, io.root.ports(), b_config);
     b.start();
     // B's dial is refused by A, which says why; B sees only the session end.
     const auto refused = b.context().routes().call_and_wait(net::Endpoint{"127.0.0.1", a.port()}, net::message::telemetry, {}, sched::FrameType::control, 5s);
@@ -262,7 +332,7 @@ TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.root.ports(), config(dir.path() / "a", key));
   a.start();
   std::atomic<bool> churning{true};
   // The node joining this round, held under the mutex while the churn uses it.
@@ -283,7 +353,7 @@ TEST(Node, NodesJoinWhileAdvertsChangeAndNothingIsShared) {
     }
   });
   for (int round = 0; round < 12; ++round) {
-    auto b = std::make_unique<Node>(io.context, config(dir.path() / ("b" + std::to_string(round)), key, {{"127.0.0.1", a.port()}}));
+    auto b = std::make_unique<Node>(io.context, io.root.ports(), config(dir.path() / ("b" + std::to_string(round)), key, {{"127.0.0.1", a.port()}}));
     b->start();
     {
       std::lock_guard lock(joining_mutex);
@@ -314,12 +384,12 @@ struct SlowGossip {
     auto a_config = config(dir.path() / "a", key);
     a_config.heartbeat = 30s;
     a_config.dead_after = 90s;
-    a = std::make_unique<Node>(io.context, a_config);
+    a = std::make_unique<Node>(io.context, io.root.ports(), a_config);
     a->start();
     auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a->port()}});
     b_config.heartbeat = 30s;
     b_config.dead_after = 90s;
-    b = std::make_unique<Node>(io.context, b_config);
+    b = std::make_unique<Node>(io.context, io.root.ports(), b_config);
     b->start();
   }
   ~SlowGossip() {
@@ -405,7 +475,9 @@ TEST(Node, ANodeStoppedThenDestroyedAfterItsIoStopsDoesNotHang) {
   auto work = asio::make_work_guard(context);
   std::vector<std::thread> threads;
   for (int i = 0; i < 2; ++i) threads.emplace_back([&] { context.run(); });
-  auto node = std::make_unique<Node>(context, config(dir.path() / "a", key));
+  const crypto::openssl::StandardSuite crypto;
+  test::RootPorts root{crypto.suite()};
+  auto node = std::make_unique<Node>(context, root.ports(), config(dir.path() / "a", key));
   node->start();
   node->stop();
   work.reset();
@@ -424,7 +496,7 @@ TEST(Node, ANodeStoppedThenDestroyedAfterItsIoStopsDoesNotHang) {
 // system's own sink keeps its line format.
 TEST(Node, TheTransportWritesThroughTheNodesSink) {
   auto log = std::make_shared<test::RecordingSink>();
-  Pair pair([&](NodeConfig& b) { b.log = log; });
+  Pair pair({}, {}, false, {.log = log.get()});
   pair.b->start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::info, "node connection outbound peer=") >= 1; }));
 }
@@ -449,7 +521,6 @@ TEST(Node, TheMemoryLimitShrinksEveryPartAndWarnsOnce) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
-  settings.log = log;
   settings.memory_limit_bytes = 400ull << 20;
   settings.memory_bytes = 600ull << 20;
   settings.control_reserve_bytes = 60ull << 20;
@@ -461,7 +532,7 @@ TEST(Node, TheMemoryLimitShrinksEveryPartAndWarnsOnce) {
   EXPECT_EQ(hosted[0].bytes, 100ull << 20);
   EXPECT_EQ(settings.memory_bytes, 300ull << 20);
   EXPECT_EQ(settings.control_reserve_bytes, 30ull << 20);
-  Node node(io.context, settings);
+  Node node(io.context, io.root.ports({.log = log.get()}), settings);
   EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY OVER LIMIT: the configured parts total 800M, over runtime.memory_bytes 400M"), 1u);
   EXPECT_EQ(log->count(status::LogLevel::warn, "cache 200M to 100M"), 1u);
 }
@@ -471,15 +542,14 @@ TEST(Node, ANodeWithNoHostedPartsFitsItselfAndUnderTheLimitNothingShrinks) {
   Io io;
   auto log = std::make_shared<test::RecordingSink>();
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
-  settings.log = log;
   settings.memory_limit_bytes = 1ull << 40;
   {
-    Node roomy(io.context, settings);
+    Node roomy(io.context, io.root.ports({.log = log.get()}), settings);
   }
   EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY OVER LIMIT"), 0u);
   settings.memory_limit_bytes = 100ull << 20;
   settings.state_path = dir.path() / "b";
-  Node tight(io.context, settings);
+  Node tight(io.context, io.root.ports({.log = log.get()}), settings);
   EXPECT_EQ(log->count(status::LogLevel::warn, "MEMORY OVER LIMIT"), 1u);
 }
 
@@ -489,8 +559,7 @@ TEST(Node, TheWaitGuardIsTheNodesOwn) {
   test::TempDir dir;
   Io io;
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
-  settings.log = log;
-  Node node(io.context, settings);
+  Node node(io.context, io.root.ports({.log = log.get()}), settings);
   const sched::WorkContext context(sched::FrameType::control, {}, nullptr, "a test", sched::Waits::none);
   EXPECT_FALSE(node.context().wait_guard().enter(context, sched::Waits::network, "a blocking thing"));
   EXPECT_EQ(node.context().wait_guard().violations(), 1u);
@@ -503,7 +572,7 @@ TEST(Node, ObservationsAreWrittenFromTheStart) {
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
   settings.observation_interval = 10ms;
   settings.observation_gauges = [] { return std::map<std::string, uint64_t>{{"parked", 7}}; };
-  Node node(io.context, settings);
+  Node node(io.context, io.root.ports(), settings);
   node.start();
   const auto path = dir.path() / "a" / "observation" / "observations.jsonl";
   const auto contents = [&] {
@@ -522,7 +591,7 @@ TEST(Node, ObservationsCanBeTurnedOff) {
   Io io;
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
   settings.observation_interval = 0ms;
-  Node node(io.context, settings);
+  Node node(io.context, io.root.ports(), settings);
   node.start();
   node.stop();
   EXPECT_FALSE(std::filesystem::exists(dir.path() / "a" / "observation" / "observations.jsonl"));
@@ -541,7 +610,7 @@ TEST(Node, APublicConnectivityRefreshRunsWhenAskedAndAnswersOnTheExecutor) {
     ++probes;
     return true;
   };
-  Node node(io.context, settings);
+  Node node(io.context, io.root.ports(), settings);
   const auto ask = [&] {
     std::promise<std::optional<reach::PublicConnectivityStatus>> answer;
     auto future = answer.get_future();
@@ -558,14 +627,44 @@ TEST(Node, APublicConnectivityRefreshRunsWhenAskedAndAnswersOnTheExecutor) {
   EXPECT_FALSE(ask().has_value());
 }
 
+// Who a node is - its id, its durability epoch and its boot id - is drawn from its own Suite's
+// entropy: two nodes whose roots gave one seed are one another's likeness.
+TEST(Node, WhoItIsIsDrawnFromItsSuitesEntropy) {
+  Io io;
+  test::TempDir dir;
+  std::ofstream(dir.path() / "k") << "entropy";
+  const auto key = test::load_cluster_key(dir.path() / "k");
+  struct Who {
+    identity::NodeId id, epoch, boot;
+    bool operator==(const Who&) const = default;
+  };
+  const auto made = [&](const std::string& name, uint64_t seed) {
+    const auto& s = io.crypto.suite();
+    test::SeededEntropy entropy(seed);
+    const crypto::Suite seeded{entropy, s.exchange, s.identity, s.verifier, s.frames, s.kdf, s.mac, s.hash, s.certificates, s.passwords, s.tls, s.kdf_v1};
+    test::RootPorts root(seeded);
+    Node node(io.context, root.ports(), config(dir.path() / name, key));
+    node.start();
+    EXPECT_TRUE(eventually([&] {
+      node.context().telemetry().refresh();
+      return node.context().telemetry().local().has_value();
+    }));
+    const auto& identity = node.context().identity();
+    const Who who{identity.id(), identity.durability_epoch(), node.context().telemetry().local()->boot_id()};
+    node.stop();
+    return who;
+  };
+  const auto one = made("a", 1);
+  EXPECT_EQ(one, made("b", 1));
+  EXPECT_NE(one, made("c", 2));
+  EXPECT_NE(one.boot, one.epoch);
+}
+
 // Gossip waits out its cap however much demand there is: wakes sample the local
 // record, and only the injected second lets one out.
 TEST(Node, GossipWaitsOutItsCapHoweverMuchDemandThereIs) {
   test::SteppedTime time;
-  Pair pair([&](NodeConfig& b) {
-    b.time = &time;
-    b.telemetry_interval = 1h;
-  });
+  Pair pair([&](NodeConfig& b) { b.telemetry_interval = 1h; }, {}, false, {.time = &time});
   pair.b->start();
   const auto b = pair.b->context().identity().id();
   ASSERT_TRUE(eventually([&] { return pair.b->context().nodes().directly_reachable(pair.a->context().identity().id()); }));
@@ -932,7 +1031,7 @@ TEST(Node, MutualSeedsSettleOnOneSessionAndStopDialling) {
   a_config.port = first_port;
   auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", first_port}});
   b_config.port = second_port;
-  Node a(io.context, a_config), b(io.context, b_config);
+  Node a(io.context, io.root.ports(), a_config), b(io.context, io.root.ports(), b_config);
   a.start();
   b.start();
   const auto a_id = a.context().identity().id();
@@ -978,7 +1077,7 @@ TEST(Node, TrafficAgreesAcrossTwoNodesByClass) {
 TEST(Node, ARetiredMessageNumberIsRefused) {
   test::TempDir dir;
   Io io;
-  Node node(io.context, config(dir.path() / "a", cluster_key(dir.path())));
+  Node node(io.context, io.root.ports(), config(dir.path() / "a", cluster_key(dir.path())));
   node.context().routes().retire(net::MessageType{549});
   EXPECT_THROW(node.context().routes().add(net::MessageType{549}, {"taken", net::Lanes::control, net::Frames::control_only, false}), std::invalid_argument);
   EXPECT_THROW(node.context().routes().retire(net::MessageType{1}), std::invalid_argument);
@@ -995,7 +1094,7 @@ TEST(Node, AnUnreachableAutomaticNodeGoesIncapableAndPeersStopDialling) {
   const auto key = cluster_key(dir.path());
   auto hub_config = config(dir.path() / "hub", key);
   hub_config.dial_back_min_interval = 10ms;
-  Node hub(io.context, hub_config);
+  Node hub(io.context, io.root.ports(), hub_config);
   hub.start();
   const uint16_t site_port = test::free_port();
   const auto site_settings = [&](const std::string& advertised) {
@@ -1009,7 +1108,7 @@ TEST(Node, AnUnreachableAutomaticNodeGoesIncapableAndPeersStopDialling) {
   };
   identity::NodeId site_id;
   {
-    Node site(io.context, site_settings("192.0.2.1"));
+    Node site(io.context, io.root.ports(), site_settings("192.0.2.1"));
     site_id = site.context().identity().id();
     site.start();
     EXPECT_TRUE(eventually([&] { return !site.context().nodes().inbound_capable(site_id); }, 30s));
@@ -1017,7 +1116,7 @@ TEST(Node, AnUnreachableAutomaticNodeGoesIncapableAndPeersStopDialling) {
     site.stop();
   }
   {
-    Node site(io.context, site_settings("127.0.0.1"));
+    Node site(io.context, io.root.ports(), site_settings("127.0.0.1"));
     EXPECT_FALSE(site.context().nodes().inbound_capable(site_id));
     site.start();
     EXPECT_TRUE(eventually([&] { return site.context().nodes().inbound_capable(site_id); }, 30s));
@@ -1029,10 +1128,7 @@ TEST(Node, AnUnreachableAutomaticNodeGoesIncapableAndPeersStopDialling) {
 
 TEST(Node, WhatTheNodeDoesIsJournalled) {
   auto log = std::make_shared<test::RecordingSink>();
-  Pair pair([&](NodeConfig& b) {
-    b.log = log;
-    b.bootstrap.push_back({"127.0.0.1", test::free_port()});
-  });
+  Pair pair([&](NodeConfig& b) { b.bootstrap.push_back({"127.0.0.1", test::free_port()}); }, {}, false, {.log = log.get()});
   pair.b->start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "bootstrap: ") >= 1; }));
   membership::IdentityReset reset;
@@ -1055,9 +1151,8 @@ TEST(Node, ACorruptPersistedFileIsSaidAndSurvived) {
   std::ofstream(dir.path() / "a" / "connectivity" / "inbound.bin") << "not this";
   std::ofstream(dir.path() / "a" / "telemetry" / "last-known.bin") << "not this";
   auto settings = config(dir.path() / "a", cluster_key(dir.path()));
-  settings.log = log;
   settings.inbound = reach::Inbound::automatic;
-  Node node(io.context, settings);
+  Node node(io.context, io.root.ports({.log = log.get()}), settings);
   EXPECT_EQ(log->count(status::LogLevel::warn, "inbound resolution ignored: "), 1u);
   EXPECT_EQ(log->count(status::LogLevel::warn, "persisted telemetry ignored: "), 1u);
 }
@@ -1073,7 +1168,9 @@ TEST(Node, TheNodesPoolRunsWithItAndAHostedPoolBesideIt) {
   own.threads = 1;
   own.name = "hash";
   own.reserve = {0, 0, 0, 0};
-  sched::WorkerPool hashing(own, pair.a->context().gates(), &pair.a->context().threads());
+  // The node runs on real time here, so the hosted pool does too.
+  const contract::SteadyTimeSource steady;
+  sched::WorkerPool hashing(own, pair.a->context().gates(), &steady, &pair.a->context().threads());
   hashing.start();
   ASSERT_TRUE(hashing.submit(sched::WorkContext(FrameType::foreground), [&](sched::WorkerPool::Turn&) { ++ran; }).accepted);
   EXPECT_TRUE(eventually([&] { return ran.load() == 2; }));
@@ -1219,7 +1316,7 @@ TEST(Node, TheContextGivesTheTimeSourceAndExecutor) {
   struct Fixed final : contract::TimeSource {
     contract::TimePoint now() const noexcept override { return contract::TimePoint(1h); }
   } fixed;
-  Pair pair([&](NodeConfig& c) { c.time = &fixed; });
+  Pair pair({}, {}, false, {.time = &fixed});
   auto& time = pair.b->context().time();
   EXPECT_EQ(&time.source(), &fixed);
   EXPECT_EQ(time.source().now(), contract::TimePoint(1h));
@@ -1269,6 +1366,27 @@ TEST(Node, ItsRecordAdvertisesItsHealthAfterTheHold) {
   readiness.clear("test.store");
   EXPECT_TRUE(advertised(status::Health::ready));
   EXPECT_FALSE(pair.b->context().nodes().self().adverts.contains(status::health_advert));
+}
+
+// The partition design (2026-12-08), step 3: a drain gives up this node's vote first, so its own
+// reading is leaving the moment drain() returns, before any record is said; then its record carries
+// dannan.leaving, a drain under a worse check included; drain(false) takes both back.
+TEST(Node, ADrainGivesUpTheVoteBeforeTheRecordSaysSo) {
+  Pair pair([](NodeConfig& c) { c.telemetry_interval = 250ms; });
+  pair.b->start();
+  auto& readiness = pair.b->context().readiness();
+  auto& nodes = pair.b->context().nodes();
+  const auto leaving_said = [&](bool said) { return eventually([&] { return membership::leaving_of(nodes.self()) == said; }); };
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reading == membership::Reading::whole; }));
+  readiness.set("test.store", status::Health::not_ready, "not caught up");
+  readiness.drain(true, "retiring");
+  EXPECT_EQ(nodes.partition().reading, membership::Reading::leaving) << "at once";
+  EXPECT_FALSE(nodes.partition().majority);
+  EXPECT_TRUE(leaving_said(true)) << "said though health reads not_ready";
+  readiness.drain(false);
+  EXPECT_NE(nodes.partition().reading, membership::Reading::leaving);
+  EXPECT_TRUE(leaving_said(false));
+  EXPECT_FALSE(nodes.self().adverts.contains(membership::leaving_advert));
 }
 
 // A hosted system declares its own planes through the Context before the
@@ -1406,8 +1524,7 @@ TEST(Node, AHostedSystemLogsThroughTheNodesSink) {
   Io io;
   test::TempDir dir;
   auto node_config = config(dir.path() / "a", cluster_key(dir.path()));
-  node_config.log = sink;
-  Node node(io.context, node_config);
+  Node node(io.context, io.root.ports({.log = sink.get()}), node_config);
   const auto logger = node.context().logger("lugh");
   logger.info("signed in");
   logger.child("oauth").warn("token refused");
@@ -1429,25 +1546,32 @@ TEST(Node, OpensItsKeyCustody) {
         return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
       },
       identity::Argon2Costs{1024, 1, 1});
-  (void)identity::KeyCustody::create(dir.path() / "a", source);
+  (void)identity::KeyCustody::create(io.root.files(), dir.path() / "a", source, io.crypto.suite());
   auto with = config(dir.path() / "a", key);
   with.custody = source;
-  Node a(io.context, with);
-  Node b(io.context, config(dir.path() / "b", key));
+  Node a(io.context, io.root.ports(), with);
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
   const auto& identity = a.context().identity();
   ASSERT_TRUE(identity.has_custody());
   const net::Bytes message{1, 2, 3};
-  EXPECT_TRUE(identity::verify(identity::SigningAlgorithm::es256, identity.node_public_key(), message, identity.sign(message)));
+  EXPECT_TRUE(io.crypto.suite().verifier.verify(identity.node_public_key(), message, identity.sign(message)));
   EXPECT_EQ(identity.derive_local("dagda/node-local/1").size(), 32u);
+  // The version 1 derivation, from the same seal root, for a host re-sealing what it sealed under
+  // 0.14: HKDF-SHA256 where derive_local() is HKDF-SHA384.
+  const crypto::openssl::EvpHkdf sha256(crypto::algorithm::sha256);
+  const auto opened = identity::KeyCustody::open(io.root.files(), dir.path() / "a", source, io.crypto.suite());
+  EXPECT_TRUE(identity.derive_local_v1("dagda/node-local/1") == opened.derive(sha256, "dagda/node-local/1"));
+  EXPECT_FALSE(identity.derive_local_v1("dagda/node-local/1") == identity.derive_local("dagda/node-local/1"));
   EXPECT_FALSE(b.context().identity().has_custody());
   EXPECT_TRUE(b.context().identity().node_public_key().empty());
   EXPECT_THROW(b.context().identity().sign(message), std::logic_error);
   EXPECT_THROW(b.context().identity().derive_local("x"), std::logic_error);
+  EXPECT_THROW(b.context().identity().derive_local_v1("x"), std::logic_error);
   EXPECT_TRUE(a.context().identity().derive_key("lir/1") == b.context().identity().derive_key("lir/1"));
   // Custody named but never made: the node refuses to start, saying so.
   auto missing = config(dir.path() / "c", key);
   missing.custody = source;
-  EXPECT_THROW(Node(io.context, missing), std::runtime_error);
+  EXPECT_THROW(Node(io.context, io.root.ports(), missing), std::runtime_error);
 }
 
 // Node-local counters beside custody (the maintainer, 2026-11-14): through the Context, an
@@ -1463,14 +1587,16 @@ TEST(Node, KeepsNodeLocalCountersBesideCustody) {
         return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
       },
       identity::Argon2Costs{1024, 1, 1});
-  (void)identity::KeyCustody::create(dir.path() / "a", source);
+  (void)identity::KeyCustody::create(io.root.files(), dir.path() / "a", source, io.crypto.suite());
   auto with = config(dir.path() / "a", key);
   with.custody = source;
   // What is on disk, read as a restart would: from another handle on the file.
-  identity::KeyCustody custody = identity::KeyCustody::open(dir.path() / "a", source);
-  const auto on_disk = [&](std::string_view label) { return identity::SealedCounters(dir.path() / "a", custody.derive("dannan/counter/1")).read(label); };
+  identity::KeyCustody custody = identity::KeyCustody::open(io.root.files(), dir.path() / "a", source, io.crypto.suite());
+  const auto on_disk = [&](std::string_view label) {
+    return identity::SealedCounters(io.root.files(), dir.path() / "a", custody.derive(identity::counters_label), io.crypto.suite().entropy).read(label);
+  };
   {
-    Node a(io.context, with);
+    Node a(io.context, io.root.ports(), with);
     a.start();
     auto& identity = a.context().identity();
     EXPECT_EQ(identity.counter("dagda/heads/01/1"), 0u);
@@ -1489,46 +1615,70 @@ TEST(Node, KeepsNodeLocalCountersBesideCustody) {
   EXPECT_EQ(on_disk("dagda/heads/01/1"), 6u);
   EXPECT_EQ(on_disk("lugh/grants/1"), 9u);
 
-  Node b(io.context, config(dir.path() / "b", key));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
   EXPECT_THROW((void)b.context().identity().counter("x"), std::logic_error);
   EXPECT_THROW(b.context().identity().note_counter("x", 1), std::logic_error);
 }
 
+// The cluster's CA as dannan-ca keeps it: a key from the Suite's Signer, certificates and
+// revocations through the Suite's Certificates.
+struct SuiteCa {
+  const crypto::Suite& suite;
+  crypto::Secret key;
+  identity::Certificate cert;
+  SuiteCa(const crypto::Suite& of, uint64_t not_before_unix_ms)
+      : suite(of),
+        key(of.identity.generate()),
+        cert(of.certificates.make_ca(of.identity, key, "cluster", {not_before_unix_ms, identity::default_ca_validity})) {}
+  const identity::Certificate& certificate() const { return cert; }
+  identity::Certificate issue(const identity::NodeId& node, std::span<const uint8_t> public_key, uint64_t serial, uint64_t now_unix_ms) const {
+    return suite.certificates.issue_node(suite.identity, key, cert, node, public_key, serial, {now_unix_ms, identity::default_node_validity});
+  }
+  identity::Revocation revoke(const identity::NodeId& node, uint64_t serial, uint64_t now_unix_ms, std::string reason) const {
+    return suite.certificates.revoke(suite.identity, key, node, serial, now_unix_ms, std::move(reason));
+  }
+};
+
+uint64_t a_minute_ago() {
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()) - 60000;
+}
+
 // A node configured with a certificate: custody made, its id and key
 // certified by the cluster's CA.
-NodeConfig certified(const std::filesystem::path& state, const identity::CertificateAuthority& ca, std::vector<net::Endpoint> bootstrap,
-                     bool also_key = false) {
+NodeConfig certified(test::RootPorts& root, const std::filesystem::path& state, const SuiteCa& ca, std::vector<net::Endpoint> bootstrap) {
+  const auto& suite = root.suite();
+  auto& files = root.files();
   const auto source = identity::KeySource::typed_passphrase(
       [] {
         const std::string p = "node";
         return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
       },
       identity::Argon2Costs{1024, 1, 1});
-  if (!identity::KeyCustody::exists(state)) (void)identity::KeyCustody::create(state, source);
-  const auto id = identity::load_or_create_node_id(state);
-  const auto key = identity::KeyCustody::open(state, source).node_key().public_key();
-  auto out = config(state, identity::ClusterKey{}, std::move(bootstrap));
+  if (!identity::KeyCustody::exists(files, state)) (void)identity::KeyCustody::create(files, state, source, suite);
+  const auto id = identity::load_or_create_node_id(state, files, suite.entropy);
+  const auto key = identity::KeyCustody::open(files, state, source, suite).public_key();
+  auto out = config(state, std::nullopt, std::move(bootstrap));
   out.custody = source;
   out.ca_certificate = ca.certificate();
-  out.certificate = ca.issue(id, key, static_cast<uint64_t>(id.bytes[0]) + 1, out.wall->unix_ms() - 1000);
-  out.use_cluster_key = also_key;
+  out.certificate = ca.issue(id, key, static_cast<uint64_t>(id.bytes[0]) + 1, contract::SystemWallClock().unix_ms() - 1000);
   return out;
 }
 
-// Wire version 2 end to end: nodes holding only certificates form a
+// Certificates end to end: nodes holding only certificates form a
 // cluster; a node of another CA is never let in; a revocation given to one
 // node closes the revoked node out everywhere within a heartbeat, and it
 // cannot come back.
 TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   Io io;
   test::TempDir dir;
-  const auto ca = identity::CertificateAuthority::create(
-      "cluster", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 60000);
-  Node a(io.context, certified(dir.path() / "a", ca, {}));
+  const SuiteCa ca(io.crypto.suite(), a_minute_ago());
+  Node a(io.context, io.root.ports(), certified(io.root, dir.path() / "a", ca, {}));
+  // No cluster key, so no key to derive hosted systems' keys from (until 0.15.0 it was all zeros).
+  EXPECT_THROW((void)a.context().identity().derive_key("lir/1"), std::logic_error);
   a.start();
   const std::vector<net::Endpoint> seed{{"127.0.0.1", a.port()}};
-  Node b(io.context, certified(dir.path() / "b", ca, seed));
-  Node c(io.context, certified(dir.path() / "c", ca, seed));
+  Node b(io.context, io.root.ports(), certified(io.root, dir.path() / "b", ca, seed));
+  Node c(io.context, io.root.ports(), certified(io.root, dir.path() / "c", ca, seed));
   b.start();
   c.start();
   const auto b_id = b.context().identity().id();
@@ -1544,8 +1694,8 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
   EXPECT_TRUE(eventually([&] { return knows(a, b_id) && knows(a, c_id) && knows(b, c_id) && knows(c, b_id); }));
   EXPECT_TRUE(b.context().identity().certificate());
   // Another CA's node never gets in.
-  const auto stranger_ca = identity::CertificateAuthority::create("cluster", ca.certificate().not_before_unix_ms());
-  Node stranger(io.context, certified(dir.path() / "s", stranger_ca, seed));
+  const SuiteCa stranger_ca(io.crypto.suite(), ca.certificate().not_before_unix_ms());
+  Node stranger(io.context, io.root.ports(), certified(io.root, dir.path() / "s", stranger_ca, seed));
   stranger.start();
   std::this_thread::sleep_for(500ms);
   EXPECT_FALSE(knows(a, stranger.context().identity().id()));
@@ -1583,21 +1733,21 @@ TEST(Node, CertificatesFormAClusterAndARevocationClosesANodeOut) {
 TEST(Node, APeersCertificateAndTheCaAreGiven) {
   Io io;
   test::TempDir dir;
-  const auto ca = identity::CertificateAuthority::create(
-      "cluster", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 60000);
-  Node a(io.context, certified(dir.path() / "a", ca, {}));
+  const SuiteCa ca(io.crypto.suite(), a_minute_ago());
+  Node a(io.context, io.root.ports(), certified(io.root, dir.path() / "a", ca, {}));
   a.start();
-  Node b(io.context, certified(dir.path() / "b", ca, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.root.ports(), certified(io.root, dir.path() / "b", ca, {{"127.0.0.1", a.port()}}));
   b.start();
   const auto b_id = b.context().identity().id();
   ASSERT_TRUE(eventually([&] { return a.context().nodes().certificate(b_id).has_value(); }));
-  EXPECT_EQ(a.context().nodes().certificate(b_id)->fingerprint(), b.context().identity().certificate()->fingerprint());
+  const auto& hash = io.crypto.suite().hash;
+  EXPECT_EQ(a.context().nodes().certificate(b_id)->fingerprint(hash), b.context().identity().certificate()->fingerprint(hash));
   ASSERT_TRUE(a.context().identity().ca_certificate());
-  EXPECT_EQ(a.context().identity().ca_certificate()->fingerprint(), ca.certificate().fingerprint());
+  EXPECT_EQ(a.context().identity().ca_certificate()->fingerprint(hash), ca.certificate().fingerprint(hash));
   // Its key verifies what B signed.
   const net::Bytes message{4, 5, 6};
   const auto key = a.context().nodes().certificate(b_id)->public_key();
-  EXPECT_TRUE(identity::verify(*identity::algorithm_of_public_key(key), key, message, b.context().identity().sign(message)));
+  EXPECT_TRUE(io.crypto.suite().verifier.verify(key, message, b.context().identity().sign(message)));
   EXPECT_FALSE(a.context().nodes().certificate(identity::NodeId{}));
   a.context().identity().revoke(ca.revoke(b_id, 0, a.context().time().unix_ms(), "retired"));
   EXPECT_FALSE(a.context().nodes().certificate(b_id));
@@ -1617,20 +1767,20 @@ TEST(Node, RefusesACertificateThatIsNotItsOwn) {
   Io io;
   test::TempDir dir;
   const auto now_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
-  const auto ca = identity::CertificateAuthority::create("cluster", now_ms - 60000);
-  auto mine = certified(dir.path() / "a", ca, {});
-  auto theirs = certified(dir.path() / "b", ca, {});
+  const SuiteCa ca(io.crypto.suite(), now_ms - 60000);
+  auto mine = certified(io.root, dir.path() / "a", ca, {});
+  auto theirs = certified(io.root, dir.path() / "b", ca, {});
   auto wrong_node = mine;
   wrong_node.certificate = theirs.certificate;
-  EXPECT_THROW(Node(io.context, wrong_node), std::invalid_argument);
+  EXPECT_THROW(Node(io.context, io.root.ports(), wrong_node), std::invalid_argument);
   auto wrong_key = mine;
-  wrong_key.certificate = ca.issue(identity::load_or_create_node_id(dir.path() / "a"),
-                                   identity::SigningKey::generate(identity::SigningAlgorithm::es256).public_key(), 99, now_ms - 1000);
-  EXPECT_THROW(Node(io.context, wrong_key), std::invalid_argument);
+  wrong_key.certificate = ca.issue(identity::load_or_create_node_id(dir.path() / "a", io.root.files(), io.crypto.suite().entropy),
+                                   io.crypto.suite().identity.public_key(io.crypto.suite().identity.generate()), 99, now_ms - 1000);
+  EXPECT_THROW(Node(io.context, io.root.ports(), wrong_key), std::invalid_argument);
   auto no_ca = mine;
   no_ca.ca_certificate.reset();
-  EXPECT_THROW(Node(io.context, no_ca), std::invalid_argument);
-  EXPECT_NO_THROW(Node(io.context, mine));
+  EXPECT_THROW(Node(io.context, io.root.ports(), no_ca), std::invalid_argument);
+  EXPECT_NO_THROW(Node(io.context, io.root.ports(), mine));
 }
 
 // Scope: without a source only the cluster's nodes may write; the source
@@ -1886,14 +2036,15 @@ TEST(Node, ChannelsReachSubscribersAcrossTheCluster) {
 }
 
 // Which side of a split this node is on, against the roster as last agreed
-// (P2): a node that leaves stays counted, so one node of two is a minority
+// (P2): a node gone silent stays counted, so one node of two is a minority
 // (an even split); only an operator's retire takes it out of the count. A
-// watcher hears each change.
+// watcher hears each change. B is told to say nothing as it stops (a crash, or
+// a split, looks the same); a clean stop is the test after this one.
 TEST(Node, APartitionIsReadAgainstTheAgreedRoster) {
   // Before the pair: a change posted while the nodes stop still finds them.
   std::mutex mutex;
   std::vector<membership::Partition> heard;
-  Pair pair;
+  Pair pair([](NodeConfig& c) { c.leave_notice = 0ms; });
   const auto strand = asio::make_strand(pair.io.context);
   const auto watching = pair.a->context().nodes().watch_partition(strand, [&](membership::Partition side) {
     std::lock_guard lock(mutex);
@@ -1927,6 +2078,90 @@ TEST(Node, APartitionIsReadAgainstTheAgreedRoster) {
   EXPECT_EQ(retired.members, 1u);
   EXPECT_EQ(nodes.members(), (std::set<identity::NodeId>{a}));
   nodes.unwatch_partition(watching);
+}
+
+// The partition design (2026-12-08), step 7: an operator stands down a silent member. It stays in
+// the roster, departed, so the node left reads whole; a reachable member is refused, and the member
+// votes again when it is next seen to join. Each answer is evidence, not a bare yes or no.
+TEST(Node, AnOperatorStandsDownASilentMember) {
+  Pair pair([](NodeConfig& c) { c.leave_notice = 0ms; });
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  auto& nodes = pair.a->context().nodes();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 2 && nodes.partition().reachable == 2; }));
+  const auto refused = nodes.stand_down(b);
+  EXPECT_EQ(refused.outcome, membership::StandDown::Outcome::reachable);
+  EXPECT_EQ(refused.silent_for, std::nullopt);
+  EXPECT_EQ(refused.partition.voting, 2u) << "nothing changed";
+  EXPECT_THROW((void)nodes.stand_down(a), std::invalid_argument);
+  const auto stranger = nodes.stand_down(identity::NodeId::random());
+  EXPECT_EQ(stranger.outcome, membership::StandDown::Outcome::not_a_member);
+  pair.b->stop();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reachable == 1; }));
+  ASSERT_EQ(nodes.partition().reading, membership::Reading::minority) << "a crash, unheard: silent";
+  const auto done = nodes.stand_down(b);
+  EXPECT_EQ(done.outcome, membership::StandDown::Outcome::stood_down);
+  ASSERT_TRUE(done.silent_for.has_value());
+  EXPECT_GE(done.silent_for->count(), 0);
+  EXPECT_EQ(done.partition.reading, membership::Reading::whole);
+  EXPECT_EQ(done.partition.departed, (std::vector<identity::NodeId>{b}));
+  EXPECT_EQ(done.partition.members, 2u) << "still a member";
+  EXPECT_EQ(nodes.partition().reading, membership::Reading::whole);
+  EXPECT_EQ(nodes.stand_down(b).outcome, membership::StandDown::Outcome::already_stood_down);
+  // Restarted as a node restarts: a new process on the same state, so the same id.
+  pair.b.reset();
+  auto b_config = config(pair.dir.path() / "b", pair.key, {{"127.0.0.1", pair.a->port()}});
+  b_config.leave_notice = 0ms;
+  pair.b = std::make_unique<Node>(pair.io.context, pair.io.root.ports(), b_config);
+  ASSERT_EQ(pair.b->context().identity().id(), b);
+  pair.b->start();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 2; })) << "seen to join, it votes again";
+  EXPECT_EQ(nodes.partition().reading, membership::Reading::whole);
+}
+
+// The partition design (2026-12-08), step 5: a clean stop gives up the vote and says so before it
+// closes, so the peer left behind reads whole, not an even split; once the stopped node is
+// unheard it is departed, on no side. The restarted node votes again.
+TEST(Node, ACleanStopGivesUpTheVoteBeforeItCloses) {
+  Pair pair;
+  pair.b->start();
+  const auto b = pair.b->context().identity().id();
+  auto& nodes = pair.a->context().nodes();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 2; }));
+  pair.b->stop();
+  EXPECT_EQ(nodes.partition().voting, 1u) << "told before stop() returned";
+  EXPECT_EQ(nodes.partition().reading, membership::Reading::whole);
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reachable == 1 && !nodes.partition().departed.empty(); }));
+  const auto alone = nodes.partition();
+  EXPECT_EQ(alone.reading, membership::Reading::whole);
+  EXPECT_TRUE(alone.majority);
+  EXPECT_EQ(alone.departed, (std::vector<identity::NodeId>{b}));
+  EXPECT_TRUE(alone.unreachable.empty());
+  EXPECT_EQ(alone.members, 2u) << "still a member";
+}
+
+// The partition design (2026-12-08), step 4: a peer's record saying dannan.leaving takes its vote
+// out of this node's reading, a drain under a worse health included, and a newer record without it
+// gives the vote back. The member stays in the roster throughout.
+TEST(Node, APeersDrainIsHeardAsItsVoteGivenUp) {
+  Pair pair([](NodeConfig& c) { c.telemetry_interval = 250ms; });
+  pair.b->start();
+  const auto b = pair.b->context().identity().id();
+  auto& nodes = pair.a->context().nodes();
+  auto& drained = pair.b->context().readiness();
+  ASSERT_TRUE(eventually([&] { return nodes.partition().reading == membership::Reading::whole && nodes.partition().voting == 2; }));
+  drained.set("test.store", status::Health::not_ready, "not caught up");
+  drained.drain(true, "retiring");
+  ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 1; })) << "heard though its health reads not_ready";
+  const auto heard = nodes.partition();
+  EXPECT_EQ(heard.reading, membership::Reading::whole) << "the one voter left is reachable";
+  EXPECT_TRUE(heard.majority);
+  EXPECT_EQ(heard.members, 2u) << "still a member";
+  EXPECT_EQ(heard.draining, (std::vector<identity::NodeId>{b}));
+  EXPECT_TRUE(heard.unreachable.empty());
+  drained.drain(false);
+  EXPECT_TRUE(eventually([&] { return nodes.partition().voting == 2 && nodes.partition().draining.empty(); })) << "a newer record votes again";
 }
 
 // The roster's changes as a feed: a watcher hears a node join, change (an
@@ -2042,14 +2277,12 @@ TEST(Journal, AnInboundChangeAndItsProbesAreSaid) {
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
   auto hub_config = config(dir.path() / "a", key);
-  hub_config.log = hub_log;
-  Node hub(io.context, hub_config);
+  Node hub(io.context, io.root.ports({.log = hub_log.get()}), hub_config);
   hub.start();
   auto settings = config(dir.path() / "b", key, {{"127.0.0.1", hub.port()}});
-  settings.log = log;
   settings.inbound = reach::Inbound::automatic;
   settings.inbound_journal_fields = [](bool capable) { return std::string(" hosts_extents=") + (capable ? "true" : "false"); };
-  Node site(io.context, settings);
+  Node site(io.context, io.root.ports({.log = log.get()}), settings);
   site.start();
   EXPECT_TRUE(eventually([&] {
     return log->count(status::LogLevel::info, "node inbound resolution changed inbound_capable=true hosts_extents=true previous_inbound_capable=") >= 1;
@@ -2068,14 +2301,13 @@ TEST(Journal, AnInboundFileThatCannotBeWrittenIsWarnedOf) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node hub(io.context, config(dir.path() / "a", key));
+  Node hub(io.context, io.root.ports(), config(dir.path() / "a", key));
   hub.start();
   // A directory where the file belongs.
   std::filesystem::create_directories(dir.path() / "b" / "connectivity" / "inbound.bin" / "held");
   auto settings = config(dir.path() / "b", key, {{"127.0.0.1", hub.port()}});
-  settings.log = log;
   settings.inbound = reach::Inbound::automatic;
-  Node site(io.context, settings);
+  Node site(io.context, io.root.ports({.log = log.get()}), settings);
   site.start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::warn, "inbound resolution not persisted: ") >= 1; }));
   site.stop();
@@ -2090,15 +2322,14 @@ TEST(Journal, ADialBackNobodyAnswersIsSaid) {
   const auto key = cluster_key(dir.path());
   auto hub_config = config(dir.path() / "a", key);
   hub_config.dial_back_min_interval = std::chrono::hours(1);
-  Node hub(io.context, hub_config);
+  Node hub(io.context, io.root.ports(), hub_config);
   hub.start();
   auto settings = config(dir.path() / "b", key, {{"127.0.0.1", hub.port()}});
-  settings.log = log;
   settings.inbound = reach::Inbound::automatic;
   // Asks again at once: the first is answered, the next is past the limit.
   settings.reprobe_while_capable = 100ms;
   settings.reprobe_while_incapable = 100ms;
-  Node site(io.context, settings);
+  Node site(io.context, io.root.ports({.log = log.get()}), settings);
   site.start();
   const auto hub_id = identity::to_string(hub.context().identity().id()).substr(0, 12);
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "dial-back probe not answered peer=" + hub_id + " error=") >= 1; }));
@@ -2108,7 +2339,7 @@ TEST(Journal, ADialBackNobodyAnswersIsSaid) {
 
 TEST(Journal, StoppingTheLoopsIsSaid) {
   auto log = std::make_shared<test::RecordingSink>();
-  Pair pair([&](NodeConfig& c) { c.log = log; });
+  Pair pair({}, {}, false, {.log = log.get()});
   pair.b->start();
   pair.b->stop();
   EXPECT_EQ(log->count(status::LogLevel::debug, "shutdown: node maintenance request_stop"), 1u);
@@ -2116,10 +2347,7 @@ TEST(Journal, StoppingTheLoopsIsSaid) {
 
 TEST(Journal, ATelemetrySampleThatFailsIsSaidAndTheLoopGoesOn) {
   auto log = std::make_shared<test::RecordingSink>();
-  Pair pair([&](NodeConfig& c) {
-    c.log = log;
-    c.telemetry_fields = [](status::Telemetry&) { throw std::runtime_error("sampling broke"); };
-  });
+  Pair pair([&](NodeConfig& c) { c.telemetry_fields = [](status::Telemetry&) { throw std::runtime_error("sampling broke"); }; }, {}, false, {.log = log.get()});
   pair.b->start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "telemetry refresh skipped: sampling broke") >= 2; }));
 }
@@ -2130,10 +2358,9 @@ TEST(Journal, AnIdentityResetThatCannotReachAPeerIsSaid) {
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
   auto a_config = config(dir.path() / "a", key);
-  a_config.log = log;
-  Node a(io.context, a_config);
+  Node a(io.context, io.root.ports({.log = log.get()}), a_config);
   a.start();
-  Node b(io.context, config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   b.start();
   ASSERT_TRUE(eventually([&] { return knows(a, b.context().identity().id()); }));
   const auto host = a.membership().active().front().host;
@@ -2151,14 +2378,28 @@ TEST(Journal, AnIdentityResetThatCannotReachAPeerIsSaid) {
 
 TEST(Journal, AnEndpointThatChangesIsSaid) {
   auto log = std::make_shared<test::RecordingSink>();
-  Pair pair([&](NodeConfig& c) {
-    c.log = log;
-    c.connectivity.external_ip.enabled = true;
-    c.external_ip = [](std::chrono::milliseconds, reach::AddressFamily) { return std::string("203.0.113.7"); };
-  });
+  Pair pair(
+      [&](NodeConfig& c) {
+        c.connectivity.external_ip.enabled = true;
+        c.external_ip = [](std::chrono::milliseconds, reach::AddressFamily) { return std::string("203.0.113.7"); };
+      },
+      {}, false, {.log = log.get()});
   pair.b->start();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::info, "node advertised endpoint changed from=127.0.0.1:") == 1; }));
   EXPECT_EQ(log->count(status::LogLevel::info, " to=203.0.113.7:"), 1u);
+}
+
+// The built-in lookup checks its service against the CAs the root's environment names, never ones
+// OpenSSL finds for itself: a bundle that is not one ends the lookup before anything is dialled.
+TEST(Node, TheExternalIpLookupTrustsWhatTheRootsEnvironmentNames) {
+  test::TempDir dir;
+  const auto bundle = dir.path() / "not-a-bundle.pem";
+  std::ofstream(bundle) << "not PEM";
+  const test::GivenEnvironment environment({{"SSL_CERT_FILE", bundle.string()}});
+  auto log = std::make_shared<test::RecordingSink>();
+  Pair pair([&](NodeConfig& c) { c.connectivity.external_ip.enabled = true; }, {}, false, {.log = log.get(), .environment = &environment});
+  pair.b->start();
+  EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::warn, bundle.string() + ": not a PEM certificate bundle") >= 1; }));
 }
 
 TEST(Journal, ANodeForgottenAtTheHorizonIsSaid) {
@@ -2167,12 +2408,11 @@ TEST(Journal, ANodeForgottenAtTheHorizonIsSaid) {
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
   auto a_config = config(dir.path() / "a", key);
-  a_config.log = log;
   a_config.dead_after = 200ms;
   a_config.forget_after = 300ms;
-  Node a(io.context, a_config);
+  Node a(io.context, io.root.ports({.log = log.get()}), a_config);
   a.start();
-  Node b(io.context, config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   b.start();
   ASSERT_TRUE(eventually([&] { return knows(a, b.context().identity().id()); }));
   b.stop();
@@ -2207,11 +2447,11 @@ TEST(Node, TheOthersCarryOnWithoutTheSeed) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  auto seed = std::make_unique<Node>(io.context, config(dir.path() / "s", key));
+  auto seed = std::make_unique<Node>(io.context, io.root.ports(), config(dir.path() / "s", key));
   seed->start();
   const std::vector<net::Endpoint> bootstrap{{"127.0.0.1", seed->port()}};
-  Node b(io.context, config(dir.path() / "b", key, bootstrap));
-  Node c(io.context, config(dir.path() / "c", key, bootstrap));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key, bootstrap));
+  Node c(io.context, io.root.ports(), config(dir.path() / "c", key, bootstrap));
   b.start();
   c.start();
   const auto b_id = b.context().identity().id();
@@ -2233,7 +2473,8 @@ TEST(Node, TheOthersCarryOnWithoutTheSeed) {
 
 // The node's hybrid clock (the HLC design): on the Context, its ceiling in a durable file when the
 // node has no key custody, its counts on Diagnostics, and every stamp after a restart later than
-// every stamp before, the wall set back between.
+// every stamp before, the wall set back between. Changed for 0.15.0's rule (the maintainer,
+// 2026-12-11): set back past hlc_max_ahead, none is issued until the wall is near enough.
 TEST(Node, ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack) {
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
@@ -2242,8 +2483,7 @@ TEST(Node, ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack) {
   {
     Io io;
     auto settings = config(dir.path() / "a", key);
-    settings.wall = &wall;
-    Node node(io.context, settings);
+    Node node(io.context, io.root.ports({.wall = &wall}), settings);
     for (int i = 0; i < 100; ++i) before = node.context().hlc().now();
     const auto far = node.context().hlc().receive(contract::HlcStamp::of(wall.unix_ms() + 120'000, 0), "far peer");
     EXPECT_FALSE(far.merged);
@@ -2254,8 +2494,9 @@ TEST(Node, ItsHybridClockIssuesLaterStampsAfterARestartWithTheWallSetBack) {
   wall.advance(-60s);
   Io io;
   auto settings = config(dir.path() / "a", key);
-  settings.wall = &wall;
-  Node node(io.context, settings);
+  Node node(io.context, io.root.ports({.wall = &wall}), settings);
+  EXPECT_THROW((void)node.context().hlc().now(), contract::ClockOutOfBounds);
+  wall.advance(60s);
   EXPECT_GT(node.context().hlc().now(), before);
 }
 
@@ -2270,25 +2511,92 @@ TEST(Node, ItsHybridClocksCeilingIsASealedCounterWithCustody) {
         return identity::Secret(std::span(reinterpret_cast<const uint8_t*>(p.data()), p.size()));
       },
       identity::Argon2Costs{1024, 1, 1});
-  (void)identity::KeyCustody::create(dir.path() / "a", source);
+  (void)identity::KeyCustody::create(io.root.files(), dir.path() / "a", source, io.crypto.suite());
   auto with = config(dir.path() / "a", key);
   with.custody = source;
-  Node node(io.context, with);
+  Node node(io.context, io.root.ports(), with);
   const auto stamp = node.context().hlc().now();
   EXPECT_GT(node.context().identity().counter("dannan/hlc"), stamp.unix_ms());
   EXPECT_FALSE(std::filesystem::exists(dir.path() / "a" / "clock" / "hlc-ceiling"));
+}
+
+// Without custody the ceiling is a durable file, and a disk that will not take it refuses the
+// stamp: none is issued past a ceiling that is not held. Once the disk takes it, stamps go on,
+// each under the ceiling written.
+TEST(Node, AStampWhoseCeilingTheDiskRefusesIsNotIssued) {
+  Io io;
+  test::TempDir dir;
+  storage::FaultingFileSystem files(io.root.files());
+  Node node(io.context, io.root.ports({.files = &files}), config(dir.path() / "a", cluster_key(dir.path())));
+  const auto clock = dir.path() / "a" / "clock";
+  const auto fault = files.arm({clock, storage::every_operation, ENOSPC});
+  EXPECT_THROW((void)node.context().hlc().now(), std::runtime_error);
+  EXPECT_FALSE(std::filesystem::exists(clock / "hlc-ceiling"));
+  files.clear(fault);
+  const auto stamp = node.context().hlc().now();
+  std::ifstream in(clock / "hlc-ceiling");
+  uint64_t ceiling = 0;
+  ASSERT_TRUE(in >> ceiling);
+  EXPECT_GT(ceiling, stamp.unix_ms());
+}
+
+// The ceiling is what keeps a restarted node's stamps past its earlier ones, so one that is there
+// and cannot be read, or is no number, refuses the start and names the file. Only an absent one is
+// no ceiling yet.
+TEST(Node, AClockCeilingThatCannotBeReadRefusesTheStart) {
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  const auto ceiling = dir.path() / "a" / "clock" / "hlc-ceiling";
+  Io io;
+  storage::FaultingFileSystem files(io.root.files());
+  const auto started = [&]() -> std::string {
+    try {
+      Node node(io.context, io.root.ports({.files = &files}), config(dir.path() / "a", key));
+      (void)node.context().hlc().now();
+      return {};
+    } catch (const std::exception& error) {
+      return error.what();
+    }
+  };
+  ASSERT_EQ(started(), "");
+  ASSERT_TRUE(std::filesystem::exists(ceiling));
+  const auto fault = files.arm({ceiling, storage::opening_to_read, EIO});
+  const auto unread = started();
+  EXPECT_NE(unread.find(ceiling.string() + " cannot be read"), std::string::npos) << unread;
+  files.clear(fault);
+  EXPECT_EQ(started(), "");
+  for (const std::string held : {"", "soon\n", "12 13\n", "99999999999999999999999\n"}) {
+    std::ofstream(ceiling, std::ios::trunc) << held;
+    const auto garbled = started();
+    EXPECT_NE(garbled.find(ceiling.string() + " is not a ceiling"), std::string::npos) << "held '" << held << "': " << garbled;
+  }
+  std::filesystem::remove(ceiling);
+  EXPECT_EQ(started(), "");
+}
+
+// A node whose state directory the disk refuses is not built: nothing of it runs half made.
+TEST(Node, ANodeWhoseStateTheDiskRefusesIsNotBuilt) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  storage::FaultingFileSystem files(io.root.files());
+  const auto fault = files.arm({dir.path() / "a", storage::every_operation, EACCES});
+  EXPECT_THROW(Node(io.context, io.root.ports({.files = &files}), config(dir.path() / "a", key)), std::runtime_error);
+  files.clear(fault);
+  EXPECT_NO_THROW(Node(io.context, io.root.ports({.files = &files}), config(dir.path() / "a", key)));
 }
 
 // The loop re-probes on its cadence, and a capability it resolves reaches a
 // peer by gossip.
 TEST(Node, AnAutomaticNodeReprobesAndItsCapabilityReachesAPeer) {
   auto log = std::make_shared<test::RecordingSink>();
-  Pair pair([&](NodeConfig& c) {
-    c.log = log;
-    c.inbound = reach::Inbound::automatic;
-    c.reprobe_while_capable = 150ms;
-    c.reprobe_while_incapable = 150ms;
-  });
+  Pair pair(
+      [&](NodeConfig& c) {
+        c.inbound = reach::Inbound::automatic;
+        c.reprobe_while_capable = 150ms;
+        c.reprobe_while_incapable = 150ms;
+      },
+      {}, false, {.log = log.get()});
   pair.b->start();
   const auto b_id = pair.b->context().identity().id();
   EXPECT_TRUE(eventually([&] { return log->count(status::LogLevel::debug, "dial-back probe peer=") >= 1; }));
@@ -2309,10 +2617,10 @@ TEST(Node, ItsDialledAndAcceptedSessionsCountInOneInstance) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.root.ports(), config(dir.path() / "a", key));
   a.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
   a.start();
-  Node b(io.context, config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   b.context().routes().add(echo_data, {"echo_data", net::Lanes::data, net::Frames::not_control, false}, answer);
   b.start();
   const auto b_id = b.context().identity().id();
@@ -2337,14 +2645,13 @@ TEST(StateLock, ASecondNodeOnOneStatePathIsRefused) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node first(io.context, config(dir.path() / "a", key));
+  Node first(io.context, io.root.ports(), config(dir.path() / "a", key));
   // A file a second node would read and complain of, had it got that far.
   std::filesystem::create_directories(dir.path() / "a" / "telemetry");
   std::ofstream(dir.path() / "a" / "telemetry" / "last-known.bin") << "not this";
   auto settings = config(dir.path() / "a", key);
   auto log = std::make_shared<test::RecordingSink>();
-  settings.log = log;
-  EXPECT_THROW(Node second(io.context, settings), std::exception);
+  EXPECT_THROW(Node second(io.context, io.root.ports({.log = log.get()}), settings), std::exception);
   EXPECT_EQ(log->count(status::LogLevel::warn, "persisted telemetry ignored"), 0u);
 }
 
@@ -2359,10 +2666,9 @@ TEST(Time, AfterAndACallsDeadlineFollowTheInjectedTime) {
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
   auto a_config = config(dir.path() / "a", key);
-  a_config.time = &time;
-  Node a(io.context, a_config);
+  Node a(io.context, io.root.ports({.time = &time}), a_config);
   a.start();
-  Node b(io.context, config(dir.path() / "b", key));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
   b.context().routes().add(held, {"held", net::Lanes::control, net::Frames::control_only, false},
                            [&](const membership::NodeRecord&, sched::FrameType, const net::Message&) {
                              gate.enter_and_wait();
@@ -2409,7 +2715,9 @@ TEST(Node, TheRosterIsWrittenOffTheIoThreadsAndAtStop) {
   EXPECT_TRUE(eventually([&] { return names().contains("cluster-roster"); }));
   pair.b->stop();
   pair.a->stop();
-  membership::Membership reloaded(membership::NodeRecord{}, 2s, path);
+  const contract::SteadyTimeSource steady;
+  const contract::SystemWallClock wall;
+  membership::Membership reloaded(membership::NodeRecord{}, 2s, &steady, &wall, storage::Location(pair.io.root.files(), path));
   const auto all = reloaded.all();
   EXPECT_TRUE(std::any_of(all.begin(), all.end(), [&](const membership::NodeRecord& node) { return node.id == b_id; }));
 }
@@ -2418,12 +2726,12 @@ TEST(Node, ARosterThatCannotBeWrittenIsAFaultAndTheNodeGoesOn) {
   test::TempDir dir;
   Io io;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.root.ports(), config(dir.path() / "a", key));
   a.start();
   const auto path = dir.path() / "a" / "membership" / "known-nodes.bin";
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path / "in-the-way");
-  Node b(io.context, config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key, {{"127.0.0.1", a.port()}}));
   b.start();
   const auto b_id = b.context().identity().id();
   EXPECT_TRUE(eventually([&] { return knows(a, b_id); }));
@@ -2446,7 +2754,7 @@ TEST(Node, APeersFirstRequestFindsItOnTheRoster) {
   const auto key = cluster_key(dir.path());
   std::atomic<int> refused{0};
   std::atomic<int> allowed{0};
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.root.ports(), config(dir.path() / "a", key));
   a.context().routes().add(ask, {"ask", net::Lanes::control, net::Frames::any, false},
                            [&](const membership::NodeRecord& peer, sched::FrameType, const net::Message&) {
                              contract::Principal principal;
@@ -2457,7 +2765,7 @@ TEST(Node, APeersFirstRequestFindsItOnTheRoster) {
                            });
   a.start();
   // Knows no seed, so nothing has told A of it but its own connection.
-  Node b(io.context, config(dir.path() / "b", key));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
   b.start();
   const auto outcome = b.context().routes().call_and_wait(net::Endpoint{"127.0.0.1", a.port()}, ask, {}, sched::FrameType::control, 5s);
   ASSERT_TRUE(outcome.reply) << outcome.failure;
@@ -2475,12 +2783,12 @@ TEST(Node, ARestartOnASharedIoContextLeavesNothingBehind) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node b(io.context, config(dir.path() / "b", key));
+  Node b(io.context, io.root.ports(), config(dir.path() / "b", key));
   b.context().routes().add(news, {"news", net::Lanes::control, net::Frames::any, true},
                            [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed(); });
   b.start();
   for (int round = 0; round < 3; ++round) {
-    auto a = std::make_unique<Node>(io.context, config(dir.path() / "a", key, {{"127.0.0.1", b.port()}}));
+    auto a = std::make_unique<Node>(io.context, io.root.ports(), config(dir.path() / "a", key, {{"127.0.0.1", b.port()}}));
     a->context().routes().add(news, {"news", net::Lanes::control, net::Frames::any, true},
                               [](const membership::NodeRecord&, sched::FrameType, const net::Message&) { return net::Handled::processed(); });
     a->start();
@@ -2749,12 +3057,12 @@ TEST(Node, WithAScheduleItsLoopsAndTimersRunWhenTheScheduleRunsThem) {
   Io io;
   test::TempDir dir;
   const auto key = cluster_key(dir.path());
-  Node a(io.context, config(dir.path() / "a", key));
+  Node a(io.context, io.root.ports(), config(dir.path() / "a", key));
   a.start();
   HandSchedule schedule;
   auto b_config = config(dir.path() / "b", key, {{"127.0.0.1", a.port()}});
   b_config.schedule = schedule.hook();
-  Node b(io.context, b_config);
+  Node b(io.context, io.root.ports(), b_config);
   b.start();
   // The first membership pass ran at start: B learned A from its seed.
   ASSERT_TRUE(eventually([&] { return knows(b, a.context().identity().id()); }));
@@ -2785,7 +3093,7 @@ TEST(Node, AStopWaitsForAScheduledStepAlreadyRunning) {
   HandSchedule schedule;
   auto b_config = config(dir.path() / "b", key);
   b_config.schedule = schedule.hook();
-  Node b(io.context, b_config);
+  Node b(io.context, io.root.ports(), b_config);
   b.start();
   std::promise<void> running;
   std::promise<void> release;

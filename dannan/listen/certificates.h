@@ -16,6 +16,9 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/crypto/relaxation.h"
+#include "dannan/export.h"
+#include "dannan/status/log.h"
 
 // The public side's certificates and TLS policy (P3). The public side never meets
 // the cluster's CA or key: these are the operator's files for public clients.
@@ -24,7 +27,7 @@ namespace dannan::listen {
 // Where a listener's certificates are, as the operator keeps them: the chain (leaf
 // first) and its key, in PEM, and the PEM bundle client certificates are checked
 // against (empty: none).
-struct CertificatePaths {
+struct DANNAN_API CertificatePaths {
   std::filesystem::path chain;
   std::filesystem::path key;
   std::filesystem::path client_ca;
@@ -39,10 +42,29 @@ enum class TlsVersion : uint8_t { tls10, tls11, tls12, tls13 };
 // RSA-authenticated suite (0.12.3: the stack takes no RSA).
 inline constexpr const char* rsa_free_cipher_rule = "!kRSA:!aRSA";
 
-// What a TLS context offers and accepts beyond its versions, either end (0.13.0, the audit):
-// each unset leaves OpenSSL's own default, but never RSA (identity::refuse_rsa, 0.12.3). The
-// strings are OpenSSL's own syntax.
-struct TlsTuning {
+/// What a context may accept that is not post-quantum, each part under its own Relaxation, named in
+/// the root for an external system that forces it (TODO/2026-12-06-crypto-ports.md, "TLS
+/// (listen/)"). Unset: refused. Each use WARNs through `logger`, once per connection, naming the
+/// peer; a use whose WARN cannot be written refuses that connection. A Relaxation set to refuse
+/// fails the context's build with its INFO line, as any other refusal does, except `peer`, which
+/// is judged per handshake.
+struct DANNAN_API ClassicalTls {
+  /// Required with any Relaxation.
+  std::optional<status::ScopedLogger> logger;
+  /// A group without ML-KEM in `TlsTuning::groups`; each connection that negotiates one WARNs.
+  std::optional<crypto::Relaxation> groups;
+  /// This end's own classical certificate (an operator's ECDSA chain for browsers, a client's
+  /// own), WARNed per handshake (the maintainer, 2026-12-07).
+  std::optional<crypto::Relaxation> certificate;
+  /// A peer's classical certificate (a server's WebPKI chain, a client's certificate), WARNed per
+  /// handshake; ClientTls::allow_rsa needs it.
+  std::optional<crypto::Relaxation> peer;
+};
+
+// What a TLS context offers and accepts beyond its versions, either end (0.13.0, the audit;
+// 0.15.0, the Suite). The strings are OpenSSL's own syntax; never RSA (identity::refuse_rsa,
+// 0.12.3).
+struct DANNAN_API TlsTuning {
   // The highest version; none: the highest OpenSSL has.
   std::optional<TlsVersion> maximum;
   // TLS 1.2 and below cipher list (SSL_CTX_set_cipher_list), with rsa_free_cipher_rule
@@ -50,13 +72,17 @@ struct TlsTuning {
   std::optional<std::string> ciphers;
   // TLS 1.3 suites (SSL_CTX_set_ciphersuites).
   std::optional<std::string> ciphersuites;
-  // Key exchange groups (SSL_CTX_set1_groups_list).
-  std::optional<std::string> groups;
-  // Signature algorithms (SSL_CTX_set1_sigalgs_list). A list naming RSA is refused. None:
-  // ECDSA, Ed25519 and Ed448.
-  std::optional<std::string> signature_algorithms;
+  /// Key exchange groups (SSL_CTX_set1_groups_list): required, the root passing the Suite's
+  /// (crypto::TlsAlgorithms::groups, "X25519MLKEM768"). A group without ML-KEM needs
+  /// `classical.groups`.
+  std::string groups;
+  /// Signature algorithms (SSL_CTX_set1_sigalgs_list): required, the root passing the Suite's
+  /// ("mldsa65"). One that is not ML-DSA needs `classical.certificate` or `classical.peer`; one
+  /// naming RSA is refused.
+  std::string signature_algorithms;
   // OpenSSL's security level, 0 to 5 (SSL_CTX_set_security_level).
   std::optional<int> security_level;
+  ClassicalTls classical;  ///< What is accepted that is not post-quantum; by default nothing.
 };
 // Whether a listener asks for a client certificate. `optional` asks every
 // connection and never ends the handshake on the chain: the verdict is kept on the
@@ -68,7 +94,7 @@ struct TlsTuning {
 // verify. A browser-facing listener says `never`.
 enum class ClientCertificates : uint8_t { never, optional, required };
 
-struct TlsPolicy {
+struct DANNAN_API TlsPolicy {
   // TLS 1.2 by default (0.13.0, the audit; 1.3 before turned ordinary 1.2 clients away).
   TlsVersion minimum = TlsVersion::tls12;
   ClientCertificates client_certificates = ClientCertificates::never;
@@ -80,7 +106,7 @@ struct TlsPolicy {
 // The operator's certificate material, loaded and checked (the key is the chain's
 // leaf's). One may serve several listeners, and one reload changes them all at their
 // next handshake; connections already open keep what they began with. Thread-safe.
-class Certificates {
+class DANNAN_API Certificates {
  public:
   // What a load produced: opaque to the hosted system.
   struct Material;

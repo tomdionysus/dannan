@@ -327,6 +327,32 @@ TEST_F(MemoryStoreTest, EachHeldVisitsTheNamesHoldingAValueInTheirBytesOrder) {
   EXPECT_EQ(seen->value, bytes("2"));
 }
 
+// A name left from an older set than the slot is served by is not the slot's any more.
+TEST_F(MemoryStoreTest, EachHeldLeavesOutWhatAnOlderSetLeft) {
+  MemoryStore store(io.get_executor(), true);
+  auto older = whole(1, "1"), newer = whole(2, "2");
+  older.set_version = 1;
+  newer.set_version = 2;
+  auto held = held_of({{name("a"), older}, {name("b"), newer}});
+  held.slot.served = ReplicaSet::of({identity::NodeId{}}, 2);
+  ASSERT_TRUE(keep(store, 4, held).kept);
+  EXPECT_EQ(walk(store, 4), (std::vector<std::string>{"b"}));
+  EXPECT_TRUE(store.state(4, name("a"))) << "it is left out, not dropped";
+}
+
+// That a value replaces the one held is said to keep() alone, and is not part of what is held.
+TEST_F(MemoryStoreTest, DoesNotKeepThatAValueReplacedAnother) {
+  MemoryStore store(io.get_executor(), true);
+  ASSERT_TRUE(keep(store, 4, held_of({{name("a"), whole(1, "1")}})).kept);
+  auto replacing = whole(2, "2");
+  replacing.replaces = true;
+  ASSERT_TRUE(keep(store, 4, held_of({{name("a"), replacing}})).kept);
+  const auto kept = store.state(4, name("a"));
+  ASSERT_TRUE(kept);
+  EXPECT_EQ(kept->value, bytes("2"));
+  EXPECT_FALSE(kept->replaces);
+}
+
 TEST_F(MemoryStoreTest, EachHeldStopsWhenTheVisitorSaysSo) {
   MemoryStore store(io.get_executor(), true);
   ASSERT_TRUE(keep(store, 1, held_of({{name("a"), whole(1, "1")}, {name("b"), whole(1, "2")}, {name("c"), whole(1, "3")}})).kept);

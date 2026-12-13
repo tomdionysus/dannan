@@ -27,7 +27,8 @@ listener of its own, so the two never meet.
 
 dannan::supervise::run_node_program is a node binary's main: one reader for the node settings, the
 binary's own and the shared `log.*` and `node.*`, then io threads, the node, the binary's hosted root,
-and the signals:
+and the signals. The binary's main makes the crypto (a dannan::crypto::openssl::StandardSuite) and
+passes its Suite in; the node is built with it:
 
 - the first SIGTERM or SIGINT **drains**: the node reads draining (placement stops choosing it), the
   program's drain steps run within `node.drain_ms`, then it stops and exits 0;

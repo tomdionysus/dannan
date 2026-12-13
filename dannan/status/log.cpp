@@ -116,7 +116,15 @@ void json_string(std::ostream& out, std::string_view text) {
 
 }  // namespace
 
-void ConsoleSink::write(LogLevel level, std::string_view scope, std::string_view message) { write_at(std::chrono::system_clock::now(), level, scope, message); }
+namespace {
+
+std::chrono::system_clock::time_point time_by(const contract::WallClock& wall) {
+  return std::chrono::system_clock::time_point(std::chrono::duration_cast<std::chrono::system_clock::duration>(std::chrono::microseconds(wall.unix_us())));
+}
+
+}  // namespace
+
+void ConsoleSink::write(LogLevel level, std::string_view scope, std::string_view message) { write_at(time_by(_wall), level, scope, message); }
 
 void ConsoleSink::write_at(std::chrono::system_clock::time_point at, LogLevel level, std::string_view scope, std::string_view message) {
   const auto tm = utc_at(at);
@@ -127,7 +135,7 @@ void ConsoleSink::write_at(std::chrono::system_clock::time_point at, LogLevel le
 
 bool JsonSink::enabled(LogLevel level) const noexcept { return static_cast<int>(level) >= static_cast<int>(_level); }
 
-void JsonSink::write(LogLevel level, std::string_view scope, std::string_view message) { write_at(std::chrono::system_clock::now(), level, scope, message); }
+void JsonSink::write(LogLevel level, std::string_view scope, std::string_view message) { write_at(time_by(_wall), level, scope, message); }
 
 void JsonSink::write_at(std::chrono::system_clock::time_point at, LogLevel level, std::string_view scope, std::string_view message) {
   const auto tm = utc_at(at);
@@ -148,7 +156,8 @@ LogFormat parse_log_format(std::string_view value) {
   throw std::invalid_argument("invalid log format: " + std::string(value) + " (expected text or json)");
 }
 
-AsyncSink::AsyncSink(std::shared_ptr<LogSink> inner, size_t capacity, OnFull on_full) : _inner(std::move(inner)), _capacity(capacity), _on_full(on_full) {
+AsyncSink::AsyncSink(std::shared_ptr<LogSink> inner, const contract::WallClock& wall, size_t capacity, OnFull on_full)
+    : _inner(std::move(inner)), _wall(wall), _capacity(capacity), _on_full(on_full) {
   if (!_inner) throw std::invalid_argument("AsyncSink: an inner sink is required");
   if (_capacity == 0) throw std::invalid_argument("AsyncSink: the queue must hold at least one record");
   // Supervised as every library thread is: a fault restarts the writer rather than ending the process.
@@ -164,7 +173,7 @@ AsyncSink::~AsyncSink() {
   _thread.join();
 }
 
-void AsyncSink::write(LogLevel level, std::string_view scope, std::string_view message) { write_at(std::chrono::system_clock::now(), level, scope, message); }
+void AsyncSink::write(LogLevel level, std::string_view scope, std::string_view message) { write_at(time_by(_wall), level, scope, message); }
 
 void AsyncSink::write_at(std::chrono::system_clock::time_point at, LogLevel level, std::string_view scope, std::string_view message) {
   {
@@ -219,8 +228,7 @@ void AsyncSink::run() {
     }
     if (unreported > 0 && _inner->enabled(LogLevel::warn)) {
       try {
-        _inner->write_at(std::chrono::system_clock::now(), LogLevel::warn, "log",
-                         "dropped " + std::to_string(unreported) + " record(s): the log queue was full");
+        _inner->write_at(time_by(_wall), LogLevel::warn, "log", "dropped " + std::to_string(unreported) + " record(s): the log queue was full");
       } catch (...) {
       }
     }
@@ -230,16 +238,6 @@ void AsyncSink::run() {
     }
     _written.notify_all();
   }
-}
-
-std::shared_ptr<LogSink> null_sink() {
-  class Null final : public LogSink {
-   public:
-    bool enabled(LogLevel) const noexcept override { return false; }
-    void write(LogLevel, std::string_view, std::string_view) override {}
-  };
-  static const auto sink = std::make_shared<Null>();
-  return sink;
 }
 
 SwappableSink::SwappableSink(std::shared_ptr<LogSink> initial) : _mask(0) {
@@ -281,13 +279,13 @@ void SwappableSink::write_at(std::chrono::system_clock::time_point at, LogLevel 
   current()->write_at(at, level, scope, message);
 }
 
-std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level) {
-  if (format == LogFormat::json) return std::make_shared<JsonSink>(level);
-  return std::make_shared<ConsoleSink>(level);
+std::shared_ptr<LogSink> console_sink(LogFormat format, LogLevel level, const contract::WallClock& wall) {
+  if (format == LogFormat::json) return std::make_shared<JsonSink>(wall, level);
+  return std::make_shared<ConsoleSink>(wall, level);
 }
 
 ScopedLogger::ScopedLogger(std::shared_ptr<LogSink> sink, std::string scope) : _sink(std::move(sink)), _scope(std::move(scope)) {
-  if (!_sink) throw std::invalid_argument("ScopedLogger: a sink is required");
+  if (!_sink) throw std::invalid_argument("the logger \"" + _scope + "\" needs a log sink (status::NullSink for none)");
 }
 
 ScopedLogger ScopedLogger::child(std::string_view part) const { return ScopedLogger(_sink, _scope + "." + std::string(part)); }

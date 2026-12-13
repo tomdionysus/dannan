@@ -12,6 +12,8 @@
 #include <optional>
 #include <string_view>
 
+#include "dannan/export.h"
+
 // The stack's ack levels (the maintainer, 2026-11-15; kvasir TODO/2026-11-15-ack-levels-standard.md; the
 // plan's item 13): how far a write has gone when the node answers, never where. Ordered
 // weakest first, so "at least decided" is a comparison. A level is the least the node waits
@@ -35,9 +37,9 @@ enum class AckLevel : uint8_t {
 };
 
 // The names, as config and SQL's SET take them: lower case, in order.
-const char* ack_level_name(AckLevel level) noexcept;
-std::array<std::string_view, 4> ack_level_names() noexcept;
+DANNAN_API const char* ack_level_name(AckLevel level) noexcept;
+DANNAN_API std::array<std::string_view, 4> ack_level_names() noexcept;
 // Exactly one of the four names; anything else (another case included) is not a level.
-std::optional<AckLevel> parse_ack_level(std::string_view name) noexcept;
+DANNAN_API std::optional<AckLevel> parse_ack_level(std::string_view name) noexcept;
 
 }  // namespace dannan::contract
