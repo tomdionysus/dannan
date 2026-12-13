@@ -61,9 +61,10 @@ Commit and push as required.").**
      check included (detail.h `ServerTls::revoked`, connector.cpp copy, stream.cpp `revoked_server`). Also written: `dannan-ca issue-listener` (OUTDIR/cert.pem 0644 and a new OUTDIR/key.pem
      0600 PKCS#8 PEM, or `--key FILE` kept; `--dns`/`--ip` repeat, any other option twice refused; CN `--name` or the first name;
      serial printed on stderr) and `revoke` without `--node` (zero node), `show` marking a listener revocation; docs (CHANGELOG
-     Unreleased, README, docs/man/dannan-ca.1, LLMS.yaml, docs/guide/nodes.md). Next: a two-process test of the tool
-     (`TwoProcess.AnOperatorIssuesAndRevokesAListenerCertificate`: issue, key mode, `--key` renewal keeps the key, serial 0 and
-     no names refused, node-less revoke covers the leaf, show says so). A red build of the stub version runs on build-3 under the
+     Unreleased, README, docs/man/dannan-ca.1, LLMS.yaml, docs/guide/nodes.md). Also written, and the changed files
+     clang-formatted: the two-process test of the tool (`TwoProcess.AnOperatorIssuesAndRevokesAListenerCertificate`: issue,
+     key mode, `--key` renewal keeps the key, serial 0, no names, an option twice and a key file holding no key refused,
+     node-less revoke covers the leaf and not its renewal, show says so). A red build of the stub version runs on build-3 under the
      Dannan claim (until 19:30Z): `/root/dannan-listener-run.sh` over `/root/dannan-0150-gate`, logs
      `/root/dannan-listener-{build,tests}.log`. Then: read red, rsync the worktree, green build (dannan_tests and dannan-ca), the
      full suite, clang-format, squash, COMPLETED.md, push. Shapes as below.
