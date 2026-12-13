@@ -65,8 +65,11 @@ Commit and push as required.").**
   Then (feature/order-114 head): 10 s of world time after the drop, still dropped, before reopening; green, and still green with
   `membership_step` active-only, both 87 ms. Check first that the edit reaches the binary (libdannan rebuilt; log a line in
   membership_next), then look at the transport's inbound accept and `observe(record, direct)` from a handshake.
-- **Hosted CI on develop 2c365616:** `check (x86-64)` failed (the earlier d614ba65 run failed check, docs and tsan); logs come when the run
-  ends (watched in the background). Reproduce in debian:trixie before changing anything.
+- **Hosted CI on develop 2c365616 (run 49177692727) failed three jobs; findings, nothing changed yet:** (1) check (x86-64):
+  `dannan/storage/faulting_file_system.cpp:54:88` is not clang-formatted; (2) docs (x86-64): Doxygen, warnings as errors, finds
+  `agree::Unanswered`'s two constructors and `why` undocumented (agree/agreement.h:48-53); (3) tsan (x86-64): one test,
+  `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (21 s), fails under TSan. (1) and (2) are mechanical; (3) is read before mending
+  (whether its budget is world time or real time under TSan's slowdown), reproduced in debian:trixie first.
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
