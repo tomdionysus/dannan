@@ -51,8 +51,8 @@ Commit and push as required.").**
 - **Next, in order:**
   1. When the maintainer has uploaded: check the served packages as Dagda did for 0.8.5: InRelease, every deb against the index and the
      staging, and the dev package installing on both architectures (the coordinating session asked). Then tell the consumers.
-  2. The 0.16.0 design note to the coordinating session, before anything is built: the admin kit, the two-certificate listener, the
-     `dannan-ca` listener certificates and the peer-learned address (all below).
+  2. The 0.16.0 design note is written ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)) and sent to the coordinating
+     session; waiting on its answers to Q1 to Q4. Nothing is built before them.
   3. Done 2026-12-13: the five landed fix branches and their worktrees (and `build/wt-main`) removed, locally and from both servers
      (only `fix/window-close` was on them). The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
      pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
