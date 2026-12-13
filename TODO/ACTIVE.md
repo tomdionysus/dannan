@@ -115,7 +115,9 @@ Commit and push as required.").**
      0.16.0 from Tir Admin (tir-admin docs/admin-api.md at 65df4fc (was 794b40c before a history rewrite), "Lists" and "Every request and answer"): server-side
      sort (fields, `-`, id tie-break, enumerated order) and filter (`filter[f]`, ranges, `q`) over whole lists, cursors that
      carry them, 400 on unknown fields; a page ceiling setting (1000); request deadline and body bound as settings,
-     overridable per route, imports streamed. Placed with the admin kit (step 5), after the capacity item.
+     overridable per route, imports streamed. A null sorts after every value, ascending or descending, and passes no
+     filter on its field (rtt_ms, absent_for_ms, the member record fields; admin-api.md, "Lists", 2026-12-13). Placed
+     with the admin kit (step 5), after the capacity item.
   2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
      the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
      rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
