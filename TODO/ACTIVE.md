@@ -49,37 +49,15 @@ Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
 - **Next, in order:**
-  1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad)
-     ci.yml (466bb452) and the SteppedTime waits (1977 of 1977, COMPLETED.md). Next: the peer-learned address.
-     Pushed: develop af3e3d16 (pins f45c82b4, SteppedTime a8a193ef, records); run 49125272067 open: send the coordinating
-     session the first green run after the pins, then push the local plan commits. In progress: `build/wt-peer`
-     (`feature/peer-address`, uncommitted): `PeerSighting`, `PeerView` (a defaulted last constructor argument) and the
-     `ExternalIpStatus` fields in connectivity.h; ten `PublicConnectivity` tests in reach_test.cpp; the red run on build-3
-     (`bash /root/dannan-hold-run.sh "PublicConnectivity.*"`, watcher b0fqwqj9k). Written since, unbuilt: `refresh_locked`
-     peers-first (connectivity.cpp); `external_ip.peer_wait` (10 s, `cluster.external_ip.peer_wait_ms`, 0 allowed) with its
-     config test; `NodeConfig::peer_sighting` (node.h; default `reach::observe_from` over `_paths`' credentials, none in the sim);
-     `ConnectivityState::capable`/`waited` (node.cpp:1647). Still to write: the node's PeerView lambda at node.cpp:986 (active
-     peers, inbound-capable, `public_path`, host and port, at most `path_observers`; none and before `_peer_wait_until`: nullopt;
-     each dial within what is left of `external_ip.timeout`); in `connectivity_step`, refresh again when the capable set changes
-     or the wait has just ended, only if the last status `external_ip.attempted`; the sim tests in a SimNodes test with
-     `configure` setting `peer_sighting` and a counting `external_ip` (two public nodes: zero lookups; lone: one, one WARN; two
-     disagreeing: none, peers_disagree); a loopback node_test for the real adapter. Then green, CHANGELOG, LLMS.yaml, gate.
-     Answered Mimir (2026-12-13): no rolling link from 0.14.2 to 0.15+ (wire 3 alone); no call brings a ready() store current,
-     catch_up per slot is the building block. Mimir's need (2026-12-13): local reads after a restart must not be older than
-     what committed while down; it keeps strict reads and pages catch_up per slot (about 100 s per restart, reads only, safety
-     unaffected). A Dannan "bring a ready store current" call, or anti-entropy proven to rewrite stale acceptor records, would
-     replace that: for the maintainer to weigh, after 0.16.0's order; nothing waits on it.
-     Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the
-     remote at server.cpp:200, the dial-back caller at node.cpp:2098, `PublicConnectivity::refresh_locked` connectivity.cpp:219), `dannan-ca issue-listener`, the two-certificate listener, the admin kit.
-     Peer-address build plan (revised 2026-12-13, see Decisions: the handshake's observed address, no new wire type): (a) public
-     types first, on develop: `reach::PeerSighting` and an injected `PeerView` port on `PublicConnectivity`, `ExternalIpStatus` gains
-     source (peers, lookup), peers asked and answered, cumulative `lookups`, error_code `peers_disagree`; advertised_source gains
-     `peers` and `upnp+peers`. (b) Behaviour: ask the peers first; majority or none; lookup only with no capable peer; a node not
-     yet joined waits a grace before it counts as lone. (c) The node's adapter: fresh probe dials (`reach::observe_from`) to
-     active, inbound-capable `public_path` peers, run off the connectivity thread with a deadline. (d) The sim's fake port.
-     (e) Forced tests per design section 4. Fix the stale `source=aws` log (connectivity.cpp:267) with it.
-     Headers first: the public type changes land on develop ahead of behaviour (Decisions, repin once onto 0.16.0); the kit's design
-     note goes out as soon as it is ready. No 0.16.0 tag without the coordinating session's fresh yes.
+  1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
+     ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Next:
+     `dannan-ca issue-listener`, then the two-certificate listener (CertificatePaths' second pair, header early), then the admin
+     kit, its design note to the coordinating session first. Nobody's release waits on 0.16.0 (repin-once overruled); Aonbharr's
+     browser fallbacks and the admin kit are the first to need it. No 0.16.0 tag, bump or staging without the coordinating
+     session's fresh yes, and a version is asked for only with new functionality or a need (the maintainer, 2026-12-13).
+     Mimir's need (2026-12-13): local reads after a restart must not be older than what committed while down; it pages catch_up
+     per slot (about 100 s per restart, reads only). A "bring a ready store current" call, or anti-entropy proven to rewrite
+     stale acceptor records, would replace that: for the maintainer to weigh after 0.16.0's order; nothing waits on it.
   2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
      the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
      rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
