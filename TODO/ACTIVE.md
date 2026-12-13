@@ -200,13 +200,12 @@ in.
 
 **In progress, 2026-12-13 (resumed 09:34Z on the maintainer's word: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").**
-- **Landed on develop and pushed to GitHub (2026-12-13), forge held:** 2651e1a7 moved names; 277a6dfc order 87 (with the contended
-  first lock aborting, nothing written, and `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` a forced order from the seed
-  411 probe, no seed loop); 0a773af9 need_whole. The whole suite once on build-1: 1962 of 1962 (1953 at 0.14.2, +2 moved names, +5
-  floor, +2 need_whole). Format clean. Red then green, once each: 87's forced order (before the mend the contended lock committed,
-  values consistent: the red is ruling (a)'s change of outcome, not a lost write); both need_whole tests ("vxx" before; the repeatable
-  one too, since its bare append has no mark, which the repeatable contract, caspaxos.h:333, requires; with the mend "vx"). Reported
-  to the coordinating session. Hosted CI on 0a773af9 running (run 49099695886).
+- **Landed on develop (2026-12-13), on GitHub and the forge:** 2651e1a7 moved names; 277a6dfc order 87 (the contended first lock
+  aborts, nothing written; `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` a forced order, no seed loop); 0a773af9
+  need_whole; 2ee8010d the marked repeatable case. Suite once on build-1 (before the marked test): 1962 of 1962. Red then green,
+  once each: 87's forced order; both need_whole tests ("vxx" without the mend, "vx" with it). The marked case (build-3, once each):
+  "vx" with and without the mend, accepted by the coordinating session. Committed locally, NOT pushed (a gate run is open):
+  859cff2f (the no-push rule), c7905131 (the exposure statement in CHANGELOG, the coordinating session's words).
 - **Exposure: nobody we run is exposed.** Mimir's changes are repeatable and send no deltas, and Dagda calls no `dannan/agree`. So
   there is no 0.14.3 for it (the coordinating session, 2026-12-13).
 - **Answered 2026-12-13:** the coordinating session's fuzz question (handshake bodies reach `server_handshake` raw, parsed before any MAC;
@@ -218,19 +217,17 @@ questions when you need to. Commit and push as required.").**
   Eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a,
   verify/0.11.0-batch) and the bundle are left untouched until the branches order's content check (the coordinating session). From
   now on, plain pushes of named branches plus --tags, never force.
-- **In progress: the marked repeatable case** (the coordinating session, 2026-12-13), on `fix/whole-marked` in `build/red87`,
-  uncommitted: `Simulation.AMarkedRepeatableAcceptTakenAfterItWasAskedWholeIsInTheValueOnce`. The helper takes `Append::once`,
-  `repeated` or `marked`; a marked append adds its byte only where it is absent, and with no delta when present. It expects "vx"
-  before the mend (277a6dfc's agreement.cpp) and after it, once each. It backs the changelog's "repeatable never affected" and the
-  exposure answer. Claim: build-3, 2 cores, tree `/root/dannan-0150-gate`.
-- **0.15.0 gate reruns on 0a773af9 (agreed with the coordinating session):**
-  1. The hosted run 49099695886: every job read to its end, failures and skips included, with the job list and counts sent.
-  2. The -fsigned-char whole suite, once, on a Pi.
-  3. The marked case, red then green.
-  The input-handling read of the need_whole diff is done and sent (agreement.cpp:1206-1208: no new input; it leans to unknown only).
-- **Next, in order:** the reruns above; the 0.14.3 question (signed char) to the maintainer; the tag, the packages and the signing
-  alert ("Next, in order" below). The worktrees `build/wt-floor`, `build/wt-whole` and `build/red87`, and the branches `fix/floor-kept`,
-  `fix/whole-taken` and `fix/move-high-bytes`, go after 0.15.0.
+- **0.15.0 gate reruns (agreed with the coordinating session):**
+  1. Hosted run 49099695886 on 0a773af9: CANCELLED by notes pushes (asan both, tsan, coverage); does not count.
+  2. Hosted run 49101082069 on 2ee8010d: FAILED. 14 of 15 jobs passed (asan both, coverage among them); tsan (x86-64) failed:
+     `LevelZero.ARelaysBoundOnACountedCloseIsTheNodesTime` and `LevelZero.AFarEndsBoundOnItsLastChunksIsTheNodesTime`
+     (reach_paths_test.cpp:991 and :996, each about 30 s, a wait running out). Log `build/ci-0a773af9/tsan.log`. Being read; a
+     finding to report to the coordinating session before any mend. Not code this release changed (reach, not agree).
+  3. The -fsigned-char whole suite once on build-3 from 2ee8010d's tree: running; 1963 expected.
+- **Next, in order:** read the tsan failure to its cause and report it (findings before fixing); the signed-char count; push the two
+  local notes commits once no gate run is open; the 0.14.3 question (signed char) to the maintainer; the tag, the packages and the
+  signing alert ("Next, in order" below). The worktrees `build/wt-floor`, `build/wt-whole` and `build/red87`, and the branches
+  `fix/floor-kept`, `fix/whole-taken`, `fix/whole-marked` and `fix/move-high-bytes`, go after 0.15.0.
 - **No push to develop while a gate run is open (2026-12-13):** `ci.yml`'s concurrency group cancels in-progress runs per ref; notes
   pushes cancelled the 0.15.0 gate run on 0a773af9 (asan, tsan, coverage). Its rerun is 49101082069 on 2ee8010d. 0.16.0's first CI
   change: `cancel-in-progress` false for refs/heads/develop (the coordinating session asked that a notes push never cancel the gate).
@@ -599,6 +596,12 @@ once they are on apt.
   (a) accept the cost or (b) hold 87 for a mend keeping the older transaction committing under partial refusal, (a). Its reason: no sound
   way is known to tell whether a reader saw a record laid at a minority, and a client can act on an abort but not on unknown, so the
   abort must be definite, shown by evidence that nothing was laid at a majority.
+- **The exposure statement (the coordinating session, 2026-12-13):** the double apply reaches only changes that are not repeatable,
+  or that claim to be repeatable without honouring it; shown by the marked case ("vx" with and without the mend). It is 0.15.0's
+  CHANGELOG wording.
+- **No push to develop while a gate run is open (the coordinating session, 2026-12-13):** a notes push cancelled the gate's hosted
+  run. The `ci.yml` change waits for 0.16.0, since making it now would itself cancel the open run and put a workflow change between
+  the gate and the tag.
 - **SimNetwork hold and release by message type is 0.16.0's first item (the coordinating session, 2026-12-13):** it is the seam that seed
   loops stood in for; 0.15.0 takes no new feature.
 - **Work resumes, and order 87 lands without another word (2026-12-13):** the maintainer, in this session, ended the stop of 2026-12-11;
