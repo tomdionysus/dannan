@@ -55,7 +55,12 @@ Commit and push as required.").**
      `crypto::Certificates` (certificates.h) gains the listener issue; revocation settled by the coordinating session's ruling,
      design section 3: zero node id plus serial and issuer, an injected `revoked` check on `listen::ClientTls`, with conditions
      (a)-(d); (b) reported and accepted: 0.15.0 stores such a record harmlessly. Work is on `feature/listener-certificates`, worktree
-     `build/wt-listener`, nothing written yet. Build plan:
+     `build/wt-listener`; written so far: the forger fixture `dannan/test/fixtures/forged_certificate.h` (uncommitted). Shapes
+     chosen: `issue_listener(signer, ca_key, ca, public_key, subject, names, serial, validity)`; check_node's refusal "the
+     certificate names node zero, which is no node"; `ClientTls::revoked` may throw, and the connection is refused with the
+     message (how a tool's unreadable file refuses); the strict read is a `RevocationStore` option refusing an absent file, which a
+     tool's root wires into `revoked` (no new helper); the node kind of `covers(cert, ca)` stays as `covers(cert)`. A node id file
+     is text, `state/node-id`, so a node test writes zero there. Build plan:
      - the port's `issue_listener` (refuses serial 0, empty names, a non-CA, a key not the CA's);
      - `issue_node` and `check_node` refuse node zero; check_node covers both the load (node.cpp:720) and the handshake (channel.cpp:126);
      - `Revocation::covers(cert)` unchanged, never matching a listener leaf; a new `covers(cert, issuing_ca)` checks the issuer, and
