@@ -50,11 +50,7 @@ Commit and push as required.").**
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad)
-     and ci.yml (466bb452). In progress: `build/wt-stepped` (`feature/stepped-time-waits`, one commit 8eba6b3e with its CHANGELOG
-     line): `SteppedTime::await_watchers` and `await_reads`; red 2 of 2 against `build/stepped-stub.h`, green SteppedTime.* 5 of 5; the
-     full dannan_tests runs once on build-3 (`/root/dannan-0150-gate/build/signed-char`, log `/root/dannan-hold-tests.log`). When
-     green: release the build-3 claim, push the branch, squash onto develop, record, delete it; tell Mimir (retire TellingTime) and
-     the coordinating session.
+     ci.yml (466bb452) and the SteppedTime waits (1977 of 1977, COMPLETED.md). Next: the peer-learned address.
      Also waiting to push: develop f45c82b4 (actions pinned by commit, `permissions: {}` per workflow, least per job; accepted by the
      coordinating session) once develop run 49120559611 ends; then send the coordinating session the first green run after it.
      Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the

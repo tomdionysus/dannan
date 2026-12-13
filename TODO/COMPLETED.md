@@ -4,6 +4,14 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## SteppedTime waits for watchers and reads, 2026-12-13 (0.16.0 item 1, third part)
+
+- `SteppedTime::await_watchers(n, within)` and `await_reads(n, within)` (dannan/test/fixtures/stepped_time.h), with tests
+  `SteppedTime.AWaitForWatchersEndsWhenTheCountIsReached` and `...ReadsEnds...` in contract_test.cpp; CHANGELOG Unreleased line.
+- Red: 2 of 2 new tests failed against the stub (build/stepped-stub.h), 3 existing passed. Green: SteppedTime.* 5 of 5.
+- Full dannan_tests once on build-3 (Release, -fsigned-char): 1977 of 1977 passed, 236 suites, no failure.
+- Branch feature/stepped-time-waits (8eba6b3e) squashed onto develop. Mimir can retire its TellingTime wrapper.
+
 ## 0.15.0 served check, 2026-12-13: clean
 
 - **InRelease** served dated 13:53:25Z, byte-identical to the local signed copy; gpgv: good signature, EDDSA key
