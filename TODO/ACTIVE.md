@@ -198,36 +198,36 @@ in.
 
 ## Resume here
 
-**Resumed, 2026-12-13, 09:34Z, on the maintainer's word in this session** ("Continue autonomously, until you need me. Ask interactive
-questions when you need to. Commit and push as required."). That ends the stop of 2026-12-11 (15:36Z). The coordinating session says its
-go-ahead for order 87 stands: squash onto develop once the whole suite passes once and every changed file that takes peer, stored or
-network bytes has been read for unchecked input; then send it the suite count, the red-then-green tests and the squash sha.
-- **Done on build-1 (claim "floor"):** the mend builds; `Snapshots.*:Transact*` 30 of 30 green, the four floor tests (red before the mend)
-  and the fifth. The fifth was reworked twice before it ran green, never against the mend: node 1's writes had their fast path refused
-  (not the transaction's), and a node's own acceptor is served without the network (agreement.cpp:732), so it cannot be held; it now
-  gives a higher prepare straight to all three acceptors when the first remote promise is seen. The CHANGELOG line is in 0.15.0's
-  atomic commit entry (transactions are new in 0.15.0, so no "Fixed"). Input read: the mend parses no new bytes; `decode_record` of the
-  stored record moved before the names loop, the same call on the same path.
-- **Where:** `build/wt-floor`, branch `fix/floor-kept`, uncommitted: `agreement.cpp`, `agreement.h`, `agree_transaction_test.cpp`,
-  `docs/guide/transactions.md`, `CHANGELOG.md`; the same in build-1's `/root/dannan-move`. `build/mend-87.py` is applied; not to be run again.
-- **Next:** the whole suite once on build-1 (`/root/floor-run.sh '*'`, 1960 expected: 1955 and the five); the format check; commit on
-  `fix/floor-kept`; squash onto develop; send the coordinating session the count, the red-then-green tests and the squash sha. Then
-  the `need_whole` test below, then 2 under "Next, in order" (develop to GitHub, hosted jobs once for both mends).
-- **The `need_whole` suspicion holds by reading:** `Attempt::unknown()` covers only `own()`; `tally()` keeps an acceptor that asked
-  whole as refused after it is sent the whole value, so its lost answer and every other's refusal leave `may_be_taken()` empty and a
-  retry lays a non-repeatable change again on that acceptor's value. From 0.10.0 (e0f744b9). The forced test is written, not built:
-  `build/wt-whole` (branch `fix/whole-taken` on 23a2a28b), `Simulation.AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice` (World 618)
-  in `sim_agreement_test.cpp`. Build it on build-1 after 87's suite (sync that one file); if red, tell the coordinating session
-  before any mend; whether it waits for 0.16.0 is its ruling (it would corrupt data, so likely 0.15.0).
-- **Answered 2026-12-13:** the coordinating session's fuzz question: `handshake_hello` and `handshake_hello_v2` feed raw bodies to
-  `server_handshake`, which parses envelope, hello and node record before any MAC, at 0.14.2 and on develop; only the 4-byte length
-  and 16 KiB cap (session.cpp:578-583) are outside the fuzzer.
-- **One cost to tell the coordinating session:** a first lock that only some acceptors have refused when it is tried again, a late refusal included,
-  aborts; only one that all have refused goes on.
-- **A suspicion, by reading only, older than 0.15.0's mends:** `Run::tally()` (agreement.cpp, about 890) counts an acceptor that asks for names whole as having
-  refused, and it stays counted after it is sent the accept again. If it takes that one, its answer is lost and all others refuse, the accept
-  reads as taken nowhere, and a change that is not repeatable could be applied twice. To be proven by a forced test, or refuted, and told
-  before any mend; if it holds, whether it waits for 0.16.0 is the coordinating session's ruling.
+**In progress, 2026-12-13 (resumed 09:34Z on the maintainer's word: "Continue autonomously, until you need me. Ask interactive
+questions when you need to. Commit and push as required.").**
+- **Order 87 (a transaction's lost floor):** committed on `fix/floor-kept` (`build/wt-floor`) as 70f1bf6f, not pushed; build-1's
+  `/root/dannan-move` holds the same tree (`/root/floor-run.sh '<filter>'`). `Snapshots.*:Transact*` 30 of 30, the four floor tests red
+  before the mend. Input read done: no new bytes parsed. The whole suite once: 1960 ran, 1959 passed; the failure is
+  `RegistersTxn.ChangesAndTransactionsOfTheSameNamesAllCount` (agree_registers_transaction_test.cpp:520): under ordinary contention a
+  first lock refused by only some acceptors is not laid again, and node 0's transaction ends with an `unknown` outcome
+  ("an earlier accept of this change may be in the value found ... unknown", from `change_bases`).
+- **The coordinating session's ruling on it (2026-12-13), option (a), keep the floor, three conditions:** 1. unknown is not an abort:
+  the mend makes this case end definitely aborted, with evidence that nothing of it was laid at a majority, before any test changes; if
+  unknown can stay only because a minority's record might be read later, show why that is not a write of unknown fate, and stop there.
+  2. the test rebuilt without its 20-seed loop: the crossing order forced with named messages, committed or aborted with nothing
+  written, never unknown, red before the mend, every other check kept. 3. a line in the guide and the changelog: contention on a first
+  lock's names can abort a transaction, and the caller begins again. Then the whole suite once and the squash; send it the count, the
+  red-then-green tests and the squash sha.
+- **The `need_whole` suspicion** (`tally()` keeps an acceptor that asked whole as refused after it is sent the whole value; a lost
+  answer and every other refusal leave `may_be_taken()` empty, and a retry lays a non-repeatable change twice; from 0.10.0, e0f744b9):
+  its forced test `Simulation.AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice` (World 618, `build/wt-whole`, branch
+  `fix/whole-taken` on 23a2a28b, uncommitted) built and ran once on build-1; it failed at its own setup check (sim_agreement_test.cpp:3059,
+  `refused` 1, not 2), so the order it means to force did not happen: neither proof nor refutation yet. Rework the steering, run once,
+  then red or refutation to the coordinating session before any mend.
+- **Answered 2026-12-13:** the coordinating session's fuzz question (handshake bodies reach `server_handshake` raw, parsed before any MAC;
+  only the 4-byte length and 16 KiB cap, session.cpp:578-583, are outside the fuzzer); Mimir's star question (a dial-back probe is due
+  at start, `ConnectivityState::next` starts at zero, node.cpp:1650, retried each heartbeat until a capable peer with a CONTROL route
+  answers; the 10 minutes run only after an unreachable answer; C needs only B's gossiped record with inbound_capable=true).
+- **Next, in order:** 87's conditions 1 to 3, the suite, squash, report; the `need_whole` test; both mends to develop and GitHub, the
+  hosted jobs once; the 0.14.3 question to the maintainer; the 0.15.0 tag steps ("Next, in order" below).
+- **0.16.0, first item (the coordinating session, 2026-12-13):** SimNetwork (`dannan/test/fixtures/sim/nodes.h`) holds and releases by
+  message type, requests and answers separately, released in send order. Mimir's six network orders (its 0.2.4) and this project's own
+  forced orders wait on it. Mimir is told it comes in 0.16.0.
 
 **Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
 "Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
@@ -578,6 +578,12 @@ once they are on apt.
 
 ## Decisions
 
+- **Order 87 keeps the floor; contention on a first lock may abort, never end unknown (the coordinating session, 2026-12-13):** of
+  (a) accept the cost or (b) hold 87 for a mend keeping the older transaction committing under partial refusal, (a). Its reason: no sound
+  way is known to tell whether a reader saw a record laid at a minority, and a client can act on an abort but not on unknown, so the
+  abort must be definite, shown by evidence that nothing was laid at a majority.
+- **SimNetwork hold and release by message type is 0.16.0's first item (the coordinating session, 2026-12-13):** it is the seam that seed
+  loops stood in for; 0.15.0 takes no new feature.
 - **Work resumes, and order 87 lands without another word (2026-12-13):** the maintainer, in this session, ended the stop of 2026-12-11;
   the coordinating session confirmed its go-ahead for 87 stands, on the whole suite once and a read of every changed file that takes
   peer, stored or network bytes. Its reason: the mend's four points were checked by reading and accepted before the stop.
