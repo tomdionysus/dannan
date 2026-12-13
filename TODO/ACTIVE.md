@@ -55,28 +55,33 @@ Commit and push as required.").**
      `crypto::Certificates` (certificates.h) gains the listener issue; revocation settled by the coordinating session's ruling,
      design section 3: zero node id plus serial and issuer, an injected `revoked` check on `listen::ClientTls`, with conditions
      (a)-(d); (b) reported and accepted: 0.15.0 stores such a record harmlessly. Work is on `feature/listener-certificates`, worktree
-     `build/wt-listener`; written so far: the forger fixture `dannan/test/fixtures/forged_certificate.h` (uncommitted). Shapes
-     chosen: `issue_listener(signer, ca_key, ca, public_key, subject, names, serial, validity)`; check_node's refusal "the
+     `build/wt-listener` (uncommitted). Written: the forger fixture; the tests (crypto: listener issue and refusals,
+     zero refusals, covers with the issuer; identity: CertificateAuthority zero, RevocationStore issuer and Absent::refused;
+     channel and node zero refusals; TlsPolicy.AClientRefusesARevokedServerCertificate); the declarations; and the code for all
+     but the client check. A red build (declarations with stubs) runs on build-3 under the Dannan claim:
+     `/root/dannan-listener-run.sh <filter>` over `/root/dannan-0150-gate` (rsynced from the worktree), logs
+     `/root/dannan-listener-{build,tests}.log`. Left: read the red log; `ClientTls::revoked` copied into `detail::ServerTls` in
+     `detail::client_tls` (connector.cpp:124-133) and checked in stream.cpp after the pinned check (:213-222):
+     SSL_get1_peer_certificate, i2d, `Certificate::from_der`; true refuses "the server's certificate (serial N) is revoked", a
+     throw refuses "cannot check the server's certificate for revocation: " + what(), each counting handshakes_failed and
+     finish(false). Then rsync, green build, the subcommand `dannan-ca issue-listener --dns.. --ip.. --days --out --serial
+     [--key]` (key ML-DSA-65, written 0600 PEM PKCS#8) and `revoke --serial N` without `--node` (zero node), its smoke run,
+     CHANGELOG, LLMS.yaml, README, squash, COMPLETED.md, push. Shapes as below.
+     Shapes chosen: `issue_listener(signer, ca_key, ca, public_key, subject, names, serial, validity)`; check_node's refusal "the
      certificate names node zero, which is no node"; `ClientTls::revoked` may throw, and the connection is refused with the
-     message (how a tool's unreadable file refuses); the strict read is a `RevocationStore` option refusing an absent file, which a
-     tool's root wires into `revoked` (no new helper); the node kind of `covers(cert, ca)` stays as `covers(cert)`. A node id file
-     is text, `state/node-id`, so a node test writes zero there. Build plan:
-     - the port's `issue_listener` (refuses serial 0, empty names, a non-CA, a key not the CA's);
-     - `issue_node` and `check_node` refuse node zero; check_node covers both the load (node.cpp:720) and the handshake (channel.cpp:126);
-     - `Revocation::covers(cert)` unchanged, never matching a listener leaf; a new `covers(cert, issuing_ca)` checks the issuer, and
-       `RevocationStore::revoked` uses it;
-     - `revoke` refuses zero node with serial 0;
-     - `ClientTls::revoked`, checked after the pinned check in stream.cpp:213;
-     - a strict revocations-file read for tools (absent counts as unreadable);
-     - tests forge a zero-naming certificate in a test fixture: OpenSSL X509_sign with the PKCS#8 Secret, d2i_AutoPrivateKey;
-     - every test seen red on a Pi),
+     message (how a tool's unreadable file refuses); the strict read is `RevocationStore::Absent::refused`, which a tool's root
+     wires into `revoked` (no new helper); the node kind of `covers(cert, ca)` stays as `covers(cert)`. The kept classical
+     `CertificateAuthority` refuses zero too.
      then the two-certificate listener (CertificatePaths' second pair, header early), then the admin
      kit, its design note to the coordinating session first. Nobody's release waits on 0.16.0 (repin-once overruled); Aonbharr's
      browser fallbacks and the admin kit are the first to need it. No 0.16.0 tag, bump or staging without the coordinating
      session's fresh yes, and a version is asked for only with new functionality or a need (the maintainer, 2026-12-13).
      Mimir's need (2026-12-13): local reads after a restart must not be older than what committed while down; it pages catch_up
      per slot (about 100 s per restart, reads only). A "bring a ready store current" call, or anti-entropy proven to rewrite
-     stale acceptor records, would replace that: for the maintainer to weigh after 0.16.0's order; nothing waits on it.
+     stale acceptor records, would replace that: unnumbered backlog, for the maintainer to weigh; nothing waits on it.
+     Mimir asked (2026-12-13, copy to the coordinating session): with a damaged register on one node, can a proposer take the
+     damaged value, how does one slot's acceptor abstain until repaired, and does catch_up() overwrite a state held at the same or
+     a higher ballot? Answer it from the agreement code before more work.
   2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
      the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
      rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
@@ -371,8 +376,8 @@ two moves out of one set that each hold one acceptor block each other.
    on both sets. Mimir is auditing what Dannan and Dagda already do so that it can drop its own
    copies; any gap it finds comes through the coordinator. Design note first, and settle with
    Dagda which half is whose (likely Dannan the staged, fenced placement and its notice; Dagda
-   the data movement for what it stores). Its release falls after 0.16.0's frozen list unless the
-   maintainer puts it earlier.
+   the data movement for what it stores). Unnumbered backlog: it joins the minor in work when its
+   turn comes, unless the maintainer puts it in 0.16.0.
 7. Mimir's notice ceiling (2026-12-08): no change needed; `agree.notice_ceiling` is a node setting
    (16 KiB is only its default), so Mimir sets 64 KiB alike on every node.
 
@@ -394,6 +399,11 @@ once they are on apt.
 
 ## Decisions
 
+- **Only the version in work has a number (the maintainer, through the coordinating session, 2026-12-13):** "we're either working
+  on a set of new features which is a minor, or a set of bugfixes which is a patch. There's no 0.4.0, 0.5.0, 0.6.0 plan. It all goes
+  in 0.4.0" (the numbers were examples). Work not in the version in work is unnumbered backlog and joins whichever minor is in work
+  when its turn comes; nothing is put on a later numbered version. Reason: plans keyed to future numbers go stale and invite
+  releases nobody needs.
 - **A listener certificate is revoked by a zero-node revocation (the coordinating session's ruling, 2026-12-13):** zero node id,
   non-zero serial, matched only against a no-node, non-CA leaf of the same issuer; `listen::ClientTls` gets an injected `revoked`
   check; a tool's revocations file goes through the gossip decoder and refuses the connection when named but unreadable. Reason:
