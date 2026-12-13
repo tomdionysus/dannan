@@ -54,7 +54,17 @@ Commit and push as required.").**
      `dannan-ca issue-listener` (in progress: design section 3; `tools/dannan_ca.cpp` has init, issue, revoke, show; the port
      `crypto::Certificates` (certificates.h) gains the listener issue; revocation settled by the coordinating session's ruling,
      design section 3: zero node id plus serial and issuer, an injected `revoked` check on `listen::ClientTls`, with conditions
-     (a)-(d); (b), what a 0.15.0 node does with such a record by gossip, is being read and reported before building further),
+     (a)-(d); (b) reported and accepted: 0.15.0 stores such a record harmlessly. Work is on `feature/listener-certificates`, worktree
+     `build/wt-listener`, nothing written yet. Build plan:
+     - the port's `issue_listener` (refuses serial 0, empty names, a non-CA, a key not the CA's);
+     - `issue_node` and `check_node` refuse node zero; check_node covers both the load (node.cpp:720) and the handshake (channel.cpp:126);
+     - `Revocation::covers(cert)` unchanged, never matching a listener leaf; a new `covers(cert, issuing_ca)` checks the issuer, and
+       `RevocationStore::revoked` uses it;
+     - `revoke` refuses zero node with serial 0;
+     - `ClientTls::revoked`, checked after the pinned check in stream.cpp:213;
+     - a strict revocations-file read for tools (absent counts as unreadable);
+     - tests forge a zero-naming certificate in a test fixture: OpenSSL X509_sign with the PKCS#8 Secret, d2i_AutoPrivateKey;
+     - every test seen red on a Pi),
      then the two-certificate listener (CertificatePaths' second pair, header early), then the admin
      kit, its design note to the coordinating session first. Nobody's release waits on 0.16.0 (repin-once overruled); Aonbharr's
      browser fallbacks and the admin kit are the first to need it. No 0.16.0 tag, bump or staging without the coordinating
