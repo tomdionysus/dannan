@@ -107,7 +107,8 @@ Commit and push as required.").**
      slots). Cost: two to three weeks for (i)-(ii), about three days for (iii), four to five for (iv). Slots (8192) and
      replicas (64) stay: they do not reach users, and are not a reason elsewhere.
      Joined to it (the coordinating session, 2026-12-13): http::StaticSite served from disk with a bounded cache, max_files and
-     max_bytes unlimited by default (about two days). Also with it, proposed to the coordinating session 2026-12-13:
+     max_bytes unlimited by default (about two days). Also with it, accepted by the coordinating session 2026-12-13 (red
+     tests at each new edge, CHANGELOG under 0.16.0 as a behaviour change, no per-field limit):
      `ServerOptions::header_bytes` 16 KiB to 64 KiB and `header_count` 100 to 256 (nginx and Cloudflare 32 KiB, AWS 64 KiB,
      Go 1 MiB; Aonbharr would otherwise set 32 KiB), about half a day. Owed to the coordinating session: the node-record advert defaults (64
      adverts, 256 B keys, 1 KiB values) justified as protective bounds no legitimate advert meets, or raised. Kit work for
