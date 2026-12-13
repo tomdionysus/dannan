@@ -52,7 +52,10 @@ Commit and push as required.").**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad)
      ci.yml (466bb452) and the SteppedTime waits (1977 of 1977, COMPLETED.md). Next: the peer-learned address.
      Pushed: develop af3e3d16 (pins f45c82b4, SteppedTime a8a193ef, records); run 49125272067 open: send the coordinating
-     session the first green run after the pins. In progress: `build/wt-peer` (`feature/peer-address`), public types first.
+     session the first green run after the pins, then push the local plan commits. In progress: `build/wt-peer`
+     (`feature/peer-address`, uncommitted): `PeerSighting`, `PeerView` (a defaulted last constructor argument) and the
+     `ExternalIpStatus` fields in connectivity.h; ten `PublicConnectivity` tests in reach_test.cpp; the red run on build-3
+     (`/root/dannan-hold-run.sh "PublicConnectivity.*"`). Next: `refresh_locked`, green, then the adapter and the sim tests.
      Answered Mimir (2026-12-13): no rolling link from 0.14.2 to 0.15+ (wire 3 alone); no call brings a ready() store current,
      catch_up per slot is the building block; a real gap goes to the maintainer if Mimir shows its need.
      Then the peer-learned address (design section 4, asked over a fresh dial: see Decisions; seams: `Server::established` knows the
@@ -66,8 +69,11 @@ Commit and push as required.").**
      (e) Forced tests per design section 4. Fix the stale `source=aws` log (connectivity.cpp:267) with it.
      Headers first: the public type changes land on develop ahead of behaviour (Decisions, repin once onto 0.16.0); the kit's design
      note goes out as soon as it is ready. No 0.16.0 tag without the coordinating session's fresh yes.
-  2. The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
-     pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
+  2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
+     the same day: every GitHub branch and tag is on the forge at the same commit, except Dependabot's upload-artifact-7, which
+     GitHub rebased (36b2b1fc over forge 53468f91, not a fast-forward); bringing it level needs a force, asked of the coordinating
+     session. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
+     feature/zlib, pin-c536e4a, verify/0.11.0-batch) go by the branches order: removed once their content is shown in develop.
   3. The forced tests and named orders (top of this file).
 - **0.16.0, the admin server kit (the coordinating session, 2026-12-13; its plan `2026-12-13-admin-plugins.md`,
   items 2, 8 and 9 under "Server side"):** the auth port with a node-configured hashed bearer-token adapter (no RSA; Lugh's adapter
@@ -97,7 +103,7 @@ Commit and push as required.").**
 - **0.16.0, first item (the coordinating session, 2026-12-13):** SimNetwork (`dannan/test/fixtures/sim/nodes.h`) holds and releases by
   message type, requests and answers separately, released in send order. Mimir's six network orders (its 0.2.4) and this project's own
   forced orders wait on it. Mimir is told it comes in 0.16.0. Then (the coordinating session, 2026-12-13): SteppedTime lets a test
-  wait, with a deadline, for its watcher count to reach n, a condition and not a poll (Mimir wraps it as TellingTime today).
+  wait, with a deadline, for its watcher count to reach n, a condition and not a poll. Both done (COMPLETED.md).
 
 **Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
 "Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
@@ -109,8 +115,7 @@ every release" in `../private-project/build/llms-yaml-order.md`.
 **Standing order, branches (the maintainer, 2026-12-10, relayed by the coordinating session):** every
 commit on GitHub is also on the forge, and a completely merged branch is removed from both servers; part
 of every merge. A squash-merged one goes too, after a check that its work is in develop by content (the
-maintainer's ruling, the same day). Both clean-outs are in COMPLETED.md; Dependabot's checkout-7 branch differs on the
-forge, and is compared again after the history rewrite.
+maintainer's ruling, the same day). Both clean-outs are in COMPLETED.md.
 
 **The cluster (the maintainer, 2026-12-07, relayed by the coordinating session):** priority is
 Dannan, Ilmarinen, Dagda, Manannan; a private project keeps 1 core per node. Every step runs at -j2, or
@@ -378,7 +383,7 @@ once they are on apt.
   recovery patch); `wt-main` (main, merged for 0.15.0 and not pushed). The main checkout is on develop.
 - **The Pis:** a 0.14 or later build on a Pi without `dannan-boost1.92-dev` installs it first. Claim one core, post a board note, and
   run `apt-get install ./<deb>` from `../dannan-boost/build-deb/`.
-- **The forge** still holds the old history: nothing is pushed to it until the coordinating session says so. After that, with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
+- **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
 
@@ -494,8 +499,9 @@ once they are on apt.
 - **`issuing()` false for a ceiling far ahead does not hold the tag (2026-12-11, with the coordinating session):** it costs availability on one
   node and neither loses nor repeats a stamp. A host that issues none asks `Nodes::clock_in_bounds()`; Mimir has that in its plan, with a
   test first. The tag note says it.
-- **GitHub takes the rewritten history and 0.15.0 first, the forge at the coordinating session's word (2026-12-11):** its nodes are in
-  maintenance, and GitHub does not depend on them. CI and CodeQL were off for the rewrite's push alone.
+- **The forge is a carbon copy of GitHub, every branch and tag (the maintainer's rule; the coordinating session's correction,
+  2026-12-13):** the earlier forge hold was the coordinating session's error, not the maintainer's word, and is withdrawn.
+  CI and CodeQL were off for the rewrite's push alone (2026-12-11).
 - **0.15.0 is squashed by taking the branch's tree (2026-12-11):** develop's one commit of its own was the merge of 0.14.2, whose parents the
   branch holds, so a three-way merge could only conflict with what is already in it.
 - **Nodes whose clocks all disagree all stop stamping (2026-12-11, agreed with the coordinating session).** No majority says which clock is
