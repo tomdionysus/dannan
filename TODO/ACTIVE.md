@@ -55,13 +55,9 @@ Commit and push as required.").**
   judges the certificate each handshake served), stream.cpp counts `classical_certificates`, detail.h, the docs
   (CHANGELOG, LLMS.yaml, docs/guide/nodes.md). The two new `CertificatePaths` fields default (`= {}`), so a positional
   `{chain, key, ca}` still compiles under -Wextra -Werror (GCC 14 warns on a missing field without a default, even in a
-  designated initializer; proven on build-4). The red tree build/red-twocert (develop's certificates.cpp, stream.cpp,
-  detail.h and node_program.cpp) is building on build-4's /root/dannan-0150-gate (claim "main", 2 cores, until 19:58Z),
-  RED SEEN 19:35Z: 5 of the 6 fail on develop's code (AnMlDsaClientIsServedTheMlDsaLeaf passes, as it should: it is
-  the unchanged post-quantum path). Next: the Experiment run on the same binary, the claim released, then the green full suite
-  (above 2003 + 6). The red tree's node_test.cpp carries an
-  uncommitted experiment (build/capacity/experiment.inc, never committed): Experiment.LargeValuesDefaults, random values
-  1 to 128 MiB on a real loopback pair at 5 s and 120 s deadlines.
+  designated initializer; proven on build-4). RED SEEN 19:35Z on build-4: 5 of the 6 fail on develop's code
+  (AnMlDsaClientIsServedTheMlDsaLeaf passes, as it should: the unchanged post-quantum path). The green full suite runs
+  now (below); it must count above 2003 + 6. Aonbharr waits on it landing.
 - **The capacity item has begun** in build/wt-capacity (feature/capacity, uncommitted): header bounds 64 KiB / 256 fields
   with the red test HttpServer.TheDefaultHeadBoundsAre64KiBAnd256Fields and a CHANGELOG entry. Mimir's 64 MiB failure, as
   Mimir ran it (2026-12-13): three loopback nodes, all Dannan defaults, Dannan 0.14.1, Registers straight on Dannan with
@@ -75,8 +71,7 @@ Commit and push as required.").**
   (a listing under a mutex, reload(), an LRU cache of small files, large files streamed by Exchange::begin/write/end).
   CHANGELOG written (no other doc names StaticSite). 18:43Z: the green build runs on build-3 (/root/dannan-0150-gate,
   log build/capacity-green-build.log, claim "main" to 20:13Z); compile errors first, then the new tests, then red.
-  The experiment (red binary, build-4): with defaults 8 MiB commits in 66 ms; 16 MiB and 32 MiB never commit, even
-  with a 120 s deadline. A hard bound between 8 and 16 MiB, not slowness: find it (the frame or message limit) next. Earlier, the storage tests, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
+  Earlier, the storage tests, unbuilt: Contract.ListAndStatGiveAFilesModificationTime,
   PosixFileSystemTime.TheModificationTimeIsTheDevicesToTheNanosecond, SimulatedDisk.EachChangeToAFileMovesItsModificationTimeOn,
   FaultingFileSystem.AReadOfAnOpenFileFailsPastItsOffset and .EveryOperationLeavesAnOpenFilesReadsAlone; the StaticSite
   tests next). The worked design, tests first:
@@ -105,7 +100,16 @@ Commit and push as required.").**
 - The exception-logging helper is written, unbuilt, on feature/escaped-exception-log (b34c6eee, pushed; worktree
   build/wt-escape): `supervise::run_io(io, Escape{log, flush, last_resort, terminate}) noexcept`
   (dannan/supervise/run_io.h), six RunIo tests, CHANGELOG; the node-program helper, dannan-node and dannan-bench run
-  their io threads through it. Still: red (run_io as a bare io.run()), green, land, tell the coordinating session.
+  their io threads through it. The HTTP handler guard joins it on the same branch (the coordinating session,
+  2026-12-13, from Ilmarinen's finding: http/server.cpp:312 posts `call(exchange)` bare, so a handler's throw reaches
+  io.run and ends the node). The server runs each handler call under a guard: a throw before the answer has begun is
+  a 500, one after it aborts that connection; either is logged at ERROR with the method, the path and what() (or the
+  type), counted, and the server goes on. Tests red first: a handler forced to throw, then the next request served.
+  Still: the guard, one red build and one green build for both, land, tell the coordinating session (four dependants
+  wait on it).
+- **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener; (2) the
+  HTTP handler guard with the thread-body logging; (3) capacity (too_large, the defaults, the startup check, then the
+  value path and items (i) to (iv)); (4) the admin kit design note; (5) Aonbharr's D-list.
 - The 16 MiB bound, found (experiment on build-4, defaults, random bytes): 1 MiB commits in 9 ms, 8 MiB in 66 ms;
   16, 32, 64, 128 MiB never, even at 120 s. agree_accept is control, not ordered (net/routes.cpp:64), so it queues
   under control_pending_bytes, 16 MiB (net/scheduler.h:63); scheduler.cpp:245 refused it as "try later" for ever,
