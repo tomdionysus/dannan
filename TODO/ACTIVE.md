@@ -53,7 +53,7 @@ Commit and push as required.").**
      staging, and the dev package installing on both architectures (the coordinating session asked). Then tell the consumers.
   2. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order: SimNetwork hold by
      type (`feature/sim-hold-by-type`), ci.yml concurrency, the SteppedTime wait, the peer-learned address, `dannan-ca issue-listener`,
-     the two-certificate listener, the admin kit. In progress: `build/wt-hold` (branch `feature/sim-hold-by-type`, from b50ab42e), nothing written yet. Spec: hold and release by message type, requests and answers separately, released in send order, one seed and no random choice (Mimir's ask: `../mimir/TODO/2026-12-11-named-orders.md`:62, `../mimir/TODO/ACTIVE.md`:504). Seam: `SimTransport::place()` and `send()` in `dannan/test/fixtures/sim/nodes.h`:270-365.
+     the two-certificate listener, the admin kit. In progress (2026-12-13, afternoon): `build/wt-hold` (`feature/sim-hold-by-type`): `SimNetwork::hold`/`held`/`release`/`drop`/`end` with `HoldRule{type, Leg::request|answer, from, to}` in nodes.h, nine tests in `dannan/test/sim_hold_test.cpp`, seen red (9 of 9) against stubs on build-3 in `/root/dannan-0150-gate/build/signed-char` (script `/root/dannan-hold-run.sh <filter>`); the green build is next, then sim_nodes and the other sim suites once, commit, squash onto develop. `build/wt-ci` (`feature/ci-develop-concurrency`, 0dc9d9ae, committed): cancel-in-progress false on develop; squash after the hold. `build/wt-stepped` (`feature/stepped-time-waits`): `SteppedTime::await_watchers`/`await_reads` (condition waits with a real-time deadline) and two tests in contract_test.cpp, written, not built; the stub is kept at `build/stepped-stub.h` for its red run. Then the peer-learned address (design section 4). Spec: hold and release by message type, requests and answers separately, released in send order, one seed and no random choice (Mimir's ask: `../mimir/TODO/2026-12-11-named-orders.md`:62, `../mimir/TODO/ACTIVE.md`:504). Seam: `SimTransport::place()` and `send()` in `dannan/test/fixtures/sim/nodes.h`:270-365.
   3. Done 2026-12-13: the five landed fix branches and their worktrees (and `build/wt-main`) removed, locally and from both servers
      (only `fix/window-close` was on them). The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
      pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
@@ -371,6 +371,12 @@ once they are on apt.
 
 ## Decisions
 
+- **Versions wait for the coordinating session's yes (the maintainer, relayed 2026-12-13: less version churn):** no tag,
+  version bump, release, package build or staging, or announcement of a version without asking it first and waiting for a fresh
+  yes, given when the work is done; that includes versions already planned or approved (0.16.0, any 0.15.x). Feature branches,
+  develop, gates and test runs go on as usual. When a version seems due, say what it carries and why it cannot be folded into a
+  later one. Staged packages stay as they are; the coordinating session handles the signing alerts. Why: fewer versions, changes
+  folded together. This supersedes "tag on gate" and "release when done" for the version step.
 - **The 0.16.0 design is approved in its order (the coordinating session, 2026-12-13, on 0c41ef02):**
   - Q1: the namespace is `dannan::admin`.
   - Q2: tokens are stored as SHA3-256 hashes of 256-bit random tokens, the bytes from the Suite's entropy port.
