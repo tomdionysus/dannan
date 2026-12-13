@@ -58,6 +58,10 @@ cmake --build build -j8
 ./build/dannan_tests
 ```
 
+`char` is signed on x86-64 Linux and on every Mac, and unsigned on arm64 Linux. A name or a payload is
+`uint8_t`, and is compared as bytes: never a `char` of a `std::string` with a `uint8_t`. A gate run on arm64
+runs the whole suite once more, configured with `-DCMAKE_CXX_FLAGS=-fsigned-char`.
+
 Every fuzz target also runs in `dannan_tests` (`Fuzz.*`: seeds, mutations and
 noise, the same inputs every run). `-DDANNAN_BUILD_FUZZING=ON` builds each
 target file as its own binary, `build/dannan_fuzz_<target>`: a libFuzzer

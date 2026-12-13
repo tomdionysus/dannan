@@ -661,6 +661,48 @@ TEST(Registers, AFacadeFollowsAMoveItWasNotTold) {
   EXPECT_EQ(stale.serving(slot_of(name, Cluster::slots)).version, 1u);
 }
 
+// Names are bytes, not text: one of every first byte, and of bytes above ASCII within, is written, read,
+// moved with its slot, read on the new set, and read again once that set's nodes have all restarted.
+// 130 of the 258 hold a byte of 0x80 or more, the ones a signed char lost: 128 by their first byte, and the
+// two longer names added after them.
+TEST(Registers, NamesOfAnyBytesLastThroughAMoveAndARestart) {
+  World world(39);
+  Cluster cluster(world, 5, NetworkFaults{});
+  const auto exec = world.io.get_executor();
+  std::vector<Name> names;
+  for (int byte = 0; byte < 256; ++byte) names.push_back(Name{static_cast<uint8_t>(byte), 'n'});
+  names.push_back(Name{'a', 0x80, 'b'});
+  names.push_back(Name{0xC3, 0xA9});
+  const auto value_of = [](size_t i) { return reply("value " + std::to_string(i)); };
+  const auto all_read = [&](size_t at, const char* when) {
+    Registers registers(cluster.agreement(at), Cluster::space, cluster.time());
+    size_t lost = 0;
+    for (size_t i = 0; i < names.size(); ++i) {
+      const auto out = ran(world, [&](auto done) { registers.read(names[i], 5000ms, exec, done); });
+      ASSERT_TRUE(out.committed) << when << ", name " << i << ": " << out.why;
+      if (out.values.at(0) != value_of(i)) ++lost;
+    }
+    EXPECT_EQ(lost, 0u) << when;
+  };
+  {
+    Registers registers(cluster.agreement(0), Cluster::space, cluster.time());
+    for (size_t i = 0; i < names.size(); ++i)
+      ASSERT_TRUE(ran(world, [&](auto done) { registers.change(names[i], write(value_of(i)), 5000ms, exec, done); }).committed) << i;
+  }
+  all_read(1, "before the move");
+  const auto& from = cluster.genesis();
+  const auto to = ReplicaSet::of(cluster.ids({2, 3, 4}), from.version + 1);
+  for (Slot slot = 0; slot < Cluster::slots; ++slot) {
+    const auto out =
+        ran(world, [&](auto done) { cluster.agreement(2).transfer(Cluster::space, slot, from.nodes, from.version, to.nodes, to.version, 5000ms, exec, done); });
+    ASSERT_TRUE(out.committed) << slot << ": " << out.why;
+  }
+  all_read(3, "after the move");
+  for (const size_t i : {size_t{2}, size_t{3}, size_t{4}}) cluster.crash(i);
+  for (const size_t i : {size_t{2}, size_t{3}, size_t{4}}) cluster.restart(i);
+  all_read(4, "after the restart");
+}
+
 // A name this node wrote last goes out in one round. Where its slot has moved since, the first refusal says
 // so, and the answers still to come say that nobody took the change: so it is known not to be, and followed.
 struct HotName {
