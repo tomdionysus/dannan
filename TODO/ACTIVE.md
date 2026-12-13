@@ -48,11 +48,16 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
-- **State at 17:50Z:** the listener certificates step landed (14a1d0ed; 2003 of 2003 on build-3; COMPLETED.md). CMake says
-  0.16.0 and the library package is libdannan0.16 (58191bd2): run 49135761653 passed abi and failed only in deb on the
-  package name, now renamed as the 0.14.0 bump did. No claim held. feature/peer-address and feature/listener-certificates
-  (with worktrees build/wt-peer and build/wt-listener) are deleted once a develop run is green. Owed to the coordinating
-  session: the node-record advert judgement, with the capacity design note.
+- **State at 17:55Z:** the listener certificates step landed (14a1d0ed; 2003 of 2003 on build-3; COMPLETED.md) and is
+  pushed (develop fdb8a9c0, both remotes); the coordinating session told. CMake says 0.16.0 and the library package is
+  libdannan0.16 (58191bd2): run 49135761653 passed abi and failed only in deb on the package name, now renamed as the 0.14.0
+  bump did. Runs 49140497766 (58191bd2) and the next (fdb8a9c0) are to confirm develop green; then delete feature/peer-address
+  and feature/listener-certificates on both remotes and locally, with worktrees build/wt-peer and build/wt-listener.
+  In progress: item 4, the two-certificate listener (design section 2, four tests), branch feature/two-certificate-listener,
+  worktree build/wt-twocert from fdb8a9c0; nothing written yet. Start by reading dannan/listen/certificates.cpp (383 lines;
+  `Material`, the load at about 85-88, `own_classical` at about 217), detail.h, stream.cpp's `admit_classical`, and
+  listen_tls_policy_test.cpp for how its clients are made. No claim held. develop runs queue, not cancel (ci.yml:28), so a
+  push during a run is safe. Owed to the coordinating session: the node-record advert judgement, with the capacity design note.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
