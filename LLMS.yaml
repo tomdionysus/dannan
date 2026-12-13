@@ -271,7 +271,9 @@ interfaces:
     description: >-
       An HTTP/1.1 server and client in C++, with routes, bodies streamed both
       ways, forms, cookies and static files, connections handed over to another
-      protocol, and a deadline on every wait.
+      protocol, and a deadline on every wait. A handler that throws as it
+      starts is answered 500 (or its connection closed, if its answer had
+      begun), logged at ERROR and counted, and the server serves on.
     limits:
       - name: Request head
         value: 16

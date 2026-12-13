@@ -26,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -699,6 +700,136 @@ TEST(HttpServer, AnExchangeDroppedUnansweredIsLoggedWithItsMethodAndPathOnly) {
   EXPECT_EQ(answered.answer().result(), Status::ok);
   EXPECT_EQ(sink->lines(status::LogLevel::warn).size(), 2u);
   EXPECT_EQ(sink->text().find("hidden"), std::string::npos);
+}
+
+// An io whose threads run on past an exception that escapes a handler, counting each, so a throw
+// the server does not catch is a failed expectation here rather than the end of the test binary.
+struct CountingIo {
+  asio::io_context context;
+  asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
+  std::atomic<int> escaped{0};
+  std::vector<std::thread> threads;
+  CountingIo() {
+    for (int i = 0; i < 2; ++i)
+      threads.emplace_back([this] {
+        for (;;) {
+          try {
+            context.run();
+            return;
+          } catch (...) {
+            ++escaped;
+          }
+        }
+      });
+  }
+  ~CountingIo() {
+    work.reset();
+    context.stop();
+    for (auto& thread : threads) thread.join();
+  }
+};
+
+// A server on a CountingIo, logging to a recording sink.
+struct GuardedServed {
+  CountingIo io;
+  listen::StreamListener listener{io.context, plain(), &real_time};
+  std::shared_ptr<test::RecordingSink> sink = std::make_shared<test::RecordingSink>();
+  std::unique_ptr<Server> server;
+  explicit GuardedServed(Router router) {
+    ServerOptions options;
+    options.time = &real_time;
+    server = std::make_unique<Server>(io.context.get_executor(), std::move(options), std::move(router), nullptr, status::ScopedLogger(sink, "http"));
+    server->serve(listener);
+  }
+  ~GuardedServed() {
+    std::promise<void> stopped;
+    server->stop([&] { stopped.set_value(); });
+    stopped.get_future().wait_for(10s);
+    listener.stop();
+  }
+  uint16_t port() const { return listener.port(); }
+};
+
+// Ilmarinen, 2026-12-13 (0.16.0): a handler that throws as it starts is the handler's fault, not
+// the node's. Before its answer has begun it is a 500, logged ERROR with the method, the path and
+// what was thrown (never the query or a field), counted, and the server serves on.
+TEST(HttpServer, AHandlerThatThrowsBeforeItsAnswerIs500AndTheServerServesOn) {
+  Router router;
+  router.add(Verb::get, "/throw/{name}", [](std::shared_ptr<Exchange>) -> void { throw std::runtime_error("boom"); });
+  router.add(Verb::get, "/quick", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  GuardedServed served(std::move(router));
+  Client thrown(served.port());
+  thrown.send(get("/throw/a%20b?token=hidden", "Authorization: Bearer hidden\r\n"));
+  EXPECT_EQ(thrown.answer().result(), Status::internal_server_error);
+  EXPECT_TRUE(thrown.ended());
+  Client next(served.port());
+  next.send(get("/quick"));
+  EXPECT_EQ(next.answer().result(), Status::ok);
+  EXPECT_EQ(served.io.escaped.load(), 0);
+  EXPECT_EQ(served.sink->count(status::LogLevel::error, "GET /throw/a b: the handler threw std::runtime_error: boom; answered 500"), 1u);
+  EXPECT_EQ(served.sink->lines(status::LogLevel::error).size(), 1u);
+  EXPECT_EQ(served.sink->lines(status::LogLevel::warn).size(), 0u);
+  EXPECT_EQ(served.server->handler_throws(), 1u);
+  EXPECT_EQ(served.sink->text().find("hidden"), std::string::npos);
+}
+
+// One whose answer had begun cannot be answered again: that connection is aborted, and the next
+// connection is served.
+TEST(HttpServer, AHandlerThatThrowsAfterItsAnswerBeganAbortsItsConnection) {
+  Router router;
+  router.add(Verb::get, "/late", [](std::shared_ptr<Exchange> exchange) {
+    exchange->begin(Status::ok, {}, std::nullopt, {});
+    throw std::logic_error("late");
+  });
+  router.add(Verb::get, "/quick", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  GuardedServed served(std::move(router));
+  Client late(served.port());
+  late.send(get("/late"));
+  boost::system::error_code error;
+  char byte;
+  while (!error) late.socket.read_some(asio::buffer(&byte, 1), error);
+  Client next(served.port());
+  next.send(get("/quick"));
+  EXPECT_EQ(next.answer().result(), Status::ok);
+  EXPECT_EQ(served.io.escaped.load(), 0);
+  EXPECT_EQ(served.sink->count(status::LogLevel::error, "GET /late: the handler threw std::logic_error: late after its answer began; the connection is closed"),
+            1u);
+  EXPECT_EQ(served.sink->lines(status::LogLevel::warn).size(), 0u);
+  EXPECT_EQ(served.server->handler_throws(), 1u);
+}
+
+// One that had answered whole is logged and counted; its answer stands, and its connection serves on.
+TEST(HttpServer, AHandlerThatThrowsAfterItsAnswerLeavesTheAnswerAndTheConnection) {
+  Router router;
+  router.add(Verb::get, "/done", [](std::shared_ptr<Exchange> exchange) {
+    exchange->respond({});
+    throw std::runtime_error("after");
+  });
+  router.add(Verb::get, "/quick", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  GuardedServed served(std::move(router));
+  Client client(served.port());
+  client.send(get("/done"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  client.send(get("/quick"));
+  EXPECT_EQ(client.answer().result(), Status::ok);
+  EXPECT_EQ(served.io.escaped.load(), 0);
+  EXPECT_EQ(served.sink->count(status::LogLevel::error, "GET /done: the handler threw std::runtime_error: after after its answer"), 1u);
+  EXPECT_EQ(served.server->handler_throws(), 1u);
+}
+
+// What is not a std::exception is named by its type; a fallback is guarded as a route is.
+TEST(HttpServer, AThrowThatIsNoStandardExceptionIsNamedByItsType) {
+  Router router;
+  router.fallback([](std::shared_ptr<Exchange>, bool, std::vector<Verb>) -> void { throw 42; });
+  GuardedServed served(std::move(router));
+  for (int i = 0; i < 2; ++i) {
+    Client client(served.port());
+    client.send(get("/anything"));
+    EXPECT_EQ(client.answer().result(), Status::internal_server_error);
+  }
+  EXPECT_EQ(served.io.escaped.load(), 0);
+  EXPECT_EQ(served.sink->count(status::LogLevel::error, "GET /anything: the handler threw int; answered 500"), 2u);
+  EXPECT_EQ(served.server->handler_throws(), 2u);
 }
 
 TEST(HttpServer, PastTheInFlightBoundIs503WithRetryAfter) {

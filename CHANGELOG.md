@@ -43,6 +43,20 @@
 - Added: `storage::Entry::modified_ns`, a file's modification time to the nanosecond (as fine as its device keeps it),
   from `list()` and `stat()`. `FaultingFileSystem` gains `reading_files` and `Fault::from_offset`: a read of an open file
   that reaches past the offset fails, as a disk failing part way through a file does. `every_operation` leaves it out.
+- Added: `supervise::run_io(io, escape)`, for every io thread. An exception escaping a completion handler still ends the
+  process, but is first logged at ERROR with its type and what() and flushed; a logger that throws leaves the line to
+  `Escape::last_resort`. The logger, flush, last resort and terminate are the root's, with no default. The node-program
+  helper, `dannan-node` and `dannan-bench` run their io threads through it; before, such an exit said nothing.
+
+- Fixed, `http::Server`: a handler that threw as it started ended the node, the throw reaching the io thread (Ilmarinen,
+  2026-12-13). Every handler and fallback call now runs under a guard. A throw before the answer has begun is answered
+  500 and the connection closed after it; one after the answer began and before it ended aborts that connection; one
+  after a whole answer leaves the answer standing. Each is logged at ERROR with the method, the decoded path and what was
+  thrown (its type, and what() for a `std::exception`), never the query or a field, and counted in the new
+  `Server::handler_throws()`; the server serves on. A throw from a later callback (a body read, a write's `ready`) is
+  not caught here and still reaches `supervise::run_io`.
+- Added: `contract::describe_current_exception()`, the type and what() of the exception being handled, for a log line;
+  `run_io` and the HTTP server's guard both use it.
 
 - Added, `dannan-ca issue-listener`: a certificate for a service's TLS port, signed by the cluster's CA (ML-DSA-65 key,
   serverAuth, the `--dns` and `--ip` names as its subjectAltName, no node named, not a CA). It writes `cert.pem` and a new

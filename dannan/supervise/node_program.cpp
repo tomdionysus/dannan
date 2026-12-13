@@ -8,6 +8,7 @@
 #include "dannan/supervise/node_program.h"
 
 #include <signal.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -17,6 +18,7 @@
 #include <boost/asio/steady_timer.hpp>
 #include <cctype>
 #include <cstdio>
+#include <exception>
 #include <future>
 #include <iostream>
 #include <limits>
@@ -30,6 +32,7 @@
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/identity/cluster_key.h"
 #include "dannan/storage/file_system.h"
+#include "dannan/supervise/run_io.h"
 #include "dannan/version.h"
 
 namespace dannan::supervise {
@@ -422,7 +425,11 @@ int run_node_program(int argc, char** argv, const crypto::Suite& suite, ProgramS
   for (const auto& list : {spec.stop_signals, spec.reload_signals})
     for (const int number : list) signals.add(number);
   std::vector<std::thread> threads;
-  for (size_t i = 0; i < io_threads; ++i) threads.emplace_back([&io] { io.run(); });
+  // An exception escaping a handler ends the process, as it would anyway, but says why first.
+  const Escape escape{
+      status::ScopedLogger(log, spec.name), {}, [](std::string_view line) { std::cerr << std::string(line) + "\n"
+                                                                                      << std::flush; }, [] { std::terminate(); }};
+  for (size_t i = 0; i < io_threads; ++i) threads.emplace_back([&io, &escape] { run_io(io, escape); });
   const auto end_threads = [&] {
     boost::system::error_code ignored;
     signals.cancel(ignored);

@@ -125,6 +125,7 @@ add_executable(dannan_tests
   contract_wall_clock_test.cpp
   supervise_command_test.cpp
   supervise_node_program_test.cpp
+  supervise_run_io_test.cpp
   supervise_test.cpp
   two_process_test.cpp
   version_test.cpp

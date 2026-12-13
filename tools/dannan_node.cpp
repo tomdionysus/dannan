@@ -45,6 +45,7 @@
 // `cluster: {listen: {port: 7437}}` and DANNAN_CLUSTER_LISTEN_PORT (docs/config.md).
 
 #include <signal.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <boost/asio/io_context.hpp>
@@ -70,6 +71,7 @@
 #include "dannan/identity/cluster_key.h"
 #include "dannan/node.h"
 #include "dannan/storage/file_system.h"
+#include "dannan/supervise/run_io.h"
 
 namespace {
 
@@ -302,7 +304,15 @@ int main(int argc, char** argv) {
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   std::vector<std::thread> threads;
-  for (int i = 0; i < options.io_threads; ++i) threads.emplace_back([&] { io.run(); });
+  // An exception escaping a handler ends the process, as it would anyway, but says why first.
+  const supervise::Escape escape{status::ScopedLogger(std::shared_ptr<status::LogSink>(&log, [](status::LogSink*) {}), "dannan-node"),
+                                 {},
+                                 [](std::string_view line) {
+                                   const std::string text = std::string(line) + "\n";
+                                   (void)!::write(STDERR_FILENO, text.data(), text.size());
+                                 },
+                                 [] { std::terminate(); }};
+  for (int i = 0; i < options.io_threads; ++i) threads.emplace_back([&] { supervise::run_io(io, escape); });
 
   int status = 0;
   try {
