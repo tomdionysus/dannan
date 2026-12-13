@@ -45,7 +45,12 @@ Commit and push as required.").**
   it cites is `Attempt::refuse()` at `caspaxos.cpp:609-610` (`_moving` only where `pending_from` is the set asked). Next: read
   that paging's handling of a pending move to a set without this node, then write the forced test (a slot moved twice, every
   replica pending, the recovery pages), red on the code as it is, ending with the node voting again; then correct the order's
-  text to the current names.
+  text to the current names. Read so far: `gather()` (agreement.cpp:2013) skips a page whose record is pending to a set without
+  this node; but after a committed first move the genesis acceptors hold that set as a settled record, which paging finds, so
+  the case needs every replica paged, genesis ones included, to answer only the pending move (work out whether that can arise:
+  genesis acceptors leaving the old set's view, or the first move's record itself pending). Models to build on:
+  `Recovery.AMoveLeftUnfinishedIsFinished` and `Recovery.ATransferPreparedBeforeARestartLosesNoWrite`
+  (agree_registers_test.cpp:1722-1850; Cluster, hold/release, crash/restart, `recovered()`).
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
