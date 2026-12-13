@@ -297,12 +297,200 @@ TEST(PublicConnectivity, AnExternalIpIsJournalled) {
   PublicConnectivity found(
       config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) { return std::string("198.51.100.1"); }, nullptr, &wall, log);
   (void)found.refresh(false);
-  EXPECT_EQ(log->count(status::LogLevel::info, "external IP discovered source=aws address=198.51.100.1"), 1u);
+  EXPECT_EQ(log->count(status::LogLevel::info, "external IP discovered source=lookup address=198.51.100.1"), 1u);
   PublicConnectivity failing(
       config, id(1), {"10.0.0.1", 7437}, nullptr, [](std::chrono::milliseconds, AddressFamily) -> std::string { throw std::runtime_error("no answer"); },
       nullptr, &wall, log);
   (void)failing.refresh(false);
   EXPECT_EQ(log->count(status::LogLevel::warn, "no answer"), 1u);
+}
+
+// The peers' view (0.16.0, design section 4): what a majority of the direct public peers saw this
+// node's fresh dial come from. The lookup, a classical relaxation, runs only when no peer can say.
+namespace {
+
+ConnectivityConfig peers_on() {
+  ConnectivityConfig config;
+  config.external_ip.enabled = true;
+  config.external_ip.family = AddressFamily::v4;
+  return config;
+}
+
+PeerView seen(std::vector<PeerSighting> sightings) {
+  return [sightings](std::chrono::milliseconds) { return std::optional<std::vector<PeerSighting>>(sightings); };
+}
+
+struct CountingLookup {
+  std::shared_ptr<int> calls = std::make_shared<int>(0);
+  ExternalIpLookup lookup() const {
+    return [calls = calls](std::chrono::milliseconds, AddressFamily) {
+      ++*calls;
+      return std::string("192.0.2.200");
+    };
+  }
+};
+
+}  // namespace
+
+TEST(PublicConnectivity, ThePeersViewIsTakenAndNothingIsLookedUp) {
+  const CountingLookup lookup;
+  auto log = std::make_shared<test::RecordingSink>();
+  PublicConnectivity connectivity(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, lookup.lookup(), nullptr, &real_wall, log,
+                                  seen({{id(2), "198.51.100.7", {}}, {id(3), "198.51.100.7", {}}}));
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(*lookup.calls, 0);
+  EXPECT_EQ(status.external_ip.lookups, 0u);
+  EXPECT_EQ(status.external_ip.source, "peers");
+  EXPECT_EQ(status.external_ip.peers_asked, 2u);
+  EXPECT_EQ(status.external_ip.peers_answered, 2u);
+  EXPECT_EQ(status.external_ip.address, "198.51.100.7");
+  ASSERT_TRUE(status.external_ip.v4);
+  EXPECT_EQ(status.external_ip.v4->address, "198.51.100.7");
+  EXPECT_EQ(status.advertised.host, "198.51.100.7");
+  EXPECT_EQ(status.advertised.port, 7437);
+  EXPECT_EQ(status.advertised_source, "peers");
+  EXPECT_EQ(log->count(status::LogLevel::info, "external IP discovered source=peers address=198.51.100.7 peers_agreeing=2 peers_answered=2"), 1u);
+}
+
+TEST(PublicConnectivity, TheAddressAMajorityOfPeersSawIsTaken) {
+  const CountingLookup lookup;
+  PublicConnectivity connectivity(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, lookup.lookup(), nullptr, &real_wall, std::make_shared<status::NullSink>(),
+                                  seen({{id(2), "198.51.100.7", {}}, {id(3), "198.51.100.9", {}}, {id(4), "198.51.100.7", {}}}));
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(status.external_ip.address, "198.51.100.7");
+  EXPECT_EQ(status.external_ip.error_code, "");
+  EXPECT_EQ(*lookup.calls, 0);
+}
+
+// Two capable peers that disagree: no address rather than a guess, and no lookup either, as the
+// peers could answer. The status names the disagreement.
+TEST(PublicConnectivity, PeersThatDisagreeGiveNoAddress) {
+  const CountingLookup lookup;
+  auto log = std::make_shared<test::RecordingSink>();
+  PublicConnectivity connectivity(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, lookup.lookup(), nullptr, &real_wall, log,
+                                  seen({{id(2), "198.51.100.7", {}}, {id(3), "198.51.100.9", {}}, {id(4), {}, "refused"}}));
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(*lookup.calls, 0);
+  EXPECT_EQ(status.external_ip.lookups, 0u);
+  EXPECT_TRUE(status.external_ip.attempted);
+  EXPECT_EQ(status.external_ip.address, "");
+  EXPECT_EQ(status.external_ip.source, "");
+  EXPECT_EQ(status.external_ip.error_code, "peers_disagree");
+  EXPECT_EQ(status.external_ip.error, "no address held by a majority of the peers that answered: 198.51.100.7 (1), 198.51.100.9 (1)");
+  EXPECT_EQ(status.external_ip.peers_asked, 3u);
+  EXPECT_EQ(status.external_ip.peers_answered, 2u);
+  EXPECT_EQ(status.advertised.host, "10.0.0.1");
+  EXPECT_EQ(status.advertised_source, "configured");
+  EXPECT_EQ(log->count(status::LogLevel::warn, "no address held by a majority of the peers that answered: 198.51.100.7 (1), 198.51.100.9 (1)"), 1u);
+}
+
+// A peer whose dial failed has no view: the one that answered is the majority of those that did.
+TEST(PublicConnectivity, APeerThatCouldNotBeReachedIsNotCounted) {
+  const CountingLookup lookup;
+  PublicConnectivity connectivity(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, lookup.lookup(), nullptr, &real_wall, std::make_shared<status::NullSink>(),
+                                  seen({{id(2), {}, "timed out"}, {id(3), "198.51.100.9", {}}}));
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(status.external_ip.address, "198.51.100.9");
+  EXPECT_EQ(status.external_ip.peers_asked, 2u);
+  EXPECT_EQ(status.external_ip.peers_answered, 1u);
+  EXPECT_EQ(*lookup.calls, 0);
+}
+
+// No capable peer (a lone node, or every peer behind a NAT or unreachable): the lookup runs, and
+// each one is counted for the status, so an operator sees when its relaxation can be refused.
+TEST(PublicConnectivity, WithNoCapablePeerTheLookupRunsAndIsCounted) {
+  const CountingLookup lookup;
+  auto log = std::make_shared<test::RecordingSink>();
+  PublicConnectivity lone(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, lookup.lookup(), nullptr, &real_wall, log, seen({}));
+  auto status = lone.refresh(false);
+  EXPECT_EQ(*lookup.calls, 1);
+  EXPECT_EQ(status.external_ip.lookups, 1u);
+  EXPECT_EQ(status.external_ip.source, "lookup");
+  EXPECT_EQ(status.external_ip.peers_asked, 0u);
+  EXPECT_EQ(status.external_ip.address, "192.0.2.200");
+  EXPECT_EQ(status.advertised_source, "external_ip");
+  EXPECT_EQ(log->count(status::LogLevel::info, "external IP discovered source=lookup address=192.0.2.200"), 1u);
+  EXPECT_EQ(lone.refresh(false).external_ip.lookups, 2u);
+
+  const CountingLookup unreached_lookup;
+  PublicConnectivity unreached(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, unreached_lookup.lookup(), nullptr, &real_wall,
+                               std::make_shared<status::NullSink>(), seen({{id(2), {}, "refused"}}));
+  status = unreached.refresh(false);
+  EXPECT_EQ(*unreached_lookup.calls, 1);
+  EXPECT_EQ(status.external_ip.peers_asked, 1u);
+  EXPECT_EQ(status.external_ip.peers_answered, 0u);
+  EXPECT_EQ(status.external_ip.source, "lookup");
+}
+
+// Without a peer view (none built), the lookup runs as before, and is counted.
+TEST(PublicConnectivity, WithoutAPeerViewTheLookupRuns) {
+  const CountingLookup lookup;
+  PublicConnectivity connectivity(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, lookup.lookup(), nullptr, &real_wall, std::make_shared<status::NullSink>());
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(*lookup.calls, 1);
+  EXPECT_EQ(status.external_ip.lookups, 1u);
+  EXPECT_EQ(status.external_ip.source, "lookup");
+}
+
+// A view not known yet (a node still joining) takes nothing and looks nothing up: a node is not
+// lone because its peers have not been heard from.
+TEST(PublicConnectivity, AViewNotKnownYetTakesNothingAndLooksNothingUp) {
+  const CountingLookup lookup;
+  PublicConnectivity connectivity(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, lookup.lookup(), nullptr, &real_wall, std::make_shared<status::NullSink>(),
+                                  [](std::chrono::milliseconds) { return std::optional<std::vector<PeerSighting>>(); });
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(*lookup.calls, 0);
+  EXPECT_EQ(status.external_ip.lookups, 0u);
+  EXPECT_EQ(status.external_ip.error_code, "peers_pending");
+  EXPECT_EQ(status.external_ip.address, "");
+  EXPECT_EQ(status.advertised_source, "configured");
+}
+
+// The view is asked within the lookup's timeout, and an IPv6 address the peers saw is taken as one.
+TEST(PublicConnectivity, ThePeersAreAskedWithinTheTimeoutAndAnIpv6ViewIsKept) {
+  auto config = peers_on();
+  config.external_ip.family = AddressFamily::any;
+  config.external_ip.timeout = std::chrono::milliseconds(1234);
+  auto asked = std::make_shared<std::chrono::milliseconds>(0);
+  PublicConnectivity connectivity(config, id(1), {"10.0.0.1", 7437}, nullptr, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>(),
+                                  [asked](std::chrono::milliseconds timeout) {
+                                    *asked = timeout;
+                                    return std::optional<std::vector<PeerSighting>>({{id(2), "2001:db8::7", {}}});
+                                  });
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(*asked, std::chrono::milliseconds(1234));
+  EXPECT_EQ(status.external_ip.address, "2001:db8::7");
+  ASSERT_TRUE(status.external_ip.v6);
+  EXPECT_EQ(status.external_ip.v6->address, "2001:db8::7");
+  EXPECT_FALSE(status.external_ip.v4);
+}
+
+// A sighting that is not an address is not a view: it counts as unanswered.
+TEST(PublicConnectivity, ASightingThatIsNotAnAddressIsNotCounted) {
+  const CountingLookup lookup;
+  PublicConnectivity connectivity(peers_on(), id(1), {"10.0.0.1", 7437}, nullptr, lookup.lookup(), nullptr, &real_wall, std::make_shared<status::NullSink>(),
+                                  seen({{id(2), "not-an-address", {}}}));
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(status.external_ip.peers_answered, 0u);
+  EXPECT_EQ(status.external_ip.source, "lookup");
+  EXPECT_EQ(*lookup.calls, 1);
+}
+
+// A mapping whose gateway's WAN address is private (carrier-grade NAT): the peers' view is
+// advertised with the mapped port.
+TEST(PublicConnectivity, BehindAPrivateWanThePeersViewIsAdvertisedWithTheMappedPort) {
+  auto gateway = std::make_shared<FakeGateway>();
+  gateway->private_wan = true;
+  gateway->wan = "100.64.0.5";
+  auto config = peers_on();
+  config.upnp.enabled = true;
+  config.upnp.external_port = 9000;
+  PublicConnectivity connectivity(config, id(1), {"10.0.0.1", 7437}, gateway, nullptr, nullptr, &real_wall, std::make_shared<status::NullSink>(),
+                                  seen({{id(2), "198.51.100.7", {}}}));
+  const auto status = connectivity.refresh(false);
+  EXPECT_EQ(status.advertised.host, "198.51.100.7");
+  EXPECT_EQ(status.advertised.port, 9000);
+  EXPECT_EQ(status.advertised_source, "upnp+peers");
 }
 
 // A mapping made, verified and owned: the gateway's address is advertised;

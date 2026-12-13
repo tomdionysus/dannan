@@ -983,6 +983,7 @@ void Node::start() {
   _bound_port = _net->bound_port();
   const auto self = _members.self();
   if (!self.host.empty() && self.port != _bound_port) _members.set_endpoint(self.host, _bound_port);
+  _peer_wait_until = _steady->now() + _config.connectivity.external_ip.peer_wait;
   _connectivity = std::make_unique<reach::PublicConnectivity>(
       _config.connectivity, _identity.id, net::Endpoint{_members.self().host, _bound_port}, _config.gateway,
       _config.external_ip ? _config.external_ip
@@ -999,7 +1000,8 @@ void Node::start() {
                                   trusted.trust = std::make_shared<const listen::ClientTrust>(environment);
                                   return reach::checkip_external_ip(timeout, family, host, trusted);
                                 }),
-      _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _wall, _log);
+      _config.self_probe ? _config.self_probe : reach::SelfProbe(reach::tcp_self_probe), _wall, _log,
+      [this](std::chrono::milliseconds timeout) { return peer_view(timeout); });
   {
     contract::Lock lock(_refresh_mutex);
     _refreshes_open = true;
@@ -1646,6 +1648,10 @@ void Node::exchange(std::optional<NodeRecord> peer, const net::Endpoint& endpoin
 
 struct Node::ConnectivityState {
   bool automatic = false;
+  // The direct public peers the external address was last asked of (0.16.0), and whether the
+  // wait for a lone node's peers had ended then.
+  std::vector<identity::NodeId> capable;
+  bool waited = false;
   // When the dial-back probe and the path class are next due.
   contract::TimePoint next{};
   contract::TimePoint next_class{};
@@ -2059,6 +2065,40 @@ std::chrono::milliseconds Node::classify() {
   return again;
 }
 
+std::vector<NodeRecord> Node::capable_peers() const {
+  std::vector<NodeRecord> out;
+  for (auto& node : _members.active()) {
+    if (out.size() >= _config.path_observers) break;
+    if (node.id != _identity.id && node.inbound_capable() && node.path_class == membership::PathClass::public_path && !node.host.empty() && node.port)
+      out.push_back(std::move(node));
+  }
+  return out;
+}
+
+std::optional<std::vector<reach::PeerSighting>> Node::peer_view(std::chrono::milliseconds timeout) {
+  const auto peers = capable_peers();
+  if (peers.empty() && _steady->now() < _peer_wait_until) return std::nullopt;
+  const auto deadline = _steady->now() + timeout;
+  std::vector<reach::PeerSighting> out;
+  for (const auto& peer : peers) {
+    reach::PeerSighting sighting{peer.id, {}, {}};
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - _steady->now());
+    try {
+      if (left <= std::chrono::milliseconds(0)) throw std::runtime_error("no time left to ask");
+      if (_config.peer_sighting) {
+        sighting.address = _config.peer_sighting(peer, left);
+      } else {
+        if (!_paths) throw std::runtime_error("this node's transport makes no probes");
+        sighting.address = reach::observe_from(_io, _credentials, _members.self(), 0, {peer.host, peer.port}, peer.id, left).second.host;
+      }
+    } catch (const std::exception& error) {
+      sighting.error = error.what();
+    }
+    out.push_back(std::move(sighting));
+  }
+  return out;
+}
+
 void Node::connectivity_loop(std::stop_token stop) {
   advertise(_connectivity->refresh(_config.connectivity.check.enabled));
   auto state = std::make_shared<ConnectivityState>();
@@ -2094,6 +2134,17 @@ void Node::connectivity_step(const std::shared_ptr<ConnectivityState>& state, as
   // through it that have lost an end.
   if (_steady->now() >= state->next_class) state->next_class = _steady->now() + classify();
   if (_paths) _paths->sweep();
+  // The external address asked again of the peers (0.16.0) when those that can answer change, or
+  // when the wait for a joining node's peers ends, while it is still being sought.
+  if (_config.connectivity.external_ip.enabled) {
+    std::vector<identity::NodeId> capable;
+    for (const auto& peer : capable_peers()) capable.push_back(peer.id);
+    const bool waited = _steady->now() >= _peer_wait_until;
+    if ((capable != state->capable || waited != state->waited) && _connectivity->status().external_ip.attempted)
+      advertise(_connectivity->refresh(_config.connectivity.check.enabled));
+    state->capable = std::move(capable);
+    state->waited = waited;
+  }
   if (!state->automatic || _steady->now() < state->next) return done();
   // Evidence is a peer, reached over CONTROL, reporting whether a fresh
   // connection to the advertised endpoint completed a handshake. An

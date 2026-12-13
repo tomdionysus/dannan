@@ -283,6 +283,10 @@ struct DANNAN_API NodeConfig {
   reach::ExternalIpLookup external_ip;
   /// How the node probes itself from outside; default: the built-in probe.
   reach::SelfProbe self_probe;
+  /// The address one peer sees this node at (0.16.0, the peers' view of the external address):
+  /// returns the host or throws; waits at most `timeout`. Default: a fresh probe-lane dial to the
+  /// peer, the address its authenticated ack names (reach::observe_from).
+  std::function<std::string(const membership::NodeRecord& peer, std::chrono::milliseconds timeout)> peer_sighting;
 
   /// The transfer-buffer pool's bound (Context::buffers()): what it holds at most.
   size_t transfer_buffers_bound = 256ull * 1024 * 1024;
@@ -601,6 +605,14 @@ class DANNAN_API Node final : public Context {
   void topology_changed(bool quiet = false);
   // Learns this node's path class and candidates; when to do it again.
   std::chrono::milliseconds classify();
+  // The active direct public peers that can say what address this node's dials come from, at most
+  // path_observers (0.16.0).
+  std::vector<membership::NodeRecord> capable_peers() const;
+  // The peers' view of this node's address (reach::PeerView): nothing while none can answer and
+  // the wait after start is not over; waits on the network, at most `timeout`.
+  std::optional<std::vector<reach::PeerSighting>> peer_view(std::chrono::milliseconds timeout);
+  // Set before the loops start, then only read: when a node no capable peer answers counts as lone.
+  contract::TimePoint _peer_wait_until{};
   // Waits on the loops' wake until `due` or stop.
   void sleep_until(std::stop_token stop, contract::TimePoint due);
 

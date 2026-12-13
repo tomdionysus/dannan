@@ -1,5 +1,12 @@
 # Unreleased
 
+- Changed, reachability: a node learns its external address from its peers. With `cluster.external_ip.enabled`, it dials its
+  direct public peers (at most `cluster.paths.observers` of them) and takes the address a majority saw the dial come from.
+  Peers that disagree give no address, and the status says so (`peers_disagree`). The lookup service, a classical relaxation
+  that WARNs at each call, runs only when no capable peer is known once `cluster.external_ip.peer_wait_ms` (10000) has passed
+  since start. `ExternalIpStatus` gains `source` (`peers` or `lookup`), `peers_asked`, `peers_answered` and `lookups`;
+  `advertised_source` can be `peers` or `upnp+peers`. The log line says `source=lookup` where it wrongly said `source=aws`.
+
 - Added, test fixtures: a simulated network holds and releases messages by type
   (`SimNetwork::hold`, `held`, `release`, `drop`, `end` in `dannan/test/fixtures/sim/nodes.h`). A
   `HoldRule` names a message type, the request or answer leg, and optionally the sending and receiving
