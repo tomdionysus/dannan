@@ -20,10 +20,12 @@ on:
     branches: [develop, main]
     paths-ignore: ["TODO/**", "*.md"]
 
-# A newer push to the same ref replaces the run in progress.
+# A newer push to the same ref replaces the run in progress, except on develop (0.16.0): a run
+# there is the gate and finishes, and a later push (a notes commit) queues behind it. GitHub keeps
+# one queued run per group, so of several pushes during a gate run the newest is the one run next.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 
 permissions:
   contents: read
