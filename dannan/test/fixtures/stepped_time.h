@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -46,11 +47,13 @@ class SteppedTime final : public contract::TimeSource {
     std::lock_guard lock(_watchers_mutex);
     const auto id = ++_next_watcher;
     _watchers.emplace(id, std::make_shared<const std::function<void()>>(std::move(moved)));
+    _changed.notify_all();
     return id;
   }
   void unwatch(uint64_t id) const noexcept override {
     std::lock_guard lock(_watchers_mutex);
     _watchers.erase(id);
+    _changed.notify_all();
   }
   // How many watch() an advance would tell now: a test that waiters leave nothing behind.
   size_t watchers() const {
@@ -59,20 +62,49 @@ class SteppedTime final : public contract::TimeSource {
   }
   contract::TimePoint now() const noexcept override {
     _reads.fetch_add(1);
+    // Only a parked await takes the lock: a read with nobody waiting stays a pair of atomics.
+    if (_awaiting.load() > 0) {
+      std::lock_guard lock(_watchers_mutex);
+      _changed.notify_all();
+    }
     return contract::TimePoint(contract::Clock::duration(_now.load()));
   }
   // How many times now() has been read: a test waits for another thread to
   // have taken its reading before moving time on.
   uint64_t reads() const noexcept { return _reads.load(); }
+  // Whether watchers() reaches `at_least` within `within` of real time (0.16.0): a test parks
+  // until another thread's waiter has watched the clock, as a condition and not a poll. The
+  // deadline is real time because what it waits on is another thread, not this clock.
+  bool await_watchers(size_t at_least, std::chrono::milliseconds within) const {
+    return await(within, [&] { return _watchers.size() >= at_least; });
+  }
+  // Whether reads() reaches `at_least` within `within` of real time.
+  bool await_reads(uint64_t at_least, std::chrono::milliseconds within) const {
+    return await(within, [&] { return _reads.load() >= at_least; });
+  }
   std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return std::min(remaining, _poll); }
 
  private:
+  // _awaiting is raised under the lock before the condition is first checked, and a read checks
+  // it after counting, so a read that the check missed always finds the waiter and wakes it.
+  template <typename Reached>
+  bool await(std::chrono::milliseconds within, Reached reached) const {
+    std::unique_lock lock(_watchers_mutex);
+    _awaiting.fetch_add(1);
+    const bool met = _changed.wait_for(lock, within, reached);
+    _awaiting.fetch_sub(1);
+    return met;
+  }
+
   const std::chrono::milliseconds _poll;
   std::atomic<contract::Clock::rep> _now{contract::Clock::now().time_since_epoch().count()};
   mutable std::atomic<uint64_t> _reads{0};
   mutable std::mutex _watchers_mutex;
   mutable std::map<uint64_t, std::shared_ptr<const std::function<void()>>> _watchers;
   mutable uint64_t _next_watcher = 0;
+  // Told on each watch, unwatch, and read while an await is parked.
+  mutable std::condition_variable _changed;
+  mutable std::atomic<size_t> _awaiting{0};
 };
 
 // A WallClock that stands still until advance() moves it, in microseconds (0.12.0, for Kvasir's

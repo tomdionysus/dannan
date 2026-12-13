@@ -7,6 +7,10 @@
   then. A test can hold an accept's answers, or a prepare, while other messages pass, with no random
   choice; seeds set no hold and replay as before.
 
+- Added, test fixtures: `SteppedTime::await_watchers(n, within)` and `await_reads(n, within)` wait, with a real-time deadline,
+  until another thread has watched the stepped clock, or read it, that many times, and say whether it did. A test steps the
+  clock once a component is waiting on it, with no sleep and no wrapper of its own (Mimir's ask).
+
 # Current release
 
 ## 0.15.0: crypto behind ports, post-quantum by default
