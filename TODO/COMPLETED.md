@@ -4,6 +4,24 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Two certificates on one listener, 2026-12-13 (0.16.0 item 4), aa420c14
+
+- `listen::CertificatePaths` gains `classical_chain` and `classical_key` (both default empty, so a positional
+  `{chain, key, ca}` still builds under -Wextra -Werror), given together beside an ML-DSA or SLH-DSA pair; the classical
+  key must be ECDSA, each key its own leaf's, the path named on a mismatch; an RSA key in either is refused.
+- server_tls puts the second pair in OpenSSL's second slot, so each handshake gets the certificate the client's
+  signature algorithms allow. A handshake that served the ECDSA one comes in under the Relaxation
+  `ClassicalTls::certificate`, with a WARN per handshake, counted in `ListenerCounters::classical_certificates`;
+  refusing the relaxation turns away those clients only. A reload reads, decrypts and checks both pairs, then swaps
+  both or neither. A classical certificate alone is refused at build.
+- Node programs: `<name>.tls.classical_certificate` and `<name>.tls.classical_key`, refused one without the other or
+  without `<name>.tls.certificate`.
+- Docs: CHANGELOG, LLMS.yaml, docs/guide/nodes.md.
+- Gates: red on build-4 against develop's certificates.cpp, stream.cpp, detail.h and node_program.cpp, 5 of the 6 new
+  tests fail (AnMlDsaClientIsServedTheMlDsaLeaf passes: the unchanged post-quantum path). Green on build-4, release,
+  full suite: 2009 tests pass (2003 + 6), BUILD-EXIT 0, SUITE-EXIT 0.
+- Aonbharr was waiting on this; the coordinating session is told.
+
 ## Listener certificates from dannan-ca, 2026-12-13 (0.16.0 item 3), 14a1d0ed
 
 - `crypto::Certificates::issue_listener(signer, ca_key, ca, public_key, subject, names, serial, validity)`: an ML-DSA-65

@@ -48,16 +48,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
-- **State at 18:40Z:** item 4, the two-certificate listener, is implemented, uncommitted, in build/wt-twocert
-  (branch feature/two-certificate-listener): certificates.cpp (check_pair and check_paths: both or neither, first key
-  ML-DSA/SLH-DSA, second ECDSA, each key its leaf's, the path named; reload reads and decrypts both; server_tls puts the
-  second pair in its own slot; own_certificate refuses at build only a classical certificate alone; served_classical
-  judges the certificate each handshake served), stream.cpp counts `classical_certificates`, detail.h, the docs
-  (CHANGELOG, LLMS.yaml, docs/guide/nodes.md). The two new `CertificatePaths` fields default (`= {}`), so a positional
-  `{chain, key, ca}` still compiles under -Wextra -Werror (GCC 14 warns on a missing field without a default, even in a
-  designated initializer; proven on build-4). RED SEEN 19:35Z on build-4: 5 of the 6 fail on develop's code
-  (AnMlDsaClientIsServedTheMlDsaLeaf passes, as it should: the unchanged post-quantum path). The green full suite runs
-  now (below); it must count above 2003 + 6. Aonbharr waits on it landing.
+- **Item 4, two certificates on one listener, landed** (aa420c14, COMPLETED.md, 2009 green on build-4).
 - **The capacity item has begun** in build/wt-capacity (feature/capacity, uncommitted): header bounds 64 KiB / 256 fields
   with the red test HttpServer.TheDefaultHeadBoundsAre64KiBAnd256Fields and a CHANGELOG entry. Mimir's 64 MiB failure, as
   Mimir ran it (2026-12-13): three loopback nodes, all Dannan defaults, Dannan 0.14.1, Registers straight on Dannan with
@@ -107,7 +98,7 @@ Commit and push as required.").**
   type), counted, and the server goes on. Tests red first: a handler forced to throw, then the next request served.
   Still: the guard, one red build and one green build for both, land, tell the coordinating session (four dependants
   wait on it).
-- **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener; (2) the
+- **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener, landed; (2) the
   HTTP handler guard with the thread-body logging; (3) capacity (too_large, the defaults, the startup check, then the
   value path and items (i) to (iv)); (4) the admin kit design note; (5) Aonbharr's D-list.
 - The 16 MiB bound, found (experiment on build-4, defaults, random bytes): 1 MiB commits in 9 ms, 8 MiB in 66 ms;
@@ -122,8 +113,8 @@ Commit and push as required.").**
   RosterLimits::max_bytes, refused naming the setting; Node::Node at node.cpp:650), the sender stopping at once
   on 413 with the reason in Outcome::why, the docs' memory statement, CHANGELOG; red = these tests over
   develop's scheduler.cpp with the field added; green. Commit message notes why the old test's assertion changed.
-- The two-certificate green run (build + full suite) runs on build-4, log build/twocert-green.log in
-  /root/dannan-0150-gate, wait bp5saz4aa; the claim ends 19:58Z (Tir Admin then).
+- The StaticSite green build on build-3 failed on one -Wshadow (static_site.cpp:128, `types` in find), now fixed; the
+  next capacity build carries the scheduler work too.
 - **Asked by the coordinating session (2026-12-13), after StaticSite:** an exception escaping a completion handler ends the
   node and logs nothing (node_program.cpp:409 runs io.run() bare; dannan_node.cpp:305 and dannan_bench.cpp:332 do the same).
   Catch it in the thread body, log type (demangled) and what() at ERROR, flush, then std::terminate as now. Behaviour is
