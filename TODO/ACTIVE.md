@@ -51,8 +51,9 @@ Commit and push as required.").**
 - **Next, in order:**
   1. When the maintainer has uploaded: check the served packages as Dagda did for 0.8.5: InRelease, every deb against the index and the
      staging, and the dev package installing on both architectures (the coordinating session asked). Then tell the consumers.
-  2. The 0.16.0 design note is written ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)) and sent to the coordinating
-     session; waiting on its answers to Q1 to Q4. Nothing is built before them.
+  2. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order: SimNetwork hold by
+     type (`feature/sim-hold-by-type`), ci.yml concurrency, the SteppedTime wait, the peer-learned address, `dannan-ca issue-listener`,
+     the two-certificate listener, the admin kit.
   3. Done 2026-12-13: the five landed fix branches and their worktrees (and `build/wt-main`) removed, locally and from both servers
      (only `fix/window-close` was on them). The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
      pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
@@ -369,6 +370,18 @@ once they are on apt.
 - **The forge** still holds the old history: nothing is pushed to it until the coordinating session says so. After that, with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The 0.16.0 design is approved in its order (the coordinating session, 2026-12-13, on 0c41ef02):**
+  - Q1: the namespace is `dannan::admin`.
+  - Q2: tokens are stored as SHA3-256 hashes of 256-bit random tokens, the bytes from the Suite's entropy port.
+  - Q3: `/ready`'s `why` names the checks that are not ready, never their detail.
+  - Q4: `openapi.json` is the kit's own paths plus a fragment from the service.
+  - Added by P0: each fallback has a named retirement step, watched by a count. The ECDSA certificate retires when the
+    per-handshake count shows browsers take ML-DSA; checkip retires when the lookup count shows every node has a capable
+    peer.
+  - Added by IoC: the hash store goes through a port with a fake.
+  Why: the design kept to the contract and the rules. The additions close P0's "then retire the fallbacks" and the IoC
+  rule.
 
 - **Post-quantum only where both ends are ours, fallbacks retired (the maintainer, relayed 2026-12-13):** "move all encryption that
   we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks." Every fallback is a
