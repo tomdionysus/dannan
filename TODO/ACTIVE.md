@@ -81,9 +81,8 @@ Commit and push as required.").**
      Headers first: the public type changes land on develop ahead of behaviour (Decisions, repin once onto 0.16.0); the kit's design
      note goes out as soon as it is ready. No 0.16.0 tag without the coordinating session's fresh yes.
   2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
-     the same day: every GitHub branch and tag is on the forge at the same commit, except Dependabot's upload-artifact-7, which
-     GitHub rebased (36b2b1fc over forge 53468f91, not a fast-forward); bringing it level needs a force, asked of the coordinating
-     session. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
+     the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
+     rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
      feature/zlib, pin-c536e4a, verify/0.11.0-batch) go by the branches order: removed once their content is shown in develop.
   3. The forced tests and named orders (top of this file).
 - **0.16.0, the admin server kit (the coordinating session, 2026-12-13; its plan `2026-12-13-admin-plugins.md`,
@@ -408,8 +407,11 @@ once they are on apt.
 
 - **Repin-once overruled (the maintainer, relayed by the coordinating session, 2026-12-13):** consumers release on 0.15.0 now
   and move to 0.16 only for its own features (Aonbharr's listener and stand_down, perhaps Mimir's ML-DSA certificates). 0.16.0
-  is built in its order as before; its public types still land early. The forge's Dependabot branch stays as it is until the
-  maintainer decides. The entry below is superseded.
+  is built in its order as before; its public types still land early. The entry below is superseded.
+
+- **The forge's Dependabot branch forced level (the maintainer, 2026-12-13, through the coordinating session and then
+  directly):** upload-artifact-7 on the forge was set to GitHub's 36b2b1fc by a force-with-lease on 53468f91, that branch only.
+  Reason: the forge is a carbon copy of GitHub, and GitHub had rebased the branch. No other force is authorised.
 
 - **(Superseded) Every dependant repins once, onto 0.16.0 (the coordinating session, 2026-12-13).** Dagda 0.9.0, and through it Manannan 0.6.0,
   Ath, Aonbharr, Ilmarinen 0.2.0 and Mimir 0.3.0, build on 0.16.0; nobody ships on 0.15. Reason: the SONAME is major.minor
