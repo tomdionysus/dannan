@@ -71,7 +71,8 @@ Commit and push as required.").**
      none (`external_ip.error_code = peers_disagree`); lookup only with no capable peer; new status fields: source (peers or lookup),
      peers asked and answered, cumulative `lookups`. advertised_source gains `peers` and `upnp+peers`. Also: the success log says
      `source=aws` (connectivity.cpp:267), stale since checkip; fix with it. (f) Forced tests per design section 4.
-     No 0.16.0 tag without the coordinating session's fresh yes.
+     Headers first: the public type changes land on develop ahead of behaviour (Decisions, repin once onto 0.16.0); the kit's design
+     note goes out as soon as it is ready. No 0.16.0 tag without the coordinating session's fresh yes.
   2. The forge bundle and its eight forge-only branches (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool, feature/zlib,
      pin-c536e4a, verify/0.11.0-batch) stay untouched until the branches order's content check (the coordinating session).
   3. The forced tests and named orders (top of this file).
@@ -387,6 +388,13 @@ once they are on apt.
 - **The forge** still holds the old history: nothing is pushed to it until the coordinating session says so. After that, with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Every dependant repins once, onto 0.16.0 (the coordinating session, 2026-12-13).** Dagda 0.9.0, and through it Manannan 0.6.0,
+  Ath, Aonbharr, Ilmarinen 0.2.0 and Mimir 0.3.0, build on 0.16.0; nobody ships on 0.15. Reason: the SONAME is major.minor
+  (dannan/CMakeLists.txt:132), so 0.16.0 forces a rebuild anyway. Effects: 0.16.0 is on the critical path; the order stands; the
+  public type changes (`listen::CertificatePaths`' second pair, the reach status fields, the kit's interfaces) land early and
+  stable on develop, ahead of their behaviour, so the final repin is only a pin; the kit's design note goes out as soon as it
+  is ready. No tag without the coordinating session's yes.
 
 - **Workflow actions pinned by commit (the coordinating session, 2026-12-13, at Ilmarinen's notice).** Every action in every
   workflow is named by full commit sha with its version in a comment; each workflow grants `permissions: {}` and each job the
