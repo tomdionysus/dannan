@@ -48,27 +48,25 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **0.15.0 is tagged, green on main and staged** (COMPLETED.md). The coordinating session matched the ten sums and sent the maintainer
   the signing alert. The copy landed and the served check is clean (COMPLETED.md); the coordinating session tells the dependants.
-- **State at 19:10Z:** item 4, the two-certificate listener, is implemented, uncommitted, in build/wt-twocert
+- **State at 18:40Z:** item 4, the two-certificate listener, is implemented, uncommitted, in build/wt-twocert
   (branch feature/two-certificate-listener): certificates.cpp (check_pair and check_paths: both or neither, first key
   ML-DSA/SLH-DSA, second ECDSA, each key its leaf's, the path named; reload reads and decrypts both; server_tls puts the
   second pair in its own slot; own_certificate refuses at build only a classical certificate alone; served_classical
   judges the certificate each handshake served), stream.cpp counts `classical_certificates`, detail.h, the docs
-  (CHANGELOG, LLMS.yaml, docs/guide/nodes.md). Positional `CertificatePaths{a, b, c}` broke under
-  -Wmissing-field-initializers, so the tests and node_program use designated initializers (a dependant's positional
-  form breaks alike: say so in the CHANGELOG). The red tree build/red-twocert (develop's certificates.cpp, stream.cpp,
-  detail.h and node_program.cpp) is to be synced to build-4's /root/dannan-0150-gate and built (build/ci/release,
-  dannan_tests, -j2), the six new tests seen red; then the green full suite (above 2003 + 6). The red tree's node_test.cpp
-  carries an uncommitted experiment (build/capacity/experiment.inc, never committed): Experiment.LargeValuesDefaults,
-  random values 1 to 128 MiB on a real loopback pair at 5 s and 120 s deadlines.
+  (CHANGELOG, LLMS.yaml, docs/guide/nodes.md). The two new `CertificatePaths` fields default (`= {}`), so a positional
+  `{chain, key, ca}` still compiles under -Wextra -Werror (GCC 14 warns on a missing field without a default, even in a
+  designated initializer; proven on build-4). The red tree build/red-twocert (develop's certificates.cpp, stream.cpp,
+  detail.h and node_program.cpp) is building on build-4's /root/dannan-0150-gate (claim "main", 2 cores, until 19:58Z),
+  the six new tests to be seen red; then the green full suite (above 2003 + 6). The red tree's node_test.cpp carries an
+  uncommitted experiment (build/capacity/experiment.inc, never committed): Experiment.LargeValuesDefaults, random values
+  1 to 128 MiB on a real loopback pair at 5 s and 120 s deadlines.
 - **The capacity item has begun** in build/wt-capacity (feature/capacity, uncommitted): header bounds 64 KiB / 256 fields
   with the red test HttpServer.TheDefaultHeadBoundsAre64KiBAnd256Fields and a CHANGELOG entry. Mimir's 64 MiB failure, as
-  Mimir ran it (2026-12-13 reply): three loopback nodes, all Dannan defaults, Dannan 0.14.1, Registers straight on
-  Dannan with MemoryStore (no Dagda; the 384 MiB / 96 MiB / 64 MiB figures were not that run's), deadline 5 s, random
-  values, "not committed within the deadline" after 19 to 33 s at 64 to 512 MiB; 8 MiB in 0.6 s; a repeated byte committed
-  at every size (compressed). Two leads: throughput (8 MiB in 0.6 s puts 64 MiB at the 5 s deadline) and an answer far
-  past its deadline (a call never waits past its deadline: a defect of its own). Asked of the coordinating session: the
-  StaticSite-from-disk constructor (recommended: a SiteFiles port, StaticSite(options, files), batched into 0.16.0 as an API
-  change); going ahead with that unless told otherwise.
+  Mimir ran it (2026-12-13): three loopback nodes, all Dannan defaults, Dannan 0.14.1, Registers straight on Dannan with
+  MemoryStore (no Dagda), deadline 5 s, random values, "not committed" at 64 to 512 MiB; 8 MiB in 0.6 s; a repeated byte
+  committed at every size (compressed). The lead is throughput (8 MiB in 0.6 s puts 64 MiB at the 5 s deadline). Mimir
+  corrected the 19 to 33 s: its own retry window (several 5 s calls) timed by the client, no Dannan call seen to overrun.
+  StaticSite from disk is accepted (Decisions, 2026-12-13): next in this item after the experiment.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
@@ -430,6 +428,15 @@ once they are on apt.
 
 ## Decisions
 
+- **StaticSite serves from disk through a port (the coordinating session, 2026-12-13).** `http::SiteFiles` (list the root with
+  path, size and mtime in nanoseconds; open a reader by offset and length), `DiskSiteFiles` its adapter, and only the
+  two-argument `StaticSite(StaticSiteOptions, SiteFiles&)` in 0.16.0: a default disk adapter inside StaticSite would break IoC.
+  Bodies stream; a bounded LRU cache; the ETag is a digest of path, size and mtime in nanoseconds, which the docs say (a
+  same-size rewrite inside the clock's resolution keeps its ETag). The CHANGELOG gives the one line each root needs; Lir,
+  Louhi and Kvasir are stopped, and the coordinating session tells Mimir when it moves to 0.16.0. Why: files of any size
+  and number without loading them all, and IoC.
+- **Cluster priority (the coordinating session, 2026-12-13):** Ilmarinen first (the maintainer's P0, source management),
+  ahead of Dannan.
 - **Content coding uses zlib (the maintainer, through the coordinating session, 2026-12-13):** gzip and deflate for Aonbharr's
   D5, on the `dannan/encoding/zlib` wrapper Dannan already has (zlib was a dependency already; the ask for approval was
   needless, and corrected with the coordinating session). Brotli and zstd only if Aonbharr asks.
