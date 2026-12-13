@@ -357,7 +357,10 @@ two moves out of one set that each hold one acceptor block each other.
    - Why it is on hold: the maintainer chose sshd's AuthorizedKeysCommand plus a forced command,
      which U1 serves.
 2. **Aonbharr's requests**, in order, each with a design note first. The full list is
-   `../aonbharr/TODO/2026-12-06-requests.md`, section "Dannan".
+   `../aonbharr/TODO/2026-12-06-requests.md`, section "Dannan". All in 0.16.0 (Aonbharr is a dependant under the
+   capability principle). Costs sent to the coordinating session 2026-12-13: D3 5 days, D2 2, D1 3, D12 1, D13 2, D14 with
+   readiness and counter 3, D5 3 (needs zlib approved: asked, recommended), D8 two to three weeks; about 6 to 7 weeks in all.
+   Proposed after the admin kit, D8 last; order and zlib await the coordinating session.
    - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. A read answers
      `contract::Outcome<Bytes>`, and empty means the end.
    - **D2**: RFC 9110 13.2.2 and `evaluate()`.
