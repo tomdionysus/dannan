@@ -226,6 +226,35 @@ TEST(HttpServer, AHeadPastItsBoundsIs431) {
   EXPECT_EQ(fine.answer().result(), Status::ok);
 }
 
+// The defaults (0.16.0): a head of 64 KiB and 256 fields, as AWS's load balancers take, past
+// nginx's and Cloudflare's 32 KiB; one past either is 431.
+TEST(HttpServer, TheDefaultHeadBoundsAre64KiBAnd256Fields) {
+  Router router;
+  router.add(Verb::get, "/", [](std::shared_ptr<Exchange> exchange) { exchange->respond({}); });
+  const ServerOptions options;
+  EXPECT_EQ(options.header_bytes, 64u * 1024);
+  EXPECT_EQ(options.header_count, 256u);
+  Served served(std::move(router), options);
+  Client large(served.port());
+  large.send(get("/", "X-Big: " + std::string(60 * 1024, 'a') + "\r\n"));
+  EXPECT_EQ(large.answer().result(), Status::ok);
+  Client larger(served.port());
+  larger.send(get("/", "X-Big: " + std::string(70 * 1024, 'a') + "\r\n"));
+  EXPECT_EQ(larger.answer().result(), Status::request_header_fields_too_large);
+  const auto fields = [](size_t count) {
+    std::string out;
+    for (size_t i = 0; i < count; ++i) out += "F" + std::to_string(i) + ": v\r\n";
+    return out;
+  };
+  // With Host, 256 fields, then 257.
+  Client many(served.port());
+  many.send(get("/", fields(255)));
+  EXPECT_EQ(many.answer().result(), Status::ok);
+  Client too_many(served.port());
+  too_many.send(get("/", fields(256)));
+  EXPECT_EQ(too_many.answer().result(), Status::request_header_fields_too_large);
+}
+
 TEST(HttpServer, AHeadNotInByItsDeadlineIs408) {
   ServerOptions options;
   options.head_deadline = 200ms;

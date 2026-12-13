@@ -21,8 +21,10 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/membership/membership.h"
 #include "dannan/net/scheduler.h"
 #include "dannan/test/fixtures/gate.h"
+#include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/stepped_time.h"
 
 namespace {
@@ -480,8 +482,10 @@ TEST(Scheduler, TheOrderedControlShareIsTheCallers) {
   }
 }
 
-// Every class's queue is bounded in bytes; a request over it is answered at
-// once with a refusal to try later, never queued, and counted.
+// Every class's queue is bounded in bytes; a request larger than the whole bound can never be
+// served, so it is answered at once with a refusal that stands, 413 too_large, never queued, and
+// counted (the capacity ruling, 2026-12-13: it was "try later", and a sender retried until its
+// deadline). A request that would fit an empty queue is refused to try later: see the next test.
 TEST(Scheduler, AQueueOverItsByteBoundRefusesAndCounts) {
   test::Gate gate;
   test::GateOpener opener(gate);
@@ -506,14 +510,105 @@ TEST(Scheduler, AQueueOverItsByteBoundRefusesAndCounts) {
     ASSERT_TRUE(answered_within(*future, 2s));
     const auto refusal = refusal_of(future->get());
     ASSERT_TRUE(refusal);
-    EXPECT_TRUE(try_later(*refusal));
+    EXPECT_FALSE(try_later(*refusal));
+    EXPECT_EQ(refusal->status, 413);
+    EXPECT_EQ(refusal->code, "too_large");
   }
   EXPECT_EQ(calls.load(), 0);
   const auto stats = scheduler.stats();
   EXPECT_EQ(stats.rejected, 3u);
   EXPECT_EQ(stats.ordered_rejected, 1u);
+  EXPECT_EQ(stats.too_large, 4u);
   // Within the bound, each is served.
   EXPECT_TRUE(answered_within(*std::make_unique<std::future<Message>>(ask(scheduler, peer(1), 9, message::ping, FrameType::control)), 2s));
+}
+
+// A request that fits an empty queue but not beside what it holds now is overload: refused to try
+// later, counted as rejected and not as too large, and said at WARN by neither.
+TEST(Scheduler, AQueueHoldingTooMuchForANewRequestRefusesItToTryLater) {
+  test::Gate gate;
+  test::GateOpener opener(gate);
+  ServerLimits limits;
+  limits.control_workers = 1;
+  limits.control_pending_bytes = 10;
+  auto log = std::make_shared<test::RecordingSink>();
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message&) {
+        gate.enter_and_wait();
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock, log);
+  // The one worker holds the first; the second waits in the queue, holding 6 of its 10 bytes.
+  auto running = ask(scheduler, peer(1), 1, have_object, FrameType::control, Bytes(1, 0));
+  ASSERT_TRUE(gate.wait_for_entries(1));
+  ASSERT_EQ(scheduler.stats().control_pending_bytes, 0u);
+  auto queued = ask(scheduler, peer(1), 3, have_object, FrameType::control, Bytes(6, 0));
+  // Queued before submit returns.
+  ASSERT_EQ(scheduler.stats().control_pending_bytes, 6u);
+  auto refused = ask(scheduler, peer(1), 5, have_object, FrameType::control, Bytes(6, 0));
+  ASSERT_TRUE(answered_within(refused, 2s));
+  const auto refusal = refusal_of(refused.get());
+  ASSERT_TRUE(refusal);
+  EXPECT_TRUE(try_later(*refusal));
+  EXPECT_EQ(refusal->code, "overloaded");
+  const auto stats = scheduler.stats();
+  EXPECT_EQ(stats.rejected, 1u);
+  EXPECT_EQ(stats.too_large, 0u);
+  EXPECT_TRUE(log->lines(status::LogLevel::warn).empty());
+  gate.open();
+  ASSERT_TRUE(answered_within(running, 2s));
+  ASSERT_TRUE(answered_within(queued, 2s));
+  EXPECT_FALSE(refusal_of(queued.get()));
+}
+
+// A request too large for its queue is said once at WARN, with its type and both sizes, so an
+// operator sees which bound to raise.
+TEST(Scheduler, ARequestTooLargeForItsQueueIsSaidAtWarn) {
+  ServerLimits limits;
+  limits.control_pending_bytes = 4;
+  auto log = std::make_shared<test::RecordingSink>();
+  RequestScheduler scheduler(
+      routes(), limits, [&](const membership::NodeRecord&, FrameType, const Message&) { return Handled::processed({message::ok, {}, {}}); }, &ledger_clock,
+      log);
+  auto refused = ask(scheduler, peer(1), 1, have_object, FrameType::control, Bytes(5, 0));
+  ASSERT_TRUE(answered_within(refused, 2s));
+  const auto warned = log->lines(status::LogLevel::warn);
+  ASSERT_EQ(warned.size(), 1u);
+  EXPECT_NE(warned[0].find("have_object"), std::string::npos) << warned[0];
+  EXPECT_NE(warned[0].find("5 bytes"), std::string::npos) << warned[0];
+  EXPECT_NE(warned[0].find("control_pending_bytes 4"), std::string::npos) << warned[0];
+}
+
+// No default queue refuses what the default session accepts: a 16 MiB queue under a 128 MiB message bound
+// refused every large commit for ever, as "try later" (the capacity finding, 2026-12-13). The fast queue
+// carries `members`, so it holds a whole roster.
+TEST(Scheduler, TheDefaultQueuesHoldAnyMessageTheDefaultSessionAccepts) {
+  const ServerLimits limits;
+  const SessionLimits session;
+  const membership::RosterLimits roster;
+  EXPECT_GE(limits.control_pending_bytes, session.max_message_bytes);
+  EXPECT_GE(limits.data_pending_bytes, session.max_message_bytes);
+  EXPECT_GE(limits.ordered_pending_bytes, session.max_message_bytes);
+  EXPECT_GE(limits.fast_control_pending_bytes, roster.max_bytes);
+  std::atomic<int> calls{0};
+  RequestScheduler scheduler(
+      routes(), limits,
+      [&](const membership::NodeRecord&, FrameType, const Message&) {
+        ++calls;
+        return Handled::processed({message::ok, {}, {}});
+      },
+      &ledger_clock, std::make_shared<status::NullSink>());
+  auto control = ask(scheduler, peer(1), 1, have_object, FrameType::control, Bytes(session.max_message_bytes, 0));
+  ASSERT_TRUE(answered_within(control, 10s));
+  EXPECT_FALSE(refusal_of(control.get()));
+  auto data = ask(scheduler, peer(1), 3, get_object, FrameType::foreground, Bytes(session.max_message_bytes, 0));
+  ASSERT_TRUE(answered_within(data, 10s));
+  EXPECT_FALSE(refusal_of(data.get()));
+  auto fast = ask(scheduler, peer(1), 5, message::members, FrameType::control, Bytes(roster.max_bytes, 0));
+  ASSERT_TRUE(answered_within(fast, 10s));
+  EXPECT_FALSE(refusal_of(fast.get()));
+  EXPECT_EQ(calls.load(), 3);
 }
 
 TEST(Scheduler, RecordsTimingsPerTypeAndPerFrameClass) {

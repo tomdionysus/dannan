@@ -168,6 +168,16 @@ EntryType type_of(mode_t mode) {
   return EntryType::other;
 }
 
+Entry entry_of(std::string name, const struct ::stat& st) {
+#ifdef __APPLE__
+  const auto& modified = st.st_mtimespec;
+#else
+  const auto& modified = st.st_mtim;
+#endif
+  return Entry{std::move(name), type_of(st.st_mode), static_cast<uint64_t>(st.st_size),
+               static_cast<int64_t>(modified.tv_sec) * 1'000'000'000 + static_cast<int64_t>(modified.tv_nsec)};
+}
+
 }  // namespace
 
 Result<std::vector<uint8_t>> read_whole(FileSystem& fs, const Path& path) {
@@ -226,7 +236,7 @@ Result<std::vector<Entry>> PosixFileSystem::list(const Path& directory) {
       ::closedir(dir);
       return failed;
     }
-    out.push_back(Entry{name, type_of(st.st_mode), static_cast<uint64_t>(st.st_size)});
+    out.push_back(entry_of(name, st));
     errno = 0;
   }
   const int code = errno;
@@ -238,7 +248,7 @@ Result<std::vector<Entry>> PosixFileSystem::list(const Path& directory) {
 Result<Entry> PosixFileSystem::stat(const Path& path) {
   struct ::stat st{};
   if (::stat(path.c_str(), &st) != 0) return error_of("stat", path);
-  return Entry{path.filename().string(), type_of(st.st_mode), static_cast<uint64_t>(st.st_size)};
+  return entry_of(path.filename().string(), st);
 }
 Result<void> PosixFileSystem::make_directories(const Path& path, unsigned permissions) {
   Path made;

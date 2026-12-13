@@ -5,9 +5,10 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-// A static site (0.13.0, item 24, the dashboards): loaded once and bounded, a type by extension, a
-// strong ETag and 304, immutable assets, an index for a directory, and a single-page app's
-// fallback when asked.
+// A static site (0.13.0, item 24, the dashboards): a type by extension, a strong ETag and 304,
+// immutable assets, an index for a directory, and a single-page app's fallback when asked. From
+// 0.16.0 it reads through storage::FileSystem, as each request asks: small files cached, large ones
+// streamed in pieces, a failing read ending only its own answer (the capacity item).
 
 #include <gtest/gtest.h>
 
@@ -19,9 +20,11 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <limits>
 #include <thread>
 
 #include "dannan/http/static_site.h"
+#include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace {
@@ -42,23 +45,40 @@ void write_file(const std::filesystem::path& path, const std::string& text) {
   std::ofstream(path, std::ios::binary) << text;
 }
 
+std::string pattern(size_t size) {
+  std::string out(size, '\0');
+  for (size_t i = 0; i < size; ++i) out[i] = static_cast<char>('a' + i % 26);
+  return out;
+}
+
+// What came back, and the error that ended the read: none for a whole answer.
+struct Answer {
+  boost::system::error_code error;
+  bhttp::response<bhttp::string_body> response;
+};
+
 struct Site {
   test::TempDir dir;
+  storage::PosixFileSystem disk;
+  // What the site reads through, so a test can refuse its reads.
+  storage::FaultingFileSystem files{disk};
+  std::optional<StaticSite> site;
   asio::io_context io;
   asio::executor_work_guard<asio::io_context::executor_type> work{io.get_executor()};
   std::thread thread;
   std::unique_ptr<listen::StreamListener> listener;
   std::unique_ptr<Server> server;
 
-  explicit Site(StaticSiteOptions options, const std::string& mount = "/") {
+  explicit Site(StaticSiteOptions options, const std::string& mount = "/", const std::function<void(const std::filesystem::path&)>& more = {}) {
     write_file(dir.path() / "index.html", "<html>home</html>");
     write_file(dir.path() / "assets" / "app.3f2a.js", "console.log(1)");
     write_file(dir.path() / "docs" / "index.html", "<html>docs</html>");
     write_file(dir.path() / "data.bin", "raw");
+    if (more) more(dir.path());
     options.root = dir.path();
-    StaticSite site(std::move(options));
+    site.emplace(std::move(options), files);
     Router router;
-    site.add_routes(router, mount);
+    site->add_routes(router, mount);
     listen::ListenerConfig config;
     config.name = "site";
     config.host = "127.0.0.1";
@@ -80,6 +100,11 @@ struct Site {
     thread.join();
   }
   bhttp::response<bhttp::string_body> ask(const std::string& target, const std::string& more = {}, const std::string& method = "GET") {
+    auto answer = attempt(target, more, method);
+    if (answer.error) throw boost::system::system_error(answer.error);
+    return std::move(answer.response);
+  }
+  Answer attempt(const std::string& target, const std::string& more = {}, const std::string& method = "GET") {
     asio::io_context client;
     tcp::socket socket(client);
     socket.connect({asio::ip::make_address("127.0.0.1"), listener->port()});
@@ -87,9 +112,12 @@ struct Site {
     asio::write(socket, asio::buffer(text));
     boost::beast::flat_buffer buffer;
     bhttp::response_parser<bhttp::string_body> parser;
+    parser.body_limit(std::numeric_limits<uint64_t>::max());
     parser.skip(method == "HEAD");
-    bhttp::read(socket, buffer, parser);
-    return parser.release();
+    Answer out;
+    bhttp::read(socket, buffer, parser, out.error);
+    out.response = parser.release();
+    return out;
   }
 };
 
@@ -140,24 +168,147 @@ TEST(StaticSite, ImmutableAssetsAndASinglePageAppsFallback) {
 
 TEST(StaticSite, ItsBoundsAreHeldAtLoad) {
   test::TempDir dir;
+  storage::PosixFileSystem disk;
   write_file(dir.path() / "a.txt", "aaaa");
   write_file(dir.path() / "b.txt", "bbbb");
   StaticSiteOptions few;
   few.root = dir.path();
   few.max_files = 1;
-  EXPECT_THROW(StaticSite{few}, std::runtime_error);
+  EXPECT_THROW((StaticSite{few, disk}), std::runtime_error);
   StaticSiteOptions small;
   small.root = dir.path();
   small.max_bytes = 6;
-  EXPECT_THROW(StaticSite{small}, std::runtime_error);
+  EXPECT_THROW((StaticSite{small, disk}), std::runtime_error);
   StaticSiteOptions fits;
   fits.root = dir.path();
-  const StaticSite site(fits);
+  const StaticSite site(fits, disk);
   EXPECT_EQ(site.files(), 2u);
   EXPECT_EQ(site.bytes(), 8u);
   StaticSiteOptions none;
   none.root = dir.path() / "absent";
-  EXPECT_THROW(StaticSite{none}, std::runtime_error);
+  EXPECT_THROW((StaticSite{none, disk}), std::runtime_error);
+}
+
+// 0.16.0: no bound of Dannan's reaches a dependant's users. A site of any size is served unless the
+// caller bounds it; only the cache, which holds memory, is bounded by default.
+TEST(StaticSite, ItsDefaultsBoundOnlyTheCache) {
+  const StaticSiteOptions defaults;
+  EXPECT_EQ(defaults.max_files, std::numeric_limits<size_t>::max());
+  EXPECT_EQ(defaults.max_bytes, std::numeric_limits<uint64_t>::max());
+  EXPECT_EQ(defaults.cache_bytes, 64ull * 1024 * 1024);
+  EXPECT_EQ(defaults.cache_file_bytes, 1024ull * 1024);
+  EXPECT_EQ(defaults.piece_bytes, 256u * 1024);
+}
+
+// A file past cache_file_bytes is streamed in pieces of piece_bytes, never held whole: its length
+// known from the start, its ETag as a small file's, HEAD with the length and nothing read.
+TEST(StaticSite, ALargeFileIsStreamedInPieces) {
+  StaticSiteOptions options;
+  options.cache_file_bytes = 8;
+  options.piece_bytes = 7;
+  const auto body = pattern(1000);
+  Site site(options, "/", [&](const std::filesystem::path& root) { write_file(root / "big.txt", body); });
+  const auto got = site.ask("/big.txt");
+  EXPECT_EQ(got.result(), Status::ok);
+  EXPECT_EQ(got[bhttp::field::content_length], "1000");
+  EXPECT_EQ(got[bhttp::field::content_type], "text/plain; charset=utf-8");
+  EXPECT_EQ(got.body(), body);
+  const std::string etag(got[bhttp::field::etag]);
+  ASSERT_EQ(etag.size(), 34u);
+  EXPECT_EQ(site.ask("/big.txt", "If-None-Match: " + etag + "\r\n").result(), Status::not_modified);
+  // HEAD reads nothing: with every read refused it still answers.
+  site.files.arm({.under = site.dir.path() / "big.txt", .operations = storage::reading_files, .code = EIO});
+  const auto head = site.ask("/big.txt", {}, "HEAD");
+  EXPECT_EQ(head.result(), Status::ok);
+  EXPECT_EQ(head[bhttp::field::content_length], "1000");
+  EXPECT_EQ(head[bhttp::field::etag], etag);
+}
+
+// A read that fails part way through a streamed file ends that answer, and only that one: the head
+// and what was read went, the connection closes short of the length, the server goes on serving,
+// and the file is whole again once the disk reads.
+TEST(StaticSite, AReadThatFailsMidStreamEndsOnlyThatAnswer) {
+  StaticSiteOptions options;
+  options.cache_file_bytes = 8;
+  options.piece_bytes = 10;
+  const auto body = pattern(1000);
+  Site site(options, "/", [&](const std::filesystem::path& root) { write_file(root / "big.txt", body); });
+  const auto fault = site.files.arm({.under = site.dir.path() / "big.txt", .operations = storage::reading_files, .code = EIO, .from_offset = 500});
+  const auto broken = site.attempt("/big.txt");
+  EXPECT_TRUE(broken.error);
+  EXPECT_EQ(broken.response.result(), Status::ok);
+  EXPECT_EQ(broken.response.body(), body.substr(0, 500));
+  EXPECT_EQ(site.ask("/").body(), "<html>home</html>");
+  site.files.clear(fault);
+  EXPECT_EQ(site.ask("/big.txt").body(), body);
+}
+
+// A small file whose read fails answers 500 and caches nothing: once the disk reads, the file.
+TEST(StaticSite, ASmallFilesFailedReadIs500AndCachesNothing) {
+  Site site({});
+  const auto fault = site.files.arm({.under = site.dir.path() / "index.html", .operations = storage::reading_files, .code = EIO});
+  EXPECT_EQ(site.ask("/").result(), Status::internal_server_error);
+  site.files.clear(fault);
+  const auto home = site.ask("/");
+  EXPECT_EQ(home.result(), Status::ok);
+  EXPECT_EQ(home.body(), "<html>home</html>");
+}
+
+// A small file once read is served from the cache while it is unchanged: with its opening and its
+// reads refused, it is still answered.
+TEST(StaticSite, ACachedFileIsServedWithoutReadingTheDisk) {
+  Site site({});
+  EXPECT_EQ(site.ask("/").body(), "<html>home</html>");
+  site.files.arm({.under = site.dir.path() / "index.html", .operations = storage::opening_to_read | storage::reading_files, .code = EIO});
+  const auto home = site.ask("/");
+  EXPECT_EQ(home.result(), Status::ok);
+  EXPECT_EQ(home.body(), "<html>home</html>");
+}
+
+// A rewrite of the same size is told by its modification time: a new ETag and the new body, not the
+// cached one.
+TEST(StaticSite, ARewriteOfTheSameSizeChangesTheEtagAndTheBody) {
+  Site site({});
+  const auto first = site.ask("/data.bin");
+  EXPECT_EQ(first.body(), "raw");
+  const auto path = site.dir.path() / "data.bin";
+  const auto when = std::filesystem::last_write_time(path);
+  write_file(path, "RAW");
+  std::filesystem::last_write_time(path, when + 1s);
+  const auto second = site.ask("/data.bin");
+  EXPECT_EQ(second.body(), "RAW");
+  EXPECT_NE(second[bhttp::field::etag], first[bhttp::field::etag]);
+  // A file removed is gone at once.
+  std::filesystem::remove(path);
+  EXPECT_EQ(site.ask("/data.bin").result(), Status::not_found);
+}
+
+// The listing is what may be served: a file added is served after reload(), and a reload that fails
+// keeps the listing it had.
+TEST(StaticSite, AReloadServesANewFileAndAFailedOneKeepsTheOld) {
+  Site site({});
+  write_file(site.dir.path() / "new.txt", "new");
+  EXPECT_EQ(site.ask("/new.txt").result(), Status::not_found);
+  site.site->reload();
+  EXPECT_EQ(site.ask("/new.txt").body(), "new");
+  EXPECT_EQ(site.site->files(), 5u);
+  write_file(site.dir.path() / "later.txt", "later");
+  const auto fault = site.files.arm({.under = site.dir.path(), .operations = storage::listing, .code = EACCES});
+  EXPECT_THROW(site.site->reload(), std::runtime_error);
+  EXPECT_EQ(site.ask("/new.txt").body(), "new");
+  EXPECT_EQ(site.ask("/later.txt").result(), Status::not_found);
+  site.files.clear(fault);
+}
+
+// A symbolic link to a file is served, as a file; one to a directory is not followed.
+TEST(StaticSite, ALinkedFileIsServedAndALinkedDirectoryIsNot) {
+  Site site({}, "/", [](const std::filesystem::path& root) {
+    std::filesystem::create_symlink(root / "data.bin", root / "link.bin");
+    std::filesystem::create_directory_symlink(root / "docs", root / "docs-link");
+  });
+  EXPECT_EQ(site.ask("/link.bin").body(), "raw");
+  EXPECT_EQ(site.ask("/docs-link/index.html").result(), Status::not_found);
+  EXPECT_EQ(site.ask("/docs-link").result(), Status::not_found);
 }
 
 }  // namespace

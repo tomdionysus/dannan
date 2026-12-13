@@ -9,11 +9,13 @@
 
 /// @file
 /// A static site for the HTTP server (0.13.0, item 24: the dashboards of Lir, Louhi, Kvasir and
-/// Mimir): files loaded once and bounded, GET and HEAD, strong ETags.
+/// Mimir): GET and HEAD, strong ETags. From 0.16.0 it reads through a storage::FileSystem as each
+/// request asks, small files cached and large ones streamed, so no bound of its own limits a site.
 
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -21,17 +23,26 @@
 
 #include "dannan/export.h"
 #include "dannan/http/server.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::http {
 
 /// What a StaticSite loads and how it answers.
 struct DANNAN_API StaticSiteOptions {
-  /// The directory served; every regular file under it, read once at construction.
+  /// The directory served: every file under it when the site is made or reloaded, a link to a file
+  /// included, a link to a directory not followed. Only what is listed is served.
   std::filesystem::path root;
-  /// The most files and bytes loaded: past either, construction fails.
-  size_t max_files = 4096;
-  /// The most bytes, all files together.
-  uint64_t max_bytes = 64ull * 1024 * 1024;
+  /// The most files listed: past it, construction or reload() fails. Unbounded by default.
+  size_t max_files = std::numeric_limits<size_t>::max();
+  /// The most bytes, all files together, as listed. Unbounded by default.
+  uint64_t max_bytes = std::numeric_limits<uint64_t>::max();
+  /// The most bytes of small files held in memory, the least recently served dropped first.
+  uint64_t cache_bytes = 64ull * 1024 * 1024;
+  /// A file of at most this many bytes is read whole, and cached; a larger one is streamed and never
+  /// held whole.
+  uint64_t cache_file_bytes = 1024ull * 1024;
+  /// The bytes read and written at a time when a file is streamed.
+  size_t piece_bytes = 256 * 1024;
   /// The file a directory's path answers with.
   std::string index = "index.html";
   /// Paths under this prefix (say "/assets/", names carrying their content's hash) are cached for a
@@ -45,17 +56,31 @@ struct DANNAN_API StaticSiteOptions {
   std::map<std::string, std::string> types;
 };
 
-/// A static site. Immutable once made; thread-safe.
+/// A static site. Thread-safe; copies share one listing and one cache.
+///
+/// Each request stats its file: the ETag is made from the path, the size and the modification time,
+/// so a file rewritten in place is served new at once (on a device whose times are coarse, a rewrite
+/// of the same size within one tick is not seen until the time moves). A small file is read whole,
+/// then served from the cache while its size and time are unchanged; a read that fails answers 500
+/// and caches nothing. A large file is streamed: its head with the length, then a piece at a time; a
+/// read that fails part way ends that answer, and the server closes its connection with a WARN.
+/// Reads wait on the device, on the server's executor, a piece at a time.
 ///
 /// @code
-/// http::StaticSite site({.root = "/usr/share/louhi/web", .immutable_prefix = "/assets/", .spa_fallback = true});
+/// storage::PosixFileSystem files;   // in the composition root
+/// http::StaticSite site({.root = "/usr/share/louhi/web", .immutable_prefix = "/assets/", .spa_fallback = true}, files);
 /// site.add_routes(router, "/ui");
 /// @endcode
 class DANNAN_API StaticSite {
  public:
-  /// Loads every file under options.root.
-  /// @throws std::runtime_error for a root that cannot be read, or past max_files or max_bytes.
-  explicit StaticSite(StaticSiteOptions options);
+  /// Lists every file under options.root, read through `files`, which outlives the site and its
+  /// routes.
+  /// @throws std::runtime_error for a root that cannot be listed, or past max_files or max_bytes.
+  StaticSite(StaticSiteOptions options, storage::FileSystem& files);
+
+  /// Lists the root again: a file added is served from then on. Waits on the device.
+  /// @throws std::runtime_error as the constructor; the listing held is then kept.
+  void reload();
 
   /// GET and HEAD routes for `mount` ("/" or "/ui") and everything under it.
   void add_routes(Router& router, const std::string& mount = "/") const;
@@ -64,24 +89,14 @@ class DANNAN_API StaticSite {
   /// HEAD.
   void answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const;
 
-  /// How many files are loaded.
+  /// How many files are listed.
   size_t files() const noexcept;
-  /// Their bytes, all together.
+  /// Their bytes, all together, as listed.
   uint64_t bytes() const noexcept;
 
-  /// @cond internal
-  struct File {
-    std::string body;
-    std::string type;
-    std::string etag;
-  };
-  /// @endcond
-
  private:
-  const File* find(const std::string& path) const;
-
-  struct Loaded;
-  std::shared_ptr<const Loaded> _loaded;
+  struct Shared;
+  std::shared_ptr<Shared> _shared;
 };
 
 }  // namespace dannan::http

@@ -7,6 +7,42 @@
   `refuse` turns away those clients only, and the rest are served. A reload reads, checks and swaps both pairs together,
   or keeps everything. A node program sets them as `<name>.tls.classical_certificate` and `<name>.tls.classical_key`,
   refused one without the other or without `<name>.tls.certificate`.
+- Changed, HTTP server: a request head may be 64 KiB with 256 fields by default (`ServerOptions::header_bytes` and
+  `header_count`), where it was 16 KiB and 100. nginx and Cloudflare take 32 KiB and AWS's load balancers 64 KiB, so a
+  head they pass is no longer refused with 431 behind them. A server that wants the old bounds sets them.
+
+- Fixed, scheduler: a request larger than its queue could ever hold was refused as "try later" for ever, and logged
+  nothing; a change of more than 16 MiB never committed, since an accept queues as control work. It is now refused for
+  good, 413 `too_large`, with a WARN naming the setting and its bound, and counted in `WorkStats::too_large`. Changed,
+  `net::ServerLimits`: each queue now holds the largest message its class carries. Control and DATA queue 256 MiB (were
+  16 MiB and 64 MiB) and fast control 32 MiB (was 1 MiB), at least a whole roster. The queues are shares of the node's
+  one retained-memory ledger (768 MiB), which every queued request leases from, so this raises no memory the node holds
+  (docs/running.md). A node refuses at startup a queue set below `session_limits.max_message_bytes` (fast control below
+  `roster_limits.max_bytes`; the ordered queue less its control share too, unless the share is 100), naming the setting.
+
+- Fixed, agreement: a change whose accept its replicas refuse as larger than they will ever queue (413 too_large) ended
+  only at its deadline, as a bare "not committed", after retrying all the while. It now ends once the attempt's answers
+  are in and the refusals leave no majority, with "refused for good by too many replicas to commit:" and the peer's
+  reason, which names the setting and its bound. Refused everywhere, it is not unknown. One refusal of three still
+  commits on the other two. Breaking, `agree::Agreement::Call`: its `done` takes `agree::Unanswered{why, standing}`
+  where it took a string. `Unanswered` is made from a string, so a caller that passes a reason compiles unchanged;
+  a caller's own transport sets `standing` for a refusal that asking again cannot change.
+- Added, test seam: `net::CallFault::answer(reply)` ends a call at once with that reply, as if the peer had sent it, and
+  nothing goes on the wire (`NodeConfig::call_fault`). A test can hand a node an answer no live peer would give, such
+  as a refusal past a bound the startup check keeps out of reach. `CallFault` gains the `reply` member.
+
+- Breaking, `http::StaticSite(options, files)`: the site reads through the `storage::FileSystem` its root hands it
+  (each root passes its `PosixFileSystem`), as each request asks, where it loaded every file into memory once. No bound
+  of its own limits a site: `max_files` and `max_bytes` default to no limit. A file of at most `cache_file_bytes` (1 MiB)
+  is read whole and kept in a cache of `cache_bytes` (64 MiB, the least recently served dropped first); a larger one is
+  streamed `piece_bytes` (256 KiB) at a time and never held whole. Each request stats its file, and the ETag is made from
+  the path, the size and the modification time, so a file rewritten in place is served new at once. `reload()` lists the
+  root again, keeping the old listing if it fails. A link to a file is served; a link to a directory is not followed.
+  A small file's failed read is 500 and cached nothing; a large file's read that fails part way ends that answer, and the
+  server closes the connection with its WARN. Users: Lir, Louhi, Kvasir and Mimir.
+- Added: `storage::Entry::modified_ns`, a file's modification time to the nanosecond (as fine as its device keeps it),
+  from `list()` and `stat()`. `FaultingFileSystem` gains `reading_files` and `Fault::from_offset`: a read of an open file
+  that reaches past the offset fails, as a disk failing part way through a file does. `every_operation` leaves it out.
 
 - Added, `dannan-ca issue-listener`: a certificate for a service's TLS port, signed by the cluster's CA (ML-DSA-65 key,
   serverAuth, the `--dns` and `--ip` names as its subjectAltName, no node named, not a CA). It writes `cert.pem` and a new

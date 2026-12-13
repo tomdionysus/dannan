@@ -17,6 +17,13 @@ namespace {
 
 Message overloaded() { return error_reply(503, "overloaded", "request queue full"); }
 
+// No wait makes such a request fit, so the refusal stands: a sender stops asking.
+Message too_large(size_t bytes, std::string_view setting, size_t bound) {
+  return error_reply(
+      413, "too_large",
+      "request of " + std::to_string(bytes) + " bytes is larger than the whole queue (" + std::string(setting) + " " + std::to_string(bound) + ")");
+}
+
 void record(Timing& timing, uint64_t queue_us, uint64_t handler_us) {
   ++timing.requests;
   timing.queue_wait_us_total += queue_us;
@@ -213,6 +220,8 @@ void RequestScheduler::submit(std::shared_ptr<const membership::NodeRecord> peer
   }
   const auto bytes = frame.message.payload.size();
   bool refused = false;
+  std::optional<Message> standing;
+  std::string warning;
   {
     contract::Lock lock(_mutex);
     if (_stopping) return;
@@ -223,6 +232,7 @@ void RequestScheduler::submit(std::shared_ptr<const membership::NodeRecord> peer
     }
     Queue which;
     size_t byte_limit = 0;
+    std::string_view setting = "ordered_pending_bytes";
     size_t job_limit = _limits.max_queued_jobs;
     if (_routes->is_ordered(frame.message.type)) {
       which = Queue::ordered;
@@ -236,13 +246,22 @@ void RequestScheduler::submit(std::shared_ptr<const membership::NodeRecord> peer
     } else if (frame.frame == sched::FrameType::control && _routes->is_fast_control(frame.message.type)) {
       which = Queue::fast;
       byte_limit = _limits.fast_control_pending_bytes;
+      setting = "fast_control_pending_bytes";
     } else {
       which = queue_for(frame.frame);
       byte_limit = which == Queue::control ? _limits.control_pending_bytes : _limits.data_pending_bytes;
+      setting = which == Queue::control ? "control_pending_bytes" : "data_pending_bytes";
     }
     auto& jobs = queue(which);
     auto* held = bytes_for(which);
-    if (!refused) refused = jobs.size() >= job_limit || bytes > byte_limit || *held > byte_limit - bytes;
+    if (bytes > byte_limit) {
+      refused = true;
+      ++_too_large;
+      standing = too_large(bytes, setting, byte_limit);
+      warning = ("refused " + _routes->name(frame.message.type) + ": " + std::to_string(bytes) + " bytes is larger than the whole queue, " +
+                 std::string(setting) + " " + std::to_string(byte_limit) + "; raise it or send it in pieces");
+    }
+    if (!refused) refused = jobs.size() >= job_limit || *held > byte_limit - bytes;
     // A class's requests running or answered later are bounded too: a handler
     // that defers holds no worker, so the workers no longer bound them.
     const auto work = static_cast<size_t>(sched::work_class(frame.frame));
@@ -257,8 +276,9 @@ void RequestScheduler::submit(std::shared_ptr<const membership::NodeRecord> peer
       jobs.push_back(Job{std::move(peer), std::move(frame), std::move(reply), _time->now(), lease ? std::move(*lease) : sched::RetainedMemoryLedger::Lease{}});
     }
   }
+  if (!warning.empty()) _log.warn(warning);
   if (refused) {
-    if (reply) reply(overloaded());
+    if (reply) reply(standing ? std::move(*standing) : overloaded());
     return;
   }
   _changed.notify_all();
@@ -501,6 +521,7 @@ WorkStats RequestScheduler::stats() const {
     out.control_pending_bytes = _control_bytes;
     out.data_pending_bytes = _data_bytes;
     out.rejected = _rejected;
+    out.too_large = _too_large;
   }
   contract::Lock lock(_timing_mutex);
   out.frame_timings = _frame_timings;

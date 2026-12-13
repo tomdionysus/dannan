@@ -166,6 +166,10 @@ struct DANNAN_API Entry {
   EntryType type = EntryType::file;
   /// A file's bytes.
   uint64_t size = 0;
+  /// When it last changed, in nanoseconds since the Unix epoch, to the device's resolution (0.16.0):
+  /// st_mtim for the POSIX adapter, a fake's own clock for a fake. Equal sizes and times are no
+  /// proof that two contents are the same on a device whose times are coarse.
+  int64_t modified_ns = 0;
 };
 
 /// statvfs's view, in bytes.

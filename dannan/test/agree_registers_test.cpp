@@ -1344,7 +1344,7 @@ struct Alone {
     net::MessageType type{};
     net::Bytes payload;
     std::chrono::milliseconds deadline{};
-    std::function<void(std::optional<net::Bytes>, std::string)> done;
+    std::function<void(std::optional<net::Bytes>, Unanswered)> done;
   };
   struct Waiting {
     std::chrono::milliseconds after{};
@@ -1362,7 +1362,7 @@ struct Alone {
         agreement(
             io.get_executor(), node(1), node(9), Agreement::Table{1, std::move(genesis)},
             [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-                   std::function<void(std::optional<net::Bytes>, std::string)> done) {
+                   std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
               asked.push_back({to, type, std::move(payload), deadline, std::move(done)});
             },
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
@@ -1452,6 +1452,11 @@ struct Proposing : Alone {
     std::exchange(asked.at(i).done, {})(std::move(with), {});
     settle();
   }
+  // The `i`th call made is refused, handled now: for good, or as any call that brought no answer.
+  void refuse(size_t i, bool for_good) {
+    std::exchange(asked.at(i).done, {})(std::nullopt, Unanswered{"request of 9 bytes is larger than the whole queue (control_pending_bytes 8)", for_good});
+    settle();
+  }
   void expect_ended_at_the_deadline(bool unknown) const {
     ASSERT_TRUE(out);
     EXPECT_FALSE(out->committed);
@@ -1495,6 +1500,61 @@ TEST(PromiseLife, APromiseHandledPastTheCallsDeadlineEndsIt) {
   EXPECT_FALSE(proposing.out->committed);
   EXPECT_FALSE(proposing.out->unknown);
   EXPECT_NE(proposing.out->why.find("not committed within the deadline"), std::string::npos) << proposing.out->why;
+}
+
+// An accept larger than its acceptors will ever queue is refused the same however often it is sent: with every
+// answer in and too few left to commit it, the change ends with the reason, not at its deadline.
+TEST(TooLarge, AnAcceptEveryReplicaRefusesForGoodEndsTheChangeAtOnceTakenNowhere) {
+  Proposing proposing(300000ms);
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  proposing.refuse(3, true);
+  proposing.refuse(4, true);
+  EXPECT_FALSE(proposing.out) << "the third answer may yet say it was taken";
+  proposing.refuse(5, true);
+  ASSERT_TRUE(proposing.out);
+  EXPECT_FALSE(proposing.out->committed);
+  EXPECT_FALSE(proposing.out->unknown) << "refused everywhere, it was taken nowhere";
+  EXPECT_EQ(proposing.out->attempts, 1u);
+  EXPECT_NE(proposing.out->why.find("refused for good"), std::string::npos) << proposing.out->why;
+  EXPECT_NE(proposing.out->why.find("control_pending_bytes 8"), std::string::npos) << proposing.out->why;
+  EXPECT_EQ(proposing.out->why.find("within the deadline"), std::string::npos) << proposing.out->why;
+  EXPECT_EQ(proposing.count(net::message::agree_prepare), 3u) << "nothing is asked again";
+}
+
+// A replica whose answer was lost may have taken it: the change still ends at once, as unknown.
+TEST(TooLarge, AMajorityRefusingForGoodBesideALostAnswerEndsAsUnknown) {
+  Proposing proposing(300000ms);
+  proposing.promise();
+  proposing.refuse(3, true);
+  proposing.refuse(5, false);
+  ASSERT_FALSE(proposing.out);
+  proposing.refuse(4, true);
+  ASSERT_TRUE(proposing.out);
+  EXPECT_FALSE(proposing.out->committed);
+  EXPECT_TRUE(proposing.out->unknown);
+  EXPECT_NE(proposing.out->why.find("refused for good"), std::string::npos) << proposing.out->why;
+}
+
+// One replica refusing for good of three leaves a majority, which commits.
+TEST(TooLarge, ARefusalForGoodThatLeavesAMajorityCommits) {
+  Proposing proposing(300000ms);
+  proposing.promise();
+  proposing.refuse(3, true);
+  proposing.answer(4, encode(AcceptAnswer{}));
+  proposing.answer(5, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  EXPECT_TRUE(proposing.out->committed) << proposing.out->why;
+}
+
+// Answers that only failed are retried as before.
+TEST(TooLarge, ARefusalThatIsNotForGoodIsRetried) {
+  Proposing proposing(300000ms);
+  proposing.promise();
+  for (const size_t i : {3u, 4u, 5u}) proposing.refuse(i, false);
+  EXPECT_FALSE(proposing.out);
+  proposing.wake();
+  EXPECT_EQ(proposing.count(net::message::agree_prepare), 6u);
 }
 
 // The same wherever an accept would be sent: the caller may have acted on the answer already.

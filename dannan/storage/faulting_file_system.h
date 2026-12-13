@@ -21,8 +21,9 @@
 
 namespace dannan::storage {
 
-/// The FileSystem operations a fault can refuse, as bits. A File already open is never refused,
-/// as a real file's mode change leaves an open descriptor alone.
+/// The FileSystem operations a fault can refuse, as bits. A File already open is refused only by
+/// reading_files, as a real file's mode change leaves an open descriptor alone and a failing disk
+/// does not.
 enum Operations : uint32_t {
   /// open() for reading only.
   opening_to_read = 1u << 0,
@@ -52,8 +53,12 @@ enum Operations : uint32_t {
   writing = opening_to_write | renaming | linking | removing | making_directories,
   /// What a directory without read and search permission refuses besides: every look inside.
   reading = opening_to_read | listing | stating,
-  /// All of them.
+  /// All of them but reading_files.
   every_operation = (1u << 12) - 1,
+  /// read_at() on a File this opened, once the read reaches past Fault::from_offset: a disk that
+  /// fails part way through a file (0.16.0). Not in every_operation, so a fault armed for every
+  /// operation still leaves open files to be read, as before.
+  reading_files = 1u << 12,
 };
 
 /// One refusal: each operation in `operations` on a path at or under `under` fails with `code`
@@ -66,11 +71,15 @@ struct DANNAN_API Fault {
   uint32_t operations = every_operation;
   /// The errno it fails with.
   int code = EIO;
+  /// For reading_files: a read is refused once it reaches past this offset (offset + size greater
+  /// than it); one wholly before it passes.
+  uint64_t from_offset = 0;
 };
 
 /// Passes every call to `inner` unless an armed fault refuses it. Paths are compared lexically,
 /// component by component, after lexically_normal(): `a/b` is under `a`, `ab` is not. Faults may
-/// be armed and cleared from any thread while the file system is in use. Thread-safe.
+/// be armed and cleared from any thread while the file system is in use. Thread-safe. The files it
+/// opens refer to it, and do not outlive it.
 class DANNAN_API FaultingFileSystem final : public FileSystem {
  public:
   /// `inner` outlives this.
@@ -100,8 +109,10 @@ class DANNAN_API FaultingFileSystem final : public FileSystem {
     uint64_t handle;
     Fault fault;
   };
-  // The first armed fault refusing `operation` on `path`, as the error, or none.
-  std::optional<Error> refused(uint32_t operation, const char* name, const Path& path) const;
+  class FaultingFile;
+  // The first armed fault refusing `operation` on `path`, as the error, or none; for reading_files,
+  // only one whose from_offset the read reaching `end` passes.
+  std::optional<Error> refused(uint32_t operation, const char* name, const Path& path, uint64_t end = 0) const;
 
   FileSystem& _inner;
   mutable contract::Mutex _mutex;

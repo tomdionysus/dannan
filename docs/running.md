@@ -19,3 +19,23 @@ across calls charges them to the same budget through `Context::budget()`:
 - a buffer is charged for as long as its lease lives.
 
 The budget then bounds how many large buffers are alive at once.
+
+## Queues are shares of the budget
+
+One ledger per node, `cluster.memory_bytes` (768 MiB by default), is what the node may hold. The
+scheduler's queues (`net::ServerLimits`) are shares of it, not memory of their own: every queued
+request leases its bytes from the ledger, so the queues' bounds may add up to more than the
+budget, and a full ledger refuses work (503, try later) before any queue is full.
+
+Each queue's byte bound is set to hold the largest message its class may carry, so a legitimate
+message always fits. The defaults:
+- control and DATA, 256 MiB each, and the ordered queue, 256 MiB with a quarter kept for control
+  work: each at least `SessionLimits::max_message_bytes` (128 MiB);
+- fast control (health and membership), 32 MiB: at least a whole roster, `RosterLimits::max_bytes`
+  (16 MiB).
+
+A queue too full for a request just now refuses it to try later (503). A request larger than its
+queue could ever hold is refused for good (413, `too_large`), with a WARN naming the setting and
+its bound, and counted in `WorkStats::too_large`: the sender's agreement ends the change at once
+with that reason. Between nodes set alike this cannot happen, because the node refuses at startup
+a queue set below the message it must hold, naming the setting.
