@@ -266,6 +266,13 @@
   change function ran past it, and commit after its caller had been told it was not committed. The
   deadline is read again before each accept is sent. A process stopped between that reading and the
   send can still send late: a caller that must not have its change applied later uses an operation id.
+- Fixed, data corruption, from 0.10.0 to 0.14.2: a change that is not repeatable and sends deltas could be
+  applied twice. An acceptor that cannot apply a delta asks for the names whole, and its asking was counted
+  as a refusal, though the whole value is sent after it. If that acceptor took the whole value, its answer
+  was lost, and every other acceptor refused (a higher promise), the change counted as taken nowhere, and a
+  retry applied it again on top. An acceptor sent the whole value is now settled only by that accept's own
+  answer, so the retry finds the change in the value it reads and commits it once. Repeatable changes, and
+  changes that send no deltas, were never affected.
 - Fixed: `agree::AppliedWindow` could let an operation be applied twice. It took a retry of an id it
   had dropped as new, so nodes' clocks apart by its horizon (120 s), or a retry that late, were
   enough. It now remembers the spans of issue times it dropped and refuses an id it does not hold

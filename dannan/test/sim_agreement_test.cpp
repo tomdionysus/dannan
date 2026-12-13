@@ -2975,5 +2975,104 @@ TEST(Simulation, ASeedReplaysExactly) {
   EXPECT_EQ(first.violation, again.violation);
 }
 
+// An acceptor that asks for a change's names whole, is sent them, takes them and whose answer is
+// lost, while every other acceptor refuses: the change may be in that acceptor's value, so a retry
+// does not lay it again on top. It finds the change in the value it reads, and commits.
+void asked_whole_then_taken(bool repeatable) {
+  World world(618);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const agree::Name name{'w'};
+  // An append, sent as a delta to every acceptor that holds its base.
+  const auto append = [repeatable](uint8_t byte) {
+    return agree::Change([byte, repeatable](std::span<const std::optional<agree::Bytes>> current) {
+      agree::Bytes value = current[0].value_or(agree::Bytes{});
+      value.push_back(byte);
+      return agree::Changed{{value}, {}, {agree::Bytes{byte}}, repeatable};
+    });
+  };
+  const agree::Change read = [](std::span<const std::optional<agree::Bytes>> current) {
+    return agree::Changed{{current.begin(), current.end()}, current[0].value_or(agree::Bytes{}), {}, true};
+  };
+  const auto start = [&](size_t at, agree::Change change, std::optional<agree::Outcome>& out) {
+    cluster.agreement(at).change(Cluster::space, counter_slot, {name}, cluster.ids(), Cluster::genesis_version, std::move(change), {}, 5000ms,
+                                 world.io.get_executor(), [&out](agree::Outcome outcome) { out = std::move(outcome); });
+  };
+  std::optional<agree::Outcome> first;
+  start(0, append('v'), first);
+  ASSERT_TRUE(world.run_until([&] { return first.has_value(); }, 5'000'000));
+  ASSERT_TRUE(first->committed) << first->why;
+  world.run_until([] { return false; }, 200'000);
+
+  // Node 2's store cannot apply a delta: it asks for the name whole. Node 1 proposes; at the first other
+  // promise, before its accept goes, another proposer promises above it at nodes 0 and 1, and goes: both
+  // refuse that accept, node 1's own at once. Node 2 takes it whole, and its answer is lost; then node 1 is
+  // cut off from node 0, so a retry's majority holds node 2.
+  cluster.store(2).refuse_deltas = true;
+  agree::Prepare above;
+  above.set = cluster.genesis();
+  above.slot = counter_slot;
+  above.ballot = agree::Ballot{1'000'000, cluster.id(0), {}};
+  above.names = {name};
+  const net::Message higher{net::message::agree_prepare,
+                            agree::encode(agree::PrepareMessage{Cluster::space, above, agree::table_fingerprint(Cluster::slots, cluster.genesis())}),
+                            {}};
+  size_t higher_promised = 0;
+  bool asked_whole = false;
+  size_t refused = 0;
+  cluster.altered = [&](size_t to, net::MessageType type, net::Bytes answer) {
+    if (type == net::message::agree_prepare && higher_promised == 0 && !agree::decode_prepare_answer(answer).refused)
+      for (const size_t at : {0, 1}) {
+        const auto count = [&higher_promised](net::Message m) {
+          if (!net::refusal_of(m) && !agree::decode_prepare_answer(m.payload).refused) ++higher_promised;
+        };
+        if (auto now = cluster.agreement(at).serve_request(cluster.id(0), higher, count)) count(std::move(*now));
+      }
+    if (type == net::message::agree_accept) {
+      const auto decoded = agree::decode_accept_answer(answer);
+      if (to == 2 && !asked_whole && !decoded.need_whole.empty()) {
+        asked_whole = true;
+        cluster.block(2, 1);
+      }
+      if (to == 0 && decoded.refused) ++refused;
+    }
+    return answer;
+  };
+  std::optional<agree::Outcome> appended;
+  start(1, append('x'), appended);
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        const auto held = cluster.store(2).state(counter_slot, name);
+        return refused == 1 && held && held->value == agree::Bytes{'v', 'x'};
+      },
+      5'000'000))
+      << "node 2 took the whole accept, and node 0 refused it";
+  EXPECT_EQ(higher_promised, 2u);
+  ASSERT_TRUE(asked_whole);
+  ASSERT_FALSE(appended) << appended->why;
+  cluster.unblock_all();
+  cluster.block(1, 0);
+  cluster.block(0, 1);
+  ASSERT_TRUE(world.run_until([&] { return appended.has_value(); }, 10'000'000));
+  EXPECT_EQ(refused, 1u);
+  EXPECT_TRUE(appended->committed) << appended->why;
+  EXPECT_FALSE(appended->unknown) << appended->why;
+  cluster.altered = nullptr;
+  cluster.unblock_all();
+  cluster.store(2).refuse_deltas = false;
+  world.run_until([] { return false; }, 200'000);
+
+  std::optional<agree::Outcome> after;
+  start(0, read, after);
+  ASSERT_TRUE(world.run_until([&] { return after.has_value(); }, 5'000'000));
+  ASSERT_TRUE(after->committed) << after->why;
+  EXPECT_EQ(after->result, (agree::Bytes{'v', 'x'})) << "the append was applied " << (after->result.size() - 1) << " times";
+}
+
+// A change that is not repeatable is applied at most once.
+TEST(Simulation, AnAcceptTakenAfterItWasAskedWholeIsNotAppliedTwice) { asked_whole_then_taken(false); }
+
+// A repeatable one too, and it still commits: being asked whole does not make an outcome unknown.
+TEST(Simulation, ARepeatableAcceptTakenAfterItWasAskedWholeStillCommits) { asked_whole_then_taken(true); }
+
 }  // namespace
 }  // namespace dannan::test::sim
