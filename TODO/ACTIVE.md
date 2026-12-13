@@ -493,6 +493,12 @@ once they are on apt.
 
 ## Decisions
 
+- **The HTTP server guards each handler call; run_io stays the last line (the coordinating session, 2026-12-13).**
+  Reason: a handler's throw as it starts is one request's fault, and every hosted system (Ilmarinen, Mimir's dashboard,
+  Manannan's admin, Aonbharr) ended its node on it. Before the answer has begun it is a 500; after, the connection is
+  aborted; either is ERROR with method, path and what(), and counted. Later callbacks are not wrapped one by one;
+  run_io logs anything else before the process ends. Both go on one branch: one subject, one red and one green run.
+
 - **A request larger than its queue's whole bound is refused as 413 too_large, and no default queue is below what
   a default session accepts (the coordinating session, 2026-12-13).** Reason: such a request can never be served,
   so "overloaded, try later" made every large commit retry to its deadline and fail as a bare "not committed".
