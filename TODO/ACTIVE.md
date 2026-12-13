@@ -220,25 +220,26 @@ questions when you need to. Commit and push as required.").**
 - **0.15.0 gate reruns (agreed with the coordinating session):**
   1. Hosted run 49099695886 on 0a773af9: CANCELLED by notes pushes (asan both, tsan, coverage); does not count.
   2. Hosted run 49101082069 on 2ee8010d: tsan x86-64 1961/2/0; every other test job 1963/0/0; abi, package, docs, check
-     green. Sent to the coordinating session. The two LevelZero `*IsTheNodesTime` tests ran out their waits: a level-0 fault
-     from before 0.11.0 (e797fe82, 3f8773e5). An end learns its session closed only from a failed read (paths.cpp:700-705),
-     and `Pump::read()` issues none while 32 chunks are unanswered (paths.cpp:696). A chunk lost toward B stops B's credit, so a
-     close after A's window fills is never seen: no counted close, and the hub's circuit is pinned. CORRECTION still to send: the
-     callback at paths.cpp:1336 is adopt's handshake outcome (client.h:272-275), not a session-ended callback; neither side has one.
-  3. The -fsigned-char whole suite once on build-3 from 2ee8010d's tree: running; 1963 expected; send its count anyway.
-- **In progress: the level-0 mend in 0.15.0 (the coordinating session's ruling)**, branch `fix/window-close`, worktree
-  `build/wt-window`, from 2ee8010d. Written, uncommitted, not yet built: the forced tests
-  `LevelZero.AnEndHeldByItsWindowClosesWhenItsSessionDoesAtTheRelay` and `...AtTheFarEnd`. The fixture `LostChunk` records the
-  highest of A's chunks to reach the relay. The test waits until it is 64 + 32 - 1 = 95 (A blocked by its window), then closes.
-  Expected red on 2ee8010d. The mend proposed, to send with the correction before writing it: the pump keeps one read open while
-  blocked by its window, the chunk parked and not sent past the window. On end-of-file with chunks that cannot go, it waits the
-  finish bound for credit, then closes with its exact count of chunks taken. Then the input read, one hosted run and the
-  signed-char suite on the mend.
-- **Next, in order:** the forced tests red (all four Pis were full at 11:4xZ; build-3's claim is still on the signed-char run);
-  the correction and mend design to the coordinating session; the mend; push the local notes commits (859cff2f, c7905131,
-  740bae40, 748124d7, and this one) once no gate run is open; the 0.14.3 question; the tag, the packages and the signing alert.
-  After 0.15.0 these go: the worktrees `build/wt-floor`, `build/wt-whole`, `build/red87` and `build/wt-window`, and the
-  branches `fix/floor-kept`, `fix/whole-taken`, `fix/whole-marked`, `fix/window-close` and `fix/move-high-bytes`.
+     green. The two LevelZero `*IsTheNodesTime` tests ran out their waits (about 30 s, no race reported; the hub kept one circuit).
+     Read as a level-0 fault from before 0.11.0 (e797fe82, 3f8773e5): an end learns its session closed only from a failed read
+     (paths.cpp:700-705), and `Pump::read()` issues none while 32 chunks are unanswered, so a close after a lost chunk fills A's
+     window is never seen. Neither side has a session-ended callback (the correction is sent and accepted).
+  3. The -fsigned-char whole suite once on build-3 from 2ee8010d's tree: 1963 of 1963. Sent to the coordinating session.
+- **In progress: the level-0 mend in 0.15.0**, branch `fix/window-close`, worktree `build/wt-window`, from 2ee8010d, not pushed:
+  447f2ea9 and 7aaf3bf3, three forced tests (`LevelZero.AnEndHeldByItsWindow*`: close at the relay, at the far end, and with three
+  windows of chunks still to write); d6722ed5, the mend in the coordinating session's shape (see Decisions): held by its window, the
+  pump waits for credit up to `finish_wait` on the node's time, restarted by any credit, then drains and closes with `_taken` exact.
+  **Finding, 2026-12-13 11:43Z (build-3, once each): the three forced tests PASS on 2ee8010d's code**, so they do not force the fault.
+  With the mend, all 31 `LevelZero.*` tests pass, the two `*IsTheNodesTime` tests untouched. Not yet sent. Before anything else: find
+  how the end closes in the forced tests without the mend (the route close may reach it another way), make the test hold it as the
+  tsan run did, and see it red. Then the input read (done for d6722ed5: nothing new is decoded; a far end that withholds credit now
+  ends the circuit after the bound, where it pinned it before), the squash, one hosted run and the signed-char suite.
+- **Next, in order:** the red test above; the squash onto develop and the push of the local notes commits (859cff2f, c7905131,
+  740bae40, 748124d7, e31605ad and this one), then no develop push while that gate run is open; the 0.14.3 question; the tag, the
+  packages and the signing alert. After 0.15.0 these go: the worktrees `build/wt-floor`, `build/wt-whole`, `build/red87` and
+  `build/wt-window`, and the branches `fix/floor-kept`, `fix/whole-taken`, `fix/whole-marked`, `fix/window-close` and
+  `fix/move-high-bytes`. To tell the coordinating session: an earlier slip, a push with the origin/* refspec to the forge made a
+  branch named HEAD there, deleted at once.
 - **No push to develop while a gate run is open (2026-12-13):** `ci.yml`'s concurrency group cancels in-progress runs per ref; notes
   pushes cancelled the 0.15.0 gate run on 0a773af9 (asan, tsan, coverage). Its rerun is 49101082069 on 2ee8010d. 0.16.0's first CI
   change: `cancel-in-progress` false for refs/heads/develop (the coordinating session asked that a notes push never cancel the gate).
@@ -620,6 +621,11 @@ once they are on apt.
 - **The level-0 pinned circuit is mended in 0.15.0 (the coordinating session, 2026-12-13):** a pair that passes or fails by timing
   is a flaky test, a gate with a red job has not passed, and a circuit pinned until a route dies is a liveness fault in the bottom
   layer. Order: a forced test red on 2ee8010d, the mend, the input read, one hosted run and the signed-char suite on the mend.
+- **The level-0 mend's shape (the coordinating session, 2026-12-13):** not a parked read at end-of-file alone, since a session with
+  more than one chunk queued ahead of its end parks one and stops again. Whenever the pump is held by its window, it waits for credit
+  up to `finish_wait` on the node's time, restarted by any credit; if none comes it closes with its count exact, at end-of-file or not.
+  A far end that pays no credit for the finish bound is already a dead circuit; one that pays slowly is never cut. The parked chunk is
+  left out. A third forced test, with two or more windows still to read, is owed and written (7aaf3bf3).
 - **SimNetwork hold and release by message type is 0.16.0's first item (the coordinating session, 2026-12-13):** it is the seam that seed
   loops stood in for; 0.15.0 takes no new feature.
 - **Work resumes, and order 87 lands without another word (2026-12-13):** the maintainer, in this session, ended the stop of 2026-12-11;
