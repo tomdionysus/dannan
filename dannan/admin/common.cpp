@@ -65,7 +65,10 @@ Common::Common(CommonOptions options, Api& api, const contract::TimeSource& time
                                                  {"name", principal.name ? json::value(json::string(*principal.name)) : json::value(nullptr)},
                                                  {"scopes", std::move(scopes)}});
   });
-  api.add(http::Verb::get, "/api/v1/cluster", read, [this](std::shared_ptr<Call> call) { this->cluster(call); });
+  RouteOptions listed;
+  listed.summary = "the cluster's members, a list";
+  listed.list = _spec.schema();
+  api.add(http::Verb::get, "/api/v1/cluster", read, [this](std::shared_ptr<Call> call) { this->cluster(call); }, std::move(listed));
   api.add(http::Verb::get, "/api/v1/node", read, [this](std::shared_ptr<Call> call) {
     json::array found;
     for (const auto& check : _checks())

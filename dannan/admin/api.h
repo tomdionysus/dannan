@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/admin/list_schema.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/contract/time_wait.h"
@@ -112,8 +113,10 @@ DANNAN_API std::string etag_of(const crypto::Hash& hash, std::span<const uint8_t
 
 /// The kit's settings (`admin.*`), each with a default no legitimate use meets.
 struct DANNAN_API ApiOptions {
-  /// The service's name: the realm of a 401's challenge.
+  /// The service's name: the realm of a 401's challenge, and the OpenAPI document's title.
   std::string service;
+  /// The service's version: the OpenAPI document's `info.version`.
+  std::string version;
   /// The origins CORS answers; none by default.
   std::vector<std::string> cors_origins;
   /// A route's deadline unless it sets its own.
@@ -150,6 +153,9 @@ struct DANNAN_API RouteOptions {
   bool stream = false;
   /// One line for the OpenAPI document.
   std::string summary;
+  /// A list route: its fields and default order, which the OpenAPI document names as the route's `sort`,
+  /// `filter[...]` and `q`. add_list sets it; a route that wraps its page sets it itself.
+  std::optional<ListSchema> list;
 };
 
 class Api;
@@ -256,7 +262,8 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
 /// A route's handler: given each call that passed the checks.
 using Handler = std::function<void(std::shared_ptr<Call>)>;
 
-/// The admin API: routes, each with its scope, behind one Verifier, on one http::Router. Every answer,
+/// The admin API: routes, each with its scope, behind one Verifier, on one http::Router. It adds its own
+/// `GET /api/v1/openapi.json` at `<service>:read`, which answers openapi(). Every answer,
 /// the kit's own included, carries `Vary: Origin`, and the CORS fields for an allowed origin; every
 /// answer to a path under `/api/v1/`, `/health` or `/ready` carries `Cache-Control: no-store`.
 ///
@@ -304,8 +311,13 @@ class DANNAN_API Api {
     std::string scope;     ///< the scope; empty for an open route
     RouteOptions options;  ///< its settings
   };
-  /// Every route added, in order.
+  /// Every route added, in order, the OpenAPI document's own first.
   const std::vector<Added>& added() const noexcept { return _added; }
+  /// The OpenAPI 3.1 document of every route added: each path and method, its summary, its scope as the
+  /// bearer scheme's, its path captures, a list's paging, sort, filters and q, and the kit's settings for
+  /// it as `x-tir-` fields (deadline, body bound, step-up, stream). Made from added(), so it cannot drift
+  /// from the routes. Waits on nothing.
+  json::object openapi() const;
   /// The service's name, as ApiOptions gave it: a route's scopes are `<service>:<what>`.
   const std::string& service() const noexcept { return _options.service; }
 

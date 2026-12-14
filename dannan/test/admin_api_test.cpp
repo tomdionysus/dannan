@@ -878,13 +878,17 @@ TEST(AdminApi, AddedRoutesAreListedForTheOpenApiDocument) {
     options.summary = "health";
     api.open(http::Verb::get, "/health", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::ok); }, options);
   });
+  // The kit's own OpenAPI route first, at the service's read scope.
   const auto& added = served.api->added();
-  ASSERT_EQ(added.size(), 2u);
-  EXPECT_EQ(added[0].pattern, "/api/v1/things");
+  ASSERT_EQ(added.size(), 3u);
+  EXPECT_EQ(added[0].method, http::Verb::get);
+  EXPECT_EQ(added[0].pattern, "/api/v1/openapi.json");
   EXPECT_EQ(added[0].scope, "lir:read");
-  EXPECT_EQ(added[1].method, http::Verb::get);
-  EXPECT_EQ(added[1].scope, "");
-  EXPECT_EQ(added[1].options.summary, "health");
+  EXPECT_EQ(added[1].pattern, "/api/v1/things");
+  EXPECT_EQ(added[1].scope, "lir:read");
+  EXPECT_EQ(added[2].method, http::Verb::get);
+  EXPECT_EQ(added[2].scope, "");
+  EXPECT_EQ(added[2].options.summary, "health");
 }
 
 TEST(AdminApi, AnEmptyScopeIsRefused) {
@@ -939,6 +943,244 @@ TEST(AdminApi, AListRouteAnswersItsPageWithTheApisPageSizesAndRefusesABadQuery) 
   answer = ask(served, request("GET", "/api/v1/down", bearer("reader")));
   EXPECT_EQ(answer.result(), http::Status::service_unavailable);
   EXPECT_EQ(code_of(answer), "unavailable");
+}
+
+// --- The OpenAPI document -----------------------------------------------------
+
+struct Row {
+  std::string id;
+  std::string state;
+  int64_t count = 0;
+  int64_t seen_unix_ms = 0;
+  bool on = false;
+};
+
+ListSpec<Row> rows_spec() {
+  using F = ListSpec<Row>::Field;
+  return ListSpec<Row>(
+      {
+          F{ListField("id", FieldKind::string, {}, true), [](const Row& r) -> FieldValue { return r.id; }},
+          F{ListField("state", FieldKind::enumeration, {"up", "down"}), [](const Row& r) -> FieldValue { return r.state; }},
+          F{ListField("count", FieldKind::number), [](const Row& r) -> FieldValue { return r.count; }},
+          F{ListField("seen_unix_ms", FieldKind::time), [](const Row& r) -> FieldValue { return r.seen_unix_ms; }},
+          F{ListField("on", FieldKind::boolean), [](const Row& r) -> FieldValue { return r.on; }},
+      },
+      [](const Row& r) { return r.id; }, [](const Row& r) { return json::value(json::object{{"id", r.id}}); }, "state,id");
+}
+
+json::object document_of(Served& served) {
+  const auto answer = ask(served, request("GET", "/api/v1/openapi.json", bearer("reader")));
+  EXPECT_EQ(answer.result(), http::Status::ok);
+  EXPECT_EQ(answer[bhttp::field::content_type], "application/json");
+  EXPECT_EQ(answer[bhttp::field::cache_control], "no-store");
+  const auto body = json::parse(answer.body());
+  if (!body || !body->is_object()) {
+    ADD_FAILURE() << "no document: " << answer.body();
+    return {};
+  }
+  return body->as_object();
+}
+
+const json::value* at(const json::value& from, std::initializer_list<std::string_view> path) {
+  const json::value* here = &from;
+  for (const auto key : path) {
+    if (!here->is_object()) return nullptr;
+    here = here->as_object().if_contains(key);
+    if (!here) return nullptr;
+  }
+  return here;
+}
+
+std::vector<std::string> keys_of(const json::value* object) {
+  std::vector<std::string> out;
+  if (object && object->is_object())
+    for (const auto& [key, value] : object->as_object()) out.emplace_back(key);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+// The parameters of an operation, by name, as `<in>:<name>`.
+std::vector<std::string> parameters_of(const json::value* operation) {
+  std::vector<std::string> out;
+  const auto* list = operation ? at(*operation, {"parameters"}) : nullptr;
+  if (list && list->is_array())
+    for (const auto& one : list->as_array()) out.push_back(std::string(one.at("in").as_string()) + ":" + std::string(one.at("name").as_string()));
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+const json::value* parameter(const json::value* operation, std::string_view name) {
+  const auto* list = operation ? at(*operation, {"parameters"}) : nullptr;
+  if (!list || !list->is_array()) return nullptr;
+  for (const auto& one : list->as_array())
+    if (one.at("name").as_string() == name) return &one;
+  return nullptr;
+}
+
+TEST(AdminApi, TheOpenApiDocumentDescribesEveryRouteAsAdded) {
+  const auto spec = rows_spec();
+  VectorSource<Row> source(spec, [] { return std::vector<Row>{}; });
+  ApiOptions options;
+  options.version = "1.2.3";
+  Served served(
+      [&](Api& api) {
+        RouteOptions summarised;
+        summarised.summary = "one thing";
+        api.add(http::Verb::get, "/api/v1/things/{id}", "lir:read", [](std::shared_ptr<Call>) {}, summarised);
+        RouteOptions stepped;
+        stepped.acr_values = {"phr", "phrh"};
+        stepped.max_age = 300s;
+        stepped.deadline = 90s;
+        stepped.body_bytes = 4096;
+        api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [](std::shared_ptr<Call>) {}, stepped);
+        RouteOptions streamed;
+        streamed.stream = true;
+        api.add(http::Verb::get, "/api/v1/events", "lir:read", [](std::shared_ptr<Call>) {}, streamed);
+        api.open(http::Verb::get, "/files/{rest...}", [](std::shared_ptr<Call>) {});
+        add_list(api, "/api/v1/rows", "lir:read", spec, source);
+      },
+      options);
+  const json::value document = document_of(served);
+
+  EXPECT_EQ(document.at("openapi"), "3.1.0");
+  EXPECT_EQ(document.at("info").at("title"), "lir");
+  EXPECT_EQ(document.at("info").at("version"), "1.2.3");
+  const auto* scheme = at(document, {"components", "securitySchemes", "bearer"});
+  ASSERT_NE(scheme, nullptr);
+  EXPECT_EQ(scheme->at("type"), "http");
+  EXPECT_EQ(scheme->at("scheme"), "bearer");
+
+  // Every route, a rest capture named as OpenAPI names it, the document's own included.
+  EXPECT_EQ(keys_of(at(document, {"paths"})),
+            (std::vector<std::string>{"/api/v1/events", "/api/v1/openapi.json", "/api/v1/rows", "/api/v1/things/{id}", "/files/{rest}"}));
+  EXPECT_EQ(keys_of(at(document, {"paths", "/api/v1/things/{id}"})), (std::vector<std::string>{"get", "put"}));
+
+  // The scope as the bearer scheme's; an open route needs nothing.
+  const auto* get_thing = at(document, {"paths", "/api/v1/things/{id}", "get"});
+  ASSERT_NE(get_thing, nullptr);
+  EXPECT_EQ(get_thing->at("summary"), "one thing");
+  EXPECT_EQ(get_thing->at("security"), json::parse(R"([{"bearer":["lir:read"]}])").value());
+  EXPECT_EQ(parameters_of(get_thing), (std::vector<std::string>{"path:id"}));
+  EXPECT_EQ(parameter(get_thing, "id")->at("required"), true);
+  EXPECT_EQ(at(document, {"paths", "/api/v1/openapi.json", "get", "security"})->as_array(), json::parse(R"([{"bearer":["lir:read"]}])").value().as_array());
+  const auto* files = at(document, {"paths", "/files/{rest}", "get"});
+  ASSERT_NE(files, nullptr);
+  EXPECT_TRUE(files->at("security").as_array().empty());
+  EXPECT_EQ(parameters_of(files), (std::vector<std::string>{"path:rest"}));
+
+  // The kit's settings for each route: the defaults, or the route's own.
+  EXPECT_EQ(get_thing->at("x-tir-deadline-ms"), 30000);
+  EXPECT_EQ(get_thing->at("x-tir-body-bytes"), 1024 * 1024);
+  EXPECT_EQ(get_thing->as_object().count("x-tir-step-up"), 0u);
+  const auto* put_thing = at(document, {"paths", "/api/v1/things/{id}", "put"});
+  ASSERT_NE(put_thing, nullptr);
+  EXPECT_EQ(put_thing->at("security"), json::parse(R"([{"bearer":["lir:things.write"]}])").value());
+  EXPECT_EQ(put_thing->at("x-tir-deadline-ms"), 90000);
+  EXPECT_EQ(put_thing->at("x-tir-body-bytes"), 4096);
+  EXPECT_EQ(put_thing->at("x-tir-step-up"), json::parse(R"({"acr_values":["phr","phrh"],"max_age_s":300})").value());
+
+  // A stream says so, and answers text/event-stream.
+  const auto* events = at(document, {"paths", "/api/v1/events", "get"});
+  ASSERT_NE(events, nullptr);
+  EXPECT_EQ(events->at("x-tir-stream"), true);
+  EXPECT_NE(at(*events, {"responses", "200", "content", "text/event-stream"}), nullptr);
+  EXPECT_EQ(get_thing->as_object().count("x-tir-stream"), 0u);
+
+  // Every answer may be the contract's error.
+  EXPECT_EQ(at(*get_thing, {"responses", "default", "content", "application/json", "schema", "$ref"})->as_string(), "#/components/schemas/Error");
+}
+
+TEST(AdminApi, TheOpenApiDocumentNamesEachListsFieldsAndPaging) {
+  const auto spec = rows_spec();
+  VectorSource<Row> source(spec, [] { return std::vector<Row>{}; });
+  using F = ListSpec<Row>::Field;
+  const ListSpec<Row> untexted(
+      {F{ListField("id"), [](const Row& r) -> FieldValue { return r.id; }}}, [](const Row& r) { return r.id; },
+      [](const Row& r) { return json::value(json::string(r.id)); });
+  VectorSource<Row> untexted_source(untexted, [] { return std::vector<Row>{}; });
+  ApiOptions options;
+  options.page_ceiling = 500;
+  options.page_default = 20;
+  Served served(
+      [&](Api& api) {
+        add_list(api, "/api/v1/rows", "lir:read", spec, source);
+        add_list(api, "/api/v1/plain", "lir:read", untexted, untexted_source);
+      },
+      options);
+  const json::value document = document_of(served);
+
+  // Paging, the sort, q for a list with a text field, a filter for each field and a range for each number
+  // and time.
+  const auto* rows = at(document, {"paths", "/api/v1/rows", "get"});
+  ASSERT_NE(rows, nullptr);
+  EXPECT_EQ(parameters_of(rows), (std::vector<std::string>{
+                                     "query:cursor",
+                                     "query:filter[count]",
+                                     "query:filter[count][gt]",
+                                     "query:filter[count][gte]",
+                                     "query:filter[count][lt]",
+                                     "query:filter[count][lte]",
+                                     "query:filter[id]",
+                                     "query:filter[on]",
+                                     "query:filter[seen_unix_ms]",
+                                     "query:filter[seen_unix_ms][gt]",
+                                     "query:filter[seen_unix_ms][gte]",
+                                     "query:filter[seen_unix_ms][lt]",
+                                     "query:filter[seen_unix_ms][lte]",
+                                     "query:filter[state]",
+                                     "query:limit",
+                                     "query:q",
+                                     "query:sort",
+                                 }));
+  EXPECT_EQ(parameter(rows, "limit")->at("schema"), json::parse(R"({"type":"integer","minimum":1})").value());
+  EXPECT_EQ(parameter(rows, "filter[count][gt]")->at("schema").at("type"), "number");
+  EXPECT_EQ(parameter(rows, "filter[seen_unix_ms][lte]")->at("schema").at("type"), "integer");
+
+  // The list itself, as the console builds its screen from: each field's kind, an enumeration's order,
+  // which q searches, the default order and the page sizes.
+  EXPECT_EQ(rows->at("x-tir-list"), json::parse(R"({
+    "fields": [
+      {"name":"id","kind":"string","text":true},
+      {"name":"state","kind":"enumeration","values":["up","down"],"text":false},
+      {"name":"count","kind":"number","text":false},
+      {"name":"seen_unix_ms","kind":"time","text":false},
+      {"name":"on","kind":"boolean","text":false}
+    ],
+    "default_sort": "state,id",
+    "page_default": 20,
+    "page_ceiling": 500
+  })")
+                                        .value());
+  EXPECT_EQ(at(*rows, {"responses", "200", "content", "application/json", "schema", "$ref"})->as_string(), "#/components/schemas/Page");
+  ASSERT_NE(at(document, {"components", "schemas", "Page"}), nullptr);
+  ASSERT_NE(at(document, {"components", "schemas", "Error"}), nullptr);
+
+  // No text field: no q.
+  const auto* plain = at(document, {"paths", "/api/v1/plain", "get"});
+  ASSERT_NE(plain, nullptr);
+  EXPECT_EQ(parameters_of(plain), (std::vector<std::string>{"query:cursor", "query:filter[id]", "query:limit", "query:sort"}));
+  EXPECT_EQ(plain->at("x-tir-list").at("default_sort"), "id");
+}
+
+TEST(AdminApi, TheOpenApiDocumentNeedsTheServicesReadScope) {
+  Served served(things);
+  served.verifier.known["writer-only"] = resolved({"lir:things.write"});
+  EXPECT_EQ(code_of(ask(served, request("GET", "/api/v1/openapi.json"))), "unauthorized");
+  EXPECT_EQ(code_of(ask(served, request("GET", "/api/v1/openapi.json", bearer("writer-only")))), "forbidden");
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/openapi.json", bearer("reader"))).result(), http::Status::ok);
+}
+
+TEST(AdminApi, AListAddedByAddListAnswersItsPagesAndCarriesItsSchema) {
+  const auto spec = rows_spec();
+  VectorSource<Row> source(spec, [] { return std::vector<Row>{{"b", "down"}, {"a", "up"}, {"c", "up"}}; });
+  Served served([&](Api& api) { add_list(api, "/api/v1/rows", "lir:read", spec, source); });
+  const auto answer = ask(served, request("GET", "/api/v1/rows", bearer("reader")));
+  EXPECT_EQ(answer.result(), http::Status::ok);
+  EXPECT_EQ(json::parse(answer.body()).value(), json::parse(R"({"items":[{"id":"a"},{"id":"c"},{"id":"b"}],"next":null})").value());
+  const auto& added = served.api->added().back();
+  ASSERT_TRUE(added.options.list.has_value());
+  EXPECT_EQ(added.options.list->default_sort, "state,id");
+  EXPECT_EQ(added.options.list->fields.size(), 5u);
 }
 
 }  // namespace

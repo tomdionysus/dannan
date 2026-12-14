@@ -97,7 +97,18 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     `ManyExchangesEndedByTheirIdleDeadline...` and `AnExchangeWithNoProgressForItsIdleDeadlineIsClosed` hung
     rather than failed under that mutation; `Client::ended()` is now bounded at 10 s, and both fail in 10 s under
     it. Suite 2173/2173 (build-2, release).
-  - Next, each test-first: OpenAPI (in hand), `TokenVerifier`, the `dannan-admin token` tool. Then land:
+  - OpenAPI landed on the branch: `admin/list_schema.h` now holds FieldKind, ListField, ListSchema and
+    check() (lists.h includes it); `RouteOptions::list` (the route's ListSchema), `ApiOptions::version`
+    (info.version); `add_list()` in lists.h adds a page() route carrying its schema; the Api adds `GET
+    /api/v1/openapi.json` at `<service>:read` itself in its constructor (first in added()), answering
+    `Api::openapi()`: OpenAPI 3.1, the bearer scheme with each route's scope, path captures (`{rest...}` as
+    `{rest}`), a list's limit/cursor/sort/q/filter[f]/filter[f][gt|gte|lt|lte] and `x-tir-list` (fields, kinds,
+    enum values, text, default sort, page sizes), `x-tir-deadline-ms`, `x-tir-body-bytes`, `x-tir-step-up`,
+    `x-tir-stream`; components Error and Page. Common's cluster and DannanRoutes' members (add_list) and peers
+    carry their schemas, with summaries. Tests: 5 in AdminApi (one is the reworked added() test), 1 in AdminCommon,
+    1 in AdminDannanRoutes; red 6 of 7 on a stub (the add_list test is real code). Suite 2179/2179 (release,
+    build-2). Its CHANGELOG lines and guide go in with the kit's landing entry.
+  - Next, each test-first: `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
 - **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
@@ -602,6 +613,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-14: the kit serves its own OpenAPI route.** The Api adds `GET /api/v1/openapi.json` at
+  `<service>:read` in its constructor, so no host can leave it out or let it drift (the contract requires it of
+  every service); a list route carries its ListSchema in RouteOptions, set by `add_list` or by hand where the
+  route wraps its page. The kit's settings per route are `x-tir-` fields.
 
 - **2026-12-14, the coordinating session: Anghammarad's SNI certificate choice and DNSSEC validation go in 0.17.0.**
   Reason: they are new features, 0.16.0's list is approved and others wait on it, and nothing Anghammarad does needs

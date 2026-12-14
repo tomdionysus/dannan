@@ -12,6 +12,7 @@
 #include <boost/asio/post.hpp>
 #include <cctype>
 #include <charconv>
+#include <cstdint>
 #include <exception>
 #include <stdexcept>
 #include <string_view>
@@ -24,6 +25,117 @@ namespace bhttp = boost::beast::http;
 namespace {
 
 constexpr size_t read_piece = 64 * 1024;
+
+// --- The OpenAPI document's parts ---
+
+// A router pattern as OpenAPI writes its path, and its captures: `{rest...}` is `{rest}`.
+std::pair<std::string, std::vector<std::string>> openapi_path(const std::string& pattern) {
+  std::string path;
+  std::vector<std::string> captures;
+  size_t at = 0;
+  while (at < pattern.size()) {
+    const auto open = pattern.find('{', at);
+    const auto close = open == std::string::npos ? std::string::npos : pattern.find('}', open);
+    if (close == std::string::npos) {
+      path += pattern.substr(at);
+      break;
+    }
+    std::string name = pattern.substr(open + 1, close - open - 1);
+    if (name.ends_with("...")) name.resize(name.size() - 3);
+    path += pattern.substr(at, open - at) + "{" + name + "}";
+    captures.push_back(std::move(name));
+    at = close + 1;
+  }
+  return {std::move(path), std::move(captures)};
+}
+
+json::value whole(uint64_t n) {
+  if (n <= static_cast<uint64_t>(INT64_MAX)) return static_cast<int64_t>(n);
+  return n;
+}
+
+const char* kind_name(FieldKind kind) {
+  switch (kind) {
+    case FieldKind::string:
+      return "string";
+    case FieldKind::number:
+      return "number";
+    case FieldKind::boolean:
+      return "boolean";
+    case FieldKind::time:
+      return "time";
+    case FieldKind::enumeration:
+      return "enumeration";
+  }
+  return "string";
+}
+
+json::object query_parameter(const std::string& name, json::object schema, const std::string& description) {
+  return json::object{{"name", name}, {"in", "query"}, {"required", false}, {"schema", std::move(schema)}, {"description", description}};
+}
+
+std::string joined(const std::vector<std::string>& names) {
+  std::string out;
+  for (const auto& name : names) out += (out.empty() ? "" : ", ") + name;
+  return out;
+}
+
+// A list's query parameters, as lists.h reads them, and its x-tir-list.
+void describe_list(const ListSchema& schema, const Paging& paging, json::array& parameters, json::object& operation) {
+  const std::string default_sort = schema.default_sort.empty() ? "id" : schema.default_sort;
+  std::vector<std::string> names, texts;
+  for (const auto& field : schema.fields) {
+    names.push_back(field.name);
+    if (field.text) texts.push_back(field.name);
+  }
+  parameters.push_back(
+      query_parameter("limit", json::object{{"type", "integer"}, {"minimum", 1}},
+                      "the most items on the page: above " + std::to_string(paging.ceiling) + " it is cut to it; none: " + std::to_string(paging.page)));
+  parameters.push_back(query_parameter("cursor", json::object{{"type", "string"}}, "where the page resumes: a page's next, sent back as it came"));
+  parameters.push_back(
+      query_parameter("sort", json::object{{"type", "string"}},
+                      "fields joined by ',', each '-' first for descending, the id breaking the last tie: " + joined(names) + "; none: " + default_sort));
+  if (!texts.empty())
+    parameters.push_back(query_parameter("q", json::object{{"type", "string"}}, "keeps items whose " + joined(texts) + " contains it, case ignored"));
+  json::array fields;
+  for (const auto& field : schema.fields) {
+    parameters.push_back(query_parameter("filter[" + field.name + "]", json::object{{"type", "string"}},
+                                         "keeps items whose " + field.name + " is one of these values, joined by ','"));
+    if (field.kind == FieldKind::number || field.kind == FieldKind::time) {
+      const char* type = field.kind == FieldKind::number ? "number" : "integer";
+      for (const char* op : {"gt", "gte", "lt", "lte"})
+        parameters.push_back(
+            query_parameter("filter[" + field.name + "][" + op + "]", json::object{{"type", type}}, "keeps a range of " + field.name + " (" + op + ")"));
+    }
+    json::object about{{"name", field.name}, {"kind", kind_name(field.kind)}};
+    if (field.kind == FieldKind::enumeration) {
+      json::array values;
+      for (const auto& value : field.order) values.push_back(json::string(value));
+      about["values"] = std::move(values);
+    }
+    about["text"] = field.text;
+    fields.push_back(std::move(about));
+  }
+  operation["x-tir-list"] = json::object{
+      {"fields", std::move(fields)}, {"default_sort", default_sort}, {"page_default", whole(paging.page)}, {"page_ceiling", whole(paging.ceiling)}};
+}
+
+json::object components() {
+  const json::object error_body{{"type", "object"},
+                                {"required", json::array{"code", "message"}},
+                                {"properties", json::object{{"code", json::object{{"type", "string"}}}, {"message", json::object{{"type", "string"}}}}}};
+  return json::object{
+      {"securitySchemes", json::object{{"bearer", json::object{{"type", "http"}, {"scheme", "bearer"}}}}},
+      {"schemas",
+       json::object{
+           {"Error", json::object{{"type", "object"}, {"required", json::array{"error"}}, {"properties", json::object{{"error", error_body}}}}},
+           {"Page", json::object{{"type", "object"},
+                                 {"required", json::array{"items", "next"}},
+                                 {"properties",
+                                  json::object{{"items", json::object{{"type", "array"}}}, {"next", json::object{{"type", json::array{"string", "null"}}}}}}}},
+       }},
+  };
+}
 
 std::string_view trim(std::string_view text) {
   while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
@@ -333,6 +445,11 @@ Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& tim
   if (_options.page_default == 0 || _options.page_default > _options.page_ceiling)
     throw std::invalid_argument("admin.page_default must be from 1 to admin.page_ceiling (" + std::to_string(_options.page_ceiling) + "), not " +
                                 std::to_string(_options.page_default));
+  RouteOptions document;
+  document.summary = "this document: the service's API, OpenAPI 3.1";
+  add(
+      http::Verb::get, "/api/v1/openapi.json", _options.service + ":read", [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, openapi()); },
+      std::move(document));
 }
 
 // A stream's writes are bounded by the stream idle; it has no handler bound, since a stream with nothing to
@@ -365,6 +482,62 @@ void Api::open(http::Verb method, std::string pattern, Handler handler, RouteOpt
   options.max_age.reset();
   _added.push_back({method, pattern, {}, options});
   _routes.push_back({method, std::move(pattern), {}, std::move(handler), true, std::move(options), http_options});
+}
+
+json::object Api::openapi() const {
+  const Paging paging{_options.page_ceiling, _options.page_default};
+  json::object paths;
+  for (const auto& added : _added) {
+    const auto& options = added.options;
+    auto [path, captures] = openapi_path(added.pattern);
+    json::object operation;
+    if (!options.summary.empty()) operation["summary"] = options.summary;
+    json::array security;
+    if (!added.scope.empty()) security.push_back(json::object{{"bearer", json::array{json::string(added.scope)}}});
+    operation["security"] = std::move(security);
+    json::array parameters;
+    for (const auto& capture : captures)
+      parameters.push_back(json::object{{"name", capture}, {"in", "path"}, {"required", true}, {"schema", json::object{{"type", "string"}}}});
+    if (options.list) describe_list(*options.list, paging, parameters, operation);
+    if (!parameters.empty()) operation["parameters"] = std::move(parameters);
+
+    json::object responses;
+    if (options.list)
+      responses["200"] =
+          json::object{{"description", "a page"},
+                       {"content", json::object{{"application/json", json::object{{"schema", json::object{{"$ref", "#/components/schemas/Page"}}}}}}}};
+    else if (options.stream)
+      responses["200"] = json::object{{"description", "the event stream"},
+                                      {"content", json::object{{"text/event-stream", json::object{{"schema", json::object{{"type", "string"}}}}}}}};
+    else
+      responses["2XX"] = json::object{{"description", "the answer"}};
+    responses["default"] =
+        json::object{{"description", "an error in the contract's shape"},
+                     {"content", json::object{{"application/json", json::object{{"schema", json::object{{"$ref", "#/components/schemas/Error"}}}}}}}};
+    operation["responses"] = std::move(responses);
+
+    operation["x-tir-deadline-ms"] = static_cast<int64_t>(options.deadline.value_or(_options.deadline).count());
+    operation["x-tir-body-bytes"] = whole(options.body_bytes.value_or(_options.body_bytes));
+    if (!options.acr_values.empty() || options.max_age) {
+      json::object step_up;
+      if (!options.acr_values.empty()) {
+        json::array acr;
+        for (const auto& value : options.acr_values) acr.push_back(json::string(value));
+        step_up["acr_values"] = std::move(acr);
+      }
+      if (options.max_age) step_up["max_age_s"] = static_cast<int64_t>(options.max_age->count());
+      operation["x-tir-step-up"] = std::move(step_up);
+    }
+    if (options.stream) operation["x-tir-stream"] = true;
+
+    auto& entry = paths[path];
+    if (!entry.is_object()) entry = json::object{};
+    entry.as_object()[lower(bhttp::to_string(added.method))] = std::move(operation);
+  }
+  return json::object{{"openapi", "3.1.0"},
+                      {"info", json::object{{"title", _options.service}, {"version", _options.version}}},
+                      {"paths", std::move(paths)},
+                      {"components", components()}};
 }
 
 std::string Api::methods() const {
