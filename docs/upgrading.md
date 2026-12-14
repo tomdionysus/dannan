@@ -4,6 +4,16 @@ A patch release (0.14.1 to 0.14.2) is installed one node at a time: it keeps the
 minor release says in `CHANGELOG.md` what it changes. This page is for the releases that need more than
 that.
 
+## To 0.16.0 (in progress): for a program built on Dannan
+
+0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
+
+- `agree::Agreement::Call` takes `std::chrono::milliseconds silence` after `deadline`: how long the call may
+  move nothing before the peer counts as silent. A program that builds its own `agree::Agreement` (Mimir and
+  Manannan's tests, say) adds the parameter. A transport that moves bytes maps it to its idle watch, as the
+  node does with `net::CallWatch::no_progress`; one whose messages arrive whole may treat it as a bound on time
+  without the answer, `std::min(deadline, silence)` when it is not zero.
+
 ## To 0.15.0: every node restarts together
 
 0.15.0 speaks wire version 3 alone, and 0.14 and earlier do not speak it. A node of one refuses a node of

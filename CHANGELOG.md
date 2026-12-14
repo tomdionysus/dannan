@@ -11,6 +11,19 @@
   `header_count`), where it was 16 KiB and 100. nginx and Cloudflare take 32 KiB and AWS's load balancers 64 KiB, so a
   head they pass is no longer refused with 431 behind them. A server that wants the old bounds sets them.
 
+- Fixed, agreement: a value that took longer than an attempt's round to cross a link was abandoned at each round and sent
+  again whole, so a large change committed late or not within its deadline, every link moving the whole time. A round now
+  bounds an acceptor's silence, not a transfer: accepts and fetches wait for what is left of the deadline, and a peer
+  counts as silent once nothing has moved for a round, through the client's no-progress watch. Changed, ABI:
+  `agree::Agreement::Call` takes `silence` after `deadline`; a caller that builds its own Agreement passes it on, or
+  treats it as a bound on time without the answer.
+
+- Fixed, agreement: a node recovering with its state lost could never finish when the slot had a move left pending to a set
+  without it (a second move whose mover was lost, the node left out of the first): every replica's record held that move,
+  and the recovery found no record to catch up under. The names answer now carries the set a pending move leaves, after
+  its other fields and only with such a move, so other answers keep their bytes and a rolling upgrade is unaffected; the
+  recovery catches up under that set and the move is finished on the way.
+
 - Fixed, scheduler: a request larger than its queue could ever hold was refused as "try later" for ever, and logged
   nothing; a change of more than 16 MiB never committed, since an accept queues as control work. It is now refused for
   good, 413 `too_large`, with a WARN naming the setting and its bound, and counted in `WorkStats::too_large`. Changed,

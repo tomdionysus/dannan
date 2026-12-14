@@ -3,6 +3,18 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## The round bounds silence, not a transfer (2026-12-14, squashed from feature/round-progress)
+
+- `agree::Agreement::Call` takes `std::chrono::milliseconds silence` after `deadline` (an ABI change for 0.16.0; repin note in
+  docs/upgrading.md, CHANGELOG). Accept and fetch send `left()` as the deadline and `round()` as the silence; prepares are
+  unchanged. The node maps silence to `net::CallWatch::no_progress` (node.cpp); the whole-message Cluster fixture uses
+  `min(deadline, silence)`, the old round.
+- Reds on build-3: `SimNodes.AValueStillMovingIsNotAbandonedByItsRound` (a 6 MB value crossing SimNetwork at 1000 B/ms) with accept's
+  deadline back at `round()`: "not committed within the deadline", 10000 vs 10000 (red also at 7afb6706);
+  `SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound` (every accept answer held) with the node ignoring silence: 10000 vs 1250 ms.
+- Gate on build-3, release: dannan_tests 2054 of 2054 (develop's 2052 plus the two), examples/simulated_test 2 of 2. Accepted by the
+  coordinating session.
+
 ## Order 120: the decided-loss rule brought to the contract (2026-12-14, squashed from feature/order-120)
 
 - `Durability.ADecidedWriteIsLostWhenAMajorityLosesPowerTogether` (sim_agreement_test.cpp) shown red on build-3 first (lines 1139 and
@@ -12,6 +24,25 @@ left green. `ACTIVE.md` is the plan and this is the record.
   expects the loss excused; the line had misread the contract, and the comment there says so.
 - Gate on build-3, release: `Sim*:Durability*:Recovery*:Simulation*` 122 of 122; full `dannan_tests` 2050 of 2050 (was 2049);
   `examples/simulated_test` 2 of 2.
+
+## Order 78: a recovery outside a pending move catches up under the set the move leaves (2026-12-14), squashed from feature/order-78
+
+- `Recovery.ASecondMoveLeftUnfinishedIsFinished` (agree_registers_test.cpp): a second move accepted by the old set and never finished,
+  the genesis member left out of the first move never told of it; a wiped member recovers. Before, every replica holding a record
+  held the move pending to a set without the recovering node, the page found no record to catch up under, and the recovery never
+  finished ("this acceptor is catching up").
+- The agree_names answer carries `pending_from`, the set a pending move leaves (agree/wire.h `NamesAnswer`), written after `more`
+  only with a pending move, so every other answer is 0.15.0's bytes and message_version stays (Decisions). Encode and decode refuse
+  it without `pending`. The pager compares it across pages; `gather()` (agreement.cpp) holds a pending record that leaves this node
+  out as the set it leaves, not pending, and asks that set's members too. New `AgreementWire.ANamesPageCarriesTheSetAPendingMoveLeaves`.
+- Test finding, mended in the test: as first written, the second mover stayed crashed, so of the set the move leaves only one node was
+  up beside the wiped one, and no catch-up can be safe then (a value committed on the wiped node and the mover alone is known to
+  nobody else); the fix answered "1 of the 2 replicas needed". The mover now comes back with its state before the recovery. Shown red
+  on the red commit with the mended test (the failure above) and green on the branch.
+- Gates, build-3 release: dannan_tests 2051 of 2051 (one new), examples/simulated_test 2 of 2; Recovery.* 21 of 21.
+  Correction (2026-12-14): the branch was cut before order 120 landed, so its 2051 was 2049 plus order 78's two tests
+  (`AgreementWire.ANamesPageCarriesTheSetAPendingMoveLeaves`, `Recovery.ASecondMoveLeftUnfinishedIsFinished`); develop with both
+  orders holds 2052, first run whole in the round's gate below.
 
 ## Hosted CI's check and docs failures mended (2026-12-14, develop 93f7ec45)
 
