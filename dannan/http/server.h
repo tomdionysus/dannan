@@ -84,8 +84,10 @@ class UpgradedStream;
 ///
 /// While an answer is streamed nothing is read from the connection, so a client that closes it is
 /// not told to the handler as it happens: a later write() is told false (the first after the
-/// close may still be taken by the kernel's buffer). A handler that writes nothing more is ended by the route's idle deadline (30 s unless set) or its total,
-/// which close the connection; a route with neither waits for the handler to write, end or drop it.
+/// close may still be taken by the kernel's buffer). A handler that holds its exchange with nothing pending is
+/// ended by the route's handler bound (its idle, 30 s, unless set) or its total, which close the connection;
+/// a route with neither waits for the handler to write, end or drop it. A write the client does not take is
+/// ended by the route's idle.
 class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
  public:
   /// Made by the server.
@@ -174,8 +176,14 @@ using Handler = std::function<void(std::shared_ptr<Exchange>)>;
 struct DANNAN_API RouteOptions {
   /// The most body read_body() reads in all, decoded (chunked or not): past it, 413.
   uint64_t body_limit = 64 * 1024;
-  /// No progress either way (a byte read or written) for this long: the connection closes.
+  /// The wire bound: a read or a write is pending and no byte of it has moved for this long, so the client
+  /// sends or takes nothing: the connection closes. Progress is counted as bytes move, not only when a
+  /// piece completes, so a slow client that keeps taking is never cut off mid-piece. 0: none.
   std::chrono::milliseconds idle{30000};
+  /// The handler bound (0.16.0): the exchange is held with nothing pending (the handler neither answers,
+  /// writes, ends nor reads) for this long: the connection closes. None: the same as `idle`, which is the
+  /// bound every route had before 0.16.0. 0: none, for an answer that may stay quiet (an event stream).
+  std::optional<std::chrono::milliseconds> handler_idle;
   /// The whole exchange; none: unbounded.
   std::optional<std::chrono::milliseconds> total;
 };

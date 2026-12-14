@@ -1,0 +1,43 @@
+.\" Dannan - The Distributed Substrate
+.\" Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+.\" Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+.TH DANNAN-ADMIN 1 2026-12-14 Dannan "Dannan tools"
+.SH NAME
+dannan-admin \- make a bearer token for a node's admin API
+.SH SYNOPSIS
+.B dannan-admin token
+.I SUBJECT
+.RB [ \-\-name
+.IR NAME ]
+.RB [ \-\-scope
+.IR SCOPE ]...
+.SH DESCRIPTION
+.B dannan-admin token
+makes a bearer token for a program that calls a node's admin API: 32 random
+bytes as unpadded base64url. It prints two lines: the token, shown this once
+and kept nowhere, and the entry for the node's
+.B admin.tokens
+list, which holds only the token's SHA-256 with its subject, name and scopes:
+.PP
+.RS
+.nf
+- {subject: ci, sha256: 5f1e..., scopes: [dannan:read]}
+.fi
+.RE
+.PP
+The node reads the list again on its configuration reload. A token is for
+programs; it is never typed into a page.
+.SH OPTIONS
+.TP
+.BI \-\-name " NAME"
+A name to show for the subject.
+.TP
+.BI \-\-scope " SCOPE"
+A scope the token carries, as
+.IR service : what
+(dannan:read); given once for each.
+.SH EXIT STATUS
+0 on success, 1 when the token cannot be made, 2 for a usage error.
+.SH SEE ALSO
+.BR dannan-ca (1),
+.BR dannan-version (1)
