@@ -48,10 +48,12 @@ Commit and push as required.").**
        mutex; `_peers_active` set only when the list is exhausted, a stop waits for what is in flight.
      - Each red then green on build-3, the full suite, squash. (A suspected roster-rewrite finding was withdrawn on reading: every
        encode sets `persisted_heard_unix_ms`, membership.cpp:126.)
-  3. The size-blind round (a), on feature/round-progress (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
-     `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
-     (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of
-     `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
+  2a. Ordered by the coordinating session 2026-12-14 with order 78's acceptance, to go in with the next order: a test of the shape
+     order 78's test left, a lost mover that never comes back so only one of the set the move leaves is up beside the wiped node.
+     The recovery neither finishes the move nor catches up, installs nothing, and reports what it waits on ("1 of the 2 replicas
+     needed answered for its names"), as founding's blocked act does. Seen red with the pager's `enough()` rule taken out.
+  3. The size-blind round landed (develop, 2054 of 2054; COMPLETED.md). Still to check: the 20 s TSan deadline of
+     `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` on the hosted runner, raised only on evidence.
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
      maintainer's ruling of 2026-12-14).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
@@ -62,7 +64,7 @@ Commit and push as required.").**
 - **Waiting:** nothing on the coordinating session. The maintainer: the "message too large told as silence" proposal; D12. Mimir:
   its per-try deadline grows with the value's size (Mimir's own change). No 0.16.0 tag, bump or staging without the coordinating
   session's fresh yes.
-- **Hosted CI:** develop fails only tsan (x86-64), the size-blind round (item 3). Mimir's 64 MiB failure is landed (d614ba65), the
+- **Hosted CI:** develop failed only tsan (x86-64), the size-blind round (item 3, landed; to see on the next run). Mimir's 64 MiB failure is landed (d614ba65), the
   HTTP handler guard (44b496af) and order 114 (866af19b) too; all in COMPLETED.md.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
@@ -502,6 +504,14 @@ once they are on apt.
 
 ## Decisions
 
+- **The round bounds silence, not a transfer (2026-12-14, accepted by the coordinating session):** `agree::Agreement::Call` takes a
+  `silence` after `deadline`; accepts and fetches go with what is left of the deadline and the round as silence, mapped by the node to
+  `CallWatch::no_progress`; prepares carry no value and are unchanged. An ABI change inside 0.16.0, listed in the repin notes for
+  Agreement's callers (Mimir, Manannan). Conditions: the red test runs a value still crossing when the round runs out (the SimNodes
+  test does, on SimNetwork's byte rate), plus the counter-case that an acceptor that stops moving is still cut off at the round; the
+  red line goes to the coordinating session. Order kept: the round before 114's follow-ups, since neither is needed for it.
+- **Order 78's test change (2026-12-14, accepted):** the lost mover comes back before the recovery; the shape it left (one of the set
+  left up) gets its own test, the recovery blocked and reporting what it waits on (Resume here 2a).
 - **Order 114's follow-ups, shapes taken 2026-12-14 (this session; the coordinating session may overrule):** `exchange_parallel`
   defaults to 32, a bound no ordinary cluster's pass meets, so it protects only against a huge roster's burst of roster replies (a
   real limit, no nanny), and 1 gives back one peer at a time; 0 is refused, as a pass needs one. A pass still ends with its slowest

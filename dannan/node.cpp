@@ -795,20 +795,24 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       _io.get_executor(), _identity.id, _identity.durability_epoch,
       agree::Agreement::Table{_config.agreement_slots,
                               _config.agreement_genesis.empty() ? agree::ReplicaSet{} : agree::ReplicaSet::of(_config.agreement_genesis, 0)},
-      [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
+      [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
              std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
         std::optional<NodeRecord> peer;
         for (auto& node : _members.active())
           if (node.id == to) peer = std::move(node);
         if (!peer || !_net || _stopping || _calls_cancelled) return asio::post(_io, [done] { done(std::nullopt, "the peer is not reachable now"); });
-        (void)place_call(*peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
-                         [done](net::CallOutcome outcome) {
-                           if (!outcome.reply) return done(std::nullopt, outcome.failure);
-                           // A request larger than the peer will ever queue is refused the same however often it is sent.
-                           if (const auto refusal = net::refusal_of(*outcome.reply))
-                             return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413});
-                           done(std::move(outcome.reply->payload), {});
-                         });
+        // The round's silence is the client's no-progress watch: idle since the last byte moved, not since the call began.
+        net::CallWatch watch;
+        if (silence.count() > 0) watch.no_progress = silence;
+        (void)place_call(
+            *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
+            [done](net::CallOutcome outcome) {
+              if (!outcome.reply) return done(std::nullopt, outcome.failure);
+              // A request larger than the peer will ever queue is refused the same however often it is sent.
+              if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413});
+              done(std::move(outcome.reply->payload), {});
+            },
+            watch);
       },
       [this](const identity::NodeId& node, const std::string& capability) {
         for (const auto& record : _members.active())

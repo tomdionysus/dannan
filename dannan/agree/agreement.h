@@ -35,10 +35,10 @@
 /// any node; Dannan stores nothing.
 namespace dannan::agree {
 
-/// How long an attempt's first round waits for each prepare, accept and fetch answer before a
-/// silent acceptor counts as not answering and the attempt retries, or a fetch moves to the next
-/// holder; doubled with each attempt of a change, and never past its deadline, so one silent
-/// acceptor never holds a change until its deadline.
+/// How long an attempt's first round lets each prepare, accept and fetch move nothing, no byte of its
+/// request or answer, before a silent acceptor counts as not answering and the attempt retries, or a
+/// fetch moves to the next holder; doubled with each attempt of a change, and never past its deadline,
+/// so one silent acceptor never holds a change until its deadline. A value still crossing is not silence.
 inline constexpr std::chrono::milliseconds first_round{250};
 
 /// Why a call to a peer brought no answer. `standing` when the peer refused the request for good: it is larger
@@ -387,9 +387,12 @@ class DANNAN_API Agreement {
   struct Transacting;
 
  public:
-  /// The way to call a peer: the reply's payload, or nothing and why. Told once.
+  /// The way to call a peer: the reply's payload, or nothing and why. Told once. `deadline` is the most the
+  /// call may take; `silence`, when not zero, how long it may go with nothing moving either way (no byte of the
+  /// request or the answer) before the peer counts as silent: a round bounds an acceptor's silence, not the time
+  /// a large value takes to cross.
   using Call = std::function<void(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-                                  std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
+                                  std::chrono::milliseconds silence, std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
   /// Whether a node advertises `capability` (a space's owner's).
   using Advertises = std::function<bool(const identity::NodeId& node, const std::string& capability)>;
   /// Runs `task` once `after` has passed on the injected time: retries' backoff and the deadline.
