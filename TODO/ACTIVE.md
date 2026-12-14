@@ -108,8 +108,16 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     carry their schemas, with summaries. Tests: 5 in AdminApi (one is the reworked added() test), 1 in AdminCommon,
     1 in AdminDannanRoutes; red 6 of 7 on a stub (the add_list test is real code). Suite 2179/2179 (release,
     build-2). Its CHANGELOG lines and guide go in with the kit's landing entry.
-  - Next, each test-first: `TokenVerifier`, the `dannan-admin token` tool. Then land:
-    merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
+  - TokenVerifier and `dannan-admin token` landed on the branch: `admin/tokens.h`/`.cpp` (Token, the
+    TokenStore port, `tokens_from(YAML::Node)` for `admin.tokens`, `make_token`, `TokenVerifier` with `reload()`,
+    each digest compared in constant time, a refused or unreadable list keeping the tokens in force);
+    `tools/dannan_admin.cpp` prints the token and its entry; man page, debian/control. 12 tests in
+    `test/admin_tokens_test.cpp`, red 9 of 12 on a stub (the empty list, the posted verdict and the empty node
+    pass on a stub that answers nobody); suite 2191/2191 (release, build-2). Docs for landing, done: the admin
+    headers joined the docs gate (it found four undocumented members and a `<code>` read as HTML in api.h, now
+    fixed; the gate passes), `docs/guide/admin.md`, namespaces.dox, and the kit's CHANGELOG entry.
+  - Then land:
+    merge develop, full suite and examples, upgrading.md if anything needs it, squash onto develop, tell the coordinating
     session with the contract questions below.
 - **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
   2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
@@ -613,6 +621,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Admin kit, 2026-12-14: configured tokens are hashed with SHA-256.** The 0.16.0 design's Q2 said SHA3-256; the
+  kit note, accepted later with its four recommendations (Decisions, 2026-12-13), says SHA-256, and its config key
+  is `sha256`. The later acceptance stands. The verifier takes the `crypto::Hash` port, so the root chooses the
+  hash; only `make_token` and `admin.tokens` fix SHA-256.
 
 - **2026-12-14: the kit serves its own OpenAPI route.** The Api adds `GET /api/v1/openapi.json` at
   `<service>:read` in its constructor, so no host can leave it out or let it drift (the contract requires it of

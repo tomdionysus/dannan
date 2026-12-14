@@ -71,6 +71,7 @@ class DANNAN_API DannanRoutes {
   /// Every member of the agreed roster with its vote.
   using Votes = std::function<std::map<identity::NodeId, membership::Vote>()>;
 
+  /// Adds the routes to `api`.
   DannanRoutes(Api& api, const Nodes& nodes, const contract::HlcClock& hlc, const contract::TimeSource& time, const contract::WallClock& wall, Votes votes,
                std::chrono::milliseconds clock_offset_bound);
 

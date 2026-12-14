@@ -30,6 +30,7 @@ enum class FieldKind {
 
 /// A field a list sorts and filters on, as its OpenAPI names it.
 struct DANNAN_API ListField {
+  /// A field named `name_` of kind `kind_`; `order_` an enumeration's values; `text_` searched by `q`.
   ListField(std::string name_, FieldKind kind_ = FieldKind::string, std::vector<std::string> order_ = {}, bool text_ = false)
       : name(std::move(name_)), kind(kind_), order(std::move(order_)), text(text_) {}
   /// Its name in `sort=` and `filter[...]`.
