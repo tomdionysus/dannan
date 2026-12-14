@@ -54,9 +54,8 @@ Commit and push as required.").**
   4. Order 114's follow-ups, written and pushed, not yet built: feature/gossip-seen (red d6ee37d7, fix 2056d815: gossip
      back-dates `seen` from the record's stamp) and feature/parallel-exchanges (red test and `cluster.exchange_parallel`,
      default 32, then 4114f1e4: `membership_next` runs up to that many exchanges at once under the pass's mutex). Each red then
-     green on build-3, the full suite, squash. Then a finding (2026-12-14, not yet reported): `Known::persisted_heard_unix_ms` is
-     set only at load and at first sight, never after a write, so from an hour after start every direct observation rewrites the
-     roster. Report it to the coordinating session, show it with a counting file system, mend it.
+     green on build-3, the full suite, squash. (A suspected roster-rewrite finding was withdrawn on reading: every encode
+     sets `persisted_heard_unix_ms`, membership.cpp:126.)
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
      maintainer's ruling of 2026-12-14).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
