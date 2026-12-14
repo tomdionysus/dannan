@@ -85,6 +85,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.telemetry_ms",
                           "cluster.connect_timeout_ms",
                           "cluster.exchange_budget_ms",
+                          "cluster.exchange_parallel",
                           "cluster.dial_back_ms",
                           "cluster.reprobe_capable_ms",
                           "cluster.health_hold_ms",
@@ -327,6 +328,11 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4095"}), none), ConfigError);
   EXPECT_THROW(node_config(reader.read({"--cluster-max-frame", "4194305"}), none), ConfigError);
   EXPECT_THROW(node_config(reader.read({"--cluster-connect-timeout-ms", "0"}), none), ConfigError);
+  EXPECT_EQ(set.exchange_parallel, 32u) << "32 unless set";
+  EXPECT_EQ(node_config(reader.read({"--cluster-exchange-parallel=3"}), none).exchange_parallel, 3u);
+  EXPECT_EQ(node_config(reader.read({"--cluster-exchange-parallel=4294967295"}), none).exchange_parallel, 4294967295u);
+  EXPECT_THROW(node_config(reader.read({"--cluster-exchange-parallel", "0"}), none), ConfigError);
+  EXPECT_THROW(node_config(reader.read({"--cluster-exchange-parallel", "4294967296"}), none), ConfigError);
   const auto paced = node_config(
       reader.read({"--cluster-telemetry-floor-ms=31", "--cluster-telemetry-gossip-ms=32", "--cluster-telemetry-gossip-records=33",
                    "--cluster-telemetry-min-ttl-ms=34", "--cluster-roster-flush-ms=35", "--cluster-cpu-report-ms=36", "--cluster-thread-restart-ms=37",
