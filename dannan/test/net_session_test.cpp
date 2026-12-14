@@ -536,7 +536,8 @@ TEST(Session, NothingIsWrittenAfterThisEndsRetirementNotice) {
     dialler_go_on = std::move(go_on);
     dialler_holding.set_value();
   };
-  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, acceptor_written, {}, dialler_written);
+  auto log = std::make_shared<test::RecordingSink>();
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, log, true, true, acceptor_written, {}, dialler_written);
   pair.acceptor->retire();
   ASSERT_EQ(acceptor_holding.get_future().wait_for(10s), std::future_status::ready);
   ASSERT_EQ(dialler_holding.get_future().wait_for(10s), std::future_status::ready);
@@ -549,6 +550,7 @@ TEST(Session, NothingIsWrittenAfterThisEndsRetirementNotice) {
   }
   ASSERT_EQ(sent.wait_for(10s), std::future_status::ready);
   EXPECT_FALSE(sent.get());
+  EXPECT_EQ(log->count(status::LogLevel::debug, "notification refused: this end's retire notice is queued"), 1u);
   {
     std::lock_guard lock(mutex);
     const auto notice = std::find(wrote.begin(), wrote.end(), message::session_retire);
@@ -560,6 +562,40 @@ TEST(Session, NothingIsWrittenAfterThisEndsRetirementNotice) {
   ASSERT_EQ(pair.acceptor_closed.wait_for(10s), std::future_status::ready);
   EXPECT_EQ(pair.dialler_closed.get(), "retired");
   EXPECT_EQ(pair.acceptor_closed.get(), "retired");
+}
+
+// A call already answered has nothing left on the far end to cancel or hurry, so neither control is written for it
+// (0.16.0): written after this end's retire notice it would meet a far end that closed on its last reply.
+TEST(Session, NoTransferControlIsWrittenForACallAlreadyAnswered) {
+  Io io;
+  std::mutex mutex;
+  std::vector<MessageType> wrote;
+  auto dialler_written = [&](MessageType type, std::function<void()> go_on) {
+    {
+      std::lock_guard lock(mutex);
+      wrote.push_back(type);
+    }
+    go_on();
+  };
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, dialler_written);
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  const auto admitted = pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(),
+                                           [done](CallOutcome outcome) { done->set_value(std::move(outcome)); });
+  ASSERT_TRUE(admitted.refused.empty());
+  auto answered = done->get_future();
+  ASSERT_EQ(answered.wait_for(10s), std::future_status::ready);
+  ASSERT_TRUE(answered.get().reply);
+  pair.dialler->cancel(admitted.request_id);
+  pair.dialler->promote(admitted.request_id, FrameType::foreground);
+  // Written behind anything the two queued: once it is out, they were written or never queued.
+  auto marked = std::make_shared<std::promise<bool>>();
+  auto marker = marked->get_future();
+  pair.dialler->notify({news_for_test, {}, {}}, FrameType::control, io.context.get_executor(), [marked](bool ok) { marked->set_value(ok); });
+  ASSERT_EQ(marker.wait_for(10s), std::future_status::ready);
+  ASSERT_TRUE(marker.get());
+  std::lock_guard lock(mutex);
+  EXPECT_EQ(std::count(wrote.begin(), wrote.end(), message::cancel_transfer), 0);
+  EXPECT_EQ(std::count(wrote.begin(), wrote.end(), message::promote_foreground), 0);
 }
 
 // The peer's retirement is honoured: this end stops admitting, drains its own

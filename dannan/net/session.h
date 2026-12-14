@@ -12,6 +12,7 @@
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/generic/stream_protocol.hpp>
 #include <boost/asio/strand.hpp>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -41,11 +42,17 @@ struct DANNAN_API TransportTraffic {
   static constexpr size_t classes = 6;  // indexed by the frame type's wire value
   std::array<std::atomic<uint64_t>, classes> in_bytes{};
   std::array<std::atomic<uint64_t>, classes> out_bytes{};
+  // Retirements whose peer never closed within retire_linger, closed outright at the bound (0.16.0).
+  std::atomic<uint64_t> retire_lingers_cut{0};
   void note(bool outbound, sched::FrameType frame, uint64_t bytes) noexcept {
     const auto index = static_cast<size_t>(frame);
     if (index < classes) (outbound ? out_bytes : in_bytes)[index].fetch_add(bytes, std::memory_order_release);
   }
 };
+
+// How long a peer may stay silent before it is taken for dead: ClientOptions::dead_after's default, and
+// what a finished retirement waits at most for the peer's close (0.16.0).
+inline constexpr std::chrono::milliseconds default_dead_after{30000};
 
 // Which end of the connection this session is. The dialler numbers its
 // requests odd, the acceptor even, so a request id says who asked.
@@ -116,6 +123,10 @@ struct DANNAN_API SessionLimits {
   // step a legitimate handler takes (one keep of the largest message, max_message_bytes, on a slow card); at least the
   // round (the node refuses less). Zero: no bound, reported while held.
   std::chrono::milliseconds answer_work{60000};
+  // How long a retirement that has finished waits for the peer's close after shutting its own send side (0.16.0), so no
+  // write of either end meets a closed reader. Unset: the node's dead_after, a peer silent that long being dead by the
+  // heartbeat's rule. Zero: closed outright, as a 0.15 node.
+  std::optional<std::chrono::milliseconds> retire_linger;
 };
 
 struct DANNAN_API SessionOptions {
@@ -134,11 +145,16 @@ struct DANNAN_API SessionOptions {
   // SessionLimits::answer_progress and answer_work.
   std::chrono::milliseconds answer_progress{100};
   std::chrono::milliseconds answer_work{60000};
+  // SessionLimits::retire_linger; zero closes outright.
+  std::chrono::milliseconds retire_linger{default_dead_after};
   // For tests, to order the end of a write against what the reader sees (0.13.0): called on
   // the session's strand when a write completes, with the written frame's message type and
   // what goes on from there; the session goes on, back on its strand, when that is called,
   // from any thread. None: at once.
   std::function<void(MessageType, std::function<void()>)> on_written;
+  // For tests, as on_written: called on the strand when the reader meets the peer's close, with what goes on from
+  // there (0.16.0). None: at once.
+  std::function<void(std::function<void()>)> on_eof;
 };
 
 inline constexpr size_t max_try_notify_payload = OutboundLimits{}.try_notify_payload;
@@ -248,8 +264,11 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   // On the strand: ends the socket and tells the owner.
   void shut(const std::string& why);
   // Moves a retirement on: queues this end's notice once nothing else is
-  // queued, and closes once both ends have retired and nothing is left.
+  // queued, and once both ends have retired and nothing is left, shuts this
+  // end's send side and waits retire_linger for the peer's close.
   void settle();
+  // The linger's end: the peer never closed, so this end does, and counts it.
+  void linger_ended();
 
   Socket _socket;
   boost::asio::strand<boost::asio::any_io_executor> _strand;
@@ -262,6 +281,7 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   std::atomic<contract::TimePoint> _path_progress{contract::TimePoint{}};
   const std::shared_ptr<std::atomic<bool>> _gone = std::make_shared<std::atomic<bool>>(false);
   // Reader state, on the strand.
+  bool _eof_told = false;
   FrameOpener _opener;
   MessageAssembler _assembler;
   std::array<uint8_t, frame_header_size> _header{};
@@ -281,6 +301,9 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   bool _retiring DANNAN_GUARDED_BY(_mutex) = false;
   bool _retire_sent DANNAN_GUARDED_BY(_mutex) = false;
   bool _peer_retired DANNAN_GUARDED_BY(_mutex) = false;
+  // This end's send side is shut: nothing more is written, and the peer's close is awaited.
+  bool _send_shut DANNAN_GUARDED_BY(_mutex) = false;
+  std::shared_ptr<contract::TimeWait> _linger DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<contract::TimeWait> _progress_tick DANNAN_GUARDED_BY(_mutex);
   // When each request held and still within answer_work arrived; one past it, or answered, is dropped at the next tick.
   std::map<uint64_t, contract::TimePoint> _held_since DANNAN_GUARDED_BY(_mutex);

@@ -96,6 +96,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.data_no_progress_ms",
                           "cluster.answer_progress_ms",
                           "cluster.answer_work_ms",
+                          "cluster.retire_linger_ms",
                           "cluster.max_frame",
                           "cluster.memory_bytes",
                           "cluster.memory_limit_bytes",
