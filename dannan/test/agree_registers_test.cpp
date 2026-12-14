@@ -880,6 +880,7 @@ TEST(Registers, AForwardedOperationIsMadeInTheSlotTheCallersFunctionChose) {
   Forwarding f;
   const Slot chosen = (slot_of(f.name, Cluster::slots) + 1) % Cluster::slots;
   Registers outside(f.cluster.agreement(0), Cluster::space, f.cluster.time(), {}, [chosen](std::span<const uint8_t>, uint32_t) { return chosen; });
+  f.cluster.recording = true;
   const auto out = ran(f.world, [&](auto done) { outside.apply(RegisterOp::set(f.name, reply("v")), 5000ms, f.exec, done); });
   ASSERT_TRUE(out.committed) << out.why;
   EXPECT_EQ(f.forwards_answered_by(2) + f.forwards_answered_by(3) + f.forwards_answered_by(4), 1u);

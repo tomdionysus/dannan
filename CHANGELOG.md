@@ -23,6 +23,10 @@
   and S) of a code point or a UTF-8 string, ill-formed bytes passed through. Its table is made at build time
   by `tools/case_fold_table.cpp` from Unicode's `CaseFolding.txt`, vendored in `third_party/unicode` under the
   Unicode License V3.
+- Added, `agree::Registers` takes a caller's slot function, `Registers::SlotFn`, its constructor's last
+  argument, defaulting to `slot_of`: change, read, forget, apply and transact place every name by it, and a slot
+  it answers past the table refuses the call. `ForwardMessage` carries the slot the sender chose, and the member
+  makes the forwarded operation there.
 - Changed, HTTP server: an exchange has two idle bounds. `http::RouteOptions::idle` is now the wire bound: it
   runs only while a read or a write is pending, and every read_some and write_some that moves bytes is progress,
   so a client taking one large piece slowly is not cut off part way. The new `handler_idle` bounds an exchange

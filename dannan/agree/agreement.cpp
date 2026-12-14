@@ -381,10 +381,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   contract::SharedMutex answering;
   bool may_answer DANNAN_GUARDED_BY(answering) = true;
   // Makes an operation forwarded by a node outside its slot's set (0.16.0) as the owner's Registers would:
-  // the space, the set the forwarder learned, the operation, the deadline left. Emptied as the owner goes,
+  // the space, the set the forwarder learned, the slot it placed the name in, the operation, the deadline left. Emptied as the owner goes,
   // and held shared across each call, so the owner's end waits for one. Lock order: this before
   // `founding`, `mutex` and `lifetime`, which the call takes.
-  using Forwarded = std::function<void(std::string, ReplicaSet, RegisterOp, std::chrono::milliseconds, std::function<void(Outcome)>)>;
+  using Forwarded = std::function<void(std::string, ReplicaSet, Slot, RegisterOp, std::chrono::milliseconds, std::function<void(Outcome)>)>;
   contract::SharedMutex forwarding;
   Forwarded forwarded DANNAN_GUARDED_BY(forwarding);
 
@@ -714,9 +714,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       if (defer_unknown(from, forward.table, message, answer, again)) return std::nullopt;
       return net::error_reply(409, "table_differs", "the sender's slot table (count or genesis set) differs from this node's");
     }
+    if (forward.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(forward.slot) + " is past this cluster's table");
     contract::ReadLock lock(forwarding);
     if (!forwarded) return net::error_reply(503, "stopping", "this node no longer serves the space");
-    forwarded(std::move(forward.space), std::move(forward.set), std::move(forward.op), forward.deadline,
+    forwarded(std::move(forward.space), std::move(forward.set), forward.slot, std::move(forward.op), forward.deadline,
               [answer = std::move(answer)](const Outcome& out) { answer(net::Message{net::message::agree_forward_reply, encode_forward_answer(out), {}}); });
     return std::nullopt;
   }
@@ -1496,8 +1497,13 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
     after_on(executor, time, time->now() + after, std::move(task));
   });
   contract::WriteLock lock(_core->forwarding);
-  _core->forwarded = [this](std::string space, ReplicaSet set, RegisterOp op, std::chrono::milliseconds deadline, std::function<void(Outcome)> done) {
-    Registers(*this, std::move(space), _core->time).served(set, std::move(op), deadline, _core->executor, std::move(done));
+  _core->forwarded = [this](std::string space, ReplicaSet set, Slot slot, RegisterOp op, std::chrono::milliseconds deadline,
+                            std::function<void(Outcome)> done) {
+    // Made in the slot the forwarder's facade placed the name in: a space may place names by its own
+    // function, which this node's facade, made here, does not know.
+    Registers(*this, std::move(space), _core->time, {}, [slot](std::span<const uint8_t>, uint32_t) {
+      return slot;
+    }).served(set, std::move(op), deadline, _core->executor, std::move(done));
   };
 }
 
