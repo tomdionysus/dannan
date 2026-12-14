@@ -76,16 +76,15 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     `<service>:read`; agreement unserved (the Api's 404). Red 6/6 on a stub, suite 2165/2165 on build-2. A
     limit=50 assertion on /api/v1/cluster (c0ceef55) answers the contract clarification relayed 2026-12-14: the
     kit paged that route from 61ad7e5b, so it could not be red.
-  - In progress, uncommitted: event streams. Finding: the core's idle (no progress either way) closed a quiet but
-    healthy stream at `stream_idle`, against the note ("how long a write may wait for a client that takes
-    nothing"); and `Call::end()` at expiry wrote the end across a handler's write in flight (the core takes one
-    write at a time). Fix under way in `Call` (api.cpp): a write queue (pieces and the end, one at a time) and an SSE
-    comment `:\n\n` each third of `stream_idle` when nothing is queued; `arm()` takes the stream idle. Tests written
-    in admin_api_test.cpp (Client::await reads raw bytes): AQuietStreamIsKeptByCommentsPastItsIdle,
-    AStreamWhoseClientTakesNothingEndsAtItsIdle, TheCredentialsExpiryEndsAStreamAfterItsWriteInFlight; the expiry
-    test now expects the comment at 20 s. Next: red on build-2, implement, suite (2165 + 3), commit, tell the
-    coordinating session the finding.
-  - Then, each test-first: OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
+  - Event streams (31c3903a). Finding: the core's idle (no progress either way) closed a quiet but healthy stream at
+    `stream_idle`, against the note ("how long a write may wait for a client that takes nothing"); and `Call::end()`
+    at expiry wrote the end across a handler's write in flight (the core takes one write at a time). Fixed in `Call`:
+    a write queue (pieces and the end, one at a time) and an SSE comment `:\n\n` each third of `stream_idle`, queued
+    whenever nothing is waiting. Tests: AQuietStreamIsKeptByCommentsPastItsIdle,
+    AStreamWhoseClientTakesNothingEndsAtItsIdle, TheCredentialsExpiryEndsAStreamAfterItsWriteInFlight, and the expiry
+    test's comment at 20 s. Red before (two failed, the in-flight test hung); suite 2168/2168 on build-2. The
+    coordinating session has been told.
+  - Next, each test-first: OpenAPI (in hand), `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
