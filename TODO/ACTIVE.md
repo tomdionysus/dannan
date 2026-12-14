@@ -54,11 +54,30 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   arches, which 24f7ec48 mends; send them the result of run 49362524056 on 24f7ec48 when it ends.
 - **Landed: Registers takes a caller's slot function** (f741e7bc; COMPLETED.md, 2026-12-14). Develop commit sent
   to the coordinating session for Mimir.
-- **In hand: Registers::names, on `feature/registers-names`** (uncommitted: only the registers.h doc line the
-  coordinating session asked for, that a facade whose SlotFn differs from its peers' places names wrongly unsaid and
-  the composition root makes them the same). Design worked out, tests next (a new
-  `dannan/test/agree_registers_names_test.cpp`, added to dannan/test/CMakeLists.txt, its own small Bench as in
-  agree_registers_transaction_test.cpp:64):
+- **In hand: Registers::names, on `feature/registers-names`.** Tests written
+  (`dannan/test/agree_registers_names_test.cpp`, 11); red seen 2026-12-14 (10 fail; the deadline test passes on the
+  stub, which answered at once, and guards regressions only). Implemented, not yet built: `Registers::Names`
+  (registers.cpp) and `Agreement::held_on` (this node's own values, to tell a lock from a value). It pages every
+  member of the set at once, this node included through call_on to self (served locally), not only n-q+1: with
+  n-q+1 an even set never shows a majority and every name would be read. It drops answers on an older record, pages
+  again on a newer one, and waits out a pending move. The minority test's write now refuses only agree_accept to
+  others, so node 0 alone holds the value. The build machine went down mid-build: build on another, green, the
+  suite (2205 plus 11), docs gate, exports, ci.sh check, squash onto develop, tell the coordinating session.
+- **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
+  capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
+  in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
+  round; a refusal carries each guard's current value). B, AppliedWindow release(issuer_prefix, open) and
+  note_all(batch, now) all or none, an encoding grouped by node and epoch, a decode ceiling apart from
+  Bounds::count, and the guarantee stated in agreement.h and proved by forced interleaving: once a change's done is
+  posted, no accept of it reaches a majority after a later change of the same name from the same node has committed.
+  C, transact's fn is never called after done is posted or the facade is destroyed. 0.17.0: D, widen in place
+  (TxnChanged::more); E, grouping the acceptor queue (wait for Mimir's M4 measurement). **Before starting A: tell
+  the coordinating session whether A or B changes the wire or store format and so moves 0.16.0's compatibility notes.**
+- **Hosted CI on 24f7ec48 (run 49362524056) failed only in deb**, not yet told to the coordinating session: x86-64
+  lintian `extended-description-line-too-long` (dannan-tools, line 7 of its description in debian/control);
+  arm64, Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478), the acceptor closed
+  "Broken pipe" rather than "retired", a real-socket race of the kind the next test there records; needs a
+  deterministic proof before a fix. The design:
   - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
     why; std::optional<ReplicaSet> serving; }` and `Registers::names(Slot, std::optional<Name> after, uint64_t limit,
     deadline, executor, done)`; a limit of 0 throws invalid_argument; a slot past the table refused.

@@ -881,6 +881,10 @@ class DANNAN_API Agreement {
   static void call_on(const std::shared_ptr<Core>& core, const identity::NodeId& to, net::MessageType type, net::Bytes payload,
                       std::chrono::milliseconds deadline, std::chrono::milliseconds silence, std::function<void(std::optional<net::Bytes>, Unanswered)> done);
   static uint64_t fingerprint_on(const std::shared_ptr<Core>& core);
+  // What this node's own store holds for `names` in `slot`, values and all, for Registers::names() to
+  // tell a transaction's lock from a value; none when it serves no such space. `done` may run on any thread.
+  static void held_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, std::vector<Name> names,
+                      std::function<void(std::optional<Held>)> done);
   // Starts anti-entropy's rounds for a space just served.
   static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);
 

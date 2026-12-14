@@ -71,6 +71,26 @@ struct DANNAN_API RegisterOp {
   static RegisterOp forget(Name name) { return {Kind::forget, std::move(name), std::nullopt, std::nullopt}; }
 };
 
+/// A page of one slot's names (Registers::names, 0.16.0): what was proven, and by whom.
+struct DANNAN_API NamesPage {
+  /// Whether the page was proven: every name committed with a value in the slot, after the cursor asked
+  /// with and up to `last`, is in `names`, and no other.
+  bool listed = false;
+  /// In byte order (name_before).
+  std::vector<Name> names;
+  /// Whether names may lie past `last`: ask again after it.
+  bool more = false;
+  /// Where the page ends, the cursor for the next: the last name it covered, listed or not. None when it
+  /// covered none (an empty slot, or one with nothing past the cursor).
+  std::optional<Name> last;
+  /// The replicas whose pages were merged, this node among them.
+  std::vector<identity::NodeId> answered;
+  /// Not listed: why.
+  std::string why;
+  /// Not listed from outside the slot's set: the set that serves it, as Outcome::serving.
+  std::optional<ReplicaSet> serving;
+};
+
 /// One space's registers, over the node's Agreement (0.13.0, the register layer).
 ///
 /// A name's slot is slot_of(name) over the cluster's table, or the caller's own function's answer. Its set is found, not named: the
@@ -164,6 +184,18 @@ class DANNAN_API Registers {
   void found_on(std::vector<identity::NodeId> set, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                 std::function<void(Outcome)> done);
 
+  /// A strict page of `slot`'s names (0.16.0), after `after` (none: from the first), in byte order, as many
+  /// as `limit` asks, however many wire pages that takes: every name committed with a value, and no other.
+  /// The pages of enough of the set's replicas that one holds every committed name are merged; a name they
+  /// do not agree on (held by too few, locked by a transaction, cleared on some) is decided by a strict
+  /// read, which finishes what it can, as read() does. A transaction's record is never listed. Answered
+  /// from a node in the slot's set; one outside it is refused with NamesPage::serving. Past the deadline,
+  /// what was proven is answered with `more`, or the failure if nothing was. The slot is the caller's
+  /// own number, as its slot function places names; one past the table is refused.
+  /// @throws std::invalid_argument for a limit of zero.
+  void names(Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+             std::function<void(NamesPage)> done);
+
   /// The set this facade last learned serves `slot`: the genesis set until told otherwise.
   ReplicaSet serving(Slot slot) const;
 
@@ -178,6 +210,7 @@ class DANNAN_API Registers {
   struct Call;
   struct Together;
   struct FoundingOn;
+  struct Names;
   std::shared_ptr<Shared> _shared;
   /// @endcond
 };
