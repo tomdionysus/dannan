@@ -122,7 +122,8 @@ class DANNAN_API Registers {
   /// @param clock for transact(), which needs it, and to abort another's expired transaction, which
   ///   without it is left to whoever has one.
   /// @param slot where each name lives (0.16.0): every node's facades for a space must place names
-  ///   alike. It runs on the calling thread and must not wait. A slot it answers past the table
+  ///   alike. A facade whose function differs from its peers' places names wrongly without saying so:
+  ///   making them the same is the composition root's work. It runs on the calling thread and must not wait. A slot it answers past the table
   ///   refuses that call, saying so. A forwarded operation carries the slot chosen here, so a member
   ///   makes it there whatever its own facade would choose.
   /// @throws std::invalid_argument for an empty slot function.
