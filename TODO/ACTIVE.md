@@ -48,7 +48,7 @@ listener, capacity's first part and Mimir's 64 MiB failure.
 - **Now: register forwarding, in 0.16.0** (branch `feature/register-forwarding`) (the coordinating session, 2026-12-14, for Manannan, whose forced test is red
   today: a node outside a slot's set, joined after genesis or founding, has its register changes refused, registers.h:46-48).
   Taken apart from the rest of stack-plan item 3. A core `agree_forward` carries one Registers operation as data (set, clear,
-  compare-and-set, forget, and transact: Manannan's journal uses it), its operation id and the deadline left; the node outside
+  compare-and-set, forget, and a data-form transact for any dependant's later member), its operation id and the deadline left; the node outside
   forwards to a member of the set the refusal named, moving on at silence or refusal; the member runs it as its own Registers
   call and answers the whole Outcome. An old peer's 501 reaches the caller as `serving`, as today. Tests red first: a later
   member's write commits; the first member silent; the first refusing; a retry applied once; an old member gives serving; and
@@ -575,7 +575,7 @@ once they are on apt.
   accept's does (accepted with option A): an acceptor slow to keep its promise is not abandoned.
 - **2026-12-14: register forwarding goes into 0.16.0, after option A and before the admin kit (the coordinating session, for
   Manannan).** Reason: nodes come and go under the Tir laws, so a later member must be able to write, and Manannan's
-  production journal is on 0.16. Transact is in it (Manannan's journal uses it). Once-only must hold for as long as a caller may
+  production journal is on 0.16. Transact is in it, as data (Manannan's journal turned out to need only compare-and-set; see below). Once-only must hold for as long as a caller may
   retry: the forwarded deadline is bounded by the applied window, or a late retry is refused, with a test of that edge.
   change() with a closure is not forwarded, by its nature, and that is documented.
 - **2026-12-14: the TSan finding's remedy is A, before the admin kit (the coordinating session).** The answering side sends
