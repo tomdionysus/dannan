@@ -312,6 +312,11 @@ TEST(AdminCommon, TheClusterIsAListOfTheRosterUnderItsId) {
   EXPECT_EQ(newer.as_object().at("items").as_array()[0].as_object().at("id").as_string(), "node-3");
   const auto searched = body_of(served.get("/api/v1/cluster?q=NODE-2", "reader"));
   ASSERT_EQ(searched.as_object().at("items").as_array().size(), 1u);
+
+  // The console's Overview asks for limit=50: a limit past the list is the whole list as a page.
+  const auto overview = served.get("/api/v1/cluster?limit=50", "reader");
+  EXPECT_EQ(overview.result(), http::Status::ok);
+  EXPECT_EQ(body_of(overview), body_of(all));
 }
 
 TEST(AdminCommon, AClusterQueryTheListRefusesIsInvalidAndAnUnreadableRosterUnavailable) {
