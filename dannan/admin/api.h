@@ -288,6 +288,8 @@ class DANNAN_API Api {
   };
   /// Every route added, in order.
   const std::vector<Added>& added() const noexcept { return _added; }
+  /// The service's name, as ApiOptions gave it: a route's scopes are `<service>:<what>`.
+  const std::string& service() const noexcept { return _options.service; }
 
   /// The headers the kit adds to an answer to `exchange`: Vary, and the CORS fields for an allowed origin,
   /// and no-store on the paths that take it.

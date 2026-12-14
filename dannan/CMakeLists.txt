@@ -86,6 +86,7 @@ add_library(dannan SHARED
   http/server.cpp
   http/static_site.cpp
   admin/api.cpp
+  admin/common.cpp
   admin/lists.cpp
   dns/resolver.cpp
   dns/wire.cpp
