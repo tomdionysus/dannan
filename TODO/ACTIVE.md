@@ -73,7 +73,14 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     through StaticSite's extra-fields overload, so the kit's CORS and Vary ride every answer. A module needs a
     prefix starting and ending '/', and a prefix a module.
   - Next: `admin::DannanRoutes` (members, peers, partition, clock from Context::nodes(), paths and clock; agreement
-    404; contract lines 173-263), then each test-first: event streams, OpenAPI, `TokenVerifier`, the
+    404; contract lines 173-263). Found so far, all on `Nodes` (`dannan/context.h` 102-240): `members()` (agreed
+    set), `snapshot()`/`roster()`/`active()`, `absent_since(id)` (steady TimePoint, kept across restart),
+    `directly_reachable`, `inbound_capable`, `path(id, Lane)` (net::Purpose: ordinary, punched, relayed; none),
+    `latency(id)`, `clock_offset(id)`, `clock_in_bounds()`, `partition()` (membership::Partition). Still to find:
+    the vote (voting, leaving, stood_down) per member, the record's failure_domain, capabilities, incarnation and
+    path_class (`membership/node_record.h`, PathClass at 34), the clock's issuing and `ahead` (HlcClock::issuing()),
+    its settings (clock_offset_bound, max_ahead) and counters (not_merged, overflows, raises_off_loop). Take a
+    `const Nodes&` (and the clock's port) so a fake Nodes drives the tests. Then each test-first: event streams, OpenAPI, `TokenVerifier`, the
     `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
