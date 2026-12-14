@@ -60,6 +60,16 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   2026-12-14), suite 2220. Told to the coordinating session with both runs.
 - **Landed: nothing is written after this end's retire notice, and a retirement half-closes** (COMPLETED.md,
   2026-12-14), suite 2226. Told to the coordinating session with the audit list.
+  Accepted (6f089d69). Owed: tell the coordinating session hosted CI run 49396580039's id once green (sanitizers,
+  TSan). Its docs follow-ups are on `feature/guarded-change` (0ec28356, to go in A's squash): retire_lingers_cut
+  reported by `Node::traffic()` (status::TrafficTotals), docs/upgrading.md's 0.16.0 entry; docs/config.md:120 had
+  the setting already.
+- **In hand: A, the guarded change, on `feature/guarded-change`.** The ask and rulings are in
+  TODO/2026-12-13-0.16.0-design.md section 5. Reading done so far: Registers (registers.h:130-216), Outcome
+  (agreement.h:139), adverts (agreement.h:414-423: a protocol feature is a node advert, as notice_advert; the
+  `Advertises` capability is the space owner's), wire.h's Prepare/Accept messages (wire.h:158-171). Next: read the
+  acceptor's prepare and accept rules in agreement.cpp and caspaxos.h, settle where a guard is carried and checked,
+  write the tests (red first), then the code. Tell the coordinating session each landing commit for Mimir.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
   in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
@@ -580,6 +590,9 @@ once they are on apt.
 
 ## Decisions
 
+- **The retire linger count is reported by `Node::traffic()` (2026-12-14, Dannan's own).** The coordinating session asked
+  for it in the metrics list; `TransportTraffic` was reachable only by a program building its own sessions, so
+  `status::TrafficTotals` gained `retire_lingers_cut`, filled where the byte counts are.
 - **Nothing is written after this end's retire notice (2026-12-14, the coordinating session's ruling).** A far end
   holding both notices closes without waiting, so any write after this end's notice meets the close ("Broken pipe")
   and is lost anyway. notify refuses with sent(false) once the notice is queued, the reason named; cancel_transfer
