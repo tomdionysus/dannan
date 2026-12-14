@@ -38,8 +38,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
-- **Next, in order:** (1) on the coordinating session's answers: the kit, the adverts, (iii), (i) then (ii), (iv), D3;
-  (2) meanwhile, the named orders (78 first, then 114 and 120). The forced races landed (COMPLETED.md).
+- **Next, in order:** (1) order 114 to red and landed (below); (2) on the coordinating session's answers: order 78 (a or b),
+  order 120, the size-blind round (a or b, below), then the kit, the adverts, (iii), (i) then (ii), (iv), D3. The forced races landed
+  (COMPLETED.md). Waiting on the coordinating session: 78, 120, the round, and the design notes listed under "Waiting".
 - **Order 78, shown red (2026-12-14):** `Recovery.ASecondMoveLeftUnfinishedIsFinished` on feature/order-78 (9b1bfdbd) fails on the code
   as it is: "slot 0 was not caught up: not committed within the deadline". Cause: `gather()` (agreement.cpp:2013) skips a pending move
   to a set without this node meaning to catch up "under the set it leaves", but the agree_names answer carries only a bool `pending`,
@@ -50,25 +51,20 @@ Commit and push as required.").**
   is stricter than the contract (`contract/ack_level.h:32`: a majority losing power together). Proposed: one kill of at least a majority
   after the write, at least 2m - n of them unsynced since the answer. It flips `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121
   (sim_agreement_test.cpp), so the coordinating session was asked before anything changes. Waiting on that answer.
-- **Order 114, being read (2026-12-14):** the side note holds in the code: `Membership::observe()` (membership.cpp:245) gives a node first
-  heard of by gossip `seen = now`, whatever its record's `seen_unix_ms`, so a long-dead node is active for `dead_after`; written nowhere.
-  For the test: maintained peers are `_members.active()` only (node.cpp:980-985) and the health pass probes existing routes only
-  (client.cpp:1647), so a same-side peer dropped from active may be reached again only through gossip relayed by another. Plan: a fixture
-  `unblock(from, to)` beside `block()` (fixtures/sim/nodes.h:186); 1 and 2 blocked from each other from the start, a split {0,1,2}/{3,4}
-  with 0 also cut from 1 and 2 until 1 and 2 drop each other, then reopened; the test expects them to know each other again with the
-  sides still apart. Report the finding (and whether gossip should back-date `seen`) before mending.
-  Written on feature/order-114: `SimNodes.APeerKnownOnlyThroughGossipComesBackOnItsOwnSideOfASplit` and `SimNetwork::unblock()`. Green,
-  with 0 kept cut so only 1 and 2 can reach each other. Not yet seen red: taking `membership_step`'s `pass->known = _members.all()`
-  (node.cpp:1823) to `active()` leaves it green, and bootstrap is node 0 alone (fixtures/sim/nodes.h:518). Next: find what else reaches a
-  peer dropped from active (merge() at node.cpp:1555, reach::Paths, the transport's maintained peers; check the drop really happened by
-  logging the world time at the drop and the return), take that out, see it red, then land with the finding.
-  Then (feature/order-114 head): 10 s of world time after the drop, still dropped, before reopening; green, and still green with
-  `membership_step` active-only, both 87 ms. Check first that the edit reaches the binary (libdannan rebuilt; log a line in
-  membership_next), then look at the transport's inbound accept and `observe(record, direct)` from a handshake.
-  Found: `SimTransport` pinged its routes for ever and never closed a silent one (fixtures/sim/nodes.h ping_later), where the real
-  client's health pass closes a route whose probe misses `dead_after` (client.cpp:1647); so the 1-2 route outlived the cut. The fixture
-  now closes a route silent for a whole ping window (feature/order-114, not yet built). Next: green with it, red with
-  `membership_step` active-only, and the sim suites unchanged.
+- **Order 114, in progress on feature/order-114 (2026-12-14):** the test `SimNodes.APeerKnownOnlyThroughGossipComesBackOnItsOwnSideOfASplit`
+  and `SimNetwork::unblock()`; 1 and 2 blocked from each other from the start, a split {0,1,2}/{3,4}, 0 cut from 1 and 2 until they drop
+  each other, 10 s more, then only 1-2 reopened. Green. Not yet seen red: with `membership_step`'s `pass->known = _members.all()`
+  (node.cpp:1823) as `active()` it stays green (node.cpp recompiled, checked in the build log).
+  - Fixture finding, mended on the branch: `SimTransport` pinged its routes for ever and never closed a silent one, where the real
+    client's health pass closes a route whose probe misses `dead_after` (client.cpp:1647). It now closes a route silent for a whole ping
+    window (fixtures/sim/nodes.h `ping_later`, `heard`, `_heard_at`). The sim suites pass with it (`Sim*:Durability*:Recovery*`, 121).
+  - A trace of 1-2 messages (build-3 only, `build/o114-trace.py`) with the rule out: only four ever; 1 and 2 never had a route (blocked
+    from the start), and the first after the reopen, t=1060218 world ms, is a `members` call 1->2. The senders of `members` are
+    `exchange()` (only from membership_next, node.cpp:1852/1857), `push_record_to()` (a peer first met, node.cpp:1450) and
+    `push_advert()` (active only, node.cpp:1474). Next: print in those three on build-3 which one sends it and with what list, take that
+    rule out, see the test red, then land and report.
+  - Side note, to report with it: `Membership::observe()` (membership.cpp:245) gives a node first heard of by gossip `seen = now`, whatever
+    its record's `seen_unix_ms`, so a long-dead node is active for `dead_after`; written nowhere. Ask: back-date, or document.
 - **Hosted CI on develop 2c365616 (run 49177692727) failed three jobs; findings, nothing changed yet:** (1) check (x86-64):
   `dannan/storage/faulting_file_system.cpp:54:88` is not clang-formatted; (2) docs (x86-64): Doxygen, warnings as errors, finds
   `agree::Unanswered`'s two constructors and `why` undocumented (agree/agreement.h:48-53); (3) tsan (x86-64): one test,
