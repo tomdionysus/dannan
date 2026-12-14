@@ -13,6 +13,22 @@ left green. `ACTIVE.md` is the plan and this is the record.
 - Gate on build-3, release: `Sim*:Durability*:Recovery*:Simulation*` 122 of 122; full `dannan_tests` 2050 of 2050 (was 2049);
   `examples/simulated_test` 2 of 2.
 
+## Order 78: a recovery outside a pending move catches up under the set the move leaves (2026-12-14), squashed from feature/order-78
+
+- `Recovery.ASecondMoveLeftUnfinishedIsFinished` (agree_registers_test.cpp): a second move accepted by the old set and never finished,
+  the genesis member left out of the first move never told of it; a wiped member recovers. Before, every replica holding a record
+  held the move pending to a set without the recovering node, the page found no record to catch up under, and the recovery never
+  finished ("this acceptor is catching up").
+- The agree_names answer carries `pending_from`, the set a pending move leaves (agree/wire.h `NamesAnswer`), written after `more`
+  only with a pending move, so every other answer is 0.15.0's bytes and message_version stays (Decisions). Encode and decode refuse
+  it without `pending`. The pager compares it across pages; `gather()` (agreement.cpp) holds a pending record that leaves this node
+  out as the set it leaves, not pending, and asks that set's members too. New `AgreementWire.ANamesPageCarriesTheSetAPendingMoveLeaves`.
+- Test finding, mended in the test: as first written, the second mover stayed crashed, so of the set the move leaves only one node was
+  up beside the wiped one, and no catch-up can be safe then (a value committed on the wiped node and the mover alone is known to
+  nobody else); the fix answered "1 of the 2 replicas needed". The mover now comes back with its state before the recovery. Shown red
+  on the red commit with the mended test (the failure above) and green on the branch.
+- Gates, build-3 release: dannan_tests 2051 of 2051 (one new), examples/simulated_test 2 of 2; Recovery.* 21 of 21.
+
 ## Hosted CI's check and docs failures mended (2026-12-14, develop 93f7ec45)
 
 - Run 49177692727 on develop 2c365616 failed check, docs and tsan. check: `dannan/storage/faulting_file_system.cpp:54` was not

@@ -39,20 +39,15 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
-  1. Order 78 (a), on feature/order-78 (red at 9b1bfdbd, `Recovery.ASecondMoveLeftUnfinishedIsFinished`; the change 43a65e4b, the
-     tests' build mended 2026-12-14): the names answer's trailing `pending_from`, written only with a pending move, so every other
-     answer is 0.15.0's bytes (no message_version bump: open() checks it exactly); `gather()` holds the set left. Building on build-3
-     (`AgreementWire.*:Recovery.*:Sim*:Durability*:Simulation*`), then the full suite (2050 + 1 expected), squash, record.
-  2. Order 114's follow-ups, two branches:
+  1. Order 78 landed (develop, 2051 of 2051; COMPLETED.md).
+  2. Order 114's follow-ups, two branches, written and pushed, not yet built:
      - feature/gossip-seen: red d6ee37d7 (`Membership.GossipCountsANodeFromWhenItLastSpokeForItself`), fix 2056d815: gossip counts a
-       node as heard at its record's stamp (never later than now), as load() does; persisted last-heard likewise. Not yet built.
-     - feature/parallel-exchanges: red test `SimNodes.APassExchangesWithItsPeersSideBySide` and the setting `exchange_parallel`
-       (default 32, `cluster.exchange_parallel`, docs/config.md), committed unused. Next: membership_next (node.cpp:1828) keeps up to
-       that many exchanges in flight, the pass's state under a mutex (scheduled mode runs on `_io`, several threads); `_peers_active`
-       set only when the list is exhausted, a stop waits for what is in flight, as now.
-     - Finding, not yet reported to anyone: `Known::persisted_heard_unix_ms` is set only at load and first sight
-       (membership.cpp:69, 245), never after a write, so an hour after start every direct observation rewrites the roster. Show
-       with a counting file system, then mend.
+       node as heard at its record's stamp (never later than now), as load() does; persisted last-heard likewise.
+     - feature/parallel-exchanges: red test `SimNodes.APassExchangesWithItsPeersSideBySide`, the setting `cluster.exchange_parallel`
+       (default 32, docs/config.md), then 4114f1e4: `membership_next` keeps up to that many exchanges in flight under the pass's
+       mutex; `_peers_active` set only when the list is exhausted, a stop waits for what is in flight.
+     - Each red then green on build-3, the full suite, squash. (A suspected roster-rewrite finding was withdrawn on reading: every
+       encode sets `persisted_heard_unix_ms`, membership.cpp:126.)
   3. The size-blind round (a), on feature/round-progress (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
      `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
      (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of

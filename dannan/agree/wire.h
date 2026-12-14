@@ -105,6 +105,9 @@ struct DANNAN_API NamesAnswer {
   std::optional<Refusal> refused;
   std::optional<ReplicaSet> served;
   bool pending = false;  ///< Whether the move that `served` records is not known to be committed.
+  /// With `pending`: the set that move leaves, so an asker outside `served` can catch up under it (named order 78). Written after
+  /// `more` and only when present, so an answer with no pending move is the bytes 0.15.0 wrote.
+  std::optional<ReplicaSet> pending_from;
   std::vector<Name> names;
   std::vector<Ballot> changed_at;
   std::vector<uint8_t> has_value;
@@ -158,7 +161,7 @@ DANNAN_API FetchMessage decode_fetch(std::span<const uint8_t> bytes);
 DANNAN_API FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes);
 // Refuses a limit of zero or over max_names_page.
 DANNAN_API NamesMessage decode_names(std::span<const uint8_t> bytes);
-// Refuses a page over max_names_page, names out of byte order, or a pending move with no record.
+// Refuses a page over max_names_page, names out of byte order, a pending move with no record, or a set left with no pending move.
 DANNAN_API NamesAnswer decode_names_answer(std::span<const uint8_t> bytes);
 
 // A ballot as a third party compares it (Louhi's fencing token): the counter, then the
