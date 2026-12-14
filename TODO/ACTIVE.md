@@ -72,19 +72,11 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     injected TimeSource, the host's checks). `Common::install(router)` serves the module straight on the router
     through StaticSite's extra-fields overload, so the kit's CORS and Vary ride every answer. A module needs a
     prefix starting and ending '/', and a prefix a module.
-  - In progress, uncommitted, not yet built: `admin::DannanRoutes`. Files: `dannan/admin/dannan_routes.h` (written:
-    DannanMember, DannanPeer, members_spec(), peers_spec(); constructor `(Api&, const Nodes&, const contract::HlcClock&,
-    const TimeSource&, const WallClock&, Votes, clock_offset_bound)`), `dannan/test/admin_dannan_routes_test.cpp`
-    (written: 5 tests on FakeNodes and FakeClock; numbers compared as json values, check int64 against uint64), and
-    `Node::votes()` (node.h after membership(), node.cpp before note_certificate; test
-    `Node.VotesNameEachMembersVoteAndThisNodesDrainAtOnce` in node_test.cpp). Written since: the stub `admin/dannan_routes.cpp` (specs real,
-    no routes), CMake entries, `Node::votes()` cut to `_agreed.votes()` behind a RED STUB line; the implementation
-    is drafted in `build/dannan_routes.cpp.green`. The first red build on build-2 stopped in the test's FakeNodes
-    (its `active()` clashes with a declaration; still abstract). Then: fix the fake, red, swap in the draft: members' state and reachable from partition()'s lists, the record from
-    snapshot().all (an empty failure_domain is null; caps inbound, relay, bit:N), absent_for from absent_since on
-    `time`; peers from roster() less self, with the top path_class from self(); clock offsets for the vote keys
-    less self, ordered by id; why null, out_of_bounds or ahead. Agreement: no route, the Api's 404.
-  - Then each test-first: event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
+  - Landed: `admin::DannanRoutes` (96e0126c; `Node::votes()` cedb7b62): members, peers, partition, clock under
+    `<service>:read`; agreement unserved (the Api's 404). Red 6/6 on a stub, suite 2165/2165 on build-2. A
+    limit=50 assertion on /api/v1/cluster (c0ceef55) answers the contract clarification relayed 2026-12-14: the
+    kit paged that route from 61ad7e5b, so it could not be red.
+  - Next, each test-first: event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
