@@ -3,6 +3,17 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## Order 114's follow-up: a membership pass runs its exchanges side by side (2026-12-14, squashed from feature/parallel-exchanges)
+
+- `cluster.exchange_parallel` (`NodeConfig::exchange_parallel`, default 32; 1 is one peer at a time, 0 refused; docs/config.md) and
+  `Node::membership_next` keeping up to that many exchanges in flight under the pass's mutex, `exchange()` called outside it; a stop
+  waits for what is in flight. CHANGELOG entry (an ABI change: the NodeConfig field).
+- Red on build-3 on develop's tip with the fix reverted: `SimNodes.APassExchangesWithItsPeersSideBySide` sim_nodes_test.cpp:485, 1
+  held where 4 (default) and 2 (bound 2) were expected.
+- The first full run found the red commit's settings count left at 89 with the new key listed (fixed to 90).
+- Gate on build-3, release, on develop's tip 17ce7588 with the order: dannan_tests 2056 of 2056 (2055 plus one), examples/simulated_test
+  2 of 2.
+
 ## Order 114's follow-up: gossip counts a node from when it last spoke (2026-12-14, squashed from feature/gossip-seen)
 
 - `Membership::observe` counts a node heard only through gossip as heard at its record's `seen_unix_ms`, never later than now,

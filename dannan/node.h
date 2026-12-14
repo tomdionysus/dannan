@@ -212,6 +212,9 @@ struct DANNAN_API NodeConfig {
   /// The node's own exchanges with a peer (membership, dial-back): a loaded peer is given this long
   /// before it counts as not having answered.
   std::chrono::milliseconds exchange_budget{30000};
+  /// How many of a membership pass's exchanges run at once, so a peer that does not answer holds back
+  /// no other until that many are waiting (order 114). At least 1; 1 is one peer at a time.
+  uint32_t exchange_parallel = 32;
   /// Tests only: refuses a dial by naming why (net::ClientOptions::dial_hook).
   std::function<std::string(const net::Endpoint&, net::Lane)> dial_hook;
   /// Tests only: refuses, stalls or answers one call by peer and type, the node's own calls included

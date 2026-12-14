@@ -1807,10 +1807,16 @@ struct Node::MembershipPass {
   asio::any_io_executor on;
   std::function<void()> done;
   std::vector<NodeRecord> known;
-  std::set<std::pair<std::string, uint16_t>> exchanged;
-  size_t next_seed = 0;
-  size_t next_peer = 0;
-  uint32_t active = 1;
+  // How many exchanges run at once (order 114): they complete on any of the executor's threads, so
+  // the pass's progress is under `mutex`. Taken before the transport's own locks, never inside them.
+  uint32_t parallel = 1;
+  contract::Mutex mutex;
+  std::set<std::pair<std::string, uint16_t>> exchanged DANNAN_GUARDED_BY(mutex);
+  size_t next_seed DANNAN_GUARDED_BY(mutex) = 0;
+  size_t next_peer DANNAN_GUARDED_BY(mutex) = 0;
+  uint32_t active DANNAN_GUARDED_BY(mutex) = 1;
+  uint32_t in_flight DANNAN_GUARDED_BY(mutex) = 0;
+  bool ended DANNAN_GUARDED_BY(mutex) = false;
 };
 
 void Node::membership_step(std::function<bool()> stopped, asio::any_io_executor on, std::function<void()> done) {
@@ -1825,6 +1831,7 @@ void Node::membership_step(std::function<bool()> stopped, asio::any_io_executor 
   pass->on = std::move(on);
   pass->done = std::move(done);
   pass->known = _members.all();
+  pass->parallel = std::max<uint32_t>(_config.exchange_parallel, 1);
   _peers_known = static_cast<uint32_t>(pass->known.size());
   membership_next(pass);
 }
@@ -1833,37 +1840,64 @@ void Node::membership_next(const std::shared_ptr<MembershipPass>& pass) {
   // A peer that takes no inbound connection is exchanged with only over
   // its own session; without one there is nothing to dial.
   const auto unreachable = [this](const NodeRecord& node) { return !node.inbound_capable() && !_net->has_route(node.id, net::Lane::control); };
-  // The next exchange once this one is over, whatever became of it: a seed or a peer down is
-  // ordinary, and the next heartbeat tries again.
+  // The next exchange once one is over, whatever became of it: a seed or a peer down is ordinary,
+  // and the next heartbeat tries again.
   const auto then = [this, pass](std::string what) {
     return [this, pass, what = std::move(what)](const std::string& failed) {
-      if (failed.empty())
-        ++pass->active;
-      else
-        status::ScopedLogger(_log, "node").debug(what + failed);
+      if (!failed.empty()) status::ScopedLogger(_log, "node").debug(what + failed);
+      {
+        contract::Lock lock(pass->mutex);
+        --pass->in_flight;
+        if (failed.empty()) ++pass->active;
+      }
       membership_next(pass);
     };
   };
-  while (!pass->stopped()) {
-    if (pass->next_seed < _config.bootstrap.size()) {
-      const auto endpoint = _config.bootstrap[pass->next_seed++];
-      pass->exchanged.emplace(endpoint.host, endpoint.port);
-      const auto found = std::find_if(pass->known.begin(), pass->known.end(), [&](const NodeRecord& node) {
-        return node.id != _identity.id && node.host == endpoint.host && node.port == endpoint.port;
-      });
-      const auto peer = found != pass->known.end() ? std::optional(*found) : std::nullopt;
-      if (peer && unreachable(*peer)) continue;
-      return exchange(peer, endpoint, pass->on, then("bootstrap: "));
+  struct Start {
+    std::optional<NodeRecord> peer;
+    net::Endpoint endpoint;
+    std::string what;
+  };
+  // As many exchanges as the pass may run at once, so a peer that does not answer holds back no
+  // other until that many wait; the pass ends when the last is over.
+  std::vector<Start> starts;
+  bool finish = false;
+  bool stopped = false;
+  {
+    contract::Lock lock(pass->mutex);
+    if (pass->ended) return;
+    while (!(stopped = pass->stopped()) && pass->in_flight < pass->parallel) {
+      if (pass->next_seed < _config.bootstrap.size()) {
+        const auto endpoint = _config.bootstrap[pass->next_seed++];
+        pass->exchanged.emplace(endpoint.host, endpoint.port);
+        const auto found = std::find_if(pass->known.begin(), pass->known.end(), [&](const NodeRecord& node) {
+          return node.id != _identity.id && node.host == endpoint.host && node.port == endpoint.port;
+        });
+        const auto peer = found != pass->known.end() ? std::optional(*found) : std::nullopt;
+        if (peer && unreachable(*peer)) continue;
+        starts.push_back({peer, endpoint, "bootstrap: "});
+        ++pass->in_flight;
+        continue;
+      }
+      if (pass->next_peer < pass->known.size()) {
+        const auto node = pass->known[pass->next_peer++];
+        if (node.id == _identity.id || !pass->exchanged.emplace(node.host, node.port).second || unreachable(node)) continue;
+        starts.push_back({node, {node.host, node.port}, "peer " + node.host + ": "});
+        ++pass->in_flight;
+        continue;
+      }
+      break;
     }
-    if (pass->next_peer < pass->known.size()) {
-      const auto node = pass->known[pass->next_peer++];
-      if (node.id == _identity.id || !pass->exchanged.emplace(node.host, node.port).second || unreachable(node)) continue;
-      return exchange(node, {node.host, node.port}, pass->on, then("peer " + node.host + ": "));
+    const bool listed = pass->next_seed >= _config.bootstrap.size() && pass->next_peer >= pass->known.size();
+    if (pass->in_flight == 0 && (stopped || listed)) {
+      pass->ended = true;
+      finish = true;
+      if (!stopped) _peers_active = pass->active;
     }
-    _peers_active = pass->active;
-    break;
   }
-  if (pass->stopped()) return pass->done();
+  for (auto& start : starts) exchange(std::move(start.peer), start.endpoint, pass->on, then(std::move(start.what)));
+  if (!finish) return;
+  if (stopped) return pass->done();
   probe_clocks(pass->on, std::move(pass->done));
 }
 

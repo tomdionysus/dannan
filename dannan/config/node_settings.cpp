@@ -112,6 +112,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.telemetry_ms", Kind::value, "milliseconds between telemetry samples (10000)");
   add("cluster.connect_timeout_ms", Kind::value, "milliseconds a dial may take (2500)");
   add("cluster.exchange_budget_ms", Kind::value, "milliseconds a peer has to answer the node's own exchanges (30000)");
+  add("cluster.exchange_parallel", Kind::value, "membership exchanges run at once in a pass, at least 1 (32)");
   add("cluster.dial_back_ms", Kind::value, "milliseconds between two dial-back probes, at least (10000)");
   add("cluster.reprobe_capable_ms", Kind::value, "milliseconds between inbound probes while capable (3600000)");
   add("cluster.health_hold_ms", Kind::value, "milliseconds a worse health holds before it is advertised (10000)");
@@ -197,6 +198,8 @@ NodeConfig node_config(const Settings& settings, const Environment& environment,
   if (const auto value = ms("cluster.telemetry_ms")) out.telemetry_interval = *value;
   if (const auto value = ms("cluster.connect_timeout_ms")) out.connect_timeout = *value;
   if (const auto value = ms("cluster.exchange_budget_ms")) out.exchange_budget = *value;
+  if (const auto value = settings.number("cluster.exchange_parallel", 1, std::numeric_limits<uint32_t>::max()))
+    out.exchange_parallel = static_cast<uint32_t>(*value);
   if (const auto value = ms("cluster.dial_back_ms")) out.dial_back_min_interval = *value;
   if (const auto value = ms("cluster.reprobe_capable_ms")) out.reprobe_while_capable = *value;
   if (const auto value = ms("cluster.health_hold_ms")) out.health_hold = *value;
