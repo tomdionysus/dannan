@@ -13,6 +13,7 @@ add_library(dannan SHARED
   config/environment.cpp
   config/node_settings.cpp
   encoding/base.cpp
+  encoding/case_fold.cpp
   encoding/percent.cpp
   encoding/zlib.cpp
   contract/completion.cpp
@@ -132,6 +133,19 @@ target_link_libraries(dannan
   PUBLIC Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads yaml-cpp::yaml-cpp
   PRIVATE dannan_warnings ZLIB::ZLIB
 )
+# Unicode simple case folding (encoding/case_fold.h): its table is made at build time, by a host tool of
+# ours, from the vendored CaseFolding.txt (third_party/unicode), so the data file is the only source.
+add_executable(dannan_case_fold_table ${PROJECT_SOURCE_DIR}/tools/case_fold_table.cpp)
+target_link_libraries(dannan_case_fold_table PRIVATE dannan_warnings)
+set(dannan_case_folding_txt ${PROJECT_SOURCE_DIR}/third_party/unicode/CaseFolding.txt)
+set(dannan_case_fold_table ${PROJECT_BINARY_DIR}/generated/dannan/encoding/case_fold_table.inc)
+add_custom_command(OUTPUT ${dannan_case_fold_table}
+                   COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/generated/dannan/encoding
+                   COMMAND dannan_case_fold_table ${dannan_case_folding_txt} ${dannan_case_fold_table}
+                   DEPENDS dannan_case_fold_table ${dannan_case_folding_txt}
+                   COMMENT "The case folding table, from Unicode's CaseFolding.txt" VERBATIM)
+target_sources(dannan PRIVATE ${dannan_case_fold_table})
+set_source_files_properties(encoding/case_fold.cpp PROPERTIES OBJECT_DEPENDS ${dannan_case_fold_table})
 # The vendored SHA-1DC (the top CMakeLists): its objects inside libdannan.
 target_sources(dannan PRIVATE $<TARGET_OBJECTS:dannan_sha1dc>)
 # The SONAME is major.minor: a patch release keeps the ABI (tools/ci.sh abi checks

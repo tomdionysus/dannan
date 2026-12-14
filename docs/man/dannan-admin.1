@@ -17,11 +17,11 @@ makes a bearer token for a program that calls a node's admin API: 32 random
 bytes as unpadded base64url. It prints two lines: the token, shown this once
 and kept nowhere, and the entry for the node's
 .B admin.tokens
-list, which holds only the token's SHA-256 with its subject, name and scopes:
+list, which holds only the token's SHA3-256 with its subject, name and scopes:
 .PP
 .RS
 .nf
-- {subject: ci, sha256: 5f1e..., scopes: [dannan:read]}
+- {subject: ci, sha3_256: 5f1e..., scopes: [dannan:read]}
 .fi
 .RE
 .PP

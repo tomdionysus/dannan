@@ -209,6 +209,24 @@ TEST(AdminLists, QSearchesTheTextFieldsIgnoringCase) {
   EXPECT_EQ(ids_of("q=a&filter[up]=true&sort=id"), (Ids{"n1", "n3", "n5"}));
 }
 
+// Case is ignored past ASCII, by Unicode simple folding: q is looked for folded in the folded text.
+TEST(AdminLists, QIgnoresCaseBeyondAscii) {
+  const std::vector<Peer> items = {
+      {"n1", "ÉCOLE"},     // ÉCOLE
+      {"n2", "ΟΔΟΣ"},      // ΟΔΟΣ
+      {"n3", "Straße"},    // Straße
+      {"n4", "STRAẞE"},    // STRAẞE
+      {"n5", "Kelvin K"},  // the Kelvin sign
+  };
+  EXPECT_EQ(ids_of("q=école&sort=id", items), (Ids{"n1"}));
+  EXPECT_EQ(ids_of("q=ÉcOlE&sort=id", items), (Ids{"n1"}));
+  EXPECT_EQ(ids_of("q=οδος&sort=id", items), (Ids{"n2"}));  // οδος, the final sigma
+  EXPECT_EQ(ids_of("q=σ&sort=id", items), (Ids{"n2"}));
+  EXPECT_EQ(ids_of("q=straß&sort=id", items), (Ids{"n3", "n4"}));  // ẞ folds to ß
+  EXPECT_EQ(ids_of("q=strasse&sort=id", items), (Ids{}));          // simple folding: ß is not ss
+  EXPECT_EQ(ids_of("q=kelvin k&sort=id", items), (Ids{"n5"}));
+}
+
 // --- What is refused ----------------------------------------------------------
 
 TEST(AdminLists, AnUnknownFieldOrAMalformedValueIsRefused) {

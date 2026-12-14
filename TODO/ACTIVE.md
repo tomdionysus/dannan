@@ -46,9 +46,15 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   these notes from before 2026-12-14 are the old ones; build/before-author-fix.bundle keeps them, and
   build/author-rewrite-commit-map.txt maps old to new. Manannan's four detached worktrees of this repository still sit on
   old commits: theirs to move.
-- **The admin kit landed on develop** (COMPLETED.md, 2026-12-14). Not planned on it, the node root's own admin server
-  and its config-backed TokenStore (`admin.tokens` through `config::Settings::node`), placed when a service needs it.
-  Told to the coordinating session with the open questions under Waiting.
+- **The admin kit landed on develop** (5e1fd69e; COMPLETED.md, 2026-12-14), accepted by the coordinating session. Hosted
+  CI run 49352428566 on it was running at 17:55Z: send them its result. Unplaced until a service needs them (agreed):
+  the node root's own admin server and a config-backed TokenStore.
+- **Now, on `feature/token-sha3` (off develop 5e1fd69e), two mends the coordinating session ruled at landing, both
+  done and gated:** the token hash to SHA3-256 (Decisions, 2026-12-14, the withdrawn SHA-256), and `q`'s case
+  folding to Unicode simple folding (`encoding::fold_case`, Decisions, 2026-12-14). Red: 5 token tests failed on
+  the old code. Green: suite 2201/2201 (release; 2191 + 2 token + 7 folding + 1 list), docs gate, check-exports
+  (1575), `ci.sh check`. Next: commit each, push, squash onto develop, record in COMPLETED.md, tell the
+  coordinating session with the hosted CI result.
 - **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
   2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
   listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
@@ -58,9 +64,6 @@ listener, capacity's first part and Mimir's 64 MiB failure.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
   `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
-- **Open, put to the coordinating session at the kit's landing (with the two under Waiting):** `q` folds only ASCII letters' case;
-  full Unicode case folding is a table Dannan would carry by hand. Recommend: ASCII now, named in the doc, Unicode if a
-  service needs it.
 - **Then, in order:** the adverts (`max_advert_bytes`; owed to the coordinating session: the node-record advert defaults, 64
   adverts, 256 B keys, 1 KiB values, justified as bounds no legitimate advert meets, or raised); capacity's rest, (iii) digest
   names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
@@ -76,8 +79,9 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     durable store does the same without TSan. A (recommended): the answering side sends a small progress frame while the
     handler runs; B: the round watches only delivery; C: a size-scaled allowance (not recommended). Once chosen, the red test
     is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
-  - The coordinating session, asked at the kit's landing: whether `<service>:admin` implies the narrower scopes (the kit takes exact
-    match for now), and the core's 500 `internal` code, which the contract's table lacks.
+  - Tir Admin (paused), on its resume list by the coordinating session's ruling: `<service>:admin` implying the narrower
+    scopes (the kit keeps exact match meanwhile), and `internal` (500) for the contract's error table (the kit keeps
+    answering it). The vote stays "voting", state "departed", until Tir Admin rules.
   - The maintainer: the "message too large told as silence" proposal; D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
   - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
@@ -552,10 +556,18 @@ once they are on apt.
 
 ## Decisions
 
-- **Admin kit, 2026-12-14: configured tokens are hashed with SHA-256.** The 0.16.0 design's Q2 said SHA3-256; the
-  kit note, accepted later with its four recommendations (Decisions, 2026-12-13), says SHA-256, and its config key
-  is `sha256`. The later acceptance stands. The verifier takes the `crypto::Hash` port, so the root chooses the
-  hash; only `make_token` and `admin.tokens` fix SHA-256.
+- **2026-12-14: `q` folds case by Unicode simple folding, not ASCII.** The coordinating session, under the
+  maintainer's capability principle (we do not limit function because of our own internals), refused ASCII-only.
+  Simple folding (CaseFolding.txt statuses C and S), so Straße does not match STRASSE; no normalisation. Unicode
+  17.0.0's file is vendored in third_party/unicode with its licence, and the table is made from it at build time by
+  a hand-written generator (tools/case_fold_table.cpp), no library. It goes out in 0.16.0, where q is new.
+
+- **2026-12-14, withdrawn: configured tokens are hashed with SHA-256.** It was recorded here without asking, on the
+  kit note's own recommendation, which never named the 0.16.0 design's Q2 (SHA3-256, approved by the coordinating
+  session 2026-12-13); accepting the note's recommendations did not change Q2. The coordinating session found the
+  drift at the kit's landing. In its place: **tokens are kept as SHA3-256, per Q2**, under the key `sha3_256`;
+  the hash comes through the `crypto::Hash` port wired at the root (`Suite::hash` is SHA-384), and the verifier and
+  `make_token` refuse a hash whose id() is not SHA3-256.
 
 - **2026-12-14: the kit serves its own OpenAPI route.** The Api adds `GET /api/v1/openapi.json` at
   `<service>:read` in its constructor, so no host can leave it out or let it drift (the contract requires it of
