@@ -46,79 +46,9 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   these notes from before 2026-12-14 are the old ones; build/before-author-fix.bundle keeps them, and
   build/author-rewrite-commit-map.txt maps old to new. Manannan's four detached worktrees of this repository still sit on
   old commits: theirs to move.
-- **Now: the admin kit**, register forwarding having landed (develop b5ea978a; COMPLETED.md, 2026-12-14; the coordinating
-  session tells Manannan and Aonbharr of `Unanswered::refused` at their repin). Branch at f785470b: the core, 36 tests, and the page settings
-  committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
-  `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit`, develop b5ea978a merged in.
-  - Done: the API core (`dannan/admin/api.h`, `api.cpp`, `test/admin_api_test.cpp`, 36 tests; 26 seen red against a stub,
-    the deadline test hung): Verifier port, the error table and `Code::own`, CORS and no-store, the preflight, step-up,
-    `read_json` with its own 413, `etag_of`, If-Match, the deadline and a stream's expiry. Suite 2104 of 2104 (release,
-    build-3). Commit 27395b7d, pushed to origin and the forge.
-  - Lists landed on the branch (90391c5f): `admin/lists.h`/`.cpp`, 22 AdminLists tests (red 20 of 22 on the stub:
-    the 503 test and the removed-cursor test, which passes on a stub ignoring limit, pass there; green 2146/2146).
-    ListField has a constructor and pages are cut with erase (an item type need not be default-constructible).
-    `AdminApi.AListRouteAnswersItsPageWithTheApisPageSizesAndRefusesABadQuery` (red on a mutated page(): Paging{} and
-    busy, 1 failure). `AdminApi.TheDefaultBodyBoundIsOneMebibyte` failed once with EPIPE: it wrote the whole 1 MiB + 1 body
-    to a server that refuses from Content-Length and closes, so whether the write or the answer came first was the
-    kernel's choice. It now sends only the head; the refusal is the same code path. Suite 2147/2147 (build-2, release).
-  - The fixed routes, test-first (note, "Shape", the fixed routes; contract `../tir-admin/docs/admin-api.md` lines
-    11-22 and 142-263). Landed 6bb1ea78: `StaticSite::answer(exchange, path, Headers extra)`, the extra fields replacing
-    same-named ones on every answer (200, HEAD, 304, 404, 405, 500, streamed); its test red 6 of 6 checks on a stub,
-    StaticSite 13/13.
-  - Landed 61ad7e5b: `admin::Common` (`admin/common.h`/`.cpp`, `test/admin_common_test.cpp`, 11 tests, all 11 red on
-    a stub; suite 2159/2159, build-2, release). Open: /health, /ready (503 with the host's why), the manifest
-    (`Cache-Control: no-cache`); at `<service>:read` (`Api::service()` added): whoami, cluster (`cluster_spec()`, by
-    value, state sorting up, joining, leaving, down; `{"id", items, next}`), node (uptime in whole seconds on the
-    injected TimeSource, the host's checks). `Common::install(router)` serves the module straight on the router
-    through StaticSite's extra-fields overload, so the kit's CORS and Vary ride every answer. A module needs a
-    prefix starting and ending '/', and a prefix a module.
-  - Landed: `admin::DannanRoutes` (96e0126c; `Node::votes()` cedb7b62): members, peers, partition, clock under
-    `<service>:read`; agreement unserved (the Api's 404). Red 6/6 on a stub, suite 2165/2165 on build-2. A
-    limit=50 assertion on /api/v1/cluster (c0ceef55) answers the contract clarification relayed 2026-12-14: the
-    kit paged that route from 61ad7e5b, so it could not be red.
-  - Event streams: 31c3903a landed a write queue and an SSE comment heartbeat. The coordinating session accepted
-    the queue (the end at expiry no longer crosses a write in flight) and refused the heartbeat ("Remove the
-    keepalive and fix the real problem"). In progress, uncommitted: the core fix by their ruling (Decisions,
-    2026-12-14). Done in the working tree: `http::RouteOptions::idle` is the wire bound (runs only while a read or
-    a write is pending, progress per write_some), the new `handler_idle` (none: `idle`; 0: off) bounds an exchange
-    held with nothing pending; the server.h docs; the kit's heartbeat removed, `Api::core_options` turns the
-    handler bound off for streams, `Call::begin` queues the head as the first write; the body reads per read_some and
-    the 100/101 writes counted pending; four core tests on SteppedTime in http_server_test.cpp; the kit's stream
-    tests without comments, a write right after begin, bounded waits (`Client::answer()`, `told_within`);
-    CHANGELOG and upgrading.md (both bounds). Red on the old core and kit (build-2): the quiet stream (core and
-    kit), the large piece, the write right after begin (a real old-kit defect: the write crossed the head), and
-    three watcher-count preconditions; the held-exchange test passes there, as the default keeps the behaviour.
-    The large-piece test found a defect in the fix itself: `write_some`'s loop did not stamp progress (fixed).
-    Its client pins a 64 KiB receive buffer and takes 8 MiB a step, then waits for counted progress, because
-    loopback lets one send copy a whole piece while the reader keeps reading. Green: HttpServer.* and AdminApi.*
-    all pass. `closed_within` now says closed only on an end or an error; the held-exchange test is red with the
-    handler bound's default mutated to 0 ("idle only" fails; "handler_idle set" passes, as it should). Suite
-    2173/2173 (build-2, release). Committed on the branch; the coordinating session told. Found on the way:
-    `ManyExchangesEndedByTheirIdleDeadline...` and `AnExchangeWithNoProgressForItsIdleDeadlineIsClosed` hung
-    rather than failed under that mutation; `Client::ended()` is now bounded at 10 s, and both fail in 10 s under
-    it. Suite 2173/2173 (build-2, release).
-  - OpenAPI landed on the branch: `admin/list_schema.h` now holds FieldKind, ListField, ListSchema and
-    check() (lists.h includes it); `RouteOptions::list` (the route's ListSchema), `ApiOptions::version`
-    (info.version); `add_list()` in lists.h adds a page() route carrying its schema; the Api adds `GET
-    /api/v1/openapi.json` at `<service>:read` itself in its constructor (first in added()), answering
-    `Api::openapi()`: OpenAPI 3.1, the bearer scheme with each route's scope, path captures (`{rest...}` as
-    `{rest}`), a list's limit/cursor/sort/q/filter[f]/filter[f][gt|gte|lt|lte] and `x-tir-list` (fields, kinds,
-    enum values, text, default sort, page sizes), `x-tir-deadline-ms`, `x-tir-body-bytes`, `x-tir-step-up`,
-    `x-tir-stream`; components Error and Page. Common's cluster and DannanRoutes' members (add_list) and peers
-    carry their schemas, with summaries. Tests: 5 in AdminApi (one is the reworked added() test), 1 in AdminCommon,
-    1 in AdminDannanRoutes; red 6 of 7 on a stub (the add_list test is real code). Suite 2179/2179 (release,
-    build-2). Its CHANGELOG lines and guide go in with the kit's landing entry.
-  - TokenVerifier and `dannan-admin token` landed on the branch: `admin/tokens.h`/`.cpp` (Token, the
-    TokenStore port, `tokens_from(YAML::Node)` for `admin.tokens`, `make_token`, `TokenVerifier` with `reload()`,
-    each digest compared in constant time, a refused or unreadable list keeping the tokens in force);
-    `tools/dannan_admin.cpp` prints the token and its entry; man page, debian/control. 12 tests in
-    `test/admin_tokens_test.cpp`, red 9 of 12 on a stub (the empty list, the posted verdict and the empty node
-    pass on a stub that answers nobody); suite 2191/2191 (release, build-2). Docs for landing, done: the admin
-    headers joined the docs gate (it found four undocumented members and a `<code>` read as HTML in api.h, now
-    fixed; the gate passes), `docs/guide/admin.md`, namespaces.dox, and the kit's CHANGELOG entry.
-  - Then land:
-    merge develop, full suite and examples, upgrading.md if anything needs it, squash onto develop, tell the coordinating
-    session with the contract questions below.
+- **The admin kit landed on develop** (COMPLETED.md, 2026-12-14). Not planned on it, the node root's own admin server
+  and its config-backed TokenStore (`admin.tokens` through `config::Settings::node`), placed when a service needs it.
+  Told to the coordinating session with the open questions under Waiting.
 - **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
   2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
   listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
@@ -128,7 +58,7 @@ listener, capacity's first part and Mimir's 64 MiB failure.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
   `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
-- **Open, for the coordinating session at the kit's landing (with the two below):** `q` folds only ASCII letters' case;
+- **Open, put to the coordinating session at the kit's landing (with the two under Waiting):** `q` folds only ASCII letters' case;
   full Unicode case folding is a table Dannan would carry by hand. Recommend: ASCII now, named in the doc, Unicode if a
   service needs it.
 - **Then, in order:** the adverts (`max_advert_bytes`; owed to the coordinating session: the node-record advert defaults, 64
@@ -146,7 +76,7 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     durable store does the same without TSan. A (recommended): the answering side sends a small progress frame while the
     handler runs; B: the round watches only delivery; C: a size-scaled allowance (not recommended). Once chosen, the red test
     is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
-  - The coordinating session, at the kit's landing: whether `<service>:admin` implies the narrower scopes (the kit takes exact
+  - The coordinating session, asked at the kit's landing: whether `<service>:admin` implies the narrower scopes (the kit takes exact
     match for now), and the core's 500 `internal` code, which the contract's table lacks.
   - The maintainer: the "message too large told as silence" proposal; D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
