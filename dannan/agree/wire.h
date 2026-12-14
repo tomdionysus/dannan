@@ -135,6 +135,7 @@ struct DANNAN_API ForwardMessage {
   std::string space;                     ///< The space the name is of.
   uint64_t table = 0;                    ///< The sender's table_fingerprint().
   ReplicaSet set;                        ///< The set the sender learned serves the name's slot.
+  Slot slot = 0;                         ///< The name's slot, as the sender's facade placed it.
   RegisterOp op;                         ///< What to make.
   std::chrono::milliseconds deadline{};  ///< What is left of the caller's deadline.
 };

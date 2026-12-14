@@ -495,7 +495,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
   }
 };
 
-Registers::Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock)
+Registers::Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock, SlotFn)
     : _shared(std::make_shared<Shared>(agreement, agreement._core, std::move(space), time, std::move(clock))) {}
 
 ReplicaSet Registers::serving(Slot slot) const { return _shared->serving(slot); }

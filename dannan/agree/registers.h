@@ -114,12 +114,14 @@ class DANNAN_API Registers {
   /// contention), so it must be a pure function of `current`. It runs on the Agreement's executor,
   /// never the caller's, and must not wait.
   using Fn = std::function<Changed(std::optional<Bytes> current)>;
+  /// Where a name lives: its slot in a table of `count`, as slot_of() answers it.
+  using SlotFn = std::function<Slot(std::span<const uint8_t> name, uint32_t count)>;
 
   /// `space`'s registers over `agreement`. Cheap; make one per space and keep it.
   /// @param time the time the deadlines are measured on (a retry has what is left of its call's).
   /// @param clock for transact(), which needs it, and to abort another's expired transaction, which
   ///   without it is left to whoever has one.
-  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock = {});
+  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock = {}, SlotFn slot = slot_of);
 
   /// Changes `name` by `fn` (Agreement::change), on the set that serves its slot.
   void change(Name name, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
