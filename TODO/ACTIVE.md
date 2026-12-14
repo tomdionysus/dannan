@@ -42,10 +42,9 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
-- **Now: the gate for option A** (on develop 6ef151b1, recorded in COMPLETED.md): hosted tsan green on develop,
-  `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` in it. If it still fails, measure attempts under TSan on build-3.
-- **Option A's wedge** landed with it (recorded in COMPLETED.md): `cluster.answer_work_ms`, 60 s; its tsan gate is the
-  same develop run.
+- **Gate, running: hosted tsan on develop 0b69d765** (option A at 6ef151b1 and its wedge bound at 0b69d765, both recorded in
+  COMPLETED.md), `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` in it. Send the result to the coordinating session, which
+  asked for it. If it fails, measure attempts under TSan on build-3.
 - **Now: register forwarding, in 0.16.0** (branch `feature/register-forwarding`) (the coordinating session, 2026-12-14, for Manannan, whose forced test is red
   today: a node outside a slot's set, joined after genesis or founding, has its register changes refused, registers.h:46-48).
   Taken apart from the rest of stack-plan item 3. A core `agree_forward` carries one Registers operation as data (set, clear,
