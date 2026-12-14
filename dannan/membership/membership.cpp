@@ -38,6 +38,7 @@ Membership::Membership(NodeRecord self, std::chrono::milliseconds dead_after, co
     : _dead_after(dead_after), _forget_after(forget_after), _known(std::move(known)), _time(time), _wall(wall), _limits(limits) {
   contract::Lock lock(_mutex);
   _self = std::move(self);
+  for (const auto& [key, value] : _self.adverts) _advert_bytes += key.size() + value.size();
   load();
 }
 
@@ -196,12 +197,16 @@ bool Membership::set_advert(const std::string& key, net::Bytes value) {
   const auto& limits = _limits.records;
   if (key.empty() || key.size() > limits.max_advert_key)
     throw std::invalid_argument("an advert key is 1 to " + std::to_string(limits.max_advert_key) + " bytes");
-  if (value.size() > limits.max_advert_value) throw std::invalid_argument("an advert is at most " + std::to_string(limits.max_advert_value) + " bytes");
   contract::Lock lock(_mutex);
   const auto found = _self.adverts.find(key);
   if (found != _self.adverts.end() && found->second == value) return false;
-  if (found == _self.adverts.end() && _self.adverts.size() >= std::min<size_t>(limits.max_adverts, UINT16_MAX))
-    throw std::invalid_argument("a node advertises at most " + std::to_string(limits.max_adverts) + " things");
+  if (found == _self.adverts.end() && _self.adverts.size() >= UINT16_MAX)
+    throw std::invalid_argument("a node advertises at most " + std::to_string(UINT16_MAX) + " things");
+  const size_t before = found == _self.adverts.end() ? 0 : key.size() + found->second.size();
+  const size_t after = _advert_bytes - before + key.size() + value.size();
+  if (after > limits.max_advert_bytes)
+    throw std::invalid_argument("a node's adverts sum to at most " + std::to_string(limits.max_advert_bytes) + " bytes (max_advert_bytes)");
+  _advert_bytes = after;
   _self.adverts[key] = std::move(value);
   _self.seen_unix_ms = changed_stamp(*_wall, _self.seen_unix_ms);
   return true;
@@ -209,7 +214,10 @@ bool Membership::set_advert(const std::string& key, net::Bytes value) {
 
 bool Membership::clear_advert(const std::string& key) {
   contract::Lock lock(_mutex);
-  if (!_self.adverts.erase(key)) return false;
+  const auto found = _self.adverts.find(key);
+  if (found == _self.adverts.end()) return false;
+  _advert_bytes -= key.size() + found->second.size();
+  _self.adverts.erase(found);
   _self.seen_unix_ms = changed_stamp(*_wall, _self.seen_unix_ms);
   return true;
 }

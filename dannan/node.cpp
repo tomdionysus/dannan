@@ -652,6 +652,12 @@ NodeConfig prepared(NodeConfig config) {
               largest);
   }
   must_hold("fast_control_pending_bytes", limits.fast_control_pending_bytes, "roster_limits.max_bytes", config.roster_limits.max_bytes);
+  // A node whose adverts may sum past what its roster file holds could not keep its own record
+  // (the advert defaults, 2026-12-14).
+  if (config.roster_limits.records.max_advert_bytes > config.roster_limits.max_bytes)
+    throw std::invalid_argument("roster_limits.records.max_advert_bytes " + std::to_string(config.roster_limits.records.max_advert_bytes) +
+                                " is more than roster_limits.max_bytes " + std::to_string(config.roster_limits.max_bytes) +
+                                ": a node's own adverts must fit its roster file; lower it or raise roster_limits.max_bytes");
   if (!config.memory_fitted) {
     std::vector<sched::MemoryPart> none;
     fit_memory_limit(config, none);

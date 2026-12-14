@@ -95,7 +95,8 @@ class DANNAN_API Membership {
   // Throws std::invalid_argument past 16.
   bool set_candidates(std::vector<Candidate> candidates);
   // The hosted system's adverts. Throws std::invalid_argument for an empty
-  // or over-long key, a value over 1 KiB, or a 65th advert.
+  // or over-long key, adverts whose keys and values would sum past
+  // max_advert_bytes, or a 65536th advert (the wire's u16).
   bool set_advert(const std::string& key, net::Bytes value);
   bool clear_advert(const std::string& key);
 
@@ -163,6 +164,7 @@ class DANNAN_API Membership {
 
   mutable contract::Mutex _mutex;
   NodeRecord _self DANNAN_GUARDED_BY(_mutex);
+  size_t _advert_bytes DANNAN_GUARDED_BY(_mutex) = 0;  // _self's adverts' keys and values summed
   std::unordered_map<identity::NodeId, Known, identity::NodeIdHash> _nodes DANNAN_GUARDED_BY(_mutex);
   std::unordered_map<std::string, IdentityReset> _resets DANNAN_GUARDED_BY(_mutex);
   uint64_t _sequence DANNAN_GUARDED_BY(_mutex) = 0;

@@ -219,8 +219,8 @@ TEST(NodeRecord, RefusesAnOverlongHost) {
   EXPECT_THROW(decode(reader), net::DecodeError);
 }
 
-// Bounded: 16 candidates, 64 adverts of at most 1 KiB under keys of at most
-// 256 bytes, a path class in range, no duplicate advert.
+// Bounded: 16 candidates, keys of at most 256 bytes, the adverts' keys and
+// values summed to max_advert_bytes, a path class in range, no duplicate advert.
 TEST(NodeRecord, RefusesWhatIsOutOfBounds) {
   const auto refused = [](const std::function<void(NodeRecord&)>& spoil) {
     auto node = sample();
@@ -238,10 +238,25 @@ TEST(NodeRecord, RefusesWhatIsOutOfBounds) {
   };
   EXPECT_TRUE(refused([](NodeRecord& n) { n.candidates.assign(17, Candidate{"h", 1, false, 0}); }));
   EXPECT_FALSE(refused([](NodeRecord& n) { n.candidates.assign(16, Candidate{"h", 1, false, 0}); }));
-  EXPECT_TRUE(refused([](NodeRecord& n) {
+  // One bound on the adverts' bytes, keys and values summed (the advert defaults, 2026-12-14): the
+  // count is the wire's u16 alone, and no one value has a bound of its own.
+  EXPECT_FALSE(refused([](NodeRecord& n) {
     for (int i = 0; i < 65; ++i) n.adverts["k" + std::to_string(i)] = {};
   }));
-  EXPECT_TRUE(refused([](NodeRecord& n) { n.adverts["big"] = net::Bytes(1025, 0); }));
+  EXPECT_FALSE(refused([](NodeRecord& n) { n.adverts["big"] = net::Bytes(1025, 0); }));
+  EXPECT_FALSE(refused([](NodeRecord& n) {
+    n.adverts.clear();
+    n.adverts["big"] = net::Bytes(max_advert_bytes - 3, 0);
+  }));
+  EXPECT_TRUE(refused([](NodeRecord& n) {
+    n.adverts.clear();
+    n.adverts["big"] = net::Bytes(max_advert_bytes - 2, 0);
+  }));
+  EXPECT_TRUE(refused([](NodeRecord& n) {
+    n.adverts.clear();
+    n.adverts["a"] = net::Bytes(max_advert_bytes / 2, 0);
+    n.adverts["b"] = net::Bytes(max_advert_bytes / 2, 0);
+  }));
   EXPECT_TRUE(refused([](NodeRecord& n) { n.adverts[std::string(257, 'k')] = {}; }));
   EXPECT_TRUE(refused([](NodeRecord& n) { n.adverts[""] = {}; }));
   EXPECT_TRUE(refused([](NodeRecord& n) { n.path_class = static_cast<PathClass>(3); }));
@@ -251,7 +266,7 @@ TEST(NodeRecord, RefusesWhatIsOutOfBounds) {
 // against limits that take it, and refused by ones that do not.
 TEST(NodeRecord, ItsBoundsAreTheClustersToSet) {
   auto node = sample();
-  node.adverts["big"] = net::Bytes(4096, 1);
+  node.adverts["big"] = net::Bytes(2 * max_advert_bytes, 1);
   for (int i = 0; i < 100; ++i) node.adverts["k" + std::to_string(i)] = {};
   net::Writer writer;
   encode(writer, node);
@@ -261,12 +276,11 @@ TEST(NodeRecord, ItsBoundsAreTheClustersToSet) {
     EXPECT_THROW((void)decode(reader), net::DecodeError);
   }
   RecordLimits wide;
-  wide.max_adverts = 256;
-  wide.max_advert_value = 8192;
+  wide.max_advert_bytes = 4 * max_advert_bytes;
   net::Reader reader(bytes);
   const auto back = decode(reader, wide);
   EXPECT_EQ(back.adverts.size(), node.adverts.size());
-  EXPECT_EQ(back.advert("big")->size(), 4096u);
+  EXPECT_EQ(back.advert("big")->size(), 2 * max_advert_bytes);
 }
 
 // A plain node is dialable, relays for nobody, and is public until level 0

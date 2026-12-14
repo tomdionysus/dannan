@@ -295,14 +295,31 @@ TEST(Membership, TheRosterFilesCapsAreTheCallers) {
 // The node's own record is held to the roster's record limits (0.13.0, the audit), not fixed ones.
 TEST(Membership, ItsOwnAdvertsAreHeldToTheLimitsItWasGiven) {
   Clocks clocks;
-  RosterLimits wide;
-  wide.records.max_advert_value = 4096;
-  wide.records.max_adverts = 2;
-  auto members = Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, {}, std::chrono::milliseconds::max(), wide);
-  EXPECT_TRUE(members.set_advert("big", net::Bytes(4096, 1)));
-  EXPECT_THROW(members.set_advert("bigger", net::Bytes(4097, 1)), std::invalid_argument);
-  EXPECT_TRUE(members.set_advert("two", {}));
-  EXPECT_THROW(members.set_advert("three", {}), std::invalid_argument);
+  RosterLimits narrow;
+  narrow.records.max_advert_bytes = 10;  // keys and values summed
+  auto members = Membership(node(1, "10.0.0.1"), 30s, &clocks.steady, &clocks.wall, {}, std::chrono::milliseconds::max(), narrow);
+  EXPECT_TRUE(members.set_advert("ab", net::Bytes(8, 1)));
+  EXPECT_THROW(members.set_advert("c", {}), std::invalid_argument);
+  EXPECT_THROW(members.set_advert("ab", net::Bytes(9, 1)), std::invalid_argument);
+  EXPECT_EQ(members.self().advert("ab")->size(), 8u);       // a refused change leaves the advert as it was
+  EXPECT_TRUE(members.set_advert("ab", net::Bytes(2, 1)));  // a replacement counts its own new size only
+  EXPECT_TRUE(members.set_advert("c", net::Bytes(5, 1)));
+  EXPECT_TRUE(members.clear_advert("ab"));
+  EXPECT_TRUE(members.set_advert("de", net::Bytes(2, 1)));
+}
+
+// The defaults bound the adverts' bytes alone (the advert defaults, 2026-12-14): many adverts and a
+// large one are a node's to make, up to the wire's u16 count.
+TEST(Membership, ItsAdvertsAreBoundedByTheirBytesAndTheWiresCountAlone) {
+  Clocks clocks;
+  auto members = make(clocks);
+  EXPECT_TRUE(members.set_advert("big", net::Bytes(64 * 1024, 1)));
+  for (uint32_t i = 1; i < 65535; ++i) ASSERT_TRUE(members.set_advert(std::to_string(i), {})) << i;
+  EXPECT_EQ(members.self().adverts.size(), 65535u);
+  EXPECT_THROW(members.set_advert("one more", {}), std::invalid_argument);
+  EXPECT_FALSE(members.set_advert("1", {}));  // unchanged, so not refused
+  EXPECT_TRUE(members.set_advert("1", net::Bytes(1, 1)));
+  EXPECT_THROW(members.set_advert("big", net::Bytes(max_advert_bytes, 1)), std::invalid_argument);
 }
 
 // A record without an address is no use to anyone; self is never a member.
@@ -353,8 +370,8 @@ TEST(Membership, UnknownNodesReportCapableAndSelfReportsItsOwnCapabilities) {
 }
 
 // The hosted system's adverts ride in the record; every change makes the
-// record newer, so gossip carries it. Bounded: 64 adverts, keys of 1 to 256
-// bytes, values of at most 1 KiB.
+// record newer, so gossip carries it. Bounded: keys of 1 to 256 bytes, and
+// keys and values summed to max_advert_bytes (the advert defaults, 2026-12-14).
 TEST(Membership, AdvertsRideInTheRecordAndAreBounded) {
   Clocks clocks;
   auto members = make(clocks);
@@ -369,9 +386,10 @@ TEST(Membership, AdvertsRideInTheRecordAndAreBounded) {
   EXPECT_FALSE(members.self().advert("capacity"));
   EXPECT_THROW(members.set_advert("", {}), std::invalid_argument);
   EXPECT_THROW(members.set_advert(std::string(257, 'k'), {}), std::invalid_argument);
-  EXPECT_THROW(members.set_advert("big", net::Bytes(1025, 0)), std::invalid_argument);
+  EXPECT_THROW(members.set_advert("big", net::Bytes(max_advert_bytes, 0)), std::invalid_argument);
+  EXPECT_TRUE(members.set_advert("big", net::Bytes(1025, 0)));
   for (int i = 0; i < 64; ++i) members.set_advert("k" + std::to_string(i), {});
-  EXPECT_THROW(members.set_advert("one-more", {}), std::invalid_argument);
+  EXPECT_TRUE(members.set_advert("one-more", {}));
   EXPECT_NO_THROW(members.set_advert("k0", net::Bytes{1}));
 }
 

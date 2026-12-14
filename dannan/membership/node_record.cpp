@@ -7,6 +7,8 @@
 
 #include "dannan/membership/node_record.h"
 
+#include <algorithm>
+
 namespace dannan::membership {
 
 const char* path_class_name(PathClass path) noexcept {
@@ -89,11 +91,13 @@ NodeRecord decode(net::Reader& reader, const RecordLimits& limits) {
     node.candidates.push_back(std::move(candidate));
   }
   const auto adverts = reader.u16();
-  if (adverts > limits.max_adverts) throw net::DecodeError("too many adverts");
+  size_t left = limits.max_advert_bytes;
   for (uint16_t i = 0; i < adverts; ++i) {
-    auto key = reader.string(limits.max_advert_key);
+    auto key = reader.string(std::min(limits.max_advert_key, left));
     if (key.empty()) throw net::DecodeError("empty advert key");
-    auto value = reader.bytes(limits.max_advert_value);
+    left -= key.size();
+    auto value = reader.bytes(left);
+    left -= value.size();
     if (!node.adverts.emplace(std::move(key), std::move(value)).second) throw net::DecodeError("duplicate advert");
   }
   return node;
