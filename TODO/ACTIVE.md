@@ -48,7 +48,11 @@ Commit and push as required.").**
        mutex; `_peers_active` set only when the list is exhausted, a stop waits for what is in flight.
      - Each red then green on build-3, the full suite, squash. (A suspected roster-rewrite finding was withdrawn on reading: every
        encode sets `persisted_heard_unix_ms`, membership.cpp:126.)
-  3. The size-blind round (a), on feature/round-progress (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
+  2a. Ordered by the coordinating session 2026-12-14 with order 78's acceptance, to go in with the next order: a test of the shape
+     order 78's test left, a lost mover that never comes back so only one of the set the move leaves is up beside the wiped node.
+     The recovery neither finishes the move nor catches up, installs nothing, and reports what it waits on ("1 of the 2 replicas
+     needed answered for its names"), as founding's blocked act does. Seen red with the pager's `enough()` rule taken out.
+  3. In progress: the size-blind round (a), change 373b3a70 on feature/round-progress, building on build-3 (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
      `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
      (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
