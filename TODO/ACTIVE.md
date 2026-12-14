@@ -49,8 +49,8 @@ listener, capacity's first part and Mimir's 64 MiB failure.
 - **The admin kit landed on develop** (5e1fd69e; COMPLETED.md, 2026-12-14), accepted by the coordinating session. Hosted
   CI run 49352428566 on it was running at 17:55Z: send them its result. Unplaced until a service needs them (agreed):
   the node root's own admin server and a config-backed TokenStore.
-- **The kit's two mends landed** (develop 48e029e0; COMPLETED.md): tokens by SHA3-256, q by Unicode simple
-  folding. Tell the coordinating session, with the hosted CI results for 5e1fd69e and 48e029e0.
+- **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
+  coordinating session. Send them the hosted result for 24f7ec48 (5e1fd69e failed, which 24f7ec48 mends).
 - **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
   2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
   listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
