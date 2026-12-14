@@ -1288,6 +1288,8 @@ SessionOptions Client::session_options() const {
   options.outbound = _options.session_limits.outbound;
   options.answer_progress = _options.session_limits.answer_progress;
   options.answer_work = _options.session_limits.answer_work;
+  // A peer silent for dead_after is dead by the heartbeat's rule, so a finished retirement waits no longer for its close.
+  options.retire_linger = _options.session_limits.retire_linger.value_or(_options.dead_after);
   return options;
 }
 

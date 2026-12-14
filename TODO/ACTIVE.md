@@ -58,19 +58,24 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   session for Mimir.
 - **Landed: a progress report is told as of its writing, and the names deadline test forced** (COMPLETED.md,
   2026-12-14), suite 2220. Told to the coordinating session with both runs.
-- **In hand: nothing is written after this end's retire notice, on `feature/notify-after-retire`** (ruled by the
-  coordinating session 2026-12-14: one rule, one squash, before A; keep it to this class, Mimir waits on A-C).
-  Found: read_ended (session.cpp:147) maps only EOF to "retired", so every "Broken pipe" is a write after this end's
-  notice; a far end holding both notices closes without waiting. (1) `Session::notify` (session.cpp:354) still queues
-  after `_retire_sent`: refuse with sent(false), the reason named (logged through the session's logger; sent is a
-  bool), payload back to the pool; one queued before the notice still goes ahead of it. Test written, not yet run:
-  `Session.NothingIsWrittenAfterThisEndsRetirementNotice` (beside APeersRetirementRetiresThisEndToo): the acceptor
-  retires first with its notice's completion held, the dialler's answering notice held, the acceptor notifies,
-  both released; asserts told false, nothing written after session_retire, both "retired". (2) cancel_transfer
-  once the far end's last reply is in: not written, the transfer settled locally as cancelled, the caller told so;
-  forcing test on the stepped clock, red first. (3) Audit every other writer of the session (queue_control's
-  promote and abort, pings, window updates, replies, anything pushed to the queue) for the same path and list each
-  finding to the coordinating session, even the clear ones. Then the suite, gates, squash, tell.
+- **In hand: nothing is written after this end's retire notice, on `feature/notify-after-retire`** (rulings in
+  Decisions, 2026-12-14; one squash, then A, B, C). In the tree, built nowhere yet:
+  - notify refused after the notice (debug "notification refused: this end's retire notice is queued"); cancel and
+    promote write nothing for a call no longer pending (session.cpp). Tests NothingIsWrittenAfterThisEndsRetirementNotice,
+    NoTransferControlIsWrittenForACallAlreadyAnswered. build/mutant/notice/session.red.cpp is the unfixed session.cpp.
+  - The half-close: SessionOptions::retire_linger (net::default_dead_after, which ClientOptions::dead_after now takes)
+    and on_eof (test hook, read_ended); SessionLimits::retire_linger optional (client: value_or dead_after; server: if
+    set; node prepared(): dead_after; cluster.retire_linger_ms, docs/config.md); TransportTraffic::retire_lingers_cut;
+    settle() shuts the send side and arms _linger instead of closing; linger_ended counts and closes "retired";
+    write_next writes nothing once _send_shut; mark_closed cancels the linger.
+  - Next: a settings test reading cluster.retire_linger_ms (beside config_node_settings_test.cpp:330); the session
+    tests on the stepped clock: the crossing (reply of several fragments with max_frame small, its first fragment's
+    write held; the dialler cancels and finishes; the acceptor's EOF held by on_eof; release: red is the acceptor
+    "Broken pipe"); a peer that never closes (acceptor's notice write and EOF both held) cut at the linger and counted;
+    a wedged handler freed by the cancel (a guard, green on the old code); mixed ends (linger 0 against a linger, both
+    orders: a 0.15 end closes outright, the wire is unchanged). Then red on the old code, green, suite, gates; CHANGELOG;
+    squash; report the audit list and results (TLS: none on peer sessions, raw sealed frames).
+  - Cores queued in background (claim-board wait, 2 cores): when they come, build and run; release at once after.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
   in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
@@ -624,6 +629,18 @@ once they are on apt.
 
 ## Decisions
 
+- **Nothing is written after this end's retire notice (2026-12-14, the coordinating session's ruling).** A far end
+  holding both notices closes without waiting, so any write after this end's notice meets the close ("Broken pipe")
+  and is lost anyway. notify refuses with sent(false) once the notice is queued, the reason named; cancel_transfer
+  after the far end's last reply is settled locally as cancelled with no write, the caller told; every other writer
+  is audited for the same path. One squash, before A; kept to this class, since Mimir waits on A-C.
+- **A finished retirement half-closes, bounded by a linger (2026-12-14, the coordinating session's ruling, option 1
+  of three).** A cancel or promote crossing the far end's last reply cannot be seen locally, so the cure is at the
+  close: a retiring end that has finished shuts its send side and closes on the peer's EOF, so no write meets a closed
+  reader, whichever writer it is. The wait is bounded: retire_linger, default the client's dead_after (a peer silent
+  that long is dead by the heartbeat's rule), past which it closes outright and counts it. Zero closes outright, as a
+  0.15 node. Rejected: no write after the notice with the canceller held for the reply (a wedged far handler would
+  hold both sessions until stop(), which the cancel frees today), and leaving the race recorded.
 - **Mimir's asks, rulings of the coordinating session (2026-12-14).** A guarded change is gated before proposing:
   refused at the proposer unless every acceptor of the set advertises the guard capability. Refusing on an answer
   lacking the guard verdict is unsafe, as a 0.15.0 acceptor may already have accepted it unchecked and the round
