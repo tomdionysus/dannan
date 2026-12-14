@@ -816,6 +816,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       NamesAnswer out;
       out.served = held.slot.served;
       out.pending = held.slot.served && held.slot.pending_from;
+      if (out.pending) out.pending_from = held.slot.pending_from;
       std::vector<size_t> order;
       // A name of an older set than the slot is served by is no name of the slot's.
       const auto version = held.slot.served ? held.slot.served->version : 0;
@@ -1884,6 +1885,8 @@ struct SlotPage {
   std::optional<ReplicaSet> record;
   // Whether the move to `record` is not known to be committed.
   bool pending = false;
+  // The set that pending move leaves, as the replica told it (none from an older node).
+  std::optional<ReplicaSet> pending_from;
   std::vector<Name> names;
   std::vector<Ballot> changed_at;
   std::vector<uint8_t> has_value;
@@ -1987,7 +1990,8 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     if (!after) {
       page.record = answer->served;
       page.pending = answer->pending;
-    } else if (answer->served != page.record || answer->pending != page.pending) {
+      page.pending_from = answer->pending_from;
+    } else if (answer->served != page.record || answer->pending != page.pending || answer->pending_from != page.pending_from) {
       // The slot moved while it was paged: its record again, from the first name.
       return restart();
     }
@@ -2009,12 +2013,18 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
   void gather() {
     paged_from.push_back(peers[peer]);
     // A pending move to a set without this node may never commit: the slot is caught up under the
-    // set it leaves, and the move finished on the way if it must be.
-    if (page.record && (!page.pending || page.record->contains(core->self))) {
-      const bool newer = !held.record || page.record->version > held.record->version;
-      if (newer || (page.record->version == held.record->version && held.pending && !page.pending)) {
-        held.record = page.record;
-        held.pending = page.pending;
+    // set it leaves, settled, and the move finished on the way if it must be (named order 78).
+    std::optional<ReplicaSet> record = page.record;
+    bool pending = page.pending;
+    if (record && pending && !record->contains(core->self)) {
+      record = page.pending_from;
+      pending = false;
+    }
+    if (record) {
+      const bool newer = !held.record || record->version > held.record->version;
+      if (newer || (record->version == held.record->version && held.pending && !pending)) {
+        held.record = record;
+        held.pending = pending;
       }
     }
     for (size_t i = 0; i < page.names.size(); ++i) {
@@ -2025,6 +2035,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     }
     ask_also(serving());
     if (page.record) ask_also(*page.record);
+    if (page.pending_from) ask_also(*page.pending_from);
   }
 
   void ask_also(const ReplicaSet& set) {
