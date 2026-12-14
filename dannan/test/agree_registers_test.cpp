@@ -1864,17 +1864,13 @@ TEST(Recovery, AMoveLeftUnfinishedIsFinished) {
   EXPECT_EQ(read->values[0], reply("v"));
 }
 
-// Named order 78: a slot moved once, out of the genesis set, then again to a set without the lost node, that second move
-// accepted by the old set and never finished, the one genesis member left out of the first move never told of it. Every
-// replica that holds a record holds the move pending to a set without this node, so the page finds no record to catch up
-// under, and the genesis set refuses it with a move pending from a set it did not ask. The recovery finishes the move,
-// and the node votes again.
-TEST(Recovery, ASecondMoveLeftUnfinishedIsFinished) {
-  constexpr size_t untold = 0, lost = 1, first_mover = 2, second_mover = 3;
-  World world(78);
-  NetworkFaults quick;
-  quick.max_delay_ms = 1;
-  Cluster cluster(world, 6, quick, true, 3);
+// Named order 78's shape: a slot moved once, out of the genesis set, then again to a set without the lost node, that second
+// move accepted by the old set and never finished, the one genesis member left out of the first move never told of it. Ends
+// with the second mover crashed, its transfer gone with it, and the network whole again.
+constexpr size_t order_78_untold = 0, order_78_lost = 1, order_78_first_mover = 2, order_78_second_mover = 3;
+
+void leave_a_second_move_pending(World& world, Cluster& cluster) {
+  constexpr size_t untold = order_78_untold, lost = order_78_lost, first_mover = order_78_first_mover, second_mover = order_78_second_mover;
   const auto moved_once = cluster.ids({1, 2, 3});
   const auto moved_twice = cluster.ids({3, 4, 5});
   // The first move, committed and settled with the untold member never reached.
@@ -1890,7 +1886,7 @@ TEST(Recovery, ASecondMoveLeftUnfinishedIsFinished) {
   // The second, its accepts taken by the old set and by its mover alone, the mover lost before it finishes.
   cluster.tuning_for = [](size_t i) {
     Agreement::Tuning out;
-    if (i == second_mover) out.first_round = 60000ms;
+    if (i == order_78_second_mover) out.first_round = 60000ms;
     return out;
   };
   cluster.restart(second_mover);
@@ -1912,10 +1908,22 @@ TEST(Recovery, ASecondMoveLeftUnfinishedIsFinished) {
   ASSERT_TRUE(world.run_until([&] { return pending(lost) && pending(first_mover); }, 100'000));
   cluster.crash(second_mover);
   cluster.unblock_all();
+}
+
+// Named order 78: every replica that holds a record holds the move pending to a set without this node, so the page finds no
+// record to catch up under, and the genesis set refuses it with a move pending from a set it did not ask. The recovery
+// finishes the move, and the node votes again.
+TEST(Recovery, ASecondMoveLeftUnfinishedIsFinished) {
+  constexpr size_t lost = order_78_lost;
+  World world(78);
+  NetworkFaults quick;
+  quick.max_delay_ms = 1;
+  Cluster cluster(world, 6, quick, true, 3);
+  leave_a_second_move_pending(world, cluster);
+  if (HasFatalFailure()) return;
   // Back with its state, its transfer gone with the crash: the move stays pending. Left down, no majority of the set the move
-  // leaves would be up beside the wiped node, and nothing could be caught up safely (a value committed on the wiped node and the
-  // mover alone is known to nobody else).
-  cluster.restart(second_mover);
+  // leaves would be up beside the wiped node, as the next test has it.
+  cluster.restart(order_78_second_mover);
 
   cluster.crash(lost);
   cluster.restart(lost, true, false);
@@ -1927,6 +1935,28 @@ TEST(Recovery, ASecondMoveLeftUnfinishedIsFinished) {
   ASSERT_TRUE(record && record->served);
   EXPECT_EQ(record->served->version, 2u);
   EXPECT_FALSE(record->pending_from);
+}
+
+// Order 78's shape with the second mover never back: of the set the move leaves only the first mover is up beside the wiped
+// node. A value committed on the wiped node and the lost mover alone is known to nobody up, so nothing can be caught up
+// safely: the recovery neither finishes the move nor catches up, installs nothing, and says what it waits on.
+TEST(Recovery, ASecondMoveLeftUnfinishedWithItsMoverLostWaitsAndSaysSo) {
+  constexpr size_t lost = order_78_lost;
+  World world(78);
+  NetworkFaults quick;
+  quick.max_delay_ms = 1;
+  Cluster cluster(world, 6, quick, true, 3);
+  leave_a_second_move_pending(world, cluster);
+  if (HasFatalFailure()) return;
+
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, lost, into, 20000ms);
+  EXPECT_FALSE(out.committed);
+  EXPECT_NE(out.why.find("1 of the 2 replicas needed answered for its names"), std::string::npos) << out.why;
+  EXPECT_FALSE(cluster.store(lost).ready());
+  EXPECT_FALSE(cluster.store(lost).slot(0));
 }
 
 // An accept sent before the restart under a ballot another proposer has since passed, with the lost

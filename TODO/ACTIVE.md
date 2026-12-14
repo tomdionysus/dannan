@@ -41,10 +41,7 @@ Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
   1. Order 78 landed (develop, 2051 of 2051; COMPLETED.md).
   2. Order 114's follow-ups landed: gossip-seen (2055) and parallel-exchanges (2056); COMPLETED.md.
-  2a. Ordered by the coordinating session 2026-12-14 with order 78's acceptance, to go in with the next order: a test of the shape
-     order 78's test left, a lost mover that never comes back so only one of the set the move leaves is up beside the wiped node.
-     The recovery neither finishes the move nor catches up, installs nothing, and reports what it waits on ("1 of the 2 replicas
-     needed answered for its names"), as founding's blocked act does. Seen red with the pager's `enough()` rule taken out.
+  2a. Order 78's blocked-recovery test landed with founding (COMPLETED.md).
   3. The size-blind round landed (develop, 2054 of 2054; COMPLETED.md). Hosted tsan (x86-64) on 132e37cd still fails
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (node_test.cpp:3402, 64 MiB "not committed within the deadline", 21 s;
      log build/ci-tsan-132e.log). Finding, measured 2026-12-14 (TSan probe on build-3, harness cap 150 s, scratch edit since
@@ -55,41 +52,14 @@ Commit and push as required.").**
      small progress frame while the handler runs, more often than the shortest round, so silence means only "not answering";
      B the round watches only delivery; C a size-scaled allowance (not recommended). Waiting on its choice; once given, the red
      test is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
-  4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
-     maintainer's ruling of 2026-12-14). In progress on `feature/founding` (off develop 6f4ad13b; the plan committed as
-     3af410e3): the build shape and the test plan are in that section's "Build shape" and "Test plan", sent to the coordinating
-     session 2026-12-14 ("going ahead unless you object"). Done on the branch (60ee4f79 and the commit after it, which does
-     not build yet): `dannan/agree/founding.h` (the whole API, FileFoundingStore included); the six message types; the
-     Agreement's `adopt(set, fingerprint)`, `fingerprint()`, `table()` by value and the trailing `Unknown` hook (genesis and
-     the fingerprint under a leaf mutex `founding` in Core; the three table refusals defer once through `defer_unknown`);
-     `Context::founding()`; and the Node's wiring (`_founding` after `_agreement`; admit through `Founding::admit`; found_*
-     served deferred; `heard()` from `topology_changed`; `stop()` early in Node::stop, `start()` at the end of Node::start).
-     `dannan/agree/founding.cpp` (9ccc949f): the encodings, both stores, `admit` and `table` in full; the act (`found` posts
-     not-founded), the acceptor (`serve` answers 501) and adoption (`fetch_from` posts `then`) are stubs. 0b25e2ca:
-     `dannan/test/sim_founding_test.cpp` (the ten tests, 11 TESTs: test 9 is two, test 5 is `Founding.*` with a fake Call
-     through a `Holders` struct, which uses the sim's concrete `Time`); `defer_unknown`'s parameter renamed `asked`; node.cpp's
-     `founding.fresh` draws from `config.fresh_id` when set. c4a88a53: all 11 seen red on build-3. Written since, not yet
-     committed then, 6cddaeba: founding.cpp's act (`Core::Act`), acceptor (`Core::answer`, `serve`) and adoption (`look`,
-     `fetch`, `fetched`, `adopt`, `fetch_from`) to the "Implementation shape" below; and, because test 3 showed the sim's
-     transport had no handshake (`admit` never ran in a sim test; its "never meet" checks passed only because it waited 10 s,
-     while this split rejoins about 28 s after the heal with or without founding): `net::TransportHooks::admit` (an ABI
-     change; node.cpp sets it to `_credentials.admit`), SimTransport's `refused()` asking both sides at each delivery, a
-     refusal told once per foreign record with its remedy (`Core::refused`) and listed in `status()`, and test 3 waiting for
-     each Status line to name the other record and then 60 s more. Not yet committed: the last leak, traced on build-3 (every
-     admitted cross-side delivery was a call or send whose record had no genesis advert): SimTransport took the record a
-     session carries when the message was sent, so a message sent before founding and delivered after carried a stale record,
-     and a lost message still made the session. It now takes the record when the first message arrives, as a handshake on
-     connecting does. All 11 founding tests pass on build-3; the whole `dannan_tests` suite is running there (2067 expected).
-     Drafted, not committed: guide/founding.md's section on the feature (it replaces "Coming"), and upgrading.md's 0.16.0
-     items. Then land (merge develop, full suite, CHANGELOG with the ABI changes and message types 31-33 and 118-120, squash,
-     COMPLETED.md).
+  4a. Founding without a founder landed (develop, 2068 of 2068; COMPLETED.md). The section "0.16.0: founding without a founder"
+     below stays as its design. The coordinating session was told of the landing.
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
      ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised a316b26f), and the 0.16.0 guide's TimeSource lesson.
   7. Later: Mimir's "bring a ready store current", the forge-only branches, and LLMS.yaml before any release.
-- **Waiting:** the coordinating session: A, B or C for item 3's finding; any objection to founding's build shape (it was told
-  that, under all-of-V, an active 0.15 node blocks the act until it is upgraded, the act naming it). The maintainer: the "message too large told as silence" proposal; D12. Mimir:
+- **Waiting:** the coordinating session: A, B or C for item 3's finding; The maintainer: the "message too large told as silence" proposal; D12. Mimir:
   its per-try deadline grows with the value's size (Mimir's own change). No 0.16.0 tag, bump or staging without the coordinating
   session's fresh yes.
 - **Hosted CI:** develop fails only tsan (x86-64), on the 64 MiB test: item 3's finding, waiting on its remedy. Mimir's 64 MiB failure is landed (d614ba65), the
