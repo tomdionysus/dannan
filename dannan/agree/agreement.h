@@ -35,10 +35,10 @@
 /// any node; Dannan stores nothing.
 namespace dannan::agree {
 
-/// How long an attempt's first round waits for each prepare, accept and fetch answer before a
-/// silent acceptor counts as not answering and the attempt retries, or a fetch moves to the next
-/// holder; doubled with each attempt of a change, and never past its deadline, so one silent
-/// acceptor never holds a change until its deadline.
+/// How long an attempt's first round lets each prepare, accept and fetch move nothing, no byte of its
+/// request or answer, before a silent acceptor counts as not answering and the attempt retries, or a
+/// fetch moves to the next holder; doubled with each attempt of a change, and never past its deadline,
+/// so one silent acceptor never holds a change until its deadline. A value still crossing is not silence.
 inline constexpr std::chrono::milliseconds first_round{250};
 
 /// Why a call to a peer brought no answer. `standing` when the peer refused the request for good: it is larger
