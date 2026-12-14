@@ -77,9 +77,10 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     const TimeSource&, const WallClock&, Votes, clock_offset_bound)`), `dannan/test/admin_dannan_routes_test.cpp`
     (written: 5 tests on FakeNodes and FakeClock; numbers compared as json values, check int64 against uint64), and
     `Node::votes()` (node.h after membership(), node.cpp before note_certificate; test
-    `Node.VotesNameEachMembersVoteAndThisNodesDrainAtOnce` in node_test.cpp). Still to do: `admin/dannan_routes.cpp`
-    as a stub (and `Node::votes()` cut to `_agreed.votes()`) for the red run, CMake entries for both files, red on
-    the cluster, then the implementation: members' state and reachable from partition()'s lists, the record from
+    `Node.VotesNameEachMembersVoteAndThisNodesDrainAtOnce` in node_test.cpp). Written since: the stub `admin/dannan_routes.cpp` (specs real,
+    no routes), CMake entries, `Node::votes()` cut to `_agreed.votes()` behind a RED STUB line; the implementation
+    is drafted in `build/dannan_routes.cpp.green`. The first red build on build-2 stopped in the test's FakeNodes
+    (its `active()` clashes with a declaration; still abstract). Then: fix the fake, red, swap in the draft: members' state and reachable from partition()'s lists, the record from
     snapshot().all (an empty failure_domain is null; caps inbound, relay, bit:N), absent_for from absent_since on
     `time`; peers from roster() less self, with the top path_class from self(); clock offsets for the vote keys
     less self, ordered by id; why null, out_of_bounds or ahead. Agreement: no route, the Api's 404.
