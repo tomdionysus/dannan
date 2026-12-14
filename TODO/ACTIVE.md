@@ -71,6 +71,15 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   own Registers call and answer the encoded Outcome. Once-only: compare-and-set is safe to retry by its nature; `set`,
   `forget` and transact need the op id remembered for an applied window, the forwarded deadline clamped to it, and a
   late retry refused, with that edge as a test.
+  Wire and dispatch (read 2026-12-14): types `agree_forward{35}` and `agree_forward_reply{121}` in routes.h (after
+  call_progress{34}; replies run to found_fetch_reply{120}), registered in routes.cpp beside agree_fetch (lines 69, 97).
+  The member's side goes in `Agreement::Core::serve` (agreement.cpp:549), dispatched before `decode_request` as
+  agree_fetch is, keeping the 403 check that the sender advertises the space's capability (a dependant's later member
+  does). Core cannot build a Registers (it wraps Agreement&), so the Agreement gives Core a `forwarded` function at
+  construction that runs the op on a Registers(*this, space, time) and answers. The forwarder's call goes through the
+  same peer-call port the prepares use (find it from `begin`, agreement.cpp about line 1066).
+  Registers' local paths to reuse: change() (registers.cpp:335) wraps a closure in an intent-declining Change and runs
+  `Agreement::any_change_on`; forget() runs `Agreement::forget_on`; both start through `Call::of` and `Call::start`.
 - **Parked: the admin kit** (resumes after the remedy and forwarding land; branch at f785470b: the core, 36 tests, and the page settings
   committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
   `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit` off develop 15f0cbb5.
