@@ -1,5 +1,17 @@
 # Unreleased
 
+- Added, agreement: register forwarding. `agree::Registers::apply(op, deadline, ...)` takes an
+  `agree::RegisterOp` (`set`, `clear`, `compare_and_set` with absent as an expected value, `forget`) and, from a
+  node outside the slot's set, forwards it to a member, which makes it as its own call and answers the whole
+  Outcome; inside the set it runs here. A member that refuses (no such space, not permitted, another table, a
+  0.15 node's 501) is passed for the next. One that goes silent is passed only for a compare-and-set, which made
+  twice declines with the standing value; a set, a clear or a forget is answered `unknown`, as a member's own
+  silent round is, and no other member is asked, so a caller that must retry safely uses compare-and-set.
+  `change`, `read` and `forget` still answer `serving` outside the set: a function does not cross the wire.
+  Not yet: a transaction is not forwarded until 0.17.0. `transact` from outside a part's set is refused at once,
+  nothing changed, with `serving` and a reason naming 0.17.0. New
+  core messages `agree_forward` (type 35) and `agree_forward_reply` (121), on the control lane. Changed, ABI:
+  `agree::Unanswered` gains `refused`, a refusal told apart from silence. See docs/upgrading.md.
 - Added, agreement: founding without a founder (`agree::Founding`, `Context::founding()`). Nodes started with no
   `agreement_genesis` run unfounded, and any one of them founds the cluster while it runs: `found(set, deadline, ...)`
   asks every active node and chooses one record (slot count, genesis set, founder, a fresh id), which every node keeps
@@ -29,6 +41,18 @@
 - Fixed, membership: a node heard of only through gossip was counted as heard when the gossip came, not when it last spoke
   for itself, so a peer dead for hours stayed active as long as others repeated its record. Gossip now counts it from its
   record's stamp, never later than now, as a reload already did, and persists that stamp as its last-heard time.
+
+- Fixed, agreement: an acceptor whose own work on a request (decoding a large value, a slow durable keep) outlasted the
+  round looked silent to the caller once the last byte had gone, so the attempt was abandoned and the value sent again;
+  under TSan a 64 MiB change took four attempts. A session now tells the far end, every `cluster.answer_progress_ms`
+  (`SessionLimits::answer_progress`, default 100 ms; 0: never, as a 0.15 node), which of its requests it still holds, in a
+  new core control message `call_progress` (type 34, request id 0); the caller counts each as progress on that call. A
+  0.15 node ignores it and is cut at the round as before, so the wire version stays 3. A prepare's round now bounds an
+  acceptor's silence too, as an accept's does, so one still keeping its promise is not abandoned. A report means the work
+  may still be moving, not only that the request exists: a request is told for at most `cluster.answer_work_ms`
+  (`SessionLimits::answer_work`, default 60 s; 0: no bound) from its arrival, so a wedged handler, a deadlocked store or a
+  lost continuation, is cut at its caller's round, not held to its deadline. A node refuses a bound under the round.
+  Changed, ABI: `SessionLimits`, `SessionOptions` and `net::TransportHooks` gain `answer_progress` and `answer_work`.
 
 - Fixed, agreement: a value that took longer than an attempt's round to cross a link was abandoned at each round and sent
   again whole, so a large change committed late or not within its deadline, every link moving the whole time. A round now

@@ -3,6 +3,64 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## Register forwarding, in 0.16.0 (2026-12-14, squashed from feature/register-forwarding)
+
+- Why: the coordinating session, for Manannan: a node outside a slot's set had its register changes refused, so a node
+  that joined after founding could not write.
+- What: `Registers::apply(RegisterOp)` (set, clear, compare-and-set, forget) runs here inside the set, and from outside it
+  is forwarded by `agree_forward{35}` / `agree_forward_reply{121}` (control lane, control only) to the set's members in
+  turn. A refusal moves on; silence moves on only for compare-and-set and otherwise answers `unknown`; with every member
+  refused the caller is told `serving`. A member answering with a newer set reroutes, up to `registers_moves`. The member
+  serves it as its own call (`Core::serve_forward`, `Registers::served`). `agree::Unanswered` gains `refused` (an ABI
+  change, in the CHANGELOG and upgrading.md). The forward's codecs pass over fields added later. No op-id memo: nothing
+  resends to a member. A transaction from outside a part's set is refused at once naming 0.17.0, where the forwarded
+  transaction is planned.
+- Tests: the five forwarding tests, `AForwardAndItsAnswerReadPastAFieldAddedLater` and
+  `ATransactionFromOutsideTheSetIsRefusedNamingTheVersionThatForwardsIt`, all seven seen failing on the snapshot
+  without the forwarder (2081 of 2088 there).
+- Gate: release build and suite on build-2, 2088 of 2088 (2078 before 6feb4a74's tests and these). Develop's tip
+  0b69d765 had passed hosted CI in full (run 49285888619, tsan and asan included). Hosted CI runs the sanitizers on the push.
+
+## Option A's wedge: a request is told for at most answer_work (2026-12-14, squashed from feature/answer-work)
+
+- Why: the coordinating session found that option A as landed reported every request a session held, so a wedged handler
+  (a deadlocked store, a lost continuation) was reported for ever and held its call past every round: B's flaw by
+  another route. A report must mean the work may still be moving.
+- What: `SessionLimits::answer_work` (`cluster.answer_work_ms`, default 60 s; 0: no bound) in SessionLimits,
+  SessionOptions and TransportHooks. A session keeps each held request's arrival (`_held_since`) and reports only those
+  younger than the bound; once none is, no tick is armed until another arrives. The sim's `serve` does the same. A node
+  refuses a bound under `agreement_tuning.first_round` (node.cpp `prepared`). The progress callback was not taken: the
+  slow case is one step (an SD-card fsync, a 64 MiB keep) that can report nothing until it ends.
+- A single step, as the docs now say (the coordinating session's condition): one keep of a whole accepted value, up to
+  `session_limits.max_message_bytes` (128 MiB), which an operator may raise; once capacity (i) carries values in pieces,
+  one piece's keep.
+- Red first at 6de4aca1, six failing as designed (the config key twice, the node's check, the Session test, the SimNodes
+  bounded wedge at 3 attempts). The counter-case `WithNoWorkBound...` was written expecting 1 attempt and measured 3: a
+  prepare is bounded by promise_life (10 s) whatever the reports, so it now says at most 3; the bounded case was sharpened
+  to at least 5. Green: the bounded wedge, the counter-case, and the 2 s slow keep still in one attempt.
+- Gate counts: dannan_tests 2078 of 2078 (release, build-3). Hosted tsan on develop follows.
+
+## The TSan finding's remedy, option A: a held request is reported to its caller (2026-12-14, squashed from feature/answer-progress)
+
+- What: a session tells the far end, every `cluster.answer_progress_ms` (`SessionLimits::answer_progress`, default 100 ms;
+  0: never, as a 0.15 node), which of its inbound requests are not yet fully answered, in the core control message
+  `call_progress` (type 34, request id 0, the ids as u64s); the caller sets each named pending call's `last_progress`
+  (session.cpp `arm_progress`, `progress_tick`, `progress_reported`; `OutboundQueue::inbound()`). A prepare's round now
+  bounds silence, as an accept's and a fetch's do (agreement.cpp `begin`): the deadline is `min(left(), promise_life)`.
+  The sim carries reports (`SimTransport::serve`'s `progress`, `place`'s watch re-armed from the last report) and its
+  Store gains `slow_keep`. Wire version stays 3: a 0.15 node takes the type as unrecognised.
+- Red first at e0be5e0a: `Session.ARequestHeldUnansweredIsReportedToItsCaller`, `Session.AProgressReportMovesOnlyThePendingCallItNames`,
+  `SimNodes.AnAcceptorStillKeepingIsNotCountedSilent` (5 attempts); green after. Counter-cases kept and passing:
+  `Session.AnAnswerProgressOfZeroReportsNothing`, `SimNodes.AnAnswererThatReportsNoProgressIsCutAtTheRoundAsBefore`,
+  `SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound`. New `Client.ACallHeldByAPeerThatReportsItIsNotCut` (not run
+  against the old code; it would be cut at 300 ms of a 1 s hold). `Client.ACallWithNoProgressFails...` and
+  `TheControlLanesDeadlineBindsOnlyControlCalls` now give their silent peer `answer_progress = 0`: their assertions are
+  unchanged, and a silent peer is now one that reports nothing. The config key count 90 to 91.
+- Gate counts: dannan_tests 2074 of 2074 (release, build-3; develop was 2068). The gate proper, hosted tsan green on
+  develop (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`), follows the push.
+- Behaviour to know: a handler held for ever is now ended by the caller's deadline, not the no-progress watch.
+  Founding's prepares (founding.cpp:569) keep a plain round: their keeps are tiny.
+
 ## Founding without a founder, and order 78's blocked recovery (2026-12-14, squashed from feature/founding)
 
 - `agree::Founding` (`dannan/agree/founding.h`, `.cpp`), `Context::founding()`: the founding act (`found`), the acceptor, adoption

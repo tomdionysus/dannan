@@ -25,6 +25,24 @@ that.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
   at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
   which does not know the act, holds it back until it is upgraded, and the act names it.
+- A node tells its callers which requests it still holds, every `cluster.answer_progress_ms` (100 ms), so an
+  acceptor busy on a large value or a slow store is not counted silent at the round. `net::TransportHooks`,
+  `net::SessionLimits` and `net::SessionOptions` gain `answer_progress`. A transport of a program's own that
+  holds a deferred answer may tell its caller the same way, or leave it at 0 and behave as 0.15 did. A rolling
+  upgrade needs nothing: a 0.15 node ignores the report, and a 0.15 answerer's callers cut it at the round as
+  before. A request is told for at most `cluster.answer_work_ms` (60 s) from its arrival, so a wedged handler is
+  still cut at its caller's round; a node with a larger `max_message_bytes` on a slow store raises it to above one
+  keep of its largest value. Less than the round (`cluster.agree.first_round_ms`) is refused at startup. `answer_work`
+  joins `answer_progress` in the three structs.
+- Register forwarding ([guide/transactions.md](guide/transactions.md)): `agree::Registers::apply(op, ...)` makes
+  an `agree::RegisterOp` (set, clear, compare-and-set, forget) here, or from a node outside the slot's set
+  forwards it to a member. A compare-and-set moves on to the next member when one goes silent; a set, a clear
+  or a forget is answered `unknown` instead, so a caller that must retry safely uses compare-and-set. `change`,
+  `read` and `forget` are still refused outside the set, with `Outcome::serving`. `agree::Unanswered` gains
+  `refused`, set when the peer answered with a refusal rather than going silent; a peer-call port of a
+  program's own sets it from `net::refusal_of`, as the node does, or every refusal counts as silence and a
+  forwarded set answers `unknown` where it could have asked the next member. In a rolling upgrade a 0.15 member
+  answers a forward with 501 and is passed; with only 0.15 members the caller is told `serving`, as before.
 
 ## To 0.15.0: every node restarts together
 

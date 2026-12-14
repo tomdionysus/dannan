@@ -35,6 +35,42 @@ struct DANNAN_API TxnClock {
   uint64_t lifetime = 0;
 };
 
+/// One change of one name carried as data, not a closure (0.16.0): what Registers::apply() makes, here or,
+/// from a node outside the slot's set, on a member.
+struct DANNAN_API RegisterOp {
+  /// What it does.
+  enum class Kind : uint8_t {
+    /// The name holds `value` from now on.
+    set = 1,
+    /// The name holds no value (none: absent), as a write.
+    clear = 2,
+    /// The name holds `value` if it holds `expected` now (none: absent); otherwise declined, with the value
+    /// that stands as Outcome::values. Safe to try again: applied twice, it declines.
+    compare_and_set = 3,
+    /// The name is deleted (Registers::forget).
+    forget = 4,
+  };
+  /// What it does.
+  Kind kind = Kind::set;
+  /// The name it changes.
+  Name name;
+  /// compare_and_set: the value the name must hold (none: absent).
+  std::optional<Bytes> expected;
+  /// set and compare_and_set: the new value.
+  std::optional<Bytes> value;
+
+  /// The name holds `value`.
+  static RegisterOp set(Name name, Bytes value) { return {Kind::set, std::move(name), std::nullopt, std::move(value)}; }
+  /// The name holds no value.
+  static RegisterOp clear(Name name) { return {Kind::clear, std::move(name), std::nullopt, std::nullopt}; }
+  /// The name holds `value` if it holds `expected` (none: absent).
+  static RegisterOp compare_and_set(Name name, std::optional<Bytes> expected, Bytes value) {
+    return {Kind::compare_and_set, std::move(name), std::move(expected), std::move(value)};
+  }
+  /// The name is deleted.
+  static RegisterOp forget(Name name) { return {Kind::forget, std::move(name), std::nullopt, std::nullopt}; }
+};
+
 /// One space's registers, over the node's Agreement (0.13.0, the register layer).
 ///
 /// A name's slot is slot_of(name) over the cluster's table. Its set is found, not named: the
@@ -44,8 +80,9 @@ struct DANNAN_API TxnClock {
 /// Agreement with its slot instead.
 ///
 /// Only the slot's set may change its names (its acceptors refuse any other proposer: that is what
-/// keeps a space founded onto some nodes theirs). A node outside the set learned from a refusal is
-/// told so at once, with Outcome::serving; forwarding a change to a member is item 3's.
+/// keeps a space founded onto some nodes theirs). A node outside the set learned from a refusal has
+/// apply() forwarded to a member (0.16.0); change(), read() and forget() cannot be, a closure not
+/// crossing the wire, and are told so at once, with Outcome::serving.
 ///
 /// A name that a transaction has locked (atomic commit, 0.15.0) is never shown as it is held. Each call
 /// finishes what it can of that transaction: one that is decided, or past its expiry where `clock` can
@@ -91,6 +128,17 @@ class DANNAN_API Registers {
   /// Deletes `name` (Agreement::forget).
   void forget(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
+  /// Makes `op` (0.16.0): here, as change() or forget() would, on a node in the slot's set; from a node
+  /// outside it, forwarded to a member, which makes it as its own call and answers the whole Outcome.
+  /// The members are asked in turn. One that refuses (it does not serve the space or the slot, or is too
+  /// old to know forwarding) is passed for the next, whatever the operation. One that goes silent is passed
+  /// only for a compare-and-set, which applied twice declines; a set, a clear or a forget whose member
+  /// goes silent is told `unknown` (it may have taken effect, once), as a member's own call is when its
+  /// round goes silent, since another member would apply it again over any write between. A caller that
+  /// must retry safely uses compare_and_set. With no member that would make it, the caller is told
+  /// Outcome::serving, as change() is.
+  void apply(RegisterOp op, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+
   /// Changes `names` together, all or none (Agreement::transact), whatever their slots. `fn` is run once,
   /// over every name's current value in the order given, and answers the new values in that order, or
   /// declines. `Outcome::values` are the new values, or where it declined what it was given.
@@ -113,6 +161,11 @@ class DANNAN_API Registers {
 
   /// @cond PRIVATE
  private:
+  // A member's side of a forwarded operation: `set` learned first, then `op` made here, never forwarded on.
+  friend class Agreement;
+  void served(const ReplicaSet& set, RegisterOp op, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+              std::function<void(Outcome)> done);
+
   struct Shared;
   struct Call;
   struct Together;

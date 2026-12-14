@@ -90,6 +90,10 @@ inline constexpr MessageType agree_seed{30};
 inline constexpr MessageType found_prepare{31};
 inline constexpr MessageType found_accept{32};
 inline constexpr MessageType found_fetch{33};
+// An answerer still holds these requests of the caller's, unanswered (0.16.0): silence is only "not answering".
+inline constexpr MessageType call_progress{34};
+// A register operation forwarded to a member of its slot's set (0.16.0), carried as data.
+inline constexpr MessageType agree_forward{35};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};
@@ -111,6 +115,7 @@ inline constexpr MessageType agree_seed_reply{117};
 inline constexpr MessageType found_prepare_reply{118};
 inline constexpr MessageType found_accept_reply{119};
 inline constexpr MessageType found_fetch_reply{120};
+inline constexpr MessageType agree_forward_reply{121};
 inline constexpr MessageType error{127};
 /// @endcond
 }  // namespace message

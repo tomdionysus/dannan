@@ -21,9 +21,11 @@
 #include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
+#include <condition_variable>
 #include <fstream>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <thread>
 
 #include "dannan/crypto/openssl/standard.h"
@@ -31,6 +33,7 @@
 #include "dannan/test/fixtures/cluster_key.h"
 #include "dannan/test/fixtures/gate.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "dannan/test/fixtures/temp_dir.h"
 
 namespace {
@@ -107,7 +110,9 @@ struct Pair {
        sched::RetainedMemoryLedger* memory = nullptr, std::shared_ptr<const RouteTable> dialler_routes = nullptr,
        std::shared_ptr<status::LogSink> log = nullptr, bool start_dialler = true, bool start_acceptor = true,
        std::function<void(MessageType, std::function<void()>)> acceptor_written = nullptr, OutboundLimits dialler_outbound = {},
-       std::function<void(MessageType, std::function<void()>)> dialler_written = nullptr, const crypto::Suite* dialler_frames = nullptr)
+       std::function<void(MessageType, std::function<void()>)> dialler_written = nullptr, const crypto::Suite* dialler_frames = nullptr,
+       const contract::TimeSource* time = nullptr, std::chrono::milliseconds answer_progress = SessionOptions{}.answer_progress,
+       std::chrono::milliseconds answer_work = SessionOptions{}.answer_work)
       : io(on) {
     asio::local::stream_protocol::socket a(io.context), b(io.context);
     asio::local::connect_pair(a, b);
@@ -142,7 +147,9 @@ struct Pair {
       acceptor_closing.set_value(why);
     };
     SessionOptions options;
-    options.time = &real_time;
+    options.time = time ? time : &real_time;
+    options.answer_progress = answer_progress;
+    options.answer_work = answer_work;
     options.memory = memory;
     options.traffic = traffic;
     options.log = log ? log : std::make_shared<status::NullSink>();
@@ -1048,6 +1055,160 @@ TEST(Session, AReplyArrivingFragmentByFragmentCountsAsProgress) {
   ASSERT_TRUE(send_all(pair.acceptor_end, held.data() + held.size() / 3, held.size() - held.size() / 3));
   for (int spin = 0; spin < 400 && !answered; ++spin) std::this_thread::sleep_for(5ms);
   EXPECT_TRUE(answered.load());
+}
+
+// Holds every request it is given, unanswered, for the test to answer.
+struct Holder {
+  std::mutex mutex;
+  std::vector<Reply> replies;
+  std::condition_variable changed;
+  SessionHandlers handlers() {
+    SessionHandlers out;
+    out.request = [this](Frame, Reply reply) {
+      std::lock_guard lock(mutex);
+      replies.push_back(std::move(reply));
+      changed.notify_all();
+    };
+    return out;
+  }
+  bool await(size_t count) {
+    std::unique_lock lock(mutex);
+    return changed.wait_for(lock, 10s, [&] { return replies.size() >= count; });
+  }
+};
+
+// Whether `check` holds within ten seconds of real time: a wait on another thread's work, not a clock.
+template <class Check>
+bool within_ten_seconds(Check check) {
+  for (int spin = 0; spin < 2000; ++spin) {
+    if (check()) return true;
+    std::this_thread::sleep_for(5ms);
+  }
+  return check();
+}
+
+// Option A (0.16.0): a request the far end holds unanswered is reported to its caller every answer_progress, so the caller's
+// watch sees work under way, not silence; once answered, nothing more is reported.
+TEST(Session, ARequestHeldUnansweredIsReportedToItsCaller) {
+  Io io;
+  test::SteppedTime time;
+  Holder holder;
+  Pair pair(io, {}, holder.handlers(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, nullptr, &time, 100ms);
+  // Shared: the pair closes after this frame's locals are gone, and the call completes then if the test stopped early.
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto answered = done->get_future();
+  const auto placed =
+      pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [done](CallOutcome o) { done->set_value(std::move(o)); });
+  ASSERT_NE(placed.request_id, 0u) << placed.refused;
+  ASSERT_TRUE(holder.await(1));
+  ASSERT_TRUE(time.await_watchers(1, 10s));
+  for (int tick = 0; tick < 3; ++tick) {
+    time.advance(100ms);
+    EXPECT_TRUE(within_ten_seconds([&] { return pair.dialler->idle_for(placed.request_id) == contract::Clock::duration::zero(); })) << "tick " << tick;
+  }
+  {
+    std::lock_guard lock(holder.mutex);
+    holder.replies.front()({message::ok, {}, {}});
+  }
+  ASSERT_EQ(answered.wait_for(10s), std::future_status::ready);
+  EXPECT_TRUE(answered.get().reply.has_value());
+  // Nothing is held: the next tick arms no other.
+  time.advance(100ms);
+  EXPECT_TRUE(within_ten_seconds([&] { return time.watchers() == 0; }));
+}
+
+// Option A's wedge (0.16.0): a report means the work may still be moving, not only that the request exists. A handler that
+// never answers, on a session that stays healthy, is reported only until answer_work from its arrival; then the caller's
+// watch sees silence and cuts it at its round, not at its deadline.
+TEST(Session, AHandlerHeldPastTheWorkBoundIsNoLongerReported) {
+  Io io;
+  test::SteppedTime time;
+  Holder holder;
+  std::atomic<int> barriers{0};
+  SessionHandlers dialler_handlers;
+  dialler_handlers.request = [&barriers](Frame frame, Reply) {
+    if (frame.message.type == news_for_test) ++barriers;
+  };
+  Pair pair(io, std::move(dialler_handlers), holder.handlers(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, nullptr,
+            &time, 100ms, 300ms);
+  const auto placed = pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  ASSERT_NE(placed.request_id, 0u) << placed.refused;
+  ASSERT_TRUE(holder.await(1));
+  ASSERT_TRUE(time.await_watchers(1, 10s));
+  for (int tick = 0; tick < 2; ++tick) {
+    time.advance(100ms);
+    EXPECT_TRUE(within_ten_seconds([&] { return pair.dialler->idle_for(placed.request_id) == contract::Clock::duration::zero(); })) << "tick " << tick;
+    ASSERT_TRUE(time.await_watchers(1, 10s));
+  }
+  // At the bound: no report, and no tick armed again, since nothing held may still be reported.
+  time.advance(100ms);
+  EXPECT_TRUE(within_ten_seconds([&] { return time.watchers() == 0; }));
+  time.advance(500ms);
+  // Anything already sent is read before the barrier behind it.
+  const int before = barriers.load();
+  pair.acceptor->notify({news_for_test, {}, {}}, FrameType::control, io.context.get_executor());
+  ASSERT_TRUE(within_ten_seconds([&] { return barriers.load() > before; }));
+  EXPECT_GE(*pair.dialler->idle_for(placed.request_id), 600ms);
+  EXPECT_NE(pair.dialler_closed.wait_for(0s), std::future_status::ready);
+  // A request arriving later is reported from its own arrival.
+  const auto later = pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  ASSERT_TRUE(holder.await(2));
+  ASSERT_TRUE(time.await_watchers(1, 10s));
+  time.advance(100ms);
+  EXPECT_TRUE(within_ten_seconds([&] { return pair.dialler->idle_for(later.request_id) == contract::Clock::duration::zero(); }));
+  EXPECT_GE(*pair.dialler->idle_for(placed.request_id), 700ms);
+}
+
+// Zero: a 0.15 node's behaviour. Nothing is reported, and no tick is armed.
+TEST(Session, AnAnswerProgressOfZeroReportsNothing) {
+  Io io;
+  test::SteppedTime time;
+  Holder holder;
+  Pair pair(io, {}, holder.handlers(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, nullptr, &time, 0ms);
+  const auto placed = pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  ASSERT_NE(placed.request_id, 0u) << placed.refused;
+  ASSERT_TRUE(holder.await(1));
+  EXPECT_EQ(time.watchers(), 0u);
+  time.advance(300ms);
+  EXPECT_GE(*pair.dialler->idle_for(placed.request_id), 300ms);
+}
+
+// The caller believes a report only of its own pending call: another id, or a payload that is not ids, moves nothing and
+// ends nothing.
+TEST(Session, AProgressReportMovesOnlyThePendingCallItNames) {
+  Io io;
+  test::SteppedTime time;
+  Holder holder;
+  std::atomic<int> barriers{0};
+  SessionHandlers dialler_handlers;
+  dialler_handlers.request = [&barriers](Frame frame, Reply) {
+    if (frame.message.type == news_for_test) ++barriers;
+  };
+  Pair pair(io, std::move(dialler_handlers), holder.handlers(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, nullptr,
+            &time, 0ms);
+  const auto placed = pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  ASSERT_NE(placed.request_id, 0u) << placed.refused;
+  ASSERT_TRUE(holder.await(1));
+  time.advance(300ms);
+  auto ids = [](std::initializer_list<uint64_t> list) {
+    Writer writer;
+    for (const auto id : list) writer.u64(id);
+    return writer.take();
+  };
+  // Sent in order on one lane: once the barrier behind them arrives, they have been read.
+  auto report = [&](Bytes payload) {
+    pair.acceptor->notify({message::call_progress, std::move(payload), {}}, FrameType::control, io.context.get_executor());
+    const int before = barriers.load();
+    pair.acceptor->notify({news_for_test, {}, {}}, FrameType::control, io.context.get_executor());
+    return within_ten_seconds([&] { return barriers.load() > before; });
+  };
+  ASSERT_TRUE(report(ids({placed.request_id + 2, 0})));
+  ASSERT_TRUE(report(Bytes{1, 2, 3}));
+  ASSERT_TRUE(report(ids({placed.request_id + 1})));
+  EXPECT_GE(*pair.dialler->idle_for(placed.request_id), 300ms);
+  ASSERT_TRUE(report(ids({7, placed.request_id})));
+  EXPECT_EQ(*pair.dialler->idle_for(placed.request_id), contract::Clock::duration::zero());
+  EXPECT_NE(pair.dialler_closed.wait_for(0s), std::future_status::ready);
 }
 
 // A reply made inside the handler can close the session, past the bound on refusals,
