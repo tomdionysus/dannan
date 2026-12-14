@@ -38,50 +38,32 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
-- **Next, in order:** on the coordinating session's answers: order 78 (a or b),
-  order 120, the size-blind round (a or b, below), then the kit, the adverts, (iii), (i) then (ii), (iv), D3. The forced races landed
-  (COMPLETED.md). Waiting on the coordinating session: 78, 120, the round, and the design notes listed under "Waiting".
-- **Order 78, shown red (2026-12-14):** `Recovery.ASecondMoveLeftUnfinishedIsFinished` on feature/order-78 (9b1bfdbd) fails on the code
-  as it is: "slot 0 was not caught up: not committed within the deadline". Cause: `gather()` (agreement.cpp:2013) skips a pending move
-  to a set without this node meaning to catch up "under the set it leaves", but the agree_names answer carries only a bool `pending`,
-  not that set, so `serving()` falls to genesis and the refusal's `pending_from` is never the set asked (caspaxos.cpp:609-610).
-  Asked the coordinating session: (a, recommended) the names answer carries the pending set and `gather()` holds the set left, a wire
-  change for 0.16.0; or (b) the recovery catches up under a refusal's `pending_from` when it holds this node. Waiting on that answer.
-- **Order 120, asked (2026-12-14):** the decided-loss rule of `test/fixtures/sim/durability.h:59-69` (a majority of the killed unsynced)
-  is stricter than the contract (`contract/ack_level.h:32`: a majority losing power together). Proposed: one kill of at least a majority
-  after the write, at least 2m - n of them unsynced since the answer. It flips `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121
-  (sim_agreement_test.cpp), so the coordinating session was asked before anything changes. Waiting on that answer.
-- **Hosted CI's tsan failure, read and reported, nothing changed:** `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails under
-  TSan from a size-blind round. An accept's wait is `round()` (agreement.cpp:961), 250 ms doubled per attempt whatever the value's
-  size; an accept that takes longer is abandoned and sent again whole. Release on build-3: 64 MiB in 4024 ms (rounds 250+500+1000+2000
-  abandoned). TSan: 96.6 s with the waits raised; a 20 s first round still fails. Recommended to the coordinating session: (a) the round
-  bounds an acceptor's silence, the call's no-progress watch ends an accept still sending; or (b) the round grows with the payload.
-  The test's 20 s under TSan is a second question once that is settled. The check and docs failures are mended (COMPLETED.md).
-- **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
-  whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
-  deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
-  Capacity's rest, (i) to (iv), waits on the answers below. 0.15.0, item 4 and capacity's first part are in COMPLETED.md.
-- **Capacity design questions sent to the coordinating session (2026-12-13, about 20:10Z), answers awaited:** (iii) digest names,
-  mapped in Agreement under the reserved prefix (recommended) or in Registers only, and whether listings show the digest form; (i)
-  piece registers, [`2026-12-13-piece-registers.md`](2026-12-13-piece-registers.md), owned pieces rather than shared content
-  (recommended) and a 1 h grace. (ii) waits on (i): a 512 MiB value needs accepts that no longer carry values whole.
-- **D3's design note was sent** (2026-12-13, [`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md)); D3 is built
-  after the admin kit unless the coordinating session says D3 first while the kit waits.
-- **(2) The HTTP handler guard landed** (44b496af, COMPLETED.md, 2013 of 2013 green on build-2); the coordinating session was told
-  (Ilmarinen, Mimir, Manannan and Aonbharr were waiting on it).
-- **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
-  The 64-advert count fails the rule: fanout puts one advert per channel (`dannan.ch.<channel>`, fanout.cpp:58), and
-  Membership::advertise throws past 64 (membership.cpp:204), so a node's 65th channel fails at a user. The 1 KiB value
-  never fails anyone (the interest coarsens to "everything" past 1 KiB, fanout.cpp:64). The 256 B key passes: the
-  longest key in use is 74 B. Recommended: one byte bound, max_advert_bytes (keys and values summed, 1 MiB, refused
-  above roster_limits.max_bytes at startup), replacing max_adverts and max_advert_value; the key bound kept; fanout's
-  interest bound raised with (iv). Alternative: the count raised to 65535. It changes the API, so it ships in 0.16.0.
-- **The admin kit design note (4) was sent to the coordinating session** (2026-12-13, 19:45Z; asked to copy it to Tir Admin):
-  [`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md). Its answer is awaited, including its four open questions:
-  the token hash (SHA-256 recommended), per-route assurance, event streams, and the tool's name. Nothing is built before then.
-- **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener, landed; (2) the
-  HTTP handler guard with the thread-body logging, landed; (3) capacity (too_large, the defaults, the startup check, then the
-  value path and items (i) to (iv)); (4) the admin kit design note; (5) Aonbharr's D-list.
+- **Next, in order (every question answered 2026-12-14, Decisions):**
+  1. Order 78 landed (develop, 2051 of 2051; COMPLETED.md).
+  2. Order 114's follow-ups, two branches, written and pushed, not yet built:
+     - feature/gossip-seen: red d6ee37d7 (`Membership.GossipCountsANodeFromWhenItLastSpokeForItself`), fix 2056d815: gossip counts a
+       node as heard at its record's stamp (never later than now), as load() does; persisted last-heard likewise.
+     - feature/parallel-exchanges: red test `SimNodes.APassExchangesWithItsPeersSideBySide`, the setting `cluster.exchange_parallel`
+       (default 32, docs/config.md), then 4114f1e4: `membership_next` keeps up to that many exchanges in flight under the pass's
+       mutex; `_peers_active` set only when the list is exhausted, a stop waits for what is in flight.
+     - Each red then green on build-3, the full suite, squash. (A suspected roster-rewrite finding was withdrawn on reading: every
+       encode sets `persisted_heard_unix_ms`, membership.cpp:126.)
+  3. The size-blind round (a), on feature/round-progress (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
+     `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
+     (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of
+     `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
+  4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
+     maintainer's ruling of 2026-12-14).
+  5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
+     streams first).
+  6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
+     ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised a316b26f), and the 0.16.0 guide's TimeSource lesson.
+  7. Later: Mimir's "bring a ready store current", the forge-only branches, and LLMS.yaml before any release.
+- **Waiting:** nothing on the coordinating session. The maintainer: the "message too large told as silence" proposal; D12. Mimir:
+  its per-try deadline grows with the value's size (Mimir's own change). No 0.16.0 tag, bump or staging without the coordinating
+  session's fresh yes.
+- **Hosted CI:** develop fails only tsan (x86-64), the size-blind round (item 3). Mimir's 64 MiB failure is landed (d614ba65), the
+  HTTP handler guard (44b496af) and order 114 (866af19b) too; all in COMPLETED.md.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
@@ -279,6 +261,87 @@ two moves out of one set that each hold one acceptor block each other.
   `out_of_bounds()`. Dagda writes each slot's `served` version down at its first open on 0.15.0, and reads a state without one as having it. Mimir was told
   to ask `Nodes::clock_in_bounds()` where it issues no stamp. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
 
+## 0.16.0: founding without a founder
+
+(Stack plan item 4, `2026-11-20-stack-plan.md:78`. The maintainer's ruling, relayed 2026-12-14: in 0.16.0, after order 114's follow-ups and
+before the admin kit, because Manannan's three production nodes are one running cluster with no genesis set, two of them are never
+restarted at once, and adoption from the roster is their only way to agreement without a split.)
+
+**Requirements.** One explicit founding act, on any node, writes a genesis record. A cluster already running with no genesis set is founded
+live: every other node adopts the record from the roster while it runs, with no restart and no window in which peers refuse each other. A
+rolling upgrade from 0.15 nodes, which do not know the record, to 0.16 nodes does not split the roster. A differing second founding is
+refused loudly, with a Status line naming the other record. Nothing chooses a node by its id, and nothing founds on its own: two nodes
+starting together would found two clusters.
+
+**Design.**
+- The record: the slot count, the genesis set (the active roster at the act by default, or a set the caller names), the founding node and
+  a random 16-byte founding id. It is kept in the node's state, so a restart holds it, and a configured `agreement_genesis` that differs
+  from it is refused at startup.
+- The act is itself a decision, since before founding there is no agreement to settle a race: a single-decree Paxos on one founding
+  register that every node holds as an acceptor from its first start, its promise and accepted record kept durable. The ballot is a
+  counter and the founder's founding id (random, so nothing chooses by node id).
+  - The quorum is not a majority of the record's set: two founders with different roster views ({1,2,3,4,5} and {4,5,6}) could then be
+    accepted by disjoint majorities ({1,2,3} and {5,6}) inside one connected cluster (the coordinating session's case), and a majority of
+    the union learned in phase 1 fails too once views grow between two attempts ({1,2} of {1,2,3}, later {3,4,5} of {1,...,5}).
+  - So the founder's view V is its active roster at the act, carried in the prepare, and both phases need every node of V. An acceptor
+    refuses a prepare or accept whose V lacks a node it counts active, and answers phase 1 with any record it has accepted; the founder
+    then proposes the record at the highest ballot it heard, not its own.
+  - Why two records are never chosen in one cluster: say R was chosen at ballot b, accepted by every node of V. A later ballot b' > b by
+    another founder needs a promise from every node of V'. If some x is in both, x promised b' after accepting R (had it promised first it
+    would have refused b's accept), so it reported R, and by the usual induction over ballots every proposal from b' on is R. If V and V'
+    share no node, then by the refusal rule each node of V counts no node of V' active and the reverse: two rosters with nothing in
+    common, which is a partition, so two clusters. At the merge the handshake refuses them with Status lines, as for clusters founded
+    apart.
+  - Two foundings that both succeed mean a split in failure detection (flapping, say), not only a network partition. The Status line
+    at the merge says plainly that two foundings happened, names both records, and says what the operator does; the 0.16.0 guide gets
+    one sentence on recovery (keep one cluster's record, stop the other side's nodes, clear their adopted record, restart them to
+    adopt). Clearing a record discards every value agreed under it (its slots' state goes with the table it was agreed in), so the
+    Status line and the guide say so in those words and tell the operator to carry the values across first: read them out of the side
+    to be cleared and write them into the kept cluster. Nothing agreed is lost without the operator being told.
+  - The cost is liveness only: the act needs every node it counts active to answer. A node that is down leaves the active roster within
+    the failure detector's time and the act is tried again; it adopts when it rejoins (test 7).
+  - Two founders at the same moment therefore leave exactly one record. The loser learns it from its phase 1 answers or its accept's
+    refusals, adopts it like any node, and its call ends with a Status line naming the record and its founder, never a second cluster.
+- A cluster of one: the record holds the slot count, the set {the founder}, the founder and the founding id; the founder alone is the
+  majority. Later nodes adopt it, and agreement moves the slots onto placement's sets as it does today.
+- The advert, `dannan.genesis`, has a fixed size: the slot count, the founding id, the founder and a SHA-256 of the record, about 90 bytes.
+  So it never meets a record bound, 0.15's 1 KiB `max_advert_value` (node_record.cpp:96) included. The whole record is fetched by an agree
+  request from any node that holds it and checked against the digest.
+- The table advert and the handshake check (node.cpp:756-762) stay as they are, over the configured slots and genesis, so founding never
+  changes what admits a peer, and a founded node and one that has not adopted yet keep each other. The admission check refuses only two
+  peers whose `dannan.genesis` adverts both exist and differ (two clusters founded apart).
+- Adoption: a node with no configured genesis that sees a `dannan.genesis` advert on an active peer fetches the record from any node
+  advertising it (the founder is never needed: a node down at the act, or one joining after the founder retired, fetches from any holder), checks it, stores
+  it, and starts agreement over it; its agreement table is then the fingerprint over the adopted record. An agreement request whose table
+  is a record this node has not adopted yet makes it fetch and adopt from the asker before answering, so the gap is one fetch, never a
+  refusal of the peer.
+- What a 0.15 peer does with the advert: it keeps it as an unknown key, relays it in the record unchanged, and never acts on it. Its
+  handshake check reads only the table advert, which founding leaves alone, so it keeps every 0.16 peer and they keep it. It takes no
+  part in agreement until it is upgraded, as today, and on its first start as 0.16 it adopts from the roster. A rolling upgrade, one node
+  at a time, therefore never splits the roster.
+
+**Forced tests (red first).**
+1. Live founding, Manannan's exact case: three sim nodes running as one cluster with no genesis set, the roster as the set; the act on one; the other two adopt with no restart; across the whole run
+   no handshake is refused and no peer leaves the active roster; a value then commits through each node.
+2. Rolling upgrade: a peer that publishes no `dannan.genesis` and cannot answer the fetch (a 0.15 node's shape) stays active on both sides
+   throughout; a record carrying the advert decodes under 0.15's RecordLimits defaults; the 0.15-shaped node, restarted as 0.16, adopts.
+3. A second founding with another record is refused on the node, and two nodes founded apart refuse each other at the handshake, each
+   with its Status line.
+4. Restart keeps the adopted record; a configured genesis that differs from it is refused at startup.
+5. A fetched record whose digest differs from the advert is refused, and the next holder asked.
+6. Two founders at the same moment, forced by holding the sim's messages (both prepares delivered, then both accepts), not looped:
+   exactly one record is chosen, every node adopts it, and the loser's call ends with the Status line naming the winner's record.
+7. A node down during the act adopts when it rejoins; a node joining after the founder has retired adopts from another holder.
+8. A cluster of one: the founder alone founds, and a second node joining later adopts.
+9. Overlapping views, forced: founders with views {1,...,5} and {4,5,6} (6 just joined, its record not yet at 1 to 3), messages held so
+   that {1,2,3} and {5,6} would each be a majority of their sets; exactly one record is chosen. Also the growing case: a founder's
+   attempt accepted at 1 and 2 of {1,2,3}, then 4 and 5 joining and a second founder asking {1,...,5}: one record.
+10. A node in the founder's view that stops answering blocks the act until the roster drops it, and the act reports what it waits
+    for, naming the node and since when (in its Status line and its log), never hanging silently; the act then succeeds and the node
+    adopts on rejoining.
+
+Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` and calls `found()` where it can.
+
 ## After 0.15.0
 
 - **Order 78's mend (0.16.0):** a recovery that meets a slot's second or later move unsettled; see Decisions.
@@ -438,6 +501,71 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Order 114's follow-ups, shapes taken 2026-12-14 (this session; the coordinating session may overrule):** `exchange_parallel`
+  defaults to 32, a bound no ordinary cluster's pass meets, so it protects only against a huge roster's burst of roster replies (a
+  real limit, no nanny), and 1 gives back one peer at a time; 0 is refused, as a pass needs one. A pass still ends with its slowest
+  exchange, so the gain is a pass that costs its slowest exchange, not their sum. Gossip's back-dated `seen` trusts the record's
+  stamp on this node's wall, as load() already does, and assumes the walls agree well within dead_after; a stamp ahead counts as
+  now. Done while order 78 waited on its build; the round stays next after 78.
+- **Order 78 keeps message_version** (2026-12-14): the new field is trailing and written only with a pending move, so a 0.15.0 asker
+  reads every other answer unchanged; bumping the one version all agreement messages share would split a rolling upgrade.
+- **Founding: clearing a record discards the values agreed under it** (the coordinating session, 2026-12-14): the Status line and
+  the guide say so and tell the operator to carry the values across first. Nothing agreed is lost without telling the operator.
+
+- **Founding without a founder moves into 0.16.0** (the maintainer, relayed 2026-12-14, overruling 0.17.0): Manannan's three production
+  nodes run as one cluster with no genesis set and are never restarted two at once, so live adoption from the roster is their only way to
+  agreement without a split. Order: 120, 78, the round, 114's follow-ups, founding, then the admin kit. Added: live founding with no
+  restart and no refusal window, and a rolling upgrade from 0.15 that does not split the roster.
+- **Founding, the coordinating session's reviews of 2026-12-14:** the founding is a single-decree Paxos whose quorums are every node
+  of the founder's view, with acceptors refusing a view that lacks a node they count active (a majority of the record's set lets two
+  connected founders choose disjoint majorities); liveness is the only cost of a one-time act; a double founding is reported at the
+  merge in plain words with the operator's recovery, and a blocked act names what it waits for. Built after 114's follow-ups, before
+  the kit.
+- **D3, two last points** (the coordinating session, 2026-12-14): a read past read_deadline before the head answers 503 `unavailable`
+  with Retry-After when set, not 500 (a slow store is a passing condition); the fields sit in ServeOptions.
+- **The coordinating session's answers of 2026-12-14, all for 0.16.0 unless marked:**
+  - Advert defaults: one `max_advert_bytes` of 1 MiB replaces `max_adverts` and `max_advert_value`; the count is bounded only by the
+    wire's u16; `max_advert_key` stays 256; Fanout's interest bound becomes a matching (iv) setting; the startup check refuses a
+    `max_advert_bytes` above `roster_limits.max_bytes`.
+  - Admin kit note accepted with its four recommendations: SHA-256 over 32 random bytes (a high-entropy token needs no Argon2 and
+    SHA-256 holds post-quantum), per-route step-up in the kit, event streams with no deadline beyond idle, the tool named
+    `dannan-admin`. The note's estimate is dropped (the maintainer's rule: no estimates). Passed to Tir Admin. The kit comes first of
+    the new work.
+  - (iii) digest names: (A), mapped in Agreement at the proposer; listings show the digest form with the decode helper public; a store
+    that must list full names decodes the envelopes of its long names only; the reserved-prefix refusal stands.
+  - (i) piece registers: owned pieces, each keeping its content digest for the read check; no deduplication (nobody needs it, and a sweep
+    without reference counts is the better design); the grace is 1 h as a setting; a write whose deadline exceeds the grace is refused at
+    once, naming the setting to raise.
+  - D3 accepted: a `std::string` piece, 405 for another method; passed to Aonbharr; after the admin kit.
+  - Aonbharr's four D3 additions (a24b7c82), accepted and folded into the note (a316b26f): `Representation::status` (Range and the
+    conditionals not applied off 200, HEAD reading nothing); the encoded bytes are the representation, Vary and Content-Encoding sent
+    on 200, 206, 304 and 412 with Vary kept on 304 (RFC 9110 15.4.5); `ServeOptions::retry_after` on an unavailable 503; and
+    `ServeOptions::read_deadline` (default the route's idle deadline), since serve() must not rely on a source's own deadline.
+  - Order 78: (a), the names answer carries the pending set.
+  - Order 120: yes. A test comes from the specification; line 1121 asserted more than `contract/ack_level.h:32` promises. The new test
+    red first, then 1121 changed under the new rule, every other line kept; the commit records that the line misread the contract.
+  - The size-blind round: (a). A round bounds silence; a moving transfer is bounded by its no-progress watch. (b) guesses at a link,
+    the kind of guess refused. The 20 s TSan deadline is checked with the fix in, on the hosted runner, and raised only on evidence.
+  - Order 114's findings: (1) an order: a pass's exchanges run in parallel, bounded by a setting, so one unreachable peer never delays a
+    reachable one; (2) gossip back-dates `seen` from the record, as load() does, with a test that a peer dead for hours is not active
+    through gossip.
+  - Tir Admin's six refinements to the admin kit note, accepted by the coordinating session (folded in, d9714df9; 1, 3, 5 change
+    shapes, settle them first): (1) step-up carries max_age beside acr per route, Principal gains auth_time, the RFC 9470 challenge
+    adds max_age="<s>" (Tir Admin adds it to admin-api.md to cite); (2) no ordering of acr values: a route lists the acr values it
+    accepts, the principal's must be one, Lugh's adapter maps its own levels; (3) lists from a store in version one:
+    page(spec, source, query), a source reads in key order with the filter pushed down, a vector is one source; ListSpec's q ignores
+    case, time fields take range filters; (4) the manifest and module get the Api routes' CORS origins though StaticSite serves them;
+    no-store covers /api/v1/, /health, /ready only; the content-hashed module is max-age=31536000, immutable, the manifest no-cache;
+    (5) an event stream ends when its credential does: Verdict carries an expiry, the kit closes the stream at it, the client
+    reconnects with a fresh token; the idle bound is a named setting with a stated default; (6) 503 busy and 429 rate_limited are "a
+    host's own" unless the kit sends them, then each has a setting; with no limit given a default page size, a setting at or below the
+    ceiling, its default named; read_json answers 400 invalid both for a body that does not parse and for a Content-Type
+    other than application/json (corrected: 415 is not in the contract's errors table, and a code uses only its statuses). The
+    max_age line is in admin-api.md at Tir Admin's develop 3a2e8c4; the challenge carries acr_values, max_age, or both. The revised note's commit goes to the
+    coordinating session, who passes it to Tir Admin.
+  - The 0.16.0 guide carries dagda-ee's lesson: a deadline handed to a Dannan wait comes from the node's TimeSource, not
+    `contract::Clock::now()`.
 
 - **A guard a whole-node test cannot reach is forced in its own unit test (2026-12-14, Dannan's own).** The restart test's frame
   is kept out by the stop's order before any of the three looks behind it is reached, so taking them out left it green. Rather
