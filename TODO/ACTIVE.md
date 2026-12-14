@@ -276,13 +276,24 @@ starting together would found two clusters.
 - The record: the slot count, the genesis set (the active roster at the act by default, or a set the caller names), the founding node and
   a random 16-byte founding id. It is kept in the node's state, so a restart holds it, and a configured `agreement_genesis` that differs
   from it is refused at startup.
+- The act is itself a decision, since before founding there is no agreement to settle a race: a single-decree Paxos on one founding
+  register that every node holds as an acceptor from its first start, its promise and accepted record kept durable. The founder prepares
+  to the record's set and every active peer, at a ballot of a counter and its founding id (random, so nothing chooses by node id); phase
+  1 answers carry any record already accepted, and the founder then proposes that record, not its own; it needs a majority of the
+  record's set to accept. So two founders at the same moment leave exactly one record: the one a majority accepted. The loser learns it
+  from its phase 1 answers or the refusals of its accept, adopts it like any other node, and its call ends with a Status line naming the
+  record and its founder, never a second cluster. Only rosters with no node in common (a partition at the act) can choose two records;
+  that is two clusters, and at the merge the handshake refuses them with Status lines, as for clusters founded apart.
+- A cluster of one: the record holds the slot count, the set {the founder}, the founder and the founding id; the founder alone is the
+  majority. Later nodes adopt it, and agreement moves the slots onto placement's sets as it does today.
 - The advert, `dannan.genesis`, has a fixed size: the slot count, the founding id, the founder and a SHA-256 of the record, about 90 bytes.
   So it never meets a record bound, 0.15's 1 KiB `max_advert_value` (node_record.cpp:96) included. The whole record is fetched by an agree
   request from any node that holds it and checked against the digest.
 - The table advert and the handshake check (node.cpp:756-762) stay as they are, over the configured slots and genesis, so founding never
   changes what admits a peer, and a founded node and one that has not adopted yet keep each other. The admission check refuses only two
   peers whose `dannan.genesis` adverts both exist and differ (two clusters founded apart).
-- Adoption: a node with no configured genesis that sees a `dannan.genesis` advert on an active peer fetches the record, checks it, stores
+- Adoption: a node with no configured genesis that sees a `dannan.genesis` advert on an active peer fetches the record from any node
+  advertising it (the founder is never needed: a node down at the act, or one joining after the founder retired, fetches from any holder), checks it, stores
   it, and starts agreement over it; its agreement table is then the fingerprint over the adopted record. An agreement request whose table
   is a record this node has not adopted yet makes it fetch and adopt from the asker before answering, so the gap is one fetch, never a
   refusal of the peer.
@@ -292,7 +303,7 @@ starting together would found two clusters.
   at a time, therefore never splits the roster.
 
 **Forced tests (red first).**
-1. Live founding: three sim nodes running with no genesis set; the act on one; the other two adopt with no restart; across the whole run
+1. Live founding, Manannan's exact case: three sim nodes running as one cluster with no genesis set, the roster as the set; the act on one; the other two adopt with no restart; across the whole run
    no handshake is refused and no peer leaves the active roster; a value then commits through each node.
 2. Rolling upgrade: a peer that publishes no `dannan.genesis` and cannot answer the fetch (a 0.15 node's shape) stays active on both sides
    throughout; a record carrying the advert decodes under 0.15's RecordLimits defaults; the 0.15-shaped node, restarted as 0.16, adopts.
@@ -300,6 +311,10 @@ starting together would found two clusters.
    with its Status line.
 4. Restart keeps the adopted record; a configured genesis that differs from it is refused at startup.
 5. A fetched record whose digest differs from the advert is refused, and the next holder asked.
+6. Two founders at the same moment, forced by holding the sim's messages (both prepares delivered, then both accepts), not looped:
+   exactly one record is chosen, every node adopts it, and the loser's call ends with the Status line naming the winner's record.
+7. A node down during the act adopts when it rejoins; a node joining after the founder has retired adopts from another holder.
+8. A cluster of one: the founder alone founds, and a second node joining later adopts.
 
 Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` and calls `found()` where it can.
 
