@@ -42,12 +42,10 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
-- **Next: the history's author rewrite (2026-12-14, the maintainer's ruling via the coordinating session, "Everything -
-  all commits, tags, branches"):** every commit, committer and annotated tagger from the gmail address to Tom Cully
-  <mail@tomcully.com>; dependabot and GitHub left. Bundle first (build/before-author-fix.bundle), trees checked identical per
-  branch and tag, map to build/author-rewrite-commit-map.txt, pushed with --force-with-lease, the map sent to the
-  coordinating session (Manannan, Ilmarinen, Aonbharr, Mimir and dannan-boost's users pin Dannan by hash). Repo config is
-  already Tom Cully <mail@tomcully.com>. Hosted CI on the rewritten develop supersedes b5ea978a's run (b98y1szmh stopped).
+- **History rewritten, 2026-12-14** (COMPLETED.md): every commit and tag now Tom Cully <mail@tomcully.com>. Ids in
+  these notes from before 2026-12-14 are the old ones; build/before-author-fix.bundle keeps them, and
+  build/author-rewrite-commit-map.txt maps old to new. Manannan's four detached worktrees of this repository still sit on
+  old commits: theirs to move.
 - **Now: the admin kit**, register forwarding having landed (develop b5ea978a; COMPLETED.md, 2026-12-14; the coordinating
   session tells Manannan and Aonbharr of `Unanswered::refused` at their repin). Branch at f785470b: the core, 36 tests, and the page settings
   committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
