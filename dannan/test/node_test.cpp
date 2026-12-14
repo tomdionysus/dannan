@@ -1530,6 +1530,26 @@ TEST(Node, ADrainGivesUpTheVoteBeforeTheRecordSaysSo) {
   EXPECT_FALSE(nodes.self().adverts.contains(membership::leaving_advert));
 }
 
+// The admin kit's members list (0.16.0, Tir Admin's docs/admin-api.md, "What Dannan answers"): each
+// member's vote in the agreed roster. This node's drain is its vote given up at once, as partition()
+// reads it; a peer's is its record's word, once heard; drain(false) gives both back.
+TEST(Node, VotesNameEachMembersVoteAndThisNodesDrainAtOnce) {
+  Pair pair;
+  pair.b->start();
+  const auto a = pair.a->context().identity().id();
+  const auto b = pair.b->context().identity().id();
+  using membership::Vote;
+  const std::map<identity::NodeId, Vote> both_voting{{a, Vote::voting}, {b, Vote::voting}};
+  ASSERT_TRUE(eventually([&] { return pair.b->votes() == both_voting && pair.a->votes() == both_voting; }));
+  pair.b->context().readiness().drain(true, "retiring");
+  EXPECT_EQ(pair.b->votes().at(b), Vote::leaving) << "at once";
+  EXPECT_EQ(pair.b->votes().at(a), Vote::voting);
+  EXPECT_TRUE(eventually([&] { return pair.a->votes().at(b) == Vote::leaving; })) << "heard from its record";
+  pair.b->context().readiness().drain(false);
+  EXPECT_EQ(pair.b->votes().at(b), Vote::voting);
+  EXPECT_TRUE(eventually([&] { return pair.a->votes() == both_voting; }));
+}
+
 // A hosted system declares its own planes through the Context before the
 // node starts, beside those NodeConfig lists; once started, the planes are
 // fixed (Dagda asked, 2026-11-04).

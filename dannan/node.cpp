@@ -1482,6 +1482,17 @@ membership::Partition Node::partition_locked() const {
   return membership::read_partition(_identity.id, members, voting, active, _wall->unix_ms());
 }
 
+std::map<identity::NodeId, membership::Vote> Node::votes() const {
+  auto out = _agreed.votes();
+  contract::Lock lock(_watch_mutex);
+  // This node's own vote is not kept in the roster: its drain is read here, as partition_locked() reads it.
+  if (_readiness.draining() || _stop_called) {
+    const auto self = out.find(_identity.id);
+    if (self != out.end()) self->second = membership::Vote::leaving;
+  }
+  return out;
+}
+
 void Node::note_certificate(const net::Established& session) {
   if (!session.peer_certificate) return;
   contract::Lock lock(_certificates_mutex);

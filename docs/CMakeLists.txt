@@ -18,6 +18,12 @@ set(DANNAN_DOC_HEADERS
   agree/operations.h
   agree/registers.h
   agree/transaction.h
+  admin/api.h
+  admin/common.h
+  admin/dannan_routes.h
+  admin/list_schema.h
+  admin/lists.h
+  admin/tokens.h
   config/config.h
   config/environment.h
   config/node_settings.h
@@ -72,6 +78,7 @@ set(DANNAN_DOC_GUIDES
   guide/delivery.md
   guide/faults.md
   guide/settings.md
+  guide/admin.md
   guide/namespaces.dox
 )
 

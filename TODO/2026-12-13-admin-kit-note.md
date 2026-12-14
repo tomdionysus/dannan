@@ -1,7 +1,7 @@
 # The admin server kit: design note (0.16.0, step 4; revised 2026-12-14)
 
 For the coordinating session, copied to Tir Admin. The contract it serves is tir-admin's `docs/admin-api.md` (read at
-1b6bab9; the max_age line at Tir Admin's develop 3a2e8c4) and the coordinating session's admin-plugins plan, "Server
+50b0ee0; the max_age line at Tir Admin's develop c9324fa) and the coordinating session's admin-plugins plan, "Server
 side", items 1 to 9. Where this note and the contract differ, the contract wins and the note changes.
 
 Agreed by the coordinating session (2026-12-14) with its four recommendations (now under "Settled"). Tir Admin then
@@ -42,8 +42,9 @@ holds no defaults or globals, and nothing in it names a clock, socket or file.
     challenge: `WWW-Authenticate: Bearer error="insufficient_user_authentication"`, carrying `acr_values="..."`,
     `max_age="<s>"`, or both, as the route sets them.
   - `Cache-Control: no-store` on every answer under `/api/v1/`, `/health` and `/ready`.
-  - The deadline (`admin.deadline_ms`, overridable per route) is set as the exchange's `total`. When it
-    passes, the answer is 503 `timed_out` if nothing has been answered yet.
+  - The deadline (`admin.deadline_ms`, overridable per route) is the kit's own wait per call (not the exchange's
+    `total`, which aborts the connection unanswered; revised 2026-12-14). When it passes, the answer is 503
+    `timed_out` if nothing has been answered yet.
   - The fallback is 404 `not_found`, and the server's own answers go through `error_body`, all in the shared
     error shape.
 - **Errors:** `admin::Code` is the contract's table, from `invalid` to `timed_out`, plus
@@ -72,7 +73,8 @@ holds no defaults or globals, and nothing in it names a clock, socket or file.
     `admin.page_default` (100), which the startup check refuses above the ceiling; a limit that is not a whole
     number from 1 is 400 `invalid`.
 
-  The cursor is opaque: base64url of the last item's sort key and id, plus a digest of the sort and filter.
+  The cursor is opaque: base64url of JSON holding the last item's sort key and id and the sort, filters and q
+  in canonical form (compared exactly; Decisions 2026-12-14).
   Sent back with different ones, it is 400 `invalid`. Because a page resumes after a key rather than at an
   offset, an item added or removed between pages neither repeats nor drops one.
 - **The fixed routes**, which a host gets by constructing `admin::Common` and `admin::DannanRoutes` in its root:

@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
 #include <boost/asio/connect.hpp>
 #include <boost/asio/executor_work_guard.hpp>
@@ -38,6 +39,7 @@
 #include "dannan/listen/memory.h"
 #include "dannan/status/readiness.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/stepped_time.h"
 
 namespace {
 // These wait on real time and read the real wall clock, as they always have.
@@ -107,6 +109,13 @@ struct Client {
   tcp::socket socket{io};
   boost::beast::flat_buffer buffer;
   explicit Client(uint16_t port) { socket.connect({asio::ip::make_address("127.0.0.1"), port}); }
+  // With its receive buffer pinned at `receive_bytes` before connecting, which turns the kernel's tuning of
+  // it off: what is in flight to it is then little more than the server's send buffer.
+  Client(uint16_t port, int receive_bytes) {
+    socket.open(tcp::v4());
+    socket.set_option(asio::socket_base::receive_buffer_size(receive_bytes));
+    socket.connect({asio::ip::make_address("127.0.0.1"), port});
+  }
   void send(const std::string& text) { asio::write(socket, asio::buffer(text)); }
   bhttp::response<bhttp::string_body> answer() {
     bhttp::response<bhttp::string_body> out;
@@ -120,12 +129,22 @@ struct Client {
     bhttp::read(socket, buffer, parser);
     return parser.release();
   }
+  // Whether the server ended the connection with nothing more sent: false when a byte comes, or when
+  // nothing has in ten seconds of real time, so a server that never ends it fails the test, not hangs it.
   bool ended() {
-    char byte;
-    boost::system::error_code error;
     if (buffer.size() > 0) return false;
-    socket.read_some(asio::buffer(&byte, 1), error);
-    return static_cast<bool>(error);
+    char byte;
+    std::optional<boost::system::error_code> got;
+    socket.async_read_some(asio::buffer(&byte, 1), [&](boost::system::error_code error, size_t) { got.emplace(error); });
+    io.restart();
+    io.run_until(std::chrono::steady_clock::now() + std::chrono::seconds(10));
+    if (!got) {
+      socket.cancel();
+      io.restart();
+      io.run();
+      return false;
+    }
+    return static_cast<bool>(*got);
   }
 };
 
@@ -1149,6 +1168,233 @@ TEST(HttpServer, AnExchangeIsClosedAtItsTotalDeadlineThoughItProgresses) {
   boost::system::error_code error;
   bhttp::read(client.socket, client.buffer, answer, error);
   EXPECT_TRUE(error);
+}
+
+// --- The two bounds, on stepped time (0.16.0) -----------------------------------
+
+// Reads from `client` until `text` has come, or it ends; ten seconds of real time bound a hang and never
+// prove anything.
+bool read_until(Client& client, std::string& seen, const std::string& text) {
+  const auto until = std::chrono::steady_clock::now() + 10s;
+  while (seen.find(text) == std::string::npos) {
+    std::array<char, 65536> chunk;
+    std::optional<std::pair<boost::system::error_code, size_t>> got;
+    client.socket.async_read_some(asio::buffer(chunk), [&](boost::system::error_code error, size_t size) { got.emplace(error, size); });
+    client.io.restart();
+    client.io.run_until(until);
+    if (!got) {
+      client.socket.cancel();
+      client.io.restart();
+      client.io.run();
+      return false;
+    }
+    if (got->first) return false;
+    seen.append(chunk.data(), got->second);
+  }
+  return true;
+}
+
+// Reads what has come, adding its size to `taken`: false on an error or when nothing came in ten seconds
+// of real time.
+bool read_some_within(Client& client, size_t& taken) {
+  std::array<char, 65536> chunk;
+  std::optional<std::pair<boost::system::error_code, size_t>> got;
+  client.socket.async_read_some(asio::buffer(chunk), [&](boost::system::error_code error, size_t size) { got.emplace(error, size); });
+  client.io.restart();
+  client.io.run_until(std::chrono::steady_clock::now() + 10s);
+  if (!got) {
+    client.socket.cancel();
+    client.io.restart();
+    client.io.run();
+    return false;
+  }
+  taken += got->second;
+  return !got->first;
+}
+
+// Whether the server closes `client` within ten seconds of real time: only an end or an error says so,
+// never the ten seconds passing.
+bool closed_within(Client& client) {
+  const auto until = std::chrono::steady_clock::now() + 10s;
+  for (;;) {
+    std::array<char, 65536> chunk;
+    std::optional<boost::system::error_code> got;
+    client.socket.async_read_some(asio::buffer(chunk), [&](boost::system::error_code error, size_t) { got.emplace(error); });
+    client.io.restart();
+    client.io.run_until(until);
+    if (!got) {
+      client.socket.cancel();
+      client.io.restart();
+      client.io.run();
+      return false;
+    }
+    if (*got) return true;
+  }
+}
+
+// A streamed answer held by the test: begun on arrival, `then` told once its head is written.
+struct Holding {
+  std::shared_ptr<std::shared_ptr<Exchange>> held = std::make_shared<std::shared_ptr<Exchange>>();
+  std::shared_ptr<std::promise<bool>> begun = std::make_shared<std::promise<bool>>();
+  Handler handler() const {
+    return [held = held, begun = begun](std::shared_ptr<Exchange> exchange) {
+      *held = exchange;
+      exchange->begin(Status::ok, {}, std::nullopt, [begun](bool ok) { begun->set_value(ok); });
+    };
+  }
+};
+
+// Lets a held exchange go before the server is destroyed: declared after it, so it runs first, on every
+// way out of the test. The exchange holds its connection, which the server must outlive.
+struct Letting {
+  std::shared_ptr<std::shared_ptr<Exchange>> held;
+  ~Letting() { held->reset(); }
+};
+
+const size_t past_the_buffers = 64 * 1024 * 1024;
+
+// The wire bound runs only while something is pending: a stream with nothing to say outlives it.
+TEST(HttpServer, AQuietStreamWithNothingPendingOutlivesItsIdle) {
+  test::SteppedTime time;
+  ServerOptions options;
+  options.time = &time;
+  const Holding holding;
+  Router router;
+  RouteOptions quiet;
+  quiet.idle = 1s;
+  quiet.handler_idle = 0ms;
+  router.add(Verb::get, "/events", holding.handler(), quiet);
+  Served served(std::move(router), options);
+  const Letting letting{holding.held};
+  Client client(served.port());
+  client.send(get("/events"));
+  ASSERT_TRUE(holding.begun->get_future().get());
+  std::string seen;
+  ASSERT_TRUE(read_until(client, seen, "\r\n\r\n"));
+  time.advance(10s);
+  std::promise<bool> wrote;
+  (*holding.held)->write("late", [&](bool ok) { wrote.set_value(ok); });
+  EXPECT_TRUE(wrote.get_future().get());
+  EXPECT_TRUE(read_until(client, seen, "late"));
+}
+
+// A write its client does not take ends at the wire bound, though the handler bound is off.
+TEST(HttpServer, AWriteItsClientDoesNotTakeEndsAtItsIdle) {
+  test::SteppedTime time;
+  ServerOptions options;
+  options.time = &time;
+  auto writing = std::make_shared<std::promise<void>>();
+  auto wrote = std::make_shared<std::promise<bool>>();
+  size_t before = 0;
+  Router router;
+  RouteOptions quiet;
+  quiet.idle = 1s;
+  quiet.handler_idle = 0ms;
+  router.add(
+      Verb::get, "/events",
+      [writing, wrote, &time, &before](std::shared_ptr<Exchange> exchange) {
+        exchange->begin(Status::ok, {}, std::nullopt, [writing, wrote, exchange, &time, &before](bool) {
+          before = time.watchers();
+          exchange->write(std::string(past_the_buffers, 'x'), [wrote, exchange](bool ok) { wrote->set_value(ok); });
+          writing->set_value();
+        });
+      },
+      quiet);
+  Served served(std::move(router), options);
+  Client client(served.port());
+  client.send(get("/events"));
+  writing->get_future().get();
+  // The pending write's bound watches the clock once it is armed.
+  ASSERT_TRUE(time.await_watchers(before + 1, 10s));
+  time.advance(999ms);
+  time.advance(1ms);
+  auto told = wrote->get_future();
+  ASSERT_EQ(told.wait_for(10s), std::future_status::ready);
+  EXPECT_FALSE(told.get());
+}
+
+// Progress is counted as bytes go, not only when a piece completes: a client that keeps taking one large
+// piece is never cut off, however long the piece takes.
+TEST(HttpServer, AClientThatKeepsTakingALargePieceIsNotCutOff) {
+  // More than the eight steps take with what the kernel holds, so the piece is pending throughout them.
+  const size_t large = 96 * 1024 * 1024;
+  test::SteppedTime time;
+  ServerOptions options;
+  options.time = &time;
+  auto wrote = std::make_shared<std::promise<bool>>();
+  Router router;
+  RouteOptions quiet;
+  quiet.idle = 1s;
+  quiet.handler_idle = 0ms;
+  router.add(
+      Verb::get, "/events",
+      [wrote, large](std::shared_ptr<Exchange> exchange) {
+        exchange->begin(Status::ok, {}, std::nullopt, [wrote, exchange, large](bool) {
+          exchange->write(std::string(large, 'x'), [wrote, exchange](bool ok) {
+            wrote->set_value(ok);
+            exchange->end();
+          });
+        });
+      },
+      quiet);
+  Served served(std::move(router), options);
+  Client client(served.port(), 64 * 1024);
+  client.send(get("/events"));
+  std::string seen;
+  ASSERT_TRUE(read_until(client, seen, "\r\n\r\n"));
+  size_t taken = seen.size();
+  auto told = wrote->get_future();
+  const auto written = [&] { return told.wait_for(0s) == std::future_status::ready; };
+  // Eight steps of 400 ms, more than three idles, with the piece pending throughout. Each step the client
+  // takes 8 MiB, twice the largest send buffer a kernel grows (tcp_wmem's 4 MiB), with its own receive
+  // buffer pinned small, so the server's write is woken; then it stops, so the write returns and counts
+  // its progress, which the step waits for. A client that never paused would keep one send copying the
+  // whole piece, and one whose receive buffer grew (to tcp_rmem's 32 MiB) might never wake it.
+  for (int step = 0; step < 8; ++step) {
+    ASSERT_FALSE(written()) << "step " << step << ": the piece is no longer pending";
+    time.advance(400ms);
+    const auto counted = time.reads();
+    const size_t to = taken + 8 * 1024 * 1024;
+    while (taken < to) ASSERT_TRUE(read_some_within(client, taken)) << "step " << step;
+    ASSERT_TRUE(time.await_reads(counted + 1, 10s)) << "step " << step << ": no progress counted";
+  }
+  while (!written()) ASSERT_TRUE(read_some_within(client, taken));
+  EXPECT_TRUE(told.get());
+  // Told once the last bytes are handed to the kernel: what is still in its buffers comes after.
+  while (taken < large) ASSERT_TRUE(read_some_within(client, taken));
+}
+
+// The handler bound keeps the old protection: an exchange held with nothing pending ends at it, on a route
+// that sets only its idle, and on one that sets the handler bound apart.
+TEST(HttpServer, AnExchangeHeldWithNothingPendingEndsAtItsHandlerBound) {
+  for (const bool apart : {false, true}) {
+    SCOPED_TRACE(apart ? "handler_idle set" : "idle only");
+    test::SteppedTime time;
+    ServerOptions options;
+    options.time = &time;
+    auto held = std::make_shared<std::shared_ptr<Exchange>>();
+    auto arrived = std::make_shared<std::promise<void>>();
+    Router router;
+    RouteOptions bounds;
+    bounds.idle = apart ? 60s : 1s;
+    if (apart) bounds.handler_idle = 1s;
+    router.add(
+        Verb::get, "/stall",
+        [held, arrived](std::shared_ptr<Exchange> exchange) {
+          *held = exchange;
+          arrived->set_value();
+        },
+        bounds);
+    Served served(std::move(router), options);
+    const Letting letting{held};
+    Client client(served.port());
+    client.send(get("/stall"));
+    arrived->get_future().get();
+    time.advance(999ms);
+    EXPECT_EQ(served.server->in_flight(), 1u);
+    time.advance(1ms);
+    EXPECT_TRUE(closed_within(client));
+  }
 }
 
 // --- Health ------------------------------------------------------------------

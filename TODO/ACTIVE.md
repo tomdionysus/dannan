@@ -42,22 +42,25 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
-- **Next: the admin kit** (below), now that register forwarding has landed (COMPLETED.md, 2026-12-14). The coordinating
-  session tells Manannan and Aonbharr of the ABI change (`Unanswered::refused`) at their repin.
-- **Parked: the admin kit** (resumes now; branch at f785470b: the core, 36 tests, and the page settings
-  committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
-  `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit` off develop 15f0cbb5.
-  - Done: the API core (`dannan/admin/api.h`, `api.cpp`, `test/admin_api_test.cpp`, 36 tests; 26 seen red against a stub,
-    the deadline test hung): Verifier port, the error table and `Code::own`, CORS and no-store, the preflight, step-up,
-    `read_json` with its own 413, `etag_of`, If-Match, the deadline and a stream's expiry. Suite 2104 of 2104 (release,
-    build-3). Commit 27395b7d, pushed to origin and the forge.
-  - Next, each test-first: lists (`admin/lists.h`: ListSpec, ListSource, VectorSource, page, the opaque cursor), the fixed
-    routes (`Common`, `DannanRoutes`), event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
-    merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
-    session with the contract questions below.
+- **History rewritten, 2026-12-14** (COMPLETED.md): every commit and tag now Tom Cully <mail@tomcully.com>. Ids in
+  these notes from before 2026-12-14 are the old ones; build/before-author-fix.bundle keeps them, and
+  build/author-rewrite-commit-map.txt maps old to new. Manannan's four detached worktrees of this repository still sit on
+  old commits: theirs to move.
+- **The admin kit landed on develop** (COMPLETED.md, 2026-12-14). Not planned on it, the node root's own admin server
+  and its config-backed TokenStore (`admin.tokens` through `config::Settings::node`), placed when a service needs it.
+  Told to the coordinating session with the open questions under Waiting.
+- **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
+  2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
+  listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
+  resolver, for DANE on outbound SMTP. Each gets a design note when reached; its design is
+  `../anghammarad/TODO/2026-12-14-design.md`, sections 2, 3, 10. Its third ask, 0.16.0 released, is already planned;
+  its store step also needs a Dagda on 0.16, after Dagda 0.9.0.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
   `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
+- **Open, put to the coordinating session at the kit's landing (with the two under Waiting):** `q` folds only ASCII letters' case;
+  full Unicode case folding is a table Dannan would carry by hand. Recommend: ASCII now, named in the doc, Unicode if a
+  service needs it.
 - **Then, in order:** the adverts (`max_advert_bytes`; owed to the coordinating session: the node-record advert defaults, 64
   adverts, 256 B keys, 1 KiB values, justified as bounds no legitimate advert meets, or raised); capacity's rest, (iii) digest
   names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
@@ -73,7 +76,7 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     durable store does the same without TSan. A (recommended): the answering side sends a small progress frame while the
     handler runs; B: the round watches only delivery; C: a size-scaled allowance (not recommended). Once chosen, the red test
     is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
-  - The coordinating session, at the kit's landing: whether `<service>:admin` implies the narrower scopes (the kit takes exact
+  - The coordinating session, asked at the kit's landing: whether `<service>:admin` implies the narrower scopes (the kit takes exact
     match for now), and the core's 500 `internal` code, which the contract's table lacks.
   - The maintainer: the "message too large told as silence" proposal; D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
@@ -549,6 +552,43 @@ once they are on apt.
 
 ## Decisions
 
+- **Admin kit, 2026-12-14: configured tokens are hashed with SHA-256.** The 0.16.0 design's Q2 said SHA3-256; the
+  kit note, accepted later with its four recommendations (Decisions, 2026-12-13), says SHA-256, and its config key
+  is `sha256`. The later acceptance stands. The verifier takes the `crypto::Hash` port, so the root chooses the
+  hash; only `make_token` and `admin.tokens` fix SHA-256.
+
+- **2026-12-14: the kit serves its own OpenAPI route.** The Api adds `GET /api/v1/openapi.json` at
+  `<service>:read` in its constructor, so no host can leave it out or let it drift (the contract requires it of
+  every service); a list route carries its ListSchema in RouteOptions, set by `add_list` or by hand where the
+  route wraps its page. The kit's settings per route are `x-tir-` fields.
+
+- **2026-12-14, the coordinating session: Anghammarad's SNI certificate choice and DNSSEC validation go in 0.17.0.**
+  Reason: they are new features, 0.16.0's list is approved and others wait on it, and nothing Anghammarad does needs
+  them before its later steps. A reason either must be in 0.16.0 goes to the coordinating session.
+
+- 2026-12-14 (the coordinating session's ruling): the core has two named bounds. `idle` is the wire bound for every
+  route: it runs only while a read or a write is pending, with progress counted per write_some, so a quiet stream
+  is never closed and a slow but live client is never cut mid-piece. `handler_idle` bounds an exchange held with
+  nothing pending; unset it equals `idle`, so existing routes keep their stall protection with no code change, and
+  stream routes set it to 0. Reason: a keepalive comment hid the core's fault ("Remove the keepalive and fix the
+  real problem"), and making `idle` wire-only alone would silently take stall protection away from Ilmarinen,
+  Mimir, Manannan and Aonbharr. Supersedes the heartbeat decision of the same day.
+- 2026-12-14: a member's vote reaches the kit through a new non-virtual `Node::votes()`, wired by the root as a
+  function, not a new `Nodes` method: the vote is in Node's agreed roster alone, and a pure virtual on `Nodes`
+  would break every hosted system's fake. `offset_bound_ms` comes in as a constructor argument, the host's own
+  NodeConfig setting. A member silent past silent_vote_timeout keeps its vote in `votes()` (state departed): a
+  question for the contract.
+- 2026-12-14: `cluster_spec()` returns by value (a function-static would be static state). A module needs a prefix and
+  the reverse; a prefix starts and ends with '/'.
+
+- **The kit's module is served straight on the router with the kit's headers, not as an Api open route** (2026-12-14):
+  a StaticSite answer bypasses Call, whose deadline would then answer a second time; a `StaticSite::answer` overload
+  taking extra headers carries CORS and Vary, the existing overload kept for the ABI.
+
+- 2026-12-14: **A list's cursor carries its sort, filters and q as canonical JSON text, not a digest of them.** Exact
+  comparison has no collisions and needs no hash port in the list code; JSON quoting keeps a value holding `&` or `,`
+  from passing for another query. The contract asks only that the cursor carry them. The note's "digest" is updated.
+
 - **2026-12-14: the forwarded data transact moves to 0.17.0** (proposed by this session, accepted by the coordinating
   session). Cause: `Registers::Together` refuses a part whose set lacks its coordinating node, so forwarding a transact
   needs a member in every part's set, which may not exist. Doing it properly means coordinating from outside the sets in
@@ -687,7 +727,7 @@ once they are on apt.
     host's own" unless the kit sends them, then each has a setting; with no limit given a default page size, a setting at or below the
     ceiling, its default named; read_json answers 400 invalid both for a body that does not parse and for a Content-Type
     other than application/json (corrected: 415 is not in the contract's errors table, and a code uses only its statuses). The
-    max_age line is in admin-api.md at Tir Admin's develop 3a2e8c4; the challenge carries acr_values, max_age, or both. The revised note's commit goes to the
+    max_age line is in admin-api.md at Tir Admin's develop c9324fa; the challenge carries acr_values, max_age, or both. The revised note's commit goes to the
     coordinating session, who passes it to Tir Admin.
   - The 0.16.0 guide carries dagda-ee's lesson: a deadline handed to a Dannan wait comes from the node's TimeSource, not
     `contract::Clock::now()`.

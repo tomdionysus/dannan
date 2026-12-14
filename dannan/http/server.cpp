@@ -163,7 +163,11 @@ struct Connection : std::enable_shared_from_this<Connection> {
   std::shared_ptr<contract::TimeWait> idle_wait;
   std::shared_ptr<contract::TimeWait> total_wait;
   contract::TimePoint last_progress{};
+  // The exchange's bounds: the wire's while a read or a write is pending, the handler's while none is.
   std::chrono::milliseconds idle{0};
+  std::chrono::milliseconds handler_idle{0};
+  // Reads and writes of the exchange on the wire now.
+  int pending = 0;
   bool waiting_head = false;
   // The exchange in flight, if any: it holds its place until it ends.
   std::optional<Place> place;
@@ -294,6 +298,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
     place.emplace(shared->in_flight);
     ++serial;
     idle = options.idle;
+    handler_idle = options.handler_idle.value_or(options.idle);
     progress();
     arm_idle();
     if (options.total)
@@ -332,13 +337,50 @@ struct Connection : std::enable_shared_from_this<Connection> {
 
   void progress() { last_progress = time.now(); }
 
+  std::chrono::milliseconds bound() const { return pending > 0 ? idle : handler_idle; }
+
+  // Runs the bound that holds now from the last progress; a change of state calls it again.
   void arm_idle() {
-    if (idle.count() <= 0) return;
-    idle_wait = contract::TimeWait::start(executor(), time, last_progress + idle, [self = shared_from_this()] {
-      if (!self->place || self->closing) return;
-      if (self->time.now() - self->last_progress >= self->idle) return self->abort();
+    if (idle_wait) idle_wait->cancel();
+    if (!place || closing || bound().count() <= 0) return;
+    idle_wait = contract::TimeWait::start(executor(), time, last_progress + bound(), [self = shared_from_this()] {
+      if (!self->place || self->closing || self->bound().count() <= 0) return;
+      if (self->time.now() - self->last_progress >= self->bound()) return self->abort();
       self->arm_idle();
     });
+  }
+
+  // A read or a write goes on the wire, or comes off it: each turns from one bound to the other, and
+  // starts it from now.
+  void wire_begin() {
+    progress();
+    if (pending++ == 0) arm_idle();
+  }
+  void wire_end() {
+    progress();
+    if (--pending == 0) arm_idle();
+  }
+
+  // Writes from `out` a write_some at a time, each one progress, until `over` holds or the body waits for
+  // its next piece; `keep` holds what the serializer reads. The write is pending throughout.
+  template <typename Serializer, typename Over>
+  void write_out(Serializer& out, Over over, std::shared_ptr<void> keep, std::function<void(boost::beast::error_code)> done) {
+    wire_begin();
+    write_some(out, over, std::move(keep), std::move(done));
+  }
+  template <typename Serializer, typename Over>
+  void write_some(Serializer& out, Over over, std::shared_ptr<void> keep, std::function<void(boost::beast::error_code)> done) {
+    bhttp::async_write_some(
+        *stream, out, [self = shared_from_this(), &out, over, keep = std::move(keep), done = std::move(done)](boost::beast::error_code error, size_t) mutable {
+          if (error == bhttp::error::need_buffer)
+            error = {};
+          else if (!error && !over(out)) {
+            self->progress();
+            return self->write_some(out, over, std::move(keep), std::move(done));
+          }
+          self->wire_end();
+          done(error);
+        });
   }
 
   // Ends the exchange too, so its place is given back before the client can see the end.
@@ -417,13 +459,11 @@ struct Connection : std::enable_shared_from_this<Connection> {
       message->body() = std::move(response.body);
       message->prepare_payload();
     }
-    if (head_only) {
-      auto writer = std::make_shared<bhttp::response_serializer<bhttp::string_body>>(*message);
-      bhttp::async_write_header(*stream, *writer,
-                                [self = shared_from_this(), message, writer, keep](boost::beast::error_code error, size_t) { self->written(error, keep); });
-      return;
-    }
-    bhttp::async_write(*stream, *message, [self = shared_from_this(), message, keep](boost::beast::error_code error, size_t) { self->written(error, keep); });
+    auto writer = std::make_shared<bhttp::response_serializer<bhttp::string_body>>(*message);
+    writer->split(head_only);
+    auto held = std::make_shared<std::pair<decltype(message), decltype(writer)>>(message, writer);
+    const auto over = [head_only](auto& out) { return head_only ? out.is_header_done() : out.is_done(); };
+    write_out(*writer, over, std::move(held), [self = shared_from_this(), keep](boost::beast::error_code error) { self->written(error, keep); });
   }
 
   void written(boost::beast::error_code error, bool keep) {
@@ -473,11 +513,13 @@ struct Connection : std::enable_shared_from_this<Connection> {
         if (ready) ready(false);
         return;
       }
-      bhttp::async_write_header(*stream, *serializer, [self = shared_from_this(), ready = std::move(ready)](boost::beast::error_code error, size_t) {
-        self->progress();
-        if (error) self->abort();
-        if (ready) ready(!error);
-      });
+      serializer->split(true);
+      write_out(
+          *serializer, [](auto& out) { return out.is_header_done(); }, nullptr,
+          [self = shared_from_this(), ready = std::move(ready)](boost::beast::error_code error) {
+            if (error) self->abort();
+            if (ready) ready(!error);
+          });
     });
   }
 
@@ -490,12 +532,12 @@ struct Connection : std::enable_shared_from_this<Connection> {
     streamed->body().data = held->data();
     streamed->body().size = held->size();
     streamed->body().more = true;
-    bhttp::async_write(*stream, *serializer, [self = shared_from_this(), held, ready = std::move(ready)](boost::beast::error_code error, size_t) {
-      if (error == bhttp::error::need_buffer) error = {};
-      self->progress();
-      if (error) self->abort();
-      if (ready) ready(!error);
-    });
+    write_out(
+        *serializer, [](auto& out) { return out.is_done(); }, held,
+        [self = shared_from_this(), ready = std::move(ready)](boost::beast::error_code error) {
+          if (error) self->abort();
+          if (ready) ready(!error);
+        });
   }
 
   void end(uint64_t of) {
@@ -536,8 +578,10 @@ struct Connection : std::enable_shared_from_this<Connection> {
     continue_then([](const std::string&) {});
     after_interim([this, protocol, message, caller = std::move(caller), done = std::move(done)]() mutable {
       if (closing) return contract::answer_now<Upgraded>(caller, std::move(done), Upgraded::failure(Fault::unavailable, "the connection has ended"));
+      wire_begin();
       bhttp::async_write(*stream, *message,
                          [self = shared_from_this(), message, protocol, caller, done = std::move(done)](boost::beast::error_code error, size_t) mutable {
+                           self->wire_end();
                            contract::answer_now<Upgraded>(caller, std::move(done), self->changed(protocol, caller, error));
                          });
     });
@@ -611,7 +655,9 @@ struct Connection : std::enable_shared_from_this<Connection> {
     continued = true;
     interim = true;
     static constexpr std::string_view one_hundred = "HTTP/1.1 100 Continue\r\n\r\n";
+    wire_begin();
     asio::async_write(*stream, asio::buffer(one_hundred), [self = shared_from_this(), then = std::move(then)](boost::system::error_code error, size_t) {
+      self->wire_end();
       self->interim = false;
       const auto held = std::exchange(self->held_answer, nullptr);
       if (error) {
@@ -632,31 +678,45 @@ struct Connection : std::enable_shared_from_this<Connection> {
       auto piece = std::make_shared<std::string>(room, '\0');
       self->parser->get().body().data = piece->data();
       self->parser->get().body().size = piece->size();
-      bhttp::async_read(*self->stream, self->buffer, *self->parser,
-                        [self, piece, room, limit, done = std::move(done)](boost::beast::error_code error, size_t) mutable {
-                          if (error == bhttp::error::need_buffer) error = {};
-                          if (error) {
-                            if (is_http(error) && !self->answered) {
-                              self->answered = self->begun = self->ended = true;
-                              self->core_answer(Status::bad_request, "the request body is malformed: " + error.message());
-                            } else {
-                              self->abort();
-                            }
-                            return done(std::nullopt, error.message());
-                          }
-                          const auto used = room - self->parser->get().body().size;
-                          piece->resize(used);
-                          self->body_read += used;
-                          self->progress();
-                          if (self->body_read > limit) {
-                            if (!self->answered) {
-                              self->answered = self->begun = self->ended = true;
-                              self->core_answer(Status::payload_too_large, "the request body is too large");
-                            }
-                            return done(std::nullopt, "the body is past its limit");
-                          }
-                          done(std::move(*piece), {});
-                        });
+      self->wire_begin();
+      self->read_some([self, piece, room, limit, done = std::move(done)](boost::beast::error_code error) mutable {
+        self->wire_end();
+        if (error) {
+          if (is_http(error) && !self->answered) {
+            self->answered = self->begun = self->ended = true;
+            self->core_answer(Status::bad_request, "the request body is malformed: " + error.message());
+          } else {
+            self->abort();
+          }
+          return done(std::nullopt, error.message());
+        }
+        const auto used = room - self->parser->get().body().size;
+        piece->resize(used);
+        self->body_read += used;
+        self->progress();
+        if (self->body_read > limit) {
+          if (!self->answered) {
+            self->answered = self->begun = self->ended = true;
+            self->core_answer(Status::payload_too_large, "the request body is too large");
+          }
+          return done(std::nullopt, "the body is past its limit");
+        }
+        done(std::move(*piece), {});
+      });
+    });
+  }
+
+  // Reads into the body's room a read_some at a time, each one progress, until the room is full or the
+  // body is over.
+  void read_some(std::function<void(boost::beast::error_code)> done) {
+    bhttp::async_read_some(*stream, buffer, *parser, [self = shared_from_this(), done = std::move(done)](boost::beast::error_code error, size_t) mutable {
+      if (error == bhttp::error::need_buffer)
+        error = {};
+      else if (!error && !self->parser->is_done() && self->parser->get().body().size > 0) {
+        self->progress();
+        return self->read_some(std::move(done));
+      }
+      done(error);
     });
   }
 };

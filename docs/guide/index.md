@@ -22,6 +22,7 @@ Read these first: each says what Dannan does and why.
 - [Calls and channels](delivery.md): message types, and the four delivery kinds.
 - [Deadlines, faults and evidence](faults.md): the shape of every asynchronous answer.
 - [Settings and running a node](settings.md): the reader's layers, cluster.*, and the helper.
+- [The admin kit](admin.md): a service's admin API, its credentials, lists and streams.
 
 ## Where to start in the reference
 
@@ -34,6 +35,7 @@ Read these first: each says what Dannan does and why.
 - Limits on callers: dannan::listen::RateLimiter and dannan::listen::Backoff.
 - Stored passwords: dannan::identity::make_password.
 - Large transfer buffers: dannan::sched::BufferPool.
+- A service's admin API: dannan::admin::Api, dannan::admin::Common and dannan::admin::TokenVerifier.
 - An HTTP API or dashboard: dannan::http::Server, dannan::http::Router and dannan::http::Exchange.
 - A connection handed over to another protocol (HTTP/1.1 Upgrade): dannan::http::Exchange::upgrade, dannan::http::Upgrader
   and dannan::http::UpgradedStream.

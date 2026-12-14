@@ -3,6 +3,44 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+
+## The admin kit, in 0.16.0 (2026-12-14, squashed from feature/admin-kit)
+
+- Why: the Tir stack's admin API (`../tir-admin/docs/admin-api.md`, the contract; `2026-12-13-admin-kit-note.md`, the
+  shape), so every service on Dannan serves the same admin surface to the console.
+- What: `dannan::admin`. `Api` over the http router: the Verifier port, scopes per route, the error table and
+  `Code::own`, CORS and no-store, the preflight, step-up, `read_json` with its own 413, `etag_of` and If-Match, a
+  deadline per route, event streams (a write queue, ended at the credential's expiry), and `GET /api/v1/openapi.json`
+  made from the routes as added (OpenAPI 3.1 with `x-tir-*`). Lists (`lists.h`, `list_schema.h`): sort, filter, `q`
+  and a cursor carrying its query's shape, over any `ListSource`, `VectorSource` for items held. `Common`: /health,
+  /ready, the manifest and module, whoami, cluster and node. `DannanRoutes`: members, peers, partition and clock.
+  `TokenVerifier` over a `TokenStore` port (`admin.tokens`, SHA-256 digests compared in constant time, `reload()`
+  keeping the tokens in force on a refusal) and `dannan-admin token`. On the way: `StaticSite::answer(exchange, path,
+  extra)`, `Node::votes()`, and the http core's two idle bounds (`RouteOptions::idle` the wire, `handler_idle` an
+  exchange held with nothing pending), by the coordinating session's ruling against an SSE keepalive.
+- Tests: AdminApi, AdminLists, AdminCommon, AdminDannanRoutes, AdminTokens, AdminMakeToken (97 Admin tests), the four
+  idle-bound tests in http_server_test.cpp, StaticSite's extra-fields test; each step seen red on a stub or the old
+  code first (counts in the branch's plan notes: 26/36, 20/22, 6/6, 11/11, 6/6, 6/7, 9/12).
+- Gate: release build and suite on build-2, 2191 of 2191 (2088 at register forwarding). The docs gate passes with the
+  six admin headers added (it found four undocumented members and a `<code>` read as HTML); `tools/ci.sh check` 425
+  headers and 424 files formatted; check-exports 1573 symbols, nothing outside the interface. Hosted CI runs the
+  sanitizers on the push.
+
+## 2026-12-14: the history's author rewrite
+
+The maintainer's ruling, through the coordinating session ("Everything - all commits, tags, branches"). git filter-repo with a
+mailmap, the gmail address to Tom Cully <mail@tomcully.com>: 2643 commits (author and committer) and all 39 annotated tags
+(tagger); names and messages kept; dependabot's 4 commits keep their author and GitHub committer and take new ids through
+their parents. 2647 commits in all, every one with a new id and its old tree (2647 of 2647 compared through the map; 156 of
+156 refs). Pushed with the maintainer's approval in this session, atomic and leased on the fetched ids: origin 33 branches
+and 39 tags, the forge 41 branches and 39 tags (its forge-only branches stay so). Local branches, tags and this
+repository's ten worktrees moved (84 refs, none left; reset --keep kept uncommitted work).
+
+Ids cited in these notes before this entry are the pre-rewrite ones: the history was rewritten on 2026-12-14, and
+build/before-author-fix.bundle keeps the old ids; build/author-rewrite-commit-map.txt maps them. Hosted CI ran no run for
+the push (no path changed, so ci.yml's paths-ignore skipped it); run 49298177288 on b5ea978a, whose tree the rewritten
+develop eb2441cc has, passed every job, asan on both architectures and tsan included.
+
 ## Register forwarding, in 0.16.0 (2026-12-14, squashed from feature/register-forwarding)
 
 - Why: the coordinating session, for Manannan: a node outside a slot's set had its register changes refused, so a node

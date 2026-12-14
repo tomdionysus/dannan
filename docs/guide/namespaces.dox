@@ -21,6 +21,10 @@
 /// The transport: sessions and lanes, calls and replies, the request scheduler, and channels
 /// (Fanout) with their delivery kinds.
 
+/// @namespace dannan::admin
+/// The admin server kit: a service's admin API on dannan::http, as Tir Admin's contract states it
+/// (credentials and scopes, errors, CORS, lists, event streams, OpenAPI), and the node's own routes.
+
 /// @namespace dannan::listen
 /// The public side: listeners for a hosted system's own clients, their TLS, and the limits on
 /// callers (RateLimiter, Backoff).
