@@ -82,7 +82,7 @@ TEST(OperationIds, AreUniqueAndCarryTheNodeAndEpoch) {
   boost::asio::io_context io;
   Agreement::Table table;
   table.genesis = ReplicaSet::of({node(1)}, 0);
-  const auto call = [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds,
+  const auto call = [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds,
                        std::function<void(std::optional<net::Bytes>, std::string)>) {};
   const auto advertises = [](const identity::NodeId&, const std::string&) { return true; };
   test::SteppedTime time;
