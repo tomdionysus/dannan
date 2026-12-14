@@ -71,10 +71,16 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   passed on the stub, which answered at once. It now asserts both bounds on the world's stepped clock (>= and <= 2000
   ms), so the stub would fail it, and it was run red against registers.cpp without its round's deadline check (line
   560; the page never came, 8,000,000 steps). Green with the line back. Lands with the race branch; report both runs.
-- **Then: AClosedReadAfterBothRetiredIsARetirement's cause.** It did not fail on hosted CI; the ruling asks that its
-  cause be found and forced with no tolerance of "Broken pipe". Its forcing already holds the acceptor's notice write
-  until the dialler has closed. Check that nothing the acceptor writes after its notice can meet the closed socket,
-  and that no path maps "Broken pipe" to retired; report to the coordinating session.
+- **Then: AClosedReadAfterBothRetiredIsARetirement's family, found (2026-12-14).** It did not fail on hosted CI; its
+  own cause (the peer's close read before this end's notice write settles) is forced by its held write and mapped to
+  "retired" in read_ended (session.cpp:147), which maps only EOF. So every "Broken pipe" is a write made after this
+  end's notice. Besides the stale report (fixed above), `Session::notify` (session.cpp:354) still queues a
+  notification after `_retire_sent`; a far end holding both notices closes without waiting for it, so its write meets
+  the close and the notification is lost anyway. Planned, test first, seen red: notify refuses once this end's notice
+  is queued (`_retire_sent`), told `sent(false)` on the caller's executor, its payload back to the pool; one queued
+  while retiring but before the notice still goes ahead of it. Forcing test: hold the acceptor's notice write, notify
+  from the acceptor, release; assert the notification is told false, nothing is written after session_retire, and
+  both end "retired". Report to the coordinating session with the race's landing.
 - **Related, to report, not fixed:** a cancel_transfer written after the peer's last reply could meet the same EPIPE.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions

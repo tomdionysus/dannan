@@ -37,6 +37,11 @@ const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload,
   return nullptr;
 }
 
+void OutboundQueue::push_report(Message message, std::vector<uint64_t> names) {
+  (void)push(0, sched::FrameType::control, std::move(message), false);
+  _queue.back().reports = std::move(names);
+}
+
 bool OutboundQueue::push(uint64_t request_id, sched::FrameType frame, Message message, bool reply, Sent sent) {
   if (reply) {
     if (_cancelled_inbound.erase(request_id)) {
@@ -116,13 +121,23 @@ void OutboundQueue::cancel_outgoing(uint64_t request_id) {
 }
 
 std::optional<OutboundQueue::Fragment> OutboundQueue::next(size_t max_frame) {
-  if (_in_flight || _queue.empty()) return std::nullopt;
-  // The first of the most urgent: equal classes take turns, since a
-  // partly written message goes to the back.
-  const auto best = std::min_element(_queue.begin(), _queue.end(),
-                                     [](const Item& a, const Item& b) { return sched::frame_priority(a.frame) < sched::frame_priority(b.frame); });
-  _in_flight = std::move(*best);
-  _queue.erase(best);
+  if (_in_flight) return std::nullopt;
+  for (;;) {
+    if (_queue.empty()) return std::nullopt;
+    // The first of the most urgent: equal classes take turns, since a
+    // partly written message goes to the back.
+    const auto best = std::min_element(_queue.begin(), _queue.end(),
+                                       [](const Item& a, const Item& b) { return sched::frame_priority(a.frame) < sched::frame_priority(b.frame); });
+    _in_flight = std::move(*best);
+    _queue.erase(best);
+    if (!says_nothing(*_in_flight)) break;
+    auto item = std::move(*_in_flight);
+    _in_flight.reset();
+    _bytes -= item.message.payload.size();
+    ++_reports_dropped;
+    finish(item, false);
+    give_back(_buffers, item.message.payload);
+  }
   auto& item = *_in_flight;
   if (item.reply)
     if (const auto found = _inbound.find(item.request_id); found != _inbound.end()) item.frame = more_urgent(found->second, item.frame);
@@ -174,6 +189,11 @@ void OutboundQueue::written() {
   finish(item, true);
   // Written: its buffer goes round again.
   if (_buffers) _buffers->give(std::move(item.message.payload));
+}
+
+bool OutboundQueue::says_nothing(const Item& item) const {
+  if (!item.reports || item.offset != 0) return false;
+  return std::none_of(item.reports->begin(), item.reports->end(), [this](uint64_t id) { return _inbound.contains(id); });
 }
 
 void OutboundQueue::finish(Item& item, bool sent) {

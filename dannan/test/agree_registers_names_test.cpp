@@ -207,7 +207,8 @@ TEST(RegistersNames, AnEmptySlotAnswersNoNames) {
   EXPECT_FALSE(page.last);
 }
 
-// Too few replicas answer: told so by the deadline, not after it.
+// Too few replicas answer: told so at the deadline, neither before it (the replicas are paged again until then) nor
+// after it. Measured on the world's stepped clock.
 TEST(RegistersNames, TheDeadlineIsHonoured) {
   Bench t(407);
   t.write(0, bytes("n"));
@@ -218,7 +219,9 @@ TEST(RegistersNames, TheDeadlineIsHonoured) {
   EXPECT_FALSE(page.listed);
   EXPECT_FALSE(page.why.empty());
   EXPECT_TRUE(page.names.empty());
-  EXPECT_LE(t.cluster.time()->now() - began, std::chrono::milliseconds(2000));
+  const auto took = t.cluster.time()->now() - began;
+  EXPECT_GE(took, std::chrono::milliseconds(2000));
+  EXPECT_LE(took, std::chrono::milliseconds(2000));
 }
 
 // The caller's limit is the caller's: more than one wire page, paged within.

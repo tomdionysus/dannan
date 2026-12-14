@@ -92,6 +92,71 @@ TEST(Outbound, EveryDroppedPayloadGoesBackToThePool) {
   EXPECT_EQ(kept(), 6u);
 }
 
+// A progress report is told as of its writing (0.16.0): one whose every request has been fully answered, or
+// cancelled, by its turn is dropped unwritten, its payload back to the pool and nothing of it counted, and the next
+// message is taken in its place. One still naming a request owed its reply is written.
+TEST(Outbound, AReportWhoseRequestsAreAllAnsweredIsDroppedUnwritten) {
+  auto pool = std::make_shared<sched::BufferPool>(64 * 1024 * 1024, 1024);
+  OutboundQueue queue(nullptr, pool);
+  const auto kept = [&] { return pool->stats().kept; };
+  queue.register_inbound(2, FrameType::control);
+  queue.register_inbound(4, FrameType::control);
+  queue.register_inbound(6, FrameType::control);
+  queue.push_report(msg(2048), {2, 4});
+  queue.push_report(msg(4096), {6});
+  ASSERT_TRUE(queue.push(2, FrameType::control, msg(8192), true));
+  queue.cancel_inbound(6);
+  // 2 still owed: its report is written.
+  auto next = queue.next(64 * 1024);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(next->payload.size(), 2048u);
+  queue.written();
+  EXPECT_EQ(kept(), 1u);
+  // 6 cancelled: its report says nothing, its payload goes back unwritten, and the reply to 2 is next.
+  next = queue.next(64 * 1024);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(next->payload.size(), 8192u);
+  EXPECT_EQ(queue.reports_dropped(), 1u);
+  EXPECT_EQ(kept(), 2u);
+  EXPECT_EQ(queue.bytes(), 8192u);
+  queue.written();
+  // 2 answered and 4 cancelled: a later report naming both says nothing, and the caller's notice behind it is next.
+  queue.cancel_inbound(4);
+  queue.push_report(msg(2048), {2, 4});
+  ASSERT_TRUE(queue.push(0, FrameType::control, msg(1024), false));
+  next = queue.next(64 * 1024);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(next->payload.size(), 1024u);
+  EXPECT_EQ(queue.reports_dropped(), 2u);
+  queue.written();
+  EXPECT_EQ(kept(), 5u);
+  EXPECT_TRUE(queue.drained());
+  // With nothing left but a report that says nothing, next() answers none.
+  queue.push_report(msg(2048), {2});
+  EXPECT_FALSE(queue.next(64 * 1024));
+  EXPECT_EQ(queue.reports_dropped(), 3u);
+  EXPECT_EQ(queue.size(), 0u);
+  EXPECT_EQ(queue.bytes(), 0u);
+}
+
+// A notification queued by the caller is the caller's, whatever it says: only the queue's own reports are judged.
+TEST(Outbound, ACallersNotificationIsNeverJudgedAsAReport) {
+  OutboundQueue queue;
+  ASSERT_TRUE(queue.push(0, FrameType::control, Message{message::call_progress, Bytes(8, 0), {}}, false));
+  const auto next = queue.next(64 * 1024);
+  ASSERT_TRUE(next);
+  EXPECT_EQ(next->type, message::call_progress);
+  EXPECT_EQ(queue.reports_dropped(), 0u);
+}
+
+// A report refused for room is refused as any notification is.
+TEST(Outbound, AReportRefusedForRoomThrows) {
+  OutboundQueue queue(nullptr, {}, OutboundLimits{.max_messages = 1, .small_reserve_messages = 0});
+  ASSERT_TRUE(queue.push(0, FrameType::control, msg(8), false));
+  EXPECT_THROW(queue.push_report(msg(8), {2}), OutboundRefused);
+  EXPECT_EQ(queue.size(), 1u);
+}
+
 TEST(OutboundRefusal, AnEmptyQueueTakesEither) {
   EXPECT_EQ(outbound_refusal(0, 0, 1), nullptr);
   EXPECT_EQ(outbound_refusal(0, 0, small_message + 1), nullptr);

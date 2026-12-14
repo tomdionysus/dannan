@@ -16,6 +16,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <boost/asio/local/connect_pair.hpp>
 #include <boost/asio/local/stream_protocol.hpp>
@@ -1115,6 +1116,82 @@ TEST(Session, ARequestHeldUnansweredIsReportedToItsCaller) {
   // Nothing is held: the next tick arms no other.
   time.advance(100ms);
   EXPECT_TRUE(within_ten_seconds([&] { return time.watchers() == 0; }));
+}
+
+// A retirement closed "Broken pipe" (hosted arm64, 2026-12-14): a tick that falls while a reply is being written finds its
+// request not yet fully answered and queues a report behind the reply. A retiring far end closes once the reply to its
+// last call has come, and the report, written after, meets a closed socket. A report is told as of its writing: one that
+// names only requests answered since is never written. Forced: the reply's write is held while the tick falls, and the
+// dialler's notice is held so that it cannot close before the report would go.
+TEST(Session, NoProgressReportFollowsTheReplyToTheLastCall) {
+  Io io;
+  test::SteppedTime time;
+  Holder holder;
+  std::mutex mutex;
+  std::vector<MessageType> wrote;
+  std::function<void()> reply_written;
+  std::promise<void> reply_holding;
+  auto acceptor_written = [&](MessageType type, std::function<void()> go_on) {
+    std::unique_lock lock(mutex);
+    wrote.push_back(type);
+    if (type != message::members_reply) {
+      lock.unlock();
+      return go_on();
+    }
+    reply_written = std::move(go_on);
+    reply_holding.set_value();
+  };
+  std::function<void()> notice_written;
+  std::promise<void> notice_holding;
+  auto dialler_written = [&](MessageType type, std::function<void()> go_on) {
+    if (type != message::session_retire) return go_on();
+    std::lock_guard lock(mutex);
+    notice_written = std::move(go_on);
+    notice_holding.set_value();
+  };
+  Pair pair(io, echo(), holder.handlers(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, acceptor_written, {}, dialler_written, nullptr, &time,
+            100ms);
+  auto done = std::make_shared<std::promise<CallOutcome>>();
+  auto answered = done->get_future();
+  const auto placed =
+      pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [done](CallOutcome o) { done->set_value(std::move(o)); });
+  ASSERT_NE(placed.request_id, 0u) << placed.refused;
+  ASSERT_TRUE(holder.await(1));
+  ASSERT_TRUE(time.await_watchers(1, 10s));
+  pair.dialler->retire();
+  ASSERT_EQ(notice_holding.get_future().wait_for(10s), std::future_status::ready);
+  // The acceptor has the dialler's notice and has answered with its own: the reply is now the last thing it owes.
+  ASSERT_TRUE(within_ten_seconds([&] {
+    std::lock_guard lock(mutex);
+    return std::count(wrote.begin(), wrote.end(), message::session_retire) == 1;
+  }));
+  {
+    std::lock_guard lock(holder.mutex);
+    holder.replies.front()({message::members_reply, {}, {}});
+  }
+  ASSERT_EQ(reply_holding.get_future().wait_for(10s), std::future_status::ready);
+  // The tick falls while the reply's write is held, and arms again: it has run.
+  const auto watched = time.watched();
+  time.advance(100ms);
+  ASSERT_TRUE(time.await_watched(watched + 1, 10s));
+  {
+    std::lock_guard lock(mutex);
+    reply_written();
+  }
+  // With nothing left to write, the acceptor closes; the dialler, its notice still held, has not.
+  ASSERT_EQ(pair.acceptor_closed.wait_for(10s), std::future_status::ready);
+  {
+    std::lock_guard lock(mutex);
+    const auto reply = std::find(wrote.begin(), wrote.end(), message::members_reply);
+    ASSERT_NE(reply, wrote.end());
+    EXPECT_EQ(std::find(reply, wrote.end(), message::call_progress), wrote.end()) << "a report was written after the reply to the last call";
+    notice_written();
+  }
+  ASSERT_EQ(answered.wait_for(10s), std::future_status::ready);
+  EXPECT_TRUE(answered.get().reply.has_value());
+  ASSERT_EQ(pair.dialler_closed.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(pair.acceptor_closed.get(), "retired");
+  EXPECT_EQ(pair.dialler_closed.get(), "retired");
 }
 
 // Option A's wedge (0.16.0): a report means the work may still be moving, not only that the request exists. A handler that
