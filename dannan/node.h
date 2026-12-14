@@ -425,6 +425,11 @@ class DANNAN_API Node final : public Context {
 
   /// The roster beneath the Context, for a hosted system's facade.
   membership::Membership& membership() noexcept { return _members; }
+  /// Every member of the agreed roster with its vote (0.16.0, for the admin kit's members list): an
+  /// operator's stand-down, a member's own word that it is leaving, and this node's drain or stop at
+  /// once, as partition() reads it. A member silent past NodeConfig::silent_vote_timeout keeps its vote
+  /// here; partition() alone counts it out. Waits on nothing; thread-safe.
+  std::map<identity::NodeId, membership::Vote> votes() const;
   /// Telemetry's store beneath the Context.
   status::TelemetryStore& telemetry_store() noexcept { return _telemetry; }
   /// The inbound answer.
