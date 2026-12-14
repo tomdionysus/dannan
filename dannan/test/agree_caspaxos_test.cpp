@@ -1979,7 +1979,8 @@ TEST(AgreementWire, EveryMessageRoundTrips) {
 
   // A page of names, its record settled, pending, or none.
   for (const bool pending : {false, true}) {
-    const auto page = decode_names_answer(encode(NamesAnswer{std::nullopt, four, pending, {bytes("a"), binary}, {ballot(1, 1), Ballot{}}, {1, 0}, true}));
+    const auto page =
+        decode_names_answer(encode(NamesAnswer{std::nullopt, four, pending, std::nullopt, {bytes("a"), binary}, {ballot(1, 1), Ballot{}}, {1, 0}, true}));
     EXPECT_FALSE(page.refused);
     EXPECT_EQ(page.served, four);
     EXPECT_EQ(page.pending, pending);
@@ -2013,6 +2014,38 @@ TEST(AgreementWire, EveryMessageRoundTrips) {
   EXPECT_FALSE(unrecorded.served);
   EXPECT_FALSE(unrecorded.pending);
   EXPECT_FALSE(unrecorded.more);
+}
+
+// Named order 78: a names page with a pending move carries the set it leaves, after `more`, so an
+// answer with none is byte for byte what a 0.15.0 node writes and reads.
+TEST(AgreementWire, ANamesPageCarriesTheSetAPendingMoveLeaves) {
+  const auto four = ReplicaSet::of({node(1), node(2), node(3), node(4)}, 2);
+  NamesAnswer moving;
+  moving.served = four;
+  moving.pending = true;
+  const auto plain = encode(moving);
+  moving.pending_from = three;
+  const auto carried = encode(moving);
+  const auto back = decode_names_answer(carried);
+  EXPECT_TRUE(back.pending);
+  EXPECT_EQ(back.served, four);
+  EXPECT_EQ(back.pending_from, three);
+  // Without the set, the bytes end at `more`, and read back with none.
+  ASSERT_LT(plain.size(), carried.size());
+  EXPECT_TRUE(std::equal(plain.begin(), plain.end(), carried.begin()));
+  EXPECT_FALSE(decode_names_answer(plain).pending_from);
+  // A set left with no pending move is refused both ways.
+  NamesAnswer settled;
+  settled.served = four;
+  settled.pending_from = three;
+  EXPECT_THROW(encode(settled), std::invalid_argument);
+  auto unflagged = carried;
+  unflagged[plain.size() - 6] = 0;
+  EXPECT_THROW(decode_names_answer(unflagged), net::DecodeError);
+  // A set cut short is refused.
+  auto short_set = carried;
+  short_set.pop_back();
+  EXPECT_THROW(decode_names_answer(short_set), net::DecodeError);
 }
 
 TEST(AgreementWire, RefusesWhatItCannotTrust) {
