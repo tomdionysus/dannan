@@ -1,5 +1,12 @@
 # Unreleased
 
+- Changed, HTTP server: an exchange has two idle bounds. `http::RouteOptions::idle` is now the wire bound: it
+  runs only while a read or a write is pending, and every read_some and write_some that moves bytes is progress,
+  so a client taking one large piece slowly is not cut off part way. The new `handler_idle` bounds an exchange
+  held with nothing pending (a handler that has not answered, a stream with nothing to say); unset it is
+  `idle`, so a route that sets only `idle` keeps the stall protection it had, and 0 turns it off. An event
+  stream sets `handler_idle` to 0 and lasts until it ends or its deadline. Changed, ABI: `RouteOptions` gains
+  `handler_idle`. See docs/upgrading.md.
 - Added, agreement: register forwarding. `agree::Registers::apply(op, deadline, ...)` takes an
   `agree::RegisterOp` (`set`, `clear`, `compare_and_set` with absent as an expected value, `forget`) and, from a
   node outside the slot's set, forwards it to a member, which makes it as its own call and answers the whole

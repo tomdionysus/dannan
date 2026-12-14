@@ -43,6 +43,12 @@ that.
   program's own sets it from `net::refusal_of`, as the node does, or every refusal counts as silence and a
   forwarded set answers `unknown` where it could have asked the next member. In a rolling upgrade a 0.15 member
   answers a forward with 501 and is passed; with only 0.15 members the caller is told `serving`, as before.
+- `http::RouteOptions` gains `handler_idle`, and `idle` changes meaning. `idle` is the wire bound: it runs only
+  while a read or a write is pending and is reset by every partial read and write. `handler_idle` bounds an
+  exchange held with nothing pending; unset it equals `idle`, so a route that sets only `idle` is closed when it
+  stalls, as before, and needs no change. A stream that may stay quiet, such as server-sent events, sets
+  `handler_idle` to 0 and needs no keepalive comments; a client that stops reading is still closed at `idle`.
+  The admin kit's stream routes do this already, and no longer write comment lines.
 
 ## To 0.15.0: every node restarts together
 
