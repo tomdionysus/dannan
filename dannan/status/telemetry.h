@@ -149,6 +149,8 @@ struct DANNAN_API TelemetryPersistence {
 struct DANNAN_API TrafficTotals {
   std::array<uint64_t, 6> in_bytes{};
   std::array<uint64_t, 6> out_bytes{};
+  // Retirements whose peer had not closed within retire_linger, closed outright at the bound (0.16.0).
+  uint64_t retire_lingers_cut = 0;
 };
 
 // What the node knows of itself for its record.

@@ -70,39 +70,6 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   C, transact's fn is never called after done is posted or the facade is destroyed. 0.17.0: D, widen in place
   (TxnChanged::more); E, grouping the acceptor queue (wait for Mimir's M4 measurement). Told whether A or B moves
   the compatibility notes; ruled (Decisions, 2026-12-14).
-- **Hosted CI on 24f7ec48 (run 49362524056) failed only in deb**, told: x86-64 lintian mended on develop
-  (e71eb207, accepted). Next after names() (Decisions, 2026-12-14): arm64's
-  Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478) closed the acceptor "Broken pipe"
-  rather than "retired"; its cause, and the next test's, found and forced in deterministic tests, then fixed, before
-  0.16.0 is tagged.
-  **Cause (2026-12-14, proved red by the test above):** the pair runs over AF_UNIX stream sockets. The test answers
-  at about 100 ms, as the 100 ms progress tick falls. A tick between the reply being queued and its write completing
-  finds the id still owed its reply, so a call_progress is queued behind the reply. The dialler reads the reply, has
-  both notices, and closes. The acceptor's next write sends the report, and the send fails EPIPE before the reactor
-  delivers the EOF read that read_ended maps to "retired".
-- **names(), the design:**
-  - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
-    why; std::optional<ReplicaSet> serving; }` and `Registers::names(Slot, std::optional<Name> after, uint64_t limit,
-    deadline, executor, done)`; a limit of 0 throws invalid_argument; a slot past the table refused.
-  - Each round: this node's own page from its store (`load(slot, {}, true, false)`, counts_for, after the cursor,
-    byte order) plus n-q+1 minus one others' over agree.names (SlotPager, agreement.cpp:2016, shows the paging; it
-    excludes self, so names() needs its own, in Agreement, Registers being its friend). Bound: the lowest last name of
-    any page with more. A name is listed unread when a majority of the set holds it with a value at one changed_at
-    and this node's own value at it is no intent (is_intent; load with values); dropped unread when a majority holds
-    it valueless at one changed_at; otherwise a strict Registers read decides (it finishes intents). Reserved names
-    (is_reserved) never listed. Rounds repeat until `limit` names or no more; past the deadline, what whole rounds
-    proved is answered with more, or failure if none.
-  - CASPaxos has no commit notice to lose for this: a value accepted by a majority is chosen (caspaxos.h:82-122),
-    so "every notice lost" is tested with agree_notice refused through `Cluster::refused`. A minority-only name: the
-    accept refused to all but the proposer, and agree_prepare refused to it for the read, so the read cannot adopt it.
-  Earlier summary of the ask: , a strict page of a slot's names** (Mimir's second 0.16.0 ask,
-  2026-12-14, for KEYS, SCAN, DBSIZE and RANDOMKEY on a strict connection). Proposed to the coordinating session: a
-  caller's slot, cursor, limit and deadline; pages n-q+1 replicas through agree.names (no wire change), stops at the
-  lowest last name of a replica with more, lists names a majority holds with a value at one ballot and settles the
-  rest by strict read. Accepted by the coordinating session 2026-12-14, with: the caller's limit honoured whatever
-  its size, paged internally in 1024s (test a limit above 1024); outside the set refused with Outcome::serving,
-  Mimir calling a member. Tests: byte order and resume, committed with every notice lost, the deadline, an empty slot,
-  a minority-only name unlisted, a cleared name unlisted, past the table refused, a move between pages followed.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
   written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder

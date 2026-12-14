@@ -49,6 +49,14 @@ that.
   stalls, as before, and needs no change. A stream that may stay quiet, such as server-sent events, sets
   `handler_idle` to 0 and needs no keepalive comments; a client that stops reading is still closed at `idle`.
   The admin kit's stream routes do this already, and no longer write comment lines.
+- A retiring peer session that has finished shuts only its send side and closes on the peer's own close, bounded
+  by `cluster.retire_linger_ms` (default `cluster.dead_after_ms`; 0 closes outright, as 0.15 did). Past the bound
+  it closes "retired" and counts it in `status::TrafficTotals::retire_lingers_cut` (`Node::traffic()`).
+  `net::SessionOptions` gains `retire_linger` and `on_eof`, `net::SessionLimits` gains `retire_linger`,
+  `net::TransportTraffic` gains `retire_lingers_cut`, and `net::ClientOptions::dead_after` defaults to the new
+  `net::default_dead_after`. A rolling upgrade needs nothing: the wire is unchanged, a 0.15 end closes outright,
+  which a 0.16 end takes as the peer's close, and a 0.16 end's shut side reads as the close a 0.15 end retires on.
+  `Session::notify` after this end's retirement notice is now refused with `sent(false)`.
 
 ## To 0.15.0: every node restarts together
 
