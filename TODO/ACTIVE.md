@@ -68,7 +68,24 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   TODO/2026-12-13-0.16.0-design.md section 5. Reading done so far: Registers (registers.h:130-216), Outcome
   (agreement.h:139), adverts (agreement.h:414-423: a protocol feature is a node advert, as notice_advert; the
   `Advertises` capability is the space owner's), wire.h's Prepare/Accept messages (wire.h:158-171). The protocol is settled and accepted (design note section 5, with its
-  revisions; no marks). Next: the acceptor's rules (caspaxos.cpp, the Step functions after caspaxos.h:249) and the
+  revisions; no marks; transact guards in the first part's slot only; an intent on a guard waits under the deadline;
+  an abort's new changed_at kept). **Code in progress, uncommitted in the working tree:** caspaxos.h has Guard,
+  GuardState, Prepare/Accept/PrepareAnswer `guards`, Attempt::guard()/guard_states()/guard_failed()/guard_intent()
+  and the private guards_broken(); caspaxos.cpp has the acceptor's rules (on_prepare promises guards and answers
+  GuardState with an is_intent flag; on_accept refuses a guard promised above the ballot, after the resend check,
+  and keeps nothing for guards). Still to write: Attempt::guard() and guards_broken() (called in Attempt::on_prepare
+  once enough promised, before plain_accept; shape check on answer.guards; plain accept copies the guard names);
+  caspaxos.cpp needs `#include "dannan/agree/transaction.h"` for is_intent; the wire (trailing fields in prepare,
+  accept, prepare answer, written only when non-empty); Agreement (load guards after names, with values when guarded,
+  so the intent flag is real; the gate on the `agree.guards` advert before prepare and before accept; no fast path
+  when guarded; on a guard refusal, a strict read of the guards for their values; on an intent, finish the holder
+  and retry within the deadline); change()/transact() parameters (transact: first part's slot only); Registers;
+  Outcome fields. Tests first where they can still be seen red: caspaxos_test for the core rules, the x/y/z
+  variants each red once against a named break.
+- **Owed the coordinating session:** answers to Mimir's Q1 (is every chosen value eventually learned: names(),
+  anti-entropy, recovery, a late accept after its proposer died) and Q2 (do transact()'s notices carry the
+  transaction id and part count; if not, an ask for 0.16.0 or the next minor), each with code evidence. A
+  background Explore agent was gathering the evidence. Next: the acceptor's rules (caspaxos.cpp, the Step functions after caspaxos.h:249) and the
   proposer's Attempt (caspaxos.h:460-628), the wire (wire.cpp), Agreement's change/transact plumbing, Registers;
   tests first, red, then the code. Tell the coordinating session each landing commit for Mimir.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
@@ -590,6 +607,13 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-14, the guarded change (A):** accepted by the coordinating session as designed: guards promised at the
+  prepare, checked at the accept, never kept; no marks (built only if a consumer needs "no guarded write lands
+  after the guard's change commits"). transact() guards only in the first part's slot, checked in the commit round;
+  a failing guard aborts the whole transaction. An intent on a guard waits (finish it) under the deadline, since a
+  refusal would hand back an unusable intent. An abort keeps stamping a new changed_at: restoring the old one is an
+  ABA on a fencing token and breaks notice chaining; a guard taken before the lock is refused once.
 
 - **The retire linger count is reported by `Node::traffic()` (2026-12-14, Dannan's own).** The coordinating session asked
   for it in the metrics list; `TransportTraffic` was reachable only by a program building its own sessions, so
