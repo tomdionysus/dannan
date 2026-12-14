@@ -42,8 +42,9 @@ holds no defaults or globals, and nothing in it names a clock, socket or file.
     challenge: `WWW-Authenticate: Bearer error="insufficient_user_authentication"`, carrying `acr_values="..."`,
     `max_age="<s>"`, or both, as the route sets them.
   - `Cache-Control: no-store` on every answer under `/api/v1/`, `/health` and `/ready`.
-  - The deadline (`admin.deadline_ms`, overridable per route) is set as the exchange's `total`. When it
-    passes, the answer is 503 `timed_out` if nothing has been answered yet.
+  - The deadline (`admin.deadline_ms`, overridable per route) is the kit's own wait per call (not the exchange's
+    `total`, which aborts the connection unanswered; revised 2026-12-14). When it passes, the answer is 503
+    `timed_out` if nothing has been answered yet.
   - The fallback is 404 `not_found`, and the server's own answers go through `error_body`, all in the shared
     error shape.
 - **Errors:** `admin::Code` is the contract's table, from `invalid` to `timed_out`, plus
