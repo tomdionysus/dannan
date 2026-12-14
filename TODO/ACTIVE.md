@@ -42,8 +42,12 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
-- **Gate, running: hosted CI on develop b5ea978a** (run 49298177288, register forwarding). Send its sanitizer result to
-  the coordinating session, which asked for it.
+- **Next: the history's author rewrite (2026-12-14, the maintainer's ruling via the coordinating session, "Everything -
+  all commits, tags, branches"):** every commit, committer and annotated tagger from the gmail address to Tom Cully
+  <mail@tomcully.com>; dependabot and GitHub left. Bundle first (build/before-author-fix.bundle), trees checked identical per
+  branch and tag, map to build/author-rewrite-commit-map.txt, pushed with --force-with-lease, the map sent to the
+  coordinating session (Manannan, Ilmarinen, Aonbharr, Mimir and dannan-boost's users pin Dannan by hash). Repo config is
+  already Tom Cully <mail@tomcully.com>. Hosted CI on the rewritten develop supersedes b5ea978a's run (b98y1szmh stopped).
 - **Now: the admin kit**, register forwarding having landed (develop b5ea978a; COMPLETED.md, 2026-12-14; the coordinating
   session tells Manannan and Aonbharr of `Unanswered::refused` at their repin). Branch at f785470b: the core, 36 tests, and the page settings
   committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
@@ -52,14 +56,20 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     the deadline test hung): Verifier port, the error table and `Code::own`, CORS and no-store, the preflight, step-up,
     `read_json` with its own 413, `etag_of`, If-Match, the deadline and a stream's expiry. Suite 2104 of 2104 (release,
     build-3). Commit 27395b7d, pushed to origin and the forge.
-  - In progress, lists (uncommitted on the branch): `dannan/admin/lists.h` written (ListSchema/ListField/FieldValue,
-    `check`, `list_query`, `compare_keys`, `passes`, `cursor_of`, ListSpec<T>, ListSource<T>, VectorSource<T>,
-    `read_page`, `page(call, spec, source)`); `test/admin_lists_test.cpp` written (22 tests, from the note's list).
-    Next: a stub `admin/lists.cpp` (check/list_query/compare_keys/passes/cursor_of doing nothing), add lists.cpp to
-    dannan/CMakeLists.txt beside admin/api.cpp (line 88) and admin_lists_test.cpp to dannan/test/CMakeLists.txt (line
-    62); red run on the cluster; then the real lists.cpp, green, full suite; then one test through the server (page's
-    400 and 200, Paging from ApiOptions); commit.
-  - Next after lists, each test-first: the fixed
+  - Lists landed on the branch (90391c5f): `admin/lists.h`/`.cpp`, 22 AdminLists tests (red 20 of 22 on the stub:
+    the 503 test and the removed-cursor test, which passes on a stub ignoring limit, pass there; green 2146/2146).
+    ListField has a constructor and pages are cut with erase (an item type need not be default-constructible).
+    `AdminApi.AListRouteAnswersItsPageWithTheApisPageSizesAndRefusesABadQuery` (red on a mutated page(): Paging{} and
+    busy, 1 failure). `AdminApi.TheDefaultBodyBoundIsOneMebibyte` failed once with EPIPE: it wrote the whole 1 MiB + 1 body
+    to a server that refuses from Content-Length and closes, so whether the write or the answer came first was the
+    kernel's choice. It now sends only the head; the refusal is the same code path. Suite 2147/2147 (build-2, release).
+  - Next, the fixed routes (note, "The fixed routes"; contract `../tir-admin/docs/admin-api.md` lines 11-22 and
+    142-263): `admin::Common` (health, ready from `std::function<Readiness()>`, the manifest `no-cache`, the module
+    through StaticSite with the Api's CORS, whoami, cluster, node with uptime from TimeSource) and
+    `admin::DannanRoutes` (members, peers, partition, clock; agreement 404). Open design point: StaticSite::answer
+    writes its own response, so the module needs the kit's CORS headers added another way (an Api helper giving
+    kit_headers to a wrapped answer, or a StaticSite option for extra headers); read http::Exchange first.
+  - Then, each test-first: the fixed
     routes (`Common`, `DannanRoutes`), event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
@@ -702,7 +712,7 @@ once they are on apt.
     host's own" unless the kit sends them, then each has a setting; with no limit given a default page size, a setting at or below the
     ceiling, its default named; read_json answers 400 invalid both for a body that does not parse and for a Content-Type
     other than application/json (corrected: 415 is not in the contract's errors table, and a code uses only its statuses). The
-    max_age line is in admin-api.md at Tir Admin's develop 3a2e8c4; the challenge carries acr_values, max_age, or both. The revised note's commit goes to the
+    max_age line is in admin-api.md at Tir Admin's develop c9324fa; the challenge carries acr_values, max_age, or both. The revised note's commit goes to the
     coordinating session, who passes it to Tir Admin.
   - The 0.16.0 guide carries dagda-ee's lesson: a deadline handed to a Dannan wait comes from the node's TimeSource, not
     `contract::Clock::now()`.

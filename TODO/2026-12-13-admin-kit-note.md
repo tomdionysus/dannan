@@ -1,7 +1,7 @@
 # The admin server kit: design note (0.16.0, step 4; revised 2026-12-14)
 
 For the coordinating session, copied to Tir Admin. The contract it serves is tir-admin's `docs/admin-api.md` (read at
-1b6bab9; the max_age line at Tir Admin's develop 3a2e8c4) and the coordinating session's admin-plugins plan, "Server
+50b0ee0; the max_age line at Tir Admin's develop c9324fa) and the coordinating session's admin-plugins plan, "Server
 side", items 1 to 9. Where this note and the contract differ, the contract wins and the note changes.
 
 Agreed by the coordinating session (2026-12-14) with its four recommendations (now under "Settled"). Tir Admin then
