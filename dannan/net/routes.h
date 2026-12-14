@@ -86,6 +86,10 @@ inline constexpr MessageType agree_notice{28};
 inline constexpr MessageType agree_names{29};
 // What a node that is to join a slot's set is sent ahead of the move (0.15.0).
 inline constexpr MessageType agree_seed{30};
+// Founding (0.16.0): the founding register's prepare and accept, and a holder's record fetched.
+inline constexpr MessageType found_prepare{31};
+inline constexpr MessageType found_accept{32};
+inline constexpr MessageType found_fetch{33};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};
@@ -104,6 +108,9 @@ inline constexpr MessageType agree_fetch_reply{114};
 inline constexpr MessageType clock_probe_reply{115};
 inline constexpr MessageType agree_names_reply{116};
 inline constexpr MessageType agree_seed_reply{117};
+inline constexpr MessageType found_prepare_reply{118};
+inline constexpr MessageType found_accept_reply{119};
+inline constexpr MessageType found_fetch_reply{120};
 inline constexpr MessageType error{127};
 /// @endcond
 }  // namespace message
