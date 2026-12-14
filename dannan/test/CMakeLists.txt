@@ -60,6 +60,7 @@ add_executable(dannan_tests
   http_static_site_test.cpp
   http_upgrade_test.cpp
   admin_api_test.cpp
+  admin_common_test.cpp
   admin_lists_test.cpp
   listen_backoff_test.cpp
   listen_memory_test.cpp
