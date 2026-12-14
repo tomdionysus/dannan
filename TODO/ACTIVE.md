@@ -39,7 +39,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
-  1. Order 120, in progress on feature/order-120: `Durability.ADecidedWriteIsLostWhenAMajorityLosesPowerTogether` shown red on
+  0. Order 78's change is committed on feature/order-78 (43a65e4b: the names answer's trailing `pending_from`, written only with a
+     pending move, so other answers are 0.15.0's bytes; `gather()` holds the set left); its build and run wait on order 120's suite.
+  1. Order 120, in progress on feature/order-120 (sim run 122 of 122 on build-3; the full suite running): `Durability.ADecidedWriteIsLostWhenAMajorityLosesPowerTogether` shown red on
      build-3 (lines 1139 and 1150, ee0501ea); the rule brought to the contract and line 1121 changed (the fix commit after it); the
      `Sim*:Durability*:Recovery*:Simulation*` run on build-3 awaited, then the full suite, squash onto develop, record. Was: the new test red first, then `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121 (sim_agreement_test.cpp)
      under the rule of `test/fixtures/sim/durability.h:56-71` brought to the contract (`contract/ack_level.h:32`): one kill of at
@@ -296,7 +298,9 @@ starting together would found two clusters.
   - Two foundings that both succeed mean a split in failure detection (flapping, say), not only a network partition. The Status line
     at the merge says plainly that two foundings happened, names both records, and says what the operator does; the 0.16.0 guide gets
     one sentence on recovery (keep one cluster's record, stop the other side's nodes, clear their adopted record, restart them to
-    adopt).
+    adopt). Clearing a record discards every value agreed under it (its slots' state goes with the table it was agreed in), so the
+    Status line and the guide say so in those words and tell the operator to carry the values across first: read them out of the side
+    to be cleared and write them into the kept cluster. Nothing agreed is lost without the operator being told.
   - The cost is liveness only: the act needs every node it counts active to answer. A node that is down leaves the active roster within
     the failure detector's time and the act is tried again; it adopts when it rejoins (test 7).
   - Two founders at the same moment therefore leave exactly one record. The loser learns it from its phase 1 answers or its accept's
