@@ -41,8 +41,7 @@ Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
   1. Order 78 landed (develop, 2051 of 2051; COMPLETED.md).
   2. Order 114's follow-ups, two branches, written and pushed, not yet built:
-     - feature/gossip-seen: red d6ee37d7 (`Membership.GossipCountsANodeFromWhenItLastSpokeForItself`), fix 2056d815: gossip counts a
-       node as heard at its record's stamp (never later than now), as load() does; persisted last-heard likewise.
+     - feature/gossip-seen landed (develop, 2055 of 2055; COMPLETED.md).
      - feature/parallel-exchanges: red test `SimNodes.APassExchangesWithItsPeersSideBySide`, the setting `cluster.exchange_parallel`
        (default 32, docs/config.md), then 4114f1e4: `membership_next` keeps up to that many exchanges in flight under the pass's
        mutex; `_peers_active` set only when the list is exhausted, a stop waits for what is in flight.
@@ -504,6 +503,10 @@ once they are on apt.
 
 ## Decisions
 
+- **An order is gated on develop's tip (the coordinating session, 2026-12-14):** before its gate run each order branch takes develop's
+  current tip, so the count reported is develop with the order. Reason: order 78 was gated on a branch without order 120, so the two
+  together went untested until the round's run. Done by merging develop into the branch, since a pushed branch is never
+  force-pushed; the branch still lands as one squash.
 - **The round bounds silence, not a transfer (2026-12-14, accepted by the coordinating session):** `agree::Agreement::Call` takes a
   `silence` after `deadline`; accepts and fetches go with what is left of the deadline and the round as silence, mapped by the node to
   `CallWatch::no_progress`; prepares carry no value and are unchanged. An ABI change inside 0.16.0, listed in the repin notes for
