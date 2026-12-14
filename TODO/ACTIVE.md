@@ -55,7 +55,7 @@ Commit and push as required.").**
   4a. Founding without a founder landed (develop, 2068 of 2068; COMPLETED.md). The section "0.16.0: founding without a founder"
      below stays as its design. The coordinating session was told of the landing.
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed and settled 2026-12-14; the contract is
-     `../tir-admin/docs/admin-api.md`, read-only). In progress on `feature/admin-kit` (off develop 15f0cbb5), nothing written yet.
+     `../tir-admin/docs/admin-api.md`, read-only). In progress on `feature/admin-kit` (off develop 15f0cbb5): `admin/api.h`, `admin/api.cpp` and 34 tests (`test/admin_api_test.cpp`, both in CMake) are written, uncommitted. 26 tests were seen red against a stub on build-3 (2026-12-14; the deadline test hung, exit 124); the real api.cpp passes all 36 there, and the full suite 2104 of 2104 (release, build-3). Committed and pushed. Next: lists.
      Shape taken (from reading dannan/http): a new `dannan/admin/` subsystem. Step one is `admin/api.h`: `Verifier` port
      (`Verdict` resolved, unresolved or failed, with `expires_unix_ms`), `Code` (the contract's table and `own`), `Call` (one
      request: the exchange, the principal, respond and refuse adding the kit's headers, and begin, write and end for streams),
@@ -596,6 +596,9 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Admin kit, 2026-12-14: open routes are handed a Call too** (empty principal), not a bare exchange. Reason: an exchange answered directly would miss the kit's CORS, Vary and no-store headers, which the contract requires on every answer. The preflight's Allow-Methods names every method the API uses (the contract's words), not just the path's. The core's own 500 (a handler that threw or dropped its call) is coded `internal`: the contract's table has no 500 row, so this is put to the coordinating session at landing as a question for the contract.
+- **Admin kit, 2026-12-14: an ordinary admin route's core idle is its deadline plus one second.** Reason: with both at 30 s the core closed the connection unanswered while a handler worked (`TheDefaultDeadlineIsThirtySeconds`, red every time on stepped time without it). The deadline already bounds a slow body. A stream keeps `stream_idle`.
 
 - **The admin kit keeps its own deadline (2026-12-14, admin kit):** a route's deadline is a TimeWait per call that answers
   503 `timed_out` if nothing has been answered, not the exchange's `total` as the note had it. Reason: the server's total

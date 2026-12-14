@@ -1,0 +1,698 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// The admin kit's core (0.16.0; TODO/2026-12-13-admin-kit-note.md, and Tir Admin's docs/admin-api.md, the
+// contract): the error table, the two 401s and the 403, CORS on every answer and the preflight, no-store,
+// step-up, If-Match, bodies, the deadline. Every far end is a plain socket writing HTTP/1.1 by hand.
+
+#include <gtest/gtest.h>
+
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/write.hpp>
+#include <boost/beast/core.hpp>
+#include <boost/beast/http.hpp>
+#include <future>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "dannan/admin/api.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/listen/listener.h"
+#include "dannan/test/fixtures/stepped_time.h"
+
+namespace dannan::admin {
+namespace {
+
+namespace asio = boost::asio;
+namespace bhttp = boost::beast::http;
+using tcp = asio::ip::tcp;
+using namespace std::chrono_literals;
+
+constexpr uint64_t now_ms = 1793700000000ull;
+
+// Tokens by their text; "down" is a verifier that cannot answer.
+struct FakeVerifier final : Verifier {
+  std::map<std::string, Verdict> known;
+  std::atomic<int> asked{0};
+  void verify(std::string credential, asio::any_io_executor executor, std::function<void(Verdict)> done) override {
+    ++asked;
+    Verdict verdict;
+    if (credential == "down") {
+      verdict.kind = Verdict::Kind::failed;
+      verdict.why = "the issuer is unreachable";
+    } else if (const auto found = known.find(credential); found != known.end()) {
+      verdict = found->second;
+    } else {
+      verdict.why = "no such token";
+    }
+    asio::post(executor, [done = std::move(done), verdict = std::move(verdict)] { done(verdict); });
+  }
+};
+
+Verdict resolved(std::vector<std::string> scopes, std::optional<std::string> acr = {}, std::optional<uint64_t> auth_time = {}) {
+  Verdict out;
+  out.kind = Verdict::Kind::resolved;
+  out.principal.subject = "person-1";
+  out.principal.name = "Ada";
+  out.principal.scopes = std::move(scopes);
+  out.principal.acr = std::move(acr);
+  out.principal.auth_time_unix_ms = auth_time;
+  return out;
+}
+
+struct Io {
+  asio::io_context context;
+  asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
+  std::vector<std::thread> threads;
+  Io() {
+    for (int i = 0; i < 2; ++i) threads.emplace_back([this] { context.run(); });
+  }
+  ~Io() {
+    work.reset();
+    context.stop();
+    for (auto& thread : threads) thread.join();
+  }
+};
+
+listen::ListenerConfig plain() {
+  listen::ListenerConfig config;
+  config.name = "admin";
+  config.host = "127.0.0.1";
+  return config;
+}
+
+// An Api on a server of its own; `routes` adds the routes before it is installed.
+struct Served {
+  Io io;
+  test::SteppedTime time;
+  test::SteppedWall wall{now_ms};
+  FakeVerifier verifier;
+  std::unique_ptr<Api> api;
+  listen::StreamListener listener{io.context, plain(), &time};
+  std::unique_ptr<http::Server> server;
+  explicit Served(std::function<void(Api&)> routes, ApiOptions options = {}) {
+    if (options.service.empty()) options.service = "lir";
+    if (options.cors_origins.empty()) options.cors_origins = {"https://console.example"};
+    verifier.known["reader"] = resolved({"lir:read"});
+    verifier.known["writer"] = resolved({"lir:read", "lir:things.write"});
+    api = std::make_unique<Api>(options, verifier, time, wall, io.context.get_executor(), status::ScopedLogger(std::make_shared<status::NullSink>(), "admin"));
+    routes(*api);
+    http::Router router;
+    api->install(router);
+    http::ServerOptions server_options;
+    server_options.time = &time;
+    server_options.error_body = api->error_body();
+    server = std::make_unique<http::Server>(io.context.get_executor(), std::move(server_options), std::move(router), nullptr,
+                                            status::ScopedLogger(std::make_shared<status::NullSink>(), "http"));
+    server->serve(listener);
+  }
+  ~Served() {
+    std::promise<void> stopped;
+    server->stop([&] { stopped.set_value(); });
+    stopped.get_future().wait_for(10s);
+    listener.stop();
+  }
+  uint16_t port() const { return listener.port(); }
+};
+
+struct Client {
+  asio::io_context io;
+  tcp::socket socket{io};
+  boost::beast::flat_buffer buffer;
+  explicit Client(uint16_t port) { socket.connect({asio::ip::make_address("127.0.0.1"), port}); }
+  void send(const std::string& text) { asio::write(socket, asio::buffer(text)); }
+  bhttp::response<bhttp::string_body> answer() {
+    bhttp::response<bhttp::string_body> out;
+    bhttp::read(socket, buffer, out);
+    return out;
+  }
+};
+
+std::string request(const std::string& method, const std::string& target, const std::string& fields = {}, const std::string& body = {}) {
+  std::string out = method + " " + target + " HTTP/1.1\r\nHost: x\r\n" + fields;
+  if (!body.empty() || method == "PUT" || method == "POST") out += "Content-Length: " + std::to_string(body.size()) + "\r\n";
+  return out + "\r\n" + body;
+}
+
+std::string bearer(const std::string& token) { return "Authorization: Bearer " + token + "\r\n"; }
+const std::string console_origin = "Origin: https://console.example\r\n";
+
+bhttp::response<bhttp::string_body> ask(Served& served, const std::string& text) {
+  Client client(served.port());
+  client.send(text);
+  return client.answer();
+}
+
+std::string code_of(const bhttp::response<bhttp::string_body>& answer) {
+  const auto body = json::parse(answer.body());
+  if (!body || !body->is_object() || !body->as_object().contains("error")) return "<no error body: " + answer.body() + ">";
+  return std::string(body->as_object().at("error").as_object().at("code").as_string());
+}
+
+void things(Api& api) {
+  api.add(http::Verb::get, "/api/v1/things", "lir:read",
+          [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{{"subject", call->principal().subject}}); });
+}
+
+// --- The error table ----------------------------------------------------------
+
+TEST(AdminCodes, AreTheContractsTable) {
+  const std::vector<std::pair<Code, std::pair<std::string, http::Status>>> table = {
+      {Code::invalid(), {"invalid", http::Status::bad_request}},
+      {Code::unauthorized(), {"unauthorized", http::Status::unauthorized}},
+      {Code::step_up_required(), {"step_up_required", http::Status::unauthorized}},
+      {Code::forbidden(), {"forbidden", http::Status::forbidden}},
+      {Code::not_found(), {"not_found", http::Status::not_found}},
+      {Code::duplicate(), {"duplicate", http::Status::conflict}},
+      {Code::changed(), {"changed", http::Status::precondition_failed}},
+      {Code::too_large(), {"invalid", http::Status::payload_too_large}},
+      {Code::if_match_required(), {"if_match_required", http::Status::precondition_required}},
+      {Code::rate_limited(), {"rate_limited", http::Status::too_many_requests}},
+      {Code::busy(), {"busy", http::Status::service_unavailable}},
+      {Code::unavailable(), {"unavailable", http::Status::service_unavailable}},
+      {Code::timed_out(), {"timed_out", http::Status::service_unavailable}},
+  };
+  for (const auto& [code, expected] : table) {
+    EXPECT_EQ(code.name, expected.first);
+    EXPECT_EQ(code.status, expected.second) << code.name;
+  }
+  EXPECT_EQ(json::to_bytes(error_json(Code::forbidden(), "no")), json::to_bytes(json::parse(R"({"error":{"code":"forbidden","message":"no"}})").value()));
+}
+
+TEST(AdminCodes, AServicesOwnCodeIsNamespacedAndUsesATableStatus) {
+  const auto own = Code::own("lir.quota_spent", http::Status::conflict);
+  EXPECT_EQ(own.name, "lir.quota_spent");
+  EXPECT_EQ(own.status, http::Status::conflict);
+  EXPECT_THROW(Code::own("quota_spent", http::Status::conflict), std::invalid_argument);
+  EXPECT_THROW(Code::own("lir.", http::Status::conflict), std::invalid_argument);
+  EXPECT_THROW(Code::own(".quota", http::Status::conflict), std::invalid_argument);
+  EXPECT_THROW(Code::own("lir.quota", http::Status::i_am_a_teapot), std::invalid_argument);
+  EXPECT_THROW(Code::own("lir.quota", http::Status::internal_server_error), std::invalid_argument);
+}
+
+TEST(AdminEtag, IsStrongQuotedAndFollowsTheBytes) {
+  const crypto::openssl::EvpHash sha256(crypto::algorithm::sha256);
+  const std::string a = "one", b = "two";
+  const auto tag = etag_of(sha256, std::span(reinterpret_cast<const uint8_t*>(a.data()), a.size()));
+  EXPECT_EQ(tag.size(), 34u);
+  EXPECT_EQ(tag.front(), '"');
+  EXPECT_EQ(tag.back(), '"');
+  EXPECT_EQ(tag, etag_of(sha256, std::span(reinterpret_cast<const uint8_t*>(a.data()), a.size())));
+  EXPECT_NE(tag, etag_of(sha256, std::span(reinterpret_cast<const uint8_t*>(b.data()), b.size())));
+}
+
+// --- Credentials and scopes ---------------------------------------------------
+
+TEST(AdminApi, NoCredentialIs401WithTheRealmAndNoVerifierAsked) {
+  Served served(things);
+  const auto answer = ask(served, request("GET", "/api/v1/things", console_origin));
+  EXPECT_EQ(answer.result(), http::Status::unauthorized);
+  EXPECT_EQ(code_of(answer), "unauthorized");
+  EXPECT_EQ(answer[bhttp::field::www_authenticate], "Bearer realm=\"lir\"");
+  EXPECT_EQ(answer[bhttp::field::content_type], "application/json");
+  EXPECT_EQ(answer[bhttp::field::cache_control], "no-store");
+  EXPECT_EQ(answer[bhttp::field::vary], "Origin");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(served.verifier.asked.load(), 0);
+}
+
+TEST(AdminApi, ACredentialThatDoesNotResolveIs401) {
+  Served served(things);
+  const auto answer = ask(served, request("GET", "/api/v1/things", bearer("nobody")));
+  EXPECT_EQ(answer.result(), http::Status::unauthorized);
+  EXPECT_EQ(code_of(answer), "unauthorized");
+  EXPECT_EQ(answer[bhttp::field::www_authenticate], "Bearer realm=\"lir\"");
+}
+
+TEST(AdminApi, ACredentialThatIsNotBearerIs401) {
+  Served served(things);
+  const auto answer = ask(served, request("GET", "/api/v1/things", "Authorization: Basic cmVhZGVyOng=\r\n"));
+  EXPECT_EQ(answer.result(), http::Status::unauthorized);
+  EXPECT_EQ(served.verifier.asked.load(), 0);
+}
+
+TEST(AdminApi, AVerifierThatCannotAnswerIs503UnavailableNever401) {
+  Served served(things);
+  const auto answer = ask(served, request("GET", "/api/v1/things", bearer("down")));
+  EXPECT_EQ(answer.result(), http::Status::service_unavailable);
+  EXPECT_EQ(code_of(answer), "unavailable");
+  EXPECT_EQ(answer[bhttp::field::www_authenticate], "");
+}
+
+TEST(AdminApi, ACredentialWithoutTheRoutesScopeIs403) {
+  Served served([](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); });
+  });
+  const auto refused = ask(served, request("PUT", "/api/v1/things/a", bearer("reader")));
+  EXPECT_EQ(refused.result(), http::Status::forbidden);
+  EXPECT_EQ(code_of(refused), "forbidden");
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer"))).result(), http::Status::no_content);
+}
+
+TEST(AdminApi, AnAnswerCarriesTheKitsHeadersAndWhatTheHandlerAdds) {
+  Served served([](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things", "lir:read", [](std::shared_ptr<Call> call) {
+      http::Headers headers;
+      headers.set(bhttp::field::etag, "\"abc\"");
+      call->respond(http::Status::ok, json::object{{"subject", call->principal().subject}}, std::move(headers));
+    });
+  });
+  const auto answer = ask(served, request("GET", "/api/v1/things", bearer("reader") + console_origin));
+  EXPECT_EQ(answer.result(), http::Status::ok);
+  EXPECT_EQ(answer.body(), R"({"subject":"person-1"})");
+  EXPECT_EQ(answer[bhttp::field::etag], "\"abc\"");
+  EXPECT_EQ(answer[bhttp::field::cache_control], "no-store");
+  EXPECT_EQ(answer[bhttp::field::vary], "Origin");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(answer[bhttp::field::access_control_expose_headers], "ETag, WWW-Authenticate");
+  EXPECT_EQ(answer.count(bhttp::field::access_control_allow_credentials), 0u);
+}
+
+TEST(AdminApi, AnOriginNotListedGetsVaryAndNoCorsFields) {
+  Served served(things);
+  const auto answer = ask(served, request("GET", "/api/v1/things", bearer("reader") + "Origin: https://elsewhere.example\r\n"));
+  EXPECT_EQ(answer.result(), http::Status::ok);
+  EXPECT_EQ(answer[bhttp::field::vary], "Origin");
+  EXPECT_EQ(answer.count(bhttp::field::access_control_allow_origin), 0u);
+  EXPECT_EQ(answer.count(bhttp::field::access_control_expose_headers), 0u);
+}
+
+TEST(AdminApi, ThePreflightIsAnsweredWithoutACredential) {
+  std::atomic<int> ran{0};
+  Served served([&](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things/{id}", "lir:read", [&](std::shared_ptr<Call> call) {
+      ++ran;
+      call->respond_empty(http::Status::no_content);
+    });
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      ++ran;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  const auto answer =
+      ask(served, request("OPTIONS", "/api/v1/things/a",
+                          console_origin + "Access-Control-Request-Method: PUT\r\nAccess-Control-Request-Headers: authorization, if-match\r\n"));
+  EXPECT_EQ(answer.result(), http::Status::no_content);
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_headers], "Authorization, Content-Type, If-Match");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_methods], "GET, PUT");
+  EXPECT_EQ(answer[bhttp::field::vary], "Origin");
+  EXPECT_EQ(answer.count(bhttp::field::access_control_allow_credentials), 0u);
+  EXPECT_EQ(ran.load(), 0);
+  EXPECT_EQ(served.verifier.asked.load(), 0);
+}
+
+TEST(AdminApi, NoSuchRouteIs404NotFoundWithTheKitsHeaders) {
+  Served served(things);
+  for (const auto& text :
+       {request("GET", "/api/v1/other", bearer("reader") + console_origin), request("DELETE", "/api/v1/things", bearer("reader") + console_origin)}) {
+    const auto answer = ask(served, text);
+    EXPECT_EQ(answer.result(), http::Status::not_found);
+    EXPECT_EQ(code_of(answer), "not_found");
+    EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+    EXPECT_EQ(answer[bhttp::field::cache_control], "no-store");
+  }
+}
+
+TEST(AdminApi, TheCoresOwnAnswersAreInTheErrorShape) {
+  Served served(things);
+  const auto answer = ask(served, "GET /api/v1/things HTTP/1.1\r\nHost: x\r\nContent-Length: nope\r\n\r\n");
+  EXPECT_EQ(answer.result(), http::Status::bad_request);
+  EXPECT_EQ(code_of(answer), "invalid");
+  EXPECT_EQ(answer[bhttp::field::vary], "Origin");
+}
+
+TEST(AdminApi, AnOpenRouteNeedsNoCredentialAndNoStoreIsOnlyWhereTheContractSaysSo) {
+  Served served([](Api& api) {
+    api.open(http::Verb::get, "/health", [](std::shared_ptr<Call> call) {
+      EXPECT_TRUE(call->principal().subject.empty());
+      call->respond(http::Status::ok, json::object{{"status", "ok"}});
+    });
+    api.open(http::Verb::get, "/elsewhere", [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::object{}); });
+  });
+  const auto health = ask(served, request("GET", "/health", console_origin));
+  EXPECT_EQ(health.result(), http::Status::ok);
+  EXPECT_EQ(health[bhttp::field::cache_control], "no-store");
+  EXPECT_EQ(health[bhttp::field::access_control_allow_origin], "https://console.example");
+  const auto elsewhere = ask(served, request("GET", "/elsewhere", console_origin));
+  EXPECT_EQ(elsewhere.result(), http::Status::ok);
+  EXPECT_EQ(elsewhere.count(bhttp::field::cache_control), 0u);
+  EXPECT_EQ(elsewhere[bhttp::field::vary], "Origin");
+}
+
+// --- Step-up ------------------------------------------------------------------
+
+TEST(AdminApi, AnAcrNotListedIs401StepUpWithTheAcrValues) {
+  Served served([](Api& api) {
+    RouteOptions options;
+    options.acr_values = {"urn:lugh:acr:phr"};
+    api.add(http::Verb::get, "/api/v1/secret", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, options);
+  });
+  served.verifier.known["weak"] = resolved({"lir:read"}, "urn:lugh:acr:password", now_ms);
+  served.verifier.known["none"] = resolved({"lir:read"});
+  served.verifier.known["strong"] = resolved({"lir:read"}, "urn:lugh:acr:phr", now_ms);
+  for (const auto* token : {"weak", "none"}) {
+    const auto answer = ask(served, request("GET", "/api/v1/secret", bearer(token) + console_origin));
+    EXPECT_EQ(answer.result(), http::Status::unauthorized) << token;
+    EXPECT_EQ(code_of(answer), "step_up_required");
+    EXPECT_EQ(answer[bhttp::field::www_authenticate], "Bearer error=\"insufficient_user_authentication\", acr_values=\"urn:lugh:acr:phr\"");
+    EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  }
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/secret", bearer("strong"))).result(), http::Status::no_content);
+}
+
+TEST(AdminApi, AListedAcrPassesWhateverItsName) {
+  Served served([](Api& api) {
+    RouteOptions options;
+    options.acr_values = {"zz-low", "aa-high"};
+    api.add(http::Verb::get, "/api/v1/secret", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, options);
+  });
+  served.verifier.known["low"] = resolved({"lir:read"}, "zz-low");
+  served.verifier.known["high"] = resolved({"lir:read"}, "aa-high");
+  served.verifier.known["mid"] = resolved({"lir:read"}, "mm-mid");
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/secret", bearer("low"))).result(), http::Status::no_content);
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/secret", bearer("high"))).result(), http::Status::no_content);
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/secret", bearer("mid"))).result(), http::Status::unauthorized);
+}
+
+TEST(AdminApi, AnAuthTimePastMaxAgeOrAbsentIs401WithTheMaxAge) {
+  Served served([](Api& api) {
+    RouteOptions options;
+    options.max_age = 300s;
+    api.add(http::Verb::get, "/api/v1/recent", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, options);
+  });
+  served.verifier.known["old"] = resolved({"lir:read"}, {}, now_ms - 301'000);
+  served.verifier.known["unknown"] = resolved({"lir:read"});
+  served.verifier.known["fresh"] = resolved({"lir:read"}, {}, now_ms - 300'000);
+  for (const auto* token : {"old", "unknown"}) {
+    const auto answer = ask(served, request("GET", "/api/v1/recent", bearer(token)));
+    EXPECT_EQ(answer.result(), http::Status::unauthorized) << token;
+    EXPECT_EQ(code_of(answer), "step_up_required");
+    EXPECT_EQ(answer[bhttp::field::www_authenticate], "Bearer error=\"insufficient_user_authentication\", max_age=\"300\"");
+  }
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/recent", bearer("fresh"))).result(), http::Status::no_content);
+}
+
+TEST(AdminApi, AChallengeCarriesBothWhenTheRouteSetsBoth) {
+  Served served([](Api& api) {
+    RouteOptions options;
+    options.acr_values = {"urn:lugh:acr:phr", "urn:other"};
+    options.max_age = 60s;
+    api.add(http::Verb::get, "/api/v1/both", "lir:read", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, options);
+  });
+  served.verifier.known["weak"] = resolved({"lir:read"}, "urn:lugh:acr:password", now_ms);
+  const auto answer = ask(served, request("GET", "/api/v1/both", bearer("weak")));
+  EXPECT_EQ(answer.result(), http::Status::unauthorized);
+  EXPECT_EQ(answer[bhttp::field::www_authenticate],
+            "Bearer error=\"insufficient_user_authentication\", acr_values=\"urn:lugh:acr:phr urn:other\", max_age=\"60\"");
+}
+
+TEST(AdminApi, AMissingScopeIs403BeforeStepUp) {
+  Served served([](Api& api) {
+    RouteOptions options;
+    options.acr_values = {"urn:lugh:acr:phr"};
+    api.add(http::Verb::get, "/api/v1/secret", "lir:admin", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::no_content); }, options);
+  });
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/secret", bearer("reader"))).result(), http::Status::forbidden);
+}
+
+// --- Changes ------------------------------------------------------------------
+
+TEST(AdminApi, AChangeWithoutIfMatchIs428AndWithAStaleOneIs412AndNothingChanges) {
+  std::atomic<int> changes{0};
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      if (!call->if_match("\"v2\"")) return;
+      ++changes;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  const auto none = ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + console_origin));
+  EXPECT_EQ(none.result(), http::Status::precondition_required);
+  EXPECT_EQ(code_of(none), "if_match_required");
+  EXPECT_EQ(none[bhttp::field::access_control_allow_origin], "https://console.example");
+  const auto stale = ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Match: \"v1\"\r\n"));
+  EXPECT_EQ(stale.result(), http::Status::precondition_failed);
+  EXPECT_EQ(code_of(stale), "changed");
+  EXPECT_EQ(changes.load(), 0);
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Match: \"v1\", \"v2\"\r\n")).result(), http::Status::no_content);
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Match: *\r\n")).result(), http::Status::no_content);
+  EXPECT_EQ(changes.load(), 2);
+}
+
+TEST(AdminApi, IfMatchAnyIsStaleWhenThereIsNothingToMatch) {
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      if (!call->if_match("")) return;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Match: *\r\n")).result(), http::Status::precondition_failed);
+}
+
+// --- Bodies -------------------------------------------------------------------
+
+void takes_a_thing(Api& api, std::optional<uint64_t> bound = {}) {
+  RouteOptions options;
+  options.body_bytes = bound;
+  api.add(
+      http::Verb::post, "/api/v1/things", "lir:things.write",
+      [](std::shared_ptr<Call> call) {
+        call->read_json({{"name", json::kind::string, true}, {"count", json::kind::int64}, {"tags", json::kind::array}, {"any", json::kind::null}},
+                        [call](std::optional<json::object> body) {
+                          if (!body) return;
+                          call->respond(http::Status::created, *body);
+                        });
+      },
+      options);
+}
+
+TEST(AdminApi, AGoodBodyIsReadAndChecked) {
+  Served served([](Api& api) { takes_a_thing(api); });
+  const auto answer = ask(served, request("POST", "/api/v1/things", bearer("writer") + "Content-Type: application/json; charset=utf-8\r\n",
+                                          R"({"name":"a","count":3,"tags":[],"any":{"x":1}})"));
+  EXPECT_EQ(answer.result(), http::Status::created);
+  EXPECT_EQ(answer.body(), R"({"name":"a","count":3,"tags":[],"any":{"x":1}})");
+}
+
+TEST(AdminApi, ABodyNotUnderstoodIs400Invalid) {
+  Served served([](Api& api) { takes_a_thing(api); });
+  const std::string json_type = "Content-Type: application/json\r\n";
+  const std::vector<std::pair<std::string, std::string>> refused = {
+      {"Content-Type: text/plain\r\n", R"({"name":"a"})"},
+      {"", R"({"name":"a"})"},
+      {json_type, R"({"name":)"},
+      {json_type, R"(["name"])"},
+      {json_type, R"({"name":"a","colour":"red"})"},
+      {json_type, R"({"name":7})"},
+      {json_type, R"({"name":"a","count":"3"})"},
+      {json_type, R"({"count":3})"},
+  };
+  for (const auto& [type, body] : refused) {
+    const auto answer = ask(served, request("POST", "/api/v1/things", bearer("writer") + type + console_origin, body));
+    EXPECT_EQ(answer.result(), http::Status::bad_request) << type << body;
+    EXPECT_EQ(code_of(answer), "invalid") << body;
+    EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  }
+}
+
+TEST(AdminApi, ABodyPastTheRoutesBoundIs413InvalidWithTheKitsHeaders) {
+  Served served([](Api& api) { takes_a_thing(api, 16); });
+  const std::string json_type = "Content-Type: application/json\r\n";
+  const auto sized = ask(served, request("POST", "/api/v1/things", bearer("writer") + json_type + console_origin, R"({"name":"abcdefghijklmnop"})"));
+  EXPECT_EQ(sized.result(), http::Status::payload_too_large);
+  EXPECT_EQ(code_of(sized), "invalid");
+  EXPECT_EQ(sized[bhttp::field::access_control_allow_origin], "https://console.example");
+  const auto chunked = ask(served, "POST /api/v1/things HTTP/1.1\r\nHost: x\r\n" + bearer("writer") + json_type +
+                                       "Transfer-Encoding: chunked\r\n\r\n10\r\n{\"name\":\"abcdefg\r\n10\r\nhijklmnopqrstuv\"\r\n0\r\n\r\n");
+  EXPECT_EQ(chunked.result(), http::Status::payload_too_large);
+  EXPECT_EQ(code_of(chunked), "invalid");
+  EXPECT_EQ(ask(served, request("POST", "/api/v1/things", bearer("writer") + json_type, R"({"name":"abcd"})")).result(), http::Status::created);
+}
+
+TEST(AdminApi, TheDefaultBodyBoundIsOneMebibyte) {
+  Served served([](Api& api) { takes_a_thing(api); });
+  const std::string name(1024 * 1024 - 11, 'a');
+  const auto fits = ask(served, request("POST", "/api/v1/things", bearer("writer") + "Content-Type: application/json\r\n", R"({"name":")" + name + R"("})"));
+  EXPECT_EQ(fits.result(), http::Status::created);
+  const auto past = ask(served, request("POST", "/api/v1/things", bearer("writer") + "Content-Type: application/json\r\n", R"({"name":")" + name + R"(a"})"));
+  EXPECT_EQ(past.result(), http::Status::payload_too_large);
+}
+
+// --- The deadline -------------------------------------------------------------
+
+TEST(AdminApi, ARouteUnansweredByItsDeadlineIs503TimedOut) {
+  std::promise<std::shared_ptr<Call>> held;
+  Served served([&](Api& api) {
+    RouteOptions options;
+    options.deadline = 2000ms;
+    api.add(http::Verb::get, "/api/v1/slow", "lir:read", [&](std::shared_ptr<Call> call) { held.set_value(call); }, options);
+  });
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/slow", bearer("reader") + console_origin));
+  auto call = held.get_future().get();
+  served.time.advance(1999ms);
+  EXPECT_FALSE(call->answered());
+  served.time.advance(1ms);
+  const auto answer = client.answer();
+  EXPECT_EQ(answer.result(), http::Status::service_unavailable);
+  EXPECT_EQ(code_of(answer), "timed_out");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_TRUE(call->answered());
+  EXPECT_FALSE(call->respond_empty(http::Status::no_content));
+}
+
+TEST(AdminApi, TheDefaultDeadlineIsThirtySeconds) {
+  std::promise<std::shared_ptr<Call>> held;
+  Served served([&](Api& api) { api.add(http::Verb::get, "/api/v1/slow", "lir:read", [&](std::shared_ptr<Call> call) { held.set_value(call); }); });
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/slow", bearer("reader")));
+  auto call = held.get_future().get();
+  served.time.advance(29999ms);
+  EXPECT_FALSE(call->answered());
+  served.time.advance(1ms);
+  EXPECT_EQ(code_of(client.answer()), "timed_out");
+}
+
+// --- Streams, failures and the edges -------------------------------------------
+
+TEST(AdminApi, AStreamHasNoDeadlineOnceBegunAndEndsAtTheCredentialsExpiry) {
+  std::promise<std::shared_ptr<Call>> held;
+  std::promise<bool> wrote;
+  Served served([&](Api& api) {
+    RouteOptions options;
+    options.stream = true;
+    options.deadline = 1000ms;
+    api.add(
+        http::Verb::get, "/api/v1/events", "lir:read",
+        [&](std::shared_ptr<Call> call) {
+          http::Headers headers;
+          headers.set(bhttp::field::content_type, "text/event-stream");
+          EXPECT_TRUE(call->begin(http::Status::ok, std::move(headers), [&, call](bool ok) {
+            EXPECT_TRUE(ok);
+            call->write("data: 1\n\n", [&](bool written) { wrote.set_value(written); });
+          }));
+          EXPECT_FALSE(call->respond_empty(http::Status::no_content));
+          EXPECT_FALSE(call->begin(http::Status::ok, {}, [](bool) { ADD_FAILURE() << "a second begin is told nothing"; }));
+          held.set_value(call);
+        },
+        options);
+  });
+  auto streamer = resolved({"lir:read"});
+  streamer.expires_unix_ms = now_ms + 30'000;
+  served.verifier.known["streamer"] = streamer;
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/events", bearer("streamer") + console_origin));
+  auto call = held.get_future().get();
+  EXPECT_TRUE(wrote.get_future().get());
+  served.time.advance(29'999ms);
+  served.time.advance(1ms);
+  const auto answer = client.answer();
+  EXPECT_EQ(answer.result(), http::Status::ok);
+  EXPECT_EQ(answer.body(), "data: 1\n\n");
+  EXPECT_EQ(answer[bhttp::field::content_type], "text/event-stream");
+  EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
+  EXPECT_EQ(answer[bhttp::field::cache_control], "no-store");
+  std::promise<bool> late;
+  call->write("data: 2\n\n", [&](bool ok) { late.set_value(ok); });
+  EXPECT_FALSE(late.get_future().get());
+  call->end();
+}
+
+TEST(AdminApi, AWriteBeforeBeginIsToldFalse) {
+  std::promise<bool> told;
+  Served served([&](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things", "lir:read", [&](std::shared_ptr<Call> call) {
+      call->end();
+      call->write("early", [&, call](bool ok) {
+        told.set_value(ok);
+        call->respond_empty(http::Status::no_content);
+      });
+    });
+  });
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/things", bearer("reader")));
+  EXPECT_FALSE(told.get_future().get());
+  EXPECT_EQ(client.answer().result(), http::Status::no_content);
+}
+
+TEST(AdminApi, AHandlerThatThrowsLeavesTheCallTo500InTheErrorShape) {
+  Served served([](Api& api) {
+    api.add(http::Verb::get, "/api/v1/things", "lir:read", [](std::shared_ptr<Call>) { throw std::runtime_error("broken"); });
+    api.add(http::Verb::get, "/api/v1/odd", "lir:read", [](std::shared_ptr<Call>) { throw 7; });
+  });
+  for (const auto* path : {"/api/v1/things", "/api/v1/odd"}) {
+    const auto answer = ask(served, request("GET", path, bearer("reader")));
+    EXPECT_EQ(answer.result(), http::Status::internal_server_error) << path;
+    EXPECT_EQ(code_of(answer), "internal");
+  }
+}
+
+TEST(AdminApi, ACredentialPastItsExpiryIs401) {
+  Served served(things);
+  auto expired = resolved({"lir:read"});
+  expired.expires_unix_ms = now_ms;
+  served.verifier.known["expired"] = expired;
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/things", bearer("expired"))).result(), http::Status::unauthorized);
+}
+
+TEST(AdminApi, AMalformedBearerIs401) {
+  Served served(things);
+  for (const auto* field : {"Authorization: Bearer\r\n", "Authorization: Bearer a b\r\n", "Authorization: Bearer   \r\n", "Authorization: reader\r\n"}) {
+    EXPECT_EQ(ask(served, request("GET", "/api/v1/things", field)).result(), http::Status::unauthorized) << field;
+  }
+  EXPECT_EQ(served.verifier.asked.load(), 0);
+  EXPECT_EQ(ask(served, request("GET", "/api/v1/things", "Authorization: bearer reader\r\n")).result(), http::Status::ok);
+}
+
+TEST(AdminApi, AWeakEtagNeverMatches) {
+  Served served([&](Api& api) {
+    api.add(http::Verb::put, "/api/v1/things/{id}", "lir:things.write", [&](std::shared_ptr<Call> call) {
+      if (!call->if_match("\"v2\"")) return;
+      call->respond_empty(http::Status::no_content);
+    });
+  });
+  EXPECT_EQ(ask(served, request("PUT", "/api/v1/things/a", bearer("writer") + "If-Match: W/\"v2\"\r\n")).result(), http::Status::precondition_failed);
+}
+
+TEST(AdminApi, APreflightFromAnOriginNotListedGrantsNothing) {
+  Served served(things);
+  const auto answer = ask(served, request("OPTIONS", "/api/v1/things", "Origin: https://elsewhere.example\r\nAccess-Control-Request-Method: GET\r\n"));
+  EXPECT_EQ(answer.result(), http::Status::no_content);
+  EXPECT_EQ(answer[bhttp::field::vary], "Origin");
+  EXPECT_EQ(answer.count(bhttp::field::access_control_allow_origin), 0u);
+  EXPECT_EQ(answer.count(bhttp::field::access_control_allow_methods), 0u);
+}
+
+TEST(AdminApi, AddedRoutesAreListedForTheOpenApiDocument) {
+  Served served([](Api& api) {
+    things(api);
+    RouteOptions options;
+    options.summary = "health";
+    api.open(http::Verb::get, "/health", [](std::shared_ptr<Call> call) { call->respond_empty(http::Status::ok); }, options);
+  });
+  const auto& added = served.api->added();
+  ASSERT_EQ(added.size(), 2u);
+  EXPECT_EQ(added[0].pattern, "/api/v1/things");
+  EXPECT_EQ(added[0].scope, "lir:read");
+  EXPECT_EQ(added[1].method, http::Verb::get);
+  EXPECT_EQ(added[1].scope, "");
+  EXPECT_EQ(added[1].options.summary, "health");
+}
+
+TEST(AdminApi, AnEmptyScopeIsRefused) {
+  EXPECT_ANY_THROW(Served([](Api& api) { api.add(http::Verb::get, "/api/v1/x", "", [](std::shared_ptr<Call>) {}); }));
+}
+
+}  // namespace
+}  // namespace dannan::admin
