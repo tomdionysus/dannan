@@ -108,6 +108,14 @@ class DANNAN_API OutboundQueue {
   // cancelled and nothing was queued.
   bool push(uint64_t request_id, sched::FrameType frame, Message message, bool reply, Sent sent = {});
 
+  // Queues this end's own progress report (0.16.0), a control notification naming the inbound requests
+  // `names`. A report is told as of its writing: one whose every request is fully answered by its turn
+  // says nothing and is dropped unwritten, as it would otherwise follow the reply to the far end's last
+  // call. Refused as push() refuses a notification.
+  void push_report(Message message, std::vector<uint64_t> names);
+  // How many reports have been dropped unwritten, for a writer to tell whether next() dropped any.
+  uint64_t reports_dropped() const noexcept { return _reports_dropped; }
+
   // Inbound requests whose replies this queue will carry: their class
   // (which the reply travels at), a promotion, and a cancellation, after
   // which the reply is never sent. Only a registered request is cancelled.
@@ -153,10 +161,14 @@ class DANNAN_API OutboundQueue {
     Sent sent;
     sched::RetainedMemoryLedger::Lease memory;
     size_t written_now = 0;
+    // A progress report's requests; none for any other message.
+    std::optional<std::vector<uint64_t>> reports;
   };
 
   void finish(Item& item, bool sent);
+  bool says_nothing(const Item& item) const;
 
+  uint64_t _reports_dropped = 0;
   sched::RetainedMemoryLedger* _memory;
   std::shared_ptr<sched::BufferPool> _buffers;
   OutboundLimits _limits;

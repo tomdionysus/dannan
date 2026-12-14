@@ -4,6 +4,25 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A progress report is told as of its writing; the names deadline test forced, in 0.16.0 (2026-12-14, squashed from feature/retiring-race)
+
+- Why: hosted arm64 run on 24f7ec48: Session.RetiringAdmitsNothingNewAndClosesOnceDrained closed the acceptor
+  "Broken pipe". The coordinating session's ruling: cause found and forced, no tolerance of "Broken pipe".
+- Cause: a progress tick falling while the reply to the far end's last call was being written found its request
+  still owed, and queued a report behind the reply. The far end, holding both notices, closed on the reply; the
+  report's write met the closed AF_UNIX socket (EPIPE) before the EOF read that maps to "retired".
+- What: `OutboundQueue::push_report(message, names)` marks the session's own report; `next()` drops one whose every
+  request is answered or cancelled by its turn, payload back to the pool, counted by `reports_dropped()`.
+  `Session::write_next` settles when next() dropped something and found nothing else. A caller's own call_progress
+  (notify) is sent as given. SteppedTime gained `watched()` and `await_watched()`. CHANGELOG.
+- Tests: Session.NoProgressReportFollowsTheReplyToTheLastCall (stepped clock; the reply's write held while the tick
+  falls, the dialler's notice held so it cannot close first); Outbound: a report dropped or written as its requests
+  stand, a caller's notification never judged, a report refused for room. RegistersNames.TheDeadlineIsHonoured
+  now bounds the page's time both ways on the world's stepped clock (it had passed on the stub, which answered at once).
+- Gates: red, the session test without the fix (a report written after the last reply), every time; the deadline
+  test against registers.cpp without its round's deadline check (no page in 8,000,000 steps). Green: release suite
+  2220/2220 (2216 + 4), the docs gate, check-exports 1579 symbols, `ci.sh check`.
+
 ## Registers::names, a strict page of a slot's names, in 0.16.0 (2026-12-14, squashed from feature/registers-names)
 
 - Why: Mimir's SCAN and KEYS over a slot, after the slot function (the coordinating session's order of 2026-12-14).
