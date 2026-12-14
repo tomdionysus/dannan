@@ -77,7 +77,7 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   agree_fetch is, keeping the 403 check that the sender advertises the space's capability (a dependant's later member
   does). Core cannot build a Registers (it wraps Agreement&), so the Agreement gives Core a `forwarded` function at
   construction that runs the op on a Registers(*this, space, time) and answers. The forwarder's call goes through the
-  same peer-call port the prepares use (find it from `begin`, agreement.cpp about line 1066).
+  same peer-call port the prepares use: the constructor's `Call call` (agreement.h:444), held by Core.
   Registers' local paths to reuse: change() (registers.cpp:335) wraps a closure in an intent-declining Change and runs
   `Agreement::any_change_on`; forget() runs `Agreement::forget_on`; both start through `Call::of` and `Call::start`.
 - **Parked: the admin kit** (resumes after the remedy and forwarding land; branch at f785470b: the core, 36 tests, and the page settings
