@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "dannan/admin/api.h"
+#include "dannan/admin/lists.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/listen/listener.h"
 #include "dannan/test/fixtures/stepped_time.h"
@@ -525,8 +526,14 @@ TEST(AdminApi, TheDefaultBodyBoundIsOneMebibyte) {
   const std::string name(1024 * 1024 - 11, 'a');
   const auto fits = ask(served, request("POST", "/api/v1/things", bearer("writer") + "Content-Type: application/json\r\n", R"({"name":")" + name + R"("})"));
   EXPECT_EQ(fits.result(), http::Status::created);
-  const auto past = ask(served, request("POST", "/api/v1/things", bearer("writer") + "Content-Type: application/json\r\n", R"({"name":")" + name + R"(a"})"));
+  // One byte more is refused from its declared length, before any of it is read: only the head is sent, as
+  // a client writing on into a connection already answered and closed is told EPIPE as the kernel pleases.
+  Client client(served.port());
+  client.send("POST /api/v1/things HTTP/1.1\r\nHost: x\r\n" + bearer("writer") +
+              "Content-Type: application/json\r\nContent-Length: " + std::to_string(1024 * 1024 + 1) + "\r\n\r\n");
+  const auto past = client.answer();
   EXPECT_EQ(past.result(), http::Status::payload_too_large);
+  EXPECT_EQ(code_of(past), "invalid");
 }
 
 // --- The deadline -------------------------------------------------------------
@@ -692,6 +699,56 @@ TEST(AdminApi, AddedRoutesAreListedForTheOpenApiDocument) {
 
 TEST(AdminApi, AnEmptyScopeIsRefused) {
   EXPECT_ANY_THROW(Served([](Api& api) { api.add(http::Verb::get, "/api/v1/x", "", [](std::shared_ptr<Call>) {}); }));
+}
+
+// --- A list through the server ------------------------------------------------
+
+TEST(AdminApi, AListRouteAnswersItsPageWithTheApisPageSizesAndRefusesABadQuery) {
+  ListSpec<std::string> spec(
+      {{ListField("id"), [](const std::string& item) -> FieldValue { return item; }}}, [](const std::string& item) { return item; },
+      [](const std::string& item) { return json::value(json::string(item)); });
+  VectorSource<std::string> source(spec, [] { return std::vector<std::string>{"c", "a", "d", "b"}; });
+  struct Down final : ListSource<std::string> {
+    void read(const ListQuery&, size_t, asio::any_io_executor executor,
+              std::function<void(std::optional<std::vector<std::string>>, std::string)> done) override {
+      asio::post(executor, [done = std::move(done)] { done(std::nullopt, "the store is away"); });
+    }
+  } down;
+  ApiOptions options;
+  options.page_default = 2;
+  options.page_ceiling = 3;
+  Served served(
+      [&](Api& api) {
+        api.add(http::Verb::get, "/api/v1/peers", "lir:read", [&](std::shared_ptr<Call> call) { page(call, spec, source); });
+        api.add(http::Verb::get, "/api/v1/down", "lir:read", [&](std::shared_ptr<Call> call) { page(call, spec, down); });
+      },
+      options);
+  const auto items_of = [](const bhttp::response<bhttp::string_body>& answer) {
+    std::vector<std::string> out;
+    const auto body = json::parse(answer.body());
+    if (!body || !body->is_object()) return out;
+    for (const auto& item : body->as_object().at("items").as_array()) out.emplace_back(item.as_string());
+    return out;
+  };
+  // No limit: the API's default page, in id order, with a next.
+  auto answer = ask(served, request("GET", "/api/v1/peers", bearer("reader")));
+  EXPECT_EQ(answer.result(), http::Status::ok);
+  EXPECT_EQ(items_of(answer), (std::vector<std::string>{"a", "b"}));
+  const auto body = json::parse(answer.body());
+  ASSERT_TRUE(body && body->as_object().at("next").is_string());
+  const std::string next(body->as_object().at("next").as_string());
+  // The cursor reads on; a limit past the ceiling is cut to it.
+  answer = ask(served, request("GET", "/api/v1/peers?cursor=" + next, bearer("reader")));
+  EXPECT_EQ(items_of(answer), (std::vector<std::string>{"c", "d"}));
+  answer = ask(served, request("GET", "/api/v1/peers?limit=50", bearer("reader")));
+  EXPECT_EQ(items_of(answer), (std::vector<std::string>{"a", "b", "c"}));
+  // A bad query is 400 invalid; a source that cannot read is 503 unavailable.
+  answer = ask(served, request("GET", "/api/v1/peers?sort=nope", bearer("reader")));
+  EXPECT_EQ(answer.result(), http::Status::bad_request);
+  EXPECT_EQ(code_of(answer), "invalid");
+  answer = ask(served, request("GET", "/api/v1/down", bearer("reader")));
+  EXPECT_EQ(answer.result(), http::Status::service_unavailable);
+  EXPECT_EQ(code_of(answer), "unavailable");
 }
 
 }  // namespace
