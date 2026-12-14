@@ -235,6 +235,10 @@ void Membership::observe(NodeRecord record, bool direct) {
     }
     const auto now = _time->now();
     const auto wall = _wall->unix_ms();
+    // Gossip hears of a node when it last spoke for itself, the stamp its record carries, as a reload
+    // does (order 114): never later than now, so a stamp ahead of this wall counts as now.
+    const uint64_t spoke_ms = direct ? wall : std::min(wall, record.seen_unix_ms);
+    const auto spoke = now - std::chrono::milliseconds(wall - spoke_ms);
     bool changed = false;
     const auto found = _nodes.find(record.id);
     if (found == _nodes.end()) {
@@ -242,7 +246,7 @@ void Membership::observe(NodeRecord record, bool direct) {
       // what was forgotten.
       if (!direct && wall >= record.seen_unix_ms && wall - record.seen_unix_ms >= static_cast<uint64_t>(_forget_after.count())) return;
       const auto id = record.id;
-      _nodes.emplace(id, Known{std::move(record), now, direct ? std::optional<contract::TimePoint>(now) : std::nullopt, wall, 0});
+      _nodes.emplace(id, Known{std::move(record), spoke, direct ? std::optional<contract::TimePoint>(now) : std::nullopt, spoke_ms, 0});
       changed = true;
     } else {
       auto& known = found->second;
@@ -254,15 +258,16 @@ void Membership::observe(NodeRecord record, bool direct) {
       const bool newer = record.seen_unix_ms > known.record.seen_unix_ms;
       if (newer) {
         known.record = std::move(record);
-        known.seen = now;
+        known.seen = std::max(known.seen, spoke);
         changed = association_changed;
       } else if (direct) {
         known.seen = now;
       }
       if (direct) known.direct_seen = now;
       if (newer || direct) {
-        known.last_heard_unix_ms = wall;
-        changed = changed || wall - known.persisted_heard_unix_ms >= heard_persist_step_ms;
+        known.last_heard_unix_ms = std::max(known.last_heard_unix_ms, spoke_ms);
+        changed = changed || (known.last_heard_unix_ms > known.persisted_heard_unix_ms &&
+                              known.last_heard_unix_ms - known.persisted_heard_unix_ms >= heard_persist_step_ms);
       }
     }
     if (!changed) return;

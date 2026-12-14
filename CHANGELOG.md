@@ -11,6 +11,10 @@
   `header_count`), where it was 16 KiB and 100. nginx and Cloudflare take 32 KiB and AWS's load balancers 64 KiB, so a
   head they pass is no longer refused with 431 behind them. A server that wants the old bounds sets them.
 
+- Fixed, membership: a node heard of only through gossip was counted as heard when the gossip came, not when it last spoke
+  for itself, so a peer dead for hours stayed active as long as others repeated its record. Gossip now counts it from its
+  record's stamp, never later than now, as a reload already did, and persists that stamp as its last-heard time.
+
 - Fixed, agreement: a value that took longer than an attempt's round to cross a link was abandoned at each round and sent
   again whole, so a large change committed late or not within its deadline, every link moving the whole time. A round now
   bounds an acceptor's silence, not a transfer: accepts and fetches wait for what is left of the deadline, and a peer
