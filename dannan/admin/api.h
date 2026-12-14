@@ -121,7 +121,7 @@ struct DANNAN_API ApiOptions {
   /// The most body read_json reads unless the route sets its own.
   uint64_t body_bytes = 1024 * 1024;
   /// How long an event stream's write may wait for a client that takes nothing. A stream with nothing to
-  /// say is kept: the kit writes an event-stream comment line each third of it while nothing is queued.
+  /// say is not bounded by it: nothing is pending (http::RouteOptions::idle).
   std::chrono::milliseconds stream_idle{60000};
   /// The most items a list's page holds, whatever `limit` asks. It bounds a page, never a list.
   size_t page_ceiling = 1000;
@@ -145,8 +145,8 @@ struct DANNAN_API RouteOptions {
   std::vector<std::string> acr_values;
   /// Step-up: the most time since the principal authenticated; none: any.
   std::optional<std::chrono::seconds> max_age;
-  /// An event stream (text/event-stream): no deadline once begun, the stream idle bound, kept by comment
-  /// lines while quiet, ended at the credential's expiry.
+  /// An event stream (text/event-stream): no deadline once begun, the stream idle bound on its writes,
+  /// ended at the credential's expiry.
   bool stream = false;
   /// One line for the OpenAPI document.
   std::string summary;
@@ -214,10 +214,8 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   bool if_match(const std::string& current);
 
   /// @cond internal
-  // Starts the deadline (answered 503 timed_out) and, for a stream, the end at the credential's expiry and
-  // a comment line each third of `stream_idle` while nothing is queued.
-  void arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream,
-           std::chrono::milliseconds stream_idle);
+  // Starts the deadline (answered 503 timed_out) and, for a stream, the end at the credential's expiry.
+  void arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream);
   /// @endcond
 
  private:
@@ -236,8 +234,6 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   void queue(Piece piece);
   // Writes the next queued piece, if any and none is being written.
   void pump();
-  // A comment line now if nothing is queued, then the next beat.
-  void beat(const contract::TimeSource& time, std::chrono::milliseconds every);
 
   const std::shared_ptr<http::Exchange> _exchange;
   const Principal _principal;
@@ -252,7 +248,6 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   mutable contract::Mutex _mutex;
   std::shared_ptr<contract::TimeWait> _deadline DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<contract::TimeWait> _expiry DANNAN_GUARDED_BY(_mutex);
-  std::shared_ptr<contract::TimeWait> _beat DANNAN_GUARDED_BY(_mutex);
   // A streamed answer's pieces, one written at a time: the core takes no write while one is in flight.
   std::deque<Piece> _queue DANNAN_GUARDED_BY(_mutex);
   bool _writing DANNAN_GUARDED_BY(_mutex) = false;
@@ -330,6 +325,8 @@ class DANNAN_API Api {
     RouteOptions options;
     http::RouteOptions http_options;
   };
+  // The core's bounds for a route of these settings.
+  http::RouteOptions core_options(const RouteOptions& options) const;
   // Every method a route uses, in the order first added: the preflight's Allow-Methods.
   std::string methods() const;
   void serve(size_t route, std::shared_ptr<http::Exchange> exchange) const;

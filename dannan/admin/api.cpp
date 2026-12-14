@@ -129,11 +129,9 @@ Call::~Call() {
   contract::Lock lock(_mutex);
   if (_deadline) _deadline->cancel();
   if (_expiry) _expiry->cancel();
-  if (_beat) _beat->cancel();
 }
 
-void Call::arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream,
-               std::chrono::milliseconds stream_idle) {
+void Call::arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream) {
   std::weak_ptr<Call> weak = weak_from_this();
   auto expire = [weak] {
     if (auto call = weak.lock()) call->refuse(Code::timed_out(), "the request was not answered within its deadline");
@@ -152,38 +150,6 @@ void Call::arm(const contract::TimeSource& time, const contract::WallClock& wall
     _deadline = std::move(wait);
     _expiry = std::move(expiry);
   }
-  if (stream && stream_idle.count() >= 3) {
-    const auto every = stream_idle / 3;
-    auto first = contract::TimeWait::start(_executor, time, time.now() + every, [weak, &time, every] {
-      if (auto call = weak.lock()) call->beat(time, every);
-    });
-    contract::Lock lock(_mutex);
-    _beat = std::move(first);
-  }
-}
-
-void Call::beat(const contract::TimeSource& time, std::chrono::milliseconds every) {
-  if (_ended.load()) return;
-  // The next beat is set before this one's comment goes, so a client that has read a comment knows the
-  // next is already due.
-  std::weak_ptr<Call> weak = weak_from_this();
-  auto next = contract::TimeWait::start(_executor, time, time.now() + every, [weak, &time, every] {
-    if (auto call = weak.lock()) call->beat(time, every);
-  });
-  bool quiet = false;
-  {
-    contract::Lock lock(_mutex);
-    if (_ended.load()) {
-      next->cancel();
-      return;
-    }
-    _beat = std::move(next);
-    // Behind a write in flight it waits its turn, so one comment at most is ever queued, and a comment
-    // read proves the write before it finished.
-    quiet = _begun.load() && _queue.empty();
-  }
-  // An event-stream comment: the client's parser drops it, and its write shows the client still takes.
-  if (quiet) queue(Piece{":\n\n", {}, false});
 }
 
 bool Call::claim() {
@@ -219,8 +185,16 @@ bool Call::refuse(const Code& code, const std::string& message, http::Headers he
 
 bool Call::begin(http::Status status, http::Headers headers, std::function<void(bool ok)> ready) {
   if (!claim()) return false;
+  {
+    // The head is the first write: what is written before it has gone waits behind it.
+    contract::Lock lock(_mutex);
+    _writing = true;
+  }
   _begun = true;
-  _exchange->begin(status, merged(std::move(headers)), std::nullopt, std::move(ready));
+  _exchange->begin(status, merged(std::move(headers)), std::nullopt, [self = shared_from_this(), ready = std::move(ready)](bool ok) {
+    if (ready) ready(ok);
+    self->pump();
+  });
   return true;
 }
 
@@ -237,7 +211,6 @@ void Call::end() {
   {
     contract::Lock lock(_mutex);
     if (_expiry) _expiry->cancel();
-    if (_beat) _beat->cancel();
   }
   queue(Piece{{}, {}, true});
 }
@@ -362,24 +335,32 @@ Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& tim
                                 std::to_string(_options.page_default));
 }
 
-void Api::add(http::Verb method, std::string pattern, std::string scope, Handler handler, RouteOptions options) {
-  if (scope.empty()) throw std::invalid_argument("admin: a route needs a scope: " + pattern);
+// A stream's writes are bounded by the stream idle; it has no handler bound, since a stream with nothing to
+// say holds its exchange with nothing pending, ended by its credential. Any other route's handler is
+// bounded by its deadline, which the core's bounds must not reach first, or the connection closes
+// unanswered.
+http::RouteOptions Api::core_options(const RouteOptions& options) const {
   http::RouteOptions http_options;
   // read_json counts the body itself, so its 413 carries the kit's headers.
   http_options.body_limit = UINT64_MAX;
-  // A stream's writes are bounded by the stream idle; any other route's by its deadline, which the
-  // core's idle must not reach first, or the connection closes unanswered.
-  http_options.idle = options.stream ? _options.stream_idle : options.deadline.value_or(_options.deadline) + std::chrono::seconds(1);
+  if (options.stream) {
+    http_options.idle = _options.stream_idle;
+    http_options.handler_idle = std::chrono::milliseconds(0);
+  } else {
+    http_options.idle = options.deadline.value_or(_options.deadline) + std::chrono::seconds(1);
+  }
+  return http_options;
+}
+
+void Api::add(http::Verb method, std::string pattern, std::string scope, Handler handler, RouteOptions options) {
+  if (scope.empty()) throw std::invalid_argument("admin: a route needs a scope: " + pattern);
+  const auto http_options = core_options(options);
   _added.push_back({method, pattern, scope, options});
   _routes.push_back({method, std::move(pattern), std::move(scope), std::move(handler), false, std::move(options), http_options});
 }
 
 void Api::open(http::Verb method, std::string pattern, Handler handler, RouteOptions options) {
-  http::RouteOptions http_options;
-  http_options.body_limit = UINT64_MAX;
-  // A stream's writes are bounded by the stream idle; any other route's by its deadline, which the
-  // core's idle must not reach first, or the connection closes unanswered.
-  http_options.idle = options.stream ? _options.stream_idle : options.deadline.value_or(_options.deadline) + std::chrono::seconds(1);
+  const auto http_options = core_options(options);
   options.acr_values.clear();
   options.max_age.reset();
   _added.push_back({method, pattern, {}, options});
@@ -515,7 +496,7 @@ void Api::checked(size_t index, std::shared_ptr<http::Exchange> exchange, Verdic
   auto headers = kit_headers(*exchange);
   auto call = std::make_shared<Call>(std::move(exchange), principal, verdict.expires_unix_ms, route.options.body_bytes.value_or(_options.body_bytes),
                                      Paging{_options.page_ceiling, _options.page_default}, std::move(headers), _executor);
-  call->arm(_time, _wall, route.options.deadline.value_or(_options.deadline), route.options.stream, _options.stream_idle);
+  call->arm(_time, _wall, route.options.deadline.value_or(_options.deadline), route.options.stream);
   try {
     route.handler(call);
   } catch (const std::exception& error) {

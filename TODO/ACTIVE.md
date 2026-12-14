@@ -82,17 +82,27 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     2026-12-14). Done in the working tree: `http::RouteOptions::idle` is the wire bound (runs only while a read or
     a write is pending, progress per write_some), the new `handler_idle` (none: `idle`; 0: off) bounds an exchange
     held with nothing pending; the server.h docs; the kit's heartbeat removed, `Api::core_options` turns the
-    handler bound off for streams, `Call::begin` queues the head as the first write. Still to do: the body reads
-    per read_some and the 100/101 writes counted pending (server.cpp `read_body`, `continue_then`, `upgrade`);
-    core tests on SteppedTime in http_server_test.cpp (quiet stream outlives idle; stalled client closes at idle;
-    a slow client taking one large piece is not closed; a held exchange ends at its handler bound on a default
-    route, red with the bound removed); the kit tests back to no comments (quiet test, the expiry test's body
-    "data: 1\n\n"), a write right after begin; `Client::answer()` in admin_api_test bounded (10 s, ADD_FAILURE)
-    so a red is a failure, not a hang; red then green on build-2; suite; CHANGELOG and upgrading.md (both
-    bounds, the default keeps the old behaviour); commit; tell the coordinating session.
+    handler bound off for streams, `Call::begin` queues the head as the first write; the body reads per read_some and
+    the 100/101 writes counted pending; four core tests on SteppedTime in http_server_test.cpp; the kit's stream
+    tests without comments, a write right after begin, bounded waits (`Client::answer()`, `told_within`);
+    CHANGELOG and upgrading.md (both bounds). Red on the old core and kit (build-2): the quiet stream (core and
+    kit), the large piece, the write right after begin (a real old-kit defect: the write crossed the head), and
+    three watcher-count preconditions; the held-exchange test passes there, as the default keeps the behaviour.
+    The large-piece test found a defect in the fix itself: `write_some`'s loop did not stamp progress (fixed).
+    Its client pins a 64 KiB receive buffer and takes 8 MiB a step, then waits for counted progress, because
+    loopback lets one send copy a whole piece while the reader keeps reading. Green: HttpServer.* and AdminApi.*
+    all pass. `closed_within` now says closed only on an end or an error; the held-exchange test is red with the
+    handler bound's default mutated to 0 ("idle only" fails; "handler_idle set" passes, as it should). Suite
+    2173/2173 (build-2, release). Committed on the branch; the coordinating session told. Found on the way:
+    `ManyExchangesEndedByTheirIdleDeadline...` and `AnExchangeWithNoProgressForItsIdleDeadlineIsClosed` hang
+    rather than fail under that mutation (blocking reads): bound them next.
   - Next, each test-first: OpenAPI (in hand), `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
+- **Asks from Anghammarad (the mail server on Dannan and Dagda), 2026-12-14, for the coordinating session to weigh;
+  none blocks it:** 0.16.0 released (it moves at its store step, with a Dagda built on it); certificate choice by
+  SNI on the listener (one node, several mail domains on SMTP, IMAP, POP3 and HTTPS); DNSSEC validation in the
+  resolver, for DANE on outbound SMTP. Its design: `../anghammarad/TODO/2026-12-14-design.md`, sections 2, 3, 10.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
   `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
