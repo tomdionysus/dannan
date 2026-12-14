@@ -39,7 +39,9 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
-  1. Order 120: the new test red first, then `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121 (sim_agreement_test.cpp)
+  1. Order 120, in progress on feature/order-120: `Durability.ADecidedWriteIsLostWhenAMajorityLosesPowerTogether` shown red on
+     build-3 (lines 1139 and 1150, ee0501ea); the rule brought to the contract and line 1121 changed (the fix commit after it); the
+     `Sim*:Durability*:Recovery*:Simulation*` run on build-3 awaited, then the full suite, squash onto develop, record. Was: the new test red first, then `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121 (sim_agreement_test.cpp)
      under the rule of `test/fixtures/sim/durability.h:56-71` brought to the contract (`contract/ack_level.h:32`): one kill of at
      least a majority after the write, at least 2m - n of them unsynced since the answer. The commit records that the line misread the
      contract.
@@ -291,6 +293,10 @@ starting together would found two clusters.
     share no node, then by the refusal rule each node of V counts no node of V' active and the reverse: two rosters with nothing in
     common, which is a partition, so two clusters. At the merge the handshake refuses them with Status lines, as for clusters founded
     apart.
+  - Two foundings that both succeed mean a split in failure detection (flapping, say), not only a network partition. The Status line
+    at the merge says plainly that two foundings happened, names both records, and says what the operator does; the 0.16.0 guide gets
+    one sentence on recovery (keep one cluster's record, stop the other side's nodes, clear their adopted record, restart them to
+    adopt).
   - The cost is liveness only: the act needs every node it counts active to answer. A node that is down leaves the active roster within
     the failure detector's time and the act is tried again; it adopts when it rejoins (test 7).
   - Two founders at the same moment therefore leave exactly one record. The loser learns it from its phase 1 answers or its accept's
@@ -329,7 +335,8 @@ starting together would found two clusters.
 9. Overlapping views, forced: founders with views {1,...,5} and {4,5,6} (6 just joined, its record not yet at 1 to 3), messages held so
    that {1,2,3} and {5,6} would each be a majority of their sets; exactly one record is chosen. Also the growing case: a founder's
    attempt accepted at 1 and 2 of {1,2,3}, then 4 and 5 joining and a second founder asking {1,...,5}: one record.
-10. A node in the founder's view that stops answering blocks the act until the roster drops it; the act then succeeds and the node
+10. A node in the founder's view that stops answering blocks the act until the roster drops it, and the act reports what it waits
+    for, naming the node and since when (in its Status line and its log), never hanging silently; the act then succeeds and the node
     adopts on rejoining.
 
 Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` and calls `found()` where it can.
@@ -498,6 +505,11 @@ once they are on apt.
   nodes run as one cluster with no genesis set and are never restarted two at once, so live adoption from the roster is their only way to
   agreement without a split. Order: 120, 78, the round, 114's follow-ups, founding, then the admin kit. Added: live founding with no
   restart and no refusal window, and a rolling upgrade from 0.15 that does not split the roster.
+- **Founding, the coordinating session's reviews of 2026-12-14:** the founding is a single-decree Paxos whose quorums are every node
+  of the founder's view, with acceptors refusing a view that lacks a node they count active (a majority of the record's set lets two
+  connected founders choose disjoint majorities); liveness is the only cost of a one-time act; a double founding is reported at the
+  merge in plain words with the operator's recovery, and a blocked act names what it waits for. Built after 114's follow-ups, before
+  the kit.
 - **D3, two last points** (the coordinating session, 2026-12-14): a read past read_deadline before the head answers 503 `unavailable`
   with Retry-After when set, not 500 (a slow store is a passing condition); the fields sit in ServeOptions.
 - **The coordinating session's answers of 2026-12-14, all for 0.16.0 unless marked:**
