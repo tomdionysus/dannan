@@ -56,9 +56,11 @@ Commit and push as required.").**
      B the round watches only delivery; C a size-scaled allowance (not recommended). Waiting on its choice; once given, the red
      test is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
-     maintainer's ruling of 2026-12-14). In progress on `feature/founding` (off develop 6f4ad13b, nothing committed yet): the
-     build shape and the test plan are in that section's "Build shape" and "Test plan", sent to the coordinating session
-     2026-12-14 ("going ahead unless you object"). Next: the header and stubs, the ten tests seen red, then the build.
+     maintainer's ruling of 2026-12-14). In progress on `feature/founding` (off develop 6f4ad13b; the plan committed as
+     3af410e3): the build shape and the test plan are in that section's "Build shape" and "Test plan", sent to the coordinating
+     session 2026-12-14 ("going ahead unless you object"). Written, not yet committed: `dannan/agree/founding.h` (the whole
+     API) and the six message types in net/routes.h and routes.cpp. Next: stubs in founding.cpp, the Context and Node plumbing
+     and the Agreement's `adopt`, the ten tests seen red on build-3, then the implementation.
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
