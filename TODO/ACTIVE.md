@@ -287,6 +287,17 @@ two moves out of one set that each hold one acceptor block each other.
   `out_of_bounds()`. Dagda writes each slot's `served` version down at its first open on 0.15.0, and reads a state without one as having it. Mimir was told
   to ask `Nodes::clock_in_bounds()` where it issues no stamp. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
 
+## 0.17.0
+
+1. **Founding without a founder** (stack plan item 4, `2026-11-20-stack-plan.md:78`; the coordinating session, 2026-12-14: first
+   item of 0.17.0, not 0.16.0, since configured genesis plus `found()` works today). The design, with the stack plan's open question
+   answered: one explicit founding act any node can carry out, writing a genesis record (the slot count and a set: the founding node or
+   the active roster); the record travels in the roster, as the table advert does, and a node started without a genesis set adopts the
+   record it learns on join, its table fingerprint then taken over the adopted record; a differing second founding is refused loudly,
+   with a Status line naming the other cluster; nothing chooses a node by its id; no auto-founding (two nodes starting together would
+   found two clusters). Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` (its first node is enough) and
+   calls `found()`.
+
 ## After 0.15.0
 
 - **Order 78's mend (0.16.0):** a recovery that meets a slot's second or later move unsettled; see Decisions.
@@ -479,7 +490,9 @@ once they are on apt.
     (5) an event stream ends when its credential does: Verdict carries an expiry, the kit closes the stream at it, the client
     reconnects with a fresh token; the idle bound is a named setting with a stated default; (6) 503 busy and 429 rate_limited are "a
     host's own" unless the kit sends them, then each has a setting; with no limit given a default page size, a setting at or below the
-    ceiling, its default named; read_json answers 415 for a body not application/json. The revised note's commit goes to the
+    ceiling, its default named; read_json answers 400 invalid both for a body that does not parse and for a Content-Type
+    other than application/json (corrected: 415 is not in the contract's errors table, and a code uses only its statuses). The
+    max_age line is in admin-api.md at Tir Admin's develop 3a2e8c4; the challenge carries acr_values, max_age, or both. The revised note's commit goes to the
     coordinating session, who passes it to Tir Admin.
   - The 0.16.0 guide carries dagda-ee's lesson: a deadline handed to a Dannan wait comes from the node's TimeSource, not
     `contract::Clock::now()`.
