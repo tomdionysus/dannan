@@ -3,7 +3,12 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## Hosted CI's check and docs failures mended (2026-12-14, develop 93f7ec45)
 
+- Run 49177692727 on develop 2c365616 failed check, docs and tsan. check: `dannan/storage/faulting_file_system.cpp:54` was not
+  clang-formatted; docs: Doxygen found `agree::Unanswered`'s `why`, `standing` and two constructors undocumented
+  (agree/agreement.h:47-58). Both mended; `tools/ci.sh check` (405 files with the header block, 404 formatted) and `tools/ci.sh docs`
+  passed on build-3 with trixie's clang-format 19.1.7 and Doxygen 1.9.8. The tsan failure is read and waits (ACTIVE.md).
 
 ## Order 114: a peer known only through gossip comes back on its side of a split (2026-12-14)
 
