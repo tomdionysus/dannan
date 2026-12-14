@@ -466,6 +466,26 @@ TEST(SimNodes, APeerKnownOnlyThroughGossipComesBackOnItsOwnSideOfASplit) {
     for (const size_t b : {3, 4}) EXPECT_FALSE(knows(nodes.node(a), nodes.id(b)));
 }
 
+// Order 114's follow-up: a membership pass's exchanges run side by side, as many at once as
+// `exchange_parallel` allows, so a peer that does not answer never holds back one that would. Every
+// exchange node 0 starts is held unanswered: one at a time, a pass has started one; side by side,
+// one to each peer, or as many as the bound allows.
+TEST(SimNodes, APassExchangesWithItsPeersSideBySide) {
+  for (const uint32_t bound : {0u, 1u, 2u}) {
+    SCOPED_TRACE("bound " + std::to_string(bound));
+    World world(114);
+    SimNodes nodes(world, 5, {}, 0, 0, false);
+    if (bound) nodes.configure = [bound](size_t, NodeConfig& config) { config.exchange_parallel = bound; };
+    nodes.start_all();
+    ASSERT_TRUE(world.run_until([&] { return everyone_knows_everyone(nodes); }, 2'000'000));
+    const auto held = nodes.network().hold({net::message::members, SimNetwork::Leg::request, 0});
+    // Several heartbeats, far inside the exchange budget: a pass begun in them waits on what it started.
+    const auto later = world.now_ms() + 1000;
+    ASSERT_TRUE(world.run_until([&] { return world.now_ms() >= later; }, 2'000'000));
+    EXPECT_EQ(nodes.network().held(held), bound ? bound : nodes.size() - 1);
+  }
+}
+
 // Mimir's second ask: a node restarted with its state keeps its identity; restarted wiped it is a
 // new node, which the others learn.
 TEST(SimNodes, ANodeRestartedKeepsItsIdentityOrWipedComesBackAsANewOne) {
