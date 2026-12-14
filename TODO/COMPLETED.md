@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Hosted CI mends for the admin kit (2026-12-14, develop 24f7ec48, squashed from feature/ci-mends)
+
+- Why: hosted run 49352428566 on 5e1fd69e failed: release (x86-64), clang (x86-64), deb (both).
+- What: GCC 14.2 at -O3 on x86-64 warned falsely (`-Wstringop-overread`) on `std::set<Bytes>::insert` in
+  `TokenVerifier::reload`; the digests now sit in an `unordered_set<std::string>`. clang's `-Wunused-lambda-capture` on
+  `large` (http_server_test.cpp, the option A wedge test): now constexpr and not captured. lintian's
+  extended-description-line-too-long in dannan-tools (debian/control): rewrapped.
+- How proven: the GCC warning reproduced on a Pi with Debian's `x86_64-linux-gnu-g++` 14.2.0 (installed on the build
+  Pi for this) and gone after; every .cpp changed since b5ea978a (20) compiles clean with it and with clang, the
+  release tree's flags (build/ci-repro/cross.py). Suite 2201/2201, `ci.sh check`.
+- Also: the folding tests run red as the coordinating session asked: 7 of 9 fail on the old ASCII-only fold; the two
+  that pass (the ASCII q test, a code point with no folding) hold under either.
+
 ## The admin kit's two mends, in 0.16.0 (2026-12-14, develop 48e029e0, squashed from feature/token-sha3)
 
 - Why: the coordinating session's rulings at the kit's landing. The kit hashed tokens with SHA-256, drift from the
