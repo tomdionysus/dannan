@@ -298,7 +298,9 @@ void Session::progress_tick() {
     Writer writer;
     for (const auto& [id, since] : _held_since) writer.u64(id);
     try {
-      (void)_queue.push(0, sched::FrameType::control, Message{message::call_progress, writer.take(), {}}, false);
+      std::vector<uint64_t> names;
+      for (const auto& [id, since] : _held_since) names.push_back(id);
+      _queue.push_report(Message{message::call_progress, writer.take(), {}}, std::move(names));
     } catch (const OutboundRefused&) {
       // A full queue is itself moving bytes, or about to be cut by the caller's watch: either way
       // nothing is lost by missing one report.
@@ -416,12 +418,21 @@ void Session::kick_writer() {
 
 void Session::write_next() {
   std::optional<OutboundQueue::Fragment> fragment;
+  bool dropped = false;
   {
     contract::Lock lock(_mutex);
     if (_closed || _writing) return;
+    const auto before = _queue.reports_dropped();
     fragment = _queue.next(_established.max_frame);
-    if (!fragment) return;
-    _writing = true;
+    if (fragment)
+      _writing = true;
+    else
+      dropped = _queue.reports_dropped() != before;
+  }
+  // A report dropped unsaid may have been the last thing owed: a retiring session is settled as a write's end settles it.
+  if (!fragment) {
+    if (dropped) settle();
+    return;
   }
   // The fragment's payload stays put until written(); only this strand
   // touches the sealer.

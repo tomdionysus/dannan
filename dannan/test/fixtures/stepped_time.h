@@ -75,6 +75,14 @@ class SteppedTime final : public contract::TimeSource {
   // Whether watchers() reaches `at_least` within `within` of real time (0.16.0): a test parks
   // until another thread's waiter has watched the clock, as a condition and not a poll. The
   // deadline is real time because what it waits on is another thread, not this clock.
+  // How many watch() there have been, ever: a test that a waiter, once told, has watched again.
+  uint64_t watched() const {
+    std::lock_guard lock(_watchers_mutex);
+    return _next_watcher;
+  }
+  bool await_watched(uint64_t at_least, std::chrono::milliseconds within) const {
+    return await(within, [&] { return _next_watcher >= at_least; });
+  }
   bool await_watchers(size_t at_least, std::chrono::milliseconds within) const {
     return await(within, [&] { return _watchers.size() >= at_least; });
   }
