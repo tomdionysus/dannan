@@ -104,8 +104,11 @@ class DANNAN_API Membership {
 
   // A record heard of: from the node's own authenticated connection
   // (`direct`) or from gossip. The newer record (by seen_unix_ms) wins; a
-  // direct observation of an older one refreshes liveness only. A record
-  // without an address, or this node's own, is ignored.
+  // direct observation of an older one refreshes liveness only. Gossip counts
+  // the node as heard when it last spoke for itself (its record's stamp, on
+  // this node's wall, never later than now), so a node dead for hours is not
+  // made active by a relay; it assumes the walls agree to well within
+  // dead_after. A record without an address, or this node's own, is ignored.
   void observe(NodeRecord record, bool direct = false);
 
   // Applies a reset newer than any held for its endpoint: drops the stale
