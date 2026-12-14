@@ -277,13 +277,24 @@ starting together would found two clusters.
   a random 16-byte founding id. It is kept in the node's state, so a restart holds it, and a configured `agreement_genesis` that differs
   from it is refused at startup.
 - The act is itself a decision, since before founding there is no agreement to settle a race: a single-decree Paxos on one founding
-  register that every node holds as an acceptor from its first start, its promise and accepted record kept durable. The founder prepares
-  to the record's set and every active peer, at a ballot of a counter and its founding id (random, so nothing chooses by node id); phase
-  1 answers carry any record already accepted, and the founder then proposes that record, not its own; it needs a majority of the
-  record's set to accept. So two founders at the same moment leave exactly one record: the one a majority accepted. The loser learns it
-  from its phase 1 answers or the refusals of its accept, adopts it like any other node, and its call ends with a Status line naming the
-  record and its founder, never a second cluster. Only rosters with no node in common (a partition at the act) can choose two records;
-  that is two clusters, and at the merge the handshake refuses them with Status lines, as for clusters founded apart.
+  register that every node holds as an acceptor from its first start, its promise and accepted record kept durable. The ballot is a
+  counter and the founder's founding id (random, so nothing chooses by node id).
+  - The quorum is not a majority of the record's set: two founders with different roster views ({1,2,3,4,5} and {4,5,6}) could then be
+    accepted by disjoint majorities ({1,2,3} and {5,6}) inside one connected cluster (the coordinating session's case), and a majority of
+    the union learned in phase 1 fails too once views grow between two attempts ({1,2} of {1,2,3}, later {3,4,5} of {1,...,5}).
+  - So the founder's view V is its active roster at the act, carried in the prepare, and both phases need every node of V. An acceptor
+    refuses a prepare or accept whose V lacks a node it counts active, and answers phase 1 with any record it has accepted; the founder
+    then proposes the record at the highest ballot it heard, not its own.
+  - Why two records are never chosen in one cluster: say R was chosen at ballot b, accepted by every node of V. A later ballot b' > b by
+    another founder needs a promise from every node of V'. If some x is in both, x promised b' after accepting R (had it promised first it
+    would have refused b's accept), so it reported R, and by the usual induction over ballots every proposal from b' on is R. If V and V'
+    share no node, then by the refusal rule each node of V counts no node of V' active and the reverse: two rosters with nothing in
+    common, which is a partition, so two clusters. At the merge the handshake refuses them with Status lines, as for clusters founded
+    apart.
+  - The cost is liveness only: the act needs every node it counts active to answer. A node that is down leaves the active roster within
+    the failure detector's time and the act is tried again; it adopts when it rejoins (test 7).
+  - Two founders at the same moment therefore leave exactly one record. The loser learns it from its phase 1 answers or its accept's
+    refusals, adopts it like any node, and its call ends with a Status line naming the record and its founder, never a second cluster.
 - A cluster of one: the record holds the slot count, the set {the founder}, the founder and the founding id; the founder alone is the
   majority. Later nodes adopt it, and agreement moves the slots onto placement's sets as it does today.
 - The advert, `dannan.genesis`, has a fixed size: the slot count, the founding id, the founder and a SHA-256 of the record, about 90 bytes.
@@ -315,6 +326,11 @@ starting together would found two clusters.
    exactly one record is chosen, every node adopts it, and the loser's call ends with the Status line naming the winner's record.
 7. A node down during the act adopts when it rejoins; a node joining after the founder has retired adopts from another holder.
 8. A cluster of one: the founder alone founds, and a second node joining later adopts.
+9. Overlapping views, forced: founders with views {1,...,5} and {4,5,6} (6 just joined, its record not yet at 1 to 3), messages held so
+   that {1,2,3} and {5,6} would each be a majority of their sets; exactly one record is chosen. Also the growing case: a founder's
+   attempt accepted at 1 and 2 of {1,2,3}, then 4 and 5 joining and a second founder asking {1,...,5}: one record.
+10. A node in the founder's view that stops answering blocks the act until the roster drops it; the act then succeeds and the node
+    adopts on rejoining.
 
 Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` and calls `found()` where it can.
 
