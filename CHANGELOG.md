@@ -199,7 +199,7 @@
   or `promote_foreground`. A finished retirement now shuts only its send side and closes on the peer's own close,
   so a write the peer made before reading this end's last word meets an open reader rather than "Broken pipe".
   The wait has a deadline, `cluster.retire_linger_ms` (default `cluster.dead_after_ms`; 0 closes outright as
-  before), past which the session closes "retired" and counts `TransportTraffic::retire_lingers_cut`. The wire is
+  before), past which the session closes "retired" and counts `TransportTraffic::retire_lingers_cut`, reported by `Node::traffic()`. The wire is
   unchanged: a 0.15 end, which closes outright, retires cleanly against a lingering one in either order.
 
 # Current release
