@@ -34,6 +34,11 @@
   cleared on some) is decided by a strict read, which finishes what it can. A transaction's record is never
   listed. Answered from a node in the slot's set; one outside it is refused with `serving`. Forwarding it from
   outside the set is planned for 0.17.0.
+- Fixed, a retiring session could close "Broken pipe" rather than "retired": a progress report queued at a tick
+  while the reply to the far end's last call was being written followed that reply, and met the far end's close. A
+  report is now told as of its writing: the outbound queue drops the session's own report when every request it
+  names has been answered or cancelled by its turn (`OutboundQueue::push_report`, `reports_dropped`). A caller's
+  own call_progress notification is sent as given.
 - Changed, HTTP server: an exchange has two idle bounds. `http::RouteOptions::idle` is now the wire bound: it
   runs only while a read or a write is pending, and every read_some and write_some that moves bytes is progress,
   so a client taking one large piece slowly is not cut off part way. The new `handler_idle` bounds an exchange
