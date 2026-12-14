@@ -1912,6 +1912,10 @@ TEST(Recovery, ASecondMoveLeftUnfinishedIsFinished) {
   ASSERT_TRUE(world.run_until([&] { return pending(lost) && pending(first_mover); }, 100'000));
   cluster.crash(second_mover);
   cluster.unblock_all();
+  // Back with its state, its transfer gone with the crash: the move stays pending. Left down, no majority of the set the move
+  // leaves would be up beside the wiped node, and nothing could be caught up safely (a value committed on the wiped node and the
+  // mover alone is known to nobody else).
+  cluster.restart(second_mover);
 
   cluster.crash(lost);
   cluster.restart(lost, true, false);
