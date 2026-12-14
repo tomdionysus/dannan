@@ -14,7 +14,7 @@
   ranges, and q. `admin::Common` serves `/health`, `/ready`, the manifest, the console module, whoami, cluster
   and node; `admin::DannanRoutes` a node's members, peers, partition and clock. The Api serves its own `GET
   /api/v1/openapi.json`, OpenAPI 3.1 made from the routes as added. `admin::TokenVerifier` resolves bearer
-  tokens configured on the node (`admin.tokens`: subject, name, the token's SHA-256, scopes), read through an
+  tokens configured on the node (`admin.tokens`: subject, name, the token's SHA3-256 as `sha3_256`, scopes), read through an
   `admin::TokenStore` and again on `reload()`, each digest compared in constant time; the new tool
   `dannan-admin token` (dannan-tools) makes one and prints its config line. A token is for programs, never
   typed into a page. Added on the way: `http::StaticSite::answer(exchange, path, extra)`, whose fields replace
