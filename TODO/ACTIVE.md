@@ -69,22 +69,20 @@ Commit and push as required.").**
      `dannan/test/sim_founding_test.cpp` (the ten tests, 11 TESTs: test 9 is two, test 5 is `Founding.*` with a fake Call
      through a `Holders` struct, which uses the sim's concrete `Time`); `defer_unknown`'s parameter renamed `asked`; node.cpp's
      `founding.fresh` draws from `config.fresh_id` when set. c4a88a53: all 11 seen red on build-3. Written since, not yet
-     committed: founding.cpp's act (`Core::Act`), acceptor (`Core::answer`, `serve`) and adoption (`look`, `fetch`,
-     `fetched`, `adopt`, `fetch_from`) to the "Implementation shape" below. It builds on build-3, and 10 of the 11 pass.
-     Test 3 (`ASecondFoundingIsRefusedAndTwoFoundingsNeverMeet`) still fails. Found and proven on build-3, not yet
-     committed:
-     (a) The sim's transport had no handshake, so `admit` never ran in any sim test. Test 3's "never meet" checks passed
-     only because it waited 10 s, while this split of four rejoins about 28 s after the heal with or without founding
-     (a throwaway test showed it). Fixed: `net::TransportHooks::admit`, an ABI change; node.cpp sets it to
-     `_credentials.admit`; SimTransport's `refused()` asks both sides at each delivery, in `place` and `send`.
-     (b) A refusal is now told: `Core::refused` warns once per foreign record and the remedy, and `status()` lists the
-     refused records ("last N ms ago").
-     (c) Test 3 now waits until each side's Status line names the other record, then runs a further 60 s (asserted) before
-     checking the rosters, and checks the Status lines.
-     The refusals now pass, but the halves still list each other after the 60 s: some message is still admitted. The
-     suspicion is a stale `sent_as` record without the genesis advert, which a founded node admits as an unfounded peer.
-     A trace that prints each admitted cross-side delivery is being built (on build-3's copy only). Then: fix it; run all
-     the Sim* suites, since the seam change touches every sim test; commit. Then land (merge develop, full suite, CHANGELOG, upgrading.md, guide/founding.md, squash, COMPLETED.md).
+     committed then, 6cddaeba: founding.cpp's act (`Core::Act`), acceptor (`Core::answer`, `serve`) and adoption (`look`,
+     `fetch`, `fetched`, `adopt`, `fetch_from`) to the "Implementation shape" below; and, because test 3 showed the sim's
+     transport had no handshake (`admit` never ran in a sim test; its "never meet" checks passed only because it waited 10 s,
+     while this split rejoins about 28 s after the heal with or without founding): `net::TransportHooks::admit` (an ABI
+     change; node.cpp sets it to `_credentials.admit`), SimTransport's `refused()` asking both sides at each delivery, a
+     refusal told once per foreign record with its remedy (`Core::refused`) and listed in `status()`, and test 3 waiting for
+     each Status line to name the other record and then 60 s more. Not yet committed: the last leak, traced on build-3 (every
+     admitted cross-side delivery was a call or send whose record had no genesis advert): SimTransport took the record a
+     session carries when the message was sent, so a message sent before founding and delivered after carried a stale record,
+     and a lost message still made the session. It now takes the record when the first message arrives, as a handshake on
+     connecting does. All 11 founding tests pass on build-3; the whole `dannan_tests` suite is running there (2067 expected).
+     Drafted, not committed: guide/founding.md's section on the feature (it replaces "Coming"), and upgrading.md's 0.16.0
+     items. Then land (merge develop, full suite, CHANGELOG with the ABI changes and message types 31-33 and 118-120, squash,
+     COMPLETED.md).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
@@ -624,7 +622,9 @@ once they are on apt.
   sets to its `Credentials::admit`, is asked on both sides at each delivery, where a real session's handshake would ask it.
   Reason: without it no sim test could show a refusal at the handshake, and founding's "two foundings never meet" passed
   without anything being refused. Founding tells a refusal once per foreign record, as a warn with the remedy, and lists
-  it in `status()`, as the design's "Status line at the merge" requires.
+  it in `status()`, as the design's "Status line at the merge" requires. The record a session carries is taken when its
+  first message arrives, not when it was sent: a handshake runs on connecting, and a message lost on the way makes no
+  session. Taking it at send let a message sent before founding carry a stale, unfounded record across the split.
 
 - **An order is gated on develop's tip (the coordinating session, 2026-12-14):** before its gate run each order branch takes develop's
   current tip, so the count reported is develop with the order. Reason: order 78 was gated on a branch without order 120, so the two
