@@ -726,11 +726,13 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (auto now = serve(self, net::Message{type, std::move(payload), {}}, told)) told(std::move(*now));
   }
 
-  void send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done) {
+  // `silence`: how long the call may move nothing before the peer counts as silent; zero, only the deadline.
+  void send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done,
+            std::chrono::milliseconds silence = {}) {
     contract::ReadLock lock(lifetime);
     if (closed) return done(std::nullopt, "the node is stopping");
     if (to == self) return serve_local(type, std::move(payload), std::move(done));
-    call(to, type, std::move(payload), deadline, std::move(done));
+    call(to, type, std::move(payload), deadline, silence, std::move(done));
   }
 
   // The inline bound for notices this node sends (agree.notice_inline), and the most it sends or
@@ -816,6 +818,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       NamesAnswer out;
       out.served = held.slot.served;
       out.pending = held.slot.served && held.slot.pending_from;
+      if (out.pending) out.pending_from = held.slot.pending_from;
       std::vector<size_t> order;
       // A name of an older set than the slot is served by is no name of the slot's.
       const auto version = held.slot.served ? held.slot.served->version : 0;
@@ -1094,10 +1097,13 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     const auto& prepare = attempt->prepare();
     const auto request =
         encode(FetchMessage{space, prepare.set, slot, fetching->key, fetching->ballot, fetching->value.size(), core->fingerprint, fetching->since, prepare.to});
-    core->send(fetching->holders[fetching->holder], net::message::agree_fetch, request, round(),
-               [self = shared_from_this(), at = generation, fetching](std::optional<net::Bytes> answer, Unanswered) {
-                 asio::post(self->strand, [self, at, fetching, answer = std::move(answer)] { self->fetched_piece(at, fetching, answer); });
-               });
+    // A value moving back is no silence: the round bounds only a holder that moves nothing.
+    core->send(
+        fetching->holders[fetching->holder], net::message::agree_fetch, request, left(),
+        [self = shared_from_this(), at = generation, fetching](std::optional<net::Bytes> answer, Unanswered) {
+          asio::post(self->strand, [self, at, fetching, answer = std::move(answer)] { self->fetched_piece(at, fetching, answer); });
+        },
+        round());
   }
 
   void fetched_piece(uint64_t at, const std::shared_ptr<Fetching>& fetching, const std::optional<net::Bytes>& answer) {
@@ -1174,13 +1180,17 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   // `made_by` is the generation whose accept it is, which its answer is given to.
   void send_accept_to(const identity::NodeId& to, net::Bytes request, uint64_t made_by) {
-    core->send(to, net::message::agree_accept, std::move(request), round(),
-               [self = shared_from_this(), at = made_by, to](std::optional<net::Bytes> replied, Unanswered unanswered) {
-                 asio::post(self->strand, [self, at, to, replied = std::move(replied), unanswered = std::move(unanswered)] {
-                   if (!replied && unanswered.standing) self->refused_for_good(at, to, std::move(unanswered.why));
-                   self->accepted(at, to, replied);
-                 });
-               });
+    // A value still crossing is no silence: the round bounds only an acceptor that moves nothing, so a value
+    // that takes longer than a round to send is not abandoned and sent again whole at each one.
+    core->send(
+        to, net::message::agree_accept, std::move(request), left(),
+        [self = shared_from_this(), at = made_by, to](std::optional<net::Bytes> replied, Unanswered unanswered) {
+          asio::post(self->strand, [self, at, to, replied = std::move(replied), unanswered = std::move(unanswered)] {
+            if (!replied && unanswered.standing) self->refused_for_good(at, to, std::move(unanswered.why));
+            self->accepted(at, to, replied);
+          });
+        },
+        round());
   }
 
   // `node` will never take generation `at`'s accept: it is larger than the node will queue, and every retry is
@@ -1884,6 +1894,8 @@ struct SlotPage {
   std::optional<ReplicaSet> record;
   // Whether the move to `record` is not known to be committed.
   bool pending = false;
+  // The set that pending move leaves, as the replica told it (none from an older node).
+  std::optional<ReplicaSet> pending_from;
   std::vector<Name> names;
   std::vector<Ballot> changed_at;
   std::vector<uint8_t> has_value;
@@ -1987,7 +1999,8 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     if (!after) {
       page.record = answer->served;
       page.pending = answer->pending;
-    } else if (answer->served != page.record || answer->pending != page.pending) {
+      page.pending_from = answer->pending_from;
+    } else if (answer->served != page.record || answer->pending != page.pending || answer->pending_from != page.pending_from) {
       // The slot moved while it was paged: its record again, from the first name.
       return restart();
     }
@@ -2009,12 +2022,18 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
   void gather() {
     paged_from.push_back(peers[peer]);
     // A pending move to a set without this node may never commit: the slot is caught up under the
-    // set it leaves, and the move finished on the way if it must be.
-    if (page.record && (!page.pending || page.record->contains(core->self))) {
-      const bool newer = !held.record || page.record->version > held.record->version;
-      if (newer || (page.record->version == held.record->version && held.pending && !page.pending)) {
-        held.record = page.record;
-        held.pending = page.pending;
+    // set it leaves, settled, and the move finished on the way if it must be (named order 78).
+    std::optional<ReplicaSet> record = page.record;
+    bool pending = page.pending;
+    if (record && pending && !record->contains(core->self)) {
+      record = page.pending_from;
+      pending = false;
+    }
+    if (record) {
+      const bool newer = !held.record || record->version > held.record->version;
+      if (newer || (record->version == held.record->version && held.pending && !pending)) {
+        held.record = record;
+        held.pending = pending;
       }
     }
     for (size_t i = 0; i < page.names.size(); ++i) {
@@ -2025,6 +2044,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     }
     ask_also(serving());
     if (page.record) ask_also(*page.record);
+    if (page.pending_from) ask_also(*page.pending_from);
   }
 
   void ask_also(const ReplicaSet& set) {

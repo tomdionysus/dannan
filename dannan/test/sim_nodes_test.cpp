@@ -486,6 +486,91 @@ TEST(SimNodes, APassExchangesWithItsPeersSideBySide) {
   }
 }
 
+// The size-blind round (hosted CI's tsan failure, 2026-12-14): an accept's round bounds an acceptor's silence, not a
+// transfer still moving. A value that takes 6 s to cross each link commits within a 10 s deadline, every link moving the
+// whole time; abandoned at each round shorter than its transfer and sent again whole, it would land only in the 8 s round,
+// past 13 s.
+TEST(SimNodes, AValueStillMovingIsNotAbandonedByItsRound) {
+  World world(961);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  std::vector<std::shared_ptr<Store>> stores(nodes.size());
+  for (auto& store : stores) store = std::make_shared<Store>(true);
+  nodes.configure = [&](size_t, NodeConfig& config) {
+    config.agreement_genesis = nodes.ids();
+    config.agreement_slots = 1;
+  };
+  const std::string space = "moving";
+  nodes.host = [&](size_t i, Node& node, bool) {
+    node.context().agreement().serve(space, space, stores[i]);
+    node.context().nodes().advertise(space, {});
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+          const auto roster = nodes.node(i).context().nodes().active();
+          for (size_t j = 0; j < nodes.size(); ++j)
+            if (std::none_of(roster.begin(), roster.end(), [&](const auto& record) { return record.id == nodes.id(j) && record.adverts.contains(space); }))
+              return false;
+        }
+        return true;
+      },
+      2'000'000));
+  constexpr size_t size = 6'000'000;
+  nodes.network().bytes_per_ms = 1000;
+  ASSERT_EQ(nodes.network().transfer_ms(size), 6000u);
+  const agree::Bytes value(size, 'v');
+  std::optional<agree::Outcome> out;
+  const auto begun = world.now_ms();
+  nodes.node(0).context().agreement().change(
+      space, 0, {agree::Name{'m'}}, nodes.ids(), 0, [&](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{value}, {}}; }, {}, 10000ms,
+      world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
+  EXPECT_TRUE(out->committed) << out->why;
+  EXPECT_LT(world.now_ms() - begun, 10000u);
+}
+
+// The round's counter-case: an acceptor that moves nothing is still cut off at the round, not at the deadline. Both other
+// acceptors take the accept and never answer; the attempt counts them silent once a round passes with nothing moving, and
+// tries again, its second accept sent long before the 10 s deadline.
+TEST(SimNodes, AnAcceptorThatMovesNothingIsCutOffAtTheRound) {
+  World world(962);
+  SimNodes nodes(world, 3, {}, 0, 0, false);
+  std::vector<std::shared_ptr<Store>> stores(nodes.size());
+  for (auto& store : stores) store = std::make_shared<Store>(true);
+  nodes.configure = [&](size_t, NodeConfig& config) {
+    config.agreement_genesis = nodes.ids();
+    config.agreement_slots = 1;
+  };
+  const std::string space = "silent";
+  nodes.host = [&](size_t i, Node& node, bool) {
+    node.context().agreement().serve(space, space, stores[i]);
+    node.context().nodes().advertise(space, {});
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+          const auto roster = nodes.node(i).context().nodes().active();
+          for (size_t j = 0; j < nodes.size(); ++j)
+            if (std::none_of(roster.begin(), roster.end(), [&](const auto& record) { return record.id == nodes.id(j) && record.adverts.contains(space); }))
+              return false;
+        }
+        return true;
+      },
+      2'000'000));
+  const auto silent = nodes.network().hold({net::message::agree_accept, SimNetwork::Leg::answer, std::nullopt, 0});
+  std::optional<agree::Outcome> out;
+  const auto begun = world.now_ms();
+  nodes.node(0).context().agreement().change(
+      space, 0, {agree::Name{'s'}}, nodes.ids(), 0, [&](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{'v'}}, {}}; }, {},
+      10000ms, world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return nodes.network().held(silent) >= 4 || out.has_value(); }, 2'000'000));
+  EXPECT_FALSE(out.has_value());
+  // Each of the two answered both attempts: the second accept went out a round or so after the first, not at the deadline.
+  EXPECT_LT(world.now_ms() - begun, 3 * static_cast<uint64_t>(agree::first_round.count()) + 500u);
+}
+
 // Mimir's second ask: a node restarted with its state keeps its identity; restarted wiped it is a
 // new node, which the others learn.
 TEST(SimNodes, ANodeRestartedKeepsItsIdentityOrWipedComesBackAsANewOne) {
