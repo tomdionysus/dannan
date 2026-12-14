@@ -56,11 +56,26 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   to the coordinating session for Mimir.
 - **Landed: Registers::names** (COMPLETED.md, 2026-12-14), suite 2216. Develop commit sent to the coordinating
   session for Mimir.
-- **In hand: the Session retiring race, on `feature/retiring-race`** (the coordinating session's ruling, Decisions
-  2026-12-14; before the 0.16.0 tag). Cause and forcing test below under the race's entry; the test
-  `Session.NoProgressReportFollowsTheReplyToTheLastCall` and the fix (a progress report is told as of its writing:
-  `Session::write_next` drops one naming only requests answered since, `OutboundQueue::unsent()` and `answering()`)
-  are written; red then green to see, then AClosedReadAfterBothRetiredIsARetirement's cause found and forced.
+- **In hand: the Session retiring race, on `feature/retiring-race`** (uncommitted in the working tree; the
+  coordinating session's ruling, Decisions 2026-12-14; before the 0.16.0 tag). Cause: below, under the hosted CI
+  entry. Test `Session.NoProgressReportFollowsTheReplyToTheLastCall` (net_session_test.cpp, with the progress tests):
+  red without the fix (a report written after the reply to the last call), green with it. Fix: the queue owns the
+  rule. `OutboundQueue::push_report(message, names)` marks the session's own report, and `next()` drops one whose
+  every named request is fully answered or cancelled by its turn (`reports_dropped()` counts them);
+  `Session::write_next` settles when next() dropped something and found nothing else, since the dropped report may
+  have been the last thing owed. A caller's own call_progress (notify) is never judged. Queue tests: a report
+  dropped or written as its requests stand, a caller's notification never judged, a report refused for room.
+  Targeted runs green (Session, Outbound, RegistersNames); **the full suite is running on a build machine** (log
+  build/race-suite.log there; expect 2216 + 4). Then: ci.sh check, squash onto develop, tell the coordinating session.
+- **The names deadline test, forced (the coordinating session asked, 2026-12-14).** RegistersNames.TheDeadlineIsHonoured
+  passed on the stub, which answered at once. It now asserts both bounds on the world's stepped clock (>= and <= 2000
+  ms), so the stub would fail it, and it was run red against registers.cpp without its round's deadline check (line
+  560; the page never came, 8,000,000 steps). Green with the line back. Lands with the race branch; report both runs.
+- **Then: AClosedReadAfterBothRetiredIsARetirement's cause.** It did not fail on hosted CI; the ruling asks that its
+  cause be found and forced with no tolerance of "Broken pipe". Its forcing already holds the acceptor's notice write
+  until the dialler has closed. Check that nothing the acceptor writes after its notice can meet the closed socket,
+  and that no path maps "Broken pipe" to retired; report to the coordinating session.
+- **Related, to report, not fixed:** a cancel_transfer written after the peer's last reply could meet the same EPIPE.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
   in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
@@ -76,16 +91,11 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478) closed the acceptor "Broken pipe"
   rather than "retired"; its cause, and the next test's, found and forced in deterministic tests, then fixed, before
   0.16.0 is tagged.
-  **Cause found (2026-12-14, not yet proved by a test):** the pair runs over AF_UNIX stream sockets. The test answers
+  **Cause (2026-12-14, proved red by the test above):** the pair runs over AF_UNIX stream sockets. The test answers
   at about 100 ms, as the 100 ms progress tick falls. A tick between the reply being queued and its write completing
-  finds the id still in `_inbound` (outbound.cpp:168 erases it only in written()), so a call_progress is queued behind
-  the reply. The dialler reads the reply, has both notices, and closes. The acceptor's next write_next sends the
-  report, and the send fails EPIPE before the reactor delivers the EOF read that read_ended maps to "retired". **Test
-  in progress:** `Session.NoProgressReportFollowsTheReplyToTheLastCall` (with the progress tests, net_session_test.cpp),
-  forced by a stepped clock, the reply's write completion held while the tick falls, and the dialler's notice write
-  held so it cannot close first; SteppedTime gained watched() and await_watched(). **Fix planned:** write_next writes a
-  call_progress only if some id it names is still not fully answered (`_queue` inbound), else drops it through a new
-  OutboundQueue::unsent(). The design's "reported while not fully answered" is kept. Next: the second test's cause.
+  finds the id still owed its reply, so a call_progress is queued behind the reply. The dialler reads the reply, has
+  both notices, and closes. The acceptor's next write sends the report, and the send fails EPIPE before the reactor
+  delivers the EOF read that read_ended maps to "retired".
 - **names(), the design:**
   - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
     why; std::optional<ReplicaSet> serving; }` and `Registers::names(Slot, std::optional<Name> after, uint64_t limit,
@@ -626,6 +636,11 @@ once they are on apt.
   byte-identical. AppliedWindow's encoding is the caller's at construction, 0.15.0's the default in 0.16.0, both
   decoded for ever; the notes say a cluster turns the new one on only once every node is on 0.16.0. Test a 0.16.0
   node reading a 0.15.0 window, and a new encoding refused by name by an old decoder. C noted.
+- **A progress report is told as of its writing, judged by the queue (2026-12-14).** The rule is "reported while
+  not yet fully answered" (kept: a reply waiting behind a transfer is still reported). A report queued at a tick and
+  written after the last reply says nothing true, and meets a retiring peer's close. The outbound queue, which knows
+  what is owed, drops the session's own report when its turn comes and every request it names is answered or
+  cancelled. Judged only for reports the session queued: a caller's call_progress through notify() is the caller's.
 - **Session.RetiringAdmitsNothingNewAndClosesOnceDrained (the coordinating session, 2026-12-14):** after names(), a
   deterministic test then the fix; both that test and the next one in net_session_test.cpp get their cause found
   and forced, with no tolerance of "Broken pipe" in either. Fixed before 0.16.0 is tagged, and develop's hosted CI
