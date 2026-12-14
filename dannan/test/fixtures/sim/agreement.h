@@ -63,6 +63,21 @@ class Store final : public agree::AcceptorStore {
   // This store's delta is bytes appended to the value; every delta is checked before any is
   // applied, so a keep is all or nothing.
   void keep(agree::Slot slot, const agree::Held& held, std::function<void(Kept)> done) override {
+    if (slow_keep) {
+      // A slow durable store: the keep happens and is answered when the world says.
+      return slow_keep([this, slot, held, done = std::move(done)]() mutable { keep_now(slot, held, std::move(done)); });
+    }
+    keep_now(slot, held, std::move(done));
+  }
+  // For a test, a keep that takes time: given the keep, it runs it when it chooses. None: at once.
+  std::function<void(std::function<void()>)> slow_keep;
+  // How many keeps this store has made.
+  size_t keeps() const noexcept { return _keeps; }
+
+ private:
+  size_t _keeps = 0;
+  void keep_now(agree::Slot slot, const agree::Held& held, std::function<void(Kept)> done) {
+    ++_keeps;
     Kept out;
     for (size_t i = 0; i < held.names.size(); ++i) {
       if (!held.states[i].delta) continue;
@@ -77,6 +92,8 @@ class Store final : public agree::AcceptorStore {
     out.kept = true;
     done(std::move(out));
   }
+
+ public:
   // The store's own check refusing every delta, as a store does for one it cannot apply.
   bool refuse_deltas = false;
   bool ready() const override { return _ready; }

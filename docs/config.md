@@ -115,6 +115,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.health_hold_ms` | how long a worse health holds before it is advertised (10000) |
 | `cluster.hlc_max_ahead_ms`, `.clock_offset_ms` | how far ahead a peer's stamp may be (5000); how far a peer's clock may differ before it counts against this node (2000) |
 | `cluster.control_no_progress_ms`, `.data_no_progress_ms` | how long a call may make no progress, per lane (0: no bound) |
+| `cluster.answer_progress_ms` | how often a node tells a caller a request it holds is still under way (default 100; 0: never, as a 0.15 node); keep it well under every caller's no-progress bound and `cluster.agree.first_round_ms` |
 | `cluster.max_frame` | bytes in one frame on the wire, 4096 to 4194304 (262144) |
 | `cluster.memory_bytes`, `.memory_limit_bytes` | the retained-memory budget (768 MiB); a ceiling on all the node's memory (0: none) |
 | `cluster.telemetry.floor_ms`, `.gossip_ms`, `.gossip_records`, `.min_ttl_ms` | the shortest sampling interval (250); the most often telemetry is gossiped (1000); records in one gossip (64); the least a gossiped record lives (60000, or twice dead_after) |

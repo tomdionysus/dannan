@@ -16,6 +16,7 @@
 #include <set>
 #include <span>
 #include <stdexcept>
+#include <vector>
 
 #include "dannan/export.h"
 #include "dannan/net/message.h"
@@ -133,6 +134,14 @@ class DANNAN_API OutboundQueue {
   bool writing() const noexcept { return _in_flight.has_value(); }
   // Nothing queued or being written, and no inbound request awaiting its reply.
   bool drained() const noexcept { return _queue.empty() && !_in_flight && _inbound.empty(); }
+  // The inbound requests not yet fully answered, in id order (0.16.0): what the far end is told
+  // is still under way.
+  std::vector<uint64_t> inbound() const {
+    std::vector<uint64_t> out;
+    out.reserve(_inbound.size());
+    for (const auto& [id, _] : _inbound) out.push_back(id);
+    return out;
+  }
 
  private:
   struct Item {

@@ -90,6 +90,8 @@ inline constexpr MessageType agree_seed{30};
 inline constexpr MessageType found_prepare{31};
 inline constexpr MessageType found_accept{32};
 inline constexpr MessageType found_fetch{33};
+// An answerer still holds these requests of the caller's, unanswered (0.16.0): silence is only "not answering".
+inline constexpr MessageType call_progress{34};
 inline constexpr MessageType ok{100};
 inline constexpr MessageType members_reply{101};
 inline constexpr MessageType telemetry_reply{102};

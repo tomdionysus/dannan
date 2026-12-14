@@ -3,6 +3,27 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## The TSan finding's remedy, option A: a held request is reported to its caller (2026-12-14, squashed from feature/answer-progress)
+
+- What: a session tells the far end, every `cluster.answer_progress_ms` (`SessionLimits::answer_progress`, default 100 ms;
+  0: never, as a 0.15 node), which of its inbound requests are not yet fully answered, in the core control message
+  `call_progress` (type 34, request id 0, the ids as u64s); the caller sets each named pending call's `last_progress`
+  (session.cpp `arm_progress`, `progress_tick`, `progress_reported`; `OutboundQueue::inbound()`). A prepare's round now
+  bounds silence, as an accept's and a fetch's do (agreement.cpp `begin`): the deadline is `min(left(), promise_life)`.
+  The sim carries reports (`SimTransport::serve`'s `progress`, `place`'s watch re-armed from the last report) and its
+  Store gains `slow_keep`. Wire version stays 3: a 0.15 node takes the type as unrecognised.
+- Red first at e0be5e0a: `Session.ARequestHeldUnansweredIsReportedToItsCaller`, `Session.AProgressReportMovesOnlyThePendingCallItNames`,
+  `SimNodes.AnAcceptorStillKeepingIsNotCountedSilent` (5 attempts); green after. Counter-cases kept and passing:
+  `Session.AnAnswerProgressOfZeroReportsNothing`, `SimNodes.AnAnswererThatReportsNoProgressIsCutAtTheRoundAsBefore`,
+  `SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound`. New `Client.ACallHeldByAPeerThatReportsItIsNotCut` (not run
+  against the old code; it would be cut at 300 ms of a 1 s hold). `Client.ACallWithNoProgressFails...` and
+  `TheControlLanesDeadlineBindsOnlyControlCalls` now give their silent peer `answer_progress = 0`: their assertions are
+  unchanged, and a silent peer is now one that reports nothing. The config key count 90 to 91.
+- Gate counts: dannan_tests 2074 of 2074 (release, build-3; develop was 2068). The gate proper, hosted tsan green on
+  develop (`Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget`), follows the push.
+- Behaviour to know: a handler held for ever is now ended by the caller's deadline, not the no-progress watch.
+  Founding's prepares (founding.cpp:569) keep a plain round: their keeps are tiny.
+
 ## Founding without a founder, and order 78's blocked recovery (2026-12-14, squashed from feature/founding)
 
 - `agree::Founding` (`dannan/agree/founding.h`, `.cpp`), `Context::founding()`: the founding act (`found`), the acceptor, adoption

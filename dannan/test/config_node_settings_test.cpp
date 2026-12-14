@@ -94,6 +94,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.observation_ms",
                           "cluster.control_no_progress_ms",
                           "cluster.data_no_progress_ms",
+                          "cluster.answer_progress_ms",
                           "cluster.max_frame",
                           "cluster.memory_bytes",
                           "cluster.memory_limit_bytes",
@@ -127,7 +128,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.silent_vote_timeout_ms",
                           "cluster.external_ip.peer_wait_ms"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 90u);
+  EXPECT_EQ(reader.settings.size(), 91u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -322,6 +323,9 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(node_config(reader.read({"--cluster-silent-vote-timeout-ms=0"}), none).silent_vote_timeout, std::nullopt) << "0: never";
   EXPECT_EQ(set.control_no_progress, milliseconds(21));
   EXPECT_EQ(set.data_no_progress, milliseconds(22));
+  EXPECT_EQ(node_config(reader.read({}), none).session_limits.answer_progress, milliseconds(100)) << "reported every 100 ms unless set";
+  EXPECT_EQ(node_config(reader.read({"--cluster-answer-progress-ms=37"}), none).session_limits.answer_progress, milliseconds(37));
+  EXPECT_EQ(node_config(reader.read({"--cluster-answer-progress-ms=0"}), none).session_limits.answer_progress, milliseconds(0)) << "0: never";
   EXPECT_EQ(set.max_frame, 65536u);
   EXPECT_EQ(set.memory_bytes, 1048576u);
   EXPECT_EQ(set.memory_limit_bytes, 2097152u);
