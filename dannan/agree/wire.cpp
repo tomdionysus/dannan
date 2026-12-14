@@ -652,6 +652,7 @@ net::Bytes encode(const ForwardMessage& message) {
   out.string(message.space);
   out.u64(message.table);
   put(out, message.set);
+  out.u32(message.slot);
   out.u8(static_cast<uint8_t>(message.op.kind));
   out.bytes(message.op.name);
   put(out, message.op.expected);
@@ -667,6 +668,7 @@ ForwardMessage decode_forward(std::span<const uint8_t> bytes) {
   out.space = in.string(max_space);
   out.table = in.u64();
   out.set = get_set(in);
+  out.slot = in.u32();
   const auto kind = in.u8();
   if (kind < 1 || kind > 4) throw DecodeError("a register operation of kind " + std::to_string(kind));
   out.op.kind = static_cast<RegisterOp::Kind>(kind);

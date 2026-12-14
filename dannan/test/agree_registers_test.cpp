@@ -874,6 +874,26 @@ TEST(Registers, AForwardedSetClearAndForgetEachTakeEffect) {
   EXPECT_EQ(f.read_at(4), std::nullopt);
 }
 
+// A caller's slot function (Mimir's hash slots): a forwarded operation is made in the slot the sender's
+// function placed the name in, though the member's own facade would place it by slot_of.
+TEST(Registers, AForwardedOperationIsMadeInTheSlotTheCallersFunctionChose) {
+  Forwarding f;
+  const Slot chosen = (slot_of(f.name, Cluster::slots) + 1) % Cluster::slots;
+  Registers outside(f.cluster.agreement(0), Cluster::space, f.cluster.time(), {}, [chosen](std::span<const uint8_t>, uint32_t) { return chosen; });
+  f.cluster.recording = true;
+  const auto out = ran(f.world, [&](auto done) { outside.apply(RegisterOp::set(f.name, reply("v")), 5000ms, f.exec, done); });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(f.forwards_answered_by(2) + f.forwards_answered_by(3) + f.forwards_answered_by(4), 1u);
+  // A majority of the set holds it in the chosen slot.
+  int holding = 0;
+  for (const size_t member : {2, 3, 4}) {
+    const auto held = f.cluster.store(member).state(chosen, f.name);
+    if (held && held->value == reply("v")) ++holding;
+  }
+  EXPECT_GE(holding, 2);
+  EXPECT_EQ(f.read_at(3), std::nullopt);  // nothing in the slot slot_of names
+}
+
 // A member that is not there is passed for the next, for a compare-and-set, which is safe to try again.
 TEST(Registers, AForwardedCompareAndSetMovesOnFromASilentMember) {
   Forwarding f;
@@ -972,12 +992,14 @@ TEST(Registers, AForwardAndItsAnswerEncodeAndDecode) {
   message.space = "sim";
   message.table = 7;
   message.set = ReplicaSet::of({node(2), node(3)}, 4);
+  message.slot = 3;
   message.op = RegisterOp::compare_and_set(Name{'a'}, std::nullopt, reply("x"));
   message.deadline = 1234ms;
   const auto read = decode_forward(encode(message));
   EXPECT_EQ(read.space, "sim");
   EXPECT_EQ(read.table, 7u);
   EXPECT_EQ(read.set, message.set);
+  EXPECT_EQ(read.slot, 3u);
   EXPECT_EQ(read.op.kind, RegisterOp::Kind::compare_and_set);
   EXPECT_EQ(read.op.name, Name{'a'});
   EXPECT_EQ(read.op.expected, std::nullopt);

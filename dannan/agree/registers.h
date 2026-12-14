@@ -73,11 +73,11 @@ struct DANNAN_API RegisterOp {
 
 /// One space's registers, over the node's Agreement (0.13.0, the register layer).
 ///
-/// A name's slot is slot_of(name) over the cluster's table. Its set is found, not named: the
+/// A name's slot is slot_of(name) over the cluster's table, or the caller's own function's answer. Its set is found, not named: the
 /// genesis set (version 0) until an acceptor's refusal names another, then that one, kept per slot,
 /// and the call retried on it within its deadline. So a hosted system never handles a set: Lugh's
-/// TOTP steps, Louhi's revisions. A space with its own slot scheme (Mimir's hash tags) calls
-/// Agreement with its slot instead.
+/// TOTP steps, Louhi's revisions. A space with its own slot scheme (Mimir's hash slots) gives its
+/// function, and every call, transactions included, places names by it.
 ///
 /// Only the slot's set may change its names (its acceptors refuse any other proposer: that is what
 /// keeps a space founded onto some nodes theirs). A node outside the set learned from a refusal has
@@ -114,12 +114,19 @@ class DANNAN_API Registers {
   /// contention), so it must be a pure function of `current`. It runs on the Agreement's executor,
   /// never the caller's, and must not wait.
   using Fn = std::function<Changed(std::optional<Bytes> current)>;
+  /// Where a name lives: its slot in a table of `count`, as slot_of() answers it.
+  using SlotFn = std::function<Slot(std::span<const uint8_t> name, uint32_t count)>;
 
   /// `space`'s registers over `agreement`. Cheap; make one per space and keep it.
   /// @param time the time the deadlines are measured on (a retry has what is left of its call's).
   /// @param clock for transact(), which needs it, and to abort another's expired transaction, which
   ///   without it is left to whoever has one.
-  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock = {});
+  /// @param slot where each name lives (0.16.0): every node's facades for a space must place names
+  ///   alike. It runs on the calling thread and must not wait. A slot it answers past the table
+  ///   refuses that call, saying so. A forwarded operation carries the slot chosen here, so a member
+  ///   makes it there whatever its own facade would choose.
+  /// @throws std::invalid_argument for an empty slot function.
+  Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock = {}, SlotFn slot = slot_of);
 
   /// Changes `name` by `fn` (Agreement::change), on the set that serves its slot.
   void change(Name name, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
