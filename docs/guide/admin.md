@@ -34,8 +34,10 @@ with its fields checked, `if_match` against the current ETag (dannan::admin::eta
 
 A list route answers pages (dannan::admin::ListSpec, ListSource, `page()`): `limit` cut to
 `admin.page_ceiling`, an opaque cursor, `sort` on a declared field, `filter[f]` and its ranges, and
-`q` over the text fields. `add_list` adds one in a line and carries its schema into the OpenAPI
-document. The ceiling bounds a page, never a list: a client pages to the end.
+`q` over the text fields, case ignored by Unicode simple case folding (`encoding::fold_case`: É
+matches é and Σ matches ς, but ß does not match ss). `add_list` adds one in a line and carries its
+schema into the OpenAPI document. The ceiling bounds a page, never a list: a client pages to the
+end.
 
 ## The fixed routes
 

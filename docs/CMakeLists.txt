@@ -37,6 +37,7 @@ set(DANNAN_DOC_HEADERS
   crypto/suite.h
   dns/resolver.h
   dns/wire.h
+  encoding/case_fold.h
   encoding/zlib.h
   http/client.h
   http/forms.h

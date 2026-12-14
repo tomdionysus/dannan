@@ -80,6 +80,7 @@ add_executable(dannan_tests
   reach_test.cpp
   reach_upnp_test.cpp
   config_test.cpp
+  encoding_case_fold_test.cpp
   encoding_percent_test.cpp
   encoding_test.cpp
   net_assembler_test.cpp

@@ -13,6 +13,7 @@
 #include <tuple>
 
 #include "dannan/encoding/base.h"
+#include "dannan/encoding/case_fold.h"
 
 namespace dannan::admin {
 
@@ -140,13 +141,8 @@ int compare_values(const ListField& field, const FieldValue& a, const FieldValue
   return c < 0 ? -1 : (c > 0 ? 1 : 0);
 }
 
-char folded(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
-
-std::string fold(std::string_view text) {
-  std::string out(text);
-  for (auto& c : out) c = folded(c);
-  return out;
-}
+// Unicode simple case folding: `q` and the text it is looked for in, folded alike.
+std::string fold(std::string_view text) { return encoding::fold_case(text); }
 
 json::value json_of(const FieldValue& value) {
   return std::visit(
