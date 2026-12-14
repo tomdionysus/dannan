@@ -42,17 +42,20 @@ Commit and push as required.").**
   1. Order 78 landed (develop, 2051 of 2051; COMPLETED.md).
   2. Order 114's follow-ups, two branches, written and pushed, not yet built:
      - feature/gossip-seen landed (develop, 2055 of 2055; COMPLETED.md).
-     - feature/parallel-exchanges: red test `SimNodes.APassExchangesWithItsPeersSideBySide`, the setting `cluster.exchange_parallel`
-       (default 32, docs/config.md), then 4114f1e4: `membership_next` keeps up to that many exchanges in flight under the pass's
-       mutex; `_peers_active` set only when the list is exhausted, a stop waits for what is in flight.
-     - Each red then green on build-3, the full suite, squash. (A suspected roster-rewrite finding was withdrawn on reading: every
-       encode sets `persisted_heard_unix_ms`, membership.cpp:126.)
+     - feature/parallel-exchanges (worktree build/wt-px), on develop's tip 17ce7588: red on build-3 with 4114f1e4 reverted,
+       `SimNodes.APassExchangesWithItsPeersSideBySide` sim_nodes_test.cpp:485 held 1 where 4 (default) and 2 (bound 2) were
+       expected. First full run 2055 of 2056: the red commit 3184c202 listed the key but left the settings count at 89 (fixed to
+       90, a2eea131's successor); full suite rerunning (build/px2.log on build-3). Then squash, COMPLETED.md, CHANGELOG is in.
   2a. Ordered by the coordinating session 2026-12-14 with order 78's acceptance, to go in with the next order: a test of the shape
      order 78's test left, a lost mover that never comes back so only one of the set the move leaves is up beside the wiped node.
      The recovery neither finishes the move nor catches up, installs nothing, and reports what it waits on ("1 of the 2 replicas
      needed answered for its names"), as founding's blocked act does. Seen red with the pager's `enough()` rule taken out.
-  3. The size-blind round landed (develop, 2054 of 2054; COMPLETED.md). Still to check: the 20 s TSan deadline of
-     `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` on the hosted runner, raised only on evidence.
+  3. The size-blind round landed (develop, 2054 of 2054; COMPLETED.md). Hosted tsan (x86-64) on 132e37cd still fails
+     `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (node_test.cpp:3402, 64 MiB "not committed within the deadline", 21 s;
+     log build/ci-tsan-132e.log). Not yet a finding. Hypothesis to prove: an acceptor's work after the value arrives (decode,
+     store, answer) moves no bytes, so a round shorter than that work counts it silent and the value is sent again whole. Next: the
+     TSan build on build-3 (build/ci/tsan), scratch probe with a 120 s deadline timing 8 MiB against 64 MiB (about 8x means
+     throughput; far more means cut-off attempts). Report to the coordinating session before any change.
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
      maintainer's ruling of 2026-12-14).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
