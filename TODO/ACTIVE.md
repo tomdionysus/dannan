@@ -72,18 +72,18 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     injected TimeSource, the host's checks). `Common::install(router)` serves the module straight on the router
     through StaticSite's extra-fields overload, so the kit's CORS and Vary ride every answer. A module needs a
     prefix starting and ending '/', and a prefix a module.
-  - Next: `admin::DannanRoutes` (members, peers, partition, clock from Context::nodes(), paths and clock; agreement
-    404; contract lines 173-263). Found so far, all on `Nodes` (`dannan/context.h` 102-240): `members()` (agreed
-    set), `snapshot()`/`roster()`/`active()`, `absent_since(id)` (steady TimePoint, kept across restart),
-    `directly_reachable`, `inbound_capable`, `path(id, Lane)` (net::Purpose: ordinary, punched, relayed; none),
-    `latency(id)`, `clock_offset(id)`, `clock_in_bounds()`, `partition()` (membership::Partition). The partition
-    reading's struct and `Vote` (voting, leaving, stood_down) are in `membership/agreed_roster.h` 27-106; how the
-    vote of each member reaches a reader (the AgreedRoster beneath `Membership`, not on `Nodes`) is still to find,
-    as are the record's failure_domain, capabilities, incarnation and
-    path_class (`membership/node_record.h`, PathClass at 34), the clock's issuing and `ahead` (HlcClock::issuing()),
-    its settings (clock_offset_bound, max_ahead) and counters (not_merged, overflows, raises_off_loop). Take a
-    `const Nodes&` (and the clock's port) so a fake Nodes drives the tests. Then each test-first: event streams, OpenAPI, `TokenVerifier`, the
-    `dannan-admin token` tool. Then land:
+  - In progress, uncommitted, not yet built: `admin::DannanRoutes`. Files: `dannan/admin/dannan_routes.h` (written:
+    DannanMember, DannanPeer, members_spec(), peers_spec(); constructor `(Api&, const Nodes&, const contract::HlcClock&,
+    const TimeSource&, const WallClock&, Votes, clock_offset_bound)`), `dannan/test/admin_dannan_routes_test.cpp`
+    (written: 5 tests on FakeNodes and FakeClock; numbers compared as json values, check int64 against uint64), and
+    `Node::votes()` (node.h after membership(), node.cpp before note_certificate; test
+    `Node.VotesNameEachMembersVoteAndThisNodesDrainAtOnce` in node_test.cpp). Still to do: `admin/dannan_routes.cpp`
+    as a stub (and `Node::votes()` cut to `_agreed.votes()`) for the red run, CMake entries for both files, red on
+    the cluster, then the implementation: members' state and reachable from partition()'s lists, the record from
+    snapshot().all (an empty failure_domain is null; caps inbound, relay, bit:N), absent_for from absent_since on
+    `time`; peers from roster() less self, with the top path_class from self(); clock offsets for the vote keys
+    less self, ordered by id; why null, out_of_bounds or ahead. Agreement: no route, the Api's 404.
+  - Then each test-first: event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
@@ -582,6 +582,14 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- 2026-12-14: a member's vote reaches the kit through a new non-virtual `Node::votes()`, wired by the root as a
+  function, not a new `Nodes` method: the vote is in Node's agreed roster alone, and a pure virtual on `Nodes`
+  would break every hosted system's fake. `offset_bound_ms` comes in as a constructor argument, the host's own
+  NodeConfig setting. A member silent past silent_vote_timeout keeps its vote in `votes()` (state departed): a
+  question for the contract.
+- 2026-12-14: `cluster_spec()` returns by value (a function-static would be static state). A module needs a prefix and
+  the reverse; a prefix starts and ends with '/'.
 
 - **The kit's module is served straight on the router with the kit's headers, not as an Api open route** (2026-12-14):
   a StaticSite answer bypasses Call, whose deadline would then answer a second time; a `StaticSite::answer` overload
