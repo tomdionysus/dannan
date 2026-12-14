@@ -51,19 +51,12 @@ Commit and push as required.").**
   is stricter than the contract (`contract/ack_level.h:32`: a majority losing power together). Proposed: one kill of at least a majority
   after the write, at least 2m - n of them unsynced since the answer. It flips `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121
   (sim_agreement_test.cpp), so the coordinating session was asked before anything changes. Waiting on that answer.
-- **Hosted CI on develop 2c365616 (run 49177692727) failed three jobs; findings, nothing changed yet:** (1) check (x86-64):
-  `dannan/storage/faulting_file_system.cpp:54:88` is not clang-formatted; (2) docs (x86-64): Doxygen, warnings as errors, finds
-  `agree::Unanswered`'s two constructors and `why` undocumented (agree/agreement.h:48-53); (3) tsan (x86-64): one test,
-  `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (21 s), fails under TSan. (1) and (2) are mechanical; (3) is read before mending
-  (whether its budget is world time or real time under TSan's slowdown), reproduced in debian:trixie first.
-  (1) and (2) mended on develop 93f7ec45 (check and docs steps passed on build-3 with trixie's clang-format 19.1.7 and Doxygen 1.9.8).
-  (3) reproduced on build-3's TSan build, twice, and read: a size-blind round. An accept's wait is `round()` (agreement.cpp:961),
-  250 ms doubled per attempt whatever the value's size; an accept that takes longer to land is abandoned and sent again whole.
-  Release build on build-3: 8 MiB in 88-102 ms, 64 MiB in 4024 ms both runs (rounds 250+500+1000+2000 abandoned, the 4 s round lands).
-  TSan: 64 MiB commits in 96.6 s with the test's waits raised (about 64 s of abandoned rounds, then one accept of about 33 s); with a
-  20 s first round it still fails, as one accept outlasts the 20 s deadline. Reported to the coordinating session with a
-  recommendation (a round bounds an acceptor's silence, not a transfer that is moving: the call's no-progress watch, not the round,
-  ends an accept still sending); nothing changed. The test's 20 s under TSan is a second question once that is settled.
+- **Hosted CI's tsan failure, read and reported, nothing changed:** `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails under
+  TSan from a size-blind round. An accept's wait is `round()` (agreement.cpp:961), 250 ms doubled per attempt whatever the value's
+  size; an accept that takes longer is abandoned and sent again whole. Release on build-3: 64 MiB in 4024 ms (rounds 250+500+1000+2000
+  abandoned). TSan: 96.6 s with the waits raised; a 20 s first round still fails. Recommended to the coordinating session: (a) the round
+  bounds an acceptor's silence, the call's no-progress watch ends an accept still sending; or (b) the round grows with the payload.
+  The test's 20 s under TSan is a second question once that is settled. The check and docs failures are mended (COMPLETED.md).
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
