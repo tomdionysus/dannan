@@ -36,6 +36,10 @@ struct DANNAN_API TransportHooks {
   DeferringHandler serve;
   // A peer heard from directly, its record as it sent it: what a handshake tells a real node.
   std::function<void(const membership::NodeRecord&)> heard;
+  // Whether a peer's record, as its handshake carries it, is admitted: empty to admit, else why
+  // not, as Credentials::admit. A transport with no handshake asks it where one would run, on
+  // each side. Unset: every peer is admitted.
+  std::function<std::string(const membership::NodeRecord&)> admit;
   /// The node's message types, and its no-progress deadline for a call on each lane: what
   /// no_progress_of() asks, so the transport ends a call that makes no progress as Client does.
   std::shared_ptr<const RouteTable> routes;
