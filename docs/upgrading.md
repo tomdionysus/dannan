@@ -25,6 +25,12 @@ that.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
   at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
   which does not know the act, holds it back until it is upgraded, and the act names it.
+- A node tells its callers which requests it still holds, every `cluster.answer_progress_ms` (100 ms), so an
+  acceptor busy on a large value or a slow store is not counted silent at the round. `net::TransportHooks`,
+  `net::SessionLimits` and `net::SessionOptions` gain `answer_progress`. A transport of a program's own that
+  holds a deferred answer may tell its caller the same way, or leave it at 0 and behave as 0.15 did. A rolling
+  upgrade needs nothing: a 0.15 node ignores the report, and a 0.15 answerer's callers cut it at the round as
+  before.
 
 ## To 0.15.0: every node restarts together
 

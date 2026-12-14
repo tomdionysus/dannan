@@ -30,6 +30,16 @@
   for itself, so a peer dead for hours stayed active as long as others repeated its record. Gossip now counts it from its
   record's stamp, never later than now, as a reload already did, and persists that stamp as its last-heard time.
 
+- Fixed, agreement: an acceptor whose own work on a request (decoding a large value, a slow durable keep) outlasted the
+  round looked silent to the caller once the last byte had gone, so the attempt was abandoned and the value sent again;
+  under TSan a 64 MiB change took four attempts. A session now tells the far end, every `cluster.answer_progress_ms`
+  (`SessionLimits::answer_progress`, default 100 ms; 0: never, as a 0.15 node), which of its requests it still holds, in a
+  new core control message `call_progress` (type 34, request id 0); the caller counts each as progress on that call. A
+  0.15 node ignores it and is cut at the round as before, so the wire version stays 3. A prepare's round now bounds an
+  acceptor's silence too, as an accept's does, so one still keeping its promise is not abandoned. A handler held for ever
+  is now ended by the caller's deadline, not its no-progress watch. Changed, ABI: `SessionLimits`, `SessionOptions` and
+  `net::TransportHooks` gain `answer_progress`.
+
 - Fixed, agreement: a value that took longer than an attempt's round to cross a link was abandoned at each round and sent
   again whole, so a large change committed late or not within its deadline, every link moving the whole time. A round now
   bounds an acceptor's silence, not a transfer: accepts and fetches wait for what is left of the deadline, and a peer

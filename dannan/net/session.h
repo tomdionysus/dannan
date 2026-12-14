@@ -22,6 +22,7 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/contract/time_wait.h"
 #include "dannan/export.h"
 #include "dannan/net/assembler.h"
 #include "dannan/net/channel.h"
@@ -106,6 +107,10 @@ struct DANNAN_API SessionLimits {
   size_t max_message_bytes = 128ull * 1024 * 1024;
   // What it queues to send, and how many calls await replies (0.13.0, the audit).
   OutboundLimits outbound;
+  // How often the session tells a caller which of its requests this end still holds unanswered (0.16.0, message::call_progress),
+  // so a caller's no-progress watch counts only silence, never work still under way. Shorter than any watch a caller sets:
+  // the shortest Dannan sets is agree::first_round (250 ms). Zero: never told, as a 0.15 node.
+  std::chrono::milliseconds answer_progress{100};
 };
 
 struct DANNAN_API SessionOptions {
@@ -121,6 +126,8 @@ struct DANNAN_API SessionOptions {
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
   OutboundLimits outbound;
+  // SessionLimits::answer_progress.
+  std::chrono::milliseconds answer_progress{100};
   // For tests, to order the end of a write against what the reader sees (0.13.0): called on
   // the session's strand when a write completes, with the written frame's message type and
   // what goes on from there; the session goes on, back on its strand, when that is called,
@@ -218,6 +225,13 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   void deliver(Frame frame);
   void queue_reply(uint64_t request_id, sched::FrameType frame, Message message);
   void queue_control(MessageType type, uint64_t target);
+  // Telling the far end its requests are still held (0.16.0): armed when one arrives with none
+  // armed; at each tick, one call_progress naming every request not yet fully answered, and
+  // armed again while any is.
+  void arm_progress() DANNAN_REQUIRES(_mutex);
+  void progress_tick();
+  // A call_progress from the far end: each named call of ours still pending has made progress.
+  void progress_reported(const Bytes& payload);
   void kick_writer();
   void write_next();
   // Called on the strand when the connection breaks.
@@ -261,6 +275,7 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   bool _retiring DANNAN_GUARDED_BY(_mutex) = false;
   bool _retire_sent DANNAN_GUARDED_BY(_mutex) = false;
   bool _peer_retired DANNAN_GUARDED_BY(_mutex) = false;
+  std::shared_ptr<contract::TimeWait> _progress_tick DANNAN_GUARDED_BY(_mutex);
 };
 
 // The client's and the server's handshakes on a connected socket. The

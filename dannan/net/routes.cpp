@@ -34,6 +34,7 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::promote_read_ahead, {"promote_read_ahead", both, control_only, false});
   table.add_core(message::promote_foreground, {"promote_foreground", both, control_only, false});
   table.add_core(message::cancel_transfer, {"cancel_transfer", both, control_only, false});
+  table.add_core(message::call_progress, {"call_progress", both, control_only, false});
   // Gossip: speculative work, or control.
   table.add_core(message::telemetry, {"telemetry", control, any, true});
   table.add_core(message::identity_resets, {"identity_resets", control, control_only, false});

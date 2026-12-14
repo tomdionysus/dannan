@@ -264,6 +264,7 @@ void Server::established(const std::shared_ptr<Handshaking>& connection, std::ex
   options.max_incomplete_bytes = _options.session_limits.max_incomplete_bytes;
   options.max_message_bytes = _options.session_limits.max_message_bytes;
   options.outbound = _options.session_limits.outbound;
+  options.answer_progress = _options.session_limits.answer_progress;
   auto established = Session::create(std::move(connection->socket), std::move(session), Role::acceptor, _options.routes, std::move(handlers), options);
   *key = established.get();
   {

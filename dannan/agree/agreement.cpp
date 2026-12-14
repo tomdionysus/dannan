@@ -1063,10 +1063,13 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     outstanding = attempt->recipients().size();
     const auto request = encode(PrepareMessage{space, attempt->prepare(), core->current_fingerprint()});
     for (const auto& node : attempt->recipients())
-      core->send(node, net::message::agree_prepare, request, std::min(round(), promise_life),
-                 [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered) {
-                   asio::post(self->strand, [self, at, node, answer = std::move(answer)] { self->prepared(at, node, answer); });
-                 });
+      // An acceptor still keeping its promise says so (0.16.0): the round bounds only one that moves nothing.
+      core->send(
+          node, net::message::agree_prepare, request, std::min(left(), promise_life),
+          [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered) {
+            asio::post(self->strand, [self, at, node, answer = std::move(answer)] { self->prepared(at, node, answer); });
+          },
+          round());
   }
 
   void prepared(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer) {

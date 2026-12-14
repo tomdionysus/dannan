@@ -123,6 +123,7 @@ void add_node_settings(Reader& reader, std::string_view prefix) {
   add("cluster.observation_ms", Kind::value, "milliseconds between observation windows, 0: none (60000)");
   add("cluster.control_no_progress_ms", Kind::value, "milliseconds a CONTROL call may make no progress, 0: no bound (0)");
   add("cluster.data_no_progress_ms", Kind::value, "milliseconds a DATA call may make no progress, 0: no bound (0)");
+  add("cluster.answer_progress_ms", Kind::value, "milliseconds between telling a caller its request is still held, 0: never (100)");
   add("cluster.max_frame", Kind::value, "bytes in one frame on the wire, 4096 to 4194304 (262144)");
   add("cluster.memory_bytes", Kind::value, "the retained-memory budget (805306368)");
   add("cluster.memory_limit_bytes", Kind::value, "a ceiling on all the node's memory, 0: none (0)");
@@ -210,6 +211,7 @@ NodeConfig node_config(const Settings& settings, const Environment& environment,
   if (const auto value = ms_or_zero("cluster.observation_ms")) out.observation_interval = *value;
   if (const auto value = ms_or_zero("cluster.control_no_progress_ms")) out.control_no_progress = *value;
   if (const auto value = ms_or_zero("cluster.data_no_progress_ms")) out.data_no_progress = *value;
+  if (const auto value = ms_or_zero("cluster.answer_progress_ms")) out.session_limits.answer_progress = *value;
   if (const auto value = ms("cluster.telemetry.floor_ms")) out.telemetry_floor = *value;
   if (const auto value = ms("cluster.telemetry.gossip_ms")) out.telemetry_gossip_every = *value;
   if (const auto value = settings.number("cluster.telemetry.gossip_records", 1, std::numeric_limits<uint32_t>::max()))
