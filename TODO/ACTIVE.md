@@ -68,13 +68,12 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     set; node prepared(): dead_after; cluster.retire_linger_ms, docs/config.md); TransportTraffic::retire_lingers_cut;
     settle() shuts the send side and arms _linger instead of closing; linger_ended counts and closes "retired";
     write_next writes nothing once _send_shut; mark_closed cancels the linger.
-  - Next: a settings test reading cluster.retire_linger_ms (beside config_node_settings_test.cpp:330); the session
-    tests on the stepped clock: the crossing (reply of several fragments with max_frame small, its first fragment's
-    write held; the dialler cancels and finishes; the acceptor's EOF held by on_eof; release: red is the acceptor
-    "Broken pipe"); a peer that never closes (acceptor's notice write and EOF both held) cut at the linger and counted;
-    a wedged handler freed by the cancel (a guard, green on the old code); mixed ends (linger 0 against a linger, both
-    orders: a 0.15 end closes outright, the wire is unchanged). Then red on the old code, green, suite, gates; CHANGELOG;
-    squash; report the audit list and results (TLS: none on peer sessions, raw sealed frames).
+  - Written, unbuilt: the settings test (cluster.retire_linger_ms, config_node_settings_test.cpp:333); Pair takes
+    acceptor_eof and each end's linger; tests ACancelCrossingTheLastReplyMeetsNoClosedReader,
+    APeerThatNeverClosesIsCutAtTheLinger, ACancelStillFreesAWedgedHandlerFromRetirement (a guard, green on the old
+    code), AnOutrightEndAndALingeringEndRetireTogether. build/mutant/notice/session.red.cpp now undoes all three fixes;
+    session.green.cpp is the tree's. Next: red, green, suite, gates; CHANGELOG; squash; report the audit list and
+    results (TLS: none on peer sessions, raw sealed frames).
   - Cores queued in background (claim-board wait, 2 cores): when they come, build and run; release at once after.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
