@@ -47,17 +47,20 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   build/author-rewrite-commit-map.txt maps old to new. Manannan's four detached worktrees of this repository still sit on
   old commits: theirs to move.
 - **The admin kit landed on develop** (5e1fd69e; COMPLETED.md, 2026-12-14), accepted by the coordinating session. Hosted
-  CI run 49352428566 on it was running at 17:55Z: send them its result. Unplaced until a service needs them (agreed):
+  CI run 49352428566 on it failed as expected (the mends below). Unplaced until a service needs them (agreed):
   the node root's own admin server and a config-backed TokenStore.
 - **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
-  coordinating session. Send them the hosted result for 24f7ec48 (5e1fd69e failed, which 24f7ec48 mends).
+  coordinating session. Hosted run 49358464485 on 48e029e0 failed only in release and clang x86-64 and deb on both
+  arches, which 24f7ec48 mends; send them the result of run 49362524056 on 24f7ec48 when it ends.
 - **In hand first: Registers takes a caller's slot function** (the coordinating session's priority order of
   2026-12-14, ahead of the adverts: Mimir 0.3.0's transactions go through Registers with its Valkey-slot shard_of).
   On `feature/registers-slot`: `Registers(..., TxnClock clock = {}, SlotFn slot = slot_of)`; change, read, forget,
   apply and transact place names by it; a slot past the table refuses the call. A forwarded operation carries the
   slot the sender chose (a field of the unreleased 0.16.0 forward), and the member makes it there, since its own
-  facade is a default one. Tests first, red, then green; tell the coordinating session the develop commit.
-- **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), not yet on a branch. Found so far:
+  facade is a default one. Tests and a stub committed (142b18b7); the code, guide and CHANGELOG written, uncommitted.
+  Next: red on the build tree, green, suite, squash onto develop, tell the coordinating session the develop commit.
+- **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
+  written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
   (node_record.cpp:91-98) and `Membership::set_advert` (membership.cpp:195-208); set only through `NodeConfig::roster_limits`,
   no config key and no doc names them. Plan: one `max_advert_bytes` (1 MiB, keys and values summed) replacing both, the
