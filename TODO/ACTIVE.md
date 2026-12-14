@@ -38,9 +38,12 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
-- **Next, in order:** on the coordinating session's answers: order 78 (a or b),
-  order 120, the size-blind round (a or b, below), then the kit, the adverts, (iii), (i) then (ii), (iv), D3. The forced races landed
-  (COMPLETED.md). Waiting on the coordinating session: 78, 120, the round, and the design notes listed under "Waiting".
+- **Next, in order (all answered 2026-12-14, Decisions):** (1) the admin kit note revised with Tir Admin's six refinements, its commit
+  sent to the coordinating session; (2) order 120 (new test red, then line 1121); (3) order 78 (a); (4) the size-blind round (a), on
+  feature/round-progress, then the 20 s TSan deadline checked on the hosted runner; (5) order 114's two follow-ups (parallel exchanges
+  under a setting; gossip back-dates `seen`); (6) the admin kit; (7) the adverts; (8) (iii); (9) (i) then (ii); (10) (iv); (11) D3;
+  the guide's TimeSource lesson with the 0.16.0 docs. Asked: whether founding without a founder (stack item 4) joins 0.16.0, for
+  Manannan, which meanwhile uses a configured genesis set.
 - **Order 78, shown red (2026-12-14):** `Recovery.ASecondMoveLeftUnfinishedIsFinished` on feature/order-78 (9b1bfdbd) fails on the code
   as it is: "slot 0 was not caught up: not committed within the deadline". Cause: `gather()` (agreement.cpp:2013) skips a pending move
   to a set without this node meaning to catch up "under the set it leaves", but the agree_names answer carries only a bool `pending`,
@@ -443,6 +446,31 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The coordinating session's answers of 2026-12-14, all for 0.16.0 unless marked:**
+  - Advert defaults: one `max_advert_bytes` of 1 MiB replaces `max_adverts` and `max_advert_value`; the count is bounded only by the
+    wire's u16; `max_advert_key` stays 256; Fanout's interest bound becomes a matching (iv) setting; the startup check refuses a
+    `max_advert_bytes` above `roster_limits.max_bytes`.
+  - Admin kit note accepted with its four recommendations: SHA-256 over 32 random bytes (a high-entropy token needs no Argon2 and
+    SHA-256 holds post-quantum), per-route step-up in the kit, event streams with no deadline beyond idle, the tool named
+    `dannan-admin`. The note's estimate is dropped (the maintainer's rule: no estimates). Passed to Tir Admin. The kit comes first of
+    the new work.
+  - (iii) digest names: (A), mapped in Agreement at the proposer; listings show the digest form with the decode helper public; a store
+    that must list full names decodes the envelopes of its long names only; the reserved-prefix refusal stands.
+  - (i) piece registers: owned pieces, each keeping its content digest for the read check; no deduplication (nobody needs it, and a sweep
+    without reference counts is the better design); the grace is 1 h as a setting; a write whose deadline exceeds the grace is refused at
+    once, naming the setting to raise.
+  - D3 accepted: a `std::string` piece, 405 for another method; passed to Aonbharr; after the admin kit.
+  - Order 78: (a), the names answer carries the pending set.
+  - Order 120: yes. A test comes from the specification; line 1121 asserted more than `contract/ack_level.h:32` promises. The new test
+    red first, then 1121 changed under the new rule, every other line kept; the commit records that the line misread the contract.
+  - The size-blind round: (a). A round bounds silence; a moving transfer is bounded by its no-progress watch. (b) guesses at a link,
+    the kind of guess refused. The 20 s TSan deadline is checked with the fix in, on the hosted runner, and raised only on evidence.
+  - Order 114's findings: (1) an order: a pass's exchanges run in parallel, bounded by a setting, so one unreachable peer never delays a
+    reachable one; (2) gossip back-dates `seen` from the record, as load() does, with a test that a peer dead for hours is not active
+    through gossip.
+  - The 0.16.0 guide carries dagda-ee's lesson: a deadline handed to a Dannan wait comes from the node's TimeSource, not
+    `contract::Clock::now()`.
 
 - **A guard a whole-node test cannot reach is forced in its own unit test (2026-12-14, Dannan's own).** The restart test's frame
   is kept out by the stop's order before any of the three looks behind it is reached, so taking them out left it green. Rather
