@@ -51,7 +51,7 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   the node root's own admin server and a config-backed TokenStore.
 - **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
   coordinating session. Hosted run 49358464485 on 48e029e0 failed only in release and clang x86-64 and deb on both
-  arches, which 24f7ec48 mends; send them the result of run 49362524056 on 24f7ec48 when it ends.
+  arches, which 24f7ec48 mends; run 49362524056 on it told to them (below).
 - **Landed: Registers takes a caller's slot function** (f741e7bc; COMPLETED.md, 2026-12-14). Develop commit sent
   to the coordinating session for Mimir.
 - **In hand: Registers::names, on `feature/registers-names`.** Tests written
@@ -73,10 +73,12 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   C, transact's fn is never called after done is posted or the facade is destroyed. 0.17.0: D, widen in place
   (TxnChanged::more); E, grouping the acceptor queue (wait for Mimir's M4 measurement). Told whether A or B moves
   the compatibility notes; ruled (Decisions, 2026-12-14).
-- **Hosted CI on 24f7ec48 (run 49362524056) failed only in deb**, told: x86-64 lintian mended on develop (e71eb207);
-  next after names() (Decisions, 2026-12-14), Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478), the acceptor closed
-  "Broken pipe" rather than "retired", a real-socket race of the kind the next test there records; needs a
-  deterministic proof before a fix. The design:
+- **Hosted CI on 24f7ec48 (run 49362524056) failed only in deb**, told: x86-64 lintian mended on develop
+  (e71eb207, accepted). Next after names() (Decisions, 2026-12-14): arm64's
+  Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478) closed the acceptor "Broken pipe"
+  rather than "retired"; its cause, and the next test's, found and forced in deterministic tests, then fixed, before
+  0.16.0 is tagged.
+- **names(), the design:**
   - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
     why; std::optional<ReplicaSet> serving; }` and `Registers::names(Slot, std::optional<Name> after, uint64_t limit,
     deadline, executor, done)`; a limit of 0 throws invalid_argument; a slot past the table refused.
