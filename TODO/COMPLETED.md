@@ -3,6 +3,22 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+
+## 2026-12-14: the history's author rewrite
+
+The maintainer's ruling, through the coordinating session ("Everything - all commits, tags, branches"). git filter-repo with a
+mailmap, the gmail address to Tom Cully <mail@tomcully.com>: 2643 commits (author and committer) and all 39 annotated tags
+(tagger); names and messages kept; dependabot's 4 commits keep their author and GitHub committer and take new ids through
+their parents. 2647 commits in all, every one with a new id and its old tree (2647 of 2647 compared through the map; 156 of
+156 refs). Pushed with the maintainer's approval in this session, atomic and leased on the fetched ids: origin 33 branches
+and 39 tags, the forge 41 branches and 39 tags (its forge-only branches stay so). Local branches, tags and this
+repository's ten worktrees moved (84 refs, none left; reset --keep kept uncommitted work).
+
+Ids cited in these notes before this entry are the pre-rewrite ones: the history was rewritten on 2026-12-14, and
+build/before-author-fix.bundle keeps the old ids; build/author-rewrite-commit-map.txt maps them. Hosted CI ran no run for
+the push (no path changed, so ci.yml's paths-ignore skipped it); run 49298177288 on b5ea978a, whose tree the rewritten
+develop eb2441cc has, passed every job, asan on both architectures and tsan included.
+
 ## Register forwarding, in 0.16.0 (2026-12-14, squashed from feature/register-forwarding)
 
 - Why: the coordinating session, for Manannan: a node outside a slot's set had its register changes refused, so a node
