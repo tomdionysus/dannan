@@ -78,11 +78,8 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   does). Core cannot build a Registers (it wraps Agreement&), so the Agreement gives Core a `forwarded` function at
   construction that runs the op on a Registers(*this, space, time) and answers. The forwarder's call goes through the
   same peer-call port the prepares use: the constructor's `Call call` (agreement.h:444), held by Core.
-  Open with the coordinating session (sent 2026-12-14): moving on at silence can apply a forwarded `set` twice (A
-  committed, its answer lost, B applies it again over a write between); a member's op id cannot reach B. Recommended:
-  every op moves on at a definite refusal; only compare-and-set also at silence (safe by nature); set, clear, forget and
-  transact at silence give `unknown` (at most once); the member's op id memo answers a resend to it. Compare-and-set is
-  built meanwhile.
+  Silence and once-only: decided 2026-12-14 (see Decisions). Forced test added: member A commits a forwarded set, its
+  answer is dropped, the forwarder answers unknown and member B is never asked.
   Registers' local paths to reuse: change() (registers.cpp:335) wraps a closure in an intent-declining Change and runs
   `Agreement::any_change_on`; forget() runs `Agreement::forget_on`; both start through `Call::of` and `Call::start`.
 - **Parked: the admin kit** (resumes after the remedy and forwarding land; branch at f785470b: the core, 36 tests, and the page settings
@@ -586,6 +583,15 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- 2026-12-14: forwarded operations move on to the next member at a definite refusal (not in the set, 403, 404, 501, a
+  connection that never sent); only compare-and-set also moves on at silence. Set, clear, forget and the data transact
+  answer `unknown` at silence (at most once), and the member's op id memo answers a resend to it within the applied
+  window. Reason: moving on at silence would let member B apply a set that silent member A committed, over a write
+  between; a replicated op table is not warranted, since a local set already gives unknown when its round goes silent,
+  and compare-and-set is the tool for a caller that needs to retry. The coordinating session accepted it on two
+  conditions: the docs say which operations move on at silence and point callers who need a safe retry to
+  compare-and-set; and a red-first forced test of a silent set answering unknown without asking member B.
 
 - **2026-12-14: the wedge remedy is a work bound, `cluster.answer_work_ms`, 60 s (the coordinating session, on my
   recommendation).** Reason: the slow legitimate case is one step that cannot report, so a progress callback would stay
