@@ -1317,7 +1317,7 @@ TEST(HttpServer, AWriteItsClientDoesNotTakeEndsAtItsIdle) {
 // piece is never cut off, however long the piece takes.
 TEST(HttpServer, AClientThatKeepsTakingALargePieceIsNotCutOff) {
   // More than the eight steps take with what the kernel holds, so the piece is pending throughout them.
-  const size_t large = 96 * 1024 * 1024;
+  constexpr size_t large = 96 * 1024 * 1024;
   test::SteppedTime time;
   ServerOptions options;
   options.time = &time;
@@ -1328,8 +1328,8 @@ TEST(HttpServer, AClientThatKeepsTakingALargePieceIsNotCutOff) {
   quiet.handler_idle = 0ms;
   router.add(
       Verb::get, "/events",
-      [wrote, large](std::shared_ptr<Exchange> exchange) {
-        exchange->begin(Status::ok, {}, std::nullopt, [wrote, exchange, large](bool) {
+      [wrote](std::shared_ptr<Exchange> exchange) {
+        exchange->begin(Status::ok, {}, std::nullopt, [wrote, exchange](bool) {
           exchange->write(std::string(large, 'x'), [wrote, exchange](bool ok) {
             wrote->set_value(ok);
             exchange->end();
