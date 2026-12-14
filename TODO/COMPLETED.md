@@ -4,6 +4,25 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The admin kit's two mends, in 0.16.0 (2026-12-14, develop 48e029e0, squashed from feature/token-sha3)
+
+- Why: the coordinating session's rulings at the kit's landing. The kit hashed tokens with SHA-256, drift from the
+  design's Q2 (SHA3-256) that the kit note recommended without naming Q2; and q's ASCII-only folding was refused in
+  favour of Unicode simple folding, by a table our own code makes from Unicode's data file, no library.
+- What: `admin/tokens.cpp` refuses a Hash whose `id()` is not SHA3-256 (`check_hash`, in the TokenVerifier and
+  `make_token`, before any entropy is drawn); the config key is `sha3_256`; the root `tools/dannan_admin.cpp` wires
+  `EvpHash(sha3_256)`. `encoding::fold_case` (`dannan/encoding/case_fold.h`): Unicode 17.0.0's C and S foldings,
+  binary search over `case_fold_table.inc`, which `tools/case_fold_table.cpp` writes at build time from
+  `third_party/unicode/CaseFolding.txt` (Unicode License V3, in debian/copyright); a strict UTF-8 decode passes
+  ill-formed bytes through. `admin/lists.cpp`'s `fold()` calls it for q and the text fields.
+- Tests: a SHA-256 digest does not resolve; a verifier on SHA-256 or SHA3-512 is refused; a `sha256` entry is refused;
+  make_token refuses SHA-256 and SHA-512 and draws nothing. Folding: É, the three sigmas, the Kelvin sign, ẞ to ß and
+  not ß to ss, the astral planes, ill-formed bytes, every C and S line of the data file read by the test itself, and
+  every other code point unchanged; `AdminLists.QIgnoresCaseBeyondAscii`.
+- Gates: red, 5 token tests failed on the old code; green, release suite 2201/2201 (2191 + 10), the docs gate
+  (case_fold.h added to it), check-exports 1575 symbols, `ci.sh check`. The Decision for SHA-256 is kept in ACTIVE.md
+  marked withdrawn.
+
 ## The admin kit, in 0.16.0 (2026-12-14, squashed from feature/admin-kit)
 
 - Why: the Tir stack's admin API (`../tir-admin/docs/admin-api.md`, the contract; `2026-12-13-admin-kit-note.md`, the

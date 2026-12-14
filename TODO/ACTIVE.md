@@ -49,12 +49,8 @@ listener, capacity's first part and Mimir's 64 MiB failure.
 - **The admin kit landed on develop** (5e1fd69e; COMPLETED.md, 2026-12-14), accepted by the coordinating session. Hosted
   CI run 49352428566 on it was running at 17:55Z: send them its result. Unplaced until a service needs them (agreed):
   the node root's own admin server and a config-backed TokenStore.
-- **Now, on `feature/token-sha3` (off develop 5e1fd69e), two mends the coordinating session ruled at landing, both
-  done and gated:** the token hash to SHA3-256 (Decisions, 2026-12-14, the withdrawn SHA-256), and `q`'s case
-  folding to Unicode simple folding (`encoding::fold_case`, Decisions, 2026-12-14). Red: 5 token tests failed on
-  the old code. Green: suite 2201/2201 (release; 2191 + 2 token + 7 folding + 1 list), docs gate, check-exports
-  (1575), `ci.sh check`. Next: commit each, push, squash onto develop, record in COMPLETED.md, tell the
-  coordinating session with the hosted CI result.
+- **The kit's two mends landed** (develop 48e029e0; COMPLETED.md): tokens by SHA3-256, q by Unicode simple
+  folding. Tell the coordinating session, with the hosted CI results for 5e1fd69e and 48e029e0.
 - **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
   2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
   listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
