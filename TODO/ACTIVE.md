@@ -36,55 +36,43 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
-Commit and push as required.").**
-- **Next, in order (every question answered 2026-12-14, Decisions):**
-  1. Order 78 landed (develop, 2051 of 2051; COMPLETED.md).
-  2. Order 114's follow-ups landed: gossip-seen (2055) and parallel-exchanges (2056); COMPLETED.md.
-  2a. Order 78's blocked-recovery test landed with founding (COMPLETED.md).
-  3. The size-blind round landed (develop, 2054 of 2054; COMPLETED.md). Hosted tsan (x86-64) on 132e37cd still fails
-     `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (node_test.cpp:3402, 64 MiB "not committed within the deadline", 21 s;
-     log build/ci-tsan-132e.log). Finding, measured 2026-12-14 (TSan probe on build-3, harness cap 150 s, scratch edit since
-     restored): 8 MiB 0.9 s in 1 attempt, 16 MiB 5.5 s in 2, 32 MiB 14.7 s in 3, 64 MiB 75.4 s in 4, none counted silent;
-     throughput would give about 7.5 s. The no-progress watch sees nothing move once the last byte is sent, so an acceptor's
-     own work (decode, keep) that outlasts the round ends the attempt and the value goes again whole. A slow durable store does
-     the same without TSan. Reported to the coordinating session with options: A (recommended) the answering side sends a
-     small progress frame while the handler runs, more often than the shortest round, so silence means only "not answering";
-     B the round watches only delivery; C a size-scaled allowance (not recommended). Waiting on its choice; once given, the red
-     test is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
-  4a. Founding without a founder landed (develop, 2068 of 2068; COMPLETED.md). The section "0.16.0: founding without a founder"
-     below stays as its design. The coordinating session was told of the landing.
-  5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed and settled 2026-12-14; the contract is
-     `../tir-admin/docs/admin-api.md`, read-only). In progress on `feature/admin-kit` (off develop 15f0cbb5): `admin/api.h`, `admin/api.cpp` and 34 tests (`test/admin_api_test.cpp`, both in CMake) are written, uncommitted. 26 tests were seen red against a stub on build-3 (2026-12-14; the deadline test hung, exit 124); the real api.cpp passes all 36 there, and the full suite 2104 of 2104 (release, build-3). Committed and pushed. Next: lists.
-     Shape taken (from reading dannan/http): a new `dannan/admin/` subsystem. Step one is `admin/api.h`: `Verifier` port
-     (`Verdict` resolved, unresolved or failed, with `expires_unix_ms`), `Code` (the contract's table and `own`), `Call` (one
-     request: the exchange, the principal, respond and refuse adding the kit's headers, and begin, write and end for streams),
-     `Api` (add with a full scope string and `RouteOptions`; OPTIONS preflight on each pattern; the fallback answers 404
-     `not_found`; `error_body()` for ServerOptions), `read_json`, `etag_of` (through `crypto::Hash`) and `if_match`. Admin routes
-     set the core's body_limit unbounded, and `read_json` counts and refuses 413 itself, so the answer carries CORS. The wall
-     clock (`contract::WallClock`) serves max_age and a stream's expiry. Tests are a plain listener as in http_server_test, on
-     `test::SteppedTime` and `SteppedWall`, with `crypto::openssl::EvpHash(sha256)`. Then lists (`admin/lists.h`), the fixed
-     routes (`Common`, `DannanRoutes`), streams, OpenAPI, `TokenVerifier`, and the `dannan-admin` tool.
-  6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
-     ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised a316b26f), and the 0.16.0 guide's TimeSource lesson.
-  7. Later: Mimir's "bring a ready store current", the forge-only branches, and LLMS.yaml before any release.
-- **Waiting:** the coordinating session: A, B or C for item 3's finding; The maintainer: the "message too large told as silence" proposal; D12. Mimir:
-  its per-try deadline grows with the value's size (Mimir's own change). No 0.16.0 tag, bump or staging without the coordinating
-  session's fresh yes.
-- **Hosted CI:** develop fails only tsan (x86-64), on the 64 MiB test: item 3's finding, waiting on its remedy. Mimir's 64 MiB failure is landed (d614ba65), the
-  HTTP handler guard (44b496af) and order 114 (866af19b) too; all in COMPLETED.md.
-- **Next, in order:**
-  1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
-     ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
-     the two-certificate listener (CertificatePaths' second pair, header early), then the capacity item below, then the admin
-     kit, its design note to the coordinating session first, then Aonbharr's requests in the ruled order. Nobody's release waits on 0.16.0 (repin-once overruled); Aonbharr's
-     browser fallbacks and the admin kit are the first to need it. No 0.16.0 tag, bump or staging without the coordinating
-     session's fresh yes, and a version is asked for only with new functionality or a need (the maintainer, 2026-12-13).
-     Mimir's need (2026-12-13): local reads after a restart must not be older than what committed while down; it pages catch_up
-     per slot (about 100 s per restart, reads only). A "bring a ready store current" call, or anti-entropy proven to rewrite
-     stale acceptor records, would replace that: planned, so in 0.16.0 unless a descope is proposed and accepted; nothing waits on it.
-     Mimir's store-repair question is answered and settled (2026-12-13): store-wide ready() false, catch_up, ready() true;
-     catch_up installs over what is held; a per-slot ready(Slot) only if Mimir's measured cost warrants asking.
+**In progress, 2026-12-14 (the maintainer, 2026-12-13 and again 2026-12-14: "Continue autonomously, until you need me. Ask
+interactive questions when you need to. Commit and push as required.").** Landed and recorded in COMPLETED.md: order 78 and
+its blocked-recovery test, order 114's follow-ups, the size-blind round, founding without a founder (develop 15f0cbb5, 2068),
+and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
+listener, capacity's first part and Mimir's 64 MiB failure.
+
+- **Now: the admin kit** ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
+  `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit` off develop 15f0cbb5.
+  - Done: the API core (`dannan/admin/api.h`, `api.cpp`, `test/admin_api_test.cpp`, 36 tests; 26 seen red against a stub,
+    the deadline test hung): Verifier port, the error table and `Code::own`, CORS and no-store, the preflight, step-up,
+    `read_json` with its own 413, `etag_of`, If-Match, the deadline and a stream's expiry. Suite 2104 of 2104 (release,
+    build-3). Commit 27395b7d, pushed to origin and the forge.
+  - Next, each test-first: lists (`admin/lists.h`: ListSpec, ListSource, VectorSource, page, the opaque cursor), the fixed
+    routes (`Common`, `DannanRoutes`), event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
+    merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
+    session with the contract questions below.
+- **Then, in order:** the adverts (`max_advert_bytes`; owed to the coordinating session: the node-record advert defaults, 64
+  adverts, 256 B keys, 1 KiB values, justified as bounds no legitimate advert meets, or raised); capacity's rest, (iii) digest
+  names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
+  a316b26f); the 0.16.0 guide's TimeSource lesson; Mimir's "bring a ready store current" (planned for 0.16.0; nothing waits on
+  it; today Mimir pages catch_up per slot after a restart); the forge's eight branches GitHub lacks (feature/audit-batch2,
+  -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a, verify/0.11.0-batch), removed once their
+  content is shown in develop; the forced tests and named orders; LLMS.yaml before any release.
+- **Waiting:**
+  - The coordinating session: A, B or C for the TSan finding. Hosted tsan (x86-64) on develop fails only
+    `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (node_test.cpp:3402). Measured 2026-12-14 under TSan on build-3: 8 MiB
+    0.9 s in 1 attempt, 16 MiB 5.5 s in 2, 32 MiB 14.7 s in 3, 64 MiB 75.4 s in 4. The no-progress watch sees nothing move
+    once the last byte is sent, so an acceptor's own work (decode, keep) that outlasts the round ends the attempt; a slow
+    durable store does the same without TSan. A (recommended): the answering side sends a small progress frame while the
+    handler runs; B: the round watches only delivery; C: a size-scaled allowance (not recommended). Once chosen, the red test
+    is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
+  - The coordinating session, at the kit's landing: whether `<service>:admin` implies the narrower scopes (the kit takes exact
+    match for now), and the core's 500 `internal` code, which the contract's table lacks.
+  - The maintainer: the "message too large told as silence" proposal; D12.
+  - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
+  - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
+- **Capacity's rest, the design (accepted by the coordinating session, 2026-12-13):**
      Required in 0.16.0, accepted by the coordinating session (2026-12-13), after the listener steps and before the admin kit:
      no bound of Dannan's reaches a dependant's users. (i) transact() takes an all-or-nothing transaction of any size: values
      and records over cluster.agree.piece (default 4 MiB) held as content-addressed piece registers in their own slot, a
@@ -98,49 +86,6 @@ Commit and push as required.").**
      slow transaction forced with the stepped clock, repair and a move carrying pieces, a two-node 600 MB EXEC over many
      slots). Cost: two to three weeks for (i)-(ii), about three days for (iii), four to five for (iv). Slots (8192) and
      replicas (64) stay: they do not reach users, and are not a reason elsewhere.
-     Joined to it (the coordinating session, 2026-12-13): http::StaticSite served from disk with a bounded cache, max_files and
-     max_bytes unlimited by default (about two days). Also with it, accepted by the coordinating session 2026-12-13 (red
-     tests at each new edge, CHANGELOG under 0.16.0 as a behaviour change, no per-field limit):
-     `ServerOptions::header_bytes` 16 KiB to 64 KiB and `header_count` 100 to 256 (nginx and Cloudflare 32 KiB, AWS 64 KiB,
-     Go 1 MiB; Aonbharr would otherwise set 32 KiB), about half a day. Owed to the coordinating session: the node-record advert defaults (64
-     adverts, 256 B keys, 1 KiB values) justified as protective bounds no legitimate advert meets, or raised. Kit work for
-     0.16.0 from Tir Admin (tir-admin docs/admin-api.md at 65df4fc (was 794b40c before a history rewrite), "Lists" and "Every request and answer"): server-side
-     sort (fields, `-`, id tie-break, enumerated order) and filter (`filter[f]`, ranges, `q`) over whole lists, cursors that
-     carry them, 400 on unknown fields; a page ceiling setting (1000); request deadline and body bound as settings,
-     overridable per route, imports streamed. A null sorts after every value, ascending or descending, and passes no
-     filter on its field (rtt_ms, absent_for_ms, the member record fields; admin-api.md, "Lists", 2026-12-13). Placed
-     with the admin kit (step 5), after the capacity item.
-  2. The forge is a carbon copy of GitHub (the coordinating session's correction, 2026-12-13: there never was a forge hold). Checked
-     the same day: every GitHub branch and tag is on the forge at the same commit. Dependabot's upload-artifact-7, which GitHub had
-     rebased, was brought level (36b2b1fc) by a force-with-lease on 53468f91 at the maintainer's yes. The forge's eight branches GitHub lacks (feature/audit-batch2, -config, -membership, -supervise, feature/buffer-pool,
-     feature/zlib, pin-c536e4a, verify/0.11.0-batch) go by the branches order: removed once their content is shown in develop.
-  3. The forced tests and named orders (top of this file).
-- **0.16.0, the admin server kit (the coordinating session, 2026-12-13; its plan `2026-12-13-admin-plugins.md`,
-  items 2, 8 and 9 under "Server side"):** the auth port with a node-configured hashed bearer-token adapter (no RSA; Lugh's adapter
-  lives outside Dannan), the error writer, ETag and If-Match, the cursor-page writer, /health and /ready, the manifest and static files,
-  whoami, cluster and node, and the read-only `/api/v1/dannan/` routes `members`, `peers`, `partition`, `clock` (`/agreement`
-  reserved), as written in tir-admin's `docs/admin-api.md` at 5672ba4, under `<service>:read`. The design note goes to the coordinating
-  session before anything is built.
-- **0.16.0, post-quantum where both ends are ours (the maintainer, relayed 2026-12-13: "move all encryption that we control both
-  ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks").** Dannan is already post-quantum-only
-  on every path whose two ends are ours (sessions, custody, the CA, certificates, revocations, its listeners by default). Its one live
-  fallback is `reach.external_ip` (checkip's WebPKI chain, external). To design for 0.16.0: retire it by learning the external address
-  from a capable peer over the session (the dial-back probe's path), the lookup kept only for a node with no such peer; and a
-  `dannan-ca` issue of listener certificates (ML-DSA, DNS names) so our own listeners need no outside CA. The inventory went to the
-  coordinating session, which accepted both items (2026-12-13; the order within 0.16.0 is Dannan's). Forced test for the first: a
-  two-node cluster never calls the lookup; a lone node calls it, with its WARN. The second pairs with the two-certificate listener.
-- **0.16.0, the kit's listener holds two certificates (the coordinating session, 2026-12-13):** an ML-DSA-65 chain for clients whose
-  signature_algorithms offer it, and an ECDSA chain for browsers under a named Relaxation; OpenSSL 3.5 chooses per handshake;
-  X25519MLKEM768 and TLS 1.3 only (tir-admin's admin-api.md, f7f097a). Today `listen::CertificatePaths` and the context take one
-  chain (certificates.cpp:85-88), so this needs a second chain in the server context, reloaded with the first, and the served
-  certificate read after each handshake. The ECDSA one WARNs per handshake that used it (P0, the maintainer: "WARN per connection"),
-  plus a count; its refuse setting is the retirement step. Tests: an ML-DSA-only client gets ML-DSA, an ECDSA-only client gets
-  ECDSA, with refuse set the ECDSA client is refused, and a reload swaps both chains or neither (a failed reload of one leaves both
-  old chains serving). Fits 0.16.0; accepted by the coordinating session; for the design note.
-- **0.16.0, first item (the coordinating session, 2026-12-13):** SimNetwork (`dannan/test/fixtures/sim/nodes.h`) holds and releases by
-  message type, requests and answers separately, released in send order. Mimir's six network orders (its 0.2.4) and this project's own
-  forced orders wait on it. Mimir is told it comes in 0.16.0. Then (the coordinating session, 2026-12-13): SteppedTime lets a test
-  wait, with a deadline, for its watcher count to reach n, a condition and not a poll. Both done (COMPLETED.md).
 
 **Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
 "Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
