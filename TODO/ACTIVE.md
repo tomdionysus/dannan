@@ -67,9 +67,10 @@ listener, capacity's first part and Mimir's 64 MiB failure.
 - **In hand: A, the guarded change, on `feature/guarded-change`.** The ask and rulings are in
   TODO/2026-12-13-0.16.0-design.md section 5. Reading done so far: Registers (registers.h:130-216), Outcome
   (agreement.h:139), adverts (agreement.h:414-423: a protocol feature is a node advert, as notice_advert; the
-  `Advertises` capability is the space owner's), wire.h's Prepare/Accept messages (wire.h:158-171). Next: read the
-  acceptor's prepare and accept rules in agreement.cpp and caspaxos.h, settle where a guard is carried and checked,
-  write the tests (red first), then the code. Tell the coordinating session each landing commit for Mimir.
+  `Advertises` capability is the space owner's), wire.h's Prepare/Accept messages (wire.h:158-171). The protocol is settled in the design note
+  ("The protocol"). Next: the acceptor's rules (caspaxos.cpp, the Step functions after caspaxos.h:249) and the
+  proposer's Attempt (caspaxos.h:460-628), the wire (wire.cpp), Agreement's change/transact plumbing, Registers;
+  tests first, red, then the code. Tell the coordinating session each landing commit for Mimir.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
   in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
