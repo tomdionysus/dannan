@@ -387,9 +387,12 @@ class DANNAN_API Agreement {
   struct Transacting;
 
  public:
-  /// The way to call a peer: the reply's payload, or nothing and why. Told once.
+  /// The way to call a peer: the reply's payload, or nothing and why. Told once. `deadline` is the most the
+  /// call may take; `silence`, when not zero, how long it may go with nothing moving either way (no byte of the
+  /// request or the answer) before the peer counts as silent: a round bounds an acceptor's silence, not the time
+  /// a large value takes to cross.
   using Call = std::function<void(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-                                  std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
+                                  std::chrono::milliseconds silence, std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
   /// Whether a node advertises `capability` (a space's owner's).
   using Advertises = std::function<bool(const identity::NodeId& node, const std::string& capability)>;
   /// Runs `task` once `after` has passed on the injected time: retries' backoff and the deadline.

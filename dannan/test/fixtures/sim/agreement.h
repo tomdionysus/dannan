@@ -369,9 +369,10 @@ class Cluster {
     for (auto& byte : epoch.bytes) byte = static_cast<uint8_t>(_world.random.next());
     node.agreement = std::make_unique<agree::Agreement>(
         _world.io.get_executor(), node.id, epoch, agree::Agreement::Table{node.slots, _genesis},
-        [this, i](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
+        [this, i](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
                   std::function<void(std::optional<net::Bytes>, std::string)> done) {
-          send(i, index(to), type, std::move(payload), deadline, std::move(done));
+          // Nothing here moves byte by byte: a message arrives whole or not at all, so silence is time without the answer.
+          send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done));
         },
         [](const identity::NodeId&, const std::string&) { return true; }, &_time,
         [this](std::chrono::milliseconds after, std::function<void()> task) { _world.after(static_cast<uint64_t>(after.count()), std::move(task)); },
