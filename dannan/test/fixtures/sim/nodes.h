@@ -173,6 +173,12 @@ class SimNetwork {
   // How long a ping may go unanswered before its route is closed, as the real client's health pass
   // closes a route whose probe misses its deadline: the nodes' dead_after.
   uint64_t dead_after_ms = 2000;
+  // Every link's byte rate: a message's leg takes its size over this rate on top of its drawn delay, and a call's no-progress
+  // watch starts once its request is sent, as the real client counts idleness from the last byte moved. Zero: no rate, a
+  // message of any size takes only its delay, and a seed replays as before. Links share nothing: two messages on one link
+  // each move at the full rate, queued behind each other only where NetworkFaults::in_order keeps their order.
+  uint64_t bytes_per_ms = 0;
+  uint64_t transfer_ms(size_t bytes) const { return bytes_per_ms ? (bytes + bytes_per_ms - 1) / bytes_per_ms : 0; }
 
   // The port node `index` listens on; its transport, made by the node through NodeConfig.
   static uint16_t port_of(size_t index) noexcept { return static_cast<uint16_t>(20000 + index); }
@@ -268,8 +274,8 @@ class SimNetwork {
   // The delay on the link `from` to `to`: with NetworkFaults::in_order, never so short that this
   // message arrives before one sent earlier on the link (the world runs events due at one time
   // in the order they were scheduled).
-  uint64_t delay(size_t from, size_t to) {
-    const auto drawn = delay();
+  uint64_t delay(size_t from, size_t to, size_t bytes = 0) {
+    const auto drawn = delay() + transfer_ms(bytes);
     if (!_faults.in_order) return drawn;
     const auto now = _world.now_ms();
     auto& last = _due[{from, to}];
@@ -351,12 +357,13 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
   // The reply goes to this transport, not to whoever holds its index by then: a node restarted
   // there is another node, and this one, and what its calls complete into, may be gone.
   const std::weak_ptr<SimTransport> self = weak_from_this();
-  // Unwatched, nothing is scheduled: a seed's events stay as they were.
+  // Watched from when the request is sent; unwatched, nothing is scheduled: a seed's events stay as they were.
+  const auto sending = to ? network.transfer_ms(payload.size()) : 0;
   if (no_progress.count() > 0) {
     std::string why = "RPC made no progress for " + std::to_string(no_progress.count()) + " ms (" + sched::frame_type_name(frame) +
                       ") peer=" + (to ? identity::to_string(network.id_at(*to)).substr(0, 12) : std::string("unknown")) +
                       " message=" + _hooks.routes->name(type) + " age_ms=" + std::to_string(no_progress.count()) + "; cancelled for retry";
-    network.world().after(static_cast<uint64_t>(no_progress.count()), [executor, done, once, self, why = std::move(why)]() mutable {
+    network.world().after(sending + static_cast<uint64_t>(no_progress.count()), [executor, done, once, self, why = std::move(why)]() mutable {
       const auto caller = self.lock();
       if (!caller || !caller->calling() || *once) return;
       *once = true;
@@ -386,12 +393,12 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
         };
         if (network.held_back(type, SimNetwork::Leg::answer, to, from, back)) return;
         if (network.lost(to, from)) return;
-        network.world().after(network.delay(to, from), std::move(back));
+        network.world().after(network.delay(to, from, answered->payload.size()), std::move(back));
       });
     };
     if (network.held_back(type, SimNetwork::Leg::request, from, *to, arrive)) continue;
     if (network.lost(from, *to)) continue;
-    network.world().after(network.delay(from, *to), std::move(arrive));
+    network.world().after(network.delay(from, *to, payload.size()), std::move(arrive));
   }
   return handle;
 }
@@ -449,7 +456,7 @@ inline bool SimTransport::send(const identity::NodeId& peer, net::Lane, const ne
     };
     if (network.held_back(message.type, SimNetwork::Leg::request, from, *to, arrive)) continue;
     if (network.lost(from, *to)) continue;
-    network.world().after(network.delay(from, *to), std::move(arrive));
+    network.world().after(network.delay(from, *to, message.payload.size()), std::move(arrive));
   }
   return true;
 }
