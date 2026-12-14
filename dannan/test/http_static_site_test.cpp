@@ -69,7 +69,9 @@ struct Site {
   std::unique_ptr<listen::StreamListener> listener;
   std::unique_ptr<Server> server;
 
-  explicit Site(StaticSiteOptions options, const std::string& mount = "/", const std::function<void(const std::filesystem::path&)>& more = {}) {
+  // With `extra`, every path is answered through answer(exchange, path, extra), for GET, HEAD and POST.
+  explicit Site(StaticSiteOptions options, const std::string& mount = "/", const std::function<void(const std::filesystem::path&)>& more = {},
+                std::optional<Headers> extra = {}) {
     write_file(dir.path() / "index.html", "<html>home</html>");
     write_file(dir.path() / "assets" / "app.3f2a.js", "console.log(1)");
     write_file(dir.path() / "docs" / "index.html", "<html>docs</html>");
@@ -78,7 +80,15 @@ struct Site {
     options.root = dir.path();
     site.emplace(std::move(options), files);
     Router router;
-    site->add_routes(router, mount);
+    if (extra) {
+      const auto handler = [this, extra = *extra](std::shared_ptr<Exchange> exchange) {
+        const auto found = exchange->parameters().find("path");
+        site->answer(exchange, "/" + (found == exchange->parameters().end() ? std::string() : found->second), extra);
+      };
+      for (const auto verb : {Verb::get, Verb::head, Verb::post}) router.add(verb, "/{path...}", handler);
+    } else {
+      site->add_routes(router, mount);
+    }
     listen::ListenerConfig config;
     config.name = "site";
     config.host = "127.0.0.1";
@@ -137,6 +147,54 @@ TEST(StaticSite, ServesFilesWithTheirTypesAndADirectorysIndex) {
   const auto head = site.ask("/", {}, "HEAD");
   EXPECT_EQ(head.result(), Status::ok);
   EXPECT_EQ(head[bhttp::field::content_length], "17");
+}
+
+// A host adding its own fields (the admin kit's CORS and Vary on its module) gets them on every answer the
+// site gives: a file, its head, a 304, a 404, a 405, a streamed file and a 500, none of them dropped, and a
+// field it repeats stays repeated.
+TEST(StaticSite, AnAnswerGivenExtraFieldsCarriesThemWhateverItsStatus) {
+  Headers extra;
+  extra.set(bhttp::field::vary, "Origin");
+  extra.insert(bhttp::field::vary, "Accept-Encoding");
+  extra.set(bhttp::field::access_control_allow_origin, "https://console.example");
+  StaticSiteOptions options;
+  options.cache_file_bytes = 8;
+  Site site(
+      options, "/",
+      [](const std::filesystem::path& root) {
+        write_file(root / "big.txt", pattern(100));
+        write_file(root / "tiny.txt", "tiny");
+      },
+      extra);
+  const auto carries = [](const bhttp::response<bhttp::string_body>& answer) {
+    return answer.count(bhttp::field::vary) == 2 && answer[bhttp::field::vary] == "Origin" &&
+           answer[bhttp::field::access_control_allow_origin] == "https://console.example";
+  };
+  const auto file = site.ask("/data.bin");
+  EXPECT_EQ(file.result(), Status::ok);
+  EXPECT_EQ(file.body(), "raw");
+  EXPECT_TRUE(carries(file));
+  EXPECT_FALSE(file[bhttp::field::etag].empty());
+  const auto head = site.ask("/data.bin", {}, "HEAD");
+  EXPECT_EQ(head.result(), Status::ok);
+  EXPECT_TRUE(carries(head));
+  const auto unchanged = site.ask("/data.bin", "If-None-Match: " + std::string(file[bhttp::field::etag]) + "\r\n");
+  EXPECT_EQ(unchanged.result(), Status::not_modified);
+  EXPECT_TRUE(carries(unchanged));
+  const auto missing = site.ask("/missing");
+  EXPECT_EQ(missing.result(), Status::not_found);
+  EXPECT_TRUE(carries(missing));
+  const auto refused = site.ask("/data.bin", "Content-Length: 0\r\n", "POST");
+  EXPECT_EQ(refused.result(), Status::method_not_allowed);
+  EXPECT_TRUE(carries(refused));
+  const auto streamed = site.ask("/big.txt");
+  EXPECT_EQ(streamed.result(), Status::ok);
+  EXPECT_EQ(streamed.body(), pattern(100));
+  EXPECT_TRUE(carries(streamed));
+  site.files.arm({.under = site.dir.path() / "tiny.txt", .operations = storage::reading_files, .code = EIO});
+  const auto failed = site.ask("/tiny.txt");
+  EXPECT_EQ(failed.result(), Status::internal_server_error);
+  EXPECT_TRUE(carries(failed));
 }
 
 TEST(StaticSite, AStrongEtagAnswers304) {
