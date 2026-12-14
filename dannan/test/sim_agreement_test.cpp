@@ -1115,10 +1115,11 @@ TEST(Durability, EachLevelIsExcusedOnlyByWhatLosesIt) {
   const std::vector<Fault> three{{30, "kill", {0, 1, 2}, {}}};
   EXPECT_TRUE(loss_excused(three, AckLevel::decided, 10, 15, 0, 5));
   EXPECT_FALSE(loss_excused(three, AckLevel::replicated, 10, 15, 0, 5));
-  // One of them synced after the answer: a majority no longer lost it.
+  // One of them synced after the answer: the two unsynced may be two of the three that held it, so a
+  // majority (order 120: this line read "a majority no longer lost it", misreading the contract).
   std::vector<Fault> synced = three;
   synced.insert(synced.begin(), Fault{20, "sync", {1}, {}});
-  EXPECT_FALSE(loss_excused(synced, AckLevel::decided, 10, 15, 0, 5));
+  EXPECT_TRUE(loss_excused(synced, AckLevel::decided, 10, 15, 0, 5));
   // A sync before the answer may not hold the write: it does not count.
   std::vector<Fault> early = three;
   early.insert(early.begin(), Fault{12, "sync", {1}, {}});
