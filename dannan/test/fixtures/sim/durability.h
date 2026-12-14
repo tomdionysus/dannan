@@ -28,7 +28,8 @@ enum class AckLevel : uint8_t {
   // On its node's disk: lost only with that disk.
   persisted,
   // Chosen by a majority, each holding it in memory and syncing later: lost only if a majority
-  // stopped together, none of them having synced since.
+  // lost power together (contract/ack_level.h), enough of them unsynced since that the copies
+  // left may miss a majority.
   decided,
   // On a majority's disks: lost only with a majority's disks.
   replicated,
@@ -55,9 +56,11 @@ inline bool loss_excused(const std::vector<Fault>& faults, AckLevel level, uint6
       return wiped.contains(node);
     case AckLevel::decided:
       if (wiped.size() >= majority) return true;
-      // One kill of nodes together, enough of which had not synced since the write.
+      // One kill of at least a majority together, enough of which had not synced since the answer:
+      // the write is on some majority of m, and with u of it gone the m - u left meet every majority
+      // only while m - u > n - m, so u >= 2m - n may lose it.
       for (const auto& kill : faults) {
-        if (!after(kill) || kill.kind != "kill") continue;
+        if (!after(kill) || kill.kind != "kill" || kill.nodes.size() < majority) continue;
         size_t unsynced = 0;
         for (const auto killed : kill.nodes) {
           const bool synced = std::any_of(faults.begin(), faults.end(), [&](const Fault& sync) {
@@ -66,7 +69,7 @@ inline bool loss_excused(const std::vector<Fault>& faults, AckLevel level, uint6
           // A wiped node's sync is gone with its disk.
           if (!synced || wiped.contains(killed)) ++unsynced;
         }
-        if (unsynced >= majority) return true;
+        if (unsynced >= 2 * majority - nodes) return true;
       }
       return false;
     case AckLevel::replicated:
