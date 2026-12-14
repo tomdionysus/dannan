@@ -8,8 +8,8 @@
 #include "dannan/admin/tokens.h"
 
 #include <boost/asio/post.hpp>
-#include <set>
 #include <stdexcept>
+#include <unordered_set>
 
 #include "dannan/crypto/algorithm.h"
 #include "dannan/encoding/base.h"
@@ -108,13 +108,15 @@ TokenVerifier::TokenVerifier(TokenStore& store, const crypto::Hash& sha3_256) : 
 
 void TokenVerifier::reload() {
   auto tokens = std::make_shared<std::vector<Token>>(_store.tokens());
-  std::set<crypto::Bytes> digests;
+  // Unordered: GCC 14 at -O3 on x86-64 warns falsely (stringop-overread) on a set of byte vectors' compare.
+  std::unordered_set<std::string> digests;
   for (const auto& token : *tokens) {
     if (token.subject.empty()) throw std::invalid_argument("a configured token has no subject");
     if (token.digest.size() != _hash.size())
       throw std::invalid_argument("the token for " + token.subject + " has a digest of " + std::to_string(token.digest.size()) + " bytes, not " +
                                   std::to_string(_hash.size()));
-    if (!digests.insert(token.digest).second) throw std::invalid_argument("the token for " + token.subject + " is configured twice");
+    if (!digests.emplace(token.digest.begin(), token.digest.end()).second)
+      throw std::invalid_argument("the token for " + token.subject + " is configured twice");
   }
   contract::Lock lock(_mutex);
   _tokens = std::move(tokens);
