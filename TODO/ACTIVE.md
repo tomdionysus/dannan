@@ -65,11 +65,23 @@ Commit and push as required.").**
   Then (feature/order-114 head): 10 s of world time after the drop, still dropped, before reopening; green, and still green with
   `membership_step` active-only, both 87 ms. Check first that the edit reaches the binary (libdannan rebuilt; log a line in
   membership_next), then look at the transport's inbound accept and `observe(record, direct)` from a handshake.
+  Found: `SimTransport` pinged its routes for ever and never closed a silent one (fixtures/sim/nodes.h ping_later), where the real
+  client's health pass closes a route whose probe misses `dead_after` (client.cpp:1647); so the 1-2 route outlived the cut. The fixture
+  now closes a route silent for a whole ping window (feature/order-114, not yet built). Next: green with it, red with
+  `membership_step` active-only, and the sim suites unchanged.
 - **Hosted CI on develop 2c365616 (run 49177692727) failed three jobs; findings, nothing changed yet:** (1) check (x86-64):
   `dannan/storage/faulting_file_system.cpp:54:88` is not clang-formatted; (2) docs (x86-64): Doxygen, warnings as errors, finds
   `agree::Unanswered`'s two constructors and `why` undocumented (agree/agreement.h:48-53); (3) tsan (x86-64): one test,
   `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (21 s), fails under TSan. (1) and (2) are mechanical; (3) is read before mending
   (whether its budget is world time or real time under TSan's slowdown), reproduced in debian:trixie first.
+  (1) and (2) mended on develop 93f7ec45 (check and docs steps passed on build-3 with trixie's clang-format 19.1.7 and Doxygen 1.9.8).
+  (3) reproduced on build-3's TSan build, twice, and read: a size-blind round. An accept's wait is `round()` (agreement.cpp:961),
+  250 ms doubled per attempt whatever the value's size; an accept that takes longer to land is abandoned and sent again whole.
+  Release build on build-3: 8 MiB in 88-102 ms, 64 MiB in 4024 ms both runs (rounds 250+500+1000+2000 abandoned, the 4 s round lands).
+  TSan: 64 MiB commits in 96.6 s with the test's waits raised (about 64 s of abandoned rounds, then one accept of about 33 s); with a
+  20 s first round it still fails, as one accept outlasts the 20 s deadline. Reported to the coordinating session with a
+  recommendation (a round bounds an acceptor's silence, not a transfer that is moving: the call's no-progress watch, not the round,
+  ends an accept still sending); nothing changed. The test's 20 s under TSan is a second question once that is settled.
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
