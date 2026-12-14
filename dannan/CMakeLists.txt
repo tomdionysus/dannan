@@ -62,6 +62,7 @@ add_library(dannan SHARED
   reach/paths.cpp
   reach/upnp.cpp
   agree/agreement.cpp
+  agree/founding.cpp
   agree/caspaxos.cpp
   agree/memory_store.cpp
   agree/operations.cpp

@@ -64,8 +64,10 @@ Commit and push as required.").**
      the fingerprint under a leaf mutex `founding` in Core; the three table refusals defer once through `defer_unknown`);
      `Context::founding()`; and the Node's wiring (`_founding` after `_agreement`; admit through `Founding::admit`; found_*
      served deferred; `heard()` from `topology_changed`; `stop()` early in Node::stop, `start()` at the end of Node::start).
-     Next: `dannan/agree/founding.cpp` (encodings in full, the act and the acceptor as stubs) and the CMake entry, then
-     `dannan/test/sim_founding_test.cpp` (the ten tests), seen red on build-3, then the implementation.
+     `dannan/agree/founding.cpp` is written (not yet committed): the encodings, both stores, `admit` and `table` in full; the
+     act (`found` posts not-founded), the acceptor (`serve` answers 501) and adoption (`fetch_from` posts `then`) are stubs.
+     It is in the library's CMake sources, and a compile check is running on build-3. Next: `dannan/test/sim_founding_test.cpp`
+     (the ten tests), seen red on build-3, then the implementation.
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
