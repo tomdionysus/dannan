@@ -65,13 +65,12 @@ Commit and push as required.").**
      `Context::founding()`; and the Node's wiring (`_founding` after `_agreement`; admit through `Founding::admit`; found_*
      served deferred; `heard()` from `topology_changed`; `stop()` early in Node::stop, `start()` at the end of Node::start).
      `dannan/agree/founding.cpp` (9ccc949f): the encodings, both stores, `admit` and `table` in full; the act (`found` posts
-     not-founded), the acceptor (`serve` answers 501) and adoption (`fetch_from` posts `then`) are stubs. Written since, not yet
-     committed: `dannan/test/sim_founding_test.cpp` (the ten tests, 11 TESTs: test 9 is two, test 5 is `Founding.*` with a fake
-     Call through a `Holders` struct) in dannan/test/CMakeLists.txt; agreement.cpp's `defer_unknown` parameter renamed `asked`
-     (-Wshadow broke the build); node.cpp's `founding.fresh` draws from `config.fresh_id` when set, so a sim run replays. A
-     rebuild of `dannan_tests` is running on build-3 (claim "main", 2 cores, held). Next: fix compile errors, see the 11 red,
-     release the claim, commit, then implement to the "Implementation shape" below, then land (step 5 of the summary order:
-     merge develop, full suite, CHANGELOG, upgrading.md, guide/founding.md, squash, COMPLETED.md).
+     not-founded), the acceptor (`serve` answers 501) and adoption (`fetch_from` posts `then`) are stubs. 0b25e2ca:
+     `dannan/test/sim_founding_test.cpp` (the ten tests, 11 TESTs: test 9 is two, test 5 is `Founding.*` with a fake Call
+     through a `Holders` struct, which uses the sim's concrete `Time`); `defer_unknown`'s parameter renamed `asked`; node.cpp's
+     `founding.fresh` draws from `config.fresh_id` when set. Next: see the 11 red on build-3, implement the act, the acceptor
+     and adoption to the "Implementation shape" below until they pass, then land (merge develop, full suite, CHANGELOG,
+     upgrading.md, guide/founding.md, squash, COMPLETED.md).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3

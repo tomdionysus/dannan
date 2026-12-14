@@ -287,9 +287,9 @@ TEST(SimFounding, ARestartKeepsTheRecordAndAConfiguredSetBesideItIsRefused) {
 
 // A fake peer set for one Founding: each holder answers a fetch with the record the test gives it.
 struct Holders {
-  explicit Holders(World& world) : world(world) {}
+  explicit Holders(World& in) : world(in) {}
   World& world;
-  WorldClock clock{world};
+  Time clock{world};
   std::map<identity::NodeId, Genesis> answers;
   std::vector<std::pair<identity::NodeId, net::Bytes>> adverts;
   std::vector<identity::NodeId> asked;
