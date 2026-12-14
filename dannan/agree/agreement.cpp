@@ -726,11 +726,13 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (auto now = serve(self, net::Message{type, std::move(payload), {}}, told)) told(std::move(*now));
   }
 
-  void send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done) {
+  // `silence`: how long the call may move nothing before the peer counts as silent; zero, only the deadline.
+  void send(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, Reply done,
+            std::chrono::milliseconds silence = {}) {
     contract::ReadLock lock(lifetime);
     if (closed) return done(std::nullopt, "the node is stopping");
     if (to == self) return serve_local(type, std::move(payload), std::move(done));
-    call(to, type, std::move(payload), deadline, std::move(done));
+    call(to, type, std::move(payload), deadline, silence, std::move(done));
   }
 
   // The inline bound for notices this node sends (agree.notice_inline), and the most it sends or
@@ -1095,10 +1097,13 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     const auto& prepare = attempt->prepare();
     const auto request =
         encode(FetchMessage{space, prepare.set, slot, fetching->key, fetching->ballot, fetching->value.size(), core->fingerprint, fetching->since, prepare.to});
-    core->send(fetching->holders[fetching->holder], net::message::agree_fetch, request, round(),
-               [self = shared_from_this(), at = generation, fetching](std::optional<net::Bytes> answer, Unanswered) {
-                 asio::post(self->strand, [self, at, fetching, answer = std::move(answer)] { self->fetched_piece(at, fetching, answer); });
-               });
+    // A value moving back is no silence: the round bounds only a holder that moves nothing.
+    core->send(
+        fetching->holders[fetching->holder], net::message::agree_fetch, request, left(),
+        [self = shared_from_this(), at = generation, fetching](std::optional<net::Bytes> answer, Unanswered) {
+          asio::post(self->strand, [self, at, fetching, answer = std::move(answer)] { self->fetched_piece(at, fetching, answer); });
+        },
+        round());
   }
 
   void fetched_piece(uint64_t at, const std::shared_ptr<Fetching>& fetching, const std::optional<net::Bytes>& answer) {
@@ -1175,13 +1180,17 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   // `made_by` is the generation whose accept it is, which its answer is given to.
   void send_accept_to(const identity::NodeId& to, net::Bytes request, uint64_t made_by) {
-    core->send(to, net::message::agree_accept, std::move(request), round(),
-               [self = shared_from_this(), at = made_by, to](std::optional<net::Bytes> replied, Unanswered unanswered) {
-                 asio::post(self->strand, [self, at, to, replied = std::move(replied), unanswered = std::move(unanswered)] {
-                   if (!replied && unanswered.standing) self->refused_for_good(at, to, std::move(unanswered.why));
-                   self->accepted(at, to, replied);
-                 });
-               });
+    // A value still crossing is no silence: the round bounds only an acceptor that moves nothing, so a value
+    // that takes longer than a round to send is not abandoned and sent again whole at each one.
+    core->send(
+        to, net::message::agree_accept, std::move(request), left(),
+        [self = shared_from_this(), at = made_by, to](std::optional<net::Bytes> replied, Unanswered unanswered) {
+          asio::post(self->strand, [self, at, to, replied = std::move(replied), unanswered = std::move(unanswered)] {
+            if (!replied && unanswered.standing) self->refused_for_good(at, to, std::move(unanswered.why));
+            self->accepted(at, to, replied);
+          });
+        },
+        round());
   }
 
   // `node` will never take generation `at`'s accept: it is larger than the node will queue, and every retry is
