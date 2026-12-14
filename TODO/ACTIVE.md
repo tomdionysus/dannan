@@ -52,7 +52,9 @@ Commit and push as required.").**
      order 78's test left, a lost mover that never comes back so only one of the set the move leaves is up beside the wiped node.
      The recovery neither finishes the move nor catches up, installs nothing, and reports what it waits on ("1 of the 2 replicas
      needed answered for its names"), as founding's blocked act does. Seen red with the pager's `enough()` rule taken out.
-  3. In progress: the size-blind round (a), change 373b3a70 on feature/round-progress, building on build-3 (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
+  3. In progress: the size-blind round (a), change 373b3a70 on feature/round-progress, building on build-3 (still to add: the
+     counter-case, an acceptor that stops moving cut off at the round; the repin note for Mimir and Manannan; the red line to the
+     coordinating session) (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
      `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
      (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
@@ -506,6 +508,14 @@ once they are on apt.
 
 ## Decisions
 
+- **The round bounds silence, not a transfer (2026-12-14, accepted by the coordinating session):** `agree::Agreement::Call` takes a
+  `silence` after `deadline`; accepts and fetches go with what is left of the deadline and the round as silence, mapped by the node to
+  `CallWatch::no_progress`; prepares carry no value and are unchanged. An ABI change inside 0.16.0, listed in the repin notes for
+  Agreement's callers (Mimir, Manannan). Conditions: the red test runs a value still crossing when the round runs out (the SimNodes
+  test does, on SimNetwork's byte rate), plus the counter-case that an acceptor that stops moving is still cut off at the round; the
+  red line goes to the coordinating session. Order kept: the round before 114's follow-ups, since neither is needed for it.
+- **Order 78's test change (2026-12-14, accepted):** the lost mover comes back before the recovery; the shape it left (one of the set
+  left up) gets its own test, the recovery blocked and reporting what it waits on (Resume here 2a).
 - **Order 114's follow-ups, shapes taken 2026-12-14 (this session; the coordinating session may overrule):** `exchange_parallel`
   defaults to 32, a bound no ordinary cluster's pass meets, so it protects only against a huge roster's burst of roster replies (a
   real limit, no nanny), and 1 gives back one peer at a time; 0 is refused, as a pass needs one. A pass still ends with its slowest
