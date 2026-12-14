@@ -219,23 +219,35 @@ void StaticSite::reload() {
   _shared->listing = std::move(listing);
 }
 
-void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const {
+void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const { answer(exchange, path, Headers{}); }
+
+void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path, const Headers& extra) const {
   auto& shared = *_shared;
+  // The host's fields replace any of the same name the site set; a field it repeats is kept repeated.
+  const auto with_extra = [&extra](Headers headers) {
+    for (const auto& field : extra) headers.erase(field.name_string());
+    for (const auto& field : extra) headers.insert(field.name_string(), field.value());
+    return headers;
+  };
+  const auto respond = [&](Response response) {
+    response.headers = with_extra(std::move(response.headers));
+    exchange->respond(std::move(response));
+  };
   const auto method = exchange->head().method();
   if (method != Verb::get && method != Verb::head) {
     Response refused;
     refused.status = Status::method_not_allowed;
     refused.headers.set(bhttp::field::allow, "GET, HEAD");
-    return exchange->respond(std::move(refused));
+    return respond(std::move(refused));
   }
   const auto found = shared.find(path);
-  if (!found) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
+  if (!found) return respond(plain(Status::not_found, "nothing is here\n"));
   const auto& [name, type] = *found;
   const auto file_path = shared.options.root / name.substr(1);
   const auto stat = shared.files.stat(file_path);
-  if (!stat && stat.error().kind == storage::ErrorClass::absent) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
-  if (!stat) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
-  if (stat.value().type != storage::EntryType::file) return exchange->respond(plain(Status::not_found, "nothing is here\n"));
+  if (!stat && stat.error().kind == storage::ErrorClass::absent) return respond(plain(Status::not_found, "nothing is here\n"));
+  if (!stat) return respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+  if (stat.value().type != storage::EntryType::file) return respond(plain(Status::not_found, "nothing is here\n"));
   const auto& entry = stat.value();
 
   const auto tag = name + "\n" + std::to_string(entry.size) + "\n" + std::to_string(entry.modified_ns);
@@ -249,12 +261,12 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
   const std::string_view asked = exchange->head()[bhttp::field::if_none_match];
   if (!asked.empty() && (asked == "*" || asked.find(etag) != std::string_view::npos)) {
     response.status = Status::not_modified;
-    return exchange->respond(std::move(response));
+    return respond(std::move(response));
   }
   response.headers.set(bhttp::field::content_type, type);
 
   if (method == Verb::head)
-    return exchange->begin(Status::ok, std::move(response.headers), entry.size, [exchange](bool ok) {
+    return exchange->begin(Status::ok, with_extra(std::move(response.headers)), entry.size, [exchange](bool ok) {
       if (ok) exchange->end();
     });
 
@@ -262,25 +274,25 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
     auto body = shared.cached(name, entry);
     if (!body) {
       auto opened = shared.files.open(file_path, storage::OpenMode::reading());
-      if (!opened) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+      if (!opened) return respond(plain(Status::internal_server_error, "the file cannot be read\n"));
       std::string read_body(static_cast<size_t>(entry.size), '\0');
       size_t at = 0;
       while (at < read_body.size()) {
         const auto read = opened.value()->read_at(at, std::span(reinterpret_cast<uint8_t*>(read_body.data() + at), read_body.size() - at));
-        if (!read || read.value() == 0) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+        if (!read || read.value() == 0) return respond(plain(Status::internal_server_error, "the file cannot be read\n"));
         at += read.value();
       }
       body = std::make_shared<const std::string>(std::move(read_body));
       shared.keep(name, entry, body);
     }
     response.body = *body;
-    return exchange->respond(std::move(response));
+    return respond(std::move(response));
   }
 
   auto opened = shared.files.open(file_path, storage::OpenMode::reading());
-  if (!opened) return exchange->respond(plain(Status::internal_server_error, "the file cannot be read\n"));
+  if (!opened) return respond(plain(Status::internal_server_error, "the file cannot be read\n"));
   auto stream = std::make_shared<Stream>(exchange, std::move(opened.value()), entry.size, shared.options.piece_bytes);
-  exchange->begin(Status::ok, std::move(response.headers), entry.size, [stream](bool ok) {
+  exchange->begin(Status::ok, with_extra(std::move(response.headers)), entry.size, [stream](bool ok) {
     if (ok) stream->next();
   });
 }
