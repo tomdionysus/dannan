@@ -64,10 +64,14 @@ Commit and push as required.").**
      the fingerprint under a leaf mutex `founding` in Core; the three table refusals defer once through `defer_unknown`);
      `Context::founding()`; and the Node's wiring (`_founding` after `_agreement`; admit through `Founding::admit`; found_*
      served deferred; `heard()` from `topology_changed`; `stop()` early in Node::stop, `start()` at the end of Node::start).
-     `dannan/agree/founding.cpp` is written (not yet committed): the encodings, both stores, `admit` and `table` in full; the
-     act (`found` posts not-founded), the acceptor (`serve` answers 501) and adoption (`fetch_from` posts `then`) are stubs.
-     It is in the library's CMake sources, and a compile check is running on build-3. Next: `dannan/test/sim_founding_test.cpp`
-     (the ten tests), seen red on build-3, then the implementation.
+     `dannan/agree/founding.cpp` (9ccc949f): the encodings, both stores, `admit` and `table` in full; the act (`found` posts
+     not-founded), the acceptor (`serve` answers 501) and adoption (`fetch_from` posts `then`) are stubs. Written since, not yet
+     committed: `dannan/test/sim_founding_test.cpp` (the ten tests, 11 TESTs: test 9 is two, test 5 is `Founding.*` with a fake
+     Call through a `Holders` struct) in dannan/test/CMakeLists.txt; agreement.cpp's `defer_unknown` parameter renamed `asked`
+     (-Wshadow broke the build); node.cpp's `founding.fresh` draws from `config.fresh_id` when set, so a sim run replays. A
+     rebuild of `dannan_tests` is running on build-3 (claim "main", 2 cores, held). Next: fix compile errors, see the 11 red,
+     release the claim, commit, then implement to the "Implementation shape" below, then land (step 5 of the summary order:
+     merge develop, full suite, CHANGELOG, upgrading.md, guide/founding.md, squash, COMPLETED.md).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
@@ -389,8 +393,32 @@ because a founded node's `agree.table` differs from an unfounded one's and the o
 two records that differ, or slot counts that differ; with a configured set on either side, a differing table fingerprint;
 and it admits a peer with no record and no set, so that it can adopt. The `unheard` port is dropped: membership's
 `absent_since` answers nothing for an active node, so the act measures each node's wait from its own first unanswered call.
-A kept record is adopted in Founding's constructor, before anything is served. `context_version` stays 1: adding
+A kept record is adopted in Founding's constructor, before anything is served. A founding id is drawn from
+`NodeConfig::fresh_id` when it is set (the simulation's seed), else from the suite's entropy, as telemetry's boot id is:
+otherwise a sim run would not replay. `context_version` stays 1: adding
 `founding()` is an ABI change for the minor, as `agreement()` was in 0.9.0.
+
+**Implementation shape (2026-12-14, for founding.cpp's act, acceptor and adoption).**
+- Wire. Prepare: ballot (u64 counter, 16-byte id), V (u16 count, ids). Accept: the same, then the record. Fetch: empty; its
+  reply u8 has, then the record. Prepare and accept replies start with a kind: 0 ok (prepare: u8 has, then ballot and record
+  accepted), 1 stale view (u16 count, the nodes the acceptor counts active that V lacks), 2 behind (the promised ballot),
+  3 held (the record the acceptor holds), 4 configured (a configured genesis set: takes no part).
+- Acceptor (serve, and in-process for the founder itself): configured, then held, then the view check (V must hold itself
+  and every node of its active()), then the ballot (lower than promised: behind); prepare keeps the promise and answers any
+  accepted; accept keeps promise and accepted. Kept durably before answering, under the core mutex.
+- Act: one at a time per node (a second found() while one runs answers at once). The ballot id is the act's fresh record id,
+  drawn once. Each attempt: V = sorted active() with self; phase 1 to all of V (call deadline min(remaining, 4 rounds),
+  silence one round); a held answer adopts that record (founded, not chosen_here, `why` = describe(record)); stale refreshes
+  V and retries at once; behind raises the counter and retries backed off (rounds times 1 to 4 from the id's first byte);
+  unanswered nodes go into `unheard_since` (first time each) and the attempt retries after a round. All promised: propose the
+  highest-ballot accepted record heard, else its own; phase 2 alike; all accepted: keep adopted, publish the advert, tell
+  `adopted`, done (chosen_here when the record's id is the act's). Past the deadline: not founded, `waiting` = the nodes
+  unanswered, `why` naming them. A warn line "founding waits on <short id> (unheard N ms)" when a node first goes unheard and
+  every few rounds after; status() names them while the act runs.
+- Adoption: `heard()` and `start()` look at the genesis adverts of others, take the first one with this node's slot count,
+  and fetch from its holders in advert order, checking the digest; a mismatch is a warn naming the holder, and the next is
+  asked; all failed retries after a round while unadopted. `fetch_from` checks against the peer's advert when it has one.
+  `adopt` keeps, then tells `adopted`, then publishes, then logs; once only.
 
 **Test plan** (a new `dannan/test/sim_founding_test.cpp` on SimNodes with no genesis configured, 4 slots, no faults; test 5 a
 Founding unit test with a fake Call, since the sim cannot alter a payload):

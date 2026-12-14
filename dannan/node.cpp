@@ -856,7 +856,13 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   };
   founding.publish = advertise;
   founding.adverts = adverts_of;
-  founding.fresh = [this] { return agree::FoundingId::random(_suite.entropy); };
+  // A configured source of fresh ids (a simulation's seed) names founding ids too, so a run replays.
+  founding.fresh = [this] {
+    if (!_config.fresh_id) return agree::FoundingId::random(_suite.entropy);
+    agree::FoundingId out;
+    out.bytes = _config.fresh_id().bytes;
+    return out;
+  };
   founding.adopted = [this](const agree::Genesis& record) {
     _agreement->adopt(agree::ReplicaSet::of(record.set, 0), agree::table_fingerprint(record));
     _members.set_advert(agree::Agreement::table_advert(), membership::u64_advert(agree::table_fingerprint(record)));

@@ -534,9 +534,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 
   // A request naming a table this node does not have, while it has no genesis set: the node is told,
   // fetches the asker's founding record and adopts it, and the request is served again, once.
-  bool defer_unknown(const identity::NodeId& from, uint64_t table, const net::Message& message, const std::function<void(net::Message)>& answer, bool again) {
-    if (again || !unknown || table == current_fingerprint() || !unfounded()) return false;
-    unknown(from, table, [weak = weak_from_this(), from, message, answer] {
+  bool defer_unknown(const identity::NodeId& from, uint64_t asked, const net::Message& message, const std::function<void(net::Message)>& answer, bool again) {
+    if (again || !unknown || asked == current_fingerprint() || !unfounded()) return false;
+    unknown(from, asked, [weak = weak_from_this(), from, message, answer] {
       const auto core = weak.lock();
       if (!core) return;
       if (auto now = core->serve(from, message, answer, true)) answer(std::move(*now));
