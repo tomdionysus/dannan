@@ -569,6 +569,10 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-14: a forwarded register operation carries its slot.** With a caller's slot function the member's own
+  facade, made for the forward, is a default one and would place the name by slot_of, in the wrong slot. So the
+  sender's chosen slot rides in `ForwardMessage` after `set`, checked against the table (400 past it), and the member
+  makes the operation there. The forward is unreleased (0.16.0), so the wire takes it with no version step.
 - **2026-12-14: `q` folds case by Unicode simple folding, not ASCII.** The coordinating session, under the
   maintainer's capability principle (we do not limit function because of our own internals), refused ASCII-only.
   Simple folding (CaseFolding.txt statuses C and S), so Straße does not match STRASSE; no normalisation. Unicode
