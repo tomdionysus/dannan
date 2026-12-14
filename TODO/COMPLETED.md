@@ -3,6 +3,15 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## Order 114's follow-up: gossip counts a node from when it last spoke (2026-12-14, squashed from feature/gossip-seen)
+
+- `Membership::observe` counts a node heard only through gossip as heard at its record's `seen_unix_ms`, never later than now,
+  as `load()` already did, and persists that stamp as its last-heard time (membership.cpp, membership.h). CHANGELOG entry.
+- Red on build-3 with the two files from before the fix, on develop's tip: `Membership.GossipCountsANodeFromWhenItLastSpokeForItself`
+  membership_test.cpp:125 (a node dead two hours listed active) and :126 (no absence recorded).
+- Gate on build-3, release, on develop's tip 132e37cd with the order: dannan_tests 2055 of 2055 (2054 plus one), examples/simulated_test
+  2 of 2.
+
 ## The round bounds silence, not a transfer (2026-12-14, squashed from feature/round-progress)
 
 - `agree::Agreement::Call` takes `std::chrono::milliseconds silence` after `deadline` (an ABI change for 0.16.0; repin note in
