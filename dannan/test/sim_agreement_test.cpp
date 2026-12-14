@@ -1131,6 +1131,25 @@ TEST(Durability, EachLevelIsExcusedOnlyByWhatLosesIt) {
   EXPECT_TRUE(loss_excused({{20, "wipe", {0, 1}, {}}, {25, "wipe", {2}, {}}}, AckLevel::replicated, 10, 15, 0, 5));
 }
 
+// Order 120. The contract loses a decided write when a majority loses power together, not only when
+// every one of them was unsynced: with the write on nodes 0, 2 and 4 of five, and 1, 2 and 3 losing
+// power with only 2 unsynced, 1, 2 and 3 are a majority that holds nothing of it.
+TEST(Durability, ADecidedWriteIsLostWhenAMajorityLosesPowerTogether) {
+  const std::vector<Fault> one_unsynced{{20, "sync", {1, 3}, {}}, {30, "kill", {1, 2, 3}, {}}};
+  EXPECT_TRUE(loss_excused(one_unsynced, AckLevel::decided, 10, 15, 0, 5));
+  // Every one of them synced since the answer: whatever they held survives.
+  const std::vector<Fault> all_synced{{20, "sync", {1, 2, 3}, {}}, {30, "kill", {1, 2, 3}, {}}};
+  EXPECT_FALSE(loss_excused(all_synced, AckLevel::decided, 10, 15, 0, 5));
+  // Fewer than a majority losing power excuses nothing, however unsynced.
+  EXPECT_FALSE(loss_excused({{30, "kill", {1, 2}, {}}}, AckLevel::decided, 10, 15, 0, 5));
+  // Of four, a majority is three, so a write on three survives one of them unsynced (the two left
+  // holding it meet every majority) and not two.
+  const std::vector<Fault> four_one{{20, "sync", {1, 2}, {}}, {30, "kill", {0, 1, 2}, {}}};
+  EXPECT_FALSE(loss_excused(four_one, AckLevel::decided, 10, 15, 0, 4));
+  const std::vector<Fault> four_two{{20, "sync", {2}, {}}, {30, "kill", {0, 1, 2}, {}}};
+  EXPECT_TRUE(loss_excused(four_two, AckLevel::decided, 10, 15, 0, 4));
+}
+
 // Replicated: every keep durable before it answers, so a majority killed together loses
 // nothing, and the history holds with nothing excused.
 TEST(Simulation, AReplicatedCommitSurvivesAMajorityKilledTogether) {
