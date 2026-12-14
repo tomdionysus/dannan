@@ -3732,6 +3732,15 @@ void Agreement::call_on(const std::shared_ptr<Core>& core, const identity::NodeI
 
 uint64_t Agreement::fingerprint_on(const std::shared_ptr<Core>& core) { return core->current_fingerprint(); }
 
+void Agreement::held_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, std::vector<Name> names,
+                        std::function<void(std::optional<Held>)> done) {
+  const auto served = core->find(space);
+  if (!served) return done(std::nullopt);
+  // Held until the store has loaded, which may be after load() returns.
+  auto asked = std::make_shared<std::vector<Name>>(std::move(names));
+  served->store->load(slot, *asked, false, true, [asked, done = std::move(done)](Held held) { done(std::move(held)); });
+}
+
 std::optional<net::Message> Agreement::serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer) {
   return _core->serve(from, request, std::move(answer));
 }
