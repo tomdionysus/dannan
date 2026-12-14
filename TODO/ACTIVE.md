@@ -38,8 +38,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
-- **Next, in order (all answered 2026-12-14, Decisions):** (1) the admin kit note revised with Tir Admin's six refinements, its commit
-  sent to the coordinating session; (2) order 120 (new test red, then line 1121); (3) order 78 (a); (4) the size-blind round (a), on
+- **Next, in order (all answered 2026-12-14, Decisions):** (1) done: the kit note revised (d9714df9) and the D3 note with
+  Aonbharr's four additions (a316b26f), both sent to the coordinating session; (2) order 120 (new test red, then line 1121); (3) order 78 (a); (4) the size-blind round (a), on
   feature/round-progress, then the 20 s TSan deadline checked on the hosted runner; (5) order 114's two follow-ups (parallel exchanges
   under a setting; gossip back-dates `seen`); (6) the admin kit; (7) the adverts; (8) (iii); (9) (i) then (ii); (10) (iv); (11) D3;
   the guide's TimeSource lesson with the 0.16.0 docs. Asked: whether founding without a founder (stack item 4) joins 0.16.0, for
