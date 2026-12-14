@@ -52,14 +52,9 @@ listener, capacity's first part and Mimir's 64 MiB failure.
 - **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
   coordinating session. Hosted run 49358464485 on 48e029e0 failed only in release and clang x86-64 and deb on both
   arches, which 24f7ec48 mends; send them the result of run 49362524056 on 24f7ec48 when it ends.
-- **In hand first: Registers takes a caller's slot function** (the coordinating session's priority order of
-  2026-12-14, ahead of the adverts: Mimir 0.3.0's transactions go through Registers with its Valkey-slot shard_of).
-  On `feature/registers-slot`: `Registers(..., TxnClock clock = {}, SlotFn slot = slot_of)`; change, read, forget,
-  apply and transact place names by it; a slot past the table refuses the call. A forwarded operation carries the
-  slot the sender chose (a field of the unreleased 0.16.0 forward), and the member makes it there, since its own
-  facade is a default one. Tests and a stub committed (142b18b7); the code, guide and CHANGELOG written, uncommitted.
-  Next: red on the build tree, green, suite, squash onto develop, tell the coordinating session the develop commit.
-- **Next after the slot function: Registers::names, a strict page of a slot's names** (Mimir's second 0.16.0 ask,
+- **Landed: Registers takes a caller's slot function** (f741e7bc; COMPLETED.md, 2026-12-14). Develop commit sent
+  to the coordinating session for Mimir.
+- **In hand: Registers::names, a strict page of a slot's names** (Mimir's second 0.16.0 ask,
   2026-12-14, for KEYS, SCAN, DBSIZE and RANDOMKEY on a strict connection). Proposed to the coordinating session: a
   caller's slot, cursor, limit and deadline; pages n-q+1 replicas through agree.names (no wire change), stops at the
   lowest last name of a replica with more, lists names a majority holds with a value at one ballot and settles the

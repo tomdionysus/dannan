@@ -4,6 +4,22 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Registers takes a caller's slot function, in 0.16.0 (2026-12-14, squashed from feature/registers-slot)
+
+- Why: the coordinating session's priority order of 2026-12-14; Mimir 0.3.0's transactions (EXEC, multi-key EVAL)
+  go through Registers with its Valkey-slot shard_of.
+- What: `Registers(..., TxnClock clock = {}, SlotFn slot = slot_of)` (agree/registers.h); `Shared::place` answers a
+  name's slot or why not, used by `Call::of` (change, read, forget, apply), `Together::start` (transact) and
+  `served`. A slot past the table refuses the call, saying so; an empty function throws. `ForwardMessage` carries
+  `slot` after `set` (u32); `serve_forward` refuses one past the table with a 400, and the member's facade for the
+  forward places the name in that slot. Guide (docs/guide/transactions.md) and CHANGELOG.
+- Tests: a caller's function places change, read and forget, the plain facade unchanged; a transaction across two
+  caller-slotted names commits and a dead owner's committed record is finished by a read; a slot past the table
+  refuses change, read, forget and transact and writes nothing; a forward is made in the chosen slot; the forward
+  round-trips its slot.
+- Gates: red, all five failed on a stub; green, release suite 2205/2205 (2201 + 4), the docs gate, check-exports
+  1575 symbols, `ci.sh check`.
+
 ## Hosted CI mends for the admin kit (2026-12-14, develop 24f7ec48, squashed from feature/ci-mends)
 
 - Why: hosted run 49352428566 on 5e1fd69e failed: release (x86-64), clang (x86-64), deb (both).
