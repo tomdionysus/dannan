@@ -58,9 +58,14 @@ Commit and push as required.").**
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
      maintainer's ruling of 2026-12-14). In progress on `feature/founding` (off develop 6f4ad13b; the plan committed as
      3af410e3): the build shape and the test plan are in that section's "Build shape" and "Test plan", sent to the coordinating
-     session 2026-12-14 ("going ahead unless you object"). Written, not yet committed: `dannan/agree/founding.h` (the whole
-     API) and the six message types in net/routes.h and routes.cpp. Next: stubs in founding.cpp, the Context and Node plumbing
-     and the Agreement's `adopt`, the ten tests seen red on build-3, then the implementation.
+     session 2026-12-14 ("going ahead unless you object"). Done on the branch (60ee4f79 and the commit after it, which does
+     not build yet): `dannan/agree/founding.h` (the whole API, FileFoundingStore included); the six message types; the
+     Agreement's `adopt(set, fingerprint)`, `fingerprint()`, `table()` by value and the trailing `Unknown` hook (genesis and
+     the fingerprint under a leaf mutex `founding` in Core; the three table refusals defer once through `defer_unknown`);
+     `Context::founding()`; and the Node's wiring (`_founding` after `_agreement`; admit through `Founding::admit`; found_*
+     served deferred; `heard()` from `topology_changed`; `stop()` early in Node::stop, `start()` at the end of Node::start).
+     Next: `dannan/agree/founding.cpp` (encodings in full, the act and the acceptor as stubs) and the CMake entry, then
+     `dannan/test/sim_founding_test.cpp` (the ten tests), seen red on build-3, then the implementation.
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
@@ -356,7 +361,7 @@ starting together would found two clusters.
   `FoundingStore` port (file adapter: `<state>/agreement/genesis` by `durable_replace_file` and `read_whole`; a memory fake).
 - `agree::Founding`, owned by the node, reached as `context().founding()` (a new Context virtual; Node is the only implementation).
   Ports: executor, self, slots, configured genesis (a configured node takes no part: found() and the acceptor refuse, saying so),
-  `Agreement::Call`, the active roster, how long each node has been unheard, publish and adverts, a fresh FoundingId (the sim's
+  `Agreement::Call`, the active roster, publish and adverts, a fresh FoundingId (the sim's
   `fresh_id`), `adopted(Genesis)` into the Agreement, the store, time, schedule, logger. Operations: `found(set, deadline,
   executor, done(Founded))`, empty set = the active roster; `record()`; `serve(from, request, answer)`; `heard()` on an advert
   change, which adopts; `fetch_from(from, then)`; `admit(peer advert)` for the handshake; `start()` and `stop()`.
@@ -376,6 +381,14 @@ starting together would found two clusters.
   beside the agree types (node.cpp:1295). The admit hook (node.cpp:759) also refuses a peer whose `dannan.genesis` advert and this
   node's both exist and differ, naming both records. At startup, a kept record and a configured `agreement_genesis` that differs
   are refused (std::invalid_argument naming the record).
+
+**Taken while building (2026-12-14).** Admission moves into `Founding::admit(peer genesis advert, peer table advert)`,
+because a founded node's `agree.table` differs from an unfounded one's and the old check refused every such pair. It refuses
+two records that differ, or slot counts that differ; with a configured set on either side, a differing table fingerprint;
+and it admits a peer with no record and no set, so that it can adopt. The `unheard` port is dropped: membership's
+`absent_since` answers nothing for an active node, so the act measures each node's wait from its own first unanswered call.
+A kept record is adopted in Founding's constructor, before anything is served. `context_version` stays 1: adding
+`founding()` is an ABI change for the minor, as `agreement()` was in 0.9.0.
 
 **Test plan** (a new `dannan/test/sim_founding_test.cpp` on SimNodes with no genesis configured, 4 slots, no faults; test 5 a
 Founding unit test with a fake Call, since the sim cannot alter a payload):

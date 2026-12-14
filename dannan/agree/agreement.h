@@ -403,6 +403,10 @@ class DANNAN_API Agreement {
   using Publish = std::function<void(const std::string& key, std::optional<net::Bytes> value)>;
   /// Every node's advert `key`, by node.
   using Adverts = std::function<std::vector<std::pair<identity::NodeId, net::Bytes>>(const std::string& key)>;
+  /// Told when a node with no genesis set is sent a request naming a table not its own: it fetches
+  /// the founding record from `from` and adopts it, then calls `then`, once, whatever came of it,
+  /// and the request is served again (founding.h).
+  using Unknown = std::function<void(const identity::NodeId& from, uint64_t table, std::function<void()> then)>;
 
   /// The advert a node's served slots of `space` are published under: one bitmap of ceil(slots / 8)
   /// bytes, bit i (slot i % 8 of byte i / 8, low bit first) set where this node's record says it
@@ -418,11 +422,12 @@ class DANNAN_API Agreement {
   /// The runtime's pacing and bounds (AgreementTuning).
   using Tuning = AgreementTuning;
 
-  /// The cluster's slot table, fixed for its life.
+  /// The cluster's slot table, fixed for its life once it has a genesis set.
   struct Table {
     /// The slot count.
     uint32_t slots = default_slots;
-    /// The genesis set, which serves a slot no acceptor has recorded, as version 0.
+    /// The genesis set, which serves a slot no acceptor has recorded, as version 0. Empty until
+    /// configured or founded (adopt).
     ReplicaSet genesis;
   };
 
@@ -431,11 +436,13 @@ class DANNAN_API Agreement {
   /// @param epoch the node's durability epoch, so a restart never reuses a ballot.
   /// @param publish and @p adverts carry the slot advert; without them there is none.
   /// @param tuning the runtime's pacing and bounds.
+  /// @param unknown looks up a table this node does not have while it has no genesis set; without
+  ///   it, such a request is refused.
   /// @throws std::invalid_argument for a table of no slots or more than max_slots, or a tuning with
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {});
+            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {});
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.
@@ -465,8 +472,15 @@ class DANNAN_API Agreement {
   /// Stops serving `space`.
   void unserve(const std::string& space);
 
-  /// The slot table.
-  const Table& table() const noexcept;
+  /// The slot table, as it is now: its genesis set is empty until one is configured or founded.
+  Table table() const;
+  /// The table's fingerprint, as carried on every request: table_fingerprint of the slots and
+  /// genesis set as configured, or of the founded record once adopted.
+  uint64_t fingerprint() const;
+  /// Takes the founded genesis set and the record's fingerprint: the one change from no genesis set
+  /// to one. Adopting the same again does nothing. Thread-safe; waits on nothing.
+  /// @throws std::invalid_argument for an empty set, or when it has a different one already.
+  void adopt(ReplicaSet genesis, uint64_t fingerprint);
   /// The tuning it was built with.
   const Tuning& tuning() const noexcept;
   /// This node's id: a proposer must be a member of the set it names.

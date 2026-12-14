@@ -16,6 +16,7 @@
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -32,6 +33,7 @@
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
 #include "dannan/status/log.h"
+#include "dannan/storage/file_system.h"
 
 namespace dannan::agree {
 
@@ -142,6 +144,20 @@ class DANNAN_API MemoryFoundingStore final : public FoundingStore {
   FoundingState _state DANNAN_GUARDED_BY(_mutex);
 };
 
+/// Kept in a file, replaced durably (identity::durable_replace_file): the node keeps it at
+/// `<state>/agreement/genesis`.
+class DANNAN_API FileFoundingStore final : public FoundingStore {
+ public:
+  /// `files` outlives this.
+  FileFoundingStore(storage::FileSystem& files, std::filesystem::path path);
+  FoundingState load() override;
+  void keep(const FoundingState& state) override;
+
+ private:
+  storage::FileSystem& _files;
+  std::filesystem::path _path;
+};
+
 /// What a founding act ended with.
 struct DANNAN_API Founded {
   /// This node holds the cluster's record now: chosen by this act, or by another and adopted.
@@ -186,8 +202,6 @@ class DANNAN_API Founding {
     Agreement::Call call;
     /// The active roster as this node reads it now, itself included.
     std::function<std::vector<identity::NodeId>()> active;
-    /// How long since `node` was last heard; nothing when this node does not know.
-    std::function<std::optional<std::chrono::milliseconds>(const identity::NodeId& node)> unheard;
     /// Sets or withdraws this node's advert.
     Agreement::Publish publish;
     /// Every node's advert under a key.
@@ -209,7 +223,7 @@ class DANNAN_API Founding {
     std::chrono::milliseconds round{1000};
   };
 
-  /// Loads the kept register.
+  /// Loads the kept register, and tells `adopted` of a record kept, before anything is served.
   /// @throws std::invalid_argument for a kept record whose slot count is not `ports.slots`, or one
   ///   held beside a configured genesis set that differs from its set; std::runtime_error when the
   ///   store cannot be read.
@@ -221,8 +235,7 @@ class DANNAN_API Founding {
   /// Not copyable.
   Founding& operator=(const Founding&) = delete;
 
-  /// Publishes the advert and tells `adopted` when a record was kept; then adopts from any holder
-  /// already advertising one.
+  /// Publishes the advert of a record kept; else adopts from any holder already advertising one.
   void start();
   /// Ends the act in flight and every fetch, and answers nothing more.
   void stop();
@@ -247,9 +260,15 @@ class DANNAN_API Founding {
   /// Fetches the record from `from` and adopts it, for a request naming a table this node does not
   /// have; `then` is told once either way, on this Founding's executor.
   void fetch_from(const identity::NodeId& from, std::function<void()> then);
-  /// The handshake's check of a peer's advert: empty to admit, else why not. A peer refused is one
-  /// whose advert and this node's both exist and name different records.
-  std::string admit(std::optional<std::span<const uint8_t>> peer_advert) const;
+  /// The handshake's check of a peer's adverts, its genesis_advert_key and its table fingerprint
+  /// (Agreement::table_advert): empty to admit, else why not. Refused: a peer whose record and this
+  /// node's both exist and differ, or whose slot count differs; and, where either side has a
+  /// configured genesis set, a peer whose table fingerprint differs from this node's. A peer with no
+  /// record and no configured set (fingerprint of the slots and no set) is admitted, to adopt.
+  std::string admit(std::optional<std::span<const uint8_t>> peer_genesis, std::optional<uint64_t> peer_table) const;
+  /// This node's table fingerprint now: of the configured set, of the record held, or of the slots
+  /// and no set.
+  uint64_t table() const;
 
  private:
   struct Core;
