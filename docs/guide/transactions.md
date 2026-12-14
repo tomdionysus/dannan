@@ -13,6 +13,16 @@ transactions included, and a forwarded operation carries the slot so chosen, so 
 Every node's facades for a space must place names alike. A slot the function answers past the table refuses
 that call, saying so.
 
+## Listing a slot: names
+
+`Registers::names(slot, after, limit, deadline, ...)` (0.16.0) answers a strict page of a slot's names in byte
+order: every name committed with a value, and no other. Every replica of the set is paged at once and the pages
+merged; a name they do not agree on, held by too few, locked by a transaction or cleared on some, is decided by
+a strict read, which finishes what it can, as `read()` does. A transaction's record is never listed. The page's
+`last` is the cursor for the next, and `more` says whether to ask again; past the deadline, what was proven is
+answered with `more`. It is answered from a node in the slot's set; one outside it is refused with
+`NamesPage::serving`, and forwarding it is planned for 0.17.0.
+
 ## From a node outside the set: apply
 
 Only a slot's set may change its names, so a node outside it (one that joined after the space was founded

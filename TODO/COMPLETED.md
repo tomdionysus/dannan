@@ -4,6 +4,22 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Registers::names, a strict page of a slot's names, in 0.16.0 (2026-12-14, squashed from feature/registers-names)
+
+- Why: Mimir's SCAN and KEYS over a slot, after the slot function (the coordinating session's order of 2026-12-14).
+- What: `Registers::names(slot, after, limit, deadline, executor, done)` answering `NamesPage` (agree/registers.h);
+  `Registers::Names` (registers.cpp) pages every member of the set at once, this node through call_on to self,
+  merges the pages, drops answers on an older record and pages again on a newer one, waits out a pending move, and
+  decides by a strict read each name the pages do not agree on. `Agreement::held_on` reads this node's own values
+  to tell a transaction's lock from a value. Every member, not n-q+1: with n-q+1 an even set never shows a
+  majority and every name would be read. Guide (docs/guide/transactions.md) and CHANGELOG.
+- Tests (agree_registers_names_test.cpp, 11): an empty slot, paging with a cursor, byte order, a name held by a
+  minority decided by a read, a locked name, a cleared name, a transaction record never listed, a node outside the
+  set refused with serving, a slot past the table, limit zero, the deadline.
+- Gates: red, 10 of 11 failed on a stub (the deadline test passed on the stub, which answered at once, and guards
+  regressions only); green, release suite 2216/2216 (2205 + 11), the docs gate, check-exports 1577 symbols,
+  `ci.sh check`.
+
 ## Registers takes a caller's slot function, in 0.16.0 (2026-12-14, squashed from feature/registers-slot)
 
 - Why: the coordinating session's priority order of 2026-12-14; Mimir 0.3.0's transactions (EXEC, multi-key EVAL)

@@ -27,6 +27,13 @@
   argument, defaulting to `slot_of`: change, read, forget, apply and transact place every name by it, and a slot
   it answers past the table refuses the call. `ForwardMessage` carries the slot the sender chose, and the member
   makes the forwarded operation there.
+- Added, `agree::Registers::names(slot, after, limit, deadline, executor, done)`: a strict page of a slot's
+  names in byte order, every name committed with a value and no other, answered as an `agree::NamesPage`
+  (`listed`, `names`, `more`, `last` as the next cursor, `answered`, `why`, `serving`). Every replica of the set
+  is paged at once and the pages merged; a name they do not agree on (held by too few, locked by a transaction,
+  cleared on some) is decided by a strict read, which finishes what it can. A transaction's record is never
+  listed. Answered from a node in the slot's set; one outside it is refused with `serving`. Forwarding it from
+  outside the set is planned for 0.17.0.
 - Changed, HTTP server: an exchange has two idle bounds. `http::RouteOptions::idle` is now the wire bound: it
   runs only while a read or a write is pending, and every read_some and write_some that moves bytes is progress,
   so a client taking one large piece slowly is not cut off part way. The new `handler_idle` bounds an exchange

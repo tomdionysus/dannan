@@ -51,10 +51,57 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   the node root's own admin server and a config-backed TokenStore.
 - **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
   coordinating session. Hosted run 49358464485 on 48e029e0 failed only in release and clang x86-64 and deb on both
-  arches, which 24f7ec48 mends; send them the result of run 49362524056 on 24f7ec48 when it ends.
+  arches, which 24f7ec48 mends; run 49362524056 on it told to them (below).
 - **Landed: Registers takes a caller's slot function** (f741e7bc; COMPLETED.md, 2026-12-14). Develop commit sent
   to the coordinating session for Mimir.
-- **In hand: Registers::names, a strict page of a slot's names** (Mimir's second 0.16.0 ask,
+- **Landed: Registers::names** (COMPLETED.md, 2026-12-14), suite 2216. Develop commit sent to the coordinating
+  session for Mimir.
+- **In hand: the Session retiring race, on `feature/retiring-race`** (the coordinating session's ruling, Decisions
+  2026-12-14; before the 0.16.0 tag). Cause and forcing test below under the race's entry; the test
+  `Session.NoProgressReportFollowsTheReplyToTheLastCall` and the fix (a progress report is told as of its writing:
+  `Session::write_next` drops one naming only requests answered since, `OutboundQueue::unsent()` and `answering()`)
+  are written; red then green to see, then AClosedReadAfterBothRetiredIsARetirement's cause found and forced.
+- **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
+  capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
+  in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
+  round; a refusal carries each guard's current value). B, AppliedWindow release(issuer_prefix, open) and
+  note_all(batch, now) all or none, an encoding grouped by node and epoch, a decode ceiling apart from
+  Bounds::count, and the guarantee stated in agreement.h and proved by forced interleaving: once a change's done is
+  posted, no accept of it reaches a majority after a later change of the same name from the same node has committed.
+  C, transact's fn is never called after done is posted or the facade is destroyed. 0.17.0: D, widen in place
+  (TxnChanged::more); E, grouping the acceptor queue (wait for Mimir's M4 measurement). Told whether A or B moves
+  the compatibility notes; ruled (Decisions, 2026-12-14).
+- **Hosted CI on 24f7ec48 (run 49362524056) failed only in deb**, told: x86-64 lintian mended on develop
+  (e71eb207, accepted). Next after names() (Decisions, 2026-12-14): arm64's
+  Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478) closed the acceptor "Broken pipe"
+  rather than "retired"; its cause, and the next test's, found and forced in deterministic tests, then fixed, before
+  0.16.0 is tagged.
+  **Cause found (2026-12-14, not yet proved by a test):** the pair runs over AF_UNIX stream sockets. The test answers
+  at about 100 ms, as the 100 ms progress tick falls. A tick between the reply being queued and its write completing
+  finds the id still in `_inbound` (outbound.cpp:168 erases it only in written()), so a call_progress is queued behind
+  the reply. The dialler reads the reply, has both notices, and closes. The acceptor's next write_next sends the
+  report, and the send fails EPIPE before the reactor delivers the EOF read that read_ended maps to "retired". **Test
+  in progress:** `Session.NoProgressReportFollowsTheReplyToTheLastCall` (with the progress tests, net_session_test.cpp),
+  forced by a stepped clock, the reply's write completion held while the tick falls, and the dialler's notice write
+  held so it cannot close first; SteppedTime gained watched() and await_watched(). **Fix planned:** write_next writes a
+  call_progress only if some id it names is still not fully answered (`_queue` inbound), else drops it through a new
+  OutboundQueue::unsent(). The design's "reported while not fully answered" is kept. Next: the second test's cause.
+- **names(), the design:**
+  - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
+    why; std::optional<ReplicaSet> serving; }` and `Registers::names(Slot, std::optional<Name> after, uint64_t limit,
+    deadline, executor, done)`; a limit of 0 throws invalid_argument; a slot past the table refused.
+  - Each round: this node's own page from its store (`load(slot, {}, true, false)`, counts_for, after the cursor,
+    byte order) plus n-q+1 minus one others' over agree.names (SlotPager, agreement.cpp:2016, shows the paging; it
+    excludes self, so names() needs its own, in Agreement, Registers being its friend). Bound: the lowest last name of
+    any page with more. A name is listed unread when a majority of the set holds it with a value at one changed_at
+    and this node's own value at it is no intent (is_intent; load with values); dropped unread when a majority holds
+    it valueless at one changed_at; otherwise a strict Registers read decides (it finishes intents). Reserved names
+    (is_reserved) never listed. Rounds repeat until `limit` names or no more; past the deadline, what whole rounds
+    proved is answered with more, or failure if none.
+  - CASPaxos has no commit notice to lose for this: a value accepted by a majority is chosen (caspaxos.h:82-122),
+    so "every notice lost" is tested with agree_notice refused through `Cluster::refused`. A minority-only name: the
+    accept refused to all but the proposer, and agree_prepare refused to it for the read, so the read cannot adopt it.
+  Earlier summary of the ask: , a strict page of a slot's names** (Mimir's second 0.16.0 ask,
   2026-12-14, for KEYS, SCAN, DBSIZE and RANDOMKEY on a strict connection). Proposed to the coordinating session: a
   caller's slot, cursor, limit and deadline; pages n-q+1 replicas through agree.names (no wire change), stops at the
   lowest last name of a replica with more, lists names a majority holds with a value at one ballot and settles the
@@ -571,6 +618,18 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Mimir's asks, rulings of the coordinating session (2026-12-14).** A guarded change is gated before proposing:
+  refused at the proposer unless every acceptor of the set advertises the guard capability. Refusing on an answer
+  lacking the guard verdict is unsafe, as a 0.15.0 acceptor may already have accepted it unchecked and the round
+  commit first. Tests: a set with one 0.15.0-shaped acceptor refused before any prepare is sent; an unguarded change
+  byte-identical. AppliedWindow's encoding is the caller's at construction, 0.15.0's the default in 0.16.0, both
+  decoded for ever; the notes say a cluster turns the new one on only once every node is on 0.16.0. Test a 0.16.0
+  node reading a 0.15.0 window, and a new encoding refused by name by an old decoder. C noted.
+- **Session.RetiringAdmitsNothingNewAndClosesOnceDrained (the coordinating session, 2026-12-14):** after names(), a
+  deterministic test then the fix; both that test and the next one in net_session_test.cpp get their cause found
+  and forced, with no tolerance of "Broken pipe" in either. Fixed before 0.16.0 is tagged, and develop's hosted CI
+  green again. e71eb207 (the lintian wrap) accepted.
 
 - **2026-12-14: a forwarded register operation carries its slot.** With a caller's slot function the member's own
   facade, made for the forward, is a default one and would place the name by slot_of, in the wrong slot. So the
