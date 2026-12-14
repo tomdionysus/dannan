@@ -78,6 +78,11 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   does). Core cannot build a Registers (it wraps Agreement&), so the Agreement gives Core a `forwarded` function at
   construction that runs the op on a Registers(*this, space, time) and answers. The forwarder's call goes through the
   same peer-call port the prepares use: the constructor's `Call call` (agreement.h:444), held by Core.
+  Open with the coordinating session (sent 2026-12-14): moving on at silence can apply a forwarded `set` twice (A
+  committed, its answer lost, B applies it again over a write between); a member's op id cannot reach B. Recommended:
+  every op moves on at a definite refusal; only compare-and-set also at silence (safe by nature); set, clear, forget and
+  transact at silence give `unknown` (at most once); the member's op id memo answers a resend to it. Compare-and-set is
+  built meanwhile.
   Registers' local paths to reuse: change() (registers.cpp:335) wraps a closure in an intent-declining Change and runs
   `Agreement::any_change_on`; forget() runs `Agreement::forget_on`; both start through `Call::of` and `Call::start`.
 - **Parked: the admin kit** (resumes after the remedy and forwarding land; branch at f785470b: the core, 36 tests, and the page settings
