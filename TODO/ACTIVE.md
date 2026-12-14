@@ -42,6 +42,8 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
+- **Gate, running: hosted CI on develop b5ea978a** (run 49298177288, register forwarding). Send its sanitizer result to
+  the coordinating session, which asked for it.
 - **Now: the admin kit**, register forwarding having landed (develop b5ea978a; COMPLETED.md, 2026-12-14; the coordinating
   session tells Manannan and Aonbharr of `Unanswered::refused` at their repin). Branch at f785470b: the core, 36 tests, and the page settings
   committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
@@ -50,13 +52,23 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     the deadline test hung): Verifier port, the error table and `Code::own`, CORS and no-store, the preflight, step-up,
     `read_json` with its own 413, `etag_of`, If-Match, the deadline and a stream's expiry. Suite 2104 of 2104 (release,
     build-3). Commit 27395b7d, pushed to origin and the forge.
-  - Next, each test-first: lists (`admin/lists.h`: ListSpec, ListSource, VectorSource, page, the opaque cursor), the fixed
+  - In progress, lists (uncommitted on the branch): `dannan/admin/lists.h` written (ListSchema/ListField/FieldValue,
+    `check`, `list_query`, `compare_keys`, `passes`, `cursor_of`, ListSpec<T>, ListSource<T>, VectorSource<T>,
+    `read_page`, `page(call, spec, source)`); `test/admin_lists_test.cpp` written (22 tests, from the note's list).
+    Next: a stub `admin/lists.cpp` (check/list_query/compare_keys/passes/cursor_of doing nothing), add lists.cpp to
+    dannan/CMakeLists.txt beside admin/api.cpp (line 88) and admin_lists_test.cpp to dannan/test/CMakeLists.txt (line
+    62); red run on the cluster; then the real lists.cpp, green, full suite; then one test through the server (page's
+    400 and 200, Paging from ApiOptions); commit.
+  - Next after lists, each test-first: the fixed
     routes (`Common`, `DannanRoutes`), event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
   `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
+- **Open, for the coordinating session at the kit's landing (with the two below):** `q` folds only ASCII letters' case;
+  full Unicode case folding is a table Dannan would carry by hand. Recommend: ASCII now, named in the doc, Unicode if a
+  service needs it.
 - **Then, in order:** the adverts (`max_advert_bytes`; owed to the coordinating session: the node-record advert defaults, 64
   adverts, 256 B keys, 1 KiB values, justified as bounds no legitimate advert meets, or raised); capacity's rest, (iii) digest
   names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
@@ -547,6 +559,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- 2026-12-14: **A list's cursor carries its sort, filters and q as canonical JSON text, not a digest of them.** Exact
+  comparison has no collisions and needs no hash port in the list code; JSON quoting keeps a value holding `&` or `,`
+  from passing for another query. The contract asks only that the cursor carry them. The note's "digest" is updated.
 
 - **2026-12-14: the forwarded data transact moves to 0.17.0** (proposed by this session, accepted by the coordinating
   session). Cause: `Registers::Together` refuses a part whose set lacks its coordinating node, so forwarding a transact
