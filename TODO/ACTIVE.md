@@ -47,10 +47,14 @@ Commit and push as required.").**
      needed answered for its names"), as founding's blocked act does. Seen red with the pager's `enough()` rule taken out.
   3. The size-blind round landed (develop, 2054 of 2054; COMPLETED.md). Hosted tsan (x86-64) on 132e37cd still fails
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (node_test.cpp:3402, 64 MiB "not committed within the deadline", 21 s;
-     log build/ci-tsan-132e.log). Not yet a finding. Hypothesis to prove: an acceptor's work after the value arrives (decode,
-     store, answer) moves no bytes, so a round shorter than that work counts it silent and the value is sent again whole. Next: the
-     TSan build on build-3 (build/ci/tsan), scratch probe with a 120 s deadline timing 8 MiB against 64 MiB (about 8x means
-     throughput; far more means cut-off attempts). Report to the coordinating session before any change.
+     log build/ci-tsan-132e.log). Finding, measured 2026-12-14 (TSan probe on build-3, harness cap 150 s, scratch edit since
+     restored): 8 MiB 0.9 s in 1 attempt, 16 MiB 5.5 s in 2, 32 MiB 14.7 s in 3, 64 MiB 75.4 s in 4, none counted silent;
+     throughput would give about 7.5 s. The no-progress watch sees nothing move once the last byte is sent, so an acceptor's
+     own work (decode, keep) that outlasts the round ends the attempt and the value goes again whole. A slow durable store does
+     the same without TSan. Reported to the coordinating session with options: A (recommended) the answering side sends a
+     small progress frame while the handler runs, more often than the shortest round, so silence means only "not answering";
+     B the round watches only delivery; C a size-scaled allowance (not recommended). Waiting on its choice; once given, the red
+     test is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
      maintainer's ruling of 2026-12-14).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
@@ -58,10 +62,10 @@ Commit and push as required.").**
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
      ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised a316b26f), and the 0.16.0 guide's TimeSource lesson.
   7. Later: Mimir's "bring a ready store current", the forge-only branches, and LLMS.yaml before any release.
-- **Waiting:** nothing on the coordinating session. The maintainer: the "message too large told as silence" proposal; D12. Mimir:
+- **Waiting:** the coordinating session: A, B or C for item 3's finding. The maintainer: the "message too large told as silence" proposal; D12. Mimir:
   its per-try deadline grows with the value's size (Mimir's own change). No 0.16.0 tag, bump or staging without the coordinating
   session's fresh yes.
-- **Hosted CI:** develop failed only tsan (x86-64), the size-blind round (item 3, landed; to see on the next run). Mimir's 64 MiB failure is landed (d614ba65), the
+- **Hosted CI:** develop fails only tsan (x86-64), on the 64 MiB test: item 3's finding, waiting on its remedy. Mimir's 64 MiB failure is landed (d614ba65), the
   HTTP handler guard (44b496af) and order 114 (866af19b) too; all in COMPLETED.md.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
