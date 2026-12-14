@@ -98,7 +98,8 @@ listener, capacity's first part and Mimir's 64 MiB failure.
      and records over cluster.agree.piece (default 4 MiB) held as content-addressed piece registers in their own slot, a
      manifest in the register, locks batched by bytes as well as names, parts up to the slot count, unreferenced pieces swept
      after a grace that a transaction checks before its commit point; Registers and transact() keep their signatures, no
-     store interface changes. (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
+     store interface changes. When it lands, `cluster.answer_work_ms`'s docs (config.md, upgrading.md, session.h) change to "one
+     piece's keep" and the coupling to `max_message_bytes` goes (the coordinating session, 2026-12-14). (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
      (iii) Names over the name bound mapped to a digest name by Dannan, the full name kept with the value. (iv) Fanout: topic
      length and the interest bound as settings, payloads over the piece size sent in pieces on the data lane. Mimir's measured failure is proven
      (the control queue bound) and its test landed. Tests at every crash point
