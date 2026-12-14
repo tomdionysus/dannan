@@ -34,6 +34,15 @@ that.
   still cut at its caller's round; a node with a larger `max_message_bytes` on a slow store raises it to above one
   keep of its largest value. Less than the round (`cluster.agree.first_round_ms`) is refused at startup. `answer_work`
   joins `answer_progress` in the three structs.
+- Register forwarding ([guide/transactions.md](guide/transactions.md)): `agree::Registers::apply(op, ...)` makes
+  an `agree::RegisterOp` (set, clear, compare-and-set, forget) here, or from a node outside the slot's set
+  forwards it to a member. A compare-and-set moves on to the next member when one goes silent; a set, a clear
+  or a forget is answered `unknown` instead, so a caller that must retry safely uses compare-and-set. `change`,
+  `read` and `forget` are still refused outside the set, with `Outcome::serving`. `agree::Unanswered` gains
+  `refused`, set when the peer answered with a refusal rather than going silent; a peer-call port of a
+  program's own sets it from `net::refusal_of`, as the node does, or every refusal counts as silence and a
+  forwarded set answers `unknown` where it could have asked the next member. In a rolling upgrade a 0.15 member
+  answers a forward with 501 and is passed; with only 0.15 members the caller is told `serving`, as before.
 
 ## To 0.15.0: every node restarts together
 

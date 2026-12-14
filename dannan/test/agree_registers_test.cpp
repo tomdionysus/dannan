@@ -796,7 +796,7 @@ TEST(Registers, AFacadeFollowsNoMoreMovesThanItsTuningSays) {
 
 // A node outside the slot's set cannot change its names (the acceptors refuse a proposer that is
 // not a member, which is what keeps a Lugh-only set Lugh's): it is told so, never left waiting.
-// Forwarding a change to a member is item 3's.
+// A closure cannot cross the wire, so change() is never forwarded; apply() is (below).
 TEST(Registers, ANodeOutsideTheSetIsRefusedSayingSo) {
   World world(26);
   Cluster cluster(world, 5, NetworkFaults{});
@@ -808,6 +808,257 @@ TEST(Registers, ANodeOutsideTheSetIsRefusedSayingSo) {
   EXPECT_FALSE(out.committed);
   EXPECT_FALSE(out.declined);
   EXPECT_NE(out.why.find("not in the replica set"), std::string::npos) << out.why;
+}
+
+// Register forwarding (0.16.0): a node outside the slot's set has a member make its change, carried as
+// data. Five nodes, every slot founded onto 2, 3 and 4; node 0 is outside, as a node that joined after
+// founding is.
+struct Forwarding {
+  World world{61};
+  Cluster cluster{world, 5, NetworkFaults{}};
+  boost::asio::any_io_executor exec = world.io.get_executor();
+  Registers outside{cluster.agreement(0), Cluster::space, cluster.time()};
+  Name name{'z', 'o', 'n', 'e'};
+
+  Forwarding() {
+    Registers founder(cluster.agreement(2), Cluster::space, cluster.time());
+    EXPECT_TRUE(ran(world, [&](auto done) { founder.found_on(cluster.ids({2, 3, 4}), 20000ms, exec, done); }).committed);
+  }
+  Outcome apply(RegisterOp op) {
+    return ran(world, [&](auto done) { outside.apply(std::move(op), 5000ms, exec, done); });
+  }
+  // What a member reads the name as.
+  std::optional<Bytes> read_at(size_t member) {
+    Registers at(cluster.agreement(member), Cluster::space, cluster.time());
+    const auto out = ran(world, [&](auto done) { at.read(name, 5000ms, exec, done); });
+    EXPECT_TRUE(out.committed) << out.why;
+    return out.values.empty() ? std::nullopt : out.values[0];
+  }
+  // How many forwards node 0 sent each node that were answered.
+  size_t forwards_answered_by(size_t member) const {
+    return static_cast<size_t>(std::count_if(cluster.crossed.begin(), cluster.crossed.end(), [&](const auto& each) {
+      return each.from == 0 && each.to == member && each.type == net::message::agree_forward;
+    }));
+  }
+};
+
+// Manannan's journal step: a compare-and-set from absent to its entry. Forwarded, it commits; tried again
+// (a retry whose first answer was lost), it declines with the value that stands, which is the caller's own.
+TEST(Registers, AForwardedCompareAndSetFromAbsentCommitsAndItsRetryDeclinesWithTheStandingValue) {
+  Forwarding f;
+  const auto first = f.apply(RegisterOp::compare_and_set(f.name, std::nullopt, reply("entry")));
+  ASSERT_TRUE(first.committed) << first.why;
+  EXPECT_EQ(f.read_at(3), reply("entry"));
+  const auto again = f.apply(RegisterOp::compare_and_set(f.name, std::nullopt, reply("entry")));
+  EXPECT_FALSE(again.committed);
+  ASSERT_TRUE(again.declined) << again.why;
+  ASSERT_EQ(again.values.size(), 1u);
+  EXPECT_EQ(again.values[0], reply("entry"));
+  // Against the value that stands, it commits.
+  const auto next = f.apply(RegisterOp::compare_and_set(f.name, reply("entry"), reply("next")));
+  ASSERT_TRUE(next.committed) << next.why;
+  EXPECT_EQ(f.read_at(4), reply("next"));
+}
+
+// Set, clear and forget are forwarded as well.
+TEST(Registers, AForwardedSetClearAndForgetEachTakeEffect) {
+  Forwarding f;
+  ASSERT_TRUE(f.apply(RegisterOp::set(f.name, reply("v"))).committed);
+  EXPECT_EQ(f.read_at(2), reply("v"));
+  const auto cleared = f.apply(RegisterOp::clear(f.name));
+  ASSERT_TRUE(cleared.committed) << cleared.why;
+  EXPECT_EQ(f.read_at(2), std::nullopt);
+  ASSERT_TRUE(f.apply(RegisterOp::set(f.name, reply("w"))).committed);
+  const auto forgotten = f.apply(RegisterOp::forget(f.name));
+  ASSERT_TRUE(forgotten.committed) << forgotten.why;
+  EXPECT_EQ(f.read_at(4), std::nullopt);
+}
+
+// A member that is not there is passed for the next, for a compare-and-set, which is safe to try again.
+TEST(Registers, AForwardedCompareAndSetMovesOnFromASilentMember) {
+  Forwarding f;
+  f.cluster.block(0, 2);
+  const auto out = f.apply(RegisterOp::compare_and_set(f.name, std::nullopt, reply("entry")));
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(f.read_at(3), reply("entry"));
+}
+
+// Member 2 takes a forwarded set and commits it, and its answer is lost. Another member must not be asked:
+// it would apply the set again, over any write between. The caller is told unknown: it may have taken
+// effect, once.
+TEST(Registers, ASilentForwardedSetAnswersUnknownWithoutAskingAnother) {
+  Forwarding f;
+  f.cluster.block(2, 0);
+  f.cluster.recording = true;
+  const auto out = f.apply(RegisterOp::set(f.name, reply("v")));
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.unknown) << out.why;
+  EXPECT_EQ(f.forwards_answered_by(3) + f.forwards_answered_by(4), 0u);
+  f.cluster.unblock_all();
+  EXPECT_EQ(f.read_at(3), reply("v"));
+}
+
+// A member that refuses (it serves no such space now) is passed for the next, whatever the operation.
+TEST(Registers, AForwardedSetMovesOnFromARefusingMember) {
+  Forwarding f;
+  f.cluster.agreement(2).unserve(Cluster::space);
+  const auto out = f.apply(RegisterOp::set(f.name, reply("v")));
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(f.read_at(3), reply("v"));
+}
+
+// Members that do not know forwarding (an old peer's 501) leave the caller told which set serves the slot,
+// as before forwarding.
+TEST(Registers, WithOnlyOldMembersTheCallerIsToldTheServingSet) {
+  Forwarding f;
+  f.cluster.refused = [](size_t, net::MessageType type) -> std::optional<net::Message> {
+    if (type == net::message::agree_forward) return net::error_reply(501, "not_implemented", "no route for message type 35");
+    return std::nullopt;
+  };
+  const auto out = f.apply(RegisterOp::set(f.name, reply("v")));
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  ASSERT_TRUE(out.serving) << out.why;
+  EXPECT_EQ(out.serving->nodes, f.cluster.ids({2, 3, 4}));
+  EXPECT_NE(out.why.find("not in the replica set"), std::string::npos) << out.why;
+}
+
+// A member runs apply() as its own call, never forwarding.
+TEST(Registers, AMembersApplyRunsHere) {
+  Forwarding f;
+  f.cluster.recording = true;
+  Registers member(f.cluster.agreement(3), Cluster::space, f.cluster.time());
+  const auto out = ran(f.world, [&](auto done) { member.apply(RegisterOp::set(f.name, reply("v")), 5000ms, f.exec, done); });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(std::none_of(f.cluster.crossed.begin(), f.cluster.crossed.end(), [](const auto& each) { return each.type == net::message::agree_forward; }));
+}
+
+// A transaction is not forwarded in 0.16.0 (the data transact is 0.17.0's): from outside the set it is
+// refused at once, saying so and naming the set, with nothing applied and its function never run.
+TEST(Registers, ATransactionFromOutsideTheSetIsRefusedNamingTheVersionThatForwardsIt) {
+  Forwarding f;
+  Registers member(f.cluster.agreement(2), Cluster::space, f.cluster.time());
+  ASSERT_TRUE(ran(f.world, [&](auto done) { member.apply(RegisterOp::set(f.name, reply("before")), 5000ms, f.exec, done); }).committed);
+  uint64_t stamp = 0;
+  Registers clocked(f.cluster.agreement(0), Cluster::space, f.cluster.time(), TxnClock{[&stamp] { return ++stamp; }, 60'000});
+  f.cluster.recording = true;
+  bool made = false;
+  const auto out = ran(f.world, [&](auto done) {
+    clocked.transact(
+        {f.name},
+        [&made](std::span<const std::optional<Bytes>>) {
+          made = true;
+          Changed changed;
+          changed.values = {reply("after")};
+          return changed;
+        },
+        5000ms, f.exec, done);
+  });
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.declined);
+  EXPECT_FALSE(out.unknown);
+  ASSERT_TRUE(out.serving) << out.why;
+  EXPECT_EQ(out.serving->nodes, f.cluster.ids({2, 3, 4}));
+  EXPECT_NE(out.why.find("not forwarded to a member until 0.17.0"), std::string::npos) << out.why;
+  EXPECT_FALSE(made);
+  for (size_t member_at : {2, 3, 4}) EXPECT_EQ(f.forwards_answered_by(member_at), 0u);
+  EXPECT_EQ(f.read_at(3), reply("before"));
+}
+
+// The forward and its answer on the wire: what is sent is what is read, and bytes not made by encode are
+// refused.
+TEST(Registers, AForwardAndItsAnswerEncodeAndDecode) {
+  ForwardMessage message;
+  message.space = "sim";
+  message.table = 7;
+  message.set = ReplicaSet::of({node(2), node(3)}, 4);
+  message.op = RegisterOp::compare_and_set(Name{'a'}, std::nullopt, reply("x"));
+  message.deadline = 1234ms;
+  const auto read = decode_forward(encode(message));
+  EXPECT_EQ(read.space, "sim");
+  EXPECT_EQ(read.table, 7u);
+  EXPECT_EQ(read.set, message.set);
+  EXPECT_EQ(read.op.kind, RegisterOp::Kind::compare_and_set);
+  EXPECT_EQ(read.op.name, Name{'a'});
+  EXPECT_EQ(read.op.expected, std::nullopt);
+  EXPECT_EQ(read.op.value, reply("x"));
+  EXPECT_EQ(read.deadline, 1234ms);
+
+  Outcome outcome;
+  outcome.committed = true;
+  outcome.values = {reply("x"), std::nullopt};
+  outcome.changed_at = {ballot(3, 2, 9)};
+  outcome.result = reply("r");
+  outcome.ballot = ballot(3, 2, 9);
+  outcome.accepted = {node(2), node(3)};
+  outcome.refused = {node(4)};
+  outcome.silent = {node(5)};
+  outcome.why = "because";
+  outcome.serving = ReplicaSet::of({node(2)}, 1);
+  outcome.names = {Name{'n'}};
+  outcome.finished = 2;
+  outcome.attempts = 3;
+  outcome.fast = true;
+  outcome.forgotten = true;
+  outcome.declined = true;
+  outcome.unknown = true;
+  outcome.need_whole = {node(6)};
+  const auto back = decode_forward_answer(encode_forward_answer(outcome));
+  EXPECT_EQ(back.committed, outcome.committed);
+  EXPECT_EQ(back.values, outcome.values);
+  EXPECT_EQ(back.changed_at, outcome.changed_at);
+  EXPECT_EQ(back.result, outcome.result);
+  EXPECT_EQ(back.ballot, outcome.ballot);
+  EXPECT_EQ(back.accepted, outcome.accepted);
+  EXPECT_EQ(back.refused, outcome.refused);
+  EXPECT_EQ(back.silent, outcome.silent);
+  EXPECT_EQ(back.why, outcome.why);
+  EXPECT_EQ(back.serving, outcome.serving);
+  EXPECT_EQ(back.names, outcome.names);
+  EXPECT_EQ(back.finished, 2u);
+  EXPECT_EQ(back.attempts, 3u);
+  EXPECT_TRUE(back.fast);
+  EXPECT_TRUE(back.forgotten);
+  EXPECT_TRUE(back.declined);
+  EXPECT_TRUE(back.unknown);
+  EXPECT_EQ(back.need_whole, outcome.need_whole);
+
+  auto bytes = encode(message);
+  bytes[0] = 9;
+  EXPECT_THROW(decode_forward(bytes), net::DecodeError);
+  auto kind = encode(message);
+  EXPECT_THROW(decode_forward(std::span(kind).first(kind.size() - 1)), net::DecodeError);
+  EXPECT_THROW(decode_forward_answer(std::vector<uint8_t>{1, 2}), net::DecodeError);
+}
+
+// 0.16.0 freezes the forward's wire, so a field a later version appends (an operation id, say) is passed
+// over by a 0.16 peer rather than refused: it reads what it knows, on either side.
+TEST(Registers, AForwardAndItsAnswerReadPastAFieldAddedLater) {
+  ForwardMessage message;
+  message.space = "sim";
+  message.table = 7;
+  message.set = ReplicaSet::of({node(2), node(3)}, 4);
+  message.op = RegisterOp::set(Name{'a'}, reply("x"));
+  message.deadline = 1234ms;
+  auto bytes = encode(message);
+  bytes.insert(bytes.end(), {0xab, 0xcd, 0xef});
+  const auto read = decode_forward(bytes);
+  EXPECT_EQ(read.space, "sim");
+  EXPECT_EQ(read.set, message.set);
+  EXPECT_EQ(read.op.kind, RegisterOp::Kind::set);
+  EXPECT_EQ(read.op.value, reply("x"));
+  EXPECT_EQ(read.deadline, 1234ms);
+
+  Outcome outcome;
+  outcome.declined = true;
+  outcome.values = {reply("standing")};
+  outcome.need_whole = {node(6)};
+  auto answer = encode_forward_answer(outcome);
+  answer.insert(answer.end(), {0x01, 0x02});
+  const auto back = decode_forward_answer(answer);
+  EXPECT_TRUE(back.declined);
+  EXPECT_EQ(back.values, outcome.values);
+  EXPECT_EQ(back.need_whole, outcome.need_whole);
 }
 
 // It learnt a set without its node, and the slot has come back since: the next call hears so, and is not

@@ -77,6 +77,8 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::found_prepare, {"found_prepare", control, control_only, false});
   table.add_core(message::found_accept, {"found_accept", control, control_only, false});
   table.add_core(message::found_fetch, {"found_fetch", control, control_only, false});
+  // A register operation forwarded to a member of its slot's set (0.16.0): a client waits on it, as on a round.
+  table.add_core(message::agree_forward, {"agree_forward", control, control_only, false});
   // A clock probe is timed: answered by the fast pool, never behind other control work.
   table.add_core(message::clock_probe, {"clock_probe", control, control_only, false, true});
   // Replies inherit their request's class.
@@ -101,6 +103,7 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::found_prepare_reply, {"found_prepare_reply", control, control_only, false});
   table.add_core(message::found_accept_reply, {"found_accept_reply", control, control_only, false});
   table.add_core(message::found_fetch_reply, {"found_fetch_reply", control, control_only, false});
+  table.add_core(message::agree_forward_reply, {"agree_forward_reply", control, control_only, false});
   table.add_core(message::error, {"error", both, any, false});
   return table;
 }
