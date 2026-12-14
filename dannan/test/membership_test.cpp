@@ -108,6 +108,67 @@ TEST(Membership, DirectLivenessCountsAndGossipDoesNot) {
   EXPECT_TRUE(listed(members.active(), node(1).id));
 }
 
+// Order 114's follow-up: a record carries the wall time its node last spoke for itself, and gossip
+// counts the node from then, as a reload does, never from when the gossip came. A peer dead for
+// hours is not active through gossip, a newer but still old record does not revive a dead node, a
+// stamp ahead of this node's wall counts as now, and what is persisted is when the node spoke.
+TEST(Membership, GossipCountsANodeFromWhenItLastSpokeForItself) {
+  test::TempDir dir;
+  const auto path = dir.path() / "members";
+  Clocks clocks;
+  const auto start = clocks.steady.now();
+  {
+    auto members = make(clocks, path);
+    auto gone = node(2, "10.0.0.2");
+    gone.seen_unix_ms = clocks.wall.unix_ms() - 2 * 60 * 60 * 1000;
+    members.observe(gone);
+    EXPECT_FALSE(listed(members.active(), gone.id));
+    ASSERT_TRUE(members.absent_since(gone.id));
+    EXPECT_EQ(start - *members.absent_since(gone.id), std::chrono::duration_cast<contract::Clock::duration>(2h));
+
+    auto recent = node(3, "10.0.0.3");
+    recent.seen_unix_ms = clocks.wall.unix_ms() - 10'000;
+    members.observe(recent);
+    auto ahead = node(5, "10.0.0.5");
+    ahead.seen_unix_ms = clocks.wall.unix_ms() + 60'000;
+    members.observe(ahead);
+    auto direct = node(4, "10.0.0.4");
+    direct.seen_unix_ms = clocks.wall.unix_ms();
+    members.observe(direct, true);
+    EXPECT_TRUE(listed(members.active(), recent.id));
+    EXPECT_TRUE(listed(members.active(), ahead.id));
+
+    // Twenty-one seconds on, the recent one has been silent for thirty-one; the one ahead counts
+    // from when it came, so it is still active.
+    clocks.steady.advance(21s);
+    clocks.wall.advance(21s);
+    EXPECT_FALSE(listed(members.active(), recent.id));
+    EXPECT_TRUE(listed(members.active(), ahead.id));
+
+    // The direct one dies; gossip of a record newer than the one held, but stamped when it last
+    // spoke, leaves it dead.
+    clocks.steady.advance(31s);
+    clocks.wall.advance(31s);
+    EXPECT_FALSE(listed(members.active(), direct.id));
+    const auto died = *members.absent_since(direct.id);
+    auto relayed = direct;
+    relayed.seen_unix_ms = direct.seen_unix_ms + 1;
+    members.observe(relayed);
+    EXPECT_FALSE(listed(members.active(), direct.id));
+    EXPECT_EQ(members.absent_since(direct.id), died + std::chrono::milliseconds(1));
+    // An older one moves nothing back.
+    auto older = direct;
+    members.observe(older);
+    EXPECT_EQ(members.absent_since(direct.id), died + std::chrono::milliseconds(1));
+  }
+  // A restart keeps the hours the gossip-only node has been gone, not the moment it was gossiped.
+  Clocks later;
+  later.wall.advance(std::chrono::milliseconds(clocks.wall.unix_ms() - later.wall.unix_ms()));
+  auto members = make(later, path);
+  ASSERT_TRUE(members.absent_since(node(2).id));
+  EXPECT_EQ(later.steady.now() - *members.absent_since(node(2).id), std::chrono::duration_cast<contract::Clock::duration>(2h + 52s));
+}
+
 // Absence on the steady clock: none while a node is heard of within
 // dead_after (or for self, or a node never known); once it is not, the time
 // it was last heard of, which a later hearing ends (Dagda asked, 2026-11-04).
