@@ -4,6 +4,22 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+
+## Order 114: a peer known only through gossip comes back on its side of a split (2026-12-14)
+
+- `SimNodes.APeerKnownOnlyThroughGossipComesBackOnItsOwnSideOfASplit` (sim_nodes_test.cpp) and `SimNetwork::unblock()`. 1 and 2 are
+  blocked from each other from the start, so each knows the other only through 0's gossip; a split {0,1,2}/{3,4} with 0 also cut from
+  1 and 2 until they drop each other; one exchange budget per node, plus one, of world time; then only 1-2 reopened. They know each
+  other again with the split still on. Green (186 ms on build-3); red with `membership_step`'s `pass->known = _members.all()`
+  (node.cpp:1823) as `active()`: that rule, a pass dialling every known peer and not only the active, is what brings it back.
+- Fixture finding, mended: `SimTransport` pinged its routes for ever and never closed a silent one, where the real client's health pass
+  closes a route whose probe misses `dead_after` (client.cpp:1647). It now closes a route silent for a whole ping window
+  (fixtures/sim/nodes.h `ping_later`, `heard`, `_heard_at`); a message the world drops at random closes nothing.
+- Read on the way: a membership pass takes its list once and gives each peer it cannot reach its exchange budget (30 s) in turn, so in a
+  split a pass may take minutes to reach a peer it can; and `Membership::observe()` (membership.cpp:245) gives a node first heard of by
+  gossip `seen = now`, whatever its record's `seen_unix_ms`. Both reported to the coordinating session.
+- Gates, build-3 release: dannan_tests 2049 of 2049 (one new), examples/simulated_test 2 of 2; `Sim*:Durability*:Recovery*` 121 of 121.
+
 ## Forced races, 2026-12-14 (the first work after 0.15.0), squashed from feature/forced-races
 
 Seven seed-loop tests rewritten in place as forced tests, and three new ones; each was seen red with its rule taken out,
