@@ -111,7 +111,8 @@ struct Pair {
        std::shared_ptr<status::LogSink> log = nullptr, bool start_dialler = true, bool start_acceptor = true,
        std::function<void(MessageType, std::function<void()>)> acceptor_written = nullptr, OutboundLimits dialler_outbound = {},
        std::function<void(MessageType, std::function<void()>)> dialler_written = nullptr, const crypto::Suite* dialler_frames = nullptr,
-       const contract::TimeSource* time = nullptr, std::chrono::milliseconds answer_progress = SessionOptions{}.answer_progress)
+       const contract::TimeSource* time = nullptr, std::chrono::milliseconds answer_progress = SessionOptions{}.answer_progress,
+       std::chrono::milliseconds answer_work = SessionOptions{}.answer_work)
       : io(on) {
     asio::local::stream_protocol::socket a(io.context), b(io.context);
     asio::local::connect_pair(a, b);
@@ -148,6 +149,7 @@ struct Pair {
     SessionOptions options;
     options.time = time ? time : &real_time;
     options.answer_progress = answer_progress;
+    options.answer_work = answer_work;
     options.memory = memory;
     options.traffic = traffic;
     options.log = log ? log : std::make_shared<status::NullSink>();
@@ -1113,6 +1115,48 @@ TEST(Session, ARequestHeldUnansweredIsReportedToItsCaller) {
   // Nothing is held: the next tick arms no other.
   time.advance(100ms);
   EXPECT_TRUE(within_ten_seconds([&] { return time.watchers() == 0; }));
+}
+
+// Option A's wedge (0.16.0): a report means the work may still be moving, not only that the request exists. A handler that
+// never answers, on a session that stays healthy, is reported only until answer_work from its arrival; then the caller's
+// watch sees silence and cuts it at its round, not at its deadline.
+TEST(Session, AHandlerHeldPastTheWorkBoundIsNoLongerReported) {
+  Io io;
+  test::SteppedTime time;
+  Holder holder;
+  std::atomic<int> barriers{0};
+  SessionHandlers dialler_handlers;
+  dialler_handlers.request = [&barriers](Frame frame, Reply) {
+    if (frame.message.type == news_for_test) ++barriers;
+  };
+  Pair pair(io, std::move(dialler_handlers), holder.handlers(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, nullptr,
+            &time, 100ms, 300ms);
+  const auto placed = pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  ASSERT_NE(placed.request_id, 0u) << placed.refused;
+  ASSERT_TRUE(holder.await(1));
+  ASSERT_TRUE(time.await_watchers(1, 10s));
+  for (int tick = 0; tick < 2; ++tick) {
+    time.advance(100ms);
+    EXPECT_TRUE(within_ten_seconds([&] { return pair.dialler->idle_for(placed.request_id) == contract::Clock::duration::zero(); })) << "tick " << tick;
+    ASSERT_TRUE(time.await_watchers(1, 10s));
+  }
+  // At the bound: no report, and no tick armed again, since nothing held may still be reported.
+  time.advance(100ms);
+  EXPECT_TRUE(within_ten_seconds([&] { return time.watchers() == 0; }));
+  time.advance(500ms);
+  // Anything already sent is read before the barrier behind it.
+  const int before = barriers.load();
+  pair.acceptor->notify({news_for_test, {}, {}}, FrameType::control, io.context.get_executor());
+  ASSERT_TRUE(within_ten_seconds([&] { return barriers.load() > before; }));
+  EXPECT_GE(*pair.dialler->idle_for(placed.request_id), 600ms);
+  EXPECT_NE(pair.dialler_closed.wait_for(0s), std::future_status::ready);
+  // A request arriving later is reported from its own arrival.
+  const auto later = pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
+  ASSERT_TRUE(holder.await(2));
+  ASSERT_TRUE(time.await_watchers(1, 10s));
+  time.advance(100ms);
+  EXPECT_TRUE(within_ten_seconds([&] { return pair.dialler->idle_for(later.request_id) == contract::Clock::duration::zero(); }));
+  EXPECT_GE(*pair.dialler->idle_for(placed.request_id), 700ms);
 }
 
 // Zero: a 0.15 node's behaviour. Nothing is reported, and no tick is armed.

@@ -47,6 +47,8 @@ struct DANNAN_API TransportHooks {
   std::chrono::milliseconds data_no_progress{0};     ///< The data lane's deadline; zero: none.
   /// How often a request this node holds unanswered is reported to its caller (SessionLimits::answer_progress); zero: never.
   std::chrono::milliseconds answer_progress{0};
+  /// How long from its arrival such a request is reported at most (SessionLimits::answer_work); zero: no bound.
+  std::chrono::milliseconds answer_work{0};
 };
 
 class DANNAN_API Transport {

@@ -30,7 +30,10 @@ that.
   `net::SessionLimits` and `net::SessionOptions` gain `answer_progress`. A transport of a program's own that
   holds a deferred answer may tell its caller the same way, or leave it at 0 and behave as 0.15 did. A rolling
   upgrade needs nothing: a 0.15 node ignores the report, and a 0.15 answerer's callers cut it at the round as
-  before.
+  before. A request is told for at most `cluster.answer_work_ms` (60 s) from its arrival, so a wedged handler is
+  still cut at its caller's round; a node with a larger `max_message_bytes` on a slow store raises it to above one
+  keep of its largest value. Less than the round (`cluster.agree.first_round_ms`) is refused at startup. `answer_work`
+  joins `answer_progress` in the three structs.
 
 ## To 0.15.0: every node restarts together
 

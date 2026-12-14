@@ -36,9 +36,11 @@
   (`SessionLimits::answer_progress`, default 100 ms; 0: never, as a 0.15 node), which of its requests it still holds, in a
   new core control message `call_progress` (type 34, request id 0); the caller counts each as progress on that call. A
   0.15 node ignores it and is cut at the round as before, so the wire version stays 3. A prepare's round now bounds an
-  acceptor's silence too, as an accept's does, so one still keeping its promise is not abandoned. A handler held for ever
-  is now ended by the caller's deadline, not its no-progress watch. Changed, ABI: `SessionLimits`, `SessionOptions` and
-  `net::TransportHooks` gain `answer_progress`.
+  acceptor's silence too, as an accept's does, so one still keeping its promise is not abandoned. A report means the work
+  may still be moving, not only that the request exists: a request is told for at most `cluster.answer_work_ms`
+  (`SessionLimits::answer_work`, default 60 s; 0: no bound) from its arrival, so a wedged handler, a deadlocked store or a
+  lost continuation, is cut at its caller's round, not held to its deadline. A node refuses a bound under the round.
+  Changed, ABI: `SessionLimits`, `SessionOptions` and `net::TransportHooks` gain `answer_progress` and `answer_work`.
 
 - Fixed, agreement: a value that took longer than an attempt's round to cross a link was abandoned at each round and sent
   again whole, so a large change committed late or not within its deadline, every link moving the whole time. A round now

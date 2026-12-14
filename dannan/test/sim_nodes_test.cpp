@@ -572,19 +572,25 @@ TEST(SimNodes, AnAcceptorThatMovesNothingIsCutOffAtTheRound) {
 }
 
 // A change of one small value on three nodes whose every keep takes 2 s, a slow durable store; the answerers report progress
-// every `answer_progress`, zero for none, as a 0.15 node.
-agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress) {
+// every `answer_progress`, zero for none, as a 0.15 node, for at most `answer_work` of each request. Wedged: the two
+// acceptors other than the proposer never finish a keep (a deadlocked store), and the proposer's own keeps at once.
+agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, std::chrono::milliseconds answer_work = net::SessionLimits{}.answer_work,
+                                     bool wedged = false) {
   World world(963);
   SimNodes nodes(world, 3, {}, 0, 0, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
-  for (auto& store : stores) {
-    store = std::make_shared<Store>(true);
-    store->slow_keep = [&world](std::function<void()> keep) { world.after(2000, std::move(keep)); };
+  for (size_t i = 0; i < stores.size(); ++i) {
+    stores[i] = std::make_shared<Store>(true);
+    if (!wedged)
+      stores[i]->slow_keep = [&world](std::function<void()> keep) { world.after(2000, std::move(keep)); };
+    else if (i != 0)
+      stores[i]->slow_keep = [](std::function<void()>) {};
   }
   nodes.configure = [&](size_t, NodeConfig& config) {
     config.agreement_genesis = nodes.ids();
     config.agreement_slots = 1;
     config.session_limits.answer_progress = answer_progress;
+    config.session_limits.answer_work = answer_work;
   };
   const std::string space = "slow";
   nodes.host = [&](size_t i, Node& node, bool) {
@@ -625,6 +631,23 @@ TEST(SimNodes, AnAnswererThatReportsNoProgressIsCutAtTheRoundAsBefore) {
   const auto out = change_on_slow_stores(0ms);
   EXPECT_TRUE(out.committed) << out.why;
   EXPECT_GT(out.attempts, 1u);
+}
+
+// Option A's wedge (0.16.0): acceptors whose keeps never finish, on sessions that stay healthy, are reported for only
+// answer_work (2 s here) of each request; then the attempt counts them silent at its round and tries again, so a 20 s
+// deadline sees many attempts, each cut at the bound and a round, not each held to its prepare's promise_life (10 s).
+TEST(SimNodes, AnAcceptorWedgedPastTheWorkBoundIsCutAtTheRound) {
+  const auto out = change_on_slow_stores(100ms, 2000ms, true);
+  EXPECT_FALSE(out.committed);
+  EXPECT_GE(out.attempts, 5u) << out.why;
+}
+
+// The counter-case: with no work bound a wedged acceptor is reported for as long as it holds the request, so each attempt
+// is held to the longest a prepare may wait, promise_life (10 s): at most three in the 20 s. The setting's 0 keeps that.
+TEST(SimNodes, WithNoWorkBoundAWedgedAcceptorHoldsEachAttemptToPromiseLife) {
+  const auto out = change_on_slow_stores(100ms, 0ms, true);
+  EXPECT_FALSE(out.committed);
+  EXPECT_LE(out.attempts, 3u) << out.why;
 }
 
 // Mimir's second ask: a node restarted with its state keeps its identity; restarted wiped it is a

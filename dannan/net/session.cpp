@@ -223,6 +223,7 @@ void Session::deliver(Frame frame) {
   {
     contract::Lock lock(_mutex);
     _queue.register_inbound(frame.request_id, frame.frame);
+    if (_options.answer_progress.count() > 0) _held_since.emplace(frame.request_id, _options.time->now());
     if (!_progress_tick && !_closed && _options.answer_progress.count() > 0) arm_progress();
   }
   const auto id = frame.request_id;
@@ -282,10 +283,20 @@ void Session::progress_tick() {
     contract::Lock lock(_mutex);
     _progress_tick.reset();
     if (_closed) return;
-    const auto held = _queue.inbound();
-    if (held.empty()) return;
+    // Only what may still be moving: a request held past answer_work is wedged, as far as this end can tell, and its
+    // caller's watch is left to cut it at its round. What is no longer held goes too.
+    const auto now = _options.time->now();
+    std::map<uint64_t, contract::TimePoint> reportable;
+    for (const auto id : _queue.inbound()) {
+      const auto since = _held_since.find(id);
+      if (since == _held_since.end()) continue;
+      if (_options.answer_work.count() > 0 && now - since->second >= _options.answer_work) continue;
+      reportable.insert(*since);
+    }
+    _held_since = std::move(reportable);
+    if (_held_since.empty()) return;
     Writer writer;
-    for (const auto id : held) writer.u64(id);
+    for (const auto& [id, since] : _held_since) writer.u64(id);
     try {
       (void)_queue.push(0, sched::FrameType::control, Message{message::call_progress, writer.take(), {}}, false);
     } catch (const OutboundRefused&) {

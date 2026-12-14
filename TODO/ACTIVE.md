@@ -42,9 +42,11 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
-- **Now: the gate for option A** (landed on develop 2026-12-14, recorded in COMPLETED.md): hosted tsan green on develop,
+- **Now: the gate for option A** (on develop 6ef151b1, recorded in COMPLETED.md): hosted tsan green on develop,
   `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` in it. If it still fails, measure attempts under TSan on build-3.
-- **Next (now in hand while the gate runs): register forwarding, in 0.16.0** (the coordinating session, 2026-12-14, for Manannan, whose forced test is red
+- **Option A's wedge** landed with it (recorded in COMPLETED.md): `cluster.answer_work_ms`, 60 s; its tsan gate is the
+  same develop run.
+- **Now: register forwarding, in 0.16.0** (branch `feature/register-forwarding`) (the coordinating session, 2026-12-14, for Manannan, whose forced test is red
   today: a node outside a slot's set, joined after genesis or founding, has its register changes refused, registers.h:46-48).
   Taken apart from the rest of stack-plan item 3. A core `agree_forward` carries one Registers operation as data (set, clear,
   compare-and-set, forget, and transact: Manannan's journal uses it), its operation id and the deadline left; the node outside
@@ -53,7 +55,12 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   member's write commits; the first member silent; the first refusing; a retry applied once; an old member gives serving; and
   the edge asked for: the forwarded deadline cannot outlast the applied window, or a retry after the window is refused, never
   applied twice. Change() with a closure cannot be forwarded: say so in registers.h and upgrading.md (callers outside the set
-  use the Registers facade).
+  use the Registers facade). Manannan's answer (2026-12-14): its journal never calls transact(); each step is one change
+  on `manannan.serials/<zone>`, a compare-and-set from expected-or-absent to its entry, idempotent on retry by a decline
+  that carries the standing value. So the first forced test is a forwarded compare-and-set whose expected value is
+  "absent" and whose decline carries the value that stands. The data-form transact (an all-or-none list of set, clear,
+  compare-and-set, forget) stays in the item, for any dependant's later member; if it proves much larger than the single
+  operations, tell the coordinating session before building it, to split it.
 - **Parked: the admin kit** (resumes after the remedy and forwarding land; branch at f785470b: the core, 36 tests, and the page settings
   committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
   `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit` off develop 15f0cbb5.
@@ -555,6 +562,17 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-14: the wedge remedy is a work bound, `cluster.answer_work_ms`, 60 s (the coordinating session, on my
+  recommendation).** Reason: the slow legitimate case is one step that cannot report, so a progress callback would stay
+  silent through it, and it would change the store interface. Condition: the bound sits above the longest single step for
+  the largest value a node accepts, which the docs state; a node refuses less than the round.
+- **2026-12-14: forwarding's first case is a compare-and-set against "absent", its decline carrying the standing value
+  (the coordinating session, from Manannan's answer).** The data-form transact stays in the item; split it out if large.
+- **2026-12-14: a progress report means the work moved, not that the request exists (the coordinating session).** A handler
+  that never finishes on a healthy session is cut at the round, not at the caller's deadline, with a forced test. Reason:
+  reporting every held request lets a wedged acceptor hold each call to its deadline, the flaw that ruled out B. The shape
+  (a work bound or a progress callback) is recommended above and awaits its answer. A prepare's round bounds silence, as an
+  accept's does (accepted with option A): an acceptor slow to keep its promise is not abandoned.
 - **2026-12-14: register forwarding goes into 0.16.0, after option A and before the admin kit (the coordinating session, for
   Manannan).** Reason: nodes come and go under the Tir laws, so a later member must be able to write, and Manannan's
   production journal is on 0.16. Transact is in it (Manannan's journal uses it). Once-only must hold for as long as a caller may

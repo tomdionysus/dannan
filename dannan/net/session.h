@@ -111,6 +111,11 @@ struct DANNAN_API SessionLimits {
   // so a caller's no-progress watch counts only silence, never work still under way. Shorter than any watch a caller sets:
   // the shortest Dannan sets is agree::first_round (250 ms). Zero: never told, as a 0.15 node.
   std::chrono::milliseconds answer_progress{100};
+  // How long from its arrival a request is reported at most (0.16.0): a report means the work may still be moving, so a
+  // handler held past this, wedged, goes unreported and its caller's watch cuts it at its round. Above the longest single
+  // step a legitimate handler takes (one keep of the largest message, max_message_bytes, on a slow card); at least the
+  // round (the node refuses less). Zero: no bound, reported while held.
+  std::chrono::milliseconds answer_work{60000};
 };
 
 struct DANNAN_API SessionOptions {
@@ -126,8 +131,9 @@ struct DANNAN_API SessionOptions {
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
   OutboundLimits outbound;
-  // SessionLimits::answer_progress.
+  // SessionLimits::answer_progress and answer_work.
   std::chrono::milliseconds answer_progress{100};
+  std::chrono::milliseconds answer_work{60000};
   // For tests, to order the end of a write against what the reader sees (0.13.0): called on
   // the session's strand when a write completes, with the written frame's message type and
   // what goes on from there; the session goes on, back on its strand, when that is called,
@@ -226,8 +232,8 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   void queue_reply(uint64_t request_id, sched::FrameType frame, Message message);
   void queue_control(MessageType type, uint64_t target);
   // Telling the far end its requests are still held (0.16.0): armed when one arrives with none
-  // armed; at each tick, one call_progress naming every request not yet fully answered, and
-  // armed again while any is.
+  // armed; at each tick, one call_progress naming every request not yet fully answered that
+  // arrived less than answer_work ago, and armed again while any is.
   void arm_progress() DANNAN_REQUIRES(_mutex);
   void progress_tick();
   // A call_progress from the far end: each named call of ours still pending has made progress.
@@ -276,6 +282,8 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   bool _retire_sent DANNAN_GUARDED_BY(_mutex) = false;
   bool _peer_retired DANNAN_GUARDED_BY(_mutex) = false;
   std::shared_ptr<contract::TimeWait> _progress_tick DANNAN_GUARDED_BY(_mutex);
+  // When each request held and still within answer_work arrived; one past it, or answered, is dropped at the next tick.
+  std::map<uint64_t, contract::TimePoint> _held_since DANNAN_GUARDED_BY(_mutex);
 };
 
 // The client's and the server's handshakes on a connected socket. The

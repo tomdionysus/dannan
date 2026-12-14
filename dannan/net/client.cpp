@@ -1287,6 +1287,7 @@ SessionOptions Client::session_options() const {
   options.max_message_bytes = _options.session_limits.max_message_bytes;
   options.outbound = _options.session_limits.outbound;
   options.answer_progress = _options.session_limits.answer_progress;
+  options.answer_work = _options.session_limits.answer_work;
   return options;
 }
 

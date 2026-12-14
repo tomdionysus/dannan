@@ -3,6 +3,25 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## Option A's wedge: a request is told for at most answer_work (2026-12-14, squashed from feature/answer-work)
+
+- Why: the coordinating session found that option A as landed reported every request a session held, so a wedged handler
+  (a deadlocked store, a lost continuation) was reported for ever and held its call past every round: B's flaw by
+  another route. A report must mean the work may still be moving.
+- What: `SessionLimits::answer_work` (`cluster.answer_work_ms`, default 60 s; 0: no bound) in SessionLimits,
+  SessionOptions and TransportHooks. A session keeps each held request's arrival (`_held_since`) and reports only those
+  younger than the bound; once none is, no tick is armed until another arrives. The sim's `serve` does the same. A node
+  refuses a bound under `agreement_tuning.first_round` (node.cpp `prepared`). The progress callback was not taken: the
+  slow case is one step (an SD-card fsync, a 64 MiB keep) that can report nothing until it ends.
+- A single step, as the docs now say (the coordinating session's condition): one keep of a whole accepted value, up to
+  `session_limits.max_message_bytes` (128 MiB), which an operator may raise; once capacity (i) carries values in pieces,
+  one piece's keep.
+- Red first at 6de4aca1, six failing as designed (the config key twice, the node's check, the Session test, the SimNodes
+  bounded wedge at 3 attempts). The counter-case `WithNoWorkBound...` was written expecting 1 attempt and measured 3: a
+  prepare is bounded by promise_life (10 s) whatever the reports, so it now says at most 3; the bounded case was sharpened
+  to at least 5. Green: the bounded wedge, the counter-case, and the 2 s slow keep still in one attempt.
+- Gate counts: dannan_tests 2078 of 2078 (release, build-3). Hosted tsan on develop follows.
+
 ## The TSan finding's remedy, option A: a held request is reported to its caller (2026-12-14, squashed from feature/answer-progress)
 
 - What: a session tells the far end, every `cluster.answer_progress_ms` (`SessionLimits::answer_progress`, default 100 ms;
