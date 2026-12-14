@@ -54,7 +54,26 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   arches, which 24f7ec48 mends; send them the result of run 49362524056 on 24f7ec48 when it ends.
 - **Landed: Registers takes a caller's slot function** (f741e7bc; COMPLETED.md, 2026-12-14). Develop commit sent
   to the coordinating session for Mimir.
-- **In hand: Registers::names, a strict page of a slot's names** (Mimir's second 0.16.0 ask,
+- **In hand: Registers::names, on `feature/registers-names`** (uncommitted: only the registers.h doc line the
+  coordinating session asked for, that a facade whose SlotFn differs from its peers' places names wrongly unsaid and
+  the composition root makes them the same). Design worked out, tests next (a new
+  `dannan/test/agree_registers_names_test.cpp`, added to dannan/test/CMakeLists.txt, its own small Bench as in
+  agree_registers_transaction_test.cpp:64):
+  - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
+    why; std::optional<ReplicaSet> serving; }` and `Registers::names(Slot, std::optional<Name> after, uint64_t limit,
+    deadline, executor, done)`; a limit of 0 throws invalid_argument; a slot past the table refused.
+  - Each round: this node's own page from its store (`load(slot, {}, true, false)`, counts_for, after the cursor,
+    byte order) plus n-q+1 minus one others' over agree.names (SlotPager, agreement.cpp:2016, shows the paging; it
+    excludes self, so names() needs its own, in Agreement, Registers being its friend). Bound: the lowest last name of
+    any page with more. A name is listed unread when a majority of the set holds it with a value at one changed_at
+    and this node's own value at it is no intent (is_intent; load with values); dropped unread when a majority holds
+    it valueless at one changed_at; otherwise a strict Registers read decides (it finishes intents). Reserved names
+    (is_reserved) never listed. Rounds repeat until `limit` names or no more; past the deadline, what whole rounds
+    proved is answered with more, or failure if none.
+  - CASPaxos has no commit notice to lose for this: a value accepted by a majority is chosen (caspaxos.h:82-122),
+    so "every notice lost" is tested with agree_notice refused through `Cluster::refused`. A minority-only name: the
+    accept refused to all but the proposer, and agree_prepare refused to it for the read, so the read cannot adopt it.
+  Earlier summary of the ask: , a strict page of a slot's names** (Mimir's second 0.16.0 ask,
   2026-12-14, for KEYS, SCAN, DBSIZE and RANDOMKEY on a strict connection). Proposed to the coordinating session: a
   caller's slot, cursor, limit and deadline; pages n-q+1 replicas through agree.names (no wire change), stops at the
   lowest last name of a replica with more, lists names a majority holds with a value at one ballot and settles the
