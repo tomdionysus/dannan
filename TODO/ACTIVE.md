@@ -58,17 +58,19 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   session for Mimir.
 - **Landed: a progress report is told as of its writing, and the names deadline test forced** (COMPLETED.md,
   2026-12-14), suite 2220. Told to the coordinating session with both runs.
-- **In hand: AClosedReadAfterBothRetiredIsARetirement's family, found (2026-12-14).** It did not fail on hosted CI; its
-  own cause (the peer's close read before this end's notice write settles) is forced by its held write and mapped to
-  "retired" in read_ended (session.cpp:147), which maps only EOF. So every "Broken pipe" is a write made after this
-  end's notice. Besides the stale report (fixed above), `Session::notify` (session.cpp:354) still queues a
-  notification after `_retire_sent`; a far end holding both notices closes without waiting for it, so its write meets
-  the close and the notification is lost anyway. Planned, test first, seen red: notify refuses once this end's notice
-  is queued (`_retire_sent`), told `sent(false)` on the caller's executor, its payload back to the pool; one queued
-  while retiring but before the notice still goes ahead of it. Forcing test: hold the acceptor's notice write, notify
-  from the acceptor, release; assert the notification is told false, nothing is written after session_retire, and
-  both end "retired". Report to the coordinating session with the race's landing.
-- **Related, to report, not fixed:** a cancel_transfer written after the peer's last reply could meet the same EPIPE.
+- **In hand: nothing is written after this end's retire notice, on `feature/notify-after-retire`** (ruled by the
+  coordinating session 2026-12-14: one rule, one squash, before A; keep it to this class, Mimir waits on A-C).
+  Found: read_ended (session.cpp:147) maps only EOF to "retired", so every "Broken pipe" is a write after this end's
+  notice; a far end holding both notices closes without waiting. (1) `Session::notify` (session.cpp:354) still queues
+  after `_retire_sent`: refuse with sent(false), the reason named (logged through the session's logger; sent is a
+  bool), payload back to the pool; one queued before the notice still goes ahead of it. Test written, not yet run:
+  `Session.NothingIsWrittenAfterThisEndsRetirementNotice` (beside APeersRetirementRetiresThisEndToo): the acceptor
+  retires first with its notice's completion held, the dialler's answering notice held, the acceptor notifies,
+  both released; asserts told false, nothing written after session_retire, both "retired". (2) cancel_transfer
+  once the far end's last reply is in: not written, the transfer settled locally as cancelled, the caller told so;
+  forcing test on the stepped clock, red first. (3) Audit every other writer of the session (queue_control's
+  promote and abort, pings, window updates, replies, anything pushed to the queue) for the same path and list each
+  finding to the coordinating session, even the clear ones. Then the suite, gates, squash, tell.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
   in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
