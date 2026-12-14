@@ -244,18 +244,23 @@ TEST(SimFounding, ASecondFoundingIsRefusedAndTwoFoundingsNeverMeet) {
   EXPECT_EQ((*again)->record, a);
   EXPECT_NE((*again)->why.find(short_of(a.id)), std::string::npos) << (*again)->why;
 
+  // Healed, the two try to meet, and each side refuses the other, saying so in its Status line.
   nodes.network().heal();
-  const auto until = world.now_ms() + 10000;
-  world.run_until([&] { return world.now_ms() >= until; }, steps);
+  const auto names = [&](size_t i, const Genesis& other) { return nodes.node(i).context().founding().status().find(short_of(other.id)) != std::string::npos; };
+  ASSERT_TRUE(world.run_until([&] { return names(0, b) && names(2, a); }, steps))
+      << nodes.node(0).context().founding().status() << " / " << nodes.node(2).context().founding().status();
+  const auto lines = nodes.log->lines();
+  EXPECT_TRUE(std::any_of(lines.begin(), lines.end(), [&](const std::string& line) {
+    return line.find(short_of(a.id)) != std::string::npos && line.find(short_of(b.id)) != std::string::npos;
+  })) << "no line names both records";
+  // And never meet: well past the 28 s this split of four takes to heal at this seed with no founding.
+  const auto until = world.now_ms() + 60000;
+  ASSERT_TRUE(world.run_until([&] { return world.now_ms() >= until; }, steps));
   for (const auto i : {0, 1})
     for (const auto j : {2, 3}) {
       EXPECT_FALSE(lists(nodes.node(i), nodes.id(j)));
       EXPECT_FALSE(lists(nodes.node(j), nodes.id(i)));
     }
-  const auto lines = nodes.log->lines();
-  EXPECT_TRUE(std::any_of(lines.begin(), lines.end(), [&](const std::string& line) {
-    return line.find(short_of(a.id)) != std::string::npos && line.find(short_of(b.id)) != std::string::npos;
-  })) << "no line names both records";
   EXPECT_TRUE(hold(nodes, {0, 1}, a) && hold(nodes, {2, 3}, b));
 }
 

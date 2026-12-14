@@ -68,9 +68,23 @@ Commit and push as required.").**
      not-founded), the acceptor (`serve` answers 501) and adoption (`fetch_from` posts `then`) are stubs. 0b25e2ca:
      `dannan/test/sim_founding_test.cpp` (the ten tests, 11 TESTs: test 9 is two, test 5 is `Founding.*` with a fake Call
      through a `Holders` struct, which uses the sim's concrete `Time`); `defer_unknown`'s parameter renamed `asked`; node.cpp's
-     `founding.fresh` draws from `config.fresh_id` when set. Next: see the 11 red on build-3, implement the act, the acceptor
-     and adoption to the "Implementation shape" below until they pass, then land (merge develop, full suite, CHANGELOG,
-     upgrading.md, guide/founding.md, squash, COMPLETED.md).
+     `founding.fresh` draws from `config.fresh_id` when set. c4a88a53: all 11 seen red on build-3. Written since, not yet
+     committed: founding.cpp's act (`Core::Act`), acceptor (`Core::answer`, `serve`) and adoption (`look`, `fetch`,
+     `fetched`, `adopt`, `fetch_from`) to the "Implementation shape" below. It builds on build-3, and 10 of the 11 pass.
+     Test 3 (`ASecondFoundingIsRefusedAndTwoFoundingsNeverMeet`) still fails. Found and proven on build-3, not yet
+     committed:
+     (a) The sim's transport had no handshake, so `admit` never ran in any sim test. Test 3's "never meet" checks passed
+     only because it waited 10 s, while this split of four rejoins about 28 s after the heal with or without founding
+     (a throwaway test showed it). Fixed: `net::TransportHooks::admit`, an ABI change; node.cpp sets it to
+     `_credentials.admit`; SimTransport's `refused()` asks both sides at each delivery, in `place` and `send`.
+     (b) A refusal is now told: `Core::refused` warns once per foreign record and the remedy, and `status()` lists the
+     refused records ("last N ms ago").
+     (c) Test 3 now waits until each side's Status line names the other record, then runs a further 60 s (asserted) before
+     checking the rosters, and checks the Status lines.
+     The refusals now pass, but the halves still list each other after the 60 s: some message is still admitted. The
+     suspicion is a stale `sent_as` record without the genesis advert, which a founded node admits as an unfounded peer.
+     A trace that prints each admitted cross-side delivery is being built (on build-3's copy only). Then: fix it; run all
+     the Sim* suites, since the seam change touches every sim test; commit. Then land (merge develop, full suite, CHANGELOG, upgrading.md, guide/founding.md, squash, COMPLETED.md).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
@@ -399,16 +413,18 @@ otherwise a sim run would not replay. `context_version` stays 1: adding
 
 **Implementation shape (2026-12-14, for founding.cpp's act, acceptor and adoption).**
 - Wire. Prepare: ballot (u64 counter, 16-byte id), V (u16 count, ids). Accept: the same, then the record. Fetch: empty; its
-  reply u8 has, then the record. Prepare and accept replies start with a kind: 0 ok (prepare: u8 has, then ballot and record
-  accepted), 1 stale view (u16 count, the nodes the acceptor counts active that V lacks), 2 behind (the promised ballot),
+  reply is the encoded record, or empty when the node holds none (written so: the reply is then the record's own encoding,
+  versioned, with nothing beside it). Prepare and accept replies start with a kind: 0 ok (prepare: u8 has, then ballot and
+  record accepted; accept: nothing more), 1 stale view (u16 count, the nodes the acceptor counts active that V lacks), 2 behind (the promised ballot),
   3 held (the record the acceptor holds), 4 configured (a configured genesis set: takes no part).
 - Acceptor (serve, and in-process for the founder itself): configured, then held, then the view check (V must hold itself
   and every node of its active()), then the ballot (lower than promised: behind); prepare keeps the promise and answers any
   accepted; accept keeps promise and accepted. Kept durably before answering, under the core mutex.
 - Act: one at a time per node (a second found() while one runs answers at once). The ballot id is the act's fresh record id,
   drawn once. Each attempt: V = sorted active() with self; phase 1 to all of V (call deadline min(remaining, 4 rounds),
-  silence one round); a held answer adopts that record (founded, not chosen_here, `why` = describe(record)); stale refreshes
-  V and retries at once; behind raises the counter and retries backed off (rounds times 1 to 4 from the id's first byte);
+  silence one round); a held answer adopts that record (founded, not chosen_here, `why` = describe(record)); stale retries at
+  once with V = the roster plus the nodes the stale answers named (for that attempt only, so a node that has truly gone
+  drops out once the acceptors drop it); behind raises the counter and retries backed off (rounds times 1 to 4 from the id's first byte);
   unanswered nodes go into `unheard_since` (first time each) and the attempt retries after a round. All promised: propose the
   highest-ballot accepted record heard, else its own; phase 2 alike; all accepted: keep adopted, publish the advert, tell
   `adopted`, done (chosen_here when the record's id is the act's). Past the deadline: not founded, `waiting` = the nodes
@@ -603,6 +619,12 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The sim's transport models handshake admission (2026-12-14, founding):** `net::TransportHooks::admit`, which the node
+  sets to its `Credentials::admit`, is asked on both sides at each delivery, where a real session's handshake would ask it.
+  Reason: without it no sim test could show a refusal at the handshake, and founding's "two foundings never meet" passed
+  without anything being refused. Founding tells a refusal once per foreign record, as a warn with the remedy, and lists
+  it in `status()`, as the design's "Status line at the merge" requires.
 
 - **An order is gated on develop's tip (the coordinating session, 2026-12-14):** before its gate run each order branch takes develop's
   current tip, so the count reported is develop with the order. Reason: order 78 was gated on a branch without order 120, so the two
