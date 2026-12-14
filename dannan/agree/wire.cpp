@@ -623,6 +623,124 @@ NamesAnswer decode_names_answer(std::span<const uint8_t> bytes) {
   return out;
 }
 
+namespace {
+
+void put_nodes(Writer& out, const std::vector<identity::NodeId>& nodes) {
+  out.u16(static_cast<uint16_t>(nodes.size()));
+  for (const auto& node : nodes) out.fixed(node.bytes);
+}
+
+std::vector<identity::NodeId> get_nodes(Reader& in) {
+  const auto count = in.u16();
+  if (count > max_replicas) throw DecodeError("a list of " + std::to_string(count) + " nodes");
+  std::vector<identity::NodeId> out(count);
+  for (auto& node : out) node.bytes = in.fixed<16>();
+  return out;
+}
+
+bool get_flag(Reader& in, const char* what) {
+  const auto flag = in.u8();
+  if (flag > 1) throw DecodeError(std::string(what) + " is 0 or 1");
+  return flag == 1;
+}
+
+}  // namespace
+
+net::Bytes encode(const ForwardMessage& message) {
+  Writer out;
+  out.u8(message_version);
+  out.string(message.space);
+  out.u64(message.table);
+  put(out, message.set);
+  out.u8(static_cast<uint8_t>(message.op.kind));
+  out.bytes(message.op.name);
+  put(out, message.op.expected);
+  put(out, message.op.value);
+  out.u64(static_cast<uint64_t>(std::max<int64_t>(0, message.deadline.count())));
+  return out.take();
+}
+
+ForwardMessage decode_forward(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  ForwardMessage out;
+  out.space = in.string(max_space);
+  out.table = in.u64();
+  out.set = get_set(in);
+  const auto kind = in.u8();
+  if (kind < 1 || kind > 4) throw DecodeError("a register operation of kind " + std::to_string(kind));
+  out.op.kind = static_cast<RegisterOp::Kind>(kind);
+  out.op.name = in.bytes(max_name);
+  out.op.expected = get_value(in);
+  out.op.value = get_value(in);
+  using K = RegisterOp::Kind;
+  const bool valued = out.op.kind == K::set || out.op.kind == K::compare_and_set;
+  if (valued != out.op.value.has_value()) throw DecodeError(valued ? "a set with no value" : "a clear or forget with a value");
+  if (out.op.kind != K::compare_and_set && out.op.expected) throw DecodeError("an expected value on an operation that compares nothing");
+  const auto deadline = in.u64();
+  if (deadline > static_cast<uint64_t>(std::chrono::milliseconds::max().count())) throw DecodeError("a deadline past any clock");
+  out.deadline = std::chrono::milliseconds(static_cast<int64_t>(deadline));
+  in.finish();
+  return out;
+}
+
+net::Bytes encode_forward_answer(const Outcome& outcome) {
+  Writer out;
+  out.u8(message_version);
+  out.u8(outcome.committed ? 1 : 0);
+  out.u32(static_cast<uint32_t>(outcome.values.size()));
+  for (const auto& value : outcome.values) put(out, value);
+  out.u32(static_cast<uint32_t>(outcome.changed_at.size()));
+  for (const auto& ballot : outcome.changed_at) put(out, ballot);
+  out.bytes(outcome.result);
+  put(out, outcome.ballot);
+  put_nodes(out, outcome.accepted);
+  put_nodes(out, outcome.refused);
+  put_nodes(out, outcome.silent);
+  // A reason is for people, and is cut to the bound rather than refused.
+  out.string(outcome.why.substr(0, max_why));
+  out.u8(outcome.unknown ? 1 : 0);
+  put(out, outcome.serving);
+  put_names(out, outcome.names);
+  out.u32(outcome.finished);
+  out.u32(outcome.attempts);
+  out.u8(outcome.fast ? 1 : 0);
+  out.u8(outcome.forgotten ? 1 : 0);
+  out.u8(outcome.declined ? 1 : 0);
+  put_nodes(out, outcome.need_whole);
+  return out.take();
+}
+
+Outcome decode_forward_answer(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  Outcome out;
+  out.committed = get_flag(in, "committed");
+  const auto values = in.u32();
+  if (values > max_names) throw DecodeError("the values of " + std::to_string(values) + " registers");
+  for (uint32_t i = 0; i < values; ++i) out.values.push_back(get_value(in));
+  const auto changed = in.u32();
+  if (changed > max_names) throw DecodeError("the ballots of " + std::to_string(changed) + " registers");
+  for (uint32_t i = 0; i < changed; ++i) out.changed_at.push_back(get_ballot(in));
+  out.result = in.bytes(max_value);
+  out.ballot = get_ballot(in);
+  out.accepted = get_nodes(in);
+  out.refused = get_nodes(in);
+  out.silent = get_nodes(in);
+  out.why = in.string(max_why);
+  out.unknown = get_flag(in, "unknown");
+  out.serving = get_optional_set(in, "a serving set");
+  out.names = get_names(in);
+  out.finished = in.u32();
+  out.attempts = in.u32();
+  out.fast = get_flag(in, "fast");
+  out.forgotten = get_flag(in, "forgotten");
+  out.declined = get_flag(in, "declined");
+  out.need_whole = get_nodes(in);
+  in.finish();
+  return out;
+}
+
 uint64_t table_fingerprint(uint32_t slots, const ReplicaSet& genesis) {
   Writer out;
   out.u32(slots);

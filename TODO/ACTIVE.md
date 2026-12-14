@@ -78,6 +78,18 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   does). Core cannot build a Registers (it wraps Agreement&), so the Agreement gives Core a `forwarded` function at
   construction that runs the op on a Registers(*this, space, time) and answers. The forwarder's call goes through the
   same peer-call port the prepares use: the constructor's `Call call` (agreement.h:444), held by Core.
+  Progress (2026-12-14, uncommitted build not yet run): written are `RegisterOp` and `Registers::apply` (registers.h;
+  registers.cpp `fn_of`, local path only so far), `ForwardMessage`, `encode`/`decode_forward`,
+  `encode_forward_answer`/`decode_forward_answer` (wire.h/.cpp), types 35/121 (routes.h/.cpp, data lane), node.cpp's
+  dispatch, the sim's `Cluster::refused` hook, and nine tests after `ANodeOutsideTheSetIsRefusedSayingSo` in
+  agree_registers_test.cpp (struct `Forwarding`). Next: (1) red build on the cluster: the forwarding tests fail, the
+  codec and member tests pass; (2) the forwarder in `Shared::run`/Call (a Call holding an op forwards when `serving`
+  lacks self: members in set order, `Agreement::Call` port with deadline left and silence = first round; refusal moves
+  on, silence moves on only for compare-and-set, else unknown; all refused gives `serving` with not_served's why); (3)
+  the member in `Core::serve` (agreement.cpp:549) via a `forwarded` function the Agreement installs, running
+  Registers::apply after learning `message.set`; check the 403 capability rule; (4) green, full suite; (5) duplicate
+  delivery memo (op id, AppliedWindow semantics) with the window edge test; (6) data transact; (7) docs: upgrading.md,
+  CHANGELOG, the guide, per the decision's condition (a).
   Silence and once-only: decided 2026-12-14 (see Decisions). Forced test added: member A commits a forwarded set, its
   answer is dropped, the forwarder answers unknown and member B is never asked.
   Registers' local paths to reuse: change() (registers.cpp:335) wraps a closure in an intent-declining Change and runs
