@@ -469,6 +469,18 @@ once they are on apt.
   - Order 114's findings: (1) an order: a pass's exchanges run in parallel, bounded by a setting, so one unreachable peer never delays a
     reachable one; (2) gossip back-dates `seen` from the record, as load() does, with a test that a peer dead for hours is not active
     through gossip.
+  - Tir Admin's six refinements to the admin kit note, accepted by the coordinating session (fold in before building; 1, 3, 5 change
+    shapes, settle them first): (1) step-up carries max_age beside acr per route, Principal gains auth_time, the RFC 9470 challenge
+    adds max_age="<s>" (Tir Admin adds it to admin-api.md to cite); (2) no ordering of acr values: a route lists the acr values it
+    accepts, the principal's must be one, Lugh's adapter maps its own levels; (3) lists from a store in version one:
+    page(spec, source, query), a source reads in key order with the filter pushed down, a vector is one source; ListSpec's q ignores
+    case, time fields take range filters; (4) the manifest and module get the Api routes' CORS origins though StaticSite serves them;
+    no-store covers /api/v1/, /health, /ready only; the content-hashed module is max-age=31536000, immutable, the manifest no-cache;
+    (5) an event stream ends when its credential does: Verdict carries an expiry, the kit closes the stream at it, the client
+    reconnects with a fresh token; the idle bound is a named setting with a stated default; (6) 503 busy and 429 rate_limited are "a
+    host's own" unless the kit sends them, then each has a setting; with no limit given a default page size, a setting at or below the
+    ceiling, its default named; read_json answers 415 for a body not application/json. The revised note's commit goes to the
+    coordinating session, who passes it to Tir Admin.
   - The 0.16.0 guide carries dagda-ee's lesson: a deadline handed to a Dannan wait comes from the node's TimeSource, not
     `contract::Clock::now()`.
 
