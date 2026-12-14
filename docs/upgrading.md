@@ -13,6 +13,18 @@ that.
   Manannan's tests, say) adds the parameter. A transport that moves bytes maps it to its idle watch, as the
   node does with `net::CallWatch::no_progress`; one whose messages arrive whole may treat it as a bound on time
   without the answer, `std::min(deadline, silence)` when it is not zero.
+- Founding without a founder ([guide/founding.md](guide/founding.md)):
+  - `Context` gains `founding()`, returning `agree::Founding&`. A program that implements `Context` itself (a
+    test double) implements it.
+  - `agree::Agreement`'s constructor takes a trailing `Unknown` hook: the node fetches and adopts the asker's
+    record before serving a request whose table is not its own. A program that builds its own Agreement passes
+    an empty one to keep 0.15's refusal.
+  - `agree::Agreement::table()` returns by value; `adopt(set, fingerprint)` and `fingerprint()` are new.
+  - `net::TransportHooks` gains `admit`. A transport of a program's own with no handshake asks it on both sides
+    where a handshake would run, and serves nothing that either side refuses.
+- A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
+  at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
+  which does not know the act, holds it back until it is upgraded, and the act names it.
 
 ## To 0.15.0: every node restarts together
 
