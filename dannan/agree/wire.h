@@ -10,6 +10,7 @@
 #include <string>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/agree/registers.h"
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 
@@ -125,6 +126,27 @@ struct DANNAN_API NameBefore {
 
 // The most names one page carries, whatever a request asks for.
 inline constexpr uint32_t max_names_page = 1024;
+
+/// A register operation forwarded by a node outside the slot's set to a member (0.16.0), which makes it
+/// as its own Registers::apply() and answers the whole Outcome (encode_forward_answer). `set` is the set
+/// the sender learned serves the slot, so the member starts from it; `deadline` what is left of the
+/// caller's.
+struct DANNAN_API ForwardMessage {
+  std::string space;                     ///< The space the name is of.
+  uint64_t table = 0;                    ///< The sender's table_fingerprint().
+  ReplicaSet set;                        ///< The set the sender learned serves the name's slot.
+  RegisterOp op;                         ///< What to make.
+  std::chrono::milliseconds deadline{};  ///< What is left of the caller's deadline.
+};
+
+/// The message's bytes, as decode_forward() reads them.
+DANNAN_API net::Bytes encode(const ForwardMessage& message);
+/// Refuses an unknown kind, a compare-and-set or set with no value, or a clear or forget with one.
+DANNAN_API ForwardMessage decode_forward(std::span<const uint8_t> bytes);
+/// A forward's answer: every field of the member's Outcome.
+DANNAN_API net::Bytes encode_forward_answer(const Outcome& outcome);
+/// Refuses lists past their bounds.
+DANNAN_API Outcome decode_forward_answer(std::span<const uint8_t> bytes);
 
 // FNV-1a 64 over the slot count (4 bytes) and the genesis set as the wire writes it.
 DANNAN_API uint64_t table_fingerprint(uint32_t slots, const ReplicaSet& genesis);

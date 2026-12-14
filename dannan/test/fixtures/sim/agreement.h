@@ -315,6 +315,9 @@ class Cluster {
   // What an answer is on arrival, in place of what the answering node `to` sent: a broken peer. Empty:
   // as sent.
   std::function<net::Bytes(size_t to, net::MessageType type, net::Bytes answer)> altered;
+  // What node `to` answers a request of `type` with in place of serving it: an old peer's 501, say.
+  // Empty, or nothing returned: served.
+  std::function<std::optional<net::Message>(size_t to, net::MessageType type)> refused;
 
   // Told of every restart that lost its state, before the node starts again: a checker of
   // the acceptors' state starts that acceptor afresh. A loss it is not told of (a lying sync)
@@ -448,6 +451,8 @@ class Cluster {
             finish(reply.payload, {});
           });
         };
+        if (refused)
+          if (auto refusal = refused(to, type)) return answer(std::move(*refusal));
         if (auto now = agreement(to).serve_request(id(from), net::Message{type, payload, {}}, answer)) answer(std::move(*now));
       };
       const auto after = delay();

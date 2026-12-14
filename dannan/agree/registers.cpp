@@ -26,6 +26,24 @@ using Try = std::function<void(const ReplicaSet& set, std::chrono::milliseconds 
 
 }  // namespace
 
+namespace {
+
+// A set, clear or compare-and-set as change()'s function. A compare-and-set that finds another value
+// declines, and its Outcome carries the value that stands.
+Registers::Fn fn_of(RegisterOp op) {
+  return [op = std::move(op)](std::optional<Bytes> current) {
+    Changed out;
+    if (op.kind == RegisterOp::Kind::compare_and_set && current != op.expected) {
+      out.decline = true;
+      return out;
+    }
+    out.values = {op.kind == RegisterOp::Kind::clear ? std::nullopt : op.value};
+    return out;
+  };
+}
+
+}  // namespace
+
 struct Registers::Shared : std::enable_shared_from_this<Shared> {
   // For found_on() alone. Every other call holds the core while it runs, and nothing does between.
   Agreement& agreement;
@@ -353,6 +371,12 @@ void Registers::change(Name name, Fn fn, std::chrono::milliseconds deadline, asi
     Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, change, {}, remaining, executor, std::move(next));
   };
   call->start();
+}
+
+void Registers::apply(RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+  if (op.kind == RegisterOp::Kind::forget) return forget(std::move(op.name), deadline, std::move(executor), std::move(done));
+  auto name = std::move(op.name);
+  change(std::move(name), fn_of(std::move(op)), deadline, std::move(executor), std::move(done));
 }
 
 void Registers::read(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
