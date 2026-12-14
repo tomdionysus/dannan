@@ -452,8 +452,10 @@ TEST(SimNodes, APeerKnownOnlyThroughGossipComesBackOnItsOwnSideOfASplit) {
     network.block(cut, 0);
   }
   ASSERT_TRUE(world.run_until([&] { return !knows(nodes.node(1), nodes.id(2)) && !knows(nodes.node(2), nodes.id(1)); }, 2'000'000));
-  // Any pass begun while each was still active, its list taken then, ends first: past it, nothing holds the other as active.
-  const auto passes_over = world.now_ms() + 10000;
+  // Any membership pass begun while each was still active ends first: a pass takes its list once and gives each peer it
+  // cannot reach its exchange budget in turn, so one begun before the drop may still hold the other. Past it, nothing does.
+  const auto budget = static_cast<uint64_t>(nodes.config(1).exchange_budget.count());
+  const auto passes_over = world.now_ms() + (nodes.size() + 1) * budget;
   ASSERT_TRUE(world.run_until([&] { return world.now_ms() >= passes_over; }, 2'000'000));
   ASSERT_FALSE(knows(nodes.node(1), nodes.id(2)) || knows(nodes.node(2), nodes.id(1)));
   // Only the two reopened to each other: nobody relays either's record, so each must reach the other itself.
