@@ -3,6 +3,25 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## Founding without a founder, and order 78's blocked recovery (2026-12-14, squashed from feature/founding)
+
+- `agree::Founding` (`dannan/agree/founding.h`, `.cpp`), `Context::founding()`: the founding act (`found`), the acceptor, adoption
+  (fetch from a node advertising the record), `FileFoundingStore` under `agreement/genesis`, admission (`Founding::admit`: two
+  foundings never meet), `status()`. The Agreement's `adopt(set, fingerprint)`, `fingerprint()`, `table()` by value and the trailing
+  `Unknown` hook; message types 31 to 33 and replies 118 to 120. Design: ACTIVE.md's "0.16.0: founding without a founder" section.
+- `net::TransportHooks::admit`; the sim's transport asks it on both sides at each delivery and takes a session's record when its
+  first message arrives (Decisions). Before, `admit` never ran in a sim test, and test 3's "never meet" passed only because it
+  waited 10 s, under the 28 s this split takes to rejoin with or without founding. A refusal is warned once per foreign record
+  with its remedy and listed in `status()`.
+- `dannan/test/sim_founding_test.cpp`: 11 tests, all seen red on build-3 against the stubs (c4a88a53).
+- Item 2a: `Recovery.ASecondMoveLeftUnfinishedWithItsMoverLostWaitsAndSaysSo` (agree_registers_test.cpp), order 78's shape (now
+  the shared `leave_a_second_move_pending`) with the second mover never back: not committed, "1 of the 2 replicas needed answered
+  for its names", not ready, no record. Red on build-3 with the pager's `enough()` rule taken out (`have >= 1`), but only on its
+  told reason (line 1957); its not-committed and installs-nothing checks hold either way, as the rest of the recovery blocks too.
+- Docs: guide/founding.md (the feature, replacing "Coming"), upgrading.md's 0.16.0 items, CHANGELOG (the ABI changes).
+- Gate on build-3, release, on develop's tip 6f4ad13b (develop had not moved): dannan_tests 2068 of 2068 (2056 plus 12),
+  examples/simulated_test 2 of 2.
+
 ## Order 114's follow-up: a membership pass runs its exchanges side by side (2026-12-14, squashed from feature/parallel-exchanges)
 
 - `cluster.exchange_parallel` (`NodeConfig::exchange_parallel`, default 32; 1 is one peer at a time, 0 refused; docs/config.md) and
