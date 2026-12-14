@@ -145,6 +145,10 @@ void Session::admit() {
 }
 
 void Session::read_ended(const boost::system::error_code& error) {
+  if (error == asio::error::eof && _options.on_eof && !_eof_told) {
+    _eof_told = true;
+    return _options.on_eof([self = shared_from_this(), error] { asio::post(self->_strand, [self, error] { self->read_ended(error); }); });
+  }
   if (error == asio::error::eof) {
     // Once both ends have said they retire, the peer closes as our notice reaches it, and that
     // can be read before our own write's completion settles this end: it is the retirement
@@ -354,7 +358,10 @@ Admission Session::call(MessageType type, Bytes&& payload, sched::FrameType fram
 void Session::notify(Message message, sched::FrameType frame, asio::any_io_executor executor, std::function<void(bool)> sent) {
   {
     contract::Lock lock(_mutex);
-    if (_closed) {
+    // Nothing follows this end's retire notice: a far end holding both notices closes without waiting, and a write
+    // that met its close would fail the session for a notification it could never have read.
+    if (_closed || _retire_sent) {
+      if (_retire_sent && !_closed) status::ScopedLogger(_options.log, "net").debug("notification refused: this end's retire notice is queued");
       if (_options.buffers) _options.buffers->give(std::move(message.payload));
       if (sent) asio::post(executor, [sent] { sent(false); });
       return;
@@ -394,8 +401,11 @@ void Session::cancel(uint64_t request_id) {
     }
     _queue.cancel_outgoing(request_id);
   }
-  if (pending) asio::post(pending->executor, [done = std::move(pending->done)] { done(CallOutcome{std::nullopt, "RPC cancelled", {}}); });
-  queue_control(message::cancel_transfer, request_id);
+  // A call already answered has nothing left on the far end to cancel: nothing is written for it.
+  if (pending) {
+    asio::post(pending->executor, [done = std::move(pending->done)] { done(CallOutcome{std::nullopt, "RPC cancelled", {}}); });
+    queue_control(message::cancel_transfer, request_id);
+  }
   settle();
 }
 
@@ -406,6 +416,8 @@ void Session::promote(uint64_t request_id, sched::FrameType frame) {
   if (type == MessageType{}) return;
   {
     contract::Lock lock(_mutex);
+    // Nor anything to hurry once answered.
+    if (!_pending.contains(request_id)) return;
     _queue.promote_outgoing(request_id, frame);
   }
   queue_control(type, request_id);
@@ -421,7 +433,8 @@ void Session::write_next() {
   bool dropped = false;
   {
     contract::Lock lock(_mutex);
-    if (_closed || _writing) return;
+    // Once the send side is shut nothing more is written: what is left is unwanted by the far end, which has finished.
+    if (_closed || _writing || _send_shut) return;
     const auto before = _queue.reports_dropped();
     fragment = _queue.next(_established.max_frame);
     if (fragment)
@@ -487,6 +500,7 @@ void Session::fail(const std::string& why, bool writing) {
 bool Session::mark_closed(const std::string& why) {
   std::map<uint64_t, Pending> pending;
   std::shared_ptr<contract::TimeWait> tick;
+  std::shared_ptr<contract::TimeWait> linger;
   {
     contract::Lock lock(_mutex);
     if (_closed) return false;
@@ -494,10 +508,12 @@ bool Session::mark_closed(const std::string& why) {
     _gone->store(true);
     pending.swap(_pending);
     tick = std::move(_progress_tick);
+    linger = std::move(_linger);
     // The queue is left to shut(), on the strand: the writer may be sealing
     // a fragment of it outside the lock.
   }
   if (tick) tick->cancel();
+  if (linger) linger->cancel();
   for (auto& [_, call] : pending)
     asio::post(call.executor, [done = std::move(call.done), why] { done(CallOutcome{std::nullopt, "peer channel closed: " + why, {}}); });
   return true;
@@ -558,10 +574,35 @@ void Session::settle() {
         _retire_sent = false;
       }
     }
-    finished = _retiring && _retire_sent && _peer_retired && _pending.empty() && _queue.drained() && !_writing;
+    finished = !_send_shut && _retiring && _retire_sent && _peer_retired && _pending.empty() && _queue.drained() && !_writing;
+    // Both ends have finished, as far as this one knows; but the far end may yet write what it sent before reading this
+    // end's last word (a cancel crossing its last reply), and a close here would meet it. So this end shuts only its
+    // send side, and closes on the far end's close (read_ended), or at the linger's end if that never comes.
+    if (finished && _options.retire_linger.count() > 0) {
+      _send_shut = true;
+      _linger = contract::TimeWait::start(_strand, *_options.time, _options.time->now() + _options.retire_linger, [weak = weak_from_this()] {
+        if (auto self = weak.lock()) self->linger_ended();
+      });
+      asio::dispatch(_strand, [self = shared_from_this()] {
+        boost::system::error_code ignored;
+        self->_socket.shutdown(Socket::shutdown_send, ignored);
+      });
+      return;
+    }
   }
   if (finished) return close("retired");
   kick_writer();
+}
+
+void Session::linger_ended() {
+  {
+    contract::Lock lock(_mutex);
+    if (_closed) return;
+    _linger.reset();
+  }
+  if (_options.traffic) _options.traffic->retire_lingers_cut.fetch_add(1, std::memory_order_release);
+  status::ScopedLogger(_options.log, "net").debug("retired, but the peer had not closed within retire_linger: closed outright");
+  close("retired");
 }
 
 size_t Session::pending() const {

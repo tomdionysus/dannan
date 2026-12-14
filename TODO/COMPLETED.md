@@ -4,6 +4,31 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Nothing is written after this end's retire notice; a retirement half-closes, in 0.16.0 (2026-12-14, squashed from feature/notify-after-retire)
+
+- Why: the audit after the retiring race (every writer once this end has retired). Real: notify after the notice;
+  cancel_transfer and promote_foreground for a call already answered; and the crossing, a cancel or promote written
+  while its reply is in flight, which met a closed reader ("Broken pipe"). The coordinating session's rulings: one
+  rule, nothing written after this end's notice; and option 1, the graceful half-close with a bounded linger.
+- What: `Session::notify` refuses once the notice is queued (sent(false), debug line naming why); `cancel` writes
+  cancel_transfer and `promote` writes anything only for a call still pending. A finished retirement shuts the send
+  side and arms `_linger` (`SessionOptions::retire_linger`, default `net::default_dead_after`, which
+  `ClientOptions::dead_after` now takes) on the session's clock; the peer's EOF closes "retired" as before; past the
+  linger `linger_ended` closes "retired" and counts `TransportTraffic::retire_lingers_cut`. 0 closes outright as
+  before. `SessionLimits::retire_linger` (client: else dead_after; node: else `cluster.dead_after_ms`), setting
+  `cluster.retire_linger_ms` (docs/config.md). `SessionOptions::on_eof`, a test hook on the EOF read. No TLS on peer
+  sessions (Dannan's sealed frames on a raw stream socket), so no close_notify. The wire is unchanged: a 0.15 end
+  closes outright, which the lingering end reads as EOF, and reads our shut side as EOF, retired by the 0.13.0 rule.
+  CHANGELOG.
+- Tests: Session.NothingIsWrittenAfterThisEndsRetirementNotice, NoTransferControlIsWrittenForACallAlreadyAnswered,
+  ACancelCrossingTheLastReplyMeetsNoClosedReader (the notice write and the EOF read held, forced),
+  APeerThatNeverClosesIsCutAtTheLinger (stepped clock, linger - 1 ms open, then closed and counted),
+  ACancelStillFreesAWedgedHandlerFromRetirement and AnOutrightEndAndALingeringEndRetireTogether (guards, green on
+  the old code); NodeSettings reads cluster.retire_linger_ms.
+- Gates: red on the unfixed session.cpp (build/mutant/notice/session.red.cpp): the four fixed tests fail, the
+  crossing with the acceptor's "Broken pipe", the guards pass. Green: release suite 2226/2226, docs gate passed,
+  check-exports 1580 symbols, ci.sh check passed.
+
 ## A progress report is told as of its writing; the names deadline test forced, in 0.16.0 (2026-12-14, squashed from feature/retiring-race)
 
 - Why: hosted arm64 run on 24f7ec48: Session.RetiringAdmitsNothingNewAndClosesOnceDrained closed the acceptor

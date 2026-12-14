@@ -96,6 +96,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.data_no_progress_ms",
                           "cluster.answer_progress_ms",
                           "cluster.answer_work_ms",
+                          "cluster.retire_linger_ms",
                           "cluster.max_frame",
                           "cluster.memory_bytes",
                           "cluster.memory_limit_bytes",
@@ -129,7 +130,7 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.silent_vote_timeout_ms",
                           "cluster.external_ip.peer_wait_ms"})
     EXPECT_NE(setting(reader, key), nullptr) << key;
-  EXPECT_EQ(reader.settings.size(), 92u);
+  EXPECT_EQ(reader.settings.size(), 93u);
   const auto* port = setting(reader, "cluster.listen.port");
   ASSERT_NE(port, nullptr);
   EXPECT_EQ(port->flag, "--cluster-listen-port");
@@ -330,6 +331,9 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(node_config(reader.read({}), none).session_limits.answer_work, milliseconds(60000)) << "reported for at most 60 s unless set";
   EXPECT_EQ(node_config(reader.read({"--cluster-answer-work-ms=900"}), none).session_limits.answer_work, milliseconds(900));
   EXPECT_EQ(node_config(reader.read({"--cluster-answer-work-ms=0"}), none).session_limits.answer_work, milliseconds(0)) << "0: no bound";
+  EXPECT_EQ(node_config(reader.read({}), none).session_limits.retire_linger, std::nullopt) << "the node's dead_after unless set";
+  EXPECT_EQ(node_config(reader.read({"--cluster-retire-linger-ms=450"}), none).session_limits.retire_linger, milliseconds(450));
+  EXPECT_EQ(node_config(reader.read({"--cluster-retire-linger-ms=0"}), none).session_limits.retire_linger, milliseconds(0)) << "0: closed outright";
   EXPECT_EQ(set.max_frame, 65536u);
   EXPECT_EQ(set.memory_bytes, 1048576u);
   EXPECT_EQ(set.memory_limit_bytes, 2097152u);
