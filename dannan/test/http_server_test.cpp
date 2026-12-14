@@ -129,12 +129,22 @@ struct Client {
     bhttp::read(socket, buffer, parser);
     return parser.release();
   }
+  // Whether the server ended the connection with nothing more sent: false when a byte comes, or when
+  // nothing has in ten seconds of real time, so a server that never ends it fails the test, not hangs it.
   bool ended() {
-    char byte;
-    boost::system::error_code error;
     if (buffer.size() > 0) return false;
-    socket.read_some(asio::buffer(&byte, 1), error);
-    return static_cast<bool>(error);
+    char byte;
+    std::optional<boost::system::error_code> got;
+    socket.async_read_some(asio::buffer(&byte, 1), [&](boost::system::error_code error, size_t) { got.emplace(error); });
+    io.restart();
+    io.run_until(std::chrono::steady_clock::now() + std::chrono::seconds(10));
+    if (!got) {
+      socket.cancel();
+      io.restart();
+      io.run();
+      return false;
+    }
+    return static_cast<bool>(*got);
   }
 };
 

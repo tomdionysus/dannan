@@ -94,15 +94,18 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     all pass. `closed_within` now says closed only on an end or an error; the held-exchange test is red with the
     handler bound's default mutated to 0 ("idle only" fails; "handler_idle set" passes, as it should). Suite
     2173/2173 (build-2, release). Committed on the branch; the coordinating session told. Found on the way:
-    `ManyExchangesEndedByTheirIdleDeadline...` and `AnExchangeWithNoProgressForItsIdleDeadlineIsClosed` hang
-    rather than fail under that mutation (blocking reads): bound them next.
+    `ManyExchangesEndedByTheirIdleDeadline...` and `AnExchangeWithNoProgressForItsIdleDeadlineIsClosed` hung
+    rather than failed under that mutation; `Client::ended()` is now bounded at 10 s, and both fail in 10 s under
+    it. Suite 2173/2173 (build-2, release).
   - Next, each test-first: OpenAPI (in hand), `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
-- **Asks from Anghammarad (the mail server on Dannan and Dagda), 2026-12-14, for the coordinating session to weigh;
-  none blocks it:** 0.16.0 released (it moves at its store step, with a Dagda built on it); certificate choice by
-  SNI on the listener (one node, several mail domains on SMTP, IMAP, POP3 and HTTPS); DNSSEC validation in the
-  resolver, for DANE on outbound SMTP. Its design: `../anghammarad/TODO/2026-12-14-design.md`, sections 2, 3, 10.
+- **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
+  2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
+  listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
+  resolver, for DANE on outbound SMTP. Each gets a design note when reached; its design is
+  `../anghammarad/TODO/2026-12-14-design.md`, sections 2, 3, 10. Its third ask, 0.16.0 released, is already planned;
+  its store step also needs a Dagda on 0.16, after Dagda 0.9.0.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
   `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
@@ -599,6 +602,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-14, the coordinating session: Anghammarad's SNI certificate choice and DNSSEC validation go in 0.17.0.**
+  Reason: they are new features, 0.16.0's list is approved and others wait on it, and nothing Anghammarad does needs
+  them before its later steps. A reason either must be in 0.16.0 goes to the coordinating session.
 
 - 2026-12-14 (the coordinating session's ruling): the core has two named bounds. `idle` is the wire bound for every
   route: it runs only while a read or a write is pending, with progress counted per write_some, so a quiet stream
