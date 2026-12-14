@@ -62,7 +62,12 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     to a server that refuses from Content-Length and closes, so whether the write or the answer came first was the
     kernel's choice. It now sends only the head; the refusal is the same code path. Suite 2147/2147 (build-2, release).
   - Now, the fixed routes, test-first (note, "Shape", the fixed routes; contract `../tir-admin/docs/admin-api.md` lines
-    11-22 and 142-263). Design reached (no code yet):
+    11-22 and 142-263). Landed 6bb1ea78: `StaticSite::answer(exchange, path, Headers extra)`, the extra fields replacing
+    same-named ones on every answer (200, HEAD, 304, 404, 405, 500, streamed); its test red 6 of 6 checks on a stub,
+    StaticSite 13/13. In progress, uncommitted: `admin/common.h`/`.cpp` and `test/admin_common_test.cpp` (11 tests,
+    all 11 red on a stub, build-2), `Api::service()` added; the implementation is in, fixing its compile errors
+    (a shadowed `checks`, void returns, the cluster lambda's capture), then green, the whole suite, commit.
+    `cluster_spec()` returns by value (a function-static would be static state). Design:
     - `admin/common.h`: `Readiness{ready, why}`, `Check{name, ok, detail}`, `ClusterMember{id, address, state, version}`,
       `CommonOptions{cluster_id, node_id, version, manifest (json::object), module_prefix}`; `Common(options, Api&,
       TimeSource&, std::function<Readiness()>, std::function<std::vector<Check>()>, ListSource<ClusterMember>&,
