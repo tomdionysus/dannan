@@ -680,7 +680,7 @@ ForwardMessage decode_forward(std::span<const uint8_t> bytes) {
   const auto deadline = in.u64();
   if (deadline > static_cast<uint64_t>(std::chrono::milliseconds::max().count())) throw DecodeError("a deadline past any clock");
   out.deadline = std::chrono::milliseconds(static_cast<int64_t>(deadline));
-  in.finish();
+  // What follows is a field a later version appended, passed over (0.16.0 freezes this much).
   return out;
 }
 
@@ -737,7 +737,7 @@ Outcome decode_forward_answer(std::span<const uint8_t> bytes) {
   out.forgotten = get_flag(in, "forgotten");
   out.declined = get_flag(in, "declined");
   out.need_whole = get_nodes(in);
-  in.finish();
+  // As decode_forward(): a later version's fields are passed over.
   return out;
 }
 

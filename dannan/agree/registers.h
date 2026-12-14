@@ -161,6 +161,11 @@ class DANNAN_API Registers {
 
   /// @cond PRIVATE
  private:
+  // A member's side of a forwarded operation: `set` learned first, then `op` made here, never forwarded on.
+  friend class Agreement;
+  void served(const ReplicaSet& set, RegisterOp op, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+              std::function<void(Outcome)> done);
+
   struct Shared;
   struct Call;
   struct Together;

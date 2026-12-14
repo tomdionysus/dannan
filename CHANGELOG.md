@@ -1,5 +1,17 @@
 # Unreleased
 
+- Added, agreement: register forwarding. `agree::Registers::apply(op, deadline, ...)` takes an
+  `agree::RegisterOp` (`set`, `clear`, `compare_and_set` with absent as an expected value, `forget`) and, from a
+  node outside the slot's set, forwards it to a member, which makes it as its own call and answers the whole
+  Outcome; inside the set it runs here. A member that refuses (no such space, not permitted, another table, a
+  0.15 node's 501) is passed for the next. One that goes silent is passed only for a compare-and-set, which made
+  twice declines with the standing value; a set, a clear or a forget is answered `unknown`, as a member's own
+  silent round is, and no other member is asked, so a caller that must retry safely uses compare-and-set.
+  `change`, `read` and `forget` still answer `serving` outside the set: a function does not cross the wire.
+  Not yet: a transaction is not forwarded until 0.17.0. `transact` from outside a part's set is refused at once,
+  nothing changed, with `serving` and a reason naming 0.17.0. New
+  core messages `agree_forward` (type 35) and `agree_forward_reply` (121), on the control lane. Changed, ABI:
+  `agree::Unanswered` gains `refused`, a refusal told apart from silence. See docs/upgrading.md.
 - Added, agreement: founding without a founder (`agree::Founding`, `Context::founding()`). Nodes started with no
   `agreement_genesis` run unfounded, and any one of them founds the cluster while it runs: `found(set, deadline, ...)`
   asks every active node and chooses one record (slot count, genesis set, founder, a fresh id), which every node keeps

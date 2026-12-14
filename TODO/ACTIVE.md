@@ -42,59 +42,9 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
-- **Gate, running: hosted tsan on develop 0b69d765** (option A at 6ef151b1 and its wedge bound at 0b69d765, both recorded in
-  COMPLETED.md), `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` in it. Send the result to the coordinating session, which
-  asked for it. If it fails, measure attempts under TSan on build-3.
-- **Now: register forwarding, in 0.16.0** (branch `feature/register-forwarding`) (the coordinating session, 2026-12-14, for Manannan, whose forced test is red
-  today: a node outside a slot's set, joined after genesis or founding, has its register changes refused, registers.h:46-48).
-  Taken apart from the rest of stack-plan item 3. A core `agree_forward` carries one Registers operation as data (set, clear,
-  compare-and-set, forget, and a data-form transact for any dependant's later member), its operation id and the deadline left; the node outside
-  forwards to a member of the set the refusal named, moving on at silence or refusal; the member runs it as its own Registers
-  call and answers the whole Outcome. An old peer's 501 reaches the caller as `serving`, as today. Tests red first: a later
-  member's write commits; the first member silent; the first refusing; a retry applied once; an old member gives serving; and
-  the edge asked for: the forwarded deadline cannot outlast the applied window, or a retry after the window is refused, never
-  applied twice. Change() with a closure cannot be forwarded: say so in registers.h and upgrading.md (callers outside the set
-  use the Registers facade). Manannan's answer (2026-12-14): its journal never calls transact(); each step is one change
-  on `manannan.serials/<zone>`, a compare-and-set from expected-or-absent to its entry, idempotent on retry by a decline
-  that carries the standing value. So the first forced test is a forwarded compare-and-set whose expected value is
-  "absent" and whose decline carries the value that stands. The data-form transact (an all-or-none list of set, clear,
-  compare-and-set, forget) stays in the item, for any dependant's later member; if it proves much larger than the single
-  operations, tell the coordinating session before building it, to split it.
-  Where it goes (read 2026-12-14): `Registers::Shared::run` (registers.cpp:88) tells a node outside the set `serving`
-  at once (lines 92-97, the "item 3's" comment); that is the forwarding point, for data operations only. Plan: data calls
-  on Registers (`set`, `compare_and_set(name, expected optional, value)` with absent as an expected value, `forget`, and
-  `transact_data`), each local as change() with a closure built from the data, so a member and a forwarder share one
-  path; `Call::answered` (line 150) already turns a committed-then-locked value back and is kept. A decline carries the
-  standing value (Outcome::values, as change() today). Forwarder: when the set lacks self, send core `agree_forward`
-  (op kind, space, names, values, op id, deadline left) to the set's members in turn, moving on at silence or refusal;
-  an old member's 501 gives `serving` as today. Member: decode, refuse if not in the set (`serving` back), else run its
-  own Registers call and answer the encoded Outcome. Once-only: compare-and-set is safe to retry by its nature; `set`,
-  `forget` and transact need the op id remembered for an applied window, the forwarded deadline clamped to it, and a
-  late retry refused, with that edge as a test.
-  Wire and dispatch (read 2026-12-14): types `agree_forward{35}` and `agree_forward_reply{121}` in routes.h (after
-  call_progress{34}; replies run to found_fetch_reply{120}), registered in routes.cpp beside agree_fetch (lines 69, 97).
-  The member's side goes in `Agreement::Core::serve` (agreement.cpp:549), dispatched before `decode_request` as
-  agree_fetch is, keeping the 403 check that the sender advertises the space's capability (a dependant's later member
-  does). Core cannot build a Registers (it wraps Agreement&), so the Agreement gives Core a `forwarded` function at
-  construction that runs the op on a Registers(*this, space, time) and answers. The forwarder's call goes through the
-  same peer-call port the prepares use: the constructor's `Call call` (agreement.h:444), held by Core.
-  Progress (2026-12-14, uncommitted build not yet run): written are `RegisterOp` and `Registers::apply` (registers.h;
-  registers.cpp `fn_of`, local path only so far), `ForwardMessage`, `encode`/`decode_forward`,
-  `encode_forward_answer`/`decode_forward_answer` (wire.h/.cpp), types 35/121 (routes.h/.cpp, data lane), node.cpp's
-  dispatch, the sim's `Cluster::refused` hook, and nine tests after `ANodeOutsideTheSetIsRefusedSayingSo` in
-  agree_registers_test.cpp (struct `Forwarding`). Next: (1) red build on the cluster: the forwarding tests fail, the
-  codec and member tests pass; (2) the forwarder in `Shared::run`/Call (a Call holding an op forwards when `serving`
-  lacks self: members in set order, `Agreement::Call` port with deadline left and silence = first round; refusal moves
-  on, silence moves on only for compare-and-set, else unknown; all refused gives `serving` with not_served's why); (3)
-  the member in `Core::serve` (agreement.cpp:549) via a `forwarded` function the Agreement installs, running
-  Registers::apply after learning `message.set`; check the 403 capability rule; (4) green, full suite; (5) duplicate
-  delivery memo (op id, AppliedWindow semantics) with the window edge test; (6) data transact; (7) docs: upgrading.md,
-  CHANGELOG, the guide, per the decision's condition (a).
-  Silence and once-only: decided 2026-12-14 (see Decisions). Forced test added: member A commits a forwarded set, its
-  answer is dropped, the forwarder answers unknown and member B is never asked.
-  Registers' local paths to reuse: change() (registers.cpp:335) wraps a closure in an intent-declining Change and runs
-  `Agreement::any_change_on`; forget() runs `Agreement::forget_on`; both start through `Call::of` and `Call::start`.
-- **Parked: the admin kit** (resumes after the remedy and forwarding land; branch at f785470b: the core, 36 tests, and the page settings
+- **Next: the admin kit** (below), now that register forwarding has landed (COMPLETED.md, 2026-12-14). The coordinating
+  session tells Manannan and Aonbharr of the ABI change (`Unanswered::refused`) at their repin.
+- **Parked: the admin kit** (resumes now; branch at f785470b: the core, 36 tests, and the page settings
   committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
   `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit` off develop 15f0cbb5.
   - Done: the API core (`dannan/admin/api.h`, `api.cpp`, `test/admin_api_test.cpp`, 36 tests; 26 seen red against a stub,
@@ -105,6 +55,9 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     routes (`Common`, `DannanRoutes`), event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
+- **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
+  `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
+  `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
 - **Then, in order:** the adverts (`max_advert_bytes`; owed to the coordinating session: the node-record advert defaults, 64
   adverts, 256 B keys, 1 KiB values, justified as bounds no legitimate advert meets, or raised); capacity's rest, (iii) digest
   names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
@@ -595,6 +548,27 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-14: the forwarded data transact moves to 0.17.0** (proposed by this session, accepted by the coordinating
+  session). Cause: `Registers::Together` refuses a part whose set lacks its coordinating node, so forwarding a transact
+  needs a member in every part's set, which may not exist. Doing it properly means coordinating from outside the sets in
+  `transact_on`, which is much larger than the single operations, and no dependant needs it now. Under the capability
+  principle it is a listed gap, not dropped. In 0.16.0 a transact from outside a set is refused at once with a reason
+  naming 0.17.0, never silence and never a partial apply, tested; the guide and the CHANGELOG name the gap.
+
+- **2026-12-14: no op-id memo; the forward's wire takes later fields.** Proposed by this session and accepted by the
+  coordinating session. Nothing resends to a member: silence gives unknown, a refused member did nothing, and the
+  transport never resends (net/peer_bound.h). A caller's own retry is what compare-and-set is for. Step 5 (the memo
+  and its window-edge test) is dropped. Since 0.16.0 freezes the wire, `decode_forward` and `decode_forward_answer`
+  pass over bytes after the fields they know, so a later version can append one (an op id, say) that a 0.16 peer
+  ignores. The version byte changes only for what a 0.16 peer could not read. Test:
+  `AForwardAndItsAnswerReadPastAFieldAddedLater`.
+
+- **2026-12-14: forwards ride the control lane, and a refusal is told apart from silence.** `agree_forward` and its reply
+  are control, control-only, as the rounds are: they carry one register's value, as a round's prepare does, and the
+  peer-call port places every agreement call as control. `Unanswered` gains `refused`, set when the peer answered with a
+  refusal (net::refusal_of), so the forwarder can move on at a refusal and answer unknown at silence, as the 2026-12-14
+  forwarding decision below requires; before it, the two reached the caller alike.
 
 - 2026-12-14: forwarded operations move on to the next member at a definite refusal (not in the set, 403, 404, 501, a
   connection that never sent); only compare-and-set also moves on at silence. Set, clear, forget and the data transact

@@ -334,7 +334,8 @@ class Cluster {
   // for a test's own proposer (a broken one).
   void call(size_t from, size_t to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
             std::function<void(std::optional<net::Bytes>, std::string)> done) {
-    send(from, to, type, std::move(payload), deadline, std::move(done));
+    send(from, to, type, std::move(payload), deadline,
+         [done = std::move(done)](std::optional<net::Bytes> reply, agree::Unanswered why) { done(std::move(reply), why.why); });
   }
 
   // Messages from `from` to `to` are lost until unblocked: a one-way partition.
@@ -390,7 +391,7 @@ class Cluster {
     node.agreement = std::make_unique<agree::Agreement>(
         _world.io.get_executor(), node.id, epoch, agree::Agreement::Table{node.slots, _genesis},
         [this, i](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
-                  std::function<void(std::optional<net::Bytes>, std::string)> done) {
+                  std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
           // Nothing here moves byte by byte: a message arrives whole or not at all, so silence is time without the answer.
           send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done));
         },
@@ -428,9 +429,9 @@ class Cluster {
   // A call through the world: delivered after a delay unless lost, perhaps twice; its answer
   // comes back the same way; told once, by the answer or by its deadline.
   void send(size_t from, size_t to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-            std::function<void(std::optional<net::Bytes>, std::string)> done) {
+            std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
     auto told = std::make_shared<bool>(false);
-    auto finish = [told, done = std::move(done)](std::optional<net::Bytes> reply, std::string why) {
+    auto finish = [told, done = std::move(done)](std::optional<net::Bytes> reply, agree::Unanswered why) {
       if (*told) return;
       *told = true;
       done(std::move(reply), std::move(why));
@@ -447,7 +448,7 @@ class Cluster {
           if (altered) reply.payload = altered(to, type, std::move(reply.payload));
           if (recording) crossed.push_back({from, to, type, reply.payload, size});
           _world.after(delay(), [finish, reply = std::move(reply)] {
-            if (const auto refusal = net::refusal_of(reply)) return finish(std::nullopt, refusal->message);
+            if (const auto refusal = net::refusal_of(reply)) return finish(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413, true});
             finish(reply.payload, {});
           });
         };

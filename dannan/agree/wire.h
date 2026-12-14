@@ -141,11 +141,13 @@ struct DANNAN_API ForwardMessage {
 
 /// The message's bytes, as decode_forward() reads them.
 DANNAN_API net::Bytes encode(const ForwardMessage& message);
-/// Refuses an unknown kind, a compare-and-set or set with no value, or a clear or forget with one.
+/// Refuses an unknown kind, a compare-and-set or set with no value, or a clear or forget with one. Bytes
+/// after the fields it knows are passed over: a later version appends a field (an operation id, say) that a
+/// 0.16 peer ignores, and changes the version byte only for what a 0.16 peer could not read.
 DANNAN_API ForwardMessage decode_forward(std::span<const uint8_t> bytes);
 /// A forward's answer: every field of the member's Outcome.
 DANNAN_API net::Bytes encode_forward_answer(const Outcome& outcome);
-/// Refuses lists past their bounds.
+/// Refuses lists past their bounds; passes over bytes after the fields it knows, as decode_forward().
 DANNAN_API Outcome decode_forward_answer(std::span<const uint8_t> bytes);
 
 // FNV-1a 64 over the slot count (4 bytes) and the genesis set as the wire writes it.
