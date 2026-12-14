@@ -174,6 +174,7 @@ class ListSource {
 template <class T>
 class VectorSource final : public ListSource<T> {
  public:
+  /// Over what `items` gives, ordered and filtered as `spec` says.
   VectorSource(const ListSpec<T>& spec, std::function<std::vector<T>()> items) : _spec(spec), _items(std::move(items)) {}
 
   void read(const ListQuery& query, size_t most, boost::asio::any_io_executor executor,

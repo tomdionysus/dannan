@@ -80,7 +80,7 @@ class DANNAN_API Verifier {
 
 /// An error code with its status: the contract's table, or a service's own.
 struct DANNAN_API Code {
-  /// The code as sent: `invalid`, or `<service>.<code>` for a service's own.
+  /// The code as sent: `invalid`, or `service.code` (the service's name, a dot, its code) for a service's own.
   std::string name;
   /// Its status.
   http::Status status;
@@ -98,8 +98,8 @@ struct DANNAN_API Code {
   static Code busy();               ///< 503: the service cannot take the request now
   static Code unavailable();        ///< 503: something the service needs cannot be reached
   static Code timed_out();          ///< 503: the service gave up waiting; the change may still be made
-  /// A service's own code, `<service>.<code>`.
-  /// @throws std::invalid_argument when `name` is not `<service>.<code>`, or `status` is not one of the
+  /// A service's own code, `service.code`.
+  /// @throws std::invalid_argument when `name` is not `service.code`, or `status` is not one of the
   ///   table's.
   static Code own(std::string name, http::Status status);
 };
@@ -202,16 +202,17 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   /// Once only.
   void end();
 
-  /// Reads the body as a JSON object, at most the route's body bound, and checks it against `fields`
-  /// (each name and its kind; a field marked required must be present). `done` is posted with the
-  /// object, or nothing when the request was refused, already answered: 413 `invalid` past the bound,
-  /// 400 `invalid` for a Content-Type other than application/json, a body that does not parse or is
-  /// not an object, an unknown field, a field of the wrong kind or a required one missing.
+  /// A field read_json takes.
   struct Field {
     std::string name;       ///< the field's name
     json::kind kind;        ///< its kind; json::kind::null for any
     bool required = false;  ///< refused when absent
   };
+  /// Reads the body as a JSON object, at most the route's body bound, and checks it against `fields`
+  /// (each name and its kind; a field marked required must be present). `done` is posted with the
+  /// object, or nothing when the request was refused, already answered: 413 `invalid` past the bound,
+  /// 400 `invalid` for a Content-Type other than application/json, a body that does not parse or is
+  /// not an object, an unknown field, a field of the wrong kind or a required one missing.
   void read_json(std::vector<Field> fields, std::function<void(std::optional<json::object>)> done);
 
   /// For a change: true when If-Match names `current`; otherwise answers 428 `if_match_required` (no
