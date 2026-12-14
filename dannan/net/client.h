@@ -169,7 +169,7 @@ struct DANNAN_API ClientOptions {
   // CONTROL route with no answer for dead_after is closed (0.13.0, the audit:
   // the attempts, floor and pause were fixed at 3, 100 ms and 50 ms).
   std::chrono::milliseconds heartbeat{5000};
-  std::chrono::milliseconds dead_after{30000};
+  std::chrono::milliseconds dead_after{default_dead_after};
   uint32_t ping_attempts = 3;
   std::chrono::milliseconds ping_attempt_floor{100};
   std::chrono::milliseconds ping_retry_pause{50};

@@ -628,6 +628,9 @@ namespace {
 NodeConfig prepared(NodeConfig config) {
   // Refused before anything is built, rather than when start() builds level 0's paths.
   if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
+  // A finished retirement waits for the peer's close no longer than the peer may be silent before it is taken for dead,
+  // on both the sessions it dials and those it accepts.
+  if (!config.session_limits.retire_linger) config.session_limits.retire_linger = config.dead_after;
   // Reports stopped within a request's first round would let a caller cut work that is moving.
   if (const auto work = config.session_limits.answer_work; work.count() > 0 && work < config.agreement_tuning.first_round)
     throw std::invalid_argument("session_limits.answer_work (cluster.answer_work_ms) is " + std::to_string(work.count()) + " ms, less than the round, " +
