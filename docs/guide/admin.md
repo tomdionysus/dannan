@@ -34,8 +34,10 @@ with its fields checked, `if_match` against the current ETag (dannan::admin::eta
 
 A list route answers pages (dannan::admin::ListSpec, ListSource, `page()`): `limit` cut to
 `admin.page_ceiling`, an opaque cursor, `sort` on a declared field, `filter[f]` and its ranges, and
-`q` over the text fields. `add_list` adds one in a line and carries its schema into the OpenAPI
-document. The ceiling bounds a page, never a list: a client pages to the end.
+`q` over the text fields, case ignored by Unicode simple case folding (`encoding::fold_case`: É
+matches é and Σ matches ς, but ß does not match ss). `add_list` adds one in a line and carries its
+schema into the OpenAPI document. The ceiling bounds a page, never a list: a client pages to the
+end.
 
 ## The fixed routes
 
@@ -60,11 +62,11 @@ own. Dannan's own, dannan::admin::TokenVerifier, takes bearer tokens configured 
 programs only: a token is never typed into a page.
 
 `dannan-admin token <subject> --scope dannan:read` makes one. It prints the token, once, and the
-`admin.tokens` entry that holds its SHA-256:
+`admin.tokens` entry that holds its SHA3-256:
 
-    - {subject: ci, sha256: 5f1e..., scopes: [dannan:read]}
+    - {subject: ci, sha3_256: 5f1e..., scopes: [dannan:read]}
 
-A token is 32 random bytes, so a plain hash is enough: it is a key, not a password, and nothing
+A token is 32 random bytes, so a plain SHA3-256 is enough (the verifier refuses any other hash): it is a key, not a password, and nothing
 guessable needs a slow hash. A request's token is hashed and compared with every configured
 digest, each in constant time. The tokens come through a dannan::admin::TokenStore, the root's
 adapter over the node's configuration; `reload()` reads them again on the configuration reload,

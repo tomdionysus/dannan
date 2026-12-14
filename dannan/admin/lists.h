@@ -70,7 +70,8 @@ struct DANNAN_API ListQuery {
   std::vector<SortKey> sort;
   /// Filters, all of which an item passes.
   std::vector<ListFilter> filters;
-  /// `q=`, which an item passes when a text field contains it, ASCII letters' case ignored.
+  /// `q=`, which an item passes when a text field contains it, case ignored by Unicode simple case folding
+  /// (encoding::fold_case), kept folded.
   std::optional<std::string> q;
   /// The page: `limit`, cut to the ceiling, or the default page.
   size_t limit = 0;

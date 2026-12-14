@@ -11,14 +11,18 @@
   `If-Match` against `etag_of`, answers or refuses with the error table or `Code::own`, or streams
   `text/event-stream`, ended at the credential's expiry. Lists (`admin/lists.h`): `ListSpec`, `ListSource`,
   `page()` and `add_list`, with limit (cut to `admin.page_ceiling`, 1000), cursor, sort, `filter[f]` and its
-  ranges, and q. `admin::Common` serves `/health`, `/ready`, the manifest, the console module, whoami, cluster
+  ranges, and q, which ignores case by Unicode simple case folding. `admin::Common` serves `/health`, `/ready`, the manifest, the console module, whoami, cluster
   and node; `admin::DannanRoutes` a node's members, peers, partition and clock. The Api serves its own `GET
   /api/v1/openapi.json`, OpenAPI 3.1 made from the routes as added. `admin::TokenVerifier` resolves bearer
-  tokens configured on the node (`admin.tokens`: subject, name, the token's SHA-256, scopes), read through an
+  tokens configured on the node (`admin.tokens`: subject, name, the token's SHA3-256 as `sha3_256`, scopes), read through an
   `admin::TokenStore` and again on `reload()`, each digest compared in constant time; the new tool
   `dannan-admin token` (dannan-tools) makes one and prints its config line. A token is for programs, never
   typed into a page. Added on the way: `http::StaticSite::answer(exchange, path, extra)`, whose fields replace
   same-named ones on every answer, and `Node::votes()`, for the members route.
+- Added, `encoding::fold_case` (`dannan/encoding/case_fold.h`): Unicode 17.0.0 simple case folding (statuses C
+  and S) of a code point or a UTF-8 string, ill-formed bytes passed through. Its table is made at build time
+  by `tools/case_fold_table.cpp` from Unicode's `CaseFolding.txt`, vendored in `third_party/unicode` under the
+  Unicode License V3.
 - Changed, HTTP server: an exchange has two idle bounds. `http::RouteOptions::idle` is now the wire bound: it
   runs only while a read or a write is pending, and every read_some and write_some that moves bytes is progress,
   so a client taking one large piece slowly is not cut off part way. The new `handler_idle` bounds an exchange
