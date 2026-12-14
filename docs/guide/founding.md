@@ -29,15 +29,46 @@ moves as nodes join and are retired, so a hosted system need not.
 Why a genesis set and not a founder: any node of the set may found, and a founding that half
 happened is finished by founding again.
 
-## Coming
+## Founding without a founder (0.16.0)
 
-Founding without a founder (item 4 of the stack plan, a later minor) makes founding one cluster act any
-node can carry out, writing a genesis record, and refuses a double founding loudly. Until then the
-genesis set is configuration, and Lugh's and Mimir's own init commands found their spaces.
+A cluster need not configure its genesis set. Nodes started with no `agreement_genesis` run, gossip and
+serve unfounded, and any one of them founds the cluster while it is running, through
+Context::founding() (dannan::agree::Founding):
+
+- `found(set, deadline, executor, done)` runs the founding act. It asks every node the founding node lists
+  active, itself included, and is answered once all of them have, or by its deadline. The record it
+  chooses names the slot count, the genesis set (`set`, or the active roster when `set` is empty), the
+  founder and a fresh id. `Founded` says whether the cluster is founded, whether this act chose the
+  record (`chosen_here`), the record, and why.
+- Two acts at once, from any nodes, leave one record: an act that meets a record already accepted
+  chooses that one.
+- A node that does not answer holds the act back, and the act names it: in a warn the first time and
+  every eight rounds after, and in `status()` ("waiting on ..."). Once the roster drops that node, the
+  act goes on without it. A node the others list but this node's roster lacks is added to the act's
+  next try.
+- Every node keeps the record under its state path (`agreement/genesis`) and advertises it. A node that
+  was down, or that joins later, fetches the record from a node advertising it and adopts it. A restart
+  keeps the record. A kept record beside a configured `agreement_genesis` that differs refuses to start.
+- Founding a founded cluster again answers founded with the record it holds. Asking for another set is
+  refused.
+
+A node with `agreement_genesis` set takes no part: it founds as before, and a founded node never admits
+it, nor it a founded node.
+
+**Two foundings never meet.** If the two sides of a split each found, their nodes refuse each other at
+the handshake from then on. Each side warns once, naming both records, and its `status()` lists the
+other record and when a peer holding it was last refused. To join them, keep one cluster's record: stop
+the other cluster's nodes, clear their adopted record (`agreement/genesis` under the state path) and
+restart them, and they adopt the kept one. Every value agreed under the cleared record is discarded with
+it.
+
+The act travels as message types 31 to 33 (`found_prepare`, `found_accept`, `found_fetch`) with replies
+118 to 120, on the control lane.
 
 ## Where to read on
 
 - dannan::agree::Agreement: found, change, read, transfer.
+- dannan::agree::Founding: found, record, status (Context::founding()).
 - dannan::NodeConfig::agreement_slots and dannan::NodeConfig::agreement_genesis.
 - TODO/2026-11-15-agreement-design.md: the design.
 
