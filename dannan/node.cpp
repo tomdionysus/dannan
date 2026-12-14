@@ -628,6 +628,10 @@ namespace {
 NodeConfig prepared(NodeConfig config) {
   // Refused before anything is built, rather than when start() builds level 0's paths.
   if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
+  // Reports stopped within a request's first round would let a caller cut work that is moving.
+  if (const auto work = config.session_limits.answer_work; work.count() > 0 && work < config.agreement_tuning.first_round)
+    throw std::invalid_argument("session_limits.answer_work (cluster.answer_work_ms) is " + std::to_string(work.count()) + " ms, less than the round, " +
+                                std::to_string(config.agreement_tuning.first_round.count()) + " ms: 0 for no bound, or at least the round");
   // A queue that cannot hold the largest message its class carries would refuse that message as
   // too large on every call (the capacity ruling, 2026-12-13): refused here, naming the setting.
   const auto must_hold = [](std::string_view setting, uint64_t holds, std::string_view bound_name, uint64_t bound) {
@@ -918,6 +922,7 @@ void Node::start() {
     hooks.control_no_progress = _config.control_no_progress;
     hooks.data_no_progress = _config.data_no_progress;
     hooks.answer_progress = _config.session_limits.answer_progress;
+    hooks.answer_work = _config.session_limits.answer_work;
     _net = _config.transport(std::move(hooks));
   } else {
     net::ServerOptions server_options;

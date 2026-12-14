@@ -350,11 +350,15 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
     if (handled.outcome() == net::Handled::Outcome::deferred) {
       const auto every = static_cast<uint64_t>(_hooks.answer_progress.count());
       if (!progress || every == 0) return;
-      // Told every `every` ms while the answer is untold and this transport still serves.
+      // Told every `every` ms while the answer is untold, this transport still serves, and the request arrived less than
+      // answer_work ago (none: no bound), as a Session tells it.
+      const auto work = static_cast<uint64_t>(_hooks.answer_work.count());
       auto tick = std::make_shared<std::function<void()>>();
-      *tick = [told, progress, every, &world = _network.world(), weak = std::weak_ptr<SimTransport>(weak_from_this()), next = std::weak_ptr(tick)] {
+      *tick = [told, progress, every, work, arrived = _network.world().now_ms(), &world = _network.world(),
+               weak = std::weak_ptr<SimTransport>(weak_from_this()), next = std::weak_ptr(tick)] {
         const auto server = weak.lock();
         if (*told || !server || !server->serving()) return;
+        if (work > 0 && world.now_ms() - arrived >= work) return;
         progress();
         if (const auto again = next.lock()) world.after(every, [again] { (*again)(); });
       };
