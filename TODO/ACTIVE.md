@@ -40,13 +40,8 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
   0. Order 78's change is committed on feature/order-78 (43a65e4b: the names answer's trailing `pending_from`, written only with a
-     pending move, so other answers are 0.15.0's bytes; `gather()` holds the set left); its build and run wait on order 120's suite.
-  1. Order 120, in progress on feature/order-120 (sim run 122 of 122 on build-3; the full suite running): `Durability.ADecidedWriteIsLostWhenAMajorityLosesPowerTogether` shown red on
-     build-3 (lines 1139 and 1150, ee0501ea); the rule brought to the contract and line 1121 changed (the fix commit after it); the
-     `Sim*:Durability*:Recovery*:Simulation*` run on build-3 awaited, then the full suite, squash onto develop, record. Was: the new test red first, then `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121 (sim_agreement_test.cpp)
-     under the rule of `test/fixtures/sim/durability.h:56-71` brought to the contract (`contract/ack_level.h:32`): one kill of at
-     least a majority after the write, at least 2m - n of them unsynced since the answer. The commit records that the line misread the
-     contract.
+     pending move, so other answers are 0.15.0's bytes; `gather()` holds the set left); building on build-3 (`AgreementWire.*:Recovery.*:Sim*:Durability*:Simulation*`), then the full suite.
+  1. Order 120 landed on develop (COMPLETED.md).
   2. Order 78 (a), on feature/order-78 (red at 9b1bfdbd, `Recovery.ASecondMoveLeftUnfinishedIsFinished`): the agree_names answer
      carries the pending set and `gather()` (agreement.cpp:2013) holds the set left. A wire change for 0.16.0.
   3. The size-blind round (a), on feature/round-progress (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
