@@ -184,8 +184,9 @@ class DANNAN_API Nodes {
                                                         const std::string& only_advertising = {}) const = 0;
   /// Sets one of this node's adverts: the hosted system's figures, carried in its record and gossiped
   /// with it. Dannan never reads them unless a caller names one. A change makes the record newer.
-  /// @throws std::invalid_argument for an empty key or one over 256 bytes, a value over 1 KiB, or a
-  ///   65th advert.
+  /// @throws std::invalid_argument for an empty key or one over 256 bytes, adverts whose keys and
+  ///   values would sum past roster_limits.records.max_advert_bytes (1 MiB by default), or a
+  ///   65536th advert.
   virtual void advertise(const std::string& key, net::Bytes value) = 0;
   /// Withdraws one of this node's adverts.
   virtual void withdraw(const std::string& key) = 0;

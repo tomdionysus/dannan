@@ -23,6 +23,11 @@
   and S) of a code point or a UTF-8 string, ill-formed bytes passed through. Its table is made at build time
   by `tools/case_fold_table.cpp` from Unicode's `CaseFolding.txt`, vendored in `third_party/unicode` under the
   Unicode License V3.
+- Changed, a node record's adverts: one bound, `RecordLimits::max_advert_bytes` (1 MiB by default), on their keys
+  and values summed, replaces `max_adverts` (64) and `max_advert_value` (1 KiB), both removed. The count is
+  bounded only by the wire's u16 and no one value has a bound of its own; keys stay at most `max_advert_key`
+  (256 bytes). The decoder and `Membership::set_advert` (and so `Context::advertise`) refuse past the sum, and a
+  node refuses at startup a `roster_limits.records.max_advert_bytes` above `roster_limits.max_bytes`, naming both.
 - Changed, HTTP server: an exchange has two idle bounds. `http::RouteOptions::idle` is now the wire bound: it
   runs only while a read or a write is pending, and every read_some and write_some that moves bytes is progress,
   so a client taking one large piece slowly is not cut off part way. The new `handler_idle` bounds an exchange

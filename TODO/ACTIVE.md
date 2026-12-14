@@ -51,7 +51,8 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   the node root's own admin server and a config-backed TokenStore.
 - **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
   coordinating session. Send them the hosted result for 24f7ec48 (5e1fd69e failed, which 24f7ec48 mends).
-- **In hand: the adverts** (Decisions, 2026-12-14, the advert defaults), not yet on a branch. Found so far:
+- **In hand: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`: the tests are
+  written (node_record, membership, the handshake, node startup) and run red on a fresh tree; the code follows. Found:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
   (node_record.cpp:91-98) and `Membership::set_advert` (membership.cpp:195-208); set only through `NodeConfig::roster_limits`,
   no config key and no doc names them. Plan: one `max_advert_bytes` (1 MiB, keys and values summed) replacing both, the

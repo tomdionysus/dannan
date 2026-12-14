@@ -46,18 +46,18 @@ struct DANNAN_API Candidate {
 
 // The defaults of the bounds every decoder checks and every setter refuses past.
 inline constexpr size_t max_candidates = 16;
-inline constexpr size_t max_adverts = 64;
 inline constexpr size_t max_advert_key = 256;
-inline constexpr size_t max_advert_value = 1024;
+// The adverts' keys and values summed (the advert defaults, 2026-12-14): their count is the
+// wire's u16 alone, and no one value has a bound of its own.
+inline constexpr size_t max_advert_bytes = 1024 * 1024;
 
 // The bounds a node record is held to, its own by the setters and a peer's by every decoder
 // (0.13.0, the audit: the node's to set, the same on every node of a cluster, as a node refuses a
 // peer's record past its own). The counts are u16 on the wire.
 struct DANNAN_API RecordLimits {
   size_t max_candidates = membership::max_candidates;
-  size_t max_adverts = membership::max_adverts;
   size_t max_advert_key = membership::max_advert_key;
-  size_t max_advert_value = membership::max_advert_value;
+  size_t max_advert_bytes = membership::max_advert_bytes;
 };
 
 // A node as the roster gossips it and every handshake carries it (wire v1,

@@ -535,11 +535,12 @@ TEST_F(Channel, APeersRecordIsHeldToTheRecordLimits) {
   a.adverts["big"] = Bytes(4096, 1);
   const auto b = node("10.0.0.2");
   ClientHandshake hello(Credentials(k), a, 65536, Lane::control);
-  EXPECT_THROW(server_handshake(Credentials(k), b, 65536, body(hello.hello_blob()), {"h", 1}), HandshakeRefused);
-  Credentials wide(k);
-  wide.record_limits.max_advert_value = 8192;
-  const auto reply = server_handshake(wide, b, 65536, body(hello.hello_blob()), {"h", 1});
+  const auto reply = server_handshake(Credentials(k), b, 65536, body(hello.hello_blob()), {"h", 1});
   EXPECT_EQ(reply.session.peer.advert("big")->size(), 4096u);
+  // The adverts' keys and values summed: "big" and its 4096 bytes are one past this bound.
+  Credentials narrow(k);
+  narrow.record_limits.max_advert_bytes = 4098;
+  EXPECT_THROW(server_handshake(narrow, b, 65536, body(hello.hello_blob()), {"h", 1}), HandshakeRefused);
 }
 
 // What a certificate must be, checked inside the handshake both ways:

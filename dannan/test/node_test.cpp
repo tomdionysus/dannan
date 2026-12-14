@@ -237,6 +237,27 @@ TEST(Node, AQueueThatCannotHoldTheLargestMessageIsRefusedAtStartup) {
   EXPECT_NO_THROW(Node(io.context, io.root.ports(), defaults));
 }
 
+// A node whose adverts may sum past what its roster file holds could not write its own record:
+// refused at startup, naming both settings (the advert defaults, 2026-12-14). Equal is enough.
+TEST(Node, AnAdvertBoundPastTheRosterFilesIsRefusedAtStartup) {
+  Io io;
+  test::TempDir dir;
+  const auto key = cluster_key(dir.path());
+  auto bad = config(dir.path() / "bad", key);
+  bad.roster_limits.records.max_advert_bytes = bad.roster_limits.max_bytes + 1;
+  try {
+    Node node(io.context, io.root.ports(), bad);
+    ADD_FAILURE() << "accepted";
+  } catch (const std::invalid_argument& e) {
+    const std::string what = e.what();
+    EXPECT_NE(what.find("max_advert_bytes"), std::string::npos) << what;
+    EXPECT_NE(what.find("roster_limits.max_bytes"), std::string::npos) << what;
+  }
+  auto exact = config(dir.path() / "exact", key);
+  exact.roster_limits.records.max_advert_bytes = exact.roster_limits.max_bytes;
+  EXPECT_NO_THROW(Node(io.context, io.root.ports(), exact));
+}
+
 // A founding node and one that bootstraps from it: each lists the other,
 // directly, and each has the other's telemetry.
 TEST(Node, TwoNodesFormOneCluster) {
