@@ -39,17 +39,19 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
-  0. Order 78's change is committed on feature/order-78 (43a65e4b: the names answer's trailing `pending_from`, written only with a
-     pending move, so other answers are 0.15.0's bytes; `gather()` holds the set left); building on build-3 (`AgreementWire.*:Recovery.*:Sim*:Durability*:Simulation*`), then the full suite.
-  1. Order 120 landed on develop (COMPLETED.md).
-  2. Order 78 (a), on feature/order-78 (red at 9b1bfdbd, `Recovery.ASecondMoveLeftUnfinishedIsFinished`): the agree_names answer
-     carries the pending set and `gather()` (agreement.cpp:2013) holds the set left. A wire change for 0.16.0.
+  1. Order 78 landed (develop, 2051 of 2051; COMPLETED.md).
+  2. Order 114's follow-ups, two branches, written and pushed, not yet built:
+     - feature/gossip-seen: red d6ee37d7 (`Membership.GossipCountsANodeFromWhenItLastSpokeForItself`), fix 2056d815: gossip counts a
+       node as heard at its record's stamp (never later than now), as load() does; persisted last-heard likewise.
+     - feature/parallel-exchanges: red test `SimNodes.APassExchangesWithItsPeersSideBySide`, the setting `cluster.exchange_parallel`
+       (default 32, docs/config.md), then 4114f1e4: `membership_next` keeps up to that many exchanges in flight under the pass's
+       mutex; `_peers_active` set only when the list is exhausted, a stop waits for what is in flight.
+     - Each red then green on build-3, the full suite, squash. (A suspected roster-rewrite finding was withdrawn on reading: every
+       encode sets `persisted_heard_unix_ms`, membership.cpp:126.)
   3. The size-blind round (a), on feature/round-progress (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
      `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
      (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
-  4. Order 114's follow-ups: a pass's exchanges run in parallel under a setting; gossip back-dates `seen` from the record as load()
-     does (membership.cpp:245), with a test that a peer dead for hours is not active through gossip.
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
      maintainer's ruling of 2026-12-14).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
@@ -499,6 +501,17 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Order 114's follow-ups, shapes taken 2026-12-14 (this session; the coordinating session may overrule):** `exchange_parallel`
+  defaults to 32, a bound no ordinary cluster's pass meets, so it protects only against a huge roster's burst of roster replies (a
+  real limit, no nanny), and 1 gives back one peer at a time; 0 is refused, as a pass needs one. A pass still ends with its slowest
+  exchange, so the gain is a pass that costs its slowest exchange, not their sum. Gossip's back-dated `seen` trusts the record's
+  stamp on this node's wall, as load() already does, and assumes the walls agree well within dead_after; a stamp ahead counts as
+  now. Done while order 78 waited on its build; the round stays next after 78.
+- **Order 78 keeps message_version** (2026-12-14): the new field is trailing and written only with a pending move, so a 0.15.0 asker
+  reads every other answer unchanged; bumping the one version all agreement messages share would split a rolling upgrade.
+- **Founding: clearing a record discards the values agreed under it** (the coordinating session, 2026-12-14): the Status line and
+  the guide say so and tell the operator to carry the values across first. Nothing agreed is lost without telling the operator.
 
 - **Founding without a founder moves into 0.16.0** (the maintainer, relayed 2026-12-14, overruling 0.17.0): Manannan's three production
   nodes run as one cluster with no genesis set and are never restarted two at once, so live adoption from the roster is their only way to

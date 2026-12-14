@@ -1864,6 +1864,71 @@ TEST(Recovery, AMoveLeftUnfinishedIsFinished) {
   EXPECT_EQ(read->values[0], reply("v"));
 }
 
+// Named order 78: a slot moved once, out of the genesis set, then again to a set without the lost node, that second move
+// accepted by the old set and never finished, the one genesis member left out of the first move never told of it. Every
+// replica that holds a record holds the move pending to a set without this node, so the page finds no record to catch up
+// under, and the genesis set refuses it with a move pending from a set it did not ask. The recovery finishes the move,
+// and the node votes again.
+TEST(Recovery, ASecondMoveLeftUnfinishedIsFinished) {
+  constexpr size_t untold = 0, lost = 1, first_mover = 2, second_mover = 3;
+  World world(78);
+  NetworkFaults quick;
+  quick.max_delay_ms = 1;
+  Cluster cluster(world, 6, quick, true, 3);
+  const auto moved_once = cluster.ids({1, 2, 3});
+  const auto moved_twice = cluster.ids({3, 4, 5});
+  // The first move, committed and settled with the untold member never reached.
+  cluster.block(first_mover, untold);
+  std::optional<Outcome> first;
+  cluster.agreement(first_mover)
+      .transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, moved_once, 1, 10000ms, world.io.get_executor(),
+                [&](Outcome outcome) { first = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return first.has_value(); }, 4'000'000));
+  ASSERT_TRUE(first->committed) << first->why;
+  run_for(world, 1000);
+  ASSERT_FALSE(cluster.store(untold).slot(0) && cluster.store(untold).slot(0)->served);
+  // The second, its accepts taken by the old set and by its mover alone, the mover lost before it finishes.
+  cluster.tuning_for = [](size_t i) {
+    Agreement::Tuning out;
+    if (i == second_mover) out.first_round = 60000ms;
+    return out;
+  };
+  cluster.restart(second_mover);
+  const auto before = cluster.store(first_mover).slot(0);
+  const auto promised = before ? before->promised : Ballot{};
+  cluster.agreement(second_mover).transfer(Cluster::space, 0, moved_once, 1, moved_twice, 2, 300000ms, world.io.get_executor(), [](Outcome) {});
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        const auto slot = cluster.store(first_mover).slot(0);
+        return slot && slot->promised != promised;
+      },
+      100'000));
+  cluster.hold(second_mover, 4);
+  cluster.hold(second_mover, 5);
+  const auto pending = [&](size_t at) {
+    const auto slot = cluster.store(at).slot(0);
+    return slot && slot->served && slot->served->nodes == moved_twice && slot->pending_from && slot->pending_from->nodes == moved_once;
+  };
+  ASSERT_TRUE(world.run_until([&] { return pending(lost) && pending(first_mover); }, 100'000));
+  cluster.crash(second_mover);
+  cluster.unblock_all();
+  // Back with its state, its transfer gone with the crash: the move stays pending. Left down, no majority of the set the move
+  // leaves would be up beside the wiped node, and nothing could be caught up safely (a value committed on the wiped node and the
+  // mover alone is known to nobody else).
+  cluster.restart(second_mover);
+
+  cluster.crash(lost);
+  cluster.restart(lost, true, false);
+  Recovered into;
+  const auto out = recovered(world, cluster, lost, into, 20000ms);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_TRUE(cluster.store(lost).ready());
+  const auto record = cluster.store(lost).slot(0);
+  ASSERT_TRUE(record && record->served);
+  EXPECT_EQ(record->served->version, 2u);
+  EXPECT_FALSE(record->pending_from);
+}
+
 // An accept sent before the restart under a ballot another proposer has since passed, with the lost
 // node's forgotten promise: it arrives after the recovery, and is refused there as it would have been.
 TEST(Recovery, ALateAcceptIsRefusedAfterARecovery) {
