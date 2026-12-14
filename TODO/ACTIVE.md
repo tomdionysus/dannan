@@ -42,7 +42,26 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
-- **Now: the admin kit** ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
+- **Now: the TSan finding's remedy, option A (the coordinating session, 2026-12-14: "option A ... Take it now, before the admin
+  kit: CI on develop must pass"; hosted tsan green on develop is the gate).** On a new `feature/answer-progress` off develop.
+  Tests, red first in stepped time (SimNodes): (1) an acceptor whose keep outlasts a round after the whole value arrived commits
+  in one attempt; (2) the counter-case kept: a held answer that sends no progress frames is cut at the round
+  (`AnAcceptorThatMovesNothingIsCutOffAtTheRound`); (3) mixed versions: a 0.15-shaped answerer that sends no frames behaves as
+  today. Found so far (read, not yet built):
+  - The caller's watch: `Session::Pending::last_progress` moves on a byte of the reply (session.cpp:98-106) and on the call's
+    own bytes leaving (session.cpp:387-392); nothing moves it while the answerer works. `idle_for` reads it.
+  - Remedy shape: a new core control type (request id 0, payload the target request id, as `cancel_transfer`), sent by the
+    answering side while a request it holds is unanswered (deferred or queued), every `answer_progress` (a setting, shorter than
+    any caller's silence); the caller's `deliver` sets that pending call's `last_progress`. An old (0.15) caller takes the
+    unknown type harmlessly: `RouteTable::allowed` passes unregistered types (routes.cpp:131-134), `deliver` hands it to the
+    request handler with an empty Reply (session.cpp:192-203), the scheduler counts it unrecognised and the 501 goes nowhere
+    (scheduler.cpp:356). No wire version change.
+  - The sim: `SimTransport::place` (fixtures/sim/nodes.h:355-424) cuts a call at a fixed `sending + no_progress`; it becomes a
+    watch reset by each progress message arriving. `serve` (nodes.h:328) sends progress while a deferred answer is untold,
+    through `held_back(call_progress, Leg::request, ...)`, `lost` and `delay`, so a test can hold or drop progress.
+  - The rounds: agreement.cpp:1006 `round()`, founding.cpp:569; their defaults set the interval's bound (next to read).
+- **Parked: the admin kit** (resumes after the remedy lands; branch at f785470b: the core, 36 tests, and the page settings
+  committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
   `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit` off develop 15f0cbb5.
   - Done: the API core (`dannan/admin/api.h`, `api.cpp`, `test/admin_api_test.cpp`, 36 tests; 26 seen red against a stub,
     the deadline test hung): Verifier port, the error table and `Code::own`, CORS and no-store, the preflight, step-up,
@@ -60,7 +79,7 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a, verify/0.11.0-batch), removed once their
   content is shown in develop; the forced tests and named orders; LLMS.yaml before any release.
 - **Waiting:**
-  - The coordinating session: A, B or C for the TSan finding. Hosted tsan (x86-64) on develop fails only
+  - (Answered 2026-12-14: A; see Now.) The TSan finding, for the record. Hosted tsan (x86-64) on develop fails only
     `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (node_test.cpp:3402). Measured 2026-12-14 under TSan on build-3: 8 MiB
     0.9 s in 1 attempt, 16 MiB 5.5 s in 2, 32 MiB 14.7 s in 3, 64 MiB 75.4 s in 4. The no-progress watch sees nothing move
     once the last byte is sent, so an acceptor's own work (decode, keep) that outlasts the round ends the attempt; a slow
@@ -542,6 +561,12 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-14: the TSan finding's remedy is A, before the admin kit (the coordinating session).** The answering side sends
+  progress while it works, so silence means only "not answering". Reason: B breaks the accepted counter-case (a held answer
+  is cut at the round), C is an arbitrary bound the capability principle rules out, and the fault is real on a slow durable
+  store, not only under TSan. Kept: the counter-case; added: a mixed-version case (a 0.15 answerer sends none and behaves as today).
+- **2026-12-14: founding (15f0cbb5) accepted by the coordinating session**, including the act waiting by name on an active 0.15
+  node and the admission fix in the sim; item 2a accepted as it stands.
 - **Admin kit, 2026-12-14: open routes are handed a Call too** (empty principal), not a bare exchange. Reason: an exchange answered directly would miss the kit's CORS, Vary and no-store headers, which the contract requires on every answer. The preflight's Allow-Methods names every method the API uses (the contract's words), not just the path's. The core's own 500 (a handler that threw or dropped its call) is coded `internal`: the contract's table has no 500 row, so this is put to the coordinating session at landing as a question for the contract.
 - **Admin kit, 2026-12-14: an ordinary admin route's core idle is its deadline plus one second.** Reason: with both at 30 s the core closed the connection unanswered while a handler worked (`TheDefaultDeadlineIsThirtySeconds`, red every time on stepped time without it). The deadline already bounds a slow body. A stream keeps `stream_idle`.
 
