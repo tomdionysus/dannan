@@ -63,7 +63,9 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   2026-12-14, for KEYS, SCAN, DBSIZE and RANDOMKEY on a strict connection). Proposed to the coordinating session: a
   caller's slot, cursor, limit and deadline; pages n-q+1 replicas through agree.names (no wire change), stops at the
   lowest last name of a replica with more, lists names a majority holds with a value at one ballot and settles the
-  rest by strict read. Tests: byte order and resume, committed with every notice lost, the deadline, an empty slot,
+  rest by strict read. Accepted by the coordinating session 2026-12-14, with: the caller's limit honoured whatever
+  its size, paged internally in 1024s (test a limit above 1024); outside the set refused with Outcome::serving,
+  Mimir calling a member. Tests: byte order and resume, committed with every notice lost, the deadline, an empty slot,
   a minority-only name unlisted, a cleared name unlisted, past the table refused, a move between pages followed.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
   written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
