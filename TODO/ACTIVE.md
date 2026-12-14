@@ -78,6 +78,16 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478) closed the acceptor "Broken pipe"
   rather than "retired"; its cause, and the next test's, found and forced in deterministic tests, then fixed, before
   0.16.0 is tagged.
+  **Cause found (2026-12-14, not yet proved by a test):** the pair runs over AF_UNIX stream sockets. The test answers
+  at about 100 ms, as the 100 ms progress tick falls. A tick between the reply being queued and its write completing
+  finds the id still in `_inbound` (outbound.cpp:168 erases it only in written()), so a call_progress is queued behind
+  the reply. The dialler reads the reply, has both notices, and closes. The acceptor's next write_next sends the
+  report, and the send fails EPIPE before the reactor delivers the EOF read that read_ended maps to "retired". **Test
+  in progress:** `Session.NoProgressReportFollowsTheReplyToTheLastCall` (with the progress tests, net_session_test.cpp),
+  forced by a stepped clock, the reply's write completion held while the tick falls, and the dialler's notice write
+  held so it cannot close first; SteppedTime gained watched() and await_watched(). **Fix planned:** write_next writes a
+  call_progress only if some id it names is still not fully answered (`_queue` inbound), else drops it through a new
+  OutboundQueue::unsent(). The design's "reported while not fully answered" is kept. Next: the second test's cause.
 - **names(), the design:**
   - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
     why; std::optional<ReplicaSet> serving; }` and `Registers::names(Slot, std::optional<Name> after, uint64_t limit,
