@@ -110,6 +110,7 @@ so a binary's own `listen.*` or `mqtt.*` never meets them:
 | `cluster.silent_vote_timeout_ms` | unheard this long, a voting member loses its vote in this node's partition reading until seen again (0: never, the default); a split longer than it can give both sides a majority |
 | `cluster.telemetry_ms`, `.observation_ms` | between telemetry samples (10000); between observation windows (60000, 0: none) |
 | `cluster.connect_timeout_ms`, `.exchange_budget_ms` | a dial (2500); a peer's answer to the node's own exchanges (30000) |
+| `cluster.exchange_parallel` | how many of a membership pass's exchanges run at once (32; at least 1, and 1 is one peer at a time): a peer that does not answer holds back no other until that many wait on their budgets |
 | `cluster.dial_back_ms`, `.reprobe_capable_ms` | between dial-back probes, at least (10000); between inbound probes while capable (one hour) |
 | `cluster.health_hold_ms` | how long a worse health holds before it is advertised (10000) |
 | `cluster.hlc_max_ahead_ms`, `.clock_offset_ms` | how far ahead a peer's stamp may be (5000); how far a peer's clock may differ before it counts against this node (2000) |
