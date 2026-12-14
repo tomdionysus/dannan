@@ -12,6 +12,7 @@
 #include <set>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
@@ -56,11 +57,12 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   const std::string space;
   const contract::TimeSource* const time;
   const TxnClock clock;
+  const SlotFn slot_fn;
   mutable contract::Mutex mutex;
   // Learned from refusals; a slot absent is on the genesis set.
   std::map<Slot, ReplicaSet> sets DANNAN_GUARDED_BY(mutex);
 
-  Shared(Agreement& a, std::weak_ptr<Agreement::Core> held, std::string s, const contract::TimeSource* t, TxnClock c)
+  Shared(Agreement& a, std::weak_ptr<Agreement::Core> held, std::string s, const contract::TimeSource* t, TxnClock c, SlotFn f)
       : agreement(a),
         core(std::move(held)),
         table(a.table()),
@@ -69,7 +71,16 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
         self(a.self()),
         space(std::move(s)),
         time(t),
-        clock(std::move(c)) {}
+        clock(std::move(c)),
+        slot_fn(std::move(f)) {}
+
+  // `name`'s slot by the caller's function, or why it has none: a slot past the table is that function's
+  // error, and no call is made of it.
+  std::variant<Slot, std::string> place(std::span<const uint8_t> name) const {
+    const auto slot = slot_fn(name, table.slots);
+    if (slot < table.slots) return slot;
+    return "the space's slot function placed a name in slot " + std::to_string(slot) + ", past the table's " + std::to_string(table.slots) + " slots";
+  }
 
   ReplicaSet serving(Slot slot) const {
     contract::Lock lock(mutex);
@@ -162,11 +173,16 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     auto call = std::make_shared<Call>();
     call->shared = shared;
     call->core = Agreement::open_core(shared->core);
-    call->slot = slot_of(name, shared->table.slots);
     call->name = std::move(name);
     call->until = shared->time->now() + deadline;
     call->executor = std::move(executor);
     call->done = std::move(done);
+    auto placed = shared->place(call->name);
+    if (auto* why = std::get_if<std::string>(&placed)) {
+      call->refuse(std::move(*why));
+      return nullptr;
+    }
+    call->slot = std::get<Slot>(placed);
     if (call->core) return call;
     call->refuse("this node's agreement has ended");
     return nullptr;
@@ -249,7 +265,7 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
       return unforwarded();
     }
     const auto to = forwarding.nodes[member];
-    ForwardMessage message{shared->space, Agreement::fingerprint_on(core), forwarding, *op, remaining};
+    ForwardMessage message{shared->space, Agreement::fingerprint_on(core), forwarding, slot, *op, remaining};
     // Silence ends a compare-and-set's wait on one member, and only the deadline any other's.
     const auto silence = op->kind == RegisterOp::Kind::compare_and_set ? shared->first_round : std::chrono::milliseconds(0);
     Agreement::call_on(core, to, net::message::agree_forward, encode(message), remaining, silence,
@@ -402,7 +418,9 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     if (std::set<Name, NameBefore>(names.begin(), names.end()).size() != names.size()) return refuse("a transaction names a register twice");
     std::map<Slot, size_t> at;
     for (auto& name : names) {
-      const auto slot = slot_of(name, shared->table.slots);
+      auto placed = shared->place(name);
+      if (auto* why = std::get_if<std::string>(&placed)) return refuse(std::move(*why));
+      const auto slot = std::get<Slot>(placed);
       const auto [found, added] = at.emplace(slot, parts.size());
       if (added) parts.push_back(TxnPart{slot, {}, 0, {}});
       auto& part = parts[found->second];
@@ -495,8 +513,10 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
   }
 };
 
-Registers::Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock)
-    : _shared(std::make_shared<Shared>(agreement, agreement._core, std::move(space), time, std::move(clock))) {}
+Registers::Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock, SlotFn slot)
+    : _shared(std::make_shared<Shared>(agreement, agreement._core, std::move(space), time, std::move(clock), std::move(slot))) {
+  if (!_shared->slot_fn) throw std::invalid_argument("a register space needs a slot function");
+}
 
 ReplicaSet Registers::serving(Slot slot) const { return _shared->serving(slot); }
 
@@ -511,7 +531,7 @@ void Registers::apply(RegisterOp op, std::chrono::milliseconds deadline, asio::a
 
 void Registers::served(const ReplicaSet& set, RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                        std::function<void(Outcome)> done) {
-  _shared->learn(slot_of(op.name, _shared->table.slots), set);
+  if (const auto placed = _shared->place(op.name); std::holds_alternative<Slot>(placed)) _shared->learn(std::get<Slot>(placed), set);
   Call::make(_shared, std::move(op), false, deadline, std::move(executor), std::move(done));
 }
 

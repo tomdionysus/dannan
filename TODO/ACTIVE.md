@@ -47,17 +47,28 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   build/author-rewrite-commit-map.txt maps old to new. Manannan's four detached worktrees of this repository still sit on
   old commits: theirs to move.
 - **The admin kit landed on develop** (5e1fd69e; COMPLETED.md, 2026-12-14), accepted by the coordinating session. Hosted
-  CI run 49352428566 on it was running at 17:55Z: send them its result. Unplaced until a service needs them (agreed):
+  CI run 49352428566 on it failed as expected (the mends below). Unplaced until a service needs them (agreed):
   the node root's own admin server and a config-backed TokenStore.
 - **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
-  coordinating session. Send them the hosted result for 24f7ec48 (5e1fd69e failed, which 24f7ec48 mends).
+  coordinating session. Hosted run 49358464485 on 48e029e0 failed only in release and clang x86-64 and deb on both
+  arches, which 24f7ec48 mends; send them the result of run 49362524056 on 24f7ec48 when it ends.
 - **In hand first: Registers takes a caller's slot function** (the coordinating session's priority order of
   2026-12-14, ahead of the adverts: Mimir 0.3.0's transactions go through Registers with its Valkey-slot shard_of).
   On `feature/registers-slot`: `Registers(..., TxnClock clock = {}, SlotFn slot = slot_of)`; change, read, forget,
   apply and transact place names by it; a slot past the table refuses the call. A forwarded operation carries the
   slot the sender chose (a field of the unreleased 0.16.0 forward), and the member makes it there, since its own
-  facade is a default one. Tests first, red, then green; tell the coordinating session the develop commit.
-- **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), not yet on a branch. Found so far:
+  facade is a default one. Tests and a stub committed (142b18b7); the code, guide and CHANGELOG written, uncommitted.
+  Next: red on the build tree, green, suite, squash onto develop, tell the coordinating session the develop commit.
+- **Next after the slot function: Registers::names, a strict page of a slot's names** (Mimir's second 0.16.0 ask,
+  2026-12-14, for KEYS, SCAN, DBSIZE and RANDOMKEY on a strict connection). Proposed to the coordinating session: a
+  caller's slot, cursor, limit and deadline; pages n-q+1 replicas through agree.names (no wire change), stops at the
+  lowest last name of a replica with more, lists names a majority holds with a value at one ballot and settles the
+  rest by strict read. Accepted by the coordinating session 2026-12-14, with: the caller's limit honoured whatever
+  its size, paged internally in 1024s (test a limit above 1024); outside the set refused with Outcome::serving,
+  Mimir calling a member. Tests: byte order and resume, committed with every notice lost, the deadline, an empty slot,
+  a minority-only name unlisted, a cleared name unlisted, past the table refused, a move between pages followed.
+- **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
+  written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
   (node_record.cpp:91-98) and `Membership::set_advert` (membership.cpp:195-208); set only through `NodeConfig::roster_limits`,
   no config key and no doc names them. Plan: one `max_advert_bytes` (1 MiB, keys and values summed) replacing both, the
@@ -566,6 +577,10 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-14: a forwarded register operation carries its slot.** With a caller's slot function the member's own
+  facade, made for the forward, is a default one and would place the name by slot_of, in the wrong slot. So the
+  sender's chosen slot rides in `ForwardMessage` after `set`, checked against the table (400 past it), and the member
+  makes the operation there. The forward is unreleased (0.16.0), so the wire takes it with no version step.
 - **2026-12-14: `q` folds case by Unicode simple folding, not ASCII.** The coordinating session, under the
   maintainer's capability principle (we do not limit function because of our own internals), refused ASCII-only.
   Simple folding (CaseFolding.txt statuses C and S), so Straße does not match STRASSE; no normalisation. Unicode

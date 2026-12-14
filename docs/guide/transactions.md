@@ -7,6 +7,12 @@ dannan::agree::Registers is one space's names over the node's Agreement. Each na
 majority answers, and `forget` deletes it. A hosted system never handles a replica set: the facade finds
 the one that serves the name's slot and follows it when it moves.
 
+A name's slot is `agree::slot_of(name, slots)` unless the facade is given its own function (0.16.0), the last
+argument of its constructor: Mimir places a key by its Valkey hash slot. Every call places names by it,
+transactions included, and a forwarded operation carries the slot so chosen, so the member makes it there.
+Every node's facades for a space must place names alike. A slot the function answers past the table refuses
+that call, saying so.
+
 ## From a node outside the set: apply
 
 Only a slot's set may change its names, so a node outside it (one that joined after the space was founded

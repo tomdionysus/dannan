@@ -129,12 +129,14 @@ inline constexpr uint32_t max_names_page = 1024;
 
 /// A register operation forwarded by a node outside the slot's set to a member (0.16.0), which makes it
 /// as its own Registers::apply() and answers the whole Outcome (encode_forward_answer). `set` is the set
-/// the sender learned serves the slot, so the member starts from it; `deadline` what is left of the
+/// the sender learned serves the slot, so the member starts from it; `slot` the one the sender's facade
+/// placed the name in, which the member uses rather than its own; `deadline` what is left of the
 /// caller's.
 struct DANNAN_API ForwardMessage {
   std::string space;                     ///< The space the name is of.
   uint64_t table = 0;                    ///< The sender's table_fingerprint().
   ReplicaSet set;                        ///< The set the sender learned serves the name's slot.
+  Slot slot = 0;                         ///< The name's slot, as the sender's facade placed it.
   RegisterOp op;                         ///< What to make.
   std::chrono::milliseconds deadline{};  ///< What is left of the caller's deadline.
 };

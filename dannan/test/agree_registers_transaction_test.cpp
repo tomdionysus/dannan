@@ -74,6 +74,10 @@ struct Bench {
     return Registers(cluster.agreement(at), Cluster::space, cluster.time(), TxnClock{[this] { return ++clock; }, 60'000});
   }
   Registers plain(size_t at) { return Registers(cluster.agreement(at), Cluster::space, cluster.time()); }
+  // Node `at`'s facade with a clock and a caller's slot function.
+  Registers slotted(size_t at, Registers::SlotFn slot) {
+    return Registers(cluster.agreement(at), Cluster::space, cluster.time(), TxnClock{[this] { return ++clock; }, 60'000}, std::move(slot));
+  }
 
   template <class Call>
   Outcome ran(Call call) {
@@ -633,6 +637,96 @@ TEST(RegistersTxn, ACallWaitingWhenTheNodeGoesStillEnds) {
   ASSERT_TRUE(out);
   EXPECT_FALSE(out->committed);
   EXPECT_FALSE(out->why.empty());
+}
+
+// A caller's slot function (Mimir's hash slots): a name beginning with a digit lives in the slot that
+// digit names, whatever slot_of says.
+Slot leading(std::span<const uint8_t> name, uint32_t) { return name.empty() ? 0 : static_cast<Slot>(name[0] - '0'); }
+// The `nth` name `leading` puts in `slot` that slot_of would put elsewhere.
+Name led(Slot slot, int nth = 0) {
+  for (int i = 0;; ++i) {
+    auto name = bytes(std::to_string(slot) + " " + std::to_string(i));
+    if (slot_of(name, Cluster::slots) != slot && nth-- == 0) return name;
+  }
+}
+
+// Change, read and forget each find the name where the caller's function puts it; the default is slot_of.
+TEST(RegistersTxn, ACallersSlotFunctionPlacesChangeReadAndForget) {
+  Bench t(330);
+  const auto one = led(1);
+  const auto two = led(2);
+  auto registers = t.slotted(0, leading);
+  ASSERT_TRUE(t.change(registers, one).committed);
+  EXPECT_EQ(t.raw(1, one), bytes("+"));
+  EXPECT_EQ(t.raw(slot_of(one, Cluster::slots), one), std::nullopt);
+
+  t.put(2, two, bytes("there"));
+  const auto read = t.read(registers, two);
+  ASSERT_TRUE(read.committed) << read.why;
+  EXPECT_EQ(read.values.at(0), bytes("there"));
+
+  ASSERT_TRUE(t.forget(registers, one).committed);
+  EXPECT_EQ(t.raw(1, one), std::nullopt);
+
+  // Unchanged without one: slot_of.
+  auto plain = t.plain(1);
+  ASSERT_TRUE(t.change(plain, one).committed);
+  EXPECT_EQ(t.raw(slot_of(one, Cluster::slots), one), bytes("+"));
+  EXPECT_EQ(t.raw(1, one), std::nullopt);
+}
+
+// A transaction over caller-slotted names commits in their slots, and one left by a dead owner is finished
+// by a reader as it is with slot_of: its intents name their record's slot, and its record its names' slots.
+TEST(RegistersTxn, ATransactionAcrossCallerSlotsResolvesAsWithSlotOf) {
+  Bench t(331);
+  auto registers = t.slotted(2, leading);
+  const auto one = led(1);
+  const auto two = led(2);
+  const auto [out, resolved] = t.transact(registers, {one, two});
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(resolved, "");
+  EXPECT_EQ(t.raw(1, one), bytes("+"));
+  EXPECT_EQ(t.raw(2, two), bytes("+"));
+
+  // A dead owner's committed transaction over two more such names, its record in `home`.
+  const auto one_a = led(1, 1);
+  const auto two_b = led(2, 1);
+  const auto id = TxnId::of(10, node(7), node(7));
+  TxnRecord record;
+  record.state = TxnState::committed;
+  record.expiry_stamp = 100;
+  record.commit_stamp = 50;
+  record.slots = {1, 2};
+  record.names = {{one_a}, {two_b}};
+  record.values = {{bytes("new a")}, {bytes("new b")}};
+  t.put(home, record_name(id), encode_record(record));
+  t.put(1, one_a, encode_intent(Intent{id, home, bytes("old a")}));
+  t.put(2, two_b, encode_intent(Intent{id, home, bytes("old b")}));
+  const auto read = t.read(registers, one_a);
+  ASSERT_TRUE(read.committed) << read.why;
+  EXPECT_EQ(read.values.at(0), bytes("new a"));
+  t.quiet();
+  EXPECT_EQ(t.raw(2, two_b), bytes("new b"));
+  EXPECT_FALSE(t.raw(home, record_name(id)));
+}
+
+// A slot past the table is the caller's function's error: every call is refused saying so, and nothing
+// is written.
+TEST(RegistersTxn, ACallersSlotPastTheTableIsRefused) {
+  Bench t(332);
+  auto registers = t.slotted(0, [](std::span<const uint8_t>, uint32_t count) { return count; });
+  const auto name = bytes("k");
+  for (const auto& out : {t.change(registers, name), t.read(registers, name), t.forget(registers, name)}) {
+    EXPECT_FALSE(out.committed);
+    EXPECT_NE(out.why.find("past the table"), std::string::npos) << out.why;
+  }
+  std::optional<Outcome> transacted;
+  registers.transact({name}, all_appended, 5000ms, t.executor(), [&](Outcome out) { transacted = std::move(out); });
+  t.world.run_until([&] { return transacted.has_value(); }, 8'000'000);
+  ASSERT_TRUE(transacted);
+  EXPECT_FALSE(transacted->committed);
+  EXPECT_NE(transacted->why.find("past the table"), std::string::npos) << transacted->why;
+  EXPECT_EQ(t.raw(slot_of(name, Cluster::slots), name), std::nullopt);
 }
 
 }  // namespace
