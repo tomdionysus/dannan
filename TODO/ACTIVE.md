@@ -39,20 +39,24 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
-  1. Order 120, in progress on feature/order-120: `Durability.ADecidedWriteIsLostWhenAMajorityLosesPowerTogether` shown red on
-     build-3 (lines 1139 and 1150, ee0501ea); the rule brought to the contract and line 1121 changed (the fix commit after it); the
-     `Sim*:Durability*:Recovery*:Simulation*` run on build-3 awaited, then the full suite, squash onto develop, record. Was: the new test red first, then `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121 (sim_agreement_test.cpp)
-     under the rule of `test/fixtures/sim/durability.h:56-71` brought to the contract (`contract/ack_level.h:32`): one kill of at
-     least a majority after the write, at least 2m - n of them unsynced since the answer. The commit records that the line misread the
-     contract.
-  2. Order 78 (a), on feature/order-78 (red at 9b1bfdbd, `Recovery.ASecondMoveLeftUnfinishedIsFinished`): the agree_names answer
-     carries the pending set and `gather()` (agreement.cpp:2013) holds the set left. A wire change for 0.16.0.
+  1. Order 120 landed (4b1d16e6, 2050 of 2050; COMPLETED.md).
+  2. Order 78 (a), on feature/order-78: the change at 43a65e4b and the tests' build fix after it (wire 2 of AgreementWire.*,
+     Recovery.* green on build-3 but the red test). `Recovery.ASecondMoveLeftUnfinishedIsFinished` still failed: "1 of the 2
+     replicas needed answered for its names". The test, not the code: the second mover stayed crashed, so of the set the move
+     leaves ({1,2,3}) only node 2 was up beside the wiped node 1, and no catch-up can be safe then (a value committed on 1 and 3
+     alone is known to nobody else). The test now restarts the mover with its state before the recovery (uncommitted). Next:
+     show it red on the red commit (worktree build/o78red, 7b0bd96e plus the mended test), green on the branch, the full suite
+     (2051), squash, record.
   3. The size-blind round (a), on feature/round-progress (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
      `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
      (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
-  4. Order 114's follow-ups: a pass's exchanges run in parallel under a setting; gossip back-dates `seen` from the record as load()
-     does (membership.cpp:245), with a test that a peer dead for hours is not active through gossip.
+  4. Order 114's follow-ups, written and pushed, not yet built: feature/gossip-seen (red d6ee37d7, fix 2056d815: gossip
+     back-dates `seen` from the record's stamp) and feature/parallel-exchanges (red test and `cluster.exchange_parallel`,
+     default 32, then 4114f1e4: `membership_next` runs up to that many exchanges at once under the pass's mutex). Each red then
+     green on build-3, the full suite, squash. Then a finding (2026-12-14, not yet reported): `Known::persisted_heard_unix_ms` is
+     set only at load and at first sight, never after a write, so from an hour after start every direct observation rewrites the
+     roster. Report it to the coordinating session, show it with a counting file system, mend it.
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
      maintainer's ruling of 2026-12-14).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
