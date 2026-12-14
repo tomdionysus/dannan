@@ -49,11 +49,14 @@ struct DANNAN_API Unanswered {
   std::string why;
   /// True when the peer refused for good: asked again, it refuses again.
   bool standing = false;
+  /// True when the peer answered with a refusal (0.16.0), so the request was not carried out there: told apart
+  /// from silence, after which it may have been. Always so when `standing`.
+  bool refused = false;
 
   /// No reason.
   Unanswered() = default;
-  /// A reason, standing when `for_good`.
-  Unanswered(std::string reason, bool for_good = false) : why(std::move(reason)), standing(for_good) {}
+  /// A reason, standing when `for_good`, a refusal when `refusal` or `for_good`.
+  Unanswered(std::string reason, bool for_good = false, bool refusal = false) : why(std::move(reason)), standing(for_good), refused(refusal || for_good) {}
   /// A plain reason, never standing.
   Unanswered(const char* reason) : why(reason) {}
 };
@@ -873,6 +876,11 @@ class DANNAN_API Agreement {
                               contract::TimePoint until, boost::asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done,
                               uint32_t moves = 0, bool again = true);
   static Change identity_change();
+  // A register operation forwarded here by a node outside its slot's set (0.16.0): the one call through
+  // the peer-call port that is not a round's, and the table it names.
+  static void call_on(const std::shared_ptr<Core>& core, const identity::NodeId& to, net::MessageType type, net::Bytes payload,
+                      std::chrono::milliseconds deadline, std::chrono::milliseconds silence, std::function<void(std::optional<net::Bytes>, Unanswered)> done);
+  static uint64_t fingerprint_on(const std::shared_ptr<Core>& core);
   // Starts anti-entropy's rounds for a space just served.
   static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);
 

@@ -803,7 +803,8 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     std::optional<NodeRecord> peer;
     for (auto& node : _members.active())
       if (node.id == to) peer = std::move(node);
-    if (!peer || !_net || _stopping || _calls_cancelled) return asio::post(_io, [done] { done(std::nullopt, "the peer is not reachable now"); });
+    if (!peer || !_net || _stopping || _calls_cancelled)
+      return asio::post(_io, [done] { done(std::nullopt, agree::Unanswered{"the peer is not reachable now", false, true}); });
     // The round's silence is the client's no-progress watch: idle since the last byte moved, not since the call began.
     net::CallWatch watch;
     if (silence.count() > 0) watch.no_progress = silence;
@@ -812,7 +813,8 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
         [done](net::CallOutcome outcome) {
           if (!outcome.reply) return done(std::nullopt, outcome.failure);
           // A request larger than the peer will ever queue is refused the same however often it is sent.
-          if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413});
+          if (const auto refusal = net::refusal_of(*outcome.reply))
+            return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413, true});
           done(std::move(outcome.reply->payload), {});
         },
         watch);
@@ -1343,7 +1345,7 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
   if (type == m::channel_bulk) return _fanout->on_bulk(peer, request);
   if (type == m::dial_back) return _dial_back->answer(peer.id, request.payload);
   if (type == m::agree_prepare || type == m::agree_accept || type == m::agree_purge || type == m::agree_settle || type == m::agree_fetch ||
-      type == m::agree_notice || type == m::agree_names || type == m::agree_seed) {
+      type == m::agree_notice || type == m::agree_names || type == m::agree_seed || type == m::agree_forward) {
     // Answered later, once the hosted system's store has kept what the rules changed;
     // the peer is the session's, so who sent it is proven.
     auto later = std::make_shared<net::Answer>(std::move(answer));
