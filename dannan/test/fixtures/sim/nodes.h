@@ -120,8 +120,9 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
 
   // The network's side.
   membership::NodeRecord local() const { return _hooks.local(); }
-  // This node's record as the node at `index` holds it from their session: what it was when the
-  // route was first used, as a session's handshake carries it and its calls carry nothing newer.
+  // This node's record as the node at `index` holds it from their session: what it was when a
+  // message of this node's first reached it, as a session's handshake carries it and its calls
+  // carry nothing newer. A message lost on the way makes no session.
   membership::NodeRecord sent_as(size_t index) {
     auto found = _sent_as.find(index);
     if (found == _sent_as.end()) found = _sent_as.emplace(index, local()).first;
@@ -129,6 +130,14 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
   }
   bool serving() const noexcept { return _serving; }
   bool calling() const noexcept { return _calling; }
+  // Where a session's handshake would run, on each side: empty when the caller and the server each
+  // admit the other's record as their sessions carry it, else why one refuses. A refused handshake
+  // makes no session, so nothing is served and nothing heard.
+  static std::string refused(SimTransport& caller, size_t from, const membership::NodeRecord& sender, SimTransport& server) {
+    if (auto why = server.refuses(sender); !why.empty()) return why;
+    return caller.refuses(server.sent_as(from));
+  }
+  std::string refuses(const membership::NodeRecord& peer) const { return _hooks.admit ? _hooks.admit(peer) : std::string{}; }
   // A request or notification from `from`, delivered: served as the server would, its reply
   // (none for a notification) told through `reply`.
   void serve(const membership::NodeRecord& from, sched::FrameType frame, net::Message request, std::function<void(net::Message)> reply);
@@ -372,12 +381,23 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
   }
   // Unknown, or lost on the way: its no-progress deadline ends it, or the caller's.
   if (!to) return handle;
-  const auto sender = sent_as(*to);
+  // The session's record is taken when a message first arrives, as a handshake is made on connecting: one lost on the way makes no session.
+  const auto sent = local();
   const int copies = network.copies();
   for (int copy = 0; copy < copies; ++copy) {
-    std::function<void()> arrive = [&network, from, to = *to, sender, type, payload, frame, executor, done, once, self] {
+    std::function<void()> arrive = [&network, from, to = *to, sent, type, payload, frame, executor, done, once, self] {
       const auto server = network.at(to);
       if (!server || !server->serving()) return;
+      const auto origin = self.lock();
+      const auto sender = origin ? origin->sent_as(to) : sent;
+      if (origin) {
+        if (auto why = refused(*origin, from, sender, *server); !why.empty()) {
+          if (!origin->calling() || *once) return;
+          *once = true;
+          boost::asio::post(executor, [done, why = std::move(why)]() mutable { done({std::nullopt, "handshake refused: " + why, {}}); });
+          return;
+        }
+      }
       server->serve(sender, frame, net::Message{type, payload, {}}, [&network, from, to, type, executor, done, once, self](net::Message reply) {
         auto answered = std::make_shared<net::Message>(std::move(reply));
         std::function<void()> back = [&network, from, to, executor, done, once, self, answered] {
@@ -448,11 +468,17 @@ inline bool SimTransport::send(const identity::NodeId& peer, net::Lane, const ne
   if (!_calling || !to || !has_route(peer, net::Lane::control)) return false;
   const auto from = _index;
   auto& network = _network;
-  const auto sender = sent_as(*to);
+  const auto sent = local();
   const int copies = network.copies();
+  const std::weak_ptr<SimTransport> self = weak_from_this();
   for (int copy = 0; copy < copies; ++copy) {
-    std::function<void()> arrive = [&network, to = *to, sender, frame, message] {
-      if (const auto server = network.at(to); server && server->serving()) server->serve(sender, frame, message, {});
+    std::function<void()> arrive = [&network, from, to = *to, sent, frame, message, self] {
+      const auto server = network.at(to);
+      if (!server || !server->serving()) return;
+      const auto caller = self.lock();
+      const auto sender = caller ? caller->sent_as(to) : sent;
+      if (caller && !refused(*caller, from, sender, *server).empty()) return;
+      server->serve(sender, frame, message, {});
     };
     if (network.held_back(message.type, SimNetwork::Leg::request, from, *to, arrive)) continue;
     if (network.lost(from, *to)) continue;

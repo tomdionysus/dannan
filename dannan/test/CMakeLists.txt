@@ -101,6 +101,7 @@ add_executable(dannan_tests
   sim_clock_test.cpp
   sim_peer_address_test.cpp
   sim_convergence_test.cpp
+  sim_founding_test.cpp
   sim_hold_test.cpp
   sim_isolation_test.cpp
   sim_nodes_test.cpp

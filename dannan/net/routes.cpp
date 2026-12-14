@@ -72,6 +72,10 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::agree_names, {"agree_names", control, control_only, false});
   // Values ahead of a slot's move, in batches its sender bounds.
   table.add_core(message::agree_seed, {"agree_seed", control, control_only, false});
+  // Founding: rare, small, and waited on by the act.
+  table.add_core(message::found_prepare, {"found_prepare", control, control_only, false});
+  table.add_core(message::found_accept, {"found_accept", control, control_only, false});
+  table.add_core(message::found_fetch, {"found_fetch", control, control_only, false});
   // A clock probe is timed: answered by the fast pool, never behind other control work.
   table.add_core(message::clock_probe, {"clock_probe", control, control_only, false, true});
   // Replies inherit their request's class.
@@ -93,6 +97,9 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::clock_probe_reply, {"clock_probe_reply", control, control_only, false});
   table.add_core(message::agree_names_reply, {"agree_names_reply", control, control_only, false});
   table.add_core(message::agree_seed_reply, {"agree_seed_reply", control, control_only, false});
+  table.add_core(message::found_prepare_reply, {"found_prepare_reply", control, control_only, false});
+  table.add_core(message::found_accept_reply, {"found_accept_reply", control, control_only, false});
+  table.add_core(message::found_fetch_reply, {"found_fetch_reply", control, control_only, false});
   table.add_core(message::error, {"error", both, any, false});
   return table;
 }

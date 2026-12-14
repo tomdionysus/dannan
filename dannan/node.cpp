@@ -756,10 +756,12 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   const auto table = agree::table_fingerprint(_config.agreement_slots,
                                               _config.agreement_genesis.empty() ? agree::ReplicaSet{} : agree::ReplicaSet::of(_config.agreement_genesis, 0));
   _members.set_advert(agree::Agreement::table_advert(), membership::u64_advert(table));
-  _credentials.admit = [table](const NodeRecord& peer) -> std::string {
-    const auto theirs = peer.advert_u64(agree::Agreement::table_advert());
-    if (theirs && *theirs != table) return "the peer's agreement slot table (count or genesis set) differs from this node's";
-    return {};
+  // Founding decides (0.16.0): a peer with no record joins a founded node, to adopt; two records, or
+  // a record and a configured set, that differ never meet.
+  _credentials.admit = [this](const NodeRecord& peer) -> std::string {
+    std::optional<std::span<const uint8_t>> genesis;
+    if (const auto value = peer.advert(agree::genesis_advert_key)) genesis = std::span<const uint8_t>(value->data(), value->size());
+    return _founding ? _founding->admit(genesis, peer.advert_u64(agree::Agreement::table_advert())) : std::string{};
   };
   net::Fanout::Hooks hooks;
   hooks.self = [this] { return _members.self(); };
@@ -791,49 +793,86 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   _fanout = std::make_shared<net::Fanout>(std::move(hooks));
   // Agreement calls peers as the channels do, by their roster records; a peer not in
   // the active roster is silent for the round.
+  const agree::Agreement::Call agreement_call = [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload,
+                                                       std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
+                                                       std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+    std::optional<NodeRecord> peer;
+    for (auto& node : _members.active())
+      if (node.id == to) peer = std::move(node);
+    if (!peer || !_net || _stopping || _calls_cancelled) return asio::post(_io, [done] { done(std::nullopt, "the peer is not reachable now"); });
+    // The round's silence is the client's no-progress watch: idle since the last byte moved, not since the call began.
+    net::CallWatch watch;
+    if (silence.count() > 0) watch.no_progress = silence;
+    (void)place_call(
+        *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
+        [done](net::CallOutcome outcome) {
+          if (!outcome.reply) return done(std::nullopt, outcome.failure);
+          // A request larger than the peer will ever queue is refused the same however often it is sent.
+          if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413});
+          done(std::move(outcome.reply->payload), {});
+        },
+        watch);
+  };
+  // The slot advert and the genesis advert, through the roster's adverts like any hosted system's.
+  const agree::Agreement::Publish advertise = [this](const std::string& key, std::optional<net::Bytes> value) {
+    if (value)
+      _members.set_advert(key, std::move(*value));
+    else
+      _members.clear_advert(key);
+  };
+  const agree::Agreement::Adverts adverts_of = [this](const std::string& key) {
+    std::vector<std::pair<identity::NodeId, net::Bytes>> out;
+    for (const auto& record : _members.active())
+      if (const auto value = record.advert(key)) out.emplace_back(record.id, net::Bytes(value->begin(), value->end()));
+    return out;
+  };
   _agreement = std::make_unique<agree::Agreement>(
       _io.get_executor(), _identity.id, _identity.durability_epoch,
       agree::Agreement::Table{_config.agreement_slots,
                               _config.agreement_genesis.empty() ? agree::ReplicaSet{} : agree::ReplicaSet::of(_config.agreement_genesis, 0)},
-      [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
-             std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
-        std::optional<NodeRecord> peer;
-        for (auto& node : _members.active())
-          if (node.id == to) peer = std::move(node);
-        if (!peer || !_net || _stopping || _calls_cancelled) return asio::post(_io, [done] { done(std::nullopt, "the peer is not reachable now"); });
-        // The round's silence is the client's no-progress watch: idle since the last byte moved, not since the call began.
-        net::CallWatch watch;
-        if (silence.count() > 0) watch.no_progress = silence;
-        (void)place_call(
-            *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
-            [done](net::CallOutcome outcome) {
-              if (!outcome.reply) return done(std::nullopt, outcome.failure);
-              // A request larger than the peer will ever queue is refused the same however often it is sent.
-              if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413});
-              done(std::move(outcome.reply->payload), {});
-            },
-            watch);
-      },
+      agreement_call,
       [this](const identity::NodeId& node, const std::string& capability) {
         for (const auto& record : _members.active())
           if (record.id == node) return record.adverts.contains(capability);
         return false;
       },
-      _steady, agree::Agreement::Schedule{_config.schedule},
-      // The slot advert, through the roster's adverts like any hosted system's.
-      [this](const std::string& key, std::optional<net::Bytes> value) {
-        if (value)
-          _members.set_advert(key, std::move(*value));
-        else
-          _members.clear_advert(key);
-      },
-      [this](const std::string& key) {
-        std::vector<std::pair<identity::NodeId, net::Bytes>> out;
-        for (const auto& record : _members.active())
-          if (const auto value = record.advert(key)) out.emplace_back(record.id, net::Bytes(value->begin(), value->end()));
-        return out;
-      },
-      _config.agreement_tuning);
+      _steady, agree::Agreement::Schedule{_config.schedule}, advertise, adverts_of, _config.agreement_tuning,
+      // A request naming a table this node does not have, while it has no genesis set: the asker's
+      // founding record, fetched and adopted.
+      [this](const identity::NodeId& from, uint64_t, std::function<void()> then) {
+        if (!_founding) return asio::post(_io, std::move(then));
+        _founding->fetch_from(from, std::move(then));
+      });
+  agree::Founding::Ports founding;
+  founding.executor = _io.get_executor();
+  founding.self = _identity.id;
+  founding.slots = _config.agreement_slots;
+  founding.configured = _config.agreement_genesis;
+  founding.call = agreement_call;
+  founding.active = [this] {
+    std::vector<identity::NodeId> out;
+    for (const auto& record : _members.active()) out.push_back(record.id);
+    return out;
+  };
+  founding.publish = advertise;
+  founding.adverts = adverts_of;
+  // A configured source of fresh ids (a simulation's seed) names founding ids too, so a run replays.
+  founding.fresh = [this] {
+    if (!_config.fresh_id) return agree::FoundingId::random(_suite.entropy);
+    agree::FoundingId out;
+    out.bytes = _config.fresh_id().bytes;
+    return out;
+  };
+  founding.adopted = [this](const agree::Genesis& record) {
+    _agreement->adopt(agree::ReplicaSet::of(record.set, 0), agree::table_fingerprint(record));
+    _members.set_advert(agree::Agreement::table_advert(), membership::u64_advert(agree::table_fingerprint(record)));
+  };
+  founding.store = std::make_shared<agree::FileFoundingStore>(_files, _config.state_path / "agreement" / "genesis");
+  founding.time = _steady;
+  founding.schedule = agree::Agreement::Schedule{_config.schedule};
+  founding.log = status::ScopedLogger(_log, "found");
+  founding.round = _config.agreement_tuning.first_round;
+  _founding = std::make_unique<agree::Founding>(std::move(founding));
   _agreement->set_notice_ceiling(_config.agreement_notice_ceiling);
   _agreement->set_notice_inline(_config.agreement_notice_inline);
   // Tombstones loaded with the roster fence telemetry before anything runs.
@@ -874,6 +913,7 @@ void Node::start() {
       return handle(peer, frame, std::move(request), answer);
     };
     hooks.heard = [this](const NodeRecord& peer) { observe_direct(peer); };
+    hooks.admit = _credentials.admit;
     hooks.routes = _frozen;
     hooks.control_no_progress = _config.control_no_progress;
     hooks.data_no_progress = _config.data_no_progress;
@@ -1055,6 +1095,8 @@ void Node::start() {
     _roster_wake.notify_all();
   });
   _loops.emplace_back([this](std::stop_token stop) { _threads.loop("cluster-roster", stop, [this, stop] { roster_loop(stop); }); });
+  // The record kept, published and adopted; or one adopted from a holder already advertising it.
+  _founding->start();
 }
 
 void Node::cancel_outbound_calls() {
@@ -1084,6 +1126,8 @@ void Node::stop() {
   // First, while everything still runs: the vote given up and said (partition step 5).
   say_leaving();
   _stopping = true;
+  // A founding act in flight ends, unfounded; nothing more is answered.
+  _founding->stop();
   // No scheduled step starts from here.
   _scheduled->store(false);
   request_stop();
@@ -1301,6 +1345,11 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
     if (auto now = _agreement->serve_request(peer.id, request, give)) give(std::move(*now));
     return net::Handled::deferred();
   }
+  if (type == m::found_prepare || type == m::found_accept || type == m::found_fetch) {
+    auto later = std::make_shared<net::Answer>(std::move(answer));
+    _founding->serve(peer.id, request, [later](net::Message reply) { (*later)(std::move(reply)); });
+    return net::Handled::deferred();
+  }
   // Held shared across the call: unbind waits for it.
   contract::ReadLock lock(_handlers_mutex);
   const auto handler = _handlers.find(type);
@@ -1370,6 +1419,8 @@ void Node::topology_changed(bool quiet) {
       for (const auto& [_, watcher] : _partition_watchers) asio::post(watcher.executor, [handler = watcher.handler, now_side] { handler(now_side); });
     }
   }
+  // A peer's genesis advert may have come: a node with no record adopts it.
+  if (_founding && !changes.empty()) _founding->heard();
   if (!quiet || !changes.empty()) _events.notify(status::NodeEvents::topology);
   if (membership) _events.notify(status::NodeEvents::membership);
 }

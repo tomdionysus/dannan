@@ -41,10 +41,7 @@ Commit and push as required.").**
 - **Next, in order (every question answered 2026-12-14, Decisions):**
   1. Order 78 landed (develop, 2051 of 2051; COMPLETED.md).
   2. Order 114's follow-ups landed: gossip-seen (2055) and parallel-exchanges (2056); COMPLETED.md.
-  2a. Ordered by the coordinating session 2026-12-14 with order 78's acceptance, to go in with the next order: a test of the shape
-     order 78's test left, a lost mover that never comes back so only one of the set the move leaves is up beside the wiped node.
-     The recovery neither finishes the move nor catches up, installs nothing, and reports what it waits on ("1 of the 2 replicas
-     needed answered for its names"), as founding's blocked act does. Seen red with the pager's `enough()` rule taken out.
+  2a. Order 78's blocked-recovery test landed with founding (COMPLETED.md).
   3. The size-blind round landed (develop, 2054 of 2054; COMPLETED.md). Hosted tsan (x86-64) on 132e37cd still fails
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (node_test.cpp:3402, 64 MiB "not committed within the deadline", 21 s;
      log build/ci-tsan-132e.log). Finding, measured 2026-12-14 (TSan probe on build-3, harness cap 150 s, scratch edit since
@@ -55,14 +52,14 @@ Commit and push as required.").**
      small progress frame while the handler runs, more often than the shortest round, so silence means only "not answering";
      B the round watches only delivery; C a size-scaled allowance (not recommended). Waiting on its choice; once given, the red
      test is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
-  4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
-     maintainer's ruling of 2026-12-14).
+  4a. Founding without a founder landed (develop, 2068 of 2068; COMPLETED.md). The section "0.16.0: founding without a founder"
+     below stays as its design. The coordinating session was told of the landing.
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
      ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised a316b26f), and the 0.16.0 guide's TimeSource lesson.
   7. Later: Mimir's "bring a ready store current", the forge-only branches, and LLMS.yaml before any release.
-- **Waiting:** the coordinating session: A, B or C for item 3's finding. The maintainer: the "message too large told as silence" proposal; D12. Mimir:
+- **Waiting:** the coordinating session: A, B or C for item 3's finding; The maintainer: the "message too large told as silence" proposal; D12. Mimir:
   its per-try deadline grows with the value's size (Mimir's own change). No 0.16.0 tag, bump or staging without the coordinating
   session's fresh yes.
 - **Hosted CI:** develop fails only tsan (x86-64), on the 64 MiB test: item 3's finding, waiting on its remedy. Mimir's 64 MiB failure is landed (d614ba65), the
@@ -343,6 +340,92 @@ starting together would found two clusters.
     for, naming the node and since when (in its Status line and its log), never hanging silently; the act then succeeds and the node
     adopts on rejoining.
 
+**Build shape (2026-12-14, sent to the coordinating session; going ahead unless it objects).**
+- `dannan/agree/founding.h`: `FoundingId = identity::RandomId<FoundingTag>`; `Genesis{slots, set (sorted), founder, id}` with
+  `encode_genesis`/`decode_genesis`, `genesis_digest` (identity::Sha256Hasher, as agreement.cpp:50), `table_fingerprint(Genesis)` over
+  the whole record (wire.cpp:626's FNV, the id included); `GenesisAdvert{slots, id, founder, digest}`, 69 bytes with a version byte,
+  under key `dannan.genesis`; `FoundingBallot{counter, id}`; `FoundingState{promised, accepted (ballot, record), adopted}` kept by a
+  `FoundingStore` port (file adapter: `<state>/agreement/genesis` by `durable_replace_file` and `read_whole`; a memory fake).
+- `agree::Founding`, owned by the node, reached as `context().founding()` (a new Context virtual; Node is the only implementation).
+  Ports: executor, self, slots, configured genesis (a configured node takes no part: found() and the acceptor refuse, saying so),
+  `Agreement::Call`, the active roster, publish and adverts, a fresh FoundingId (the sim's
+  `fresh_id`), `adopted(Genesis)` into the Agreement, the store, time, schedule, logger. Operations: `found(set, deadline,
+  executor, done(Founded))`, empty set = the active roster; `record()`; `serve(from, request, answer)`; `heard()` on an advert
+  change, which adopts; `fetch_from(from, then)`; `admit(peer advert)` for the handshake; `start()` and `stop()`.
+  `Founded{founded, record, chosen_here, why, waiting}`.
+- The protocol: ballot (counter, the proposed record's id). Prepare and accept carry V, the founder's active roster. An acceptor
+  answers a prepare with its adopted record if it has one; refuses a V lacking itself or a node it counts active; refuses a lower
+  ballot than its promise; else keeps the promise and answers with any accepted record. The founder needs every node of V in
+  both phases, proposes the highest-ballot accepted record it heard or its own, and on success keeps it as adopted, publishes the
+  advert and adopts into the Agreement. A refusal for a stale V refreshes V from the roster; a higher ballot retries above it,
+  backed off; silence reports, in the log and in `why`, the nodes it waits on and for how long. An error answer (an older build)
+  is named as such. The act ends at its deadline.
+- Agreement: `adopt(Genesis)` is the one change from no genesis to the record. Genesis and the fingerprint become a snapshot
+  under a mutex (slots stay constant: the handshake's table advert already refuses a peer with another slot count). `table()`
+  returns by value, an ABI change. A trailing constructor hook `Unknown(from, table, then)`: a node with no genesis, served a
+  request whose table is not its own, asks the node to fetch from the asker and adopt, then serves the request again.
+- Node: message types `found_prepare` 31, `found_accept` 32, `found_fetch` 33, replies 118 to 120, control lane, served deferred
+  beside the agree types (node.cpp:1295). The admit hook (node.cpp:759) also refuses a peer whose `dannan.genesis` advert and this
+  node's both exist and differ, naming both records. At startup, a kept record and a configured `agreement_genesis` that differs
+  are refused (std::invalid_argument naming the record).
+
+**Taken while building (2026-12-14).** Admission moves into `Founding::admit(peer genesis advert, peer table advert)`,
+because a founded node's `agree.table` differs from an unfounded one's and the old check refused every such pair. It refuses
+two records that differ, or slot counts that differ; with a configured set on either side, a differing table fingerprint;
+and it admits a peer with no record and no set, so that it can adopt. The `unheard` port is dropped: membership's
+`absent_since` answers nothing for an active node, so the act measures each node's wait from its own first unanswered call.
+A kept record is adopted in Founding's constructor, before anything is served. A founding id is drawn from
+`NodeConfig::fresh_id` when it is set (the simulation's seed), else from the suite's entropy, as telemetry's boot id is:
+otherwise a sim run would not replay. `context_version` stays 1: adding
+`founding()` is an ABI change for the minor, as `agreement()` was in 0.9.0.
+
+**Implementation shape (2026-12-14, for founding.cpp's act, acceptor and adoption).**
+- Wire. Prepare: ballot (u64 counter, 16-byte id), V (u16 count, ids). Accept: the same, then the record. Fetch: empty; its
+  reply is the encoded record, or empty when the node holds none (written so: the reply is then the record's own encoding,
+  versioned, with nothing beside it). Prepare and accept replies start with a kind: 0 ok (prepare: u8 has, then ballot and
+  record accepted; accept: nothing more), 1 stale view (u16 count, the nodes the acceptor counts active that V lacks), 2 behind (the promised ballot),
+  3 held (the record the acceptor holds), 4 configured (a configured genesis set: takes no part).
+- Acceptor (serve, and in-process for the founder itself): configured, then held, then the view check (V must hold itself
+  and every node of its active()), then the ballot (lower than promised: behind); prepare keeps the promise and answers any
+  accepted; accept keeps promise and accepted. Kept durably before answering, under the core mutex.
+- Act: one at a time per node (a second found() while one runs answers at once). The ballot id is the act's fresh record id,
+  drawn once. Each attempt: V = sorted active() with self; phase 1 to all of V (call deadline min(remaining, 4 rounds),
+  silence one round); a held answer adopts that record (founded, not chosen_here, `why` = describe(record)); stale retries at
+  once with V = the roster plus the nodes the stale answers named (for that attempt only, so a node that has truly gone
+  drops out once the acceptors drop it); behind raises the counter and retries backed off (rounds times 1 to 4 from the id's first byte);
+  unanswered nodes go into `unheard_since` (first time each) and the attempt retries after a round. All promised: propose the
+  highest-ballot accepted record heard, else its own; phase 2 alike; all accepted: keep adopted, publish the advert, tell
+  `adopted`, done (chosen_here when the record's id is the act's). Past the deadline: not founded, `waiting` = the nodes
+  unanswered, `why` naming them. A warn line "founding waits on <short id> (unheard N ms)" when a node first goes unheard and
+  every few rounds after; status() names them while the act runs.
+- Adoption: `heard()` and `start()` look at the genesis adverts of others, take the first one with this node's slot count,
+  and fetch from its holders in advert order, checking the digest; a mismatch is a warn naming the holder, and the next is
+  asked; all failed retries after a round while unadopted. `fetch_from` checks against the peer's advert when it has one.
+  `adopt` keeps, then tells `adopted`, then publishes, then logs; once only.
+
+**Test plan** (a new `dannan/test/sim_founding_test.cpp` on SimNodes with no genesis configured, 4 slots, no faults; test 5 a
+Founding unit test with a fake Call, since the sim cannot alter a payload):
+1. Three nodes known to each other; found on node 0; all three hold the record; no `RosterChange::left` anywhere; then a space is
+   served, `agreement().found()` and a change commits through each node.
+2. Founding requests held to and from node 2 (the 0.15 shape); found on node 0 with node 2 active ends unfounded naming node 2;
+   node 2 stopped and dropped from the roster, found succeeds over {0,1}; node 2 restarted still held stays active both sides with
+   no record; holds dropped and node 2 restarted adopts. Also: node 0's record with the advert decodes under default RecordLimits.
+3. found() naming another set on a founded node is refused naming the record; four nodes split {0,1} and {2,3}, each side
+   founded once the other has left its roster, healed: neither side lists the other active, and the log names both records.
+4. Restart keeps the record (read at once after start); a configured genesis that differs throws at start.
+5. Unit: holder A answers the fetch with a record whose digest is not the advert's, holder B rightly; B's record adopted, A's
+   refusal logged.
+6. found() on two nodes at once, prepares and accepts held by sender and released together: one record everywhere, one call
+   chosen_here, the other's `why` naming the winner's record and founder.
+7. A node stopped during the act adopts on restart; a node started after the founder is stopped and retired (bootstrap at a
+   holder) adopts.
+8. A cluster of one founds alone; a second node started later adopts.
+9. Overlap: views {1..5} and {4,5,6}, node 6's links to 1 to 3 blocked, both acts run: no two records ever; after unblock,
+   one. Growing: an accept to 3 of {1,2,3} dropped and the act's deadline passed, then 4 and 5 join and another founds over
+   {1..5}: the record is the first founder's.
+10. Node 2's links blocked: the act names node 2 and how long unheard in the log and keeps trying until the roster drops it, then
+    succeeds; unblocked, node 2 adopts.
+
 Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` and calls `found()` where it can.
 
 ## After 0.15.0
@@ -504,6 +587,14 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The sim's transport models handshake admission (2026-12-14, founding):** `net::TransportHooks::admit`, which the node
+  sets to its `Credentials::admit`, is asked on both sides at each delivery, where a real session's handshake would ask it.
+  Reason: without it no sim test could show a refusal at the handshake, and founding's "two foundings never meet" passed
+  without anything being refused. Founding tells a refusal once per foreign record, as a warn with the remedy, and lists
+  it in `status()`, as the design's "Status line at the merge" requires. The record a session carries is taken when its
+  first message arrives, not when it was sent: a handshake runs on connecting, and a message lost on the way makes no
+  session. Taking it at send let a message sent before founding carry a stale, unfounded record across the split.
 
 - **An order is gated on develop's tip (the coordinating session, 2026-12-14):** before its gate run each order branch takes develop's
   current tip, so the count reported is develop with the order. Reason: order 78 was gated on a branch without order 120, so the two

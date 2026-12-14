@@ -1,5 +1,15 @@
 # Unreleased
 
+- Added, agreement: founding without a founder (`agree::Founding`, `Context::founding()`). Nodes started with no
+  `agreement_genesis` run unfounded, and any one of them founds the cluster while it runs: `found(set, deadline, ...)`
+  asks every active node and chooses one record (slot count, genesis set, founder, a fresh id), which every node keeps
+  under `agreement/genesis`, advertises, and fetches and adopts when it was down or joins later. Two acts at once leave
+  one record; a node that does not answer holds the act back and is named in a warn and in `status()`. Two clusters that
+  each founded refuse each other at the handshake, warn once naming both records, and list the other in `status()`. A
+  node with `agreement_genesis` set works as before. New message types 31 to 33 (`found_prepare`, `found_accept`,
+  `found_fetch`) and replies 118 to 120. Changed, ABI: `Context` gains `founding()`; `agree::Agreement` takes a trailing
+  `Unknown` hook, returns `table()` by value and gains `adopt(set, fingerprint)` and `fingerprint()`;
+  `net::TransportHooks` gains `admit`. See docs/upgrading.md.
 - Added, listeners: two certificates on one port. `listen::CertificatePaths` gains `classical_chain` and `classical_key`,
   given together beside a post-quantum (ML-DSA or SLH-DSA) pair; OpenSSL serves each handshake the one the client's
   signature algorithms allow. The classical key must be ECDSA. A client served it comes in under the Relaxation
