@@ -380,6 +380,13 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // Held shared across each answer, so the owner's end waits for one in flight.
   contract::SharedMutex answering;
   bool may_answer DANNAN_GUARDED_BY(answering) = true;
+  // Makes an operation forwarded by a node outside its slot's set (0.16.0) as the owner's Registers would:
+  // the space, the set the forwarder learned, the operation, the deadline left. Emptied as the owner goes,
+  // and held shared across each call, so the owner's end waits for one. Lock order: this before
+  // `founding`, `mutex` and `lifetime`, which the call takes.
+  using Forwarded = std::function<void(std::string, ReplicaSet, RegisterOp, std::chrono::milliseconds, std::function<void(Outcome)>)>;
+  contract::SharedMutex forwarding;
+  Forwarded forwarded DANNAN_GUARDED_BY(forwarding);
 
   // `answer`, given only while the owner is there, and nothing after: a store may complete a
   // request at any time, and the core outlive the node.
@@ -553,6 +560,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (message.type == net::message::agree_fetch) return serve_fetch(from, message, std::move(answer), again);
     if (message.type == net::message::agree_notice) return receive_notice(from, message);
     if (message.type == net::message::agree_names) return serve_names(from, message, std::move(answer), again);
+    if (message.type == net::message::agree_forward) return serve_forward(from, message, std::move(answer), again);
     Request request;
     try {
       request = decode_request(message);
@@ -688,6 +696,31 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     return std::nullopt;
   }
 
+  // A forwarded register operation, made here as this node's own call and answered whole. A sender that may
+  // not write the space, or names another table, is refused, so it asks the next member; a member that is
+  // no longer in the set says so in its answer, with the set it learned.
+  std::optional<net::Message> serve_forward(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again) {
+    ForwardMessage forward;
+    try {
+      forward = decode_forward(message.payload);
+    } catch (const net::DecodeError& error) {
+      return net::error_reply(400, "invalid_request", error.what());
+    }
+    const auto space = find(forward.space);
+    if (!space) return net::error_reply(404, "no_space", "this node serves no space " + forward.space);
+    if (from != self && !advertises(from, space->capability))
+      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (forward.table != current_fingerprint()) {
+      if (defer_unknown(from, forward.table, message, answer, again)) return std::nullopt;
+      return net::error_reply(409, "table_differs", "the sender's slot table (count or genesis set) differs from this node's");
+    }
+    contract::ReadLock lock(forwarding);
+    if (!forwarded) return net::error_reply(503, "stopping", "this node no longer serves the space");
+    forwarded(std::move(forward.space), std::move(forward.set), std::move(forward.op), forward.deadline,
+              [answer = std::move(answer)](const Outcome& out) { answer(net::Message{net::message::agree_forward_reply, encode_forward_answer(out), {}}); });
+    return std::nullopt;
+  }
+
   // A fetch: the value held at exactly the ballot asked, the piece from the offset asked.
   // Read in the space's order with its other requests; nothing is kept.
   std::optional<net::Message> serve_fetch(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again) {
@@ -759,7 +792,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   void serve_local(net::MessageType type, net::Bytes payload, Reply done) {
     auto shared = std::make_shared<Reply>(std::move(done));
     const auto told = [shared](net::Message message) {
-      if (const auto refusal = net::refusal_of(message)) return (*shared)(std::nullopt, refusal->message);
+      if (const auto refusal = net::refusal_of(message)) return (*shared)(std::nullopt, Unanswered{refusal->message, refusal->status == 413, true});
       (*shared)(std::move(message.payload), {});
     };
     if (auto now = serve(self, net::Message{type, std::move(payload), {}}, told)) told(std::move(*now));
@@ -1063,10 +1096,13 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     outstanding = attempt->recipients().size();
     const auto request = encode(PrepareMessage{space, attempt->prepare(), core->current_fingerprint()});
     for (const auto& node : attempt->recipients())
-      core->send(node, net::message::agree_prepare, request, std::min(round(), promise_life),
-                 [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered) {
-                   asio::post(self->strand, [self, at, node, answer = std::move(answer)] { self->prepared(at, node, answer); });
-                 });
+      // An acceptor still keeping its promise says so (0.16.0): the round bounds only one that moves nothing.
+      core->send(
+          node, net::message::agree_prepare, request, std::min(left(), promise_life),
+          [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered) {
+            asio::post(self->strand, [self, at, node, answer = std::move(answer)] { self->prepared(at, node, answer); });
+          },
+          round());
   }
 
   void prepared(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer) {
@@ -1459,9 +1495,18 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   _core->schedule = schedule ? std::move(schedule) : Schedule([executor = _core->executor, time](std::chrono::milliseconds after, std::function<void()> task) {
     after_on(executor, time, time->now() + after, std::move(task));
   });
+  contract::WriteLock lock(_core->forwarding);
+  _core->forwarded = [this](std::string space, ReplicaSet set, RegisterOp op, std::chrono::milliseconds deadline, std::function<void(Outcome)> done) {
+    Registers(*this, std::move(space), _core->time).served(set, std::move(op), deadline, _core->executor, std::move(done));
+  };
 }
 
 Agreement::~Agreement() {
+  // No forwarded operation is made through this once it has gone; one being started finishes first.
+  {
+    contract::WriteLock lock(_core->forwarding);
+    _core->forwarded = nullptr;
+  }
   // The core goes on while a change still retries: it lets go of every space, so what a space
   // or its store still holds of the core (Mimir's report on 0.9.2) holds nothing back. Each
   // queued request is refused while the owner can still carry the answer.
@@ -3672,6 +3717,14 @@ void Agreement::recover(std::string space, std::chrono::milliseconds deadline, a
   recovery->done = std::move(done);
   asio::post(executor, [recovery] { recovery->begin(); });
 }
+
+void Agreement::call_on(const std::shared_ptr<Core>& core, const identity::NodeId& to, net::MessageType type, net::Bytes payload,
+                        std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
+                        std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
+  core->send(to, type, std::move(payload), deadline, std::move(done), silence);
+}
+
+uint64_t Agreement::fingerprint_on(const std::shared_ptr<Core>& core) { return core->current_fingerprint(); }
 
 std::optional<net::Message> Agreement::serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer) {
   return _core->serve(from, request, std::move(answer));

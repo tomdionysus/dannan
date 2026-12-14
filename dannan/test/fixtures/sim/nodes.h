@@ -139,8 +139,10 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
   }
   std::string refuses(const membership::NodeRecord& peer) const { return _hooks.admit ? _hooks.admit(peer) : std::string{}; }
   // A request or notification from `from`, delivered: served as the server would, its reply
-  // (none for a notification) told through `reply`.
-  void serve(const membership::NodeRecord& from, sched::FrameType frame, net::Message request, std::function<void(net::Message)> reply);
+  // (none for a notification) told through `reply`. While an answer is deferred and untold,
+  // `progress` is called every answer_progress, as a session tells its caller (0.16.0).
+  void serve(const membership::NodeRecord& from, sched::FrameType frame, net::Message request, std::function<void(net::Message)> reply,
+             std::function<void()> progress = {});
   void heard(const membership::NodeRecord& from);
 
  private:
@@ -325,7 +327,8 @@ class SimNetwork {
 inline void SimTransport::listen() { _serving = true; }
 inline uint16_t SimTransport::bound_port() const { return SimNetwork::port_of(_index); }
 
-inline void SimTransport::serve(const membership::NodeRecord& from, sched::FrameType frame, net::Message request, std::function<void(net::Message)> reply) {
+inline void SimTransport::serve(const membership::NodeRecord& from, sched::FrameType frame, net::Message request, std::function<void(net::Message)> reply,
+                                std::function<void()> progress) {
   if (!_serving) return;
   heard(from);
   // Answered once: by the handler's return, or later through the Answer it kept. An Answer
@@ -344,7 +347,24 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
     } catch (const std::exception& error) {
       handled = net::Handled::failed(500, "internal", error.what());
     }
-    if (handled.outcome() == net::Handled::Outcome::deferred) return;
+    if (handled.outcome() == net::Handled::Outcome::deferred) {
+      const auto every = static_cast<uint64_t>(_hooks.answer_progress.count());
+      if (!progress || every == 0) return;
+      // Told every `every` ms while the answer is untold, this transport still serves, and the request arrived less than
+      // answer_work ago (none: no bound), as a Session tells it.
+      const auto work = static_cast<uint64_t>(_hooks.answer_work.count());
+      auto tick = std::make_shared<std::function<void()>>();
+      *tick = [told, progress, every, work, arrived = _network.world().now_ms(), &world = _network.world(),
+               weak = std::weak_ptr<SimTransport>(weak_from_this()), next = std::weak_ptr(tick)] {
+        const auto server = weak.lock();
+        if (*told || !server || !server->serving()) return;
+        if (work > 0 && world.now_ms() - arrived >= work) return;
+        progress();
+        if (const auto again = next.lock()) world.after(every, [again] { (*again)(); });
+      };
+      _network.world().after(every, [tick] { (*tick)(); });
+      return;
+    }
     *told = true;
   }
   if (!reply) return;
@@ -368,24 +388,42 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
   const std::weak_ptr<SimTransport> self = weak_from_this();
   // Watched from when the request is sent; unwatched, nothing is scheduled: a seed's events stay as they were.
   const auto sending = to ? network.transfer_ms(payload.size()) : 0;
+  // The last progress the caller has seen: the request's last byte leaving, then each report the
+  // answerer sends while it holds the request (0.16.0).
+  auto last = std::make_shared<uint64_t>(network.world().now_ms() + sending);
   if (no_progress.count() > 0) {
     std::string why = "RPC made no progress for " + std::to_string(no_progress.count()) + " ms (" + sched::frame_type_name(frame) +
                       ") peer=" + (to ? identity::to_string(network.id_at(*to)).substr(0, 12) : std::string("unknown")) +
                       " message=" + _hooks.routes->name(type) + " age_ms=" + std::to_string(no_progress.count()) + "; cancelled for retry";
-    network.world().after(sending + static_cast<uint64_t>(no_progress.count()), [executor, done, once, self, why = std::move(why)]() mutable {
+    const auto quiet = static_cast<uint64_t>(no_progress.count());
+    auto watch = std::make_shared<std::function<void()>>();
+    *watch = [&network, executor, done, once, self, last, quiet, why = std::move(why), next = std::weak_ptr(watch)]() mutable {
       const auto caller = self.lock();
       if (!caller || !caller->calling() || *once) return;
+      const auto now = network.world().now_ms();
+      if (now < *last + quiet) {
+        if (const auto again = next.lock()) network.world().after(*last + quiet - now, [again] { (*again)(); });
+        return;
+      }
       *once = true;
-      boost::asio::post(executor, [done, why = std::move(why)]() mutable { done({std::nullopt, std::move(why), {}}); });
-    });
+      boost::asio::post(executor, [done, why]() mutable { done({std::nullopt, std::move(why), {}}); });
+    };
+    network.world().after(sending + quiet, [watch] { (*watch)(); });
   }
+  // A report from the answerer, carried as any message on the way back is.
+  auto progress = [&network, from, to, last] {
+    std::function<void()> arrive = [&network, last] { *last = std::max(*last, network.world().now_ms()); };
+    if (network.held_back(net::message::call_progress, SimNetwork::Leg::request, *to, from, arrive)) return;
+    if (network.lost(*to, from)) return;
+    network.world().after(network.delay(*to, from, sizeof(uint64_t)), std::move(arrive));
+  };
   // Unknown, or lost on the way: its no-progress deadline ends it, or the caller's.
   if (!to) return handle;
   // The session's record is taken when a message first arrives, as a handshake is made on connecting: one lost on the way makes no session.
   const auto sent = local();
   const int copies = network.copies();
   for (int copy = 0; copy < copies; ++copy) {
-    std::function<void()> arrive = [&network, from, to = *to, sent, type, payload, frame, executor, done, once, self] {
+    std::function<void()> arrive = [&network, from, to = *to, sent, type, payload, frame, executor, done, once, self, progress] {
       const auto server = network.at(to);
       if (!server || !server->serving()) return;
       const auto origin = self.lock();
@@ -398,23 +436,26 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
           return;
         }
       }
-      server->serve(sender, frame, net::Message{type, payload, {}}, [&network, from, to, type, executor, done, once, self](net::Message reply) {
-        auto answered = std::make_shared<net::Message>(std::move(reply));
-        std::function<void()> back = [&network, from, to, executor, done, once, self, answered] {
-          const auto caller = self.lock();
-          const auto answerer = network.at(to);
-          if (!caller || !caller->calling() || *once) return;
-          *once = true;
-          const auto record = answerer ? answerer->sent_as(from) : membership::NodeRecord{};
-          if (answerer) caller->heard(record);
-          boost::asio::post(executor, [done, reply = *answered, record = std::make_shared<const membership::NodeRecord>(record)]() mutable {
-            done({std::move(reply), {}, record});
-          });
-        };
-        if (network.held_back(type, SimNetwork::Leg::answer, to, from, back)) return;
-        if (network.lost(to, from)) return;
-        network.world().after(network.delay(to, from, answered->payload.size()), std::move(back));
-      });
+      server->serve(
+          sender, frame, net::Message{type, payload, {}},
+          [&network, from, to, type, executor, done, once, self](net::Message reply) {
+            auto answered = std::make_shared<net::Message>(std::move(reply));
+            std::function<void()> back = [&network, from, to, executor, done, once, self, answered] {
+              const auto caller = self.lock();
+              const auto answerer = network.at(to);
+              if (!caller || !caller->calling() || *once) return;
+              *once = true;
+              const auto record = answerer ? answerer->sent_as(from) : membership::NodeRecord{};
+              if (answerer) caller->heard(record);
+              boost::asio::post(executor, [done, reply = *answered, record = std::make_shared<const membership::NodeRecord>(record)]() mutable {
+                done({std::move(reply), {}, record});
+              });
+            };
+            if (network.held_back(type, SimNetwork::Leg::answer, to, from, back)) return;
+            if (network.lost(to, from)) return;
+            network.world().after(network.delay(to, from, answered->payload.size()), std::move(back));
+          },
+          progress);
     };
     if (network.held_back(type, SimNetwork::Leg::request, from, *to, arrive)) continue;
     if (network.lost(from, *to)) continue;

@@ -628,6 +628,10 @@ namespace {
 NodeConfig prepared(NodeConfig config) {
   // Refused before anything is built, rather than when start() builds level 0's paths.
   if (config.path_workers == 0 || config.path_observers == 0) throw std::invalid_argument("level 0's paths need at least one worker and one observer");
+  // Reports stopped within a request's first round would let a caller cut work that is moving.
+  if (const auto work = config.session_limits.answer_work; work.count() > 0 && work < config.agreement_tuning.first_round)
+    throw std::invalid_argument("session_limits.answer_work (cluster.answer_work_ms) is " + std::to_string(work.count()) + " ms, less than the round, " +
+                                std::to_string(config.agreement_tuning.first_round.count()) + " ms: 0 for no bound, or at least the round");
   // A queue that cannot hold the largest message its class carries would refuse that message as
   // too large on every call (the capacity ruling, 2026-12-13): refused here, naming the setting.
   const auto must_hold = [](std::string_view setting, uint64_t holds, std::string_view bound_name, uint64_t bound) {
@@ -799,7 +803,8 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     std::optional<NodeRecord> peer;
     for (auto& node : _members.active())
       if (node.id == to) peer = std::move(node);
-    if (!peer || !_net || _stopping || _calls_cancelled) return asio::post(_io, [done] { done(std::nullopt, "the peer is not reachable now"); });
+    if (!peer || !_net || _stopping || _calls_cancelled)
+      return asio::post(_io, [done] { done(std::nullopt, agree::Unanswered{"the peer is not reachable now", false, true}); });
     // The round's silence is the client's no-progress watch: idle since the last byte moved, not since the call began.
     net::CallWatch watch;
     if (silence.count() > 0) watch.no_progress = silence;
@@ -808,7 +813,8 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
         [done](net::CallOutcome outcome) {
           if (!outcome.reply) return done(std::nullopt, outcome.failure);
           // A request larger than the peer will ever queue is refused the same however often it is sent.
-          if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413});
+          if (const auto refusal = net::refusal_of(*outcome.reply))
+            return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413, true});
           done(std::move(outcome.reply->payload), {});
         },
         watch);
@@ -917,6 +923,8 @@ void Node::start() {
     hooks.routes = _frozen;
     hooks.control_no_progress = _config.control_no_progress;
     hooks.data_no_progress = _config.data_no_progress;
+    hooks.answer_progress = _config.session_limits.answer_progress;
+    hooks.answer_work = _config.session_limits.answer_work;
     _net = _config.transport(std::move(hooks));
   } else {
     net::ServerOptions server_options;
@@ -1337,7 +1345,7 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
   if (type == m::channel_bulk) return _fanout->on_bulk(peer, request);
   if (type == m::dial_back) return _dial_back->answer(peer.id, request.payload);
   if (type == m::agree_prepare || type == m::agree_accept || type == m::agree_purge || type == m::agree_settle || type == m::agree_fetch ||
-      type == m::agree_notice || type == m::agree_names || type == m::agree_seed) {
+      type == m::agree_notice || type == m::agree_names || type == m::agree_seed || type == m::agree_forward) {
     // Answered later, once the hosted system's store has kept what the rules changed;
     // the peer is the session's, so who sent it is proven.
     auto later = std::make_shared<net::Answer>(std::move(answer));

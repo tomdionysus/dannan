@@ -481,7 +481,10 @@ TEST(Client, ACallWithNoProgressFailsAtTheLanesDeadline) {
   Io io;
   ClientOptions tuning;
   tuning.control_no_progress = 300ms;
-  Node a(io, tuning), b(io);
+  // The peer reports nothing of a request it holds, as a 0.15 node: its hold is silence.
+  ClientOptions silent;
+  silent.session_limits.answer_progress = 0ms;
+  Node a(io, tuning), b(io, silent);
   ASSERT_TRUE(call(a, b.self).reply);
   const auto started = std::chrono::steady_clock::now();
   const auto stalled = call(a, b.self, slow);
@@ -493,6 +496,25 @@ TEST(Client, ACallWithNoProgressFailsAtTheLanesDeadline) {
   EXPECT_LT(took, 3s);
   b.gate.open();
   ASSERT_TRUE(call(a, b.self).reply);
+}
+
+// Option A (0.16.0): a peer that holds a request reports it, every answer_progress, so the call is not
+// counted silent while the peer works on it, however long past the lane's deadline that runs.
+TEST(Client, ACallHeldByAPeerThatReportsItIsNotCut) {
+  Io io;
+  ClientOptions tuning;
+  tuning.control_no_progress = 300ms;
+  Node a(io, tuning), b(io);
+  ASSERT_TRUE(call(a, b.self).reply);
+  auto opener = std::async(std::launch::async, [&] {
+    if (!b.gate.wait_for_entries(1)) return;
+    // Held for over three times the lane's deadline, then answered.
+    std::this_thread::sleep_for(1s);
+    b.gate.open();
+  });
+  const auto held = call(a, b.self, slow);
+  opener.get();
+  EXPECT_TRUE(held.reply) << held.failure;
 }
 
 TEST(Client, NoDeadlineWhenTheLanesIsZero) {
@@ -803,7 +825,9 @@ TEST(Client, TheControlLanesDeadlineBindsOnlyControlCalls) {
   Io io;
   ClientOptions tuning;
   tuning.control_no_progress = 100ms;
-  Node a(io, tuning), b(io);
+  ClientOptions silent;
+  silent.session_limits.answer_progress = 0ms;
+  Node a(io, tuning), b(io, silent);
   ASSERT_TRUE(call(a, b.self).reply);
   b.slow_data = true;
   EXPECT_TRUE(call(a, b.self, put_object, FrameType::foreground, Bytes(100, 1)).reply);

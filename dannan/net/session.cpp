@@ -189,6 +189,8 @@ void Session::deliver(Frame frame) {
         _retiring = true;
       }
       settle();
+    } else if (type == message::call_progress) {
+      progress_reported(frame.message.payload);
     } else if (_handlers.request && (_routes->is_notification(type) || !_routes->find(type))) {
       // A copy: a reply made inside may close this session and clear the handlers,
       // which must not destroy the one running.
@@ -221,6 +223,8 @@ void Session::deliver(Frame frame) {
   {
     contract::Lock lock(_mutex);
     _queue.register_inbound(frame.request_id, frame.frame);
+    if (_options.answer_progress.count() > 0) _held_since.emplace(frame.request_id, _options.time->now());
+    if (!_progress_tick && !_closed && _options.answer_progress.count() > 0) arm_progress();
   }
   const auto id = frame.request_id;
   const auto class_of = frame.frame;
@@ -265,6 +269,59 @@ void Session::queue_control(MessageType type, uint64_t target) {
     (void)_queue.push(0, sched::FrameType::control, Message{type, transfer_target(target), {}}, false);
   } catch (const OutboundRefused&) {
     // A lost transfer control costs the peer some wasted work, nothing more.
+  }
+}
+
+void Session::arm_progress() {
+  _progress_tick = contract::TimeWait::start(_strand, *_options.time, _options.time->now() + _options.answer_progress, [weak = weak_from_this()] {
+    if (auto self = weak.lock()) self->progress_tick();
+  });
+}
+
+void Session::progress_tick() {
+  {
+    contract::Lock lock(_mutex);
+    _progress_tick.reset();
+    if (_closed) return;
+    // Only what may still be moving: a request held past answer_work is wedged, as far as this end can tell, and its
+    // caller's watch is left to cut it at its round. What is no longer held goes too.
+    const auto now = _options.time->now();
+    std::map<uint64_t, contract::TimePoint> reportable;
+    for (const auto id : _queue.inbound()) {
+      const auto since = _held_since.find(id);
+      if (since == _held_since.end()) continue;
+      if (_options.answer_work.count() > 0 && now - since->second >= _options.answer_work) continue;
+      reportable.insert(*since);
+    }
+    _held_since = std::move(reportable);
+    if (_held_since.empty()) return;
+    Writer writer;
+    for (const auto& [id, since] : _held_since) writer.u64(id);
+    try {
+      (void)_queue.push(0, sched::FrameType::control, Message{message::call_progress, writer.take(), {}}, false);
+    } catch (const OutboundRefused&) {
+      // A full queue is itself moving bytes, or about to be cut by the caller's watch: either way
+      // nothing is lost by missing one report.
+    }
+    // Armed before the report can be read, so a caller who sees it may rely on the next being due.
+    arm_progress();
+  }
+  kick_writer();
+}
+
+void Session::progress_reported(const Bytes& payload) {
+  std::vector<uint64_t> ids;
+  try {
+    Reader reader(payload);
+    while (reader.remaining()) ids.push_back(reader.u64());
+  } catch (const DecodeError&) {
+    return;  // not a report: nothing moves
+  }
+  const auto now = _options.time->now();
+  contract::Lock lock(_mutex);
+  for (const auto id : ids) {
+    if (!id || !ours(id)) continue;
+    if (const auto found = _pending.find(id); found != _pending.end()) found->second.last_progress = now;
   }
 }
 
@@ -418,15 +475,18 @@ void Session::fail(const std::string& why, bool writing) {
 
 bool Session::mark_closed(const std::string& why) {
   std::map<uint64_t, Pending> pending;
+  std::shared_ptr<contract::TimeWait> tick;
   {
     contract::Lock lock(_mutex);
     if (_closed) return false;
     _closed = true;
     _gone->store(true);
     pending.swap(_pending);
+    tick = std::move(_progress_tick);
     // The queue is left to shut(), on the strand: the writer may be sealing
     // a fragment of it outside the lock.
   }
+  if (tick) tick->cancel();
   for (auto& [_, call] : pending)
     asio::post(call.executor, [done = std::move(call.done), why] { done(CallOutcome{std::nullopt, "peer channel closed: " + why, {}}); });
   return true;

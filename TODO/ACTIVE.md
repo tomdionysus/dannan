@@ -42,27 +42,10 @@ its blocked-recovery test, order 114's follow-ups, the size-blind round, foundin
 and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
 listener, capacity's first part and Mimir's 64 MiB failure.
 
-- **Now: the TSan finding's remedy, option A (the coordinating session, 2026-12-14: "option A ... Take it now, before the admin
-  kit: CI on develop must pass"; hosted tsan green on develop is the gate).** On a new `feature/answer-progress` off develop.
-  Tests, red first in stepped time (SimNodes): (1) an acceptor whose keep outlasts a round after the whole value arrived commits
-  in one attempt; (2) the counter-case kept: a held answer that sends no progress frames is cut at the round
-  (`AnAcceptorThatMovesNothingIsCutOffAtTheRound`); (3) mixed versions: a 0.15-shaped answerer that sends no frames behaves as
-  today. Found so far (read, not yet built):
-  - The caller's watch: `Session::Pending::last_progress` moves on a byte of the reply (session.cpp:98-106) and on the call's
-    own bytes leaving (session.cpp:387-392); nothing moves it while the answerer works. `idle_for` reads it.
-  - Remedy shape: a new core control type (request id 0, payload the target request id, as `cancel_transfer`), sent by the
-    answering side while a request it holds is unanswered (deferred or queued), every `answer_progress` (a setting, shorter than
-    any caller's silence); the caller's `deliver` sets that pending call's `last_progress`. An old (0.15) caller takes the
-    unknown type harmlessly: `RouteTable::allowed` passes unregistered types (routes.cpp:131-134), `deliver` hands it to the
-    request handler with an empty Reply (session.cpp:192-203), the scheduler counts it unrecognised and the 501 goes nowhere
-    (scheduler.cpp:356). No wire version change.
-  - The sim: `SimTransport::place` (fixtures/sim/nodes.h:355-424) cuts a call at a fixed `sending + no_progress`; it becomes a
-    watch reset by each progress message arriving. `serve` (nodes.h:328) sends progress while a deferred answer is untold,
-    through `held_back(call_progress, Leg::request, ...)`, `lost` and `delay`, so a test can hold or drop progress.
-  - The rounds: agreement.cpp:1006 `round()`, founding.cpp:569; their defaults set the interval's bound (next to read).
-- **Parked: the admin kit** (resumes after the remedy lands; branch at f785470b: the core, 36 tests, and the page settings
+- **Now: the admin kit**, register forwarding having landed (develop b5ea978a; COMPLETED.md, 2026-12-14; the coordinating
+  session tells Manannan and Aonbharr of `Unanswered::refused` at their repin). Branch at f785470b: the core, 36 tests, and the page settings
   committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
-  `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit` off develop 15f0cbb5.
+  `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit`, develop b5ea978a merged in.
   - Done: the API core (`dannan/admin/api.h`, `api.cpp`, `test/admin_api_test.cpp`, 36 tests; 26 seen red against a stub,
     the deadline test hung): Verifier port, the error table and `Code::own`, CORS and no-store, the preflight, step-up,
     `read_json` with its own 413, `etag_of`, If-Match, the deadline and a stream's expiry. Suite 2104 of 2104 (release,
@@ -71,6 +54,9 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     routes (`Common`, `DannanRoutes`), event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
+- **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
+  `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
+  `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
 - **Then, in order:** the adverts (`max_advert_bytes`; owed to the coordinating session: the node-record advert defaults, 64
   adverts, 256 B keys, 1 KiB values, justified as bounds no legitimate advert meets, or raised); capacity's rest, (iii) digest
   names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
@@ -97,7 +83,8 @@ listener, capacity's first part and Mimir's 64 MiB failure.
      and records over cluster.agree.piece (default 4 MiB) held as content-addressed piece registers in their own slot, a
      manifest in the register, locks batched by bytes as well as names, parts up to the slot count, unreferenced pieces swept
      after a grace that a transaction checks before its commit point; Registers and transact() keep their signatures, no
-     store interface changes. (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
+     store interface changes. When it lands, `cluster.answer_work_ms`'s docs (config.md, upgrading.md, session.h) change to "one
+     piece's keep" and the coupling to `max_message_bytes` goes (the coordinating session, 2026-12-14). (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
      (iii) Names over the name bound mapped to a digest name by Dannan, the full name kept with the value. (iv) Fanout: topic
      length and the interest bound as settings, payloads over the piece size sent in pieces on the data lane. Mimir's measured failure is proven
      (the control queue bound) and its test landed. Tests at every crash point
@@ -561,6 +548,52 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-14: the forwarded data transact moves to 0.17.0** (proposed by this session, accepted by the coordinating
+  session). Cause: `Registers::Together` refuses a part whose set lacks its coordinating node, so forwarding a transact
+  needs a member in every part's set, which may not exist. Doing it properly means coordinating from outside the sets in
+  `transact_on`, which is much larger than the single operations, and no dependant needs it now. Under the capability
+  principle it is a listed gap, not dropped. In 0.16.0 a transact from outside a set is refused at once with a reason
+  naming 0.17.0, never silence and never a partial apply, tested; the guide and the CHANGELOG name the gap.
+
+- **2026-12-14: no op-id memo; the forward's wire takes later fields.** Proposed by this session and accepted by the
+  coordinating session. Nothing resends to a member: silence gives unknown, a refused member did nothing, and the
+  transport never resends (net/peer_bound.h). A caller's own retry is what compare-and-set is for. Step 5 (the memo
+  and its window-edge test) is dropped. Since 0.16.0 freezes the wire, `decode_forward` and `decode_forward_answer`
+  pass over bytes after the fields they know, so a later version can append one (an op id, say) that a 0.16 peer
+  ignores. The version byte changes only for what a 0.16 peer could not read. Test:
+  `AForwardAndItsAnswerReadPastAFieldAddedLater`.
+
+- **2026-12-14: forwards ride the control lane, and a refusal is told apart from silence.** `agree_forward` and its reply
+  are control, control-only, as the rounds are: they carry one register's value, as a round's prepare does, and the
+  peer-call port places every agreement call as control. `Unanswered` gains `refused`, set when the peer answered with a
+  refusal (net::refusal_of), so the forwarder can move on at a refusal and answer unknown at silence, as the 2026-12-14
+  forwarding decision below requires; before it, the two reached the caller alike.
+
+- 2026-12-14: forwarded operations move on to the next member at a definite refusal (not in the set, 403, 404, 501, a
+  connection that never sent); only compare-and-set also moves on at silence. Set, clear, forget and the data transact
+  answer `unknown` at silence (at most once), and the member's op id memo answers a resend to it within the applied
+  window. Reason: moving on at silence would let member B apply a set that silent member A committed, over a write
+  between; a replicated op table is not warranted, since a local set already gives unknown when its round goes silent,
+  and compare-and-set is the tool for a caller that needs to retry. The coordinating session accepted it on two
+  conditions: the docs say which operations move on at silence and point callers who need a safe retry to
+  compare-and-set; and a red-first forced test of a silent set answering unknown without asking member B.
+
+- **2026-12-14: the wedge remedy is a work bound, `cluster.answer_work_ms`, 60 s (the coordinating session, on my
+  recommendation).** Reason: the slow legitimate case is one step that cannot report, so a progress callback would stay
+  silent through it, and it would change the store interface. Condition: the bound sits above the longest single step for
+  the largest value a node accepts, which the docs state; a node refuses less than the round.
+- **2026-12-14: forwarding's first case is a compare-and-set against "absent", its decline carrying the standing value
+  (the coordinating session, from Manannan's answer).** The data-form transact stays in the item; split it out if large.
+- **2026-12-14: a progress report means the work moved, not that the request exists (the coordinating session).** A handler
+  that never finishes on a healthy session is cut at the round, not at the caller's deadline, with a forced test. Reason:
+  reporting every held request lets a wedged acceptor hold each call to its deadline, the flaw that ruled out B. The shape
+  (a work bound or a progress callback) is recommended above and awaits its answer. A prepare's round bounds silence, as an
+  accept's does (accepted with option A): an acceptor slow to keep its promise is not abandoned.
+- **2026-12-14: register forwarding goes into 0.16.0, after option A and before the admin kit (the coordinating session, for
+  Manannan).** Reason: nodes come and go under the Tir laws, so a later member must be able to write, and Manannan's
+  production journal is on 0.16. Transact is in it, as data (Manannan's journal turned out to need only compare-and-set; see below). Once-only must hold for as long as a caller may
+  retry: the forwarded deadline is bounded by the applied window, or a late retry is refused, with a test of that edge.
+  change() with a closure is not forwarded, by its nature, and that is documented.
 - **2026-12-14: the TSan finding's remedy is A, before the admin kit (the coordinating session).** The answering side sends
   progress while it works, so silence means only "not answering". Reason: B breaks the accepted counter-case (a held answer
   is cut at the round), C is an arbitrary bound the capability principle rules out, and the fault is real on a slow durable
