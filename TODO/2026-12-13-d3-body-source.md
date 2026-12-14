@@ -42,9 +42,10 @@ struct Representation {
 struct ServeOptions {
   size_t piece_bytes = 64 * 1024;     // the most one read asks for, and so the most a slow client holds
   size_t most_ranges = 64;             // D1: more is answered whole (Aonbharr passes 16)
-  // Sent as Retry-After on the 503 an unavailable fault before the head gives; none: no Retry-After.
+  // Sent as Retry-After on the 503 that an unavailable fault, or a read past read_deadline, before the head
+  // gives; none: no Retry-After.
   std::optional<std::chrono::seconds> retry_after;
-  // How long one read may take before the answer ends, aborted as a fault mid-body would; none: the route's idle
+  // How long one read may take: past it, before the head 503, after it aborted as a fault mid-body; none: the route's idle
   // deadline. serve() never relies on the source's own deadline.
   std::optional<std::chrono::milliseconds> read_deadline;
 };
@@ -84,7 +85,8 @@ a file. The root supplies `blocking`, so no thread is made here.
   500 for any other, with the fault's reason logged. A fault
   after the head: the connection is aborted, as for any streamed answer cut short. The client sees a short body and
   never a wrong one.
-- A read that does not complete within the read deadline ends the answer: before the head as a fault (500), after it
+- A read that does not complete within the read deadline ends the answer: before the head 503 `unavailable` (a slow store is a passing condition), with Retry-After when
+  retry_after is set; after it
   aborted as a fault mid-body, logged WARN naming the path. A completion that comes later is dropped.
 - A source that ends early (an empty piece before length()) or reads past it: aborted the same way, logged WARN
   naming the path. A length that changed under the server is never sent as if whole.
@@ -108,7 +110,7 @@ a file. The root supplies `blocking`, so no thread is made here.
 11. A status other than 200 sends the body under it; HEAD under it reads nothing; D2 and D1 leave it alone as they land.
 12. Vary and Content-Encoding from the headers go out on 200 (and on 206, 304 and 412 as D1 and D2 land), Vary kept on 304.
 13. An unavailable fault before the head with retry_after set gives 503 with Retry-After; unset, none.
-14. A read that never completes: before the head 500, mid-body aborted, both at the read deadline on injected time;
+14. A read that never completes: before the head 503 (with Retry-After when retry_after is set), mid-body aborted, both at the read deadline on injected time;
     with none set, the route's idle deadline governs; the late completion is dropped.
 
 ## Settled (2026-12-14)

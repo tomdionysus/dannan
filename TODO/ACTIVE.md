@@ -51,6 +51,8 @@ Commit and push as required.").**
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
   4. Order 114's follow-ups: a pass's exchanges run in parallel under a setting; gossip back-dates `seen` from the record as load()
      does (membership.cpp:245), with a test that a peer dead for hours is not active through gossip.
+  4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
+     maintainer's ruling of 2026-12-14).
   5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
      streams first).
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
@@ -258,16 +260,48 @@ two moves out of one set that each hold one acceptor block each other.
   `out_of_bounds()`. Dagda writes each slot's `served` version down at its first open on 0.15.0, and reads a state without one as having it. Mimir was told
   to ask `Nodes::clock_in_bounds()` where it issues no stamp. Others with an `HlcClock` or a store of their own hear of these, and `move_hold`, at the tag.
 
-## 0.17.0
+## 0.16.0: founding without a founder
 
-1. **Founding without a founder** (stack plan item 4, `2026-11-20-stack-plan.md:78`; the coordinating session, 2026-12-14: first
-   item of 0.17.0, not 0.16.0, since configured genesis plus `found()` works today). The design, with the stack plan's open question
-   answered: one explicit founding act any node can carry out, writing a genesis record (the slot count and a set: the founding node or
-   the active roster); the record travels in the roster, as the table advert does, and a node started without a genesis set adopts the
-   record it learns on join, its table fingerprint then taken over the adopted record; a differing second founding is refused loudly,
-   with a Status line naming the other cluster; nothing chooses a node by its id; no auto-founding (two nodes starting together would
-   found two clusters). Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` (its first node is enough) and
-   calls `found()`.
+(Stack plan item 4, `2026-11-20-stack-plan.md:78`. The maintainer's ruling, relayed 2026-12-14: in 0.16.0, after order 114's follow-ups and
+before the admin kit, because Manannan's three production nodes are one running cluster with no genesis set, two of them are never
+restarted at once, and adoption from the roster is their only way to agreement without a split.)
+
+**Requirements.** One explicit founding act, on any node, writes a genesis record. A cluster already running with no genesis set is founded
+live: every other node adopts the record from the roster while it runs, with no restart and no window in which peers refuse each other. A
+rolling upgrade from 0.15 nodes, which do not know the record, to 0.16 nodes does not split the roster. A differing second founding is
+refused loudly, with a Status line naming the other record. Nothing chooses a node by its id, and nothing founds on its own: two nodes
+starting together would found two clusters.
+
+**Design.**
+- The record: the slot count, the genesis set (the active roster at the act by default, or a set the caller names), the founding node and
+  a random 16-byte founding id. It is kept in the node's state, so a restart holds it, and a configured `agreement_genesis` that differs
+  from it is refused at startup.
+- The advert, `dannan.genesis`, has a fixed size: the slot count, the founding id, the founder and a SHA-256 of the record, about 90 bytes.
+  So it never meets a record bound, 0.15's 1 KiB `max_advert_value` (node_record.cpp:96) included. The whole record is fetched by an agree
+  request from any node that holds it and checked against the digest.
+- The table advert and the handshake check (node.cpp:756-762) stay as they are, over the configured slots and genesis, so founding never
+  changes what admits a peer, and a founded node and one that has not adopted yet keep each other. The admission check refuses only two
+  peers whose `dannan.genesis` adverts both exist and differ (two clusters founded apart).
+- Adoption: a node with no configured genesis that sees a `dannan.genesis` advert on an active peer fetches the record, checks it, stores
+  it, and starts agreement over it; its agreement table is then the fingerprint over the adopted record. An agreement request whose table
+  is a record this node has not adopted yet makes it fetch and adopt from the asker before answering, so the gap is one fetch, never a
+  refusal of the peer.
+- What a 0.15 peer does with the advert: it keeps it as an unknown key, relays it in the record unchanged, and never acts on it. Its
+  handshake check reads only the table advert, which founding leaves alone, so it keeps every 0.16 peer and they keep it. It takes no
+  part in agreement until it is upgraded, as today, and on its first start as 0.16 it adopts from the roster. A rolling upgrade, one node
+  at a time, therefore never splits the roster.
+
+**Forced tests (red first).**
+1. Live founding: three sim nodes running with no genesis set; the act on one; the other two adopt with no restart; across the whole run
+   no handshake is refused and no peer leaves the active roster; a value then commits through each node.
+2. Rolling upgrade: a peer that publishes no `dannan.genesis` and cannot answer the fetch (a 0.15 node's shape) stays active on both sides
+   throughout; a record carrying the advert decodes under 0.15's RecordLimits defaults; the 0.15-shaped node, restarted as 0.16, adopts.
+3. A second founding with another record is refused on the node, and two nodes founded apart refuse each other at the handshake, each
+   with its Status line.
+4. Restart keeps the adopted record; a configured genesis that differs from it is refused at startup.
+5. A fetched record whose digest differs from the advert is refused, and the next holder asked.
+
+Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` and calls `found()` where it can.
 
 ## After 0.15.0
 
@@ -429,6 +463,12 @@ once they are on apt.
 
 ## Decisions
 
+- **Founding without a founder moves into 0.16.0** (the maintainer, relayed 2026-12-14, overruling 0.17.0): Manannan's three production
+  nodes run as one cluster with no genesis set and are never restarted two at once, so live adoption from the roster is their only way to
+  agreement without a split. Order: 120, 78, the round, 114's follow-ups, founding, then the admin kit. Added: live founding with no
+  restart and no refusal window, and a rolling upgrade from 0.15 that does not split the roster.
+- **D3, two last points** (the coordinating session, 2026-12-14): a read past read_deadline before the head answers 503 `unavailable`
+  with Retry-After when set, not 500 (a slow store is a passing condition); the fields sit in ServeOptions.
 - **The coordinating session's answers of 2026-12-14, all for 0.16.0 unless marked:**
   - Advert defaults: one `max_advert_bytes` of 1 MiB replaces `max_adverts` and `max_advert_value`; the count is bounded only by the
     wire's u16; `max_advert_key` stays 256; Fanout's interest bound becomes a matching (iv) setting; the startup check refuses a
