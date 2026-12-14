@@ -190,6 +190,26 @@ std::string code_of(const bhttp::response<bhttp::string_body>& answer) {
 
 json::value parsed(const std::string& text) { return json::parse(text).value(); }
 
+// The names of the fields a list route's OpenAPI operation names, and its default order.
+std::pair<std::vector<std::string>, std::string> listed(const json::value& document, const std::string& path) {
+  std::pair<std::vector<std::string>, std::string> out;
+  const auto* paths = document.as_object().if_contains("paths");
+  const auto* route = paths ? paths->as_object().if_contains(path) : nullptr;
+  const auto* get = route ? route->as_object().if_contains("get") : nullptr;
+  const auto* list = get ? get->as_object().if_contains("x-tir-list") : nullptr;
+  if (!list) return out;
+  for (const auto& field : list->at("fields").as_array()) out.first.emplace_back(field.at("name").as_string());
+  out.second = std::string(list->at("default_sort").as_string());
+  return out;
+}
+
+std::pair<std::vector<std::string>, std::string> schema_of(const ListSchema& schema) {
+  std::pair<std::vector<std::string>, std::string> out;
+  for (const auto& field : schema.fields) out.first.push_back(field.name);
+  out.second = schema.default_sort.empty() ? "id" : schema.default_sort;
+  return out;
+}
+
 // --- Open routes ----------------------------------------------------------------
 
 TEST(AdminCommon, HealthAnswersOkWithNoCredential) {
@@ -272,6 +292,18 @@ TEST(AdminCommon, TheReadRoutesNeedTheServicesReadScope) {
     EXPECT_EQ(code_of(served.get(path, "stranger")), "forbidden") << path;
     EXPECT_EQ(served.get(path, "reader").result(), http::Status::ok) << path;
   }
+}
+
+TEST(AdminCommon, TheFixedRoutesAreInTheOpenApiDocumentTheClusterWithItsFields) {
+  Served served;
+  const auto document = body_of(served.get("/api/v1/openapi.json", "reader"));
+  ASSERT_TRUE(document.is_object()) << document;
+  std::vector<std::string> paths;
+  for (const auto& [path, operations] : document.at("paths").as_object()) paths.emplace_back(path);
+  std::sort(paths.begin(), paths.end());
+  EXPECT_EQ(paths, (std::vector<std::string>{"/.well-known/tir-admin.json", "/api/v1/cluster", "/api/v1/node", "/api/v1/openapi.json", "/api/v1/whoami",
+                                             "/health", "/ready"}));
+  EXPECT_EQ(listed(document, "/api/v1/cluster"), schema_of(cluster_spec().schema()));
 }
 
 TEST(AdminCommon, WhoamiIsTheCallerAsTheServiceSeesThem) {

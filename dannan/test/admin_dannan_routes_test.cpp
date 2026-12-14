@@ -319,6 +319,26 @@ std::vector<std::string> ids_of(const json::value& page) {
   return out;
 }
 
+// The names of the fields a list route's OpenAPI operation names, and its default order.
+std::pair<std::vector<std::string>, std::string> listed(const json::value& document, const std::string& path) {
+  std::pair<std::vector<std::string>, std::string> out;
+  const auto* paths = document.as_object().if_contains("paths");
+  const auto* route = paths ? paths->as_object().if_contains(path) : nullptr;
+  const auto* get = route ? route->as_object().if_contains("get") : nullptr;
+  const auto* list = get ? get->as_object().if_contains("x-tir-list") : nullptr;
+  if (!list) return out;
+  for (const auto& field : list->at("fields").as_array()) out.first.emplace_back(field.at("name").as_string());
+  out.second = std::string(list->at("default_sort").as_string());
+  return out;
+}
+
+std::pair<std::vector<std::string>, std::string> schema_of(const ListSchema& schema) {
+  std::pair<std::vector<std::string>, std::string> out;
+  for (const auto& field : schema.fields) out.first.push_back(field.name);
+  out.second = schema.default_sort.empty() ? "id" : schema.default_sort;
+  return out;
+}
+
 const std::vector<std::string> routes = {"/api/v1/dannan/members", "/api/v1/dannan/peers", "/api/v1/dannan/partition", "/api/v1/dannan/clock"};
 
 TEST(AdminDannanRoutes, EachNeedsTheServicesReadScopeAndAgreementIsNotServed) {
@@ -331,6 +351,15 @@ TEST(AdminDannanRoutes, EachNeedsTheServicesReadScopeAndAgreementIsNotServed) {
     EXPECT_EQ(answer[bhttp::field::cache_control], "no-store") << path;
   }
   EXPECT_EQ(code_of(served.get("/api/v1/dannan/agreement", "reader")), "not_found");
+}
+
+TEST(AdminDannanRoutes, EachIsInTheOpenApiDocumentEachListWithItsFields) {
+  Served served;
+  const auto document = body_of(served.get("/api/v1/openapi.json", "reader"));
+  ASSERT_TRUE(document.is_object()) << document;
+  for (const auto& path : routes) EXPECT_NE(document.at("paths").as_object().if_contains(path), nullptr) << path;
+  EXPECT_EQ(listed(document, "/api/v1/dannan/members"), schema_of(members_spec().schema()));
+  EXPECT_EQ(listed(document, "/api/v1/dannan/peers"), schema_of(peers_spec().schema()));
 }
 
 // Every member of the agreed roster, by state (silent, draining, departed, present) then id: its vote,

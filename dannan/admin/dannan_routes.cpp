@@ -148,26 +148,34 @@ DannanRoutes::DannanRoutes(Api& api, const Nodes& nodes, const contract::HlcCloc
       _members_source(_members_spec, [this] { return members(); }),
       _peers_source(_peers_spec, [this] { return peers(); }) {
   const auto read = api.service() + ":read";
-  api.add(http::Verb::get, "/api/v1/dannan/members", read, [this](std::shared_ptr<Call> call) { page(call, _members_spec, _members_source); });
-  api.add(http::Verb::get, "/api/v1/dannan/peers", read, [this](std::shared_ptr<Call> call) {
-    std::string why;
-    auto query = list_query(_peers_spec.schema(), call->exchange()->query(), call->paging(), &why);
-    if (!query) {
-      call->refuse(Code::invalid(), why);
-      return;
-    }
-    const auto own = membership::path_class_name(_nodes.self().path_class);
-    read_page(_peers_spec, _peers_source, std::move(*query), call->executor(), [call, own](std::optional<json::object> page, std::string) {
-      if (!page) {
-        call->refuse(Code::unavailable(), "the peers could not be read");
-        return;
-      }
-      json::object out{{"path_class", own}};
-      out["items"] = std::move(page->at("items"));
-      out["next"] = std::move(page->at("next"));
-      call->respond(http::Status::ok, out);
-    });
-  });
+  RouteOptions members;
+  members.summary = "the agreed roster: each member's vote, state and record, a list";
+  add_list(api, "/api/v1/dannan/members", read, _members_spec, _members_source, std::move(members));
+  RouteOptions peers;
+  peers.summary = "how this node reaches each peer it knows, a list";
+  peers.list = _peers_spec.schema();
+  api.add(
+      http::Verb::get, "/api/v1/dannan/peers", read,
+      [this](std::shared_ptr<Call> call) {
+        std::string why;
+        auto query = list_query(_peers_spec.schema(), call->exchange()->query(), call->paging(), &why);
+        if (!query) {
+          call->refuse(Code::invalid(), why);
+          return;
+        }
+        const auto own = membership::path_class_name(_nodes.self().path_class);
+        read_page(_peers_spec, _peers_source, std::move(*query), call->executor(), [call, own](std::optional<json::object> page, std::string) {
+          if (!page) {
+            call->refuse(Code::unavailable(), "the peers could not be read");
+            return;
+          }
+          json::object out{{"path_class", own}};
+          out["items"] = std::move(page->at("items"));
+          out["next"] = std::move(page->at("next"));
+          call->respond(http::Status::ok, out);
+        });
+      },
+      std::move(peers));
   api.add(http::Verb::get, "/api/v1/dannan/partition", read, [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, partition()); });
   api.add(http::Verb::get, "/api/v1/dannan/clock", read, [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, clock()); });
 }
