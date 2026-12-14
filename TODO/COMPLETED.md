@@ -3,6 +3,16 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## Order 120: the decided-loss rule brought to the contract (2026-12-14, squashed from feature/order-120)
+
+- `Durability.ADecidedWriteIsLostWhenAMajorityLosesPowerTogether` (sim_agreement_test.cpp) shown red on build-3 first (lines 1139 and
+  1150: a majority losing power with one synced, and fewer than a majority down, which the checker must still catch).
+- `test/fixtures/sim/durability.h`: a `decided` loss is excused only by one kill of at least a majority after the write with at least
+  2m - n of them unsynced since the answer (`contract/ack_level.h:32`). `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121 now
+  expects the loss excused; the line had misread the contract, and the comment there says so.
+- Gate on build-3, release: `Sim*:Durability*:Recovery*:Simulation*` 122 of 122; full `dannan_tests` 2050 of 2050 (was 2049);
+  `examples/simulated_test` 2 of 2.
+
 ## Hosted CI's check and docs failures mended (2026-12-14, develop 93f7ec45)
 
 - Run 49177692727 on develop 2c365616 failed check, docs and tsan. check: `dannan/storage/faulting_file_system.cpp:54` was not
