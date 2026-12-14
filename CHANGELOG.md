@@ -11,6 +11,11 @@
   `header_count`), where it was 16 KiB and 100. nginx and Cloudflare take 32 KiB and AWS's load balancers 64 KiB, so a
   head they pass is no longer refused with 431 behind them. A server that wants the old bounds sets them.
 
+- Fixed, membership: a membership pass exchanged with one peer at a time, so a peer that did not answer held back every
+  peer after it for its whole exchange budget (30 s), and a pass over a roster with a few silent peers took minutes. A pass
+  now runs up to `cluster.exchange_parallel` exchanges at once (`NodeConfig::exchange_parallel`, default 32; 1 is one peer
+  at a time, 0 is refused), and a stop waits for those in flight. Changed, ABI: `NodeConfig` gains the field.
+
 - Fixed, membership: a node heard of only through gossip was counted as heard when the gossip came, not when it last spoke
   for itself, so a peer dead for hours stayed active as long as others repeated its record. Gossip now counts it from its
   record's stamp, never later than now, as a reload already did, and persists that stamp as its last-heard time.
