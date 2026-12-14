@@ -59,6 +59,12 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   slot the sender chose (a field of the unreleased 0.16.0 forward), and the member makes it there, since its own
   facade is a default one. Tests and a stub committed (142b18b7); the code, guide and CHANGELOG written, uncommitted.
   Next: red on the build tree, green, suite, squash onto develop, tell the coordinating session the develop commit.
+- **Next after the slot function: Registers::names, a strict page of a slot's names** (Mimir's second 0.16.0 ask,
+  2026-12-14, for KEYS, SCAN, DBSIZE and RANDOMKEY on a strict connection). Proposed to the coordinating session: a
+  caller's slot, cursor, limit and deadline; pages n-q+1 replicas through agree.names (no wire change), stops at the
+  lowest last name of a replica with more, lists names a majority holds with a value at one ballot and settles the
+  rest by strict read. Tests: byte order and resume, committed with every notice lost, the deadline, an empty slot,
+  a minority-only name unlisted, a cleared name unlisted, past the table refused, a move between pages followed.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
   written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
