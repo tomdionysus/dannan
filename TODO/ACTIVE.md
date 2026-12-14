@@ -51,7 +51,13 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   the node root's own admin server and a config-backed TokenStore.
 - **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
   coordinating session. Send them the hosted result for 24f7ec48 (5e1fd69e failed, which 24f7ec48 mends).
-- **In hand: the adverts** (Decisions, 2026-12-14, the advert defaults), not yet on a branch. Found so far:
+- **In hand first: Registers takes a caller's slot function** (the coordinating session's priority order of
+  2026-12-14, ahead of the adverts: Mimir 0.3.0's transactions go through Registers with its Valkey-slot shard_of).
+  On `feature/registers-slot`: `Registers(..., TxnClock clock = {}, SlotFn slot = slot_of)`; change, read, forget,
+  apply and transact place names by it; a slot past the table refuses the call. A forwarded operation carries the
+  slot the sender chose (a field of the unreleased 0.16.0 forward), and the member makes it there, since its own
+  facade is a default one. Tests first, red, then green; tell the coordinating session the develop commit.
+- **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), not yet on a branch. Found so far:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
   (node_record.cpp:91-98) and `Membership::set_advert` (membership.cpp:195-208); set only through `NodeConfig::roster_limits`,
   no config key and no doc names them. Plan: one `max_advert_bytes` (1 MiB, keys and values summed) replacing both, the
