@@ -339,10 +339,30 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   asio::any_io_executor executor;
   identity::NodeId self;
   identity::NodeId epoch;
+  // The slot count; its genesis is `genesis`, below, and is kept empty here.
   Table table;
   Tuning tuning;
+  // Guards the genesis set and the fingerprint, which change once, from none to a founded record
+  // (adopt). A leaf: nothing else is taken while it is held.
+  mutable contract::Mutex founding;
+  ReplicaSet genesis DANNAN_GUARDED_BY(founding);
   // The table's fingerprint, carried on every request and checked on every one served.
-  uint64_t fingerprint = 0;
+  uint64_t fingerprint DANNAN_GUARDED_BY(founding) = 0;
+  // Told of a request naming a table this node does not have while it has no genesis set.
+  Unknown unknown;
+
+  ReplicaSet current_genesis() const {
+    contract::Lock lock(founding);
+    return genesis;
+  }
+  uint64_t current_fingerprint() const {
+    contract::Lock lock(founding);
+    return fingerprint;
+  }
+  bool unfounded() const {
+    contract::Lock lock(founding);
+    return genesis.nodes.empty();
+  }
   Call call;
   Advertises advertises;
   const contract::TimeSource* time;
@@ -512,14 +532,27 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     publish(Agreement::slot_advert(space), std::nullopt);
   }
 
-  // Serves a request: an answer at once, or nothing when `answer` will be called.
-  std::optional<net::Message> serve(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer) {
+  // A request naming a table this node does not have, while it has no genesis set: the node is told,
+  // fetches the asker's founding record and adopts it, and the request is served again, once.
+  bool defer_unknown(const identity::NodeId& from, uint64_t table, const net::Message& message, const std::function<void(net::Message)>& answer, bool again) {
+    if (again || !unknown || table == current_fingerprint() || !unfounded()) return false;
+    unknown(from, table, [weak = weak_from_this(), from, message, answer] {
+      const auto core = weak.lock();
+      if (!core) return;
+      if (auto now = core->serve(from, message, answer, true)) answer(std::move(*now));
+    });
+    return true;
+  }
+
+  // Serves a request: an answer at once, or nothing when `answer` will be called. `again`: served
+  // a second time, after an unknown table was looked up.
+  std::optional<net::Message> serve(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again = false) {
     // An answer given later, through whatever the store holds, reaches the asker only while the
     // owner is there.
     answer = guarded(std::move(answer));
-    if (message.type == net::message::agree_fetch) return serve_fetch(from, message, std::move(answer));
+    if (message.type == net::message::agree_fetch) return serve_fetch(from, message, std::move(answer), again);
     if (message.type == net::message::agree_notice) return receive_notice(from, message);
-    if (message.type == net::message::agree_names) return serve_names(from, message, std::move(answer));
+    if (message.type == net::message::agree_names) return serve_names(from, message, std::move(answer), again);
     Request request;
     try {
       request = decode_request(message);
@@ -538,11 +571,14 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       if (kind == Request::Kind::seed) return net::Message{replied, encode(SeedAnswer{refusal_of(std::move(why))}), {}};
       return net::Message{replied, encode(AcceptAnswer{refusal_of(std::move(why))}), {}};
     };
-    if (request.table != fingerprint) return refusal("the sender's slot table (count or genesis set) differs from this node's");
+    if (request.table != current_fingerprint()) {
+      if (defer_unknown(from, request.table, message, answer, again)) return std::nullopt;
+      return refusal("the sender's slot table (count or genesis set) differs from this node's");
+    }
     if (!space->store->ready()) return refusal("this acceptor is catching up");
     const auto stopped = [answer, refusal] { answer(refusal("this node no longer serves the space")); };
-    auto task = [core = shared_from_this(), weak = std::weak_ptr<Space>(space), me = self, genesis = table.genesis, from, refusal, request = std::move(request),
-                 replied, answer](std::function<void()> done) mutable {
+    auto task = [core = shared_from_this(), weak = std::weak_ptr<Space>(space), me = self, genesis = current_genesis(), from, refusal,
+                 request = std::move(request), replied, answer](std::function<void()> done) mutable {
       const auto served = weak.lock();
       if (!served) {
         answer(refusal("this node no longer serves the space"));
@@ -654,7 +690,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 
   // A fetch: the value held at exactly the ballot asked, the piece from the offset asked.
   // Read in the space's order with its other requests; nothing is kept.
-  std::optional<net::Message> serve_fetch(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer) {
+  std::optional<net::Message> serve_fetch(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again) {
     namespace m = net::message;
     FetchMessage fetch;
     try {
@@ -670,7 +706,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     const auto refusal = [](std::string why) {
       return net::Message{m::agree_fetch_reply, encode(FetchAnswer{refusal_of(std::move(why)), false, 0, 0, {}}), {}};
     };
-    if (fetch.table != fingerprint) return refusal("the sender's slot table (count or genesis set) differs from this node's");
+    if (fetch.table != current_fingerprint()) {
+      if (defer_unknown(from, fetch.table, message, answer, again)) return std::nullopt;
+      return refusal("the sender's slot table (count or genesis set) differs from this node's");
+    }
     const auto in_either = [&fetch](const identity::NodeId& node) { return fetch.set.contains(node) || (fetch.to && fetch.to->contains(node)); };
     if (!in_either(self)) return refusal("this node is not in the replica set named");
     if (!in_either(from)) return refusal("the sender is not in the replica set named");
@@ -795,7 +834,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 
   // A page of a slot's names, from the store's value-less load of the whole slot: no store gains a
   // method. Answered later, once the store has loaded.
-  std::optional<net::Message> serve_names(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer) {
+  std::optional<net::Message> serve_names(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again) {
     NamesMessage request;
     try {
       request = decode_names(message.payload);
@@ -812,7 +851,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
     if (from != self && !advertises(from, space->capability))
       return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
-    if (request.table != fingerprint) return refused("the sender's slot table (count or genesis set) differs from this node's");
+    if (request.table != current_fingerprint()) {
+      if (defer_unknown(from, request.table, message, answer, again)) return std::nullopt;
+      return refused("the sender's slot table (count or genesis set) differs from this node's");
+    }
     if (!space->store->ready()) return refused("this acceptor is catching up");
     space->store->load(request.slot, {}, true, false, [request, answer](Held held) {
       NamesAnswer out;
@@ -1019,7 +1061,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // holds them.
     attempt->value_less();
     outstanding = attempt->recipients().size();
-    const auto request = encode(PrepareMessage{space, attempt->prepare(), core->fingerprint});
+    const auto request = encode(PrepareMessage{space, attempt->prepare(), core->current_fingerprint()});
     for (const auto& node : attempt->recipients())
       core->send(node, net::message::agree_prepare, request, std::min(round(), promise_life),
                  [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered) {
@@ -1095,8 +1137,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       return settle_or_retry();
     }
     const auto& prepare = attempt->prepare();
-    const auto request =
-        encode(FetchMessage{space, prepare.set, slot, fetching->key, fetching->ballot, fetching->value.size(), core->fingerprint, fetching->since, prepare.to});
+    const auto request = encode(FetchMessage{space, prepare.set, slot, fetching->key, fetching->ballot, fetching->value.size(), core->current_fingerprint(),
+                                             fetching->since, prepare.to});
     // A value moving back is no silence: the round bounds only a holder that moves nothing.
     core->send(
         fetching->holders[fetching->holder], net::message::agree_fetch, request, left(),
@@ -1170,10 +1212,10 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     for (const auto& to : due) {
       auto mine = attempt->accept_for(to, accept);
       if (!mine.deltas.empty() || !mine.held.empty()) {
-        send_accept_to(to, encode(AcceptMessage{space, std::move(mine), core->fingerprint}), generation);
+        send_accept_to(to, encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()}), generation);
         continue;
       }
-      if (!whole) whole = encode(AcceptMessage{space, std::move(mine), core->fingerprint});
+      if (!whole) whole = encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()});
       send_accept_to(to, *whole, generation);
     }
   }
@@ -1222,7 +1264,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // A committed transfer still answers a joining node that lacks a value, whatever the run does now.
     if (auto* move = move_made(at)) {
       if (!decoded) return;
-      if (auto again = move->on_accept(node, *decoded)) send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->fingerprint}), at);
+      if (auto again = move->on_accept(node, *decoded)) send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->current_fingerprint()}), at);
       return;
     }
     if (finished || at != generation) return;
@@ -1242,7 +1284,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         for (auto& each : sent)
           if (each.generation == at) each.refused.erase(node);
         ++outstanding;
-        return send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->fingerprint}), at);
+        return send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->current_fingerprint()}), at);
       }
     if (attempt->prepare().to) send_due(*attempt->accept());
     if (attempt->phase() == Attempt::Phase::committed) return committed();
@@ -1254,7 +1296,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   void committed() {
     const auto& prepare = attempt->prepare();
     if (prepare.to) {
-      const auto request = encode(SettleMessage{space, Settle{prepare.set, *prepare.to, slot, prepare.ballot}, core->fingerprint});
+      const auto request = encode(SettleMessage{space, Settle{prepare.set, *prepare.to, slot, prepare.ballot}, core->current_fingerprint()});
       for (const auto& node : attempt->recipients())
         core->send(node, net::message::agree_settle, request, left(), [](std::optional<net::Bytes>, Unanswered) {});
     }
@@ -1388,7 +1430,7 @@ void after_on(const asio::any_io_executor& executor, const contract::TimeSource*
 }  // namespace
 
 Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-                     const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning)
+                     const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning, Unknown unknown)
     : _core(std::make_shared<Core>()) {
   if (table.slots == 0 || table.slots > max_slots) throw std::invalid_argument("a slot table holds 1 to 8192 slots");
   if (tuning.first_round.count() <= 0) throw std::invalid_argument("an agreement's first round must be positive");
@@ -1403,7 +1445,12 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   _core->self = self;
   _core->epoch = epoch;
   _core->table = std::move(table);
-  _core->fingerprint = table_fingerprint(_core->table.slots, _core->table.genesis);
+  {
+    contract::Lock lock(_core->founding);
+    _core->fingerprint = table_fingerprint(_core->table.slots, _core->table.genesis);
+    _core->genesis = std::exchange(_core->table.genesis, {});
+  }
+  _core->unknown = std::move(unknown);
   _core->call = std::move(call);
   _core->advertises = std::move(advertises);
   _core->publish = std::move(publish);
@@ -1440,7 +1487,20 @@ Agreement::~Agreement() {
   }
 }
 
-const Agreement::Table& Agreement::table() const noexcept { return _core->table; }
+Agreement::Table Agreement::table() const { return {_core->table.slots, _core->current_genesis()}; }
+
+uint64_t Agreement::fingerprint() const { return _core->current_fingerprint(); }
+
+void Agreement::adopt(ReplicaSet genesis, uint64_t fingerprint) {
+  if (genesis.nodes.empty()) throw std::invalid_argument("an adopted genesis set names at least one node");
+  contract::Lock lock(_core->founding);
+  if (!_core->genesis.nodes.empty()) {
+    if (_core->genesis == genesis && _core->fingerprint == fingerprint) return;
+    throw std::invalid_argument("this node's agreement has a genesis set already, and adopts no other");
+  }
+  _core->genesis = std::move(genesis);
+  _core->fingerprint = fingerprint;
+}
 
 const Agreement::Tuning& Agreement::tuning() const noexcept { return _core->tuning; }
 
@@ -1562,7 +1622,7 @@ void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string spa
   // An owner's reduction sees what changed outside agreement only in a prepare's answers, so a
   // change with one never takes the fast path (Mimir's merge writes).
   const bool may_be_fast = !reduce;
-  auto make = [set, slot, names, change, reduce = std::move(reduce), genesis = core->table.genesis](Ballot ballot) {
+  auto make = [set, slot, names, change, reduce = std::move(reduce), genesis = core->current_genesis()](Ballot ballot) {
     return Attempt(set, slot, ballot, names, change, reduce, genesis);
   };
   auto run = std::make_shared<Run>(core, std::move(space), slot, std::move(make), core->time->now() + deadline, std::move(executor), std::move(done));
@@ -1594,7 +1654,7 @@ void Agreement::change_deltas(std::string space, Slot slot, std::vector<Name> na
   const auto set = ReplicaSet::of(std::move(replicas), version);
   // A key of its own: a whole-value change's cache holds values, this one's summaries.
   const auto key = "deltas/" + Core::last_key(space, slot, set, names);
-  auto make = [set, slot, names, change, genesis = _core->table.genesis, self = _core->self](Ballot ballot) {
+  auto make = [set, slot, names, change, genesis = _core->current_genesis(), self = _core->self](Ballot ballot) {
     return Attempt::deltas(set, slot, ballot, names, change, genesis, self);
   };
   auto run = std::make_shared<Run>(_core, std::move(space), slot, std::move(make), _core->time->now() + deadline, std::move(executor), std::move(done));
@@ -1655,7 +1715,7 @@ void Agreement::found(std::string space, std::chrono::milliseconds deadline, asi
     Outcome out;
     std::function<void(Outcome)> done;
   };
-  const auto& table = _core->table;
+  const auto table = this->table();
   if (table.genesis.nodes.empty()) {
     Outcome out;
     out.why = "this node has no genesis set";
@@ -1769,7 +1829,8 @@ void Agreement::forget_on(const std::shared_ptr<Core>& core, std::string space, 
         return made;
       },
       {}, deadline, executor,
-      [space, slot, names, set, send, deadline, executor, only_absent, fingerprint = core->fingerprint, done = std::move(done)](Outcome tombstone) mutable {
+      [space, slot, names, set, send, deadline, executor, only_absent, fingerprint = core->current_fingerprint(),
+       done = std::move(done)](Outcome tombstone) mutable {
         if (tombstone.declined) tombstone.why = only_absent ? "a name holds a value again" : "a transaction has the name locked: finish it first";
         if (!tombstone.committed) return done(std::move(tombstone));
         // Taken in an attempt whose answers were lost, and written over before the next: what this
@@ -1934,7 +1995,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     if (pager->core->adverts)
       for (const auto& [node, bitmap] : pager->core->adverts(Agreement::slot_advert(pager->space)))
         if (slot / 8 < bitmap.size() && ((bitmap[slot / 8] >> (slot % 8)) & 1u)) pager->peers.push_back(node);
-    for (const auto& node : pager->core->table.genesis.nodes)
+    for (const auto& node : pager->core->current_genesis().nodes)
       if (std::find(pager->peers.begin(), pager->peers.end(), node) == pager->peers.end()) pager->peers.push_back(node);
     std::erase(pager->peers, pager->core->self);
     if (pager->peers.empty()) return pager->done(std::nullopt, "nobody");
@@ -1961,7 +2022,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
       if (pages == Pages::one) return done(std::nullopt, "slot " + std::to_string(slot) + ": no replica answered for its names");
       return again(remaining);
     }
-    NamesMessage request{space, slot, core->fingerprint, after, max_names_page};
+    NamesMessage request{space, slot, core->current_fingerprint(), after, max_names_page};
     core->send(peers[peer], net::message::agree_names, encode(request), std::min(remaining, core->tuning.page_wait),
                [self = this->shared_from_this()](std::optional<net::Bytes> reply, Unanswered) {
                  asio::post(self->executor, [self, reply = std::move(reply)]() mutable { self->paged(std::move(reply)); });
@@ -2053,7 +2114,7 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
   }
 
   // The set the slot is served by, as far as is known: unrecorded, the genesis set.
-  const ReplicaSet& serving() const { return held.record ? *held.record : core->table.genesis; }
+  ReplicaSet serving() const { return held.record ? *held.record : core->current_genesis(); }
 
   // How many of the set's other replicas were paged, and how many it takes to share a node with
   // every majority this node can have been in.
@@ -2094,7 +2155,7 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
   // Whether another node can have counted a promise of this one: any in the genesis set, or said to
   // serve a slot of the space.
   bool alone() const {
-    const auto& genesis = core->table.genesis.nodes;
+    const auto& genesis = core->current_genesis().nodes;
     if (std::any_of(genesis.begin(), genesis.end(), [this](const auto& node) { return node != core->self; })) return false;
     if (!core->adverts) return true;
     const auto serving = core->adverts(Agreement::slot_advert(space));
@@ -2130,7 +2191,7 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
       // Not this node's slot: nothing of it to catch up here, only that it is not.
       if (page->record && !page->record->contains(self->core->self)) return self->moved(*page->record);
       // Unrecorded, it is the genesis set's, and may hold promises.
-      if (!page->record) page->record = self->core->table.genesis;
+      if (!page->record) page->record = self->core->current_genesis();
       if (!page->record->contains(self->core->self)) return self->next_slot();
       self->record = page->record;
       self->names = std::move(page->names);
@@ -2369,7 +2430,7 @@ struct Agreement::Seeding : std::enable_shared_from_this<Seeding> {
     if (remaining.count() == 0) return finish("the node was not seeded within the deadline");
     net::Bytes payload;
     try {
-      payload = encode(SeedMessage{space, seed, core->fingerprint});
+      payload = encode(SeedMessage{space, seed, core->current_fingerprint()});
     } catch (const std::invalid_argument& refused) {
       return finish(refused.what());
     }
@@ -3070,7 +3131,7 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
     if (met && slot == met->slot) return ReplicaSet::of(met->replicas, met->version);
     if (serving)
       if (auto known = serving(slot); !known.nodes.empty()) return known;
-    return core->table.genesis;
+    return core->current_genesis();
   }
 
   // `then` is given the set it ended on too.
@@ -3266,7 +3327,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
   ReplicaSet known(Slot at) const {
     if (serving)
       if (auto given = serving(at); !given.nodes.empty()) return given;
-    return core->table.genesis;
+    return core->current_genesis();
   }
 
   void finish(size_t i) {

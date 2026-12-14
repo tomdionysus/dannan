@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "dannan/agree/agreement.h"
+#include "dannan/agree/founding.h"
 #include "dannan/contract/hlc.h"
 #include "dannan/contract/scope.h"
 #include "dannan/contract/time_source.h"
@@ -616,6 +617,10 @@ class DANNAN_API Context {
   /// any node. Anything in the stack that can use agreement uses this, and builds no consensus of
   /// its own.
   virtual agree::Agreement& agreement() = 0;
+  /// Founding without a founder (0.16.0): found() on any node chooses the cluster's genesis record
+  /// once, and every node adopts it while it runs. A node configured with agreement_genesis takes no
+  /// part.
+  virtual agree::Founding& founding() = 0;
   /// The node's hybrid logical clock (0.9.0): one per node, shared by every hosted system, its
   /// stamps never repeated across restarts. Its ceiling is sealed only with key custody; without
   /// custody it is a durable file, so a state directory restored alone from an old copy may reissue

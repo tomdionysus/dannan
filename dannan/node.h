@@ -499,6 +499,8 @@ class DANNAN_API Node final : public Context {
   std::shared_ptr<sched::BufferPool> buffers() override { return _buffers; }
   /// As Context::agreement().
   agree::Agreement& agreement() override { return *_agreement; }
+  /// As Context::founding().
+  agree::Founding& founding() override { return *_founding; }
   /// As Context::hlc().
   contract::HlcClock& hlc() override { return *_hlc; }
   /// As Context::diagnostics().
@@ -709,6 +711,8 @@ class DANNAN_API Node final : public Context {
   std::shared_ptr<net::Fanout> _fanout;
   // Agreement: its changes in flight hold its core, never the node.
   std::unique_ptr<agree::Agreement> _agreement;
+  // Founding: declared after the agreement it adopts into, so it goes first.
+  std::unique_ptr<agree::Founding> _founding;
 
   struct Watcher {
     boost::asio::any_io_executor executor;
