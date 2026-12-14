@@ -73,7 +73,8 @@ holds no defaults or globals, and nothing in it names a clock, socket or file.
     `admin.page_default` (100), which the startup check refuses above the ceiling; a limit that is not a whole
     number from 1 is 400 `invalid`.
 
-  The cursor is opaque: base64url of the last item's sort key and id, plus a digest of the sort and filter.
+  The cursor is opaque: base64url of JSON holding the last item's sort key and id and the sort, filters and q
+  in canonical form (compared exactly; Decisions 2026-12-14).
   Sent back with different ones, it is 400 `invalid`. Because a page resumes after a key rather than at an
   offset, an item added or removed between pages neither repeats nor drops one.
 - **The fixed routes**, which a host gets by constructing `admin::Common` and `admin::DannanRoutes` in its root:
