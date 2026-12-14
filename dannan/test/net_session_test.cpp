@@ -508,6 +508,60 @@ TEST(Session, AClosedReadAfterBothRetiredIsARetirement) {
   EXPECT_EQ(pair.acceptor_closed.get(), "retired");
 }
 
+// Once this end's notice is queued, nothing follows it (0.16.0): a far end holding both notices closes without waiting,
+// so a notification written after it would meet the close ("Broken pipe") and be lost anyway. It is refused, told not
+// sent. Forced: the acceptor retires first and its notice's completion is held; the dialler's answering notice is held
+// so that it cannot close; the acceptor notifies; both are released.
+TEST(Session, NothingIsWrittenAfterThisEndsRetirementNotice) {
+  Io io;
+  std::mutex mutex;
+  std::vector<MessageType> wrote;
+  std::function<void()> acceptor_go_on;
+  std::promise<void> acceptor_holding;
+  auto acceptor_written = [&](MessageType type, std::function<void()> go_on) {
+    std::unique_lock lock(mutex);
+    wrote.push_back(type);
+    if (type != message::session_retire) {
+      lock.unlock();
+      return go_on();
+    }
+    acceptor_go_on = std::move(go_on);
+    acceptor_holding.set_value();
+  };
+  std::function<void()> dialler_go_on;
+  std::promise<void> dialler_holding;
+  auto dialler_written = [&](MessageType type, std::function<void()> go_on) {
+    if (type != message::session_retire) return go_on();
+    std::lock_guard lock(mutex);
+    dialler_go_on = std::move(go_on);
+    dialler_holding.set_value();
+  };
+  Pair pair(io, echo(), echo(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, acceptor_written, {}, dialler_written);
+  pair.acceptor->retire();
+  ASSERT_EQ(acceptor_holding.get_future().wait_for(10s), std::future_status::ready);
+  ASSERT_EQ(dialler_holding.get_future().wait_for(10s), std::future_status::ready);
+  auto told = std::make_shared<std::promise<bool>>();
+  auto sent = told->get_future();
+  pair.acceptor->notify({news_for_test, {}, {}}, FrameType::control, io.context.get_executor(), [told](bool ok) { told->set_value(ok); });
+  {
+    std::lock_guard lock(mutex);
+    acceptor_go_on();
+  }
+  ASSERT_EQ(sent.wait_for(10s), std::future_status::ready);
+  EXPECT_FALSE(sent.get());
+  {
+    std::lock_guard lock(mutex);
+    const auto notice = std::find(wrote.begin(), wrote.end(), message::session_retire);
+    ASSERT_NE(notice, wrote.end());
+    EXPECT_EQ(std::next(notice), wrote.end()) << "something was written after this end's notice";
+    dialler_go_on();
+  }
+  ASSERT_EQ(pair.dialler_closed.wait_for(10s), std::future_status::ready);
+  ASSERT_EQ(pair.acceptor_closed.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(pair.dialler_closed.get(), "retired");
+  EXPECT_EQ(pair.acceptor_closed.get(), "retired");
+}
+
 // The peer's retirement is honoured: this end stops admitting, drains its own
 // calls, and answers with its own notice.
 TEST(Session, APeersRetirementRetiresThisEndToo) {
