@@ -61,28 +61,20 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     busy, 1 failure). `AdminApi.TheDefaultBodyBoundIsOneMebibyte` failed once with EPIPE: it wrote the whole 1 MiB + 1 body
     to a server that refuses from Content-Length and closes, so whether the write or the answer came first was the
     kernel's choice. It now sends only the head; the refusal is the same code path. Suite 2147/2147 (build-2, release).
-  - Now, the fixed routes, test-first (note, "Shape", the fixed routes; contract `../tir-admin/docs/admin-api.md` lines
+  - The fixed routes, test-first (note, "Shape", the fixed routes; contract `../tir-admin/docs/admin-api.md` lines
     11-22 and 142-263). Landed 6bb1ea78: `StaticSite::answer(exchange, path, Headers extra)`, the extra fields replacing
     same-named ones on every answer (200, HEAD, 304, 404, 405, 500, streamed); its test red 6 of 6 checks on a stub,
-    StaticSite 13/13. In progress, uncommitted: `admin/common.h`/`.cpp` and `test/admin_common_test.cpp` (11 tests,
-    all 11 red on a stub, build-2), `Api::service()` added; the implementation is in, fixing its compile errors
-    (a shadowed `checks`, void returns, the cluster lambda's capture), then green, the whole suite, commit.
-    `cluster_spec()` returns by value (a function-static would be static state). Design:
-    - `admin/common.h`: `Readiness{ready, why}`, `Check{name, ok, detail}`, `ClusterMember{id, address, state, version}`,
-      `CommonOptions{cluster_id, node_id, version, manifest (json::object), module_prefix}`; `Common(options, Api&,
-      TimeSource&, std::function<Readiness()>, std::function<std::vector<Check>()>, ListSource<ClusterMember>&,
-      const http::StaticSite* module)`. Its constructor adds to the Api: `/health` and `/ready` (open), the manifest
-      (open, `Cache-Control: no-cache` set by the route; the kit's no-store covers only /api/v1, /health, /ready),
-      whoami, cluster (`{"id", items, next}` from list_query + read_page) and node (uptime_s from TimeSource since
-      construction) at `<service>:read`.
-    - The module: `Common::install(router)` adds GET/HEAD `<module_prefix>{path...}` straight on the router (not an Api
-      open route: Call's deadline would answer a second time), answered by a new overload
-      `StaticSite::answer(exchange, path, Headers extra)` adding `api.kit_headers(*exchange)` to every answer it gives;
-      the old overload stays (ABI). The module's `immutable` comes from StaticSite's `immutable_prefix`.
-    - The http server has no health route of its own (checked), so Common's are the only ones.
-    - Then `admin::DannanRoutes` (members, peers, partition, clock from Context::nodes(), paths and clock; agreement 404).
-  - Then, each test-first: the fixed
-    routes (`Common`, `DannanRoutes`), event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
+    StaticSite 13/13.
+  - Landed 61ad7e5b: `admin::Common` (`admin/common.h`/`.cpp`, `test/admin_common_test.cpp`, 11 tests, all 11 red on
+    a stub; suite 2159/2159, build-2, release). Open: /health, /ready (503 with the host's why), the manifest
+    (`Cache-Control: no-cache`); at `<service>:read` (`Api::service()` added): whoami, cluster (`cluster_spec()`, by
+    value, state sorting up, joining, leaving, down; `{"id", items, next}`), node (uptime in whole seconds on the
+    injected TimeSource, the host's checks). `Common::install(router)` serves the module straight on the router
+    through StaticSite's extra-fields overload, so the kit's CORS and Vary ride every answer. A module needs a
+    prefix starting and ending '/', and a prefix a module.
+  - Next: `admin::DannanRoutes` (members, peers, partition, clock from Context::nodes(), paths and clock; agreement
+    404; contract lines 173-263), then each test-first: event streams, OpenAPI, `TokenVerifier`, the
+    `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
