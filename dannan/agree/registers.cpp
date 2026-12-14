@@ -50,6 +50,8 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   const std::weak_ptr<Agreement::Core> core;
   const Agreement::Table table;
   const uint32_t most_moves;
+  // How long a member forwarded a compare-and-set may move nothing before the next is asked.
+  const std::chrono::milliseconds first_round;
   const identity::NodeId self;
   const std::string space;
   const contract::TimeSource* const time;
@@ -63,6 +65,7 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
         core(std::move(held)),
         table(a.table()),
         most_moves(a.tuning().registers_moves),
+        first_round(a.tuning().first_round),
         self(a.self()),
         space(std::move(s)),
         time(t),
@@ -101,6 +104,10 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   static std::string not_served(Slot slot) {
     return "this node is not in the replica set that serves slot " + std::to_string(slot) + ", which alone may change its names";
   }
+  // A transaction's: apply() is forwarded, a transaction not yet (0.16.0).
+  static std::string not_served_together(Slot slot) {
+    return not_served(slot) + "; a transaction is not forwarded to a member until 0.17.0, though apply() is";
+  }
 
   // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.
   void run(Slot slot, Try attempt, contract::TimePoint until, uint32_t moves, std::function<void(Outcome)> done) {
@@ -138,6 +145,16 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
   asio::any_io_executor executor;
   std::function<void(Outcome)> done;
   uint32_t looks = 0;
+  // apply()'s operation, forwarded to a member while this node is outside the slot's set; none for a
+  // call that is not apply()'s or is a member's on a forwarder's behalf.
+  std::optional<RegisterOp> op;
+  // The set the operation is forwarded to, the member asked, and the sets moved to since.
+  ReplicaSet forwarding;
+  size_t member = 0;
+  uint32_t reroutes = 0;
+  // A member went silent on a compare-and-set, so it may have made it; and the last member's refusal.
+  bool maybe = false;
+  std::string refused;
 
   // A call of `name`, or none, `done` told why, for a name that is Dannan's own or an Agreement gone.
   static std::shared_ptr<Call> of(const std::shared_ptr<Shared>& shared, Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor,
@@ -161,11 +178,141 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
   }
 
+  // change()'s attempt, by `fn`; false, `done` told why, for a name under the reserved prefix.
+  bool changing(Fn fn) {
+    if (is_reserved(name)) {
+      refuse("the name is under the reserved prefix");
+      return false;
+    }
+    Change change = [fn = std::move(fn)](std::span<const std::optional<Bytes>> current) {
+      // A lock is not the caller's to see: declined here, and finished or waited for.
+      if (current[0] && is_intent(*current[0])) {
+        Changed made;
+        made.decline = true;
+        return made;
+      }
+      auto made = fn(current[0]);
+      if (!made.decline && std::any_of(made.values.begin(), made.values.end(), [](const auto& value) { return value && is_intent(*value); }))
+        throw std::runtime_error("the new value is itself an intent, and would be taken for a transaction's");
+      return made;
+    };
+    attempt = [core = core, space = shared->space, slot = slot, name = name, change = std::move(change), executor = executor](
+                  const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
+      Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, change, {}, remaining, executor, std::move(next));
+    };
+    return true;
+  }
+
+  // forget()'s attempt; false as changing()'s.
+  bool forgetting() {
+    if (is_reserved(name)) {
+      refuse("the name is under the reserved prefix");
+      return false;
+    }
+    attempt = [core = core, space = shared->space, slot = slot, name = name, executor = executor](const ReplicaSet& set, std::chrono::milliseconds remaining,
+                                                                                                  std::function<void(Outcome)> next) {
+      Agreement::forget_on(core, space, slot, {name}, set.nodes, set.version, remaining, executor, std::move(next));
+    };
+    return true;
+  }
+
+  // apply()'s and a member's: `op` made, and when `forwards`, forwarded from outside the slot's set.
+  static void make(const std::shared_ptr<Shared>& shared, RegisterOp op, bool forwards, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                   std::function<void(Outcome)> done) {
+    const auto call = of(shared, op.name, deadline, std::move(executor), std::move(done));
+    if (!call) return;
+    if (!(op.kind == RegisterOp::Kind::forget ? call->forgetting() : call->changing(fn_of(op)))) return;
+    if (forwards) call->op = std::move(op);
+    call->start();
+  }
+
   void start() {
+    // Known to be outside the set: asked of a member at once, rather than refused by its acceptors first.
+    if (op) {
+      auto set = shared->serving(slot);
+      if (!set.contains(shared->self)) return forward(std::move(set));
+    }
     shared->run(slot, attempt, until, 0, [self = shared_from_this()](Outcome out) { self->answered(std::move(out)); });
   }
 
+  void forward(ReplicaSet set) {
+    forwarding = std::move(set);
+    member = 0;
+    ask();
+  }
+
+  void ask() {
+    if (member == forwarding.nodes.size()) return unforwarded();
+    const auto remaining = shared->left(until);
+    if (remaining.count() == 0) {
+      refused = "the deadline passed";
+      return unforwarded();
+    }
+    const auto to = forwarding.nodes[member];
+    ForwardMessage message{shared->space, Agreement::fingerprint_on(core), forwarding, *op, remaining};
+    // Silence ends a compare-and-set's wait on one member, and only the deadline any other's.
+    const auto silence = op->kind == RegisterOp::Kind::compare_and_set ? shared->first_round : std::chrono::milliseconds(0);
+    Agreement::call_on(core, to, net::message::agree_forward, encode(message), remaining, silence,
+                       [self = shared_from_this()](std::optional<net::Bytes> reply, Unanswered why) {
+                         asio::post(self->executor,
+                                    [self, reply = std::move(reply), why = std::move(why)]() mutable { self->heard(std::move(reply), std::move(why)); });
+                       });
+  }
+
+  void heard(std::optional<net::Bytes> reply, Unanswered why) {
+    std::optional<Outcome> out;
+    if (reply) {
+      try {
+        out = decode_forward_answer(*reply);
+      } catch (const std::exception& error) {
+        why = Unanswered{std::string("its answer could not be read: ") + error.what()};
+      }
+    }
+    if (!out) {
+      // Refused, it did nothing; silent, it may have made it, which only a compare-and-set can bear.
+      if (!why.refused && op->kind != RegisterOp::Kind::compare_and_set) return silent(why.why);
+      maybe = maybe || !why.refused;
+      refused = why.why;
+      ++member;
+      return ask();
+    }
+    // A member no longer in the set names where the slot went.
+    if (!out->committed && !out->declined && !out->unknown && out->serving) {
+      if (out->serving->version > forwarding.version) {
+        shared->learn(slot, *out->serving);
+        if (reroutes++ < shared->most_moves) return start();
+      }
+      refused = out->why;
+      ++member;
+      return ask();
+    }
+    done(std::move(*out));
+  }
+
+  // The answer of a member that went silent on a set, a clear or a forget: it may have made it, and
+  // another asked would make it again, over whatever was written between.
+  void silent(const std::string& why) {
+    Outcome out;
+    out.unknown = true;
+    out.why = "the member forwarded to went silent, so whether it took effect is unknown: " + why;
+    done(std::move(out));
+  }
+
+  void unforwarded() {
+    Outcome out;
+    if (maybe) {
+      out.unknown = true;
+      out.why = "a member forwarded to went silent, so whether it took effect is unknown, and no other made it: " + refused;
+      return done(std::move(out));
+    }
+    out.serving = forwarding;
+    out.why = Shared::not_served(slot) + ", and no member made it for this node: " + refused;
+    done(std::move(out));
+  }
+
   void answered(Outcome out) {
+    if (op && !out.committed && !out.declined && !out.unknown && out.serving && !out.serving->contains(shared->self) && reroutes++ < shared->most_moves)
+      return forward(*out.serving);
     if (out.values.empty() || !out.values[0] || !is_intent(*out.values[0])) {
       if (looks > 0 && !out.committed && !out.declined && !out.unknown) out.why = "a transaction has the name locked, as it was last read: " + out.why;
       return done(std::move(out));
@@ -279,7 +426,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
       Outcome out;
       const auto set = self->shared->serving(slot);
       if (!set.contains(self->shared->self)) out.serving = set;
-      out.why = (out.serving ? Shared::not_served(slot) : "slot " + std::to_string(slot) + " could not be read where it now is") + ": " + found.why;
+      out.why = (out.serving ? Shared::not_served_together(slot) : "slot " + std::to_string(slot) + " could not be read where it now is") + ": " + found.why;
       self->refuse(std::move(out));
     });
   }
@@ -339,7 +486,10 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
       const auto slot = parts[*txn.refused_part].slot;
       out.why += " (part " + std::to_string(*txn.refused_part) + " is slot " + std::to_string(slot) + ")";
       const auto set = shared->serving(slot);
-      if (!set.contains(shared->self)) out.serving = set;
+      if (!set.contains(shared->self)) {
+        out.serving = set;
+        out.why = Shared::not_served_together(slot) + ": " + out.why;
+      }
     }
     done(std::move(out));
   }
@@ -352,31 +502,17 @@ ReplicaSet Registers::serving(Slot slot) const { return _shared->serving(slot); 
 
 void Registers::change(Name name, Fn fn, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
   const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
-  if (!call) return;
-  if (is_reserved(call->name)) return call->refuse("the name is under the reserved prefix");
-  Change change = [fn = std::move(fn)](std::span<const std::optional<Bytes>> current) {
-    // A lock is not the caller's to see: declined here, and finished or waited for.
-    if (current[0] && is_intent(*current[0])) {
-      Changed made;
-      made.decline = true;
-      return made;
-    }
-    auto made = fn(current[0]);
-    if (!made.decline && std::any_of(made.values.begin(), made.values.end(), [](const auto& value) { return value && is_intent(*value); }))
-      throw std::runtime_error("the new value is itself an intent, and would be taken for a transaction's");
-    return made;
-  };
-  call->attempt = [core = call->core, space = _shared->space, slot = call->slot, name = call->name, change = std::move(change), executor = call->executor](
-                      const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-    Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, change, {}, remaining, executor, std::move(next));
-  };
-  call->start();
+  if (call && call->changing(std::move(fn))) call->start();
 }
 
 void Registers::apply(RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
-  if (op.kind == RegisterOp::Kind::forget) return forget(std::move(op.name), deadline, std::move(executor), std::move(done));
-  auto name = std::move(op.name);
-  change(std::move(name), fn_of(std::move(op)), deadline, std::move(executor), std::move(done));
+  Call::make(_shared, std::move(op), true, deadline, std::move(executor), std::move(done));
+}
+
+void Registers::served(const ReplicaSet& set, RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                       std::function<void(Outcome)> done) {
+  _shared->learn(slot_of(op.name, _shared->table.slots), set);
+  Call::make(_shared, std::move(op), false, deadline, std::move(executor), std::move(done));
 }
 
 void Registers::read(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
@@ -392,13 +528,7 @@ void Registers::read(Name name, std::chrono::milliseconds deadline, asio::any_io
 
 void Registers::forget(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
   const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
-  if (!call) return;
-  if (is_reserved(call->name)) return call->refuse("the name is under the reserved prefix");
-  call->attempt = [core = call->core, space = _shared->space, slot = call->slot, name = call->name, executor = call->executor](
-                      const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-    Agreement::forget_on(core, space, slot, {name}, set.nodes, set.version, remaining, executor, std::move(next));
-  };
-  call->start();
+  if (call && call->forgetting()) call->start();
 }
 
 void Registers::transact(std::vector<Name> names, Change fn, std::chrono::milliseconds deadline, asio::any_io_executor executor,

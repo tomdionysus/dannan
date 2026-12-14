@@ -3,6 +3,24 @@
 What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
+## Register forwarding, in 0.16.0 (2026-12-14, squashed from feature/register-forwarding)
+
+- Why: the coordinating session, for Manannan: a node outside a slot's set had its register changes refused, so a node
+  that joined after founding could not write.
+- What: `Registers::apply(RegisterOp)` (set, clear, compare-and-set, forget) runs here inside the set, and from outside it
+  is forwarded by `agree_forward{35}` / `agree_forward_reply{121}` (control lane, control only) to the set's members in
+  turn. A refusal moves on; silence moves on only for compare-and-set and otherwise answers `unknown`; with every member
+  refused the caller is told `serving`. A member answering with a newer set reroutes, up to `registers_moves`. The member
+  serves it as its own call (`Core::serve_forward`, `Registers::served`). `agree::Unanswered` gains `refused` (an ABI
+  change, in the CHANGELOG and upgrading.md). The forward's codecs pass over fields added later. No op-id memo: nothing
+  resends to a member. A transaction from outside a part's set is refused at once naming 0.17.0, where the forwarded
+  transaction is planned.
+- Tests: the five forwarding tests, `AForwardAndItsAnswerReadPastAFieldAddedLater` and
+  `ATransactionFromOutsideTheSetIsRefusedNamingTheVersionThatForwardsIt`, all seven seen failing on the snapshot
+  without the forwarder (2081 of 2088 there).
+- Gate: release build and suite on build-2, 2088 of 2088 (2078 before 6feb4a74's tests and these). Develop's tip
+  0b69d765 had passed hosted CI in full (run 49285888619, tsan and asan included). Hosted CI runs the sanitizers on the push.
+
 ## Option A's wedge: a request is told for at most answer_work (2026-12-14, squashed from feature/answer-work)
 
 - Why: the coordinating session found that option A as landed reported every request a session held, so a wedged handler
