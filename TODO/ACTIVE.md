@@ -51,6 +51,14 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   the node root's own admin server and a config-backed TokenStore.
 - **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
   coordinating session. Send them the hosted result for 24f7ec48 (5e1fd69e failed, which 24f7ec48 mends).
+- **In hand: the adverts** (Decisions, 2026-12-14, the advert defaults), not yet on a branch. Found so far:
+  `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
+  (node_record.cpp:91-98) and `Membership::set_advert` (membership.cpp:195-208); set only through `NodeConfig::roster_limits`,
+  no config key and no doc names them. Plan: one `max_advert_bytes` (1 MiB, keys and values summed) replacing both, the
+  count bounded by the u16 alone; `prepared()` (node.cpp:628) refuses it above `roster_limits.max_bytes`, beside the
+  must_hold checks; Fanout's interest coarsening at 1 KiB (net/fanout.h:92, `encode_interest`) becomes a setting matching
+  (iv). Tests first, from the ruling: a record of 65 adverts and one of a 1 KiB+1 value decode and set; the sum past the
+  bound refused at both; the startup refusal names both settings.
 - **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
   2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
   listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
@@ -60,8 +68,8 @@ listener, capacity's first part and Mimir's 64 MiB failure.
 - **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
   `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
-- **Then, in order:** the adverts (`max_advert_bytes`; owed to the coordinating session: the node-record advert defaults, 64
-  adverts, 256 B keys, 1 KiB values, justified as bounds no legitimate advert meets, or raised); capacity's rest, (iii) digest
+- **Then, in order:** the adverts (`max_advert_bytes`, as the coordinating session settled under Decisions, 2026-12-14:
+  1 MiB replacing `max_adverts` and `max_advert_value`, keys 256 B, Fanout's interest bound a matching setting); capacity's rest, (iii) digest
   names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
   a316b26f); the 0.16.0 guide's TimeSource lesson; Mimir's "bring a ready store current" (planned for 0.16.0; nothing waits on
   it; today Mimir pages catch_up per slot after a restart); the forge's eight branches GitHub lacks (feature/audit-batch2,
@@ -701,7 +709,8 @@ once they are on apt.
   - Advert defaults: one `max_advert_bytes` of 1 MiB replaces `max_adverts` and `max_advert_value`; the count is bounded only by the
     wire's u16; `max_advert_key` stays 256; Fanout's interest bound becomes a matching (iv) setting; the startup check refuses a
     `max_advert_bytes` above `roster_limits.max_bytes`.
-  - Admin kit note accepted with its four recommendations: SHA-256 over 32 random bytes (a high-entropy token needs no Argon2 and
+  - Admin kit note accepted with its four recommendations (the first withdrawn: the design's Q2 is SHA3-256, see
+    above): SHA-256 over 32 random bytes (a high-entropy token needs no Argon2 and
     SHA-256 holds post-quantum), per-route step-up in the kit, event streams with no deadline beyond idle, the tool named
     `dannan-admin`. The note's estimate is dropped (the maintainer's rule: no estimates). Passed to Tir Admin. The kit comes first of
     the new work.
