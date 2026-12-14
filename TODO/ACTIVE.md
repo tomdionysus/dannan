@@ -52,11 +52,13 @@ Commit and push as required.").**
      order 78's test left, a lost mover that never comes back so only one of the set the move leaves is up beside the wiped node.
      The recovery neither finishes the move nor catches up, installs nothing, and reports what it waits on ("1 of the 2 replicas
      needed answered for its names"), as founding's blocked act does. Seen red with the pager's `enough()` rule taken out.
-  3. In progress: the size-blind round (a), change 373b3a70 on feature/round-progress, building on build-3 (still to add: the
-     counter-case, an acceptor that stops moving cut off at the round; the repin note for Mimir and Manannan; the red line to the
-     coordinating session) (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
-     `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
-     (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of
+  3. The size-blind round (a), feature/round-progress, built and proven on build-3, to squash: the change 373b3a70
+     (`agree::Agreement::Call` carries `silence` apart from its deadline; the node maps it to the no-progress watch,
+     node.cpp:798-811; an ABI change for 0.16.0, repin note in docs/upgrading.md), the counter-case
+     `SimNodes.AnAcceptorThatMovesNothingIsCutOffAtTheRound`, the last test site 0513fbf8. Full suite 2054 of 2054, example 2 of
+     2. Reds (scratch edits on build-3): the round test with accept's deadline back to `round()`: "not committed within the
+     deadline", 10000 vs 10000; the counter-case with the node ignoring `silence`: 10000 vs 1250 ms. Left: the red line to the
+     coordinating session, squash, COMPLETED.md. Then the 20 s TSan deadline of
      `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
   4a. Founding without a founder, live and across a rolling upgrade (section "0.16.0: founding without a founder" below; the
      maintainer's ruling of 2026-12-14).
