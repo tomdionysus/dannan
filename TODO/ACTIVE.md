@@ -57,6 +57,11 @@ Commit and push as required.").**
   abandoned). TSan: 96.6 s with the waits raised; a 20 s first round still fails. Recommended to the coordinating session: (a) the round
   bounds an acceptor's silence, the call's no-progress watch ends an accept still sending; or (b) the round grows with the payload.
   The test's 20 s under TSan is a second question once that is settled. The check and docs failures are mended (COMPLETED.md).
+  Correction sent: (a) changes `agree::Agreement::Call` (its deadline is the transport's hard deadline, node.cpp:804), an ABI change
+  for 0.16.0; (b) stays in agreement.cpp and is ABI-safe. Shown red on feature/round-progress (7afb6706):
+  `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`, a 6 MB value on a 1000 B/ms link (6 s a leg) not committed within 10 s; with
+  first_round 8 s it commits in 6052 ms, so the round is the cause. The sim network gained `bytes_per_ms` (zero by default; the 121
+  sim tests unchanged) and a no-progress watch from the request's end. Nothing in agreement until (a) or (b) is chosen.
 - **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
   whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
   deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
