@@ -58,23 +58,8 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   session for Mimir.
 - **Landed: a progress report is told as of its writing, and the names deadline test forced** (COMPLETED.md,
   2026-12-14), suite 2220. Told to the coordinating session with both runs.
-- **In hand: nothing is written after this end's retire notice, on `feature/notify-after-retire`** (rulings in
-  Decisions, 2026-12-14; one squash, then A, B, C). In the tree, built nowhere yet:
-  - notify refused after the notice (debug "notification refused: this end's retire notice is queued"); cancel and
-    promote write nothing for a call no longer pending (session.cpp). Tests NothingIsWrittenAfterThisEndsRetirementNotice,
-    NoTransferControlIsWrittenForACallAlreadyAnswered. build/mutant/notice/session.red.cpp is the unfixed session.cpp.
-  - The half-close: SessionOptions::retire_linger (net::default_dead_after, which ClientOptions::dead_after now takes)
-    and on_eof (test hook, read_ended); SessionLimits::retire_linger optional (client: value_or dead_after; server: if
-    set; node prepared(): dead_after; cluster.retire_linger_ms, docs/config.md); TransportTraffic::retire_lingers_cut;
-    settle() shuts the send side and arms _linger instead of closing; linger_ended counts and closes "retired";
-    write_next writes nothing once _send_shut; mark_closed cancels the linger.
-  - Written, unbuilt: the settings test (cluster.retire_linger_ms, config_node_settings_test.cpp:333); Pair takes
-    acceptor_eof and each end's linger; tests ACancelCrossingTheLastReplyMeetsNoClosedReader,
-    APeerThatNeverClosesIsCutAtTheLinger, ACancelStillFreesAWedgedHandlerFromRetirement (a guard, green on the old
-    code), AnOutrightEndAndALingeringEndRetireTogether. build/mutant/notice/session.red.cpp now undoes all three fixes;
-    session.green.cpp is the tree's. Next: red, green, suite, gates; CHANGELOG; squash; report the audit list and
-    results (TLS: none on peer sessions, raw sealed frames).
-  - Cores queued in background (claim-board wait, 2 cores): when they come, build and run; release at once after.
+- **Landed: nothing is written after this end's retire notice, and a retirement half-closes** (COMPLETED.md,
+  2026-12-14), suite 2226. Told to the coordinating session with the audit list.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
   in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same

@@ -194,6 +194,14 @@
   until another thread has watched the stepped clock, or read it, that many times, and say whether it did. A test steps the
   clock once a component is waiting on it, with no sleep and no wrapper of its own (Mimir's ask).
 
+- Fixed, a peer session writes nothing after its own retirement notice. `notify` once the notice is queued gives
+  `sent(false)` and logs why at debug; `cancel` and `promote` of a call already answered write no `cancel_transfer`
+  or `promote_foreground`. A finished retirement now shuts only its send side and closes on the peer's own close,
+  so a write the peer made before reading this end's last word meets an open reader rather than "Broken pipe".
+  The wait has a deadline, `cluster.retire_linger_ms` (default `cluster.dead_after_ms`; 0 closes outright as
+  before), past which the session closes "retired" and counts `TransportTraffic::retire_lingers_cut`. The wire is
+  unchanged: a 0.15 end, which closes outright, retires cleanly against a lingering one in either order.
+
 # Current release
 
 ## 0.15.0: crypto behind ports, post-quantum by default
