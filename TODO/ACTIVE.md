@@ -76,14 +76,20 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     `<service>:read`; agreement unserved (the Api's 404). Red 6/6 on a stub, suite 2165/2165 on build-2. A
     limit=50 assertion on /api/v1/cluster (c0ceef55) answers the contract clarification relayed 2026-12-14: the
     kit paged that route from 61ad7e5b, so it could not be red.
-  - Event streams (31c3903a). Finding: the core's idle (no progress either way) closed a quiet but healthy stream at
-    `stream_idle`, against the note ("how long a write may wait for a client that takes nothing"); and `Call::end()`
-    at expiry wrote the end across a handler's write in flight (the core takes one write at a time). Fixed in `Call`:
-    a write queue (pieces and the end, one at a time) and an SSE comment `:\n\n` each third of `stream_idle`, queued
-    whenever nothing is waiting. Tests: AQuietStreamIsKeptByCommentsPastItsIdle,
-    AStreamWhoseClientTakesNothingEndsAtItsIdle, TheCredentialsExpiryEndsAStreamAfterItsWriteInFlight, and the expiry
-    test's comment at 20 s. Red before (two failed, the in-flight test hung); suite 2168/2168 on build-2. The
-    coordinating session has been told.
+  - Event streams: 31c3903a landed a write queue and an SSE comment heartbeat. The coordinating session accepted
+    the queue (the end at expiry no longer crosses a write in flight) and refused the heartbeat ("Remove the
+    keepalive and fix the real problem"). In progress, uncommitted: the core fix by their ruling (Decisions,
+    2026-12-14). Done in the working tree: `http::RouteOptions::idle` is the wire bound (runs only while a read or
+    a write is pending, progress per write_some), the new `handler_idle` (none: `idle`; 0: off) bounds an exchange
+    held with nothing pending; the server.h docs; the kit's heartbeat removed, `Api::core_options` turns the
+    handler bound off for streams, `Call::begin` queues the head as the first write. Still to do: the body reads
+    per read_some and the 100/101 writes counted pending (server.cpp `read_body`, `continue_then`, `upgrade`);
+    core tests on SteppedTime in http_server_test.cpp (quiet stream outlives idle; stalled client closes at idle;
+    a slow client taking one large piece is not closed; a held exchange ends at its handler bound on a default
+    route, red with the bound removed); the kit tests back to no comments (quiet test, the expiry test's body
+    "data: 1\n\n"), a write right after begin; `Client::answer()` in admin_api_test bounded (10 s, ADD_FAILURE)
+    so a red is a failure, not a hang; red then green on build-2; suite; CHANGELOG and upgrading.md (both
+    bounds, the default keeps the old behaviour); commit; tell the coordinating session.
   - Next, each test-first: OpenAPI (in hand), `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
     session with the contract questions below.
@@ -584,10 +590,13 @@ once they are on apt.
 
 ## Decisions
 
-- 2026-12-14: an event stream is kept by an SSE comment line each third of `stream_idle` while nothing else is
-  written, so the idle closes only a stream whose client takes nothing, as the note agreed; the alternative, an
-  Exchange abort and a per-write timer, needed a new core call and still left a gone client unseen on a quiet stream.
-
+- 2026-12-14 (the coordinating session's ruling): the core has two named bounds. `idle` is the wire bound for every
+  route: it runs only while a read or a write is pending, with progress counted per write_some, so a quiet stream
+  is never closed and a slow but live client is never cut mid-piece. `handler_idle` bounds an exchange held with
+  nothing pending; unset it equals `idle`, so existing routes keep their stall protection with no code change, and
+  stream routes set it to 0. Reason: a keepalive comment hid the core's fault ("Remove the keepalive and fix the
+  real problem"), and making `idle` wire-only alone would silently take stall protection away from Ilmarinen,
+  Mimir, Manannan and Aonbharr. Supersedes the heartbeat decision of the same day.
 - 2026-12-14: a member's vote reaches the kit through a new non-virtual `Node::votes()`, wired by the root as a
   function, not a new `Nodes` method: the vote is in Node's agreed roster alone, and a pure virtual on `Nodes`
   would break every hosted system's fake. `offset_bound_ms` comes in as a constructor argument, the host's own
