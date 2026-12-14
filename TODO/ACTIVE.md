@@ -61,12 +61,21 @@ listener, capacity's first part and Mimir's 64 MiB failure.
     busy, 1 failure). `AdminApi.TheDefaultBodyBoundIsOneMebibyte` failed once with EPIPE: it wrote the whole 1 MiB + 1 body
     to a server that refuses from Content-Length and closes, so whether the write or the answer came first was the
     kernel's choice. It now sends only the head; the refusal is the same code path. Suite 2147/2147 (build-2, release).
-  - Next, the fixed routes (note, "The fixed routes"; contract `../tir-admin/docs/admin-api.md` lines 11-22 and
-    142-263): `admin::Common` (health, ready from `std::function<Readiness()>`, the manifest `no-cache`, the module
-    through StaticSite with the Api's CORS, whoami, cluster, node with uptime from TimeSource) and
-    `admin::DannanRoutes` (members, peers, partition, clock; agreement 404). Open design point: StaticSite::answer
-    writes its own response, so the module needs the kit's CORS headers added another way (an Api helper giving
-    kit_headers to a wrapped answer, or a StaticSite option for extra headers); read http::Exchange first.
+  - Now, the fixed routes, test-first (note, "Shape", the fixed routes; contract `../tir-admin/docs/admin-api.md` lines
+    11-22 and 142-263). Design reached (no code yet):
+    - `admin/common.h`: `Readiness{ready, why}`, `Check{name, ok, detail}`, `ClusterMember{id, address, state, version}`,
+      `CommonOptions{cluster_id, node_id, version, manifest (json::object), module_prefix}`; `Common(options, Api&,
+      TimeSource&, std::function<Readiness()>, std::function<std::vector<Check>()>, ListSource<ClusterMember>&,
+      const http::StaticSite* module)`. Its constructor adds to the Api: `/health` and `/ready` (open), the manifest
+      (open, `Cache-Control: no-cache` set by the route; the kit's no-store covers only /api/v1, /health, /ready),
+      whoami, cluster (`{"id", items, next}` from list_query + read_page) and node (uptime_s from TimeSource since
+      construction) at `<service>:read`.
+    - The module: `Common::install(router)` adds GET/HEAD `<module_prefix>{path...}` straight on the router (not an Api
+      open route: Call's deadline would answer a second time), answered by a new overload
+      `StaticSite::answer(exchange, path, Headers extra)` adding `api.kit_headers(*exchange)` to every answer it gives;
+      the old overload stays (ABI). The module's `immutable` comes from StaticSite's `immutable_prefix`.
+    - The http server has no health route of its own (checked), so Common's are the only ones.
+    - Then `admin::DannanRoutes` (members, peers, partition, clock from Context::nodes(), paths and clock; agreement 404).
   - Then, each test-first: the fixed
     routes (`Common`, `DannanRoutes`), event streams, OpenAPI, `TokenVerifier`, the `dannan-admin token` tool. Then land:
     merge develop, full suite and examples, CHANGELOG, a guide page, upgrading.md, squash onto develop, tell the coordinating
@@ -567,6 +576,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The kit's module is served straight on the router with the kit's headers, not as an Api open route** (2026-12-14):
+  a StaticSite answer bypasses Call, whose deadline would then answer a second time; a `StaticSite::answer` overload
+  taking extra headers carries CORS and Vary, the existing overload kept for the ABI.
 
 - 2026-12-14: **A list's cursor carries its sort, filters and q as canonical JSON text, not a digest of them.** Exact
   comparison has no collisions and needs no hash port in the list code; JSON quoting keeps a value holding `&` or `,`
