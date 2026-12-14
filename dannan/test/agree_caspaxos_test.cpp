@@ -1979,7 +1979,8 @@ TEST(AgreementWire, EveryMessageRoundTrips) {
 
   // A page of names, its record settled, pending, or none.
   for (const bool pending : {false, true}) {
-    const auto page = decode_names_answer(encode(NamesAnswer{std::nullopt, four, pending, {bytes("a"), binary}, {ballot(1, 1), Ballot{}}, {1, 0}, true}));
+    const auto page =
+        decode_names_answer(encode(NamesAnswer{std::nullopt, four, pending, std::nullopt, {bytes("a"), binary}, {ballot(1, 1), Ballot{}}, {1, 0}, true}));
     EXPECT_FALSE(page.refused);
     EXPECT_EQ(page.served, four);
     EXPECT_EQ(page.pending, pending);
@@ -2018,6 +2019,7 @@ TEST(AgreementWire, EveryMessageRoundTrips) {
 // Named order 78: a names page with a pending move carries the set it leaves, after `more`, so an
 // answer with none is byte for byte what a 0.15.0 node writes and reads.
 TEST(AgreementWire, ANamesPageCarriesTheSetAPendingMoveLeaves) {
+  const auto four = ReplicaSet::of({node(1), node(2), node(3), node(4)}, 2);
   NamesAnswer moving;
   moving.served = four;
   moving.pending = true;
