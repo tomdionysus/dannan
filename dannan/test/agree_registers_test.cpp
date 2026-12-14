@@ -1361,9 +1361,9 @@ struct Alone {
       : store(std::make_shared<MemoryStore>(io.get_executor(), ready)),
         agreement(
             io.get_executor(), node(1), node(9), Agreement::Table{1, std::move(genesis)},
-            [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
+            [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
                    std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
-              asked.push_back({to, type, std::move(payload), deadline, std::move(done)});
+              asked.push_back({to, type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done)});
             },
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
             [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, {}, {}, patient()) {
