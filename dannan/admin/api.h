@@ -121,6 +121,16 @@ struct DANNAN_API ApiOptions {
   uint64_t body_bytes = 1024 * 1024;
   /// How long an event stream's write may wait for a client that takes nothing.
   std::chrono::milliseconds stream_idle{60000};
+  /// The most items a list's page holds, whatever `limit` asks. It bounds a page, never a list.
+  size_t page_ceiling = 1000;
+  /// A list's page when the request names no `limit`; from 1 to the ceiling.
+  size_t page_default = 100;
+};
+
+/// A list's page sizes, from ApiOptions.
+struct DANNAN_API Paging {
+  size_t ceiling = 1000;  ///< ApiOptions::page_ceiling
+  size_t page = 100;      ///< ApiOptions::page_default
 };
 
 /// One route's own settings.
@@ -146,8 +156,8 @@ class Api;
 class DANNAN_API Call : public std::enable_shared_from_this<Call> {
  public:
   /// Made by the Api.
-  Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, uint64_t body_bytes, http::Headers kit_headers,
-       boost::asio::any_io_executor executor);
+  Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, uint64_t body_bytes, Paging paging,
+       http::Headers kit_headers, boost::asio::any_io_executor executor);
   /// Cancels its waits.
   ~Call();
   /// Not copyable.
@@ -159,6 +169,10 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   const std::shared_ptr<http::Exchange>& exchange() const noexcept { return _exchange; }
   /// Who called.
   const Principal& principal() const noexcept { return _principal; }
+  /// The list page sizes (admin::page reads them).
+  const Paging& paging() const noexcept { return _paging; }
+  /// The executor the kit posts to; a handler's own completions may go there.
+  const boost::asio::any_io_executor& executor() const noexcept { return _executor; }
 
   /// Answers with JSON, `headers` (an ETag, say) added to the kit's. False when already answered.
   bool respond(http::Status status, const json::value& body, http::Headers headers = {});
@@ -210,6 +224,7 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   const Principal _principal;
   const std::optional<uint64_t> _expires_unix_ms;
   const uint64_t _body_bytes;
+  const Paging _paging;
   const http::Headers _kit_headers;
   const boost::asio::any_io_executor _executor;
   std::atomic<bool> _answered{false};
@@ -247,6 +262,7 @@ using Handler = std::function<void(std::shared_ptr<Call>)>;
 class DANNAN_API Api {
  public:
   /// `verifier`, `time` and `wall` outlive the Api and every call it makes.
+  /// @throws std::invalid_argument when page_default is 0 or above page_ceiling.
   Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& time, const contract::WallClock& wall, boost::asio::any_io_executor executor,
       status::ScopedLogger logger);
 

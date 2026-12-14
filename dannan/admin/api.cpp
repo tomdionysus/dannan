@@ -115,12 +115,13 @@ std::string etag_of(const crypto::Hash& hash, std::span<const uint8_t> bytes) {
 
 // --- Call ----------------------------------------------------------------------
 
-Call::Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, uint64_t body_bytes,
+Call::Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, uint64_t body_bytes, Paging paging,
            http::Headers kit_headers, boost::asio::any_io_executor executor)
     : _exchange(std::move(exchange)),
       _principal(std::move(principal)),
       _expires_unix_ms(expires_unix_ms),
       _body_bytes(body_bytes),
+      _paging(paging),
       _kit_headers(std::move(kit_headers)),
       _executor(std::move(executor)) {}
 
@@ -285,7 +286,11 @@ bool Call::if_match(const std::string& current) {
 
 Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& time, const contract::WallClock& wall, boost::asio::any_io_executor executor,
          status::ScopedLogger logger)
-    : _options(std::move(options)), _verifier(verifier), _time(time), _wall(wall), _executor(std::move(executor)), _logger(std::move(logger)) {}
+    : _options(std::move(options)), _verifier(verifier), _time(time), _wall(wall), _executor(std::move(executor)), _logger(std::move(logger)) {
+  if (_options.page_default == 0 || _options.page_default > _options.page_ceiling)
+    throw std::invalid_argument("admin.page_default must be from 1 to admin.page_ceiling (" + std::to_string(_options.page_ceiling) + "), not " +
+                                std::to_string(_options.page_default));
+}
 
 void Api::add(http::Verb method, std::string pattern, std::string scope, Handler handler, RouteOptions options) {
   if (scope.empty()) throw std::invalid_argument("admin: a route needs a scope: " + pattern);
@@ -439,7 +444,7 @@ void Api::checked(size_t index, std::shared_ptr<http::Exchange> exchange, Verdic
   }
   auto headers = kit_headers(*exchange);
   auto call = std::make_shared<Call>(std::move(exchange), principal, verdict.expires_unix_ms, route.options.body_bytes.value_or(_options.body_bytes),
-                                     std::move(headers), _executor);
+                                     Paging{_options.page_ceiling, _options.page_default}, std::move(headers), _executor);
   call->arm(_time, _wall, route.options.deadline.value_or(_options.deadline), route.options.stream);
   try {
     route.handler(call);
