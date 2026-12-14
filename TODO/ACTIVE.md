@@ -71,11 +71,10 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   Bounds::count, and the guarantee stated in agreement.h and proved by forced interleaving: once a change's done is
   posted, no accept of it reaches a majority after a later change of the same name from the same node has committed.
   C, transact's fn is never called after done is posted or the facade is destroyed. 0.17.0: D, widen in place
-  (TxnChanged::more); E, grouping the acceptor queue (wait for Mimir's M4 measurement). **Before starting A: tell
-  the coordinating session whether A or B changes the wire or store format and so moves 0.16.0's compatibility notes.**
-- **Hosted CI on 24f7ec48 (run 49362524056) failed only in deb**, not yet told to the coordinating session: x86-64
-  lintian `extended-description-line-too-long` (dannan-tools, line 7 of its description in debian/control);
-  arm64, Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478), the acceptor closed
+  (TxnChanged::more); E, grouping the acceptor queue (wait for Mimir's M4 measurement). Told whether A or B moves
+  the compatibility notes; ruled (Decisions, 2026-12-14).
+- **Hosted CI on 24f7ec48 (run 49362524056) failed only in deb**, told: x86-64 lintian mended on develop (e71eb207);
+  next after names() (Decisions, 2026-12-14), Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478), the acceptor closed
   "Broken pipe" rather than "retired", a real-socket race of the kind the next test there records; needs a
   deterministic proof before a fix. The design:
   - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
@@ -609,6 +608,18 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Mimir's asks, rulings of the coordinating session (2026-12-14).** A guarded change is gated before proposing:
+  refused at the proposer unless every acceptor of the set advertises the guard capability. Refusing on an answer
+  lacking the guard verdict is unsafe, as a 0.15.0 acceptor may already have accepted it unchecked and the round
+  commit first. Tests: a set with one 0.15.0-shaped acceptor refused before any prepare is sent; an unguarded change
+  byte-identical. AppliedWindow's encoding is the caller's at construction, 0.15.0's the default in 0.16.0, both
+  decoded for ever; the notes say a cluster turns the new one on only once every node is on 0.16.0. Test a 0.16.0
+  node reading a 0.15.0 window, and a new encoding refused by name by an old decoder. C noted.
+- **Session.RetiringAdmitsNothingNewAndClosesOnceDrained (the coordinating session, 2026-12-14):** after names(), a
+  deterministic test then the fix; both that test and the next one in net_session_test.cpp get their cause found
+  and forced, with no tolerance of "Broken pipe" in either. Fixed before 0.16.0 is tagged, and develop's hosted CI
+  green again. e71eb207 (the lintian wrap) accepted.
 
 - **2026-12-14: a forwarded register operation carries its slot.** With a caller's slot function the member's own
   facade, made for the forward, is a default one and would place the name by slot_of, in the wrong slot. So the
