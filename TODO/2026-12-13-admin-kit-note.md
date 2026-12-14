@@ -23,8 +23,8 @@ holds no defaults or globals, and nothing in it names a clock, socket or file.
   OIDC adapter in Lugh's own package; a project's own login (Manannan's password, AthenaSIP's sessions) as
   further adapters.
 - **`admin::TokenVerifier`** (Dannan's minimal adapter, for programs only and never typed into a page): tokens
-  are configured on the node as `admin.tokens: [{subject, name, sha256, scopes}]`. A token is 32 random bytes
-  (base64url), so a plain SHA-256 is enough: it is a key, not a password, and nothing guessable needs a slow
+  are configured on the node as `admin.tokens: [{subject, name, sha3_256, scopes}]`. A token is 32 random bytes
+  (base64url), so a plain SHA3-256 (the 0.16.0 design, Q2) is enough: it is a key, not a password, and nothing guessable needs a slow
   hash. Lookup compares in constant time. The token list is re-read on the node's config reload. A tool,
   `dannan-admin token`, prints a new token once together with the config line holding its hash. No RSA
   anywhere.
@@ -135,8 +135,8 @@ holds no defaults or globals, and nothing in it names a clock, socket or file.
 
 ## Settled (2026-12-14)
 
-1. **The token hash:** SHA-256 over 32 random bytes. A high-entropy token needs no slow hash, and SHA-256 holds
-   post-quantum.
+1. **The token hash:** SHA3-256 over 32 random bytes, as the 0.16.0 design's Q2 approved. This note first said SHA-256
+   without naming Q2; that was drift, mended 2026-12-14 (ACTIVE.md, Decisions). A high-entropy token needs no slow hash.
 2. **Step-up:** per route in the kit, with acr_values and max_age as above.
 3. **Event streams:** the same CORS and auth, ended with the credential, and no deadline beyond idle.
 4. **The tool's name:** `dannan-admin`.

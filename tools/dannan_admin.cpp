@@ -6,7 +6,7 @@
 //
 
 // dannan-admin token <subject> [--name NAME] [--scope SCOPE]...: a new bearer token for a program, printed
-// once, and the admin.tokens entry that holds its SHA-256. The root: the entropy and the hash are made here.
+// once, and the admin.tokens entry that holds its SHA3-256. The root: the entropy and the hash are made here.
 
 #include <iostream>
 #include <optional>
@@ -45,9 +45,9 @@ int main(int argc, char** argv) {
   }
   if (subject.empty()) return usage();
   dannan::crypto::openssl::SystemEntropy entropy;
-  const dannan::crypto::openssl::EvpHash sha256(dannan::crypto::algorithm::sha256);
+  const dannan::crypto::openssl::EvpHash sha3_256(dannan::crypto::algorithm::sha3_256);
   try {
-    const auto made = dannan::admin::make_token(entropy, sha256, subject, name, scopes);
+    const auto made = dannan::admin::make_token(entropy, sha3_256, subject, name, scopes);
     std::cout << made.text << "\n" << made.line << "\n";
     return 0;
   } catch (const std::exception& error) {

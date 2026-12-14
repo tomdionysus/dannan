@@ -14,7 +14,8 @@ left green. `ACTIVE.md` is the plan and this is the record.
   made from the routes as added (OpenAPI 3.1 with `x-tir-*`). Lists (`lists.h`, `list_schema.h`): sort, filter, `q`
   and a cursor carrying its query's shape, over any `ListSource`, `VectorSource` for items held. `Common`: /health,
   /ready, the manifest and module, whoami, cluster and node. `DannanRoutes`: members, peers, partition and clock.
-  `TokenVerifier` over a `TokenStore` port (`admin.tokens`, SHA-256 digests compared in constant time, `reload()`
+  `TokenVerifier` over a `TokenStore` port (`admin.tokens`, SHA3-256 digests compared in constant time; it landed with SHA-256, a drift from the design's Q2
+  mended in the next entry, `reload()`
   keeping the tokens in force on a refusal) and `dannan-admin token`. On the way: `StaticSite::answer(exchange, path,
   extra)`, `Node::votes()`, and the http core's two idle bounds (`RouteOptions::idle` the wire, `handler_idle` an
   exchange held with nothing pending), by the coordinating session's ruling against an SSE keepalive.
