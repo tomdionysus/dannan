@@ -84,7 +84,8 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
 
   void listen() override;
   // Health pings on every route each `ping_every`, as the real client sends them: a peer that
-  // answers is seen, whatever membership's own exchanges are waiting on.
+  // answers is seen, whatever membership's own exchanges are waiting on, and a route whose ping
+  // goes unanswered for `dead_after` is closed.
   void start() override { ping_later(); }
   uint16_t bound_port() const override;
   void stop_serving() override { _serving = false; }
@@ -131,10 +132,7 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
   // A request or notification from `from`, delivered: served as the server would, its reply
   // (none for a notification) told through `reply`.
   void serve(const membership::NodeRecord& from, sched::FrameType frame, net::Message request, std::function<void(net::Message)> reply);
-  void heard(const membership::NodeRecord& from) {
-    _routes.insert(from.id);
-    if (_hooks.heard) _hooks.heard(from);
-  }
+  void heard(const membership::NodeRecord& from);
 
  private:
   void ping_later();
@@ -152,6 +150,8 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
   bool _serving = false;
   bool _calling = true;
   std::set<identity::NodeId> _routes;
+  // When each peer was last heard from, in the world's time: a route closes only on silence.
+  std::map<identity::NodeId, uint64_t> _heard_at;
   // This node's record per peer, as each session's handshake carried it (sent_as()).
   std::map<size_t, membership::NodeRecord> _sent_as;
 };
@@ -170,6 +170,9 @@ class SimNetwork {
   NetworkFaults& faults() noexcept { return _faults; }
   // How often each transport pings its routes: the nodes' heartbeat.
   uint64_t ping_every_ms = 100;
+  // How long a ping may go unanswered before its route is closed, as the real client's health pass
+  // closes a route whose probe misses its deadline: the nodes' dead_after.
+  uint64_t dead_after_ms = 2000;
 
   // The port node `index` listens on; its transport, made by the node through NodeConfig.
   static uint16_t port_of(size_t index) noexcept { return static_cast<uint16_t>(20000 + index); }
@@ -406,6 +409,12 @@ inline std::shared_ptr<net::CallHandle> SimTransport::call(const net::Endpoint& 
   return place(_network.index_of(endpoint.port), type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch));
 }
 
+inline void SimTransport::heard(const membership::NodeRecord& from) {
+  _routes.insert(from.id);
+  _heard_at[from.id] = _network.world().now_ms();
+  if (_hooks.heard) _hooks.heard(from);
+}
+
 inline void SimTransport::ping_later() {
   const std::weak_ptr<SimTransport> self = weak_from_this();
   _network.world().after(_network.ping_every_ms, [self] {
@@ -414,8 +423,15 @@ inline void SimTransport::ping_later() {
     for (const auto& peer : std::vector<identity::NodeId>(me->_routes.begin(), me->_routes.end()))
       if (const auto to = me->_network.index_of(peer))
         (void)me->place(
-            to, net::message::ping, {}, sched::FrameType::control, me->_network.world().io.get_executor(), [](net::CallOutcome) {},
-            std::chrono::milliseconds(0));
+            to, net::message::ping, {}, sched::FrameType::control, me->_network.world().io.get_executor(),
+            [self, peer, sent = me->_network.world().now_ms()](net::CallOutcome outcome) {
+              // A message the world drops at random is no dead route: closed only when nothing came from the peer since the ping.
+              const auto still = self.lock();
+              if (!still || outcome.reply) return;
+              if (const auto heard = still->_heard_at.find(peer); heard == still->_heard_at.end() || heard->second < sent)
+                still->close_route(peer, net::Lane::control, outcome.failure);
+            },
+            std::chrono::milliseconds(me->_network.dead_after_ms));
     me->ping_later();
   });
 }
@@ -519,7 +535,7 @@ class SimNodes {
     out.inbound = reach::Inbound::yes;
     out.path_class = membership::PathClass::public_path;
     out.heartbeat = std::chrono::milliseconds(100);
-    out.dead_after = std::chrono::milliseconds(2000);
+    out.dead_after = std::chrono::milliseconds(_network.dead_after_ms);
     out.telemetry_interval = std::chrono::milliseconds(500);
     out.connect_timeout = std::chrono::milliseconds(1000);
     out.version = "0.9.0-sim";
