@@ -38,58 +38,29 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 **In progress, 2026-12-13 (the maintainer: "Continue autonomously, until you need me. Ask interactive questions when you need to.
 Commit and push as required.").**
-- **Next, in order (all answered 2026-12-14, Decisions):** (1) done: the kit note revised (d9714df9) and the D3 note with
-  Aonbharr's four additions (a316b26f), both sent to the coordinating session; (2) order 120 (new test red, then line 1121); (3) order 78 (a); (4) the size-blind round (a), on
-  feature/round-progress, then the 20 s TSan deadline checked on the hosted runner; (5) order 114's two follow-ups (parallel exchanges
-  under a setting; gossip back-dates `seen`); (6) the admin kit; (7) the adverts; (8) (iii); (9) (i) then (ii); (10) (iv); (11) D3;
-  the guide's TimeSource lesson with the 0.16.0 docs. Asked: whether founding without a founder (stack item 4) joins 0.16.0, for
-  Manannan, which meanwhile uses a configured genesis set.
-- **Order 78, shown red (2026-12-14):** `Recovery.ASecondMoveLeftUnfinishedIsFinished` on feature/order-78 (9b1bfdbd) fails on the code
-  as it is: "slot 0 was not caught up: not committed within the deadline". Cause: `gather()` (agreement.cpp:2013) skips a pending move
-  to a set without this node meaning to catch up "under the set it leaves", but the agree_names answer carries only a bool `pending`,
-  not that set, so `serving()` falls to genesis and the refusal's `pending_from` is never the set asked (caspaxos.cpp:609-610).
-  Asked the coordinating session: (a, recommended) the names answer carries the pending set and `gather()` holds the set left, a wire
-  change for 0.16.0; or (b) the recovery catches up under a refusal's `pending_from` when it holds this node. Waiting on that answer.
-- **Order 120, asked (2026-12-14):** the decided-loss rule of `test/fixtures/sim/durability.h:59-69` (a majority of the killed unsynced)
-  is stricter than the contract (`contract/ack_level.h:32`: a majority losing power together). Proposed: one kill of at least a majority
-  after the write, at least 2m - n of them unsynced since the answer. It flips `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121
-  (sim_agreement_test.cpp), so the coordinating session was asked before anything changes. Waiting on that answer.
-- **Hosted CI's tsan failure, read and reported, nothing changed:** `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` fails under
-  TSan from a size-blind round. An accept's wait is `round()` (agreement.cpp:961), 250 ms doubled per attempt whatever the value's
-  size; an accept that takes longer is abandoned and sent again whole. Release on build-3: 64 MiB in 4024 ms (rounds 250+500+1000+2000
-  abandoned). TSan: 96.6 s with the waits raised; a 20 s first round still fails. Recommended to the coordinating session: (a) the round
-  bounds an acceptor's silence, the call's no-progress watch ends an accept still sending; or (b) the round grows with the payload.
-  The test's 20 s under TSan is a second question once that is settled. The check and docs failures are mended (COMPLETED.md).
-  Correction sent: (a) changes `agree::Agreement::Call` (its deadline is the transport's hard deadline, node.cpp:804), an ABI change
-  for 0.16.0; (b) stays in agreement.cpp and is ABI-safe. Shown red on feature/round-progress (7afb6706):
-  `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`, a 6 MB value on a 1000 B/ms link (6 s a leg) not committed within 10 s; with
-  first_round 8 s it commits in 6052 ms, so the round is the cause. The sim network gained `bytes_per_ms` (zero by default; the 121
-  sim tests unchanged) and a no-progress watch from the request's end. Nothing in agreement until (a) or (b) is chosen.
-- **Mimir's 64 MiB failure: proven and landed** (d614ba65, COMPLETED.md; suite 2045 of 2045). Mimir was told and asked
-  whether one try can pass 5 s: told one deadline per value, the whole test about 4.5 s on build-3, so Mimir makes its per-try
-  deadline grow with size (Mimir's own change); the version is 0.16.0, the tag waiting on the coordinating session.
-  Capacity's rest, (i) to (iv), waits on the answers below. 0.15.0, item 4 and capacity's first part are in COMPLETED.md.
-- **Capacity design questions sent to the coordinating session (2026-12-13, about 20:10Z), answers awaited:** (iii) digest names,
-  mapped in Agreement under the reserved prefix (recommended) or in Registers only, and whether listings show the digest form; (i)
-  piece registers, [`2026-12-13-piece-registers.md`](2026-12-13-piece-registers.md), owned pieces rather than shared content
-  (recommended) and a 1 h grace. (ii) waits on (i): a 512 MiB value needs accepts that no longer carry values whole.
-- **D3's design note was sent** (2026-12-13, [`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md)); D3 is built
-  after the admin kit unless the coordinating session says D3 first while the kit waits.
-- **(2) The HTTP handler guard landed** (44b496af, COMPLETED.md, 2013 of 2013 green on build-2); the coordinating session was told
-  (Ilmarinen, Mimir, Manannan and Aonbharr were waiting on it).
-- **The node-record advert judgement was sent to the coordinating session** (2026-12-13, 19:30Z), and its answer is awaited.
-  The 64-advert count fails the rule: fanout puts one advert per channel (`dannan.ch.<channel>`, fanout.cpp:58), and
-  Membership::advertise throws past 64 (membership.cpp:204), so a node's 65th channel fails at a user. The 1 KiB value
-  never fails anyone (the interest coarsens to "everything" past 1 KiB, fanout.cpp:64). The 256 B key passes: the
-  longest key in use is 74 B. Recommended: one byte bound, max_advert_bytes (keys and values summed, 1 MiB, refused
-  above roster_limits.max_bytes at startup), replacing max_adverts and max_advert_value; the key bound kept; fanout's
-  interest bound raised with (iv). Alternative: the count raised to 65535. It changes the API, so it ships in 0.16.0.
-- **The admin kit design note (4) was sent to the coordinating session** (2026-12-13, 19:45Z; asked to copy it to Tir Admin):
-  [`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md). Its answer is awaited, including its four open questions:
-  the token hash (SHA-256 recommended), per-route assurance, event streams, and the tool's name. Nothing is built before then.
-- **0.16.0's order (agreed with the coordinating session, 2026-12-13):** (1) the two-certificate listener, landed; (2) the
-  HTTP handler guard with the thread-body logging, landed; (3) capacity (too_large, the defaults, the startup check, then the
-  value path and items (i) to (iv)); (4) the admin kit design note; (5) Aonbharr's D-list.
+- **Next, in order (every question answered 2026-12-14, Decisions):**
+  1. Order 120: the new test red first, then `Durability.EachLevelIsExcusedOnlyByWhatLosesIt` line 1121 (sim_agreement_test.cpp)
+     under the rule of `test/fixtures/sim/durability.h:56-71` brought to the contract (`contract/ack_level.h:32`): one kill of at
+     least a majority after the write, at least 2m - n of them unsynced since the answer. The commit records that the line misread the
+     contract.
+  2. Order 78 (a), on feature/order-78 (red at 9b1bfdbd, `Recovery.ASecondMoveLeftUnfinishedIsFinished`): the agree_names answer
+     carries the pending set and `gather()` (agreement.cpp:2013) holds the set left. A wire change for 0.16.0.
+  3. The size-blind round (a), on feature/round-progress (red at 7afb6706, `SimNodes.AValueStillMovingIsNotAbandonedByItsRound`):
+     `agree::Agreement::Call` carries a silence bound apart from its hard deadline, and the node maps it to the no-progress watch
+     (node.cpp:798-811; the real client's watch is client.cpp:841). An ABI change for 0.16.0. Then the 20 s TSan deadline of
+     `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` checked on the hosted runner, raised only on evidence.
+  4. Order 114's follow-ups: a pass's exchanges run in parallel under a setting; gossip back-dates `seen` from the record as load()
+     does (membership.cpp:245), with a test that a peer dead for hours is not active through gossip.
+  5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
+     streams first).
+  6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
+     ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised a316b26f), and the 0.16.0 guide's TimeSource lesson.
+  7. Later: Mimir's "bring a ready store current", the forge-only branches, and LLMS.yaml before any release.
+- **Waiting:** nothing on the coordinating session. The maintainer: the "message too large told as silence" proposal; D12. Mimir:
+  its per-try deadline grows with the value's size (Mimir's own change). No 0.16.0 tag, bump or staging without the coordinating
+  session's fresh yes.
+- **Hosted CI:** develop fails only tsan (x86-64), the size-blind round (item 3). Mimir's 64 MiB failure is landed (d614ba65), the
+  HTTP handler guard (44b496af) and order 114 (866af19b) too; all in COMPLETED.md.
 - **Next, in order:**
   1. 0.16.0, approved ([`2026-12-13-0.16.0-design.md`](2026-12-13-0.16.0-design.md)), built in its order. Done: the hold (74eb39ad),
      ci.yml (466bb452), the SteppedTime waits, and the peer-learned address (ba2dd402, 1991 of 1991; COMPLETED.md). Done also: `dannan-ca` listener certificates (14a1d0ed). Next:
@@ -472,6 +443,10 @@ once they are on apt.
     without reference counts is the better design); the grace is 1 h as a setting; a write whose deadline exceeds the grace is refused at
     once, naming the setting to raise.
   - D3 accepted: a `std::string` piece, 405 for another method; passed to Aonbharr; after the admin kit.
+  - Aonbharr's four D3 additions (a24b7c82), accepted and folded into the note (a316b26f): `Representation::status` (Range and the
+    conditionals not applied off 200, HEAD reading nothing); the encoded bytes are the representation, Vary and Content-Encoding sent
+    on 200, 206, 304 and 412 with Vary kept on 304 (RFC 9110 15.4.5); `ServeOptions::retry_after` on an unavailable 503; and
+    `ServeOptions::read_deadline` (default the route's idle deadline), since serve() must not rely on a source's own deadline.
   - Order 78: (a), the names answer carries the pending set.
   - Order 120: yes. A test comes from the specification; line 1121 asserted more than `contract/ack_level.h:32` promises. The new test
     red first, then 1121 changed under the new rule, every other line kept; the commit records that the line misread the contract.
@@ -480,7 +455,7 @@ once they are on apt.
   - Order 114's findings: (1) an order: a pass's exchanges run in parallel, bounded by a setting, so one unreachable peer never delays a
     reachable one; (2) gossip back-dates `seen` from the record, as load() does, with a test that a peer dead for hours is not active
     through gossip.
-  - Tir Admin's six refinements to the admin kit note, accepted by the coordinating session (fold in before building; 1, 3, 5 change
+  - Tir Admin's six refinements to the admin kit note, accepted by the coordinating session (folded in, d9714df9; 1, 3, 5 change
     shapes, settle them first): (1) step-up carries max_age beside acr per route, Principal gains auth_time, the RFC 9470 challenge
     adds max_age="<s>" (Tir Admin adds it to admin-api.md to cite); (2) no ordering of acr values: a route lists the acr values it
     accepts, the principal's must be one, Lugh's adapter maps its own levels; (3) lists from a store in version one:
