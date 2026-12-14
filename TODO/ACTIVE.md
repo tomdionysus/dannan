@@ -60,6 +60,17 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   "absent" and whose decline carries the value that stands. The data-form transact (an all-or-none list of set, clear,
   compare-and-set, forget) stays in the item, for any dependant's later member; if it proves much larger than the single
   operations, tell the coordinating session before building it, to split it.
+  Where it goes (read 2026-12-14): `Registers::Shared::run` (registers.cpp:88) tells a node outside the set `serving`
+  at once (lines 92-97, the "item 3's" comment); that is the forwarding point, for data operations only. Plan: data calls
+  on Registers (`set`, `compare_and_set(name, expected optional, value)` with absent as an expected value, `forget`, and
+  `transact_data`), each local as change() with a closure built from the data, so a member and a forwarder share one
+  path; `Call::answered` (line 150) already turns a committed-then-locked value back and is kept. A decline carries the
+  standing value (Outcome::values, as change() today). Forwarder: when the set lacks self, send core `agree_forward`
+  (op kind, space, names, values, op id, deadline left) to the set's members in turn, moving on at silence or refusal;
+  an old member's 501 gives `serving` as today. Member: decode, refuse if not in the set (`serving` back), else run its
+  own Registers call and answer the encoded Outcome. Once-only: compare-and-set is safe to retry by its nature; `set`,
+  `forget` and transact need the op id remembered for an applied window, the forwarded deadline clamped to it, and a
+  late retry refused, with that edge as a test.
 - **Parked: the admin kit** (resumes after the remedy and forwarding land; branch at f785470b: the core, 36 tests, and the page settings
   committed unbuilt: `ApiOptions::page_ceiling`/`page_default`, `Paging` on Call, the Api constructor's check) ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed 2026-12-14; the contract is
   `../tir-admin/docs/admin-api.md`, read-only, and wins where the note differs), on `feature/admin-kit` off develop 15f0cbb5.
