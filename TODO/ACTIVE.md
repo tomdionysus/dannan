@@ -54,8 +54,17 @@ Commit and push as required.").**
      test is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
   4a. Founding without a founder landed (develop, 2068 of 2068; COMPLETED.md). The section "0.16.0: founding without a founder"
      below stays as its design. The coordinating session was told of the landing.
-  5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), revised d9714df9; the shapes of step-up, lists and
-     streams first).
+  5. The admin kit ([`2026-12-13-admin-kit-note.md`](2026-12-13-admin-kit-note.md), agreed and settled 2026-12-14; the contract is
+     `../tir-admin/docs/admin-api.md`, read-only). In progress on `feature/admin-kit` (off develop 15f0cbb5), nothing written yet.
+     Shape taken (from reading dannan/http): a new `dannan/admin/` subsystem. Step one is `admin/api.h`: `Verifier` port
+     (`Verdict` resolved, unresolved or failed, with `expires_unix_ms`), `Code` (the contract's table and `own`), `Call` (one
+     request: the exchange, the principal, respond and refuse adding the kit's headers, and begin, write and end for streams),
+     `Api` (add with a full scope string and `RouteOptions`; OPTIONS preflight on each pattern; the fallback answers 404
+     `not_found`; `error_body()` for ServerOptions), `read_json`, `etag_of` (through `crypto::Hash`) and `if_match`. Admin routes
+     set the core's body_limit unbounded, and `read_json` counts and refuses 413 itself, so the answer carries CORS. The wall
+     clock (`contract::WallClock`) serves max_age and a stream's expiry. Tests are a plain listener as in http_server_test, on
+     `test::SteppedTime` and `SteppedWall`, with `crypto::openssl::EvpHash(sha256)`. Then lists (`admin/lists.h`), the fixed
+     routes (`Common`, `DannanRoutes`), streams, OpenAPI, `TokenVerifier`, and the `dannan-admin` tool.
   6. The adverts (`max_advert_bytes`), (iii) digest names, (i) piece registers then (ii), (iv), D3
      ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised a316b26f), and the 0.16.0 guide's TimeSource lesson.
   7. Later: Mimir's "bring a ready store current", the forge-only branches, and LLMS.yaml before any release.
@@ -588,6 +597,9 @@ once they are on apt.
 
 ## Decisions
 
+- **The admin kit keeps its own deadline (2026-12-14, admin kit):** a route's deadline is a TimeWait per call that answers
+  503 `timed_out` if nothing has been answered, not the exchange's `total` as the note had it. Reason: the server's total
+  aborts the connection without an answer, and the contract asks for 503 `timed_out`. The note is revised to match.
 - **The sim's transport models handshake admission (2026-12-14, founding):** `net::TransportHooks::admit`, which the node
   sets to its `Credentials::admit`, is asked on both sides at each delivery, where a real session's handshake would ask it.
   Reason: without it no sim test could show a refusal at the handshake, and founding's "two foundings never meet" passed
