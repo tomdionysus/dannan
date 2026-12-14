@@ -11,15 +11,18 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
+#include <chrono>
 #include <future>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -130,12 +133,41 @@ struct Client {
   asio::io_context io;
   tcp::socket socket{io};
   boost::beast::flat_buffer buffer;
+  std::string seen;  // the raw bytes await() has read; answer() parses them too
   explicit Client(uint16_t port) { socket.connect({asio::ip::make_address("127.0.0.1"), port}); }
   void send(const std::string& text) { asio::write(socket, asio::buffer(text)); }
   bhttp::response<bhttp::string_body> answer() {
-    bhttp::response<bhttp::string_body> out;
-    bhttp::read(socket, buffer, out);
-    return out;
+    bhttp::response_parser<bhttp::string_body> parser;
+    parser.body_limit(boost::none);
+    bhttp::read(socket, buffer, parser);
+    return parser.release();
+  }
+  // Reads raw bytes until `text` has come `count` times; false when the connection ends first, or after
+  // ten seconds, a bound on a hang and never a proof.
+  bool await(const std::string& text, size_t count = 1) {
+    const auto times = [&] {
+      size_t found = 0;
+      for (auto at = seen.find(text); at != std::string::npos; at = seen.find(text, at + text.size())) ++found;
+      return found;
+    };
+    const auto until = std::chrono::steady_clock::now() + 10s;
+    while (times() < count) {
+      std::array<char, 65536> chunk;
+      std::optional<std::pair<boost::system::error_code, size_t>> got;
+      socket.async_read_some(asio::buffer(chunk), [&](boost::system::error_code error, size_t size) { got.emplace(error, size); });
+      io.restart();
+      io.run_until(until);
+      if (!got) {
+        socket.cancel();
+        io.restart();
+        io.run();
+        return false;
+      }
+      if (got->first) return false;
+      seen.append(chunk.data(), got->second);
+      buffer.commit(asio::buffer_copy(buffer.prepare(got->second), asio::buffer(chunk.data(), got->second)));
+    }
+    return true;
   }
 };
 
@@ -602,11 +634,15 @@ TEST(AdminApi, AStreamHasNoDeadlineOnceBegunAndEndsAtTheCredentialsExpiry) {
   client.send(request("GET", "/api/v1/events", bearer("streamer") + console_origin));
   auto call = held.get_future().get();
   EXPECT_TRUE(wrote.get_future().get());
-  served.time.advance(29'999ms);
+  // The comment is read before the expiry is reached, so the two are never due together.
+  served.time.advance(20s);
+  ASSERT_TRUE(client.await(":\n\n"));
+  served.time.advance(9'999ms);
   served.time.advance(1ms);
   const auto answer = client.answer();
   EXPECT_EQ(answer.result(), http::Status::ok);
-  EXPECT_EQ(answer.body(), "data: 1\n\n");
+  // A comment line each third of the stream idle keeps a quiet stream: one, at 20 s.
+  EXPECT_EQ(answer.body(), "data: 1\n\n:\n\n");
   EXPECT_EQ(answer[bhttp::field::content_type], "text/event-stream");
   EXPECT_EQ(answer[bhttp::field::access_control_allow_origin], "https://console.example");
   EXPECT_EQ(answer[bhttp::field::cache_control], "no-store");
@@ -614,6 +650,113 @@ TEST(AdminApi, AStreamHasNoDeadlineOnceBegunAndEndsAtTheCredentialsExpiry) {
   call->write("data: 2\n\n", [&](bool ok) { late.set_value(ok); });
   EXPECT_FALSE(late.get_future().get());
   call->end();
+}
+
+// A stream route holding its call, begun with the event-stream type; `then` runs once the head went.
+Handler streamer(std::promise<std::shared_ptr<Call>>& held, std::function<void(const std::shared_ptr<Call>&)> then = {}) {
+  return [&held, then](std::shared_ptr<Call> call) {
+    http::Headers headers;
+    headers.set(bhttp::field::content_type, "text/event-stream");
+    call->begin(http::Status::ok, std::move(headers), [call, then](bool ok) {
+      EXPECT_TRUE(ok);
+      if (then) then(call);
+    });
+    held.set_value(call);
+  };
+}
+
+RouteOptions stream_route() {
+  RouteOptions options;
+  options.stream = true;
+  return options;
+}
+
+// The idle bounds a write a client does not take, not a stream with nothing to say: the kit writes a
+// comment line each third of it, so a quiet stream lasts until its credential ends it.
+TEST(AdminApi, AQuietStreamIsKeptByCommentsPastItsIdle) {
+  std::promise<std::shared_ptr<Call>> held;
+  Served served([&](Api& api) { api.add(http::Verb::get, "/api/v1/events", "lir:read", streamer(held), stream_route()); });
+  auto streaming = resolved({"lir:read"});
+  streaming.expires_unix_ms = now_ms + 300'000;
+  served.verifier.known["streamer"] = streaming;
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/events", bearer("streamer")));
+  auto call = held.get_future().get();
+  ASSERT_TRUE(client.await("\r\n\r\n"));
+  // Each comment is written only once the one before it went, so reading one proves the last finished
+  // inside the idle.
+  for (size_t beat = 1; beat <= 12; ++beat) {
+    served.time.advance(20s);
+    ASSERT_TRUE(client.await(":\n\n", beat)) << "comment " << beat << " of a stream kept past its 60 s idle";
+  }
+  std::promise<bool> late;
+  call->write("data: late\n\n", [&](bool ok) { late.set_value(ok); });
+  EXPECT_TRUE(late.get_future().get());
+  ASSERT_TRUE(client.await("data: late\n\n"));
+  // Stepped as a clock runs, a beat at a time: a single 60 s step would pass the idle unbeaten.
+  for (size_t beat = 13; beat <= 14; ++beat) {
+    served.time.advance(20s);
+    ASSERT_TRUE(client.await(":\n\n", beat));
+  }
+  served.time.advance(20s);
+  EXPECT_TRUE(client.await("\r\n0\r\n\r\n"));
+}
+
+// More than a loopback connection's buffers hold, so the write cannot finish while the client reads nothing.
+const size_t past_the_buffers = 64 * 1024 * 1024;
+
+TEST(AdminApi, AStreamWhoseClientTakesNothingEndsAtItsIdle) {
+  std::promise<std::shared_ptr<Call>> held;
+  std::promise<void> issued;
+  std::promise<bool> told;
+  Served served([&](Api& api) {
+    api.add(http::Verb::get, "/api/v1/events", "lir:read",
+            streamer(held,
+                     [&](const std::shared_ptr<Call>& call) {
+                       call->write(std::string(past_the_buffers, 'x'), [&](bool ok) { told.set_value(ok); });
+                       issued.set_value();
+                     }),
+            stream_route());
+  });
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/events", bearer("reader")));
+  auto call = held.get_future().get();
+  issued.get_future().get();
+  served.time.advance(59'999ms);
+  served.time.advance(1ms);
+  EXPECT_FALSE(told.get_future().get());
+  std::promise<bool> after;
+  call->write("data: 2\n\n", [&](bool ok) { after.set_value(ok); });
+  EXPECT_FALSE(after.get_future().get());
+}
+
+// The stream ends after the write in flight, never across it: one write at a time on the connection.
+TEST(AdminApi, TheCredentialsExpiryEndsAStreamAfterItsWriteInFlight) {
+  std::promise<std::shared_ptr<Call>> held;
+  std::promise<void> issued;
+  std::promise<bool> wrote;
+  Served served([&](Api& api) {
+    api.add(http::Verb::get, "/api/v1/events", "lir:read",
+            streamer(held,
+                     [&](const std::shared_ptr<Call>& call) {
+                       call->write(std::string(past_the_buffers, 'x'), [&](bool ok) { wrote.set_value(ok); });
+                       issued.set_value();
+                     }),
+            stream_route());
+  });
+  auto streaming = resolved({"lir:read"});
+  streaming.expires_unix_ms = now_ms + 30'000;
+  served.verifier.known["streamer"] = streaming;
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/events", bearer("streamer")));
+  auto call = held.get_future().get();
+  issued.get_future().get();
+  served.time.advance(30s);
+  const auto answer = client.answer();
+  EXPECT_EQ(answer.result(), http::Status::ok);
+  EXPECT_EQ(answer.body().size(), past_the_buffers);
+  EXPECT_EQ(answer.body().find_first_not_of('x'), std::string::npos);
+  EXPECT_TRUE(wrote.get_future().get());
 }
 
 TEST(AdminApi, AWriteBeforeBeginIsToldFalse) {

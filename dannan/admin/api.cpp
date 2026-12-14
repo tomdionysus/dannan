@@ -129,9 +129,11 @@ Call::~Call() {
   contract::Lock lock(_mutex);
   if (_deadline) _deadline->cancel();
   if (_expiry) _expiry->cancel();
+  if (_beat) _beat->cancel();
 }
 
-void Call::arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream) {
+void Call::arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream,
+               std::chrono::milliseconds stream_idle) {
   std::weak_ptr<Call> weak = weak_from_this();
   auto expire = [weak] {
     if (auto call = weak.lock()) call->refuse(Code::timed_out(), "the request was not answered within its deadline");
@@ -145,9 +147,43 @@ void Call::arm(const contract::TimeSource& time, const contract::WallClock& wall
     });
   }
   auto wait = contract::TimeWait::start(_executor, time, time.now() + deadline, std::move(expire));
-  contract::Lock lock(_mutex);
-  _deadline = std::move(wait);
-  _expiry = std::move(expiry);
+  {
+    contract::Lock lock(_mutex);
+    _deadline = std::move(wait);
+    _expiry = std::move(expiry);
+  }
+  if (stream && stream_idle.count() >= 3) {
+    const auto every = stream_idle / 3;
+    auto first = contract::TimeWait::start(_executor, time, time.now() + every, [weak, &time, every] {
+      if (auto call = weak.lock()) call->beat(time, every);
+    });
+    contract::Lock lock(_mutex);
+    _beat = std::move(first);
+  }
+}
+
+void Call::beat(const contract::TimeSource& time, std::chrono::milliseconds every) {
+  if (_ended.load()) return;
+  // The next beat is set before this one's comment goes, so a client that has read a comment knows the
+  // next is already due.
+  std::weak_ptr<Call> weak = weak_from_this();
+  auto next = contract::TimeWait::start(_executor, time, time.now() + every, [weak, &time, every] {
+    if (auto call = weak.lock()) call->beat(time, every);
+  });
+  bool quiet = false;
+  {
+    contract::Lock lock(_mutex);
+    if (_ended.load()) {
+      next->cancel();
+      return;
+    }
+    _beat = std::move(next);
+    // Behind a write in flight it waits its turn, so one comment at most is ever queued, and a comment
+    // read proves the write before it finished.
+    quiet = _begun.load() && _queue.empty();
+  }
+  // An event-stream comment: the client's parser drops it, and its write shows the client still takes.
+  if (quiet) queue(Piece{":\n\n", {}, false});
 }
 
 bool Call::claim() {
@@ -193,7 +229,7 @@ void Call::write(std::string piece, std::function<void(bool ok)> ready) {
     boost::asio::post(_executor, [ready = std::move(ready)] { ready(false); });
     return;
   }
-  _exchange->write(std::move(piece), std::move(ready));
+  queue(Piece{std::move(piece), std::move(ready), false});
 }
 
 void Call::end() {
@@ -201,8 +237,42 @@ void Call::end() {
   {
     contract::Lock lock(_mutex);
     if (_expiry) _expiry->cancel();
+    if (_beat) _beat->cancel();
   }
-  _exchange->end();
+  queue(Piece{{}, {}, true});
+}
+
+void Call::queue(Piece piece) {
+  {
+    contract::Lock lock(_mutex);
+    _queue.push_back(std::move(piece));
+    if (_writing) return;
+    _writing = true;
+  }
+  pump();
+}
+
+void Call::pump() {
+  Piece next;
+  {
+    contract::Lock lock(_mutex);
+    if (_queue.empty()) {
+      _writing = false;
+      return;
+    }
+    next = std::move(_queue.front());
+    _queue.pop_front();
+  }
+  if (next.end) {
+    // Nothing follows the end: write() refuses once end() was called.
+    _exchange->end();
+    return;
+  }
+  // A failed write closed the connection; the pieces after it are told false by the core in turn.
+  _exchange->write(std::move(next.text), [self = shared_from_this(), ready = std::move(next.ready)](bool ok) {
+    if (ready) ready(ok);
+    self->pump();
+  });
 }
 
 void Call::read_json(std::vector<Field> fields, std::function<void(std::optional<json::object>)> done) {
@@ -445,7 +515,7 @@ void Api::checked(size_t index, std::shared_ptr<http::Exchange> exchange, Verdic
   auto headers = kit_headers(*exchange);
   auto call = std::make_shared<Call>(std::move(exchange), principal, verdict.expires_unix_ms, route.options.body_bytes.value_or(_options.body_bytes),
                                      Paging{_options.page_ceiling, _options.page_default}, std::move(headers), _executor);
-  call->arm(_time, _wall, route.options.deadline.value_or(_options.deadline), route.options.stream);
+  call->arm(_time, _wall, route.options.deadline.value_or(_options.deadline), route.options.stream, _options.stream_idle);
   try {
     route.handler(call);
   } catch (const std::exception& error) {

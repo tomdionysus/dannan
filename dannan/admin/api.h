@@ -16,6 +16,7 @@
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -119,7 +120,8 @@ struct DANNAN_API ApiOptions {
   std::chrono::milliseconds deadline{30000};
   /// The most body read_json reads unless the route sets its own.
   uint64_t body_bytes = 1024 * 1024;
-  /// How long an event stream's write may wait for a client that takes nothing.
+  /// How long an event stream's write may wait for a client that takes nothing. A stream with nothing to
+  /// say is kept: the kit writes an event-stream comment line each third of it while nothing is queued.
   std::chrono::milliseconds stream_idle{60000};
   /// The most items a list's page holds, whatever `limit` asks. It bounds a page, never a list.
   size_t page_ceiling = 1000;
@@ -143,7 +145,8 @@ struct DANNAN_API RouteOptions {
   std::vector<std::string> acr_values;
   /// Step-up: the most time since the principal authenticated; none: any.
   std::optional<std::chrono::seconds> max_age;
-  /// An event stream: no deadline once begun, the stream idle bound, ended at the credential's expiry.
+  /// An event stream (text/event-stream): no deadline once begun, the stream idle bound, kept by comment
+  /// lines while quiet, ended at the credential's expiry.
   bool stream = false;
   /// One line for the OpenAPI document.
   std::string summary;
@@ -186,9 +189,11 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   /// Begins a streamed answer (an event stream), the kit's headers added. False when already answered;
   /// `ready` is then not called.
   bool begin(http::Status status, http::Headers headers, std::function<void(bool ok)> ready);
-  /// The next piece of a streamed answer; `ready` is told false once the stream has ended.
+  /// The next piece of a streamed answer, queued behind any before it; `ready` is told whether it went,
+  /// false once the stream has ended.
   void write(std::string piece, std::function<void(bool ok)> ready);
-  /// Ends a streamed answer; the kit ends it at the credential's expiry. Once only.
+  /// Ends a streamed answer once what is queued has gone; the kit ends it at the credential's expiry.
+  /// Once only.
   void end();
 
   /// Reads the body as a JSON object, at most the route's body bound, and checks it against `fields`
@@ -209,8 +214,10 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   bool if_match(const std::string& current);
 
   /// @cond internal
-  // Starts the deadline (answered 503 timed_out) and, for a stream, the end at the credential's expiry.
-  void arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream);
+  // Starts the deadline (answered 503 timed_out) and, for a stream, the end at the credential's expiry and
+  // a comment line each third of `stream_idle` while nothing is queued.
+  void arm(const contract::TimeSource& time, const contract::WallClock& wall, std::chrono::milliseconds deadline, bool stream,
+           std::chrono::milliseconds stream_idle);
   /// @endcond
 
  private:
@@ -219,6 +226,18 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   http::Headers merged(http::Headers headers) const;
   void read_more(std::shared_ptr<std::string> body, std::vector<Field> fields, std::function<void(std::optional<json::object>)> done);
   void finish_json(const std::string& body, const std::vector<Field>& fields, std::function<void(std::optional<json::object>)> done);
+  // One piece of a streamed answer, or its end.
+  struct Piece {
+    std::string text;
+    std::function<void(bool ok)> ready;
+    bool end = false;
+  };
+  // Queues a piece and writes it when nothing is being written.
+  void queue(Piece piece);
+  // Writes the next queued piece, if any and none is being written.
+  void pump();
+  // A comment line now if nothing is queued, then the next beat.
+  void beat(const contract::TimeSource& time, std::chrono::milliseconds every);
 
   const std::shared_ptr<http::Exchange> _exchange;
   const Principal _principal;
@@ -233,6 +252,10 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   mutable contract::Mutex _mutex;
   std::shared_ptr<contract::TimeWait> _deadline DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<contract::TimeWait> _expiry DANNAN_GUARDED_BY(_mutex);
+  std::shared_ptr<contract::TimeWait> _beat DANNAN_GUARDED_BY(_mutex);
+  // A streamed answer's pieces, one written at a time: the core takes no write while one is in flight.
+  std::deque<Piece> _queue DANNAN_GUARDED_BY(_mutex);
+  bool _writing DANNAN_GUARDED_BY(_mutex) = false;
 };
 
 /// A route's handler: given each call that passed the checks.
