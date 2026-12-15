@@ -29,6 +29,7 @@
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
+#include "dannan/sched/retained_memory.h"
 
 /// Leaderless per-key agreement (TODO/2026-11-15-agreement-design.md, and docs/guide/founding.md):
 /// a hosted system serves its space's acceptors with a store of its own, and changes registers from
@@ -496,11 +497,15 @@ class DANNAN_API Agreement {
   /// @param tuning the runtime's pacing and bounds.
   /// @param unknown looks up a table this node does not have while it has no genesis set; without
   ///   it, such a request is refused.
+  /// @param memory the node's ledger, charged with what a holder keeps for a fetch begun again past
+  ///   fetch_keep_bytes (sched::MemoryOwner::fetch_kept); outlives the agreement. Without it nothing is
+  ///   charged and that copy is kept all the same.
   /// @throws std::invalid_argument for a table of no slots or more than max_slots, or a tuning with
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {});
+            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {},
+            sched::RetainedMemoryLedger* memory = nullptr);
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.

@@ -79,6 +79,16 @@ struct DANNAN_API FetchMessage {
   // that publishes summaries_advert: trailing, and written only when true, so a 0.15 acceptor reads every
   // fetch that does not ask.
   bool summaries = false;
+  // A fetch begun again after a piece of another version (0.16.0): the holder loads the value whole once and
+  // keeps it for the rest of the fetch, past fetch_keep_bytes if need be, charging what is past it to its
+  // retained-memory ledger before it loads. `total` is the size the fetch was last told, for that charge;
+  // `wait_ms` how long the fetch has left, the most the holder waits for room. Trailing after `summaries`,
+  // which it needs: only a change of summary starts a fetch again.
+  struct Restart {
+    uint64_t total = 0;
+    uint64_t wait_ms = 0;
+  };
+  std::optional<Restart> restart{};
 };
 // Refused; or not held (the acceptor has moved on from that ballot, or never held it); or
 // held, with the answer's whole size and the piece at `offset`. `past`: the answer is only

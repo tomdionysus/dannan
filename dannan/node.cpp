@@ -851,7 +851,8 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       [this](const identity::NodeId& from, uint64_t, std::function<void()> then) {
         if (!_founding) return asio::post(_io, std::move(then));
         _founding->fetch_from(from, std::move(then));
-      });
+      },
+      &_memory);
   agree::Founding::Ports founding;
   founding.executor = _io.get_executor();
   founding.self = _identity.id;

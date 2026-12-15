@@ -2054,6 +2054,33 @@ TEST(AgreementWire, ANamesPageCarriesTheSetAPendingMoveLeaves) {
   EXPECT_THROW(decode_names_answer(short_set), net::DecodeError);
 }
 
+// A fetch begun again says so after its summaries flag, which it needs, with the size it was last told and the
+// time it has left (option A, 2026-12-15); one that does not is the bytes it was.
+TEST(AgreementWire, AFetchBegunAgainTellsItsTotalAndWaitAfterItsSummariesFlag) {
+  FetchMessage asking{"mimir", three, slot, bytes("n"), ballot(3, 2), 0, table_fingerprint(256, three)};
+  asking.summaries = true;
+  auto again = asking;
+  again.restart = FetchMessage::Restart{3u << 20, 5000};
+  const auto asking_bytes = encode(asking);
+  const auto again_bytes = encode(again);
+  ASSERT_EQ(again_bytes.size(), asking_bytes.size() + 16);
+  EXPECT_TRUE(std::equal(asking_bytes.begin(), asking_bytes.end(), again_bytes.begin())) << "the restart is trailing";
+  EXPECT_FALSE(decode_fetch(asking_bytes).restart);
+  const auto read = decode_fetch(again_bytes).restart;
+  ASSERT_TRUE(read);
+  EXPECT_EQ(read->total, 3u << 20);
+  EXPECT_EQ(read->wait_ms, 5000u);
+  auto unasked = again;
+  unasked.summaries = false;
+  EXPECT_THROW(encode(unasked), std::invalid_argument) << "only a change of summary starts a fetch again";
+  auto over = again;
+  over.restart->total = max_value + 1;
+  EXPECT_THROW(decode_fetch(encode(over)), net::DecodeError) << "a total past the largest value";
+  auto cut = again_bytes;
+  cut.pop_back();
+  EXPECT_THROW(decode_fetch(cut), net::DecodeError);
+}
+
 // A fetch asks for each piece's summary only when it says so, and the answer carries it only then: a fetch or
 // an answer that does not is the bytes a 0.15 node reads (snapshot, 2026-12-15).
 TEST(AgreementWire, AFetchsSummariesAreTrailingAndWrittenOnlyWhenAsked) {

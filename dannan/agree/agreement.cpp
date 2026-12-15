@@ -392,6 +392,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   Call call;
   Advertises advertises;
   const contract::TimeSource* time;
+  // Charged with what is kept for a fetch begun again past fetch_keep_bytes; may be null.
+  sched::RetainedMemoryLedger* memory = nullptr;
   Schedule schedule;
   Publish publish;
   Adverts adverts;
@@ -1639,7 +1641,8 @@ void after_on(const asio::any_io_executor& executor, const contract::TimeSource*
 }  // namespace
 
 Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-                     const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning, Unknown unknown)
+                     const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning, Unknown unknown,
+                     sched::RetainedMemoryLedger* memory)
     : _core(std::make_shared<Core>()) {
   if (table.slots == 0 || table.slots > max_slots) throw std::invalid_argument("a slot table holds 1 to 8192 slots");
   if (tuning.first_round.count() <= 0) throw std::invalid_argument("an agreement's first round must be positive");
@@ -1666,6 +1669,7 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   _core->publish = std::move(publish);
   _core->adverts = std::move(adverts);
   _core->time = time;
+  _core->memory = memory;
   _core->schedule = schedule ? std::move(schedule) : Schedule([executor = _core->executor, time](std::chrono::milliseconds after, std::function<void()> task) {
     after_on(executor, time, time->now() + after, std::move(task));
   });

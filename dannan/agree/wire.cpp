@@ -523,6 +523,11 @@ net::Bytes encode(const FetchMessage& message) {
   put(out, message.since);
   put(out, message.to);
   if (message.summaries) out.u8(1);
+  if (message.restart) {
+    if (!message.summaries) throw std::invalid_argument("a fetch begun again asks for summaries, as only a change of summary begins one again");
+    out.u64(message.restart->total);
+    out.u64(message.restart->wait_ms);
+  }
   return out.take();
 }
 
@@ -562,6 +567,13 @@ FetchMessage decode_fetch(std::span<const uint8_t> bytes) {
   if (in.remaining() > 0) {
     if (in.u8() != 1) throw DecodeError("a fetch's summaries flag is written only when set");
     out.summaries = true;
+  }
+  if (in.remaining() > 0) {
+    FetchMessage::Restart restart;
+    restart.total = in.u64();
+    if (restart.total > max_value) throw DecodeError("a fetch begun again tells a total past the largest value");
+    restart.wait_ms = in.u64();
+    out.restart = restart;
   }
   in.finish();
   return out;
