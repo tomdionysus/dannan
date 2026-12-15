@@ -47,15 +47,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   1. **ClassWaits FIFO**, `feature/class-waits-fifo` (worktree build/wt-develop; code e7ffc85a; Decisions 2026-12-15): its
      full gate did not pass (build/gate-fifo.log): build 0, docs 0, 2345 tests passed and 1 failed,
      `LevelZero.AnEndHeldByItsWindowWithWindowsStillToReadEndsWithinTheBound` (reach_paths_test.cpp:1006). In 20 s the
-     relay saw A's chunks only as far as 90, not the 95 the window allows. Cause not yet known; this branch changes who
-     waits for memory, so it is a suspect. Nothing lands until the cause is found. The filter run (39/39) and both red trees were as they
-     should be. Then: the cause, a gate that passes, the squash onto develop, COMPLETED.md, and the develop id and counts to the coordinating session, who
+     relay saw A's chunks only as far as 90, not the 95 the window allows. Cause (reach/paths.cpp `pay()`, the same on
+     develop): chunks that land while a credit is being written make an odd amount owing, paid whole, so an end that took
+     64 could have paid for 59. Forced schedule (pay 8, then 11 each time), old code: all three
+     `LevelZero.AnEndHeldByItsWindow*` fail, each at 94 as predicted. The mend pays whole batches only
+     (`relay_credit_due`, with `LevelZero.CreditIsPaidInWholeBatches`), on `fix/relay-credit-batch` (worktree
+     build/wt-credit, uncommitted until the same schedule passes with it: build/credit-probe.log, claim `credit`;
+     scratch trees build/red-credit and build/green-credit). Then one gate of the mend and this branch together, landed
+     as two squashes, the mend first. The filter run (39/39) and both red trees were as they
+     should be. Then: that gate, the squashes onto develop, COMPLETED.md, and the develop id and counts to the coordinating session, who
      relays them to Dagda (it drops OrderedWaits at its 0.16 repin).
      **Option A progress frames**, `feature/progress-frames` (worktree build/wt-progress, 1a4e9f50): all the code, docs and
      tests are written, `answer_work` gone; `net::Progress` is in net/progress.h, so a store includes no session.
-     The first compile is running (build/progress-green.log; `build/progress-run.sh <ip> <label> '<filter>'`, claim
-     `progress`); it was synced before sim_nodes_test.cpp's AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked,
-     which is yet to compile. Left, in order:
+     First compile clean; filter run 165 passed, 1 failed: `NodeSettings.EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable`
+     counts 92 settings, the test says 93 (config_node_settings_test.cpp:132); `answer_work` went, so confirm that is the
+     one and set 92. (`build/progress-run.sh <ip> <label> '<filter>'`; its line 10 quoting is broken, so read <label>.log.)
+     The run predates sim_nodes_test.cpp's AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked. Left, in order:
      - green on the filter, the new test included;
      - red, each in a tree of its own: (a) session.cpp's progress_tick telling every held request (drop its `continue` on
        an unchanged count), for AHandlerThatNotesNothingIsNotReported; (b) agreement.cpp's serve_forward passing an empty
