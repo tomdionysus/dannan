@@ -207,13 +207,16 @@ interfaces:
       cluster's members.
     requirements:
       - A majority of the set can be reached. The minority side of a split is told that it cannot commit.
+      - >-
+        For commit stamps to follow the order of commits, and for a transaction with guards to run at all, every
+        replica's store must keep the slot's stamp floor (AcceptorStore::keeps_stamp_floor()).
     limits:
       - name: Slots
         value: 8192
         description: The most a cluster's table may have.
       - name: Parts of one transaction
         value: 256
-        description: The most names one atomic change may take.
+        description: The most slots one transaction may change names in.
     specification:
       - path: dannan/agree/agreement.h
         authority: normative
