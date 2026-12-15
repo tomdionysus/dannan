@@ -45,32 +45,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
-     whole-bounds hook (7ff06678).
-  2. **Develop's hosted CI must be green.** With 7ff06678 (run 49649848235) coverage passed, and one job failed, `deb (arm64)`, at
-     `Node.ACleanStopGivesUpTheVoteBeforeItCloses`. The test waited for A to count B and then stopped B; A counts B from B's first message, B tells only
-     the peers it knows, and knows A from the answer. Read from the code and the log's order, not reproduced. The contract is "the active peers", and an
-     untold peer safely goes on counting; so the test now waits for both views, and `Node::stop`'s contract states the window. Going: the node
-     suite (build/leave.log, claim `leave`), then commit and push.
-  3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
-     under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
-     - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
-       the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - 250 tests pass; all 24 broken copies red, each in the tests meant for it. Copy 15 had shown the fast path's own look at the forget floor
-       to be redundant: removed, and the copy now breaks the check every accept has.
-     - Develop is merged in (66aa0640). One conflict, in `send_accept`: both kept, so an accept is made for each node, its floor taken out where that node's
-       store cannot keep one, before the size check and before any is sent. `ci.sh check` 0.
-     - **The first gate failed**: `dannan_tests` 139, as the tests run before it had left out `Snapshots*` and `Node*`. Two faults, both mended and proven:
-       1. `Node.AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt` crashed: a retry that comes after its node has gone read the node's freed
-          roster. `Core::published` and `Core::capable` are now the only readers of `adverts` and `advertises`, and read nothing once the owner has gone.
-          Develop has the same hole, less often reached. Test Agreement.ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts; broken copy 24 fails it.
-       2. `Snapshots.ACommitIsAboveWhatItsFunctionReadAfter` stated the old rule. It keeps every assertion and gains "the next commit on the same names is
-          above the last".
-     - 275 tests of the suites concerned pass. Going: build/mend-then-gate.sh, now those suites again (build/mend.log), then the gate
-       (build/gate-guards.log); claim `intent`; build/wt-guards must not change meanwhile.
-     - Then the squash, with the record (name the tests rewritten for the new rules: two for the one-slot rule, and the snapshot test), and Dagda told
-       the exact names and the store's duties.
+     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1).
+  2. **Develop's hosted CI must be green.** The one failure at 7ff06678, `Node.ACleanStopGivesUpTheVoteBeforeItCloses` on `deb (arm64)`, was the
+     test's premise: it stopped B once A counted B, when B need not know A yet. It now waits for both views, and `Node::stop`'s contract states the window
+     (87bf0870; 148 node tests pass). Read from the code and the log, not reproduced. To watch: runs 49667669465 (87bf0870) and 49667770865 (df8e2ae1).
+  3. **Dagda is told** the floors' names and the store's duties, with df8e2ae1.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
-     conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
+     conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. May be begun: the guards have landed.
   5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
      digest; the cost stated and to be measured). Lir reviews it, and answers its three questions, before any code. **Lir is stopped at the
      maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
@@ -90,10 +71,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        Its 201 tests pass on arm64 and all 41 broken copies fail as they should (one, `unmodified-ignored`, did not compile at first and was
        run again mended). Next, after D3 has landed: develop merged in, the gate and the squash.
      - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). All written, with its tests, the fuzz
-       target `http_range` and its docs. Its first run passed, 225 tests, and 39 of its 43 broken copies failed as they should. Two lived, through gaps in
-       the tests alone, now filled: a number that wraps to a small one in 64 bits, and If-Range against a time with a fraction. Two did not compile, and are
-       rewritten. The body source branch is merged in (2c56e7a2). Going: build/ranges2.sh, the tests again (build/ranges2.log) and those four copies
-       (build/ranges2-red.log); claim `ranges`; build/wt-ranges must not change meanwhile. Then the gate, after D2 has landed.
+       target `http_range` and its docs. 226 tests pass and all 43 broken copies fail as they should (two had lived, through gaps in the tests alone: a number
+       that wraps to a small one in 64 bits, and If-Range against a time with a fraction). Next: develop merged in and the gate, after D2 has landed.
      - **D5 and D7**: their notes are written and proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`), with the coordinating session.
        D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (worktree
        build/wt-compress, on the ranges branch) has `choose_encoding` with its tests and fuzz target;
@@ -700,39 +679,13 @@ once they are on apt.
   as durable as a promise with no new store call, and no reserved name to hide from names() and transfers. A transfer's prepare
   answers carry it and its accept the highest, so it goes with a moved slot. A store that writes the record field by field
   would drop it silently, so `AcceptorStore` gains a call by which a store says it keeps it (default: no), and the advert
-  that allows its use is published only when the store says so. Not yet written. Dagda's session agrees, 2026-12-15: its 0.9.0
+  that allows its use is published only when the store says so. Dagda's session agrees, 2026-12-15: its 0.9.0
   store reserves the u64 as 0, says no, and refuses to open on one that is not 0. It asked what a yes that becomes a no does:
   the advert is looked at on each use and again before the accept, never remembered, and what needs the floor is refused
   while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
   `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
-  below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
-  **In progress** on `feature/multi-slot-guards` (the standing 400 merged in only in part). Written and green on the filter (claim `floor`,
-  build/red-floor.log, at d3a06e0e): the floor in the acceptor, the wire, the store's say and its advert; locks ask, resolves,
-  finishers and guarded commits raise, and a transaction commits above the highest told; `recover()`; `raise_stamp` on the
-  public changes; the transfer rule and its four `StampFloorMove` tests; the docs and changelog. Next, in order:
-  1. The ten broken copies ran (build/red-floor.log); eight fail a test as meant. `guarded` failed none: its line is needed (an
-     owner that dies after its commit and before resolving), but the resolve of the same slot hid it. Its test,
-     GuardedTransaction.AChangeOfAGuardNameCommitsAboveATransactionWhoseOwnerDiedUnresolved (639102a5), runs now on the good
-     copy and on `guarded` (claim `floor`, build/red-floor2.log). **`sent` fails none:** the line that sends no floor to a
-     joining node whose store keeps none (agreement.cpp, told_of_floor()). Find whether it is needed, then a test or its
-     removal. Then release the claim.
-  2. LLMS.yaml, `ci.sh check`.
-  3. Guards on several slots (5a). Its red tests are written (a3a09c77, `GuardedSlots.*` in agree_guarded_change_test.cpp),
-     first run on claim `guards`, build/slots-red.log. Mimir's case d, the bound's error and a guard changed between its check
-     and the commit are not written yet. When built, GuardedTransaction.AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused
-     changes: another part may have guards, its own names still may not be guarded.
-  **Shape of 5a (2026-12-15, from reading the code; none written).** A slot's check is a guarded change that names no register
-  and raises the floor, so `Guarded` does the work: the guards are compared at each acceptor, no value is sent, holders are
-  finished, and values are read only after a failure. By reading, the acceptor takes an empty name list (on_prepare and
-  on_accept in caspaxos.cpp); still to confirm in `Attempt`, the wire and the stores. The commit's stamp is taken before the
-  checks, and each check's accept raises its slot's floor to it. **The floor from before must be below the stamp, not equal.**
-  A floor is told after the raise (`raise_floor`), so a request that raises to S cannot tell an earlier S from its own: the
-  check's prepare asks with 0, as decide_guarded() does, and that answer is compared with S before the accept raises. At or
-  above S, in a slot or the record: a new stamp and the checks again. Guards all in the home slot keep the one-round path.
-  **Open: who wins when two guard each other's writes.** As ruled (the older aborts the younger and checks again) neither
-  commits, as an abort gives the name back under a new `changed_at`. Proposed in 5a: the intent records the version it was
-  laid over, and aborting the younger is itself the check. Put to the coordinating session. Until it is settled
-  GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits has no way to pass; the rest of 5a does not wait on it.
+  below 0.16.0 with floors in use needs the store wiped and recovered. Dagda has the names.
+  Landed in df8e2ae1.
   **Decided: a hosted system raises and asks in its own change** (2026-12-15). Its slots may be ones this node does not serve, so
   Dannan cannot raise them itself; a round of Dannan's own per slot would also cost every commit a trip. Its lock's change
   already goes to the slot's replicas, `Transaction::commit` already takes `after`, and the two meet at no extra cost.
