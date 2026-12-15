@@ -1278,39 +1278,64 @@ TEST(HttpServer, AQuietStreamWithNothingPendingOutlivesItsIdle) {
   EXPECT_TRUE(read_until(client, seen, "late"));
 }
 
-// A write its client does not take ends at the wire bound, though the handler bound is off.
+// A write its client does not take ends at the wire bound, though the handler bound is off, and while the client
+// takes bytes each counts as progress, the bound running from the last. Over a socket this could not be told: the
+// kernel took bytes after the bound was armed and before the clock moved, which moved its start on (finding (c),
+// 2026-12-15). Over a memory link of 64 KiB the server's write fills the link and waits, so bytes move only when
+// the test takes them. Each step of 400 ms takes a link's worth, which the server can only have written at that
+// step's time or later, so the bound never sees more than a step without progress; after the last take nothing
+// moves, and the write ends no sooner than an idle after it.
 TEST(HttpServer, AWriteItsClientDoesNotTakeEndsAtItsIdle) {
+  constexpr size_t link = 64 * 1024;
   test::SteppedTime time;
   ServerOptions options;
   options.time = &time;
-  auto writing = std::make_shared<std::promise<void>>();
   auto wrote = std::make_shared<std::promise<bool>>();
-  size_t before = 0;
+  auto ended_at = std::make_shared<contract::TimePoint>();
   Router router;
   RouteOptions quiet;
   quiet.idle = 1s;
   quiet.handler_idle = 0ms;
   router.add(
       Verb::get, "/events",
-      [writing, wrote, &time, &before](std::shared_ptr<Exchange> exchange) {
-        exchange->begin(Status::ok, {}, std::nullopt, [writing, wrote, exchange, &time, &before](bool) {
-          before = time.watchers();
-          exchange->write(std::string(past_the_buffers, 'x'), [wrote, exchange](bool ok) { wrote->set_value(ok); });
-          writing->set_value();
+      [wrote, ended_at, &time](std::shared_ptr<Exchange> exchange) {
+        exchange->begin(Status::ok, {}, std::nullopt, [wrote, ended_at, exchange, &time](bool) {
+          exchange->write(std::string(16 * link, 'x'), [wrote, ended_at, exchange, &time](bool ok) {
+            *ended_at = time.now();
+            wrote->set_value(ok);
+          });
         });
       },
       quiet);
   Served served(std::move(router), options);
-  Client client(served.port());
-  client.send(get("/events"));
-  writing->get_future().get();
-  // The pending write's bound watches the clock once it is armed.
-  ASSERT_TRUE(time.await_watchers(before + 1, 10s));
-  time.advance(999ms);
-  time.advance(1ms);
+  listen::MemoryOptions narrow;
+  narrow.capacity = link;
+  auto injected = served.listener.inject(served.io.context.get_executor(), narrow);
+  const auto request = get("/events");
+  auto asked = std::make_shared<std::promise<void>>();
+  asio::async_write(*injected.client, asio::buffer(request), [asked](boost::system::error_code, size_t) { asked->set_value(); });
+  ASSERT_EQ(asked->get_future().wait_for(10s), std::future_status::ready);
+  auto into = std::make_shared<std::vector<char>>(link);
+  // A link's worth, which the server writes only as the client makes room.
+  const auto take = [&] {
+    auto got = std::make_shared<std::promise<boost::system::error_code>>();
+    asio::async_read(*injected.client, asio::buffer(*into), asio::transfer_exactly(link),
+                     [got, into](boost::system::error_code error, size_t) { got->set_value(error); });
+    auto future = got->get_future();
+    return future.wait_for(10s) == std::future_status::ready && !future.get();
+  };
   auto told = wrote->get_future();
+  ASSERT_TRUE(take()) << "the head and the start of the piece";
+  for (int step = 0; step < 8; ++step) {
+    time.advance(400ms);
+    ASSERT_TRUE(take()) << "step " << step << ": the write ended while its client took bytes";
+  }
+  ASSERT_NE(told.wait_for(0s), std::future_status::ready) << "the piece is still pending";
+  const auto last_taken = time.now();
+  for (int step = 0; step < 50 && told.wait_for(20ms) != std::future_status::ready; ++step) time.advance(100ms);
   ASSERT_EQ(told.wait_for(10s), std::future_status::ready);
   EXPECT_FALSE(told.get());
+  EXPECT_GE(*ended_at - last_taken, contract::Clock::duration(1s)) << "ended sooner than an idle after the last progress";
 }
 
 // Progress is counted as bytes go, not only when a piece completes: a client that keeps taking one large
