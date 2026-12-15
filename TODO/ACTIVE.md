@@ -77,8 +77,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        landed, develop merged in, the gate and the squash.
      - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). Written, none of it compiled:
        `http/range.h`, `serve()`'s 206, 416 and multipart, If-Range (`detail::range_stands`), `most_ranges`, `ServerOptions::entropy`, the note's tests 1 to 10,
-       the docs. Left: StaticSite's test (11: a cached and a streamed file, and no read outside the range), the fuzz target
-       (`fuzz/http_range_fuzz.cpp` and its name in fuzz/CMakeLists.txt), broken copies (a build/breaks-d1.py like breaks-d2.py), `ci.sh check`, a build and run.
+       StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Left: broken copies (build/breaks-d1.py), a build and run, the gate.
      - Then D5 and D7, each with a design note first.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
