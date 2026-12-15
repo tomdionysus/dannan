@@ -2041,8 +2041,10 @@ struct Proposing : Alone {
     settle();
   }
   // The `i`th call made is refused, handled now: for good, or as any call that brought no answer.
-  void refuse(size_t i, bool for_good) {
-    std::exchange(asked.at(i).done, {})(std::nullopt, Unanswered{"request of 9 bytes is larger than the whole queue (control_pending_bytes 8)", for_good});
+  void refuse(size_t i, bool for_good) { refuse(i, Unanswered{"request of 9 bytes is larger than the whole queue (control_pending_bytes 8)", for_good}); }
+  // The same, for `why`.
+  void refuse(size_t i, Unanswered why) {
+    std::exchange(asked.at(i).done, {})(std::nullopt, std::move(why));
     settle();
   }
   void expect_ended_at_the_deadline(bool unknown) const {
@@ -2143,6 +2145,118 @@ TEST(TooLarge, ARefusalThatIsNotForGoodIsRetried) {
   EXPECT_FALSE(proposing.out);
   proposing.wake();
   EXPECT_EQ(proposing.count(net::message::agree_prepare), 6u);
+}
+
+// What a peer's refusal says of asking again: one of the request itself stands, one of the moment does not.
+TEST(StandingRefusal, OneOfTheRequestItselfStandsAndOneOfTheMomentDoesNot) {
+  for (const auto& [status, code] : {std::pair<uint16_t, const char*>{413, "too_large"}, {400, "invalid_request"}}) {
+    const auto told = refused_by(net::Refusal{status, code, "why"});
+    EXPECT_TRUE(told.standing) << status;
+    EXPECT_TRUE(told.refused) << status;
+    EXPECT_EQ(told.why, "why");
+  }
+  for (const auto& [status, code] : {std::pair<uint16_t, const char*>{400, "other"},
+                                     {403, "not_permitted"},
+                                     {404, "no_space"},
+                                     {429, "try_later"},
+                                     {500, "internal_error"},
+                                     {501, "not_implemented"},
+                                     {503, "stopping"},
+                                     {0, ""}}) {
+    const auto told = refused_by(net::Refusal{status, code, "why"});
+    EXPECT_FALSE(told.standing) << status;
+    EXPECT_TRUE(told.refused) << status;
+    EXPECT_EQ(told.why, "why");
+  }
+}
+
+// What a peer that cannot read a request answers it.
+Unanswered unreadable() { return refused_by(net::Refusal{400, "invalid_request", "more than 64 guards"}); }
+
+// A request its acceptors cannot read is refused the same however often it is sent, the first of a change included:
+// it ends with their words, not at its deadline.
+TEST(StandingRefusal, APrepareAMajorityCannotReadEndsTheChangeAtOnce) {
+  Proposing proposing(300000ms);
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 3u);
+  proposing.refuse(0, unreadable());
+  proposing.refuse(1, unreadable());
+  EXPECT_FALSE(proposing.out) << "the third answer is still to come";
+  proposing.refuse(2, Unanswered{"the connection was cut"});
+  ASSERT_TRUE(proposing.out);
+  EXPECT_FALSE(proposing.out->committed);
+  EXPECT_FALSE(proposing.out->unknown) << "no accept was sent";
+  EXPECT_EQ(proposing.out->attempts, 1u);
+  EXPECT_EQ(proposing.ran, 0u);
+  EXPECT_NE(proposing.out->why.find("refused for good"), std::string::npos) << proposing.out->why;
+  EXPECT_NE(proposing.out->why.find("more than 64 guards"), std::string::npos) << proposing.out->why;
+  EXPECT_EQ(proposing.count(net::message::agree_prepare), 3u) << "nothing is asked again";
+}
+
+TEST(StandingRefusal, AnAcceptAMajorityCannotReadEndsTheChangeAtOnce) {
+  Proposing proposing(300000ms);
+  proposing.promise();
+  for (const size_t i : {3u, 4u, 5u}) proposing.refuse(i, unreadable());
+  ASSERT_TRUE(proposing.out);
+  EXPECT_FALSE(proposing.out->committed);
+  EXPECT_FALSE(proposing.out->unknown);
+  EXPECT_EQ(proposing.out->attempts, 1u);
+  EXPECT_NE(proposing.out->why.find("more than 64 guards"), std::string::npos) << proposing.out->why;
+}
+
+// One of three that cannot read it, as in a rolling upgrade, ends nothing: the other two commit it.
+TEST(StandingRefusal, AMinorityThatCannotReadItEndsNothing) {
+  Proposing proposing(300000ms);
+  proposing.refuse(2, unreadable());
+  ASSERT_FALSE(proposing.out);
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  proposing.refuse(5, unreadable());
+  proposing.answer(3, encode(AcceptAnswer{}));
+  proposing.answer(4, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  EXPECT_TRUE(proposing.out->committed) << proposing.out->why;
+}
+
+// A prepare's refusal told once the accepts are out is not the accept's: that node's answer was lost, so it may
+// have taken it, and the change ends as unknown.
+TEST(StandingRefusal, APreparesLateRefusalSaysNothingOfTheAccept) {
+  Proposing proposing(300000ms);
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  ASSERT_EQ(proposing.asked[2].to, proposing.asked[5].to);
+  proposing.refuse(2, unreadable());
+  proposing.refuse(3, unreadable());
+  proposing.refuse(4, unreadable());
+  ASSERT_FALSE(proposing.out);
+  proposing.refuse(5, Unanswered{"the connection was cut"});
+  ASSERT_TRUE(proposing.out);
+  EXPECT_FALSE(proposing.out->committed);
+  EXPECT_TRUE(proposing.out->unknown);
+}
+
+// Nor with the other two lost: they may answer the next attempt.
+TEST(StandingRefusal, AMinorityThatCannotReadItBesideLostAnswersIsRetried) {
+  Proposing proposing(300000ms);
+  proposing.refuse(0, unreadable());
+  proposing.refuse(1, Unanswered{"the connection was cut"});
+  proposing.refuse(2, Unanswered{"the connection was cut"});
+  ASSERT_FALSE(proposing.out);
+  proposing.wake();
+  EXPECT_EQ(proposing.count(net::message::agree_prepare), 6u);
+}
+
+// A fault of the transport is not a refusal, whatever it did to every request: asked again, the change commits.
+TEST(StandingRefusal, ATransportFaultIsRetriedAndTheChangeCommits) {
+  Proposing proposing(300000ms);
+  for (const size_t i : {0u, 1u, 2u}) proposing.refuse(i, Unanswered{"a frame could not be read"});
+  ASSERT_FALSE(proposing.out);
+  proposing.wake();
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 6u);
+  for (const size_t i : {3u, 4u}) proposing.answer(i, encode(PrepareAnswer{{}, {}, {}, {}, {NameState{}}}));
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  for (const size_t i : {6u, 7u}) proposing.answer(i, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  EXPECT_TRUE(proposing.out->committed) << proposing.out->why;
 }
 
 // The same wherever an accept would be sent: the caller may have acted on the answer already.

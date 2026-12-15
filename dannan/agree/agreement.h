@@ -44,8 +44,9 @@ namespace dannan::agree {
 inline constexpr std::chrono::milliseconds first_round{250};
 
 /// Why a call to a peer brought no answer. `standing` when the peer refused the request for good: it is larger
-/// than the peer will ever queue (413 too_large), so asked again it is refused again, and a change that a
-/// majority refuses so ends at once with the reason rather than at its deadline. A plain reason is not standing.
+/// than the peer will ever queue (413 too_large), or the peer cannot read it or it names what cannot be (400
+/// invalid_request, 0.16.0), so asked again it is refused again, and a change that a majority refuses so ends at
+/// once with the reason rather than at its deadline. A plain reason is not standing.
 struct DANNAN_API Unanswered {
   /// The reason, as the transport or the peer gave it.
   std::string why;
@@ -62,6 +63,11 @@ struct DANNAN_API Unanswered {
   /// A plain reason, never standing.
   Unanswered(const char* reason) : why(reason) {}
 };
+
+/// What a peer's error reply tells the caller (0.16.0): always a refusal, and standing when it is of the request
+/// itself, 413 or 400 invalid_request, not of the moment. A transport fault is never one: a frame that cannot be read ends its
+/// session, and the call with it, with no reply. A caller's own transport uses it to say what the node's does.
+DANNAN_API Unanswered refused_by(const net::Refusal& refusal);
 
 /// One space's acceptor state, the hosted system's to keep: in memory (MemoryStore), or durably
 /// before keep() says it is done.

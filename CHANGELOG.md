@@ -1,5 +1,9 @@
 # Unreleased
 
+- Fixed, agreement: a change whose prepare or accept a majority of its replicas refuse as one they cannot read (400
+  `invalid_request`) was asked again until its deadline, hiding the reason. It now ends once the attempt's answers are
+  in, as a 413 does, with the peer's words. A minority's refusal ends nothing, and a transport fault is still retried.
+  `agree::refused_by(refusal)` is the rule, for a caller's own transport to use.
 - Changed, wire: version 4. The first fragment of a message of more than one tells its total (a u64 at the head of
   its payload, counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in
   and gives it back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match.
