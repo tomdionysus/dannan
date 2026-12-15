@@ -77,7 +77,8 @@ a file. The root supplies `blocking`, so no thread is made here.
 - A status other than 200 (Representation::status): the head and the whole body under that status. Range and the D2
   conditionals do not apply to it, as nginx's error_page and try_files serve a file's bytes.
 - Content-Encoding and Vary: D1 and D2 take the encoded bytes as the representation, so an ETag and a range are per
-  variant. Vary and Content-Encoding given in the headers go out on 200, 206, 304 and 412, and serve() keeps Vary on
+  variant. Vary and Content-Encoding given in the headers go out on 200, 206 and 304, and Vary alone on 412 (corrected 2026-12-15: a
+  412's own body is plain, so a client told it is gzip could not read it), and serve() keeps Vary on
   304 (RFC 9110 15.4.5). The other headers go out on 200, 206 and 304.
 - Any other method: serve() is for GET and HEAD. Another method is answered 405 with Allow: GET, HEAD, and logged as
   the caller's mistake.
@@ -108,7 +109,7 @@ a file. The root supplies `blocking`, so no thread is made here.
 9. StaticSite's existing tests still pass on serve().
 10. Binding: the 200 and HEAD cases of rfc9110_cases.h. The rest bind as D2 and D1 land.
 11. A status other than 200 sends the body under it; HEAD under it reads nothing; D2 and D1 leave it alone as they land.
-12. Vary and Content-Encoding from the headers go out on 200 (and on 206, 304 and 412 as D1 and D2 land), Vary kept on 304.
+12. Vary and Content-Encoding from the headers go out on 200 (and on 206 and 304 as D1 and D2 land), and Vary alone on 412.
 13. An unavailable fault before the head with retry_after set gives 503 with Retry-After; unset, none.
 14. A read that never completes: before the head 503 (with Retry-After when retry_after is set), mid-body aborted, both at the read deadline on injected time;
     with none set, the route's idle deadline governs; the late completion is dropped.
@@ -118,3 +119,24 @@ a file. The root supplies `blocking`, so no thread is made here.
 1. The piece is a std::string, not Bytes, for the reason above.
 2. Another method is answered 405 with Allow, since a route registered for GET may be reached by HEAD's fallback.
 3. Aonbharr's four additions: the status, Content-Encoding and Vary, Retry-After, the read deadline.
+
+## Settled while building (2026-12-15)
+
+Dannan's own choices, where the note was silent or two of its rules met; none changes a signature Aonbharr binds to.
+
+1. **The read deadline holds the handler bound off.** A read under `read_deadline` has nothing pending on the wire, so the route's
+   handler bound (30 s unless set) would close the connection first and a longer deadline would never give its 503. The handler
+   bound does not run from the first such read until the connection's next request: between reads only writes are waited on, which
+   the wire bound covers, and setting it back after each read gained nothing. The route's total runs throughout.
+2. **`ServeOptions::always`**: fields on every answer `serve()` gives, its 405, 500 and 503 included, in place of any of the same name.
+   `StaticSite::answer(exchange, path, extra)` promises its extra fields whatever the status, and `Representation::headers` goes only with the
+   representation, so a host's CORS fields would be missing from a refusal. Accepted by the coordinating session with a bound (2026-12-15): it
+   refuses, when it is made, a field that would break the framing or lie about the body: Content-Length, Transfer-Encoding, Connection
+   and the other hop-by-hop fields, Content-Encoding and Content-Type. It is for fields such as CORS and Vary.
+   Built as `http::AnswerFields`, which also refuses Content-Range and is the type of `StaticSite::answer`'s extra fields.
+3. **A source that ends early, or gives more than was asked, on its first read** is answered 500: nothing has been promised yet. After the
+   head it closes the connection, as the note says.
+4. **An empty `blocking` executor** in `FileSource` reads on the executor the answer is wanted on, as StaticSite does today, so StaticSite needs no new
+   argument to move onto `serve()`.
+5. **Accept-Ranges goes out on 200 alone**, since ranges do not apply to another status.
+   `FileSource` tells a busy file as `unavailable` (503), an absent one `not_found`, a denied one `refused` and any other error `failed` (each 500).

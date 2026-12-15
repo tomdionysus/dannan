@@ -724,6 +724,29 @@ TEST(HttpRepresentation, AReadPastItsDeadlineAfterTheHeadClosesTheConnection) {
   EXPECT_EQ(serving.warned("did not answer a read in 2000 ms; the connection is closed"), 1u) << serving.sink->text();
 }
 
+// The deadline has passed and its end is on its way, but the source's answer comes first: that answer stands, and the
+// deadline, which can no longer be called off, ends nothing.
+TEST(HttpRepresentation, AnAnswerAheadOfADeadlineAlreadyPassedStands) {
+  test::SteppedTime* clock = nullptr;
+  ServeOptions options;
+  options.read_deadline = 2s;
+  const auto source = std::make_shared<ScriptedSource>("abc", [&clock](uint64_t, size_t, const asio::any_io_executor& executor, const Done& done) {
+    // In one turn of the read's executor: the deadline's end is posted behind this turn, and the answer is given in it.
+    asio::post(executor, [&clock, done] {
+      clock->advance(2s);
+      done(Read::success("abc"));
+    });
+    return true;
+  });
+  Serving serving(of(source), options);
+  clock = &serving.time;
+  const auto got = ask(serving);
+  ASSERT_FALSE(got.error) << got.error.message();
+  EXPECT_EQ(got.response.result(), Status::ok);
+  EXPECT_EQ(got.response.body(), "abc");
+  EXPECT_EQ(serving.warned("did not answer a read"), 0u) << serving.sink->text();
+}
+
 // Each read has the whole of its deadline, and one that answers in time is no fault however many there are.
 TEST(HttpRepresentation, EachReadHasItsOwnDeadline) {
   test::SteppedTime* clock = nullptr;
