@@ -92,6 +92,9 @@ class DANNAN_API OutboundQueue {
     bool first = false;
     bool last = false;
     std::span<const uint8_t> payload;
+    // The message's whole size, told by the first fragment of a message of more than one when the
+    // session's wire tells totals (wire 4, 0.16.0).
+    std::optional<uint64_t> total{};
   };
 
   // `memory` may be null; queued messages are charged to it as `owner` (a data lane's apart from
@@ -129,8 +132,10 @@ class DANNAN_API OutboundQueue {
   void cancel_outgoing(uint64_t request_id);
 
   // The next fragment to write, at most `max_frame` bytes of payload, or
-  // none. Its payload stays valid until written().
-  std::optional<Fragment> next(size_t max_frame);
+  // none. Its payload stays valid until written(). With `told_totals` the
+  // first fragment of a message of more than one tells the total, which
+  // takes told_total_size of its frame.
+  std::optional<Fragment> next(size_t max_frame, bool told_totals = false);
   // The fragment from next() has been written.
   void written();
   // The session is closing: every waiting notification is told it was not
