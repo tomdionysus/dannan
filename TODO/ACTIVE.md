@@ -53,48 +53,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. **In progress on `feature/admin-stream-bounds` (from develop fc21c276): the admin stream and route bounds**
-     (Decisions, 2026-12-14). State: code 7dab4cce, tests and docs a8f3eb02 (admin.md's Event streams and
-     Bounds, CHANGELOG, upgrading.md), both pushed or to push. Filter run of the 29 new and touched tests: green
-     29/29; red tree (build/red-bounds, behaviour lines out) 8 fail, each for its reason; the core's close test
-     passes red, as it pins the old close plus the hook. Gate (build/gate-bounds.log): build 0, docs 0, suite
-     2335 passed, 4 failed: three older stream tests (AStreamWhoseClientTakesNothingEndsAtItsIdle,
-     AStreamsIdleRunsFromItsWritesLastProgress, TheCredentialsExpiryEndsAStreamAfterItsWriteInFlight) write a
-     64 MiB piece on a route with the default 1 MiB event bound, which is now refused: those routes declare
-     `event_bytes = past_the_buffers` (the test's route states its largest event, as the design asks). And
-     AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted passed in the filter run but timed out (10 s) in the
-     whole suite: find its mechanism before changing it (read the failure line on the build machine's tree,
-     dannan-guard; the test takes 1 MiB a step and awaits a clock read, which a write that completes whole may
-     not make). Then: gate again, ci.sh check, squash onto develop, push origin and forge, COMPLETED.md entry,
-     and tell the coordinating session the counts with build/admin-api-bounds-wording.md (the admin-api.md
-     wording). There is no settings.md: the admin settings are ApiOptions, set by the service.
-     - Core (http): when `RouteOptions::total` passes with nothing answered and the body not read to its end
-       (`body_over()` false), answer 408 through `made()` and close; otherwise abort as now (server.cpp:304-307).
-       New `RouteOptions::total_passed` (a function told on the strand, true when answered 408, false when the
-       connection was closed), so the kit can count. Tests in http_server_test.cpp.
-     - Kit: `ApiOptions::transfer{30000}` and `RouteOptions::transfer` (per route); non-stream core total =
-       deadline + transfer + 1 s (the margin the core idle has for verification, api.cpp:467). Stream routes:
-       `ApiOptions::stream_total` (none by default) is the core total. Each stream route declares its largest event
-       (`RouteOptions::event_bytes`, default the route's body bound): a write over it is told false at once and
-       counted (events_refused, a service error), and the stream stays up. `stream_queue_bytes` (ApiOptions,
-       and per route) defaults to 4 x the route's event bound; a write is refused when the queued bytes plus it
-       pass the queue bound (the coordinating session, 2026-12-15, changing this session's first reading); on overflow the piece is told false, the queued
-       pieces are told false and dropped, an end is queued behind the write in flight, the stream refuses more,
-       and the overflow is counted.
-     - Body off the handler's clock: read_json pauses the Call's deadline (remaining kept) and re-arms it when
-       the body is read, at min(now + remaining, the total's point), so the kit's 503 comes before the core's.
-     - Counts with the route named: `Api::counts()` (method, pattern, stream_overflows, bodies_timed_out (408),
-       answers_cut), atomics per route; the core hook feeds the last two. The Call's constructor takes the route's
-       counts (the kit is unreleased: API change allowed). Logged at debug, never WARN (a trickling client must
-       not flood the log). Served (the coordinating session, 2026-12-15): a read-only route in DannanRoutes
-       under the same scope as the other admin reads, with its scope refusal tested.
-     - Tests, red first, stepped clock, in admin_api_test.cpp: a reader taking nothing against a faster writer
-       ends at the bound with the queue flat and the overflow counted; an event over its declared size is
-       refused and counted while the stream keeps serving; the counts route and its 403; a body one byte per step is 408 at the
-       total, counted; an answer taken one byte per step is cut at the total, counted; a body slower than the
-       deadline but within the transfer reaches the handler, which answers; defaults (transfer 30 s, stream_total
-       none, queue 4 MiB) and per-route raises.
-     Then ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  1. **Landed: the admin stream and route bounds** (COMPLETED.md, gate 2339/2339). The admin-api.md wording
+     for the coordinating session is build/admin-api-bounds-wording.md.
+     Next: ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
   2. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
