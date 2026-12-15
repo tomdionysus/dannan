@@ -253,6 +253,96 @@ TEST(Stepwise, NoFloorIsToldWhileAReplicasStoreKeepsNone) {
   EXPECT_FALSE(t.row(0, 0, 1, 7'000'000).stamp_floor);
 }
 
+// A floor goes with its slot. Four nodes, the first three the genesis set; slot 0's floor is `floor`, if not zero.
+struct FloorMove {
+  static constexpr uint64_t floor = 7'000'000;
+  World world{516};
+  Cluster cluster{world, 4, NetworkFaults{}, true, 3};
+  ReplicaSet to = ReplicaSet::of(cluster.ids({0, 1, 3}), Cluster::genesis_version + 1);
+  std::string advert = Agreement::stamps_advert(Cluster::space);
+
+  std::optional<Outcome> out;
+  size_t asked = 0;
+  // The last call's answer alone: one of a call whose node died says nothing of it.
+  std::function<void(Outcome)> done() {
+    out.reset();
+    return [this, mine = ++asked](Outcome o) {
+      if (mine == asked) out = std::move(o);
+    };
+  }
+  Outcome ended() {
+    world.run_until([&] { return out.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out);
+    return out ? *out : Outcome{};
+  }
+  Outcome write(size_t at, std::optional<uint64_t> raise) {
+    cluster.agreement(at).change(
+        Cluster::space, 0, {Name{'r', 'o', 'w'}}, cluster.genesis().nodes, Cluster::genesis_version,
+        [](std::span<const std::optional<Bytes>>) { return Changed{{Bytes{1}}, {}, {}, false}; }, {}, 5000ms, world.io.get_executor(), done(), raise);
+    return ended();
+  }
+  void begin_move(size_t at) {
+    cluster.agreement(at).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, to.nodes, to.version, 5000ms, world.io.get_executor(),
+                                   done());
+  }
+  Outcome move(size_t at) {
+    begin_move(at);
+    return ended();
+  }
+  uint64_t floor_at(size_t i) { return cluster.store(i).slot(0).value_or(SlotState{}).stamp_floor; }
+};
+
+TEST(StampFloorMove, RefusedToAJoiningNodeWhoseStoreKeepsNoneWhileTheFloorIsInUse) {
+  FloorMove m;
+  ASSERT_TRUE(m.write(0, FloorMove::floor).committed);
+  m.cluster.withdraw_advert(3, m.advert);
+  const auto refused = m.move(0);
+  EXPECT_FALSE(refused.committed);
+  EXPECT_NE(refused.why.find(m.cluster.id(3).to_string()), std::string::npos) << refused.why;
+  // Nothing of it was sent on: the old set goes on, its floor with it.
+  const auto after = m.write(1, 0);
+  EXPECT_TRUE(after.committed) << after.why;
+  EXPECT_EQ(after.stamp_floor, FloorMove::floor);
+}
+
+TEST(StampFloorMove, MadeToAnyNodeWhileNoTransactionHasUsedTheSlot) {
+  FloorMove m;
+  ASSERT_TRUE(m.write(0, std::nullopt).committed);
+  m.cluster.withdraw_advert(3, m.advert);
+  const auto moved = m.move(0);
+  EXPECT_TRUE(moved.committed) << moved.why;
+}
+
+// The node replaced is the one that cannot keep it: the floor still reaches the node that joins.
+TEST(StampFloorMove, CarriedThoughANodeOfTheOldSetKeepsNone) {
+  FloorMove m;
+  ASSERT_TRUE(m.write(0, FloorMove::floor).committed);
+  m.cluster.withdraw_advert(2, m.advert);
+  const auto moved = m.move(0);
+  ASSERT_TRUE(moved.committed) << moved.why;
+  m.world.run_until([&] { return m.floor_at(3) == FloorMove::floor; }, 2'000'000);
+  EXPECT_EQ(m.floor_at(3), FloorMove::floor);
+}
+
+// Taken by one node of the old set before its mover died, and the joining node taken back to an older build since:
+// finished all the same, as nothing can use the slot until it is.
+TEST(StampFloorMove, OneAlreadyBegunIsFinishedWhateverTheJoiningNodeKeeps) {
+  FloorMove m;
+  ASSERT_TRUE(m.write(0, FloorMove::floor).committed);
+  m.cluster.holding = [](size_t from, size_t to, net::MessageType type) { return from == 1 && to != 1 && type == net::message::agree_accept; };
+  m.begin_move(1);
+  m.world.run_until([&] { return m.cluster.store(1).slot(0).value_or(SlotState{}).pending_from.has_value(); }, 4'000'000);
+  ASSERT_TRUE(m.cluster.store(1).slot(0)->pending_from);
+  m.cluster.crash(1);
+  m.cluster.holding = {};
+  m.cluster.restart(1);
+  m.cluster.crash(2);
+  m.cluster.withdraw_advert(3, m.advert);
+  const auto met = m.write(0, std::nullopt);
+  ASSERT_TRUE(met.serving) << met.why;
+  EXPECT_EQ(*met.serving, m.to);
+}
+
 TEST(Stepwise, AnAbortGivesEverySlotBack) {
   Step t(502);
   const auto txn = t.begin().first;
