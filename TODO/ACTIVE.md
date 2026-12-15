@@ -65,16 +65,34 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
         its 0.16 repin).
      Then the option A progress frames (started on `feature/progress-frames`, worktree build/wt-progress) and the
      standing 400 (Decisions).
-     Progress frames, the design. Written as work in progress, not yet compiled: Session, Reply, Answer,
-     keep's overload, serve_request. Left: a forwarded operation (its member notes each acceptor's answer, or its sender
-     cuts a compare-and-set at the round), MemoryStore, answer_work, the tests, the docs:
-     - one counter per held request, made by `Session`, carried by `net::Reply` and `net::Answer`, so a handler notes
-       each step it finishes; `Session::progress_tick` names only requests whose counter moved since the last report,
-       and those whose reply is queued while the session's writes advance (a reply behind a transfer is still told);
-     - `AcceptorStore::keep` gains an overload taking the progress, whose default calls the present keep, so Dagda's and
-       Mimir's stores still build; `Agreement::serve_request` and `decode_request` pass it on (bytes decoded, store
-       writes done). node.cpp's agree branch hands it over from the Answer;
-     - a handler that notes nothing is cut at its caller's round, as on 0.15; documented;
+     Progress frames: what stands on `feature/progress-frames` (b4cc9369, not yet compiled, no test or doc yet):
+     `net::Progress` (session.h: note(), count(), copies count together), carried by `Reply` and `Answer::progress()`;
+     `Session::progress_tick` names only a request whose count rose since it was last told, or whose reply is queued
+     while the session writes; `AcceptorStore::keep`'s overload with the progress, whose default calls the old keep;
+     `Agreement::serve_request`'s trailing `progress`, noted once decoded and once loaded; node.cpp hands it over.
+     Left, in order:
+     - the forwarded operation. Its sender gives a compare-and-set `first_round` (250 ms) of silence (registers.cpp:277),
+       and the member's handler (`serve_forward`, agreement.cpp:767) notes nothing yet, so a large one would be cut. The
+       member notes what its own calls move:
+       - `Session::call` takes a trailing `Progress moving`, kept in `Pending` and noted wherever `last_progress` is set
+         after the call is placed (session.cpp:105, 161, 362, 494), so a report from an acceptor passes on to the forwarder;
+       - `CallWatch` gains `moving`, and `Client::place` (client.cpp:813) passes it;
+       - `Agreement::Call` gains `net::Progress moving` after `silence` (0.16.0 already breaks that type for `silence`, so
+         one migration covers both; callers: node.cpp:803, founding.h:202, founding.cpp's calls, the eight test lambdas that
+         take `silence`, and one of Mimir's tests);
+       - `Core::send` takes a trailing `moving`, passed to `call` and, through `serve_local`, to `serve`; `Run` holds one
+         and gives it to its prepare, fetch and accept sends (agreement.cpp:1426, 1525, 1630);
+       - it reaches `Run` from `serve_forward` by the `Forwarded` function, `Registers::served`, `Call::make`, and trailing
+         parameters of `any_change_on` and `forget_on`.
+       A member that moves nothing for a round (no majority reachable) is then passed for the next, which is right: it is
+       cut off and another may not be. `serve_fetch` and `serve_names` need the progress too if their store's load can
+       outlast a round: check;
+     - `MemoryStore` and the sim's store: the old keep is enough unless a test needs the new one;
+     - the tests, each red first: a slow keep that notes its steps commits in one attempt; a keep that blocks and notes
+       nothing ends the round at the no-progress bound though its connection lives; a large forwarded compare-and-set is
+       made by the first member; the report's size and rate are bounded. Then the 64 MiB test on hosted TSan, once;
+     - the docs (config.md, upgrading.md, CHANGELOG, agreement.h): a handler that notes nothing, or a request still
+       queued in the scheduler, is cut at its caller's round, as on 0.15;
      - to settle when written: `answer_work` (unreleased) has no purpose once only movement is told, and would cut work
        that does move at 60 s. Recommended: remove it, and turn its test into the blocked-keep test;
      - tests that rely on a held request being told, to be changed with it: net_session_test.cpp 1404, 1437, 1511, 1566
@@ -793,6 +811,11 @@ once they are on apt.
   - **Not asked, so unchanged in 0.16.0:** small calls behind bulk on a relayed session (Dagda 0.8.6 does not mend it
     and has measured nothing; prove it here first); the clock offset's age; D11's constants; Host and the absolute form
     (waits on the maintainer); the sanitized packages (Dagda promised its own to its users).
+- **2026-12-15, a forwarded operation's progress is its member's calls' own** (this session, within the ruling that a
+  frame goes only when work moved): `agree::Agreement::Call` carries a `net::Progress` noted as the call moves, so a
+  member serving a forwarded operation tells its forwarder only of bytes and reports that did move. Reason: without it a
+  large forwarded compare-and-set is cut at 250 ms and asked of another member; the alternatives were telling while held
+  (a wedged member looks alive) or an allowance by size (already refused). 0.16.0 breaks that type already.
 - **2026-12-15, ClassWaits: two refinements found in the code** (this session, within the ruling above):
   - available() has a fourth answer, `reserved`: it fits from what is its own alone, so no waiter holds it back.
     Reason: Macha's rule, pinned by ReassemblyUsesItsReserveBesideALowerWaiter, lets reassembly use its reserve
