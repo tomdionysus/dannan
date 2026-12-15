@@ -48,15 +48,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   49434380956's release build. Cluster suite on the branch: 2258 passed, 2 failed on load (findings below). Hosted run
   49452680935 on it: in progress; its id goes to the coordinating session when release x86-64 is green. develop is
   merged into this branch and into `feature/accept-cut-retry`.
-- **State at 2026-12-15 ~04:40 UTC.** (1) Red, done: the red tree (the fetch's four behaviours taken out) failed
-  exactly the five FetchPieces tests written for them (the bound, a summary on each piece, a kept part of one version,
-  a ranged store's summary, a restart on another version), 23 others green. (2) Green, not yet: the real tree on the
-  same machine still fails three summary tests (EveryPieceTellsItsVersionsSummaryWhenAsked,
-  AKeptPartIsOfOneVersionThoughTheStoreChanges, ARangedStoresPieceTellsTheVersionItIsFrom: a piece's summary is a
-  32-byte digest where the tests expect the store's own summary, "s1") and the new node test (0 pieces fetched, 6
-  loads: the retry did not fetch from a peer, so the test's hold does not produce the cut it means to). Being worked
-  on. (3) The "nodered" run (develop plus the node test plus the fixes for (a) and (b)) building on a second machine.
-  (4) Hosted run 49452680935 on develop bd31360c. The join fix's
+- **Landed 2026-12-15 on develop: findings (a) and (b)** (18cc17a5, ad15bafe, squashed from
+  `fix/progress-report-race` and `fix/delivery-example-wait`); both green on a build machine with develop's tree.
+- **State at 2026-12-15 ~05:00 UTC, defect 2 (`feature/accept-cut-retry`).** The first green run showed three summary
+  tests and the node test wrong, not the code: (i) keep() gives a stored value the store's own summary (agreement.h:94;
+  MemoryStore: SHA-256), so the tests now read it from the store (`Holding::summary_in`) and check that a merge write
+  changes it; (ii) the proposer fetches from its own acceptor first, with no message (agreement.cpp:1299-1314), so no
+  piece crosses the world, and the loads also count the acceptors' answers (develop 13, the fix 6: 8 per-piece loads
+  became 1). The node test now runs the same cut with a value of one piece and of eight and requires equal loads. Their
+  earlier red proved nothing, so a run is in flight on a build machine (build/fetch-run.sh: the real tree green, then
+  build/red-src red, then build/red-node-src, develop plus the test, red). Then: the gate, the squash, COMPLETED.md.
+- **The join fix, started on `feature/fragment-total`** (worktree build/wt-join, off develop): assembler tests
+  pushed (a told total joined as it arrives, held to what arrives, counted against the incomplete budget from its first
+  fragment); next the channel tests (wire 4 seals and opens a first fragment's total; version 3 refuses it), the
+  outbound test (the first slice is max_frame - 8), the code, then the version-3 path off the strand. Hosted run
+  49452680935 on develop bd31360c still in flight. The join fix's
   map: the handshake already negotiates a wire range (channel.h:73-75, now 3..3; chosen at channel.cpp:337-343,
   stored in `Established::version`, read by nothing yet); the 28-byte header has no room and an unknown flag is
   refused (channel.cpp:482); the reader peeks the request id at header offset 20 (session.cpp:99-101);
@@ -683,6 +689,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-15: a told total counts against the incomplete-reassembly budget from its first fragment.** The buffer for
+  the whole message is taken then, so that is when the memory is held; counting only what has arrived would let a
+  peer's first fragments reserve far past the budget. The ledger is still charged per fragment as bytes arrive.
 
 - **Defect 2: no own-accept skip; the fetch serves one version within a bound** (the coordinating session, 2026-12-15,
   on Dannan's finding). A retry that finds its own last accept newest still fetches it: a merge write outside
