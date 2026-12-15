@@ -64,8 +64,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      guard each other now hold every message until both have locked. The merged tip with those and the tests of the bound, the forget
      floor (`GuardedForgotten.*`) and the race is building without the code for any of them (build/guards-red.log, claim
      `guards`); the bound's, the forget floor's and the mutual guard's must be red. The bound's code is written (`check_guards`
-     in agreement.cpp, called in `guarded_on` and for each part in `transact_on`), not yet compiled. Next: the forget floor,
-     raised in `on_purge`, answered by prepares, carried by a transfer's accept and by catch-up as the stamp floor is; the
+     in agreement.cpp, called in `guarded_on` and for each part in `transact_on`), committed, not yet compiled. Next: the forget
+     floor, in the form under Decisions; the
      intent's changed_at with the rest of its tests (section 5a lists them; they need the new field to compile); broken copies
      for the race tests, the guide on both, and the gate.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
@@ -87,7 +87,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     carry it as they do the stamp floor, and `keeps_stamp_floor()` answers for both. Where a name's changed_at is zero, a read
     returns it and a guard is judged by it. Forgetting another name of the same slot can fail such a guard once: safe, and the
     guide says so. Dagda is told its 0.9.0 store keeps it, has reserved the room (nothing frozen or released),
-    and is owed the exact names once on develop. It asks, and it is taken: one purge call erases the name and raises the floor, in
+    and is owed the exact names once on develop. Its form, settled on 2026-12-15 from the code (none written yet):
+    `SlotState::forget_floor`, a `Ballot`; raised in `on_purge` to the erased state's changed_at (not its promise, and not for
+    transactions' records); told in the prepare's and the accept's answers, and written on the wire always beside the stamp floor,
+    never alone, since one advert answers for both and neither is released; an accept raises it to the highest its promisers told,
+    as it does the stamp, so a later read never tells a lower one, and a transfer carries it the same way. A plain change or read
+    asks for the floors too (`Run::raise` 0 where the replicas' adverts allow), as today only transactions do and a read
+    could not tell it. A guard on a name whose changed_at is zero passes only at exactly the floor, not at or below it: a
+    changed_at read from a view that is not linearizable may be above the floor and never have been committed.
+    It asks, and it is taken: one purge call erases the name and raises the floor, in
     one durable record, so that a crash cannot part them.
   - **Two transactions that guard each other's writes: one commits.** An intent records the changed_at it was laid over. The
     older finds the younger's intent laid over the version it guards, aborts the younger's record and counts the guard as held;
@@ -106,9 +114,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
   coordinating session). Mimir will say whether its batching needs the count of drops.
-- **Before the 0.16.0 tag:** develop's hosted CI green (it is at b3ae7f70, all 15 jobs, 2026-12-15; the run
-  with the standing 400, at a3c213ea, was still going at 19:34Z), the coordinating session's fresh yes, LLMS.yaml, and the
+- **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, LLMS.yaml, and the
   maintainer's yes.
+- **Develop's hosted CI:** green at b3ae7f70 and at run 49620957423 (the progress frames). The run with the standing 400
+  (49626176895) failed in coverage alone, at `AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted`, not from the
+  standing 400: the http core closed the connection, or answered 408, and only then told the route's hook, so a client that saw
+  the end could read the admin kit's count before it was made. The mend, `feature/cut-counted` (worktree build/wt-progress,
+  pushed): the hook is told first; `HttpServer.TheWholeBoundsHookIsToldBeforeTheClientSeesTheEnd` has the hook look at the
+  client's own socket, so it needs no timing. Building with the mend (build/cut-green.log, claim `cut`); then the same without it
+  (tree build/red/c/wt-progress, the same remote tree; build/cut-red.log), where that test must fail. Left: both results,
+  `ci.sh check`, the squash onto develop, and that run green. Unreleased code, so no CHANGELOG line.
 - **Build cluster:** claim per step; queue with `claim-board wait`. The FIFO gate's tree and the progress tree each keep an
   incremental build (build dir build/ci/release). All four machines restarted at 16:55Z on 2026-12-15, cause unknown.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
