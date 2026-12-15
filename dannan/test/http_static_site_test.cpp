@@ -210,6 +210,30 @@ TEST(StaticSite, AStrongEtagAnswers304) {
   EXPECT_EQ(site.ask("/", "If-None-Match: \"other\"\r\n").result(), Status::ok);
 }
 
+// Serve's preconditions are the site's: a list and If-Match too, and a file whose bytes are not sent is not opened.
+TEST(StaticSite, ARequestItsPreconditionsStopOpensNoFile) {
+  StaticSiteOptions options;
+  options.cache_bytes = 0;
+  options.cache_file_bytes = 8;
+  Site site(options, "/", [](const std::filesystem::path& root) { write_file(root / "big.txt", pattern(100)); });
+  for (const std::string path : {"/data.bin", "/big.txt"}) {
+    SCOPED_TRACE(path);
+    const std::string etag(site.ask(path)[bhttp::field::etag]);
+    site.files.arm({.under = site.dir.path() / path.substr(1), .operations = storage::reading_files, .code = EIO});
+    for (const std::string method : {"GET", "HEAD"}) {
+      const auto same = site.ask(path, "If-None-Match: \"other\", W/" + etag + "\r\n", method);
+      EXPECT_EQ(same.result(), Status::not_modified) << method;
+      EXPECT_EQ(same[bhttp::field::etag], etag);
+      EXPECT_EQ(same[bhttp::field::cache_control], "no-cache");
+      EXPECT_EQ(same.count(bhttp::field::content_type), 0u);
+      EXPECT_EQ(same.count(bhttp::field::content_length), 0u);
+      EXPECT_EQ(site.ask(path, "If-Match: \"other\"\r\n", method).result(), Status::precondition_failed) << method;
+    }
+    // The fault was armed: a request that goes on meets it.
+    EXPECT_EQ(site.ask(path).result(), Status::internal_server_error);
+  }
+}
+
 TEST(StaticSite, ImmutableAssetsAndASinglePageAppsFallback) {
   StaticSiteOptions options;
   options.immutable_prefix = "/assets/";
