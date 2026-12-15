@@ -19,6 +19,7 @@
 #include "dannan/agree/agreement.h"
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
+#include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 
 namespace dannan::agree {
@@ -36,6 +37,12 @@ identity::NodeId node(uint8_t b) {
 }
 
 Bytes bytes(std::string_view text) { return Bytes(text.begin(), text.end()); }
+
+// Every member as one of 0.15 is: it knows no steps, so a node outside a set has nobody to make them.
+std::optional<net::Message> makes_no_steps(size_t, net::MessageType type) {
+  if (type == net::message::agree_step) return net::error_reply(501, "not_implemented", "no route for message type 36");
+  return std::nullopt;
+}
 
 // An intent in a format a later build writes: the byte after the five of the mark.
 Bytes later_intent() {
@@ -434,12 +441,13 @@ TEST(Finishing, AnIntentWithNoRecordGoesBack) {
 TEST(Finishing, ARecordStaysUntilEveryPartIsResolved) {
   Txn t(85, 5);
   LeftOver left(t, TxnState::committed);
-  // Slot 1 is now served by a set the finisher is not in.
+  // Slot 1 is now served by a set the finisher is not in, and no member of it makes steps.
   std::optional<Outcome> moved;
   t.cluster.agreement(0).transfer(Cluster::space, 1, t.cluster.genesis().nodes, Cluster::genesis_version, t.cluster.ids({0, 2, 3}),
                                   Cluster::genesis_version + 1, 5000ms, t.world.io.get_executor(), [&](Outcome o) { moved = std::move(o); });
   t.world.run_until([&] { return moved.has_value(); }, 4'000'000);
   ASSERT_TRUE(moved && moved->committed);
+  t.cluster.refused = makes_no_steps;
   left.finish(20);
   EXPECT_EQ(left.state, TxnState::committed);
   EXPECT_FALSE(left.outcome.committed);
@@ -449,6 +457,20 @@ TEST(Finishing, ARecordStaysUntilEveryPartIsResolved) {
   // One in the set, told only of the genesis set, follows the move.
   left.finish(20, 2);
   EXPECT_TRUE(left.outcome.committed) << left.outcome.why;
+  EXPECT_FALSE(left.held());
+}
+
+// The same part, its set's members making steps: the finisher has one of them write it, and the record is cleared.
+TEST(Finishing, APartServedWithoutTheFinisherIsFinishedByAMember) {
+  Txn t(94, 5);
+  LeftOver left(t, TxnState::committed);
+  const auto away = t.move(0, 1, t.cluster.ids({0, 2, 3}));
+  ASSERT_EQ(t.get_on(0, away, 1, bytes("b")), encode_intent(left.intent("old b")));
+  left.finish(20);
+  EXPECT_EQ(left.state, TxnState::committed);
+  EXPECT_TRUE(left.outcome.committed) << left.outcome.why;
+  EXPECT_EQ(t.get(0, bytes("a")), bytes("new a"));
+  EXPECT_FALSE(t.get_on(0, away, 1, bytes("b")));
   EXPECT_FALSE(left.held());
 }
 
@@ -814,12 +836,13 @@ TEST(Moves, ADeadOwnersRecordIsFoundWhereItsSlotWent) {
   EXPECT_FALSE(t.get_on(1, set, 2, record_name(left.id)));
 }
 
-// Moved to a set this node is not in: it may lock nothing there, so it gives up at once and says where
-// the slot went.
+// Moved to a set this node is not in, whose members make no steps: it may lock nothing there, so it gives up at
+// once and says where the slot went.
 TEST(Moves, APartMovedAwayFromThisNodeAbortsAndSaysWhere) {
   Txn t(114, 5);
   ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
   const auto away = t.move(1, 1, t.cluster.ids({1, 2, 3}));
+  t.cluster.refused = makes_no_steps;
   const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, appended);
   EXPECT_FALSE(out.committed);
   EXPECT_FALSE(out.unknown);
@@ -828,6 +851,22 @@ TEST(Moves, APartMovedAwayFromThisNodeAbortsAndSaysWhere) {
   using Moved = std::vector<std::pair<Slot, ReplicaSet>>;
   EXPECT_EQ(out.moved, (Moved{{1, away}}));
   EXPECT_EQ(t.get(0, bytes("a")), bytes("1"));
+}
+
+// The same move, its set's members making steps: the transaction follows the slot there and commits, and says where
+// it went.
+TEST(Moves, APartMovedAwayFromThisNodeIsChangedByAMember) {
+  Txn t(115, 5);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), bytes("2")).committed);
+  const auto away = t.move(1, 1, t.cluster.ids({1, 2, 3}));
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, appended);
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(resolved, "");
+  using Moved = std::vector<std::pair<Slot, ReplicaSet>>;
+  EXPECT_EQ(out.moved, (Moved{{1, away}}));
+  EXPECT_EQ(t.get(0, bytes("a")), bytes("1+"));
+  EXPECT_EQ(t.get_on(1, away, 1, bytes("b")), bytes("2+"));
 }
 
 // The caller's executor is only where it is answered. One that is busy, or that runs on many threads,

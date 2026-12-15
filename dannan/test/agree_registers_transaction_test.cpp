@@ -18,6 +18,7 @@
 #include "dannan/agree/registers.h"
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
+#include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 
 namespace dannan::agree {
@@ -29,6 +30,12 @@ using test::sim::NetworkFaults;
 using test::sim::World;
 
 Bytes bytes(std::string_view text) { return Bytes(text.begin(), text.end()); }
+
+// Every member as one of 0.15 is: it knows no steps, so a node outside a set has nobody to make them.
+std::optional<net::Message> makes_no_steps(size_t, net::MessageType type) {
+  if (type == net::message::agree_step) return net::error_reply(501, "not_implemented", "no route for message type 36");
+  return std::nullopt;
+}
 
 identity::NodeId node(uint8_t b) {
   identity::NodeId out;
@@ -479,7 +486,7 @@ TEST(RegistersTxn, ItsResolvingNeedNotBeAskedAfter) {
 }
 
 // A slot that has moved is followed, and the facade begins there the next time. One moved to a set without
-// this node is refused, at once, until the facade hears that it has come back.
+// this node, whose members make no steps, is refused, at once, until the facade hears that it has come back.
 TEST(RegistersTxn, ATransactionLearnsWhereItsSlotsAre) {
   Bench t(316, 5);
   auto registers = t.on(0);
@@ -490,6 +497,7 @@ TEST(RegistersTxn, ATransactionLearnsWhereItsSlotsAre) {
   EXPECT_EQ(registers.serving(0), first);
 
   const auto away = t.move(1, 0, first, t.cluster.ids({1, 2, 3}));
+  t.cluster.refused = makes_no_steps;
   for (int i = 0; i < 2; ++i) {
     const auto began = t.world.now_ms();
     const auto refused = t.transact(registers, {a, b}).first;
@@ -506,6 +514,32 @@ TEST(RegistersTxn, ATransactionLearnsWhereItsSlotsAre) {
   EXPECT_EQ(registers.serving(0), back);
   EXPECT_EQ(again.values.at(0), bytes("++"));
   EXPECT_EQ(again.values.at(1), bytes("++"));
+}
+
+// The same move, the set's members making steps: the transaction is made through one of them, and the facade begins
+// at that set the next time, so nobody is passed over then.
+TEST(RegistersTxn, ASlotMovedAwayFromThisNodeIsChangedByAMember) {
+  Bench t(317, 5);
+  auto registers = t.on(0);
+  ASSERT_TRUE(t.transact(registers, {a, b}).first.committed);
+  const auto away = t.move(1, 0, t.cluster.genesis(), t.cluster.ids({1, 2, 3}));
+  for (int i = 0; i < 2; ++i) {
+    const auto [out, resolved] = t.transact(registers, {a, b});
+    ASSERT_TRUE(out.committed) << i << ": " << out.why;
+    EXPECT_EQ(resolved, "") << i;
+    EXPECT_EQ(registers.serving(0), away) << i;
+    EXPECT_EQ(out.values.at(0), bytes(i == 0 ? "++" : "+++"));
+    EXPECT_EQ(out.values.at(1), bytes(i == 0 ? "++" : "+++"));
+    ASSERT_FALSE(out.forwarded.empty()) << i;
+    for (const auto& step : out.forwarded) {
+      EXPECT_EQ(step.slot, 0u) << i;
+      ASSERT_TRUE(step.member) << i;
+      EXPECT_TRUE(away.contains(*step.member)) << i;
+      if (i > 0) {
+        EXPECT_TRUE(step.passed.empty());
+      }
+    }
+  }
 }
 
 // Changes and transactions of the same names from every node, crossing: each that commits is in every name
