@@ -50,16 +50,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. B on this branch (develop 2480f1dd merged, f92d3033). First build 2026-12-15 on a build machine (two are down;
-     build/gate-c.sh syncs ./ to the third's guard tree): one compile error, a Refusal missing its last two fields in
-     agree_registers_test.cpp:2745, fixed; the rebuild and whole suite are running (claim "gate-c").
-     Committed before then, not built: the window code (release, retire, retire_departed, note_all,
-     issuers, format 3, decode_count, released), the proposer reds (CallDeadline.NothingOfAChangeIsSentAfterItsDone,
-     AReservationUsedByAChangeToldUnknownIsNotUsedAgain), the DoneGuarantee tests, the docs (change()/transact()
-     guarantee, Context::retire, upgrading.md, CHANGELOG). Next: build on the cluster, fix, see each red against its
-     named break (acceptor accept below promise, caspaxos.cpp:241; fast accept whose reservation is not its promise;
-     `finished ||` at agreement.cpp:1335; take_last keeping the reservation); Mimir's pinning test red and green to
-     the coordinating session; the guide; gate; squash. Design: TODO/2026-12-13-0.16.0-design.md section 6.
+  1. B on this branch (develop 2480f1dd merged, f92d3033). Built 2026-12-15 (one compile fix, a Refusal's last two
+     fields in agree_registers_test.cpp): whole suite 2321/2321. Reds, each a tree copy with one break, filter
+     `DoneGuarantee.*:CallDeadline.*`: the acceptor taking an accept below its promise (caspaxos.cpp:242) failed the
+     four DoneGuarantee tests; take_last keeping the reservation (agreement.cpp:475) failed
+     AReservationUsedByAChangeToldUnknownIsNotUsedAgain; green 12/12. **Finding:** two named breaks are each covered
+     by a second guard, so no whole-run test can see them alone. The fast accept's promise check (caspaxos.cpp:230):
+     wherever a run reaches it, the accepted state or the `below` check refuses too; a new acceptor-level test,
+     FastPath.IsRefusedWhereItsReservationIsNotThePromise (the last commit taken unreserved, then a promise between),
+     reaches it alone. The proposer's after-done stop (`finished ||`, agreement.cpp:1617): every done with answers
+     still due is at the deadline, so the `late()` stop beside it (1628) also holds; the red removes both, the
+     need-whole answer first. Both reworked reds seen: the new FastPath test failed alone; the after-done break failed
+     NothingOfAChangeIsSentAfterItsDone and AnAcceptAskedForWholePastItIsNotSentAgain; green 17/17. Next: tell the coordinating session (rulings 4 and 7c
+     named single breaks); Mimir's pinning test red and green to the coordinating session; the guide; gate; squash.
+     Design: TODO/2026-12-13-0.16.0-design.md section 6.
   2. C: transact's fn is never called after done or the facade's destruction.
   3. The orphan notice and transaction notice fields, in one squash.
   4. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
