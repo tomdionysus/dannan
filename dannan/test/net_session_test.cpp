@@ -1515,11 +1515,32 @@ TEST(Session, AProgressReportMovesOnlyThePendingCallItNames) {
   dialler_handlers.request = [&barriers](Frame frame, Reply) {
     if (frame.message.type == news_for_test) ++barriers;
   };
-  Pair pair(io, std::move(dialler_handlers), holder.handlers(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, nullptr,
+  // The request's write completes, and is the call's progress, after the holder has read it, as on a loaded machine
+  // (2026-12-15): held until then, and waited for before the time moves, so its progress is stamped before.
+  std::mutex holding;
+  std::function<void()> held_write;
+  const auto written = [&](MessageType type, std::function<void()> go_on) {
+    if (type != message::members) return go_on();
+    std::lock_guard lock(holding);
+    held_write = std::move(go_on);
+  };
+  Pair pair(io, std::move(dialler_handlers), holder.handlers(), Lane::control, 65536, nullptr, nullptr, nullptr, true, true, nullptr, {}, written, nullptr,
             &time, 0ms);
+  const auto control = static_cast<size_t>(FrameType::control);
+  const auto out_before = pair.traffic->out_bytes[control].load();
   const auto placed = pair.dialler->call(message::members, {}, FrameType::control, io.context.get_executor(), [](CallOutcome) {});
   ASSERT_NE(placed.request_id, 0u) << placed.refused;
   ASSERT_TRUE(holder.await(1));
+  ASSERT_TRUE(within_ten_seconds([&] {
+    std::lock_guard lock(holding);
+    return static_cast<bool>(held_write);
+  }));
+  EXPECT_EQ(pair.traffic->out_bytes[control].load(), out_before) << "the holder read the request before its write completed";
+  {
+    std::lock_guard lock(holding);
+    std::exchange(held_write, {})();
+  }
+  ASSERT_TRUE(within_ten_seconds([&] { return pair.traffic->out_bytes[control].load() > out_before; }));
   time.advance(300ms);
   auto ids = [](std::initializer_list<uint64_t> list) {
     Writer writer;
