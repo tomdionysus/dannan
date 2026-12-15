@@ -90,6 +90,17 @@ class SteppedTime final : public contract::TimeSource {
   bool await_reads(uint64_t at_least, std::chrono::milliseconds within) const {
     return await(within, [&] { return _reads.load() >= at_least; });
   }
+  // Whether watched() reaches `at_least`, or `other` holds, within `within` of real time: `other` is
+  // looked at, under the watchers' lock, on each watch, unwatch, read while parked and nudge(), so
+  // another thread that makes it hold nudges after; it takes no lock of this clock's.
+  bool await_watched_or(uint64_t at_least, const std::function<bool()>& other, std::chrono::milliseconds within) const {
+    return await(within, [&] { return _next_watcher >= at_least || other(); });
+  }
+  // Wakes a parked await to look again.
+  void nudge() const {
+    std::lock_guard lock(_watchers_mutex);
+    _changed.notify_all();
+  }
   std::chrono::milliseconds wake_within(std::chrono::milliseconds remaining) const noexcept override { return std::min(remaining, _poll); }
 
  private:
