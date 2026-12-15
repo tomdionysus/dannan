@@ -104,6 +104,15 @@ that.
   commit may now tell a value adopted unseen as a repair (`previous` empty, `repair` set), which a receiver that
   already holds it ignores, as with anti-entropy's repairs. A rolling upgrade needs nothing: a 0.16 node advertises notices as 2 and sends the fields only to a
   node that does, so a 0.15 node reads its notices as before.
+- A peer's 400 `invalid_request` now stands, as its 413 did: a change whose prepare or accept a majority of its
+  replicas cannot read ends as soon as the attempt's answers are in, with "refused for good by too many replicas to
+  commit:" and the peer's words, where it was asked again until its deadline. A minority's ends nothing, and a
+  transport fault is still retried. A peer-call port of a program's own makes its answer with the new
+  `agree::refused_by(refusal)`, as the node does. A rolling upgrade does not meet it: while any member of the roster
+  runs 0.15.0, a 0.16.0 node sends that member no field it cannot read. What 0.15.0 lacks is told by an advert or
+  settled at the handshake, and a call that needs it is refused before anything is sent (a guarded change), passed
+  to the next member (a forwarded operation, answered 501) or sent in 0.15.0's form (a notice, a fetch, the wire).
+  The one thing left to the operator is the applied window's `v3`, above.
 
 ## To 0.15.0: every node restarts together
 

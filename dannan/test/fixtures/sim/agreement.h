@@ -462,7 +462,7 @@ class Cluster {
           if (altered) reply.payload = altered(to, type, std::move(reply.payload));
           if (recording) crossed.push_back({from, to, type, reply.payload, size});
           _world.after(delay(), [finish, reply = std::move(reply)] {
-            if (const auto refusal = net::refusal_of(reply)) return finish(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413, true});
+            if (const auto refusal = net::refusal_of(reply)) return finish(std::nullopt, agree::refused_by(*refusal));
             finish(reply.payload, {});
           });
         };
