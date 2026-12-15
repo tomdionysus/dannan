@@ -55,7 +55,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        to be redundant: removed, and the copy now breaks the check every accept has.
      - Develop is merged in (66aa0640). One conflict, in `send_accept`: both kept, so an accept is made for each node, its floor taken out where that node's
        store cannot keep one, before the size check and before any is sent. `ci.sh check` 0.
-     - Going: the gate (build/gate-guards.log, claim `intent`). Then the squash, with the record below and Dagda told the exact names and the store's duties.
+     - **The first gate failed** (build/gate-guards.log): build 0, docs 0, `dannan_tests` 139. The 250 tests run before it had left out `Snapshots*` and
+       `Node*`. Two faults, both reproduced and understood, neither mended yet:
+       1. `Node.AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt` crashes every time (seen under gdb). A run's retry that comes after its node is
+          destroyed reads the node's freed roster: `Run::begin`, `stamps_served`, `Core::all_publish`, `adverts`. When an `Agreement` goes it shuts off
+          `call`, `publish` and the answers, but not `adverts`, nor `advertises`. Develop has the same hole, less often reached: `notify`,
+          `guards_served`, `summaries_served`, `SlotPager::run`, a recovery's `alone()`. The mend: one `Core::published(advert)`, which takes `lifetime`
+          shared (so it must be `mutable`), reads nothing once `closed`, and is the only reader of `adverts`; `advertises` behind the same. `alone()` must not
+          take a closed agreement for a node alone. `send` holds `lifetime` too, so no caller may hold it already. The test, to be seen red first: in
+          sim_agreement_test.cpp beside AKeepCompletedAfterItsAgreementHasGoneReachesNothingOfTheOwners, a change whose retry comes after the
+          Agreement has gone, counting the reads of adverts.
+       2. `Snapshots.ACommitIsAboveWhatItsFunctionReadAfter` (agree_transaction_test.cpp 1632) expects a commit at the clock on names last committed at
+          5,000,001, so below an older commit on the same names. The stamp floor is there to stop that, and gives 5,000,002. To be confirmed in the code that the
+          floor is what raises it; then the test's part for "one already behind its clock costs nothing" goes before the high commit, and what
+          it asserted after it becomes "above the older commit".
+     - Then: the whole of `dannan_tests`, not a filter; a broken copy for the mend; `ci.sh check`; the gate again; the squash, with the record and Dagda told
+       the exact names and the store's duties.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
