@@ -54,20 +54,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
        the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - Built and run for the first time, at an older commit (before the mend for the mutual guard): 142 passed, 6 failed (build/guards-ff.log).
-       - The two `OfTwo...ThatGuardEachOthersWrites...` tests: neither transaction commits. Expected, as that tree lacks the mend: this is
-         them seen red.
-       - `Stepwise.AnAbortGivesEverySlotBack`, `.ACommitOfOneAnotherAbortedGivesEverySlotBack`, `.WhatCannotBeResolvedIsSaid...`: a fault of
-         this branch. `Transacting::give_up()` returns early when `writes()` is false, and a stepwise transaction's parts name no
-         registers, so its slots are never told. Mend: `writes()` counts a part with neither names nor guards, as `resolve()`'s
-         `unwritten` already does. Made (278fe26f), not yet run.
-       - `StampFloorMove.AForgetFloorIsCarriedAndRefusesNoMove`: the joining node's forget floor is zero after the move. By reading, the test's fault: the settle can
-         reach that node before the accept and carries no floor, and the test waited for the settle alone. It now waits for the accept (278fe26f);
-         not yet run.
-     - The holder code's first build failed (build/intent.log): caspaxos.h uses `std::shared_ptr` without `<memory>`. Mended (278fe26f).
-     - Going: the build and run of all of it (build/intent.log, claim `intent`). Next: the 24 broken copies (`python3 build/breaks.py <n>`
-       makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red; all apply): 0 to 10 the holder mechanism and
-       the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4; merge develop; the gate.
+     - Built and run whole at 278fe26f (build/intent.log, build/intent-six.log): 244 passed, 6 failed. The mutual guard tests, the three Stepwise tests
+       and the transfer's forget floor, red at the older commit, all pass, so the mends stand. The 6 were the tests' faults, not the code's:
+       - Two RegistersTxn tests used intent format 2 for "a format this build does not know"; it is a real one now. They use 3.
+       - Three holder tests read the younger's lock through node 1, whose messages they hold. They read the stores (`lock_on()`).
+       - `AYoungerHolderGivingItsNameBack...` counted accepts to stop after the abort; with a holder met, the older first reads the guard's name in
+         a round of its own, so it stopped before the abort, and the younger rightly committed. It now stops once a store shows the record
+         aborted (`hold_once()`). `AYoungerHolderThatCommitsBeforeItIsAborted...` passed for the same wrong reason, stopped before the
+         check; it now waits for the check's stamp floor in a store.
+     - Next: a build and run with those tests mended (`progress-run.sh <ip> intent '<filter>' wt-guards`, filter 'Intents*:Agreement*:Guarded*:StampFloorMove*:Stepwise*:DoneGuarantee*:SimAgreement*:Transact*:Registers*'); the 24 broken copies (`python3 build/breaks.py <n>`
+       makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red): 0 to 10 the holder mechanism and
+       the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4; `ci.sh check`; merge develop; the gate.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
@@ -85,9 +82,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `blocking`, of a first read that fails (500, or 503 when busy, where it closed the connection); and the handler bound kept off from the first timed
        read to the connection's next request, with its test. The docs are written (CHANGELOG, upgrading, the guide's index, LLMS.yaml).
      - Then: a second build and run; broken copies (build/breaks-d3.py, 35, none run) showing each test red, as the code was written first; `ci.sh check` again; merge develop; the gate; the squash.
-     - Written since, also not compiled: `http::AnswerFields`, the type of `ServeOptions::always`, refusing framing and body fields when it is made (ruled 2026-12-15).
-     - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, cut from
-       `feature/body-source`; nothing written yet).
+     - Written since, also not compiled: `http::AnswerFields`, the type of `ServeOptions::always` and of `StaticSite::answer`'s extra fields, refusing
+       framing and body fields when it is made (ruled 2026-12-15), with its test, break and docs. `ci.sh check` passed with it.
+     - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, at
+       `feature/body-source`'s AnswerFields commit; nothing written yet). Order: `caching.h`, then `conditional.h`, then `serve()`. `ServerOptions` has only the
+       steady clock, so `serve()` needs a `const contract::WallClock*` beside it.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
