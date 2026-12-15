@@ -65,9 +65,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      a floor above the clock or at the largest stamp, a guarded slot moved, one out of reach, no stamp, an empty part.
      Develop is merged in (813b36e7, pushed; `ci.sh check` 0 there; not compiled since). The tests of case d
      (ThousandsOfGuardsInManySlotsAreCheckedAndNeverInTheRecord) and of the bound's error
-     (MoreGuardsThanASlotMayHaveAreRefusedByTheCall) are written, not compiled. Next: what the first run shows; a build of the
+     (MoreGuardsThanASlotMayHaveAreRefusedByTheCall) are written, not compiled, as are those of the forget floor
+     (GuardedForgotten.*) and OfTwoInOneSlotThatGuardEachOthersWritesExactlyOneCommits (87ee463b); the guide has the bound. Next: what the first run shows; a build of the
      merged tip, with the bound's test seen red; then the bound's code (beside the duplicate-guard checks in `guarded_on` and
-     `transact_on`); then the forget floor and the intent's changed_at, both ruled (below); the forget floor's red tests are written.
+     `transact_on`); then the forget floor, then the intent's changed_at with the rest of its tests (section 5a lists them; they need the new field
+     to compile); then broken copies for the race tests, the guide on both, and the gate.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -86,13 +88,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     A purge raises the new one to the erased name's changed_at; clearing a transaction's record does not. Transfers and catch-up
     carry it as they do the stamp floor, and `keeps_stamp_floor()` answers for both. Where a name's changed_at is zero, a read
     returns it and a guard is judged by it. Forgetting another name of the same slot can fail such a guard once: safe, and the
-    guide says so. Dagda is told its 0.9.0 store keeps it; it is owed the exact names once on develop.
+    guide says so. Dagda is told its 0.9.0 store keeps it, has reserved the room (nothing frozen or released),
+    and is owed the exact names once on develop. It asks, and it is taken: one purge call erases the name and raises the floor, in
+    one durable record, so that a crash cannot part them.
   - **Two transactions that guard each other's writes: one commits.** An intent records the changed_at it was laid over. The
     older finds the younger's intent laid over the version it guards, aborts the younger's record and counts the guard as held;
     if that record is gone, it reads again. Reason: the name was at the guarded version at the older's check and the younger
     cannot commit, so the older serialises there. An orphan is mended the same way; an intent of 0.15's format fails a guard
     once, as now, and the guide says so. The two-transaction test is seen red first. A 0.15 node cannot read the
-    field, so it goes behind the stamp floor's advert. The mechanism (check first, then abort) is in section 5a of the design.
+    field, so it goes behind the stamp floor's advert. The mechanism, check first and abort after, is in section 5a of the design;
+    the coordinating session accepted it on 2026-12-15 (aborting first lets the younger's own clean-up fail both).
 - **Mimir's part count** (over 256 parts, for FLUSHALL and the like): settled between the maintainer and Mimir, the coordinating
   session says. Nothing to do unless Mimir asks. Kvasir is told of 0.16.0 by the coordinating session, not from here.
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
