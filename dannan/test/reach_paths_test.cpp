@@ -983,6 +983,17 @@ TEST(LevelZero, AFarEndStopsWaitingForAChunkThatNeverComes) {
   EXPECT_TRUE(eventually([&] { return cluster.b->diagnostics().paths.ends <= ends_before; }, 10s));
 }
 
+// Chunks that arrive while a credit is being written make an odd amount owing. Only its whole
+// batches are paid and the rest stays owing, so an end that took 64 chunks has paid for 64.
+TEST(LevelZero, CreditIsPaidInWholeBatches) {
+  EXPECT_EQ(reach::relay_credit_due(0), 0u);
+  EXPECT_EQ(reach::relay_credit_due(reach::relay_credit_batch - 1), 0u);
+  EXPECT_EQ(reach::relay_credit_due(reach::relay_credit_batch), reach::relay_credit_batch);
+  EXPECT_EQ(reach::relay_credit_due(reach::relay_credit_batch + 3), reach::relay_credit_batch);
+  EXPECT_EQ(reach::relay_credit_due(3 * reach::relay_credit_batch - 1), 2 * reach::relay_credit_batch);
+  EXPECT_EQ(reach::relay_window_chunks % reach::relay_credit_batch, 0u) << "a full window is whole batches";
+}
+
 // A's session closes only once A's end is held by its window: chunk 64 never reached B, so B
 // paid for 64 and no more, and A has sent the 32 it may beyond them. An end that reads its
 // session only while the window is open would never see the close; it must still close,
