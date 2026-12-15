@@ -61,10 +61,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
        refusals of a set without this node taken out, `TxnOutcome::forwarded` and `Outcome::forwarded` (condition 3), the forget of a cleared record by the
        member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
-     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. **The forwarding's own tests (`ForwardedTransact`, 14) have not been seen to build or pass:**
-       build/fwd.log (79aaacd8) and build/fwd3.log (af44c44e) are going, claims `fwd` on two machines; the commit after af44c44e, the forget, is in neither.
-     - Next, in order: the tip built and its suites passing; `names()` by `agree_list`, whose refusal (`Names::round()`, registers.cpp) and the guide's two lines on it
-       stand until then; the rest of the design's tests (a late lock after the give-back, a commit unknown where the record was cleared first, a guarded commit refused
+     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. af44c44e did not build (a shadowed name, `NodeId::to_string`, a fuzz seed); mended at 59c634ed,
+       whose build and transaction tests are going (build/fwd4.log, claim `fwd`). **`ForwardedTransact` (14 tests) has not been seen to pass yet.**
+     - Next, in order: the tip built and its suites passing; `names()` by `agree_list` (37, reply 123): `ListMessage` and the page's codec in wire.h; `serve_list()` beside `serve_forward()`; `Names::round()` asks
+       a member from outside the set, its silence `page_wait` and `first_round` together with progress noted at each replica's page, then the next member; a page cut to
+       what a message carries; `RegistersNames.ANodeOutsideTheSetIsRefusedWithTheSet` then needs every member to refuse; the guide's two lines; the rest of the design's tests (a late lock after the give-back, a commit unknown where the record was cleared first, a guarded commit refused
        after a silent member, a slot moved between lock and commit, a reserved name in a step, conditions 1 and 2); CHANGELOG, LLMS.yaml; broken copies; develop
        merged in; the gate.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
