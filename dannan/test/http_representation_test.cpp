@@ -686,6 +686,9 @@ TEST(HttpRepresentation, IfRangeAllowsTheRangeOnlyForTheVeryVersionTheClientHas)
   weak.validators.weak = true;
   auto bare = strong;
   bare.validators = {};
+  // A file's time has a fraction, which the date told of it has not.
+  auto fine = strong;
+  *fine.validators.last_modified += 500ms;
   const std::string time = "Sun, 06 Dec 2026 12:00:00 GMT";
   struct Case {
     const Representation& what;
@@ -696,7 +699,8 @@ TEST(HttpRepresentation, IfRangeAllowsTheRangeOnlyForTheVeryVersionTheClientHas)
        {Case{strong, {"\"v1\""}, true}, Case{strong, {"\"v0\""}, false}, Case{strong, {"W/\"v1\""}, false}, Case{strong, {"\"v1\", \"v0\""}, false},
         Case{strong, {"*"}, false}, Case{strong, {"v1"}, false}, Case{strong, {"\"v1\"", "\"v1\""}, false}, Case{strong, {time}, true},
         Case{strong, {time, time}, false}, Case{strong, {"Sun, 06 Dec 2026 11:59:59 GMT"}, false}, Case{strong, {"Sun, 06 Dec 2026 12:00:01 GMT"}, false},
-        Case{weak, {"\"v1\""}, false}, Case{weak, {"W/\"v1\""}, false}, Case{weak, {time}, true}, Case{bare, {"\"v1\""}, false}, Case{bare, {time}, false}}) {
+        Case{weak, {"\"v1\""}, false}, Case{weak, {"W/\"v1\""}, false}, Case{weak, {time}, true}, Case{bare, {"\"v1\""}, false}, Case{bare, {time}, false},
+        Case{fine, {time}, true}}) {
     std::string fields;
     for (const auto& value : each.values) fields += "If-Range: " + value + "\r\n";
     SCOPED_TRACE(fields);
