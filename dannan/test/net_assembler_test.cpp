@@ -90,6 +90,64 @@ TEST(Assembler, WithAPoolTheJoinedBufferComesFromItAndTheFragmentsGoBack) {
   EXPECT_EQ(second->message.payload, Bytes(4 * piece, 0x11));
 }
 
+// A message whose first fragment tells its total (wire 4) is joined as it arrives: one buffer of the total is
+// taken at the first fragment, each piece is copied in and given back at once, and the last copies only itself.
+TEST(Assembler, AMessageThatTellsItsTotalIsJoinedAsItArrives) {
+  const size_t piece = 256 * 1024;
+  auto pool = std::make_shared<sched::BufferPool>(64 * 1024 * 1024, 1024);
+  MessageAssembler assembler(4, 64 * 1024 * 1024, 64 * 1024 * 1024, nullptr, pool);
+  const auto bytes = [&](size_t at) {
+    Bytes out(piece);
+    for (size_t i = 0; i < piece; ++i) out[i] = static_cast<uint8_t>((at + i) * 31);
+    return out;
+  };
+  std::optional<Frame> done;
+  for (size_t i = 0; i < 4; ++i) {
+    done = assembler.push(
+        WireFragment{3, FrameType::loader, MessageType{1029}, i == 0, i == 3, bytes(i * piece), i == 0 ? std::optional<uint64_t>(4 * piece) : std::nullopt});
+    EXPECT_EQ(pool->stats().kept, i + 1) << "the piece went back to the pool as it arrived, not at the last";
+  }
+  ASSERT_TRUE(done);
+  const auto& payload = done->message.payload;
+  ASSERT_EQ(payload.size(), 4 * piece);
+  for (size_t i = 0; i < payload.size(); i += 4099) ASSERT_EQ(payload[i], static_cast<uint8_t>(i * 31)) << i;
+  EXPECT_EQ(assembler.incomplete_bytes(), 0u);
+}
+
+// What arrives is held to the total its first fragment told: a total past the largest message, below the first
+// piece, a piece that runs past it, or a last fragment that ends short of it ends the session.
+TEST(Assembler, ATotalIsHeldToWhatArrives) {
+  const auto told = [](uint64_t id, bool first, bool last, size_t bytes, std::optional<uint64_t> total) {
+    return WireFragment{id, FrameType::loader, MessageType{1029}, first, last, Bytes(bytes, 0x5a), total};
+  };
+  MessageAssembler assembler(8, 1024, 64);
+  EXPECT_THROW(assembler.push(told(1, true, false, 4, 65)), FrameRefused);
+  EXPECT_THROW(assembler.push(told(2, true, false, 4, 3)), FrameRefused);
+  EXPECT_FALSE(assembler.push(told(3, true, false, 4, 10)));
+  EXPECT_THROW(assembler.push(told(3, false, false, 7, std::nullopt)), FrameRefused);
+  EXPECT_FALSE(assembler.push(told(4, true, false, 4, 10)));
+  EXPECT_THROW(assembler.push(told(4, false, true, 5, std::nullopt)), FrameRefused);
+  EXPECT_FALSE(assembler.push(told(5, true, false, 4, 10)));
+  EXPECT_THROW(assembler.push(told(5, false, false, 2, 10)), FrameRefused) << "only a first fragment tells a total";
+  EXPECT_THROW(assembler.push(told(6, true, true, 4, 4)), FrameRefused) << "a message of one fragment tells none";
+  EXPECT_FALSE(assembler.push(told(7, true, false, 4, 10)));
+  const auto done = assembler.push(told(7, false, true, 6, std::nullopt));
+  ASSERT_TRUE(done);
+  EXPECT_EQ(done->message.payload, Bytes(10, 0x5a));
+}
+
+// A told total is held from the first fragment, so it counts against the incomplete budget then: the buffer for
+// all of it is taken at once.
+TEST(Assembler, ATotalCountsAgainstTheIncompleteBudgetFromItsFirstFragment) {
+  MessageAssembler assembler(4, 100, 1000);
+  EXPECT_THROW(assembler.push(WireFragment{1, FrameType::loader, MessageType{1029}, true, false, Bytes(4, 0), 101}), FrameRefused);
+  EXPECT_FALSE(assembler.push(WireFragment{2, FrameType::loader, MessageType{1029}, true, false, Bytes(4, 0), 80}));
+  EXPECT_EQ(assembler.incomplete_bytes(), 80u);
+  EXPECT_THROW(assembler.push(WireFragment{3, FrameType::loader, MessageType{1029}, true, false, Bytes(4, 0), 21}), FrameRefused);
+  assembler.discard(2);
+  EXPECT_EQ(assembler.incomplete_bytes(), 0u);
+}
+
 TEST(Assembler, BoundsTheIncompleteMessagesTheirBytesAndEachMessage) {
   MessageAssembler assembler(2, 8, 16);
   EXPECT_FALSE(assembler.push(fragment(1, true, false, 3)));
