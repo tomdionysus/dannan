@@ -47,17 +47,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
   2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 8cd7d702): proven, develop merged in,
      `ci.sh check` 0; the full gate is queued on a build machine (build/gate-standing.log). Next: the squash.
-     Then **a message too large to send, told at once** (Decisions), `feature/too-large` (worktree build/wt-toolarge, on the standing 400;
-     aeb6c34c): the code is written and **not yet compiled**. Left, the tests: `largest_outbound` and a push over it, with the ledger
-     full too (net_outbound_test); `CallOutcome::too_large` (net_client_test); at the agreement, a change over
-     `max_send_bytes` sends no accept and is not unknown, one node of three over it commits, a move whose joining nodes cannot be sent it
-     is taken by no old node (agree_registers_test, `Proposing`); three nodes with a small `session_limits.outbound` end
-     in one attempt (sim_nodes_test), which must be red on 8cd7d702. Then docs/running.md, docs/upgrading.md, LLMS.yaml, the gate.
+     Then **a message too large to send, told at once** (Decisions), `feature/too-large` (worktree build/wt-toolarge, on the
+     standing 400; 61af253c): code, tests, CHANGELOG, docs/running.md and docs/upgrading.md written; the first build and
+     the filtered run wait for two cores on a build machine (build/toolarge-run.log). Left: mend what that shows;
+     run AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce and the AMove... tests on a copy without the check in
+     `send_accept`, where they must fail; LLMS.yaml (it names no outbound bound today); the gate; the squash.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
      The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
-     3c835a72), LLMS.yaml written, `ci.sh check` 0. Guards across slots: eight red tests written (a3a09c77), being built and run on a
-     build machine (build/slots-red.log); no code yet.
+     3c835a72), LLMS.yaml written, `ci.sh check` 0. Guards across slots: all eight `GuardedSlots` tests are red as they must be and
+     the ten existing guard tests green (2026-12-15, build/slots-red.log). Next: the code, as the design's 5a says, with
+     the check's floor as decided on 2026-12-15 (Decisions).
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -831,6 +831,11 @@ once they are on apt.
     The docs are to say that stamps may be a little higher than need be.
   - Of two transactions that guard each other's writes the older wins, and the younger is told guard_held. Reason: with
     both failing, retries could fail together for ever.
+- **2026-12-15, guards across slots: a check needs no look at the floor before its accept** (this session, from the code):
+  the check at stamp S raises the slot's floor to S and is told it; told more than S, a new S is taken and the checks are made
+  again; told S, it stands, though an acceptor tells the floor after raising it, so an S there before cannot be told from its own.
+  Reason: a guarded slot is only read here, so the one history to keep out is an earlier writer of the guard's name above S.
+  One at S is seen with this transaction or not at all. Names that are written take their floor at the lock, as before.
 - **2026-12-15, a message too large to send, as written** (this session, within the maintainer's ruling):
   - The accept's size is looked at before any replica is sent it, this node's own included, against `AgreementTuning::max_send_bytes`, which
     a node lowers to what its sessions queue. Reason: left to the session's refusal, the proposer's own acceptor has taken the
