@@ -40,51 +40,27 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **Landed 2026-12-15 on develop, each in COMPLETED.md:** A, the guarded change; the idle-stream test fix
-  (4b22a6f9); the guard-name fix (bd31360c); findings (a) and (b) (18cc17a5, ad15bafe); defect 2 with option A
-  (d2f76d5f, gate 2285/2285); **the join fix, wire 4** (468c7419, squashed from `feature/fragment-total`, gate
-  2297/2297), which ends the 64 MiB stall; finding (c), the write-idle test over a memory link (2480f1dd, gate
-  2297/2297); **B, the applied window's release, batch and grouped format and the done guarantee** (squashed from
-  `feature/applied-window`, gate 2322/2322 and the docs); **C, a transaction's function never run after done or its facade's end**
-  (squashed from `feature/fn-lifetime`, gate 2325/2325 and the docs); **the notice fields and the orphan notice**
-  (squashed from `feature/notice-fields`, gate 2329/2329 and the docs); **the admin stream and route bounds and the
-  core's 408** (f4550260, squashed from `feature/admin-stream-bounds`, gate 2339/2339 and the docs; the admin-api.md
-  wording sent with the counts). Counts sent to the coordinating session.
 - **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **In progress on `feature/class-waits-fifo` (worktree build/wt-develop): ClassWaits FIFO** (Decisions
-     2026-12-15). Code, docs and seven tests are committed (e7ffc85a). Filter run, 2026-12-15: 39/39 with the change;
-     with no holding (build/red-fifo-a) the three ClassWaits tests, the try and the retry fail, as they should.
-     `ci.sh check` is 0. Left:
-     1. (Done, 2026-12-15.) build/red-fifo-b, class-blind: the control test and the own-share test fail, and so does
-        the retry test. ClassWaits' own class-order test hangs there rather than fails, as no class is closed to it.
-     2. the gate; squash onto develop; COMPLETED.md;
-     3. send the develop id and counts to the coordinating session, who relays it to Dagda (it drops OrderedWaits at
-        its 0.16 repin).
-     Then the option A progress frames (started on `feature/progress-frames`, worktree build/wt-progress) and the
-     standing 400 (Decisions).
-     Progress frames: what stands on `feature/progress-frames` (67cccd46, `tools/ci.sh check` passes, never compiled):
-     the code, the forwarded operation included (`net::Progress`, `Answer::progress()`, the store's keep overload,
-     `Agreement::Call`'s `moving`, `CallWatch::moving`); `answer_work` gone from the code, the settings, the tests and the
-     docs; the sim transport and its store report only what moved; upgrading.md, config.md and the CHANGELOG say so.
-     Tests changed to the design: net_session_test.cpp (ARequestThatMovesIsReportedToItsCaller,
-     AHandlerThatNotesNothingIsNotReported, AStepNotedAfterTheAnswerOrTheSessionIsHarmless), net_client_test.cpp
-     (ACallHeldByAPeerWhoseWorkMovesIsNotCut; the lane deadline tests now run with reports on), sim_nodes_test.cpp (a noting,
-     a silent and a blocked keep). node_test.cpp's AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting; the
-     late-note test stands in its place.
-     Left, in order:
-     - compile it and run `Session.*:Client.*:SimNodes.*:Registers.*:*Founding*:NodeSettings*` (`build/progress-run.sh <ip>
-       <label> '<filter>'`, its own tree on the machine), waiting in the queue as claim `progress`;
-     - see the new tests red: the session telling every held request, and a keep whose notes are not passed on;
-     - `serve_fetch` (agreement.cpp 891 at the older tree) and `serve_names` (1113): whether a store's load that outlasts a
-       round needs the progress;
-     - a large forwarded compare-and-set over a slow noting keep is made by the first member asked, beside
-       agree_registers_test.cpp's forwarding tests (849-1060);
-     - the 64 MiB test on hosted TSan, once;
-     - `MemoryStore` and the sim's store: the old keep is enough unless a test needs the new one;
-     - then its full gate, and the squash onto develop.
+  1. **ClassWaits FIFO**, `feature/class-waits-fifo` (worktree build/wt-develop; code e7ffc85a; Decisions 2026-12-15): its
+     full gate is running (build/gate-fifo.log, claim `gate-c`). The filter run (39/39) and both red trees were as they
+     should be. Then: squash onto develop, COMPLETED.md, and the develop id and counts to the coordinating session, who
+     relays them to Dagda (it drops OrderedWaits at its 0.16 repin).
+     **Option A progress frames**, `feature/progress-frames` (worktree build/wt-progress, 1a4e9f50): all the code, docs and
+     tests are written, `answer_work` gone; `net::Progress` is in net/progress.h, so a store includes no session.
+     The first compile is running (build/progress-green.log; `build/progress-run.sh <ip> <label> '<filter>'`, claim
+     `progress`); it was synced before sim_nodes_test.cpp's AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked,
+     which is yet to compile. Left, in order:
+     - green on the filter, the new test included;
+     - red, each in a tree of its own: (a) session.cpp's progress_tick telling every held request (drop its `continue` on
+       an unchanged count), for AHandlerThatNotesNothingIsNotReported; (b) agreement.cpp's serve_forward passing an empty
+       Progress to the calls it makes, for the forwarded test; (c) the store's progress not passed to keep(), for
+       AnAcceptorStillKeepingIsNotCountedSilent;
+     - the 64 MiB test on hosted TSan, once; the full gate; the squash. COMPLETED.md records that node_test.cpp's
+       AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and what replaced it.
+     **The standing 400** (Decisions) after it.
   2. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
@@ -152,8 +128,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      and records over cluster.agree.piece (default 4 MiB) held as content-addressed piece registers in their own slot, a
      manifest in the register, locks batched by bytes as well as names, parts up to the slot count, unreferenced pieces swept
      after a grace that a transaction checks before its commit point; Registers and transact() keep their signatures, no
-     store interface changes. When it lands, `cluster.answer_work_ms`'s docs (config.md, upgrading.md, session.h) change to "one
-     piece's keep" and the coupling to `max_message_bytes` goes (the coordinating session, 2026-12-14). (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
+     store interface changes. (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
      (iii) Names over the name bound mapped to a digest name by Dannan, the full name kept with the value. (iv) Fanout: topic
      length and the interest bound as settings, payloads over the piece size sent in pieces on the data lane. Mimir's measured failure is proven
      (the control queue bound) and its test landed. Tests at every crash point
@@ -802,6 +777,11 @@ once they are on apt.
 - **2026-12-15, `answer_work` is removed before it is released** (this session, following the moved-only ruling): it
   bounded how long a held request was told, because telling did not mean moving. Now only movement is told, so a wedged
   handler is cut at its round by itself, and the bound would only cut work that does move at 60 s.
+- **2026-12-15, CORS in 0.16.0 is the admin kit's, bearer tokens only** (asked by Manannan and confirmed by it): its
+  console sends a bearer token and calls only `admin::Api` routes, so no Allow-Credentials, no CSRF header, and nothing in
+  the bare HTTP core. It did not move to 0.17.0.
+- **2026-12-15, a fetch and a names() report no progress** (this session): each is one store load and then its answer, so
+  there is no step to note; a load past the round is cut, as on 0.15.
 - **2026-12-15, a forwarded operation's progress is its member's calls' own** (this session, within the ruling that a
   frame goes only when work moved): `agree::Agreement::Call` carries a `net::Progress` noted as the call moves, so a
   member serving a forwarded operation tells its forwarder only of bytes and reports that did move. Reason: without it a
@@ -957,7 +937,7 @@ once they are on apt.
   conditions: the docs say which operations move on at silence and point callers who need a safe retry to
   compare-and-set; and a red-first forced test of a silent set answering unknown without asking member B.
 
-- **2026-12-14: the wedge remedy is a work bound, `cluster.answer_work_ms`, 60 s (the coordinating session, on my
+- **(Superseded 2026-12-15: moved-only progress, `answer_work` removed) 2026-12-14: the wedge remedy is a work bound, `cluster.answer_work_ms`, 60 s (the coordinating session, on my
   recommendation).** Reason: the slow legitimate case is one step that cannot report, so a progress callback would stay
   silent through it, and it would change the store interface. Condition: the bound sits above the longest single step for
   the largest value a node accepts, which the docs state; a node refuses less than the round.
