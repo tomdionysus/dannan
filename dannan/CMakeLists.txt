@@ -81,10 +81,14 @@ add_library(dannan SHARED
   listen/listener.cpp
   listen/rate_limiter.cpp
   listen/stream.cpp
+  http/caching.cpp
   http/carried_stream.cpp
   http/client.cpp
+  http/conditional.cpp
+  http/range.cpp
   http/forms.cpp
   http/head.cpp
+  http/representation.cpp
   http/server.cpp
   http/static_site.cpp
   admin/api.cpp
