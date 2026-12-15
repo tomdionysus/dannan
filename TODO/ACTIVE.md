@@ -44,7 +44,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
+  1. **Progress frames: done** (36488cac; COMPLETED.md, the hosted TSan result among it).
   2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions),
      `feature/too-large` (worktree build/wt-toolarge; develop merged in, its code unchanged by that): code, tests, CHANGELOG,
      docs/running.md and docs/upgrading.md written; its first build and filtered run started at 19:19Z on 2026-12-15
@@ -86,8 +86,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   a busy cluster nearly always, and pass wrongly after a move. Proposed: a ballot in `SlotState`, the forget floor, raised by a purge to
   the erased name's changed_at (not for a transaction's record), carried by transfers and catch-up as the stamp floor is;
   where a name's changed_at is zero, a read returns it and a guard is judged by it; `keeps_stamp_floor()` answers for both.
-  It costs every store one more durable field, so it should be settled before Dagda 0.9.0's format is: Dagda is asked to
-  leave room and to build nothing on it yet. The ruling's red tests hold either way; the field waits.
+  It costs every store one more durable field, so it should be settled before Dagda 0.9.0's format is. Dagda answered: that format is
+  neither frozen nor released, it leaves room for a Ballot beside the u64 (written as zero, refused on open if not) and builds
+  nothing on it until the ruling. It needs the type to be `promised`'s, zero meaning none, the stamp floor's lost-state rule to
+  cover it, and both fields in one release; the proposal does all three. Dagda is told the ruling when it comes. The ruling's red tests hold either way; the field waits.
 - **Waiting on the coordinating session:** who wins when two transactions guard each other's writes (the rest of 5a goes on);
   and Mimir's answer on the dropped item (2026-12-15). Its plan for 0.3.0 rested on it since 2026-12-13, no code does: an EXEC,
   EVAL or MSET past 120 MiB in a message or 256 MiB in all, and more than 256 parts, which FLUSHALL, FLUSHDB and SWAPDB need
@@ -102,8 +104,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
   coordinating session). Mimir will say whether its batching needs the count of drops.
-- **Before the 0.16.0 tag:** develop's hosted CI green (its clang job failed from f66abdf4 to 8a792dc5 on an unused test
-  constant GCC lets by, removed 2026-12-15; the build stopped there, so the next run says whether it was all), the coordinating session's fresh yes, and LLMS.yaml.
+- **Before the 0.16.0 tag:** develop's hosted CI green (it is at b3ae7f70, all 15 jobs, 2026-12-15; the run
+  with the standing 400, at a3c213ea, was still going at 19:34Z), the coordinating session's fresh yes, LLMS.yaml, and the
+  maintainer's yes.
 - **Build cluster:** claim per step; queue with `claim-board wait`. The FIFO gate's tree and the progress tree each keep an
   incremental build (build dir build/ci/release). All four machines restarted at 16:55Z on 2026-12-15, cause unknown.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
