@@ -167,7 +167,7 @@ best effort, as ever: one that waits on the rest asks `txn_state()` under a dead
 that may never come. A 0.15 node's notice advert keeps the fields from it.
 
 A commit that chose a value no notice told of, an accept that reached too few acceptors to be known committed,
-taken up by a later change or a strict read, is told with `previous` empty: apply it if newer, as a repair.
+taken up by a later change or a strict read, is told as a repair: `previous` empty, `repair` set, applied if newer.
 
 ## The sweep: what nobody meets
 
