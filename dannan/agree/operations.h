@@ -20,6 +20,7 @@
 
 #include "dannan/agree/caspaxos.h"
 #include "dannan/export.h"
+#include "dannan/identity/node_id.h"
 
 namespace dannan::agree {
 
@@ -33,12 +34,34 @@ DANNAN_API std::optional<Ballot> ballot_of(std::span<const uint8_t> version);
 
 /// An operation's id, unique across the cluster and every restart: the issuing node's id (16
 /// bytes), its durability epoch (16), and a counter (8, big-endian). Issued by
+/// Who issues operation ids (0.16.0): one start of one node, its id then its epoch, the first 32 bytes
+/// of every id it issues. Ordered as bytes.
+struct DANNAN_API OperationIssuer {
+  /// The node's id, then its epoch.
+  std::array<uint8_t, 32> bytes{};
+  /// Ordered as bytes.
+  auto operator<=>(const OperationIssuer&) const = default;
+};
+
 /// Agreement::operation_id(). Ordered as bytes.
 struct DANNAN_API OperationId {
   /// The id's bytes.
   std::array<uint8_t, 40> bytes{};
   /// Ordered as bytes.
   auto operator<=>(const OperationId&) const = default;
+  /// The start that issued it (0.16.0).
+  OperationIssuer issuer() const noexcept;
+  /// Its place in its issuer's sequence, from 1 (0.16.0): the last eight bytes, big-endian.
+  uint64_t counter() const noexcept;
+};
+
+/// The format an AppliedWindow writes (0.16.0). Every build from 0.16.0 reads both.
+enum class WindowEncoding : uint8_t {
+  /// 0.15.0's: ids whole, in the order noted. Holds no watermark, so release() is refused under it.
+  v2 = 2,
+  /// Grouped by issuer, each with its watermark: an id costs its counter. 0.15 nodes refuse it, so a
+  /// hosted system turns it on for a window only once no 0.15 node remains.
+  v3 = 3,
 };
 
 /// How much an AppliedWindow keeps. At namespace scope so it can be a default argument inside the
@@ -50,6 +73,11 @@ struct DANNAN_API AppliedWindowBounds {
   std::chrono::milliseconds horizon{120000};
   /// How far past the proposing node's wall clock an issue time may be: the hybrid clock's max_ahead.
   std::chrono::milliseconds ahead{5000};
+  /// The format encode() writes (0.16.0).
+  WindowEncoding encoding = WindowEncoding::v2;
+  /// The most ids decode() takes (0.16.0): a peer's value claiming more is refused, naming both. A window
+  /// written under larger bounds than `count` still decodes up to this.
+  uint32_t decode_count = 1u << 20;
 };
 
 /// What AppliedWindow::note did (0.15.0).
@@ -63,6 +91,9 @@ enum class Noted : uint8_t {
   too_old,
   /// Refused: issued further past the proposing node's wall clock than Bounds::ahead. Not applied.
   ahead,
+  /// Refused (0.16.0): its issuer released it, below the issuer's watermark. Its retry is the caller's
+  /// error: it was applied, and taken as new it would be applied twice.
+  released,
 };
 
 /// A value's record of the operations already applied to it, each with its reply, so a change
@@ -100,6 +131,7 @@ enum class Noted : uint8_t {
 ///   case agree::Noted::full: return refused("too many operations in flight");
 ///   case agree::Noted::too_old: return unknown("too late to say whether it was applied");
 ///   case agree::Noted::ahead: return refused("issued by a clock too far ahead");
+///   case agree::Noted::released: return refused("released by its issuer, so already applied");
 /// }
 /// return changed_with(new_value, window.encode(), reply);
 /// @endcode
@@ -126,6 +158,42 @@ class DANNAN_API AppliedWindow {
   /// The ids held.
   size_t size() const noexcept;
 
+  /// The issuer says every id of its below `open` is done with on this window's name (0.16.0): its
+  /// lowest counter still open there. They go, leaving no span, and a note of one is Noted::released. A
+  /// lower watermark than the last changes nothing.
+  /// @throws std::logic_error under WindowEncoding::v2, which cannot keep the watermark, and on a window
+  ///   written before 0.15.0 not yet noted to.
+  void release(const OperationIssuer& issuer, uint64_t open);
+  /// Drops the issuer's group (0.16.0): a node gone for good. Its held ids go into the spans, so a late
+  /// retry of one is told too_old, never taken as new.
+  void retire(const OperationIssuer& issuer);
+  /// Retires every group of a node not in `roster` (0.16.0), the nodes that remain.
+  void retire_departed(std::span<const identity::NodeId> roster);
+  /// The issuers it keeps a group for (0.16.0): at most one empty group per node of the roster last given
+  /// to retire_departed(), plus those holding ids.
+  size_t issuers() const noexcept;
+
+  /// One id of a batch, for note_all().
+  struct Note {
+    /// The operation.
+    OperationId id;
+    /// What it answered, given to its retries.
+    Bytes reply;
+    /// When it was issued, on its issuing node's wall clock.
+    uint64_t issued_unix_ms = 0;
+  };
+  /// What note_all() did: the first refusal, and the index of the id refused; Noted::noted and the batch's
+  /// size when all were noted.
+  struct NoteAll {
+    /// The first refusal, or Noted::noted.
+    Noted noted = Noted::noted;
+    /// The refused id's place in the batch, or the batch's size.
+    size_t index = 0;
+  };
+  /// Notes each id in order, each against the window the earlier ones left, all or none (0.16.0): a
+  /// refusal leaves the window as it was.
+  [[nodiscard]] NoteAll note_all(std::vector<Note> batch, uint64_t now_unix_ms);
+
   /// @cond PRIVATE
  private:
   struct Entry {
@@ -143,6 +211,11 @@ class DANNAN_API AppliedWindow {
   // Settles what a window written before 0.15.0 refuses.
   void settle_first_format(uint64_t now);
   uint64_t horizon() const noexcept;
+  struct Group;
+  Group* group_of(const OperationIssuer& issuer) noexcept;
+  const Group* group_of(const OperationIssuer& issuer) const noexcept;
+  // Drops what holds nothing and whose watermark is 0, or an earlier start of a node with a later one.
+  void reap();
 
   Bounds _bounds;
   // In the order noted.
@@ -152,6 +225,12 @@ class DANNAN_API AppliedWindow {
   // A window written before 0.15.0 (format 1), until its first note: the newest issue time it had
   // noted, which nothing had checked.
   std::optional<uint64_t> _first_format_newest;
+  // One per issuer with a watermark or ids, in the order made.
+  struct Group {
+    OperationIssuer issuer;
+    uint64_t watermark = 0;
+  };
+  std::vector<Group> _groups;
   /// @endcond
 };
 

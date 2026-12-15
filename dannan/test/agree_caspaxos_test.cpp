@@ -1731,6 +1731,22 @@ TEST(FastPath, IsLostAcrossATransfer) {
   EXPECT_EQ(text(*read.values()[0]), "v");
 }
 
+// A fast accept is taken only where the promise is exactly its reservation (section 6, ruling 7c). An acceptor that
+// took the last commit unreserved, and promised another proposer since, above that commit and below the
+// reservation, holds the state the fast accept names but not its promise. Elsewhere the accepted state or the
+// promise's ballot refuses it as well. Break: an acceptor taking a fast accept whose reservation is not its promise.
+TEST(FastPath, IsRefusedWhereItsReservationIsNotThePromise) {
+  Acceptors acceptors;
+  const auto first = run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v"));
+  ASSERT_EQ(first.phase(), Attempt::Phase::committed);
+  ASSERT_EQ(acceptors.held[node(3)]["k"].accepted, ballot(1, 1));
+  ASSERT_FALSE(acceptors.prepare(node(3), node(2), Prepare{three, std::nullopt, slot, ballot(2, 2), {bytes("k")}}).refused);
+  auto fast = Attempt::fast(three, slot, ballot(3, 1), {bytes("k")}, put("mine"), ballot(1, 1), first.values(), first.changed_at());
+  ASSERT_TRUE(fast.accept());
+  EXPECT_TRUE(acceptors.accept(node(3), node(1), *fast.accept()).refused) << "taken at a promise it does not hold";
+  EXPECT_EQ(acceptors.held[node(3)]["k"].accepted, ballot(1, 1));
+}
+
 // The default slot function: fixed, in range, and refusing a table it cannot have.
 TEST(Reconfiguration, SlotOfIsFixedAndInRange) {
   EXPECT_EQ(slot_of(bytes("user:1"), 256), slot_of(bytes("user:1"), 256));
@@ -2416,6 +2432,154 @@ TEST(AgreementGuard, InterleavingReadAtYAndZSeesTOldAndTNeverCommits) {
     ASSERT_EQ(later.phase(), Attempt::Phase::committed);
     EXPECT_FALSE(later.values()[0]);
   }
+}
+
+// The done guarantee (0.16.0, Mimir's ask B; TODO/2026-12-13-0.16.0-design.md section 6): once a change c1 of n is
+// told done, unknown, no accept of it reaches a majority after a later change of n by the same node has committed,
+// or a strict read of n by it has. c1's accept counts only where its promise is still held: b1, promised by a majority
+// before c1's accept was sent, or on the fast path the reservation the last commit made. Any later act that wins a
+// majority meets that majority, so it raises a majority's promise past c1's.
+
+// Node 1's change c1 of n, its accept taken at z alone before its deadline: on the full path at (5, 1) after a prepare
+// at x and y, or on the fast path at the reservation (2, 1) the commit of "old" made.
+struct UnknownChange {
+  Acceptors acceptors;
+  Accept accept;
+
+  explicit UnknownChange(bool fast) {
+    if (fast) {
+      const auto first = run_reserving(acceptors, three, node(1), ballot(1, 1), {bytes("n")}, put("old"), ballot(2, 1));
+      EXPECT_EQ(first.phase(), Attempt::Phase::committed);
+      auto c1 = Attempt::fast(three, slot, ballot(2, 1), {bytes("n")}, put("c1"), ballot(1, 1), first.values(), first.changed_at());
+      accept = *c1.accept();
+      accept.reserve = ballot(3, 1);
+    } else {
+      EXPECT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("n")}, put("old")).phase(), Attempt::Phase::committed);
+      Attempt c1(three, slot, ballot(5, 1), {bytes("n")}, put("c1"), {}, genesis);
+      std::optional<Accept> made;
+      for (const uint8_t at : {uint8_t{1}, uint8_t{2}})
+        if (auto next = c1.on_prepare(node(at), acceptors.prepare(node(at), node(1), c1.prepare()))) made = next;
+      EXPECT_TRUE(made);
+      accept = *made;
+    }
+    EXPECT_FALSE(acceptors.accept(node(3), node(1), accept).refused);
+  }
+
+  // Node 1's later act on n, committed at x and y: from `b`, again above any ballot it is refused for, as a
+  // proposer does.
+  Attempt later(Ballot b, Change change) {
+    for (int tries = 0;; ++tries) {
+      Attempt attempt(three, slot, b, {bytes("n")}, change, {}, genesis);
+      drive(acceptors, attempt, node(1), {node(1), node(2)}, {node(1), node(2)});
+      if (attempt.phase() == Attempt::Phase::committed || tries == 3 || !attempt.higher()) return attempt;
+      b = Ballot{attempt.higher()->counter + 1, b.node, b.epoch};
+    }
+  }
+
+  // c1's held accepts arrive at x and y and are refused, and every majority reads `value`.
+  void expect_settled(const std::string& value) {
+    for (const uint8_t at : {uint8_t{1}, uint8_t{2}}) EXPECT_TRUE(acceptors.accept(node(at), node(1), accept).refused) << "acceptor " << int{at};
+    uint64_t counter = 40;
+    for (const auto& majority : {std::vector<identity::NodeId>{node(1), node(2)}, {node(1), node(3)}, {node(2), node(3)}}) {
+      Attempt read(three, slot, ballot(counter++, 2), {bytes("n")}, identity_change(), {}, genesis);
+      drive(acceptors, read, node(2), majority, majority);
+      ASSERT_EQ(read.phase(), Attempt::Phase::committed) << read.why();
+      ASSERT_TRUE(read.values()[0]);
+      EXPECT_EQ(text(*read.values()[0]), value);
+    }
+  }
+};
+
+// Break: an acceptor taking an accept below its promise.
+TEST(DoneGuarantee, AnUnknownChangeNeverCommitsAfterTheSameNodesLaterChange) {
+  for (const bool fast : {false, true}) {
+    SCOPED_TRACE(fast ? "fast" : "full");
+    UnknownChange c1(fast);
+    ASSERT_EQ(c1.later(ballot(6, 1), put("c2")).phase(), Attempt::Phase::committed);
+    c1.expect_settled("c2");
+  }
+}
+
+// A strict read is a whole-value identity change: it sends its accept, so it settles c1 as a change does.
+TEST(DoneGuarantee, AStrictReadSettlesItAsAChangeDoes) {
+  for (const bool fast : {false, true}) {
+    SCOPED_TRACE(fast ? "fast" : "full");
+    UnknownChange c1(fast);
+    const auto read = c1.later(ballot(6, 1), identity_change());
+    ASSERT_EQ(read.phase(), Attempt::Phase::committed);
+    EXPECT_TRUE(read.accept());
+    EXPECT_FALSE(read.read_only());
+    EXPECT_EQ(text(*read.values()[0]), "old");
+    c1.expect_settled("old");
+  }
+}
+
+// A restart starts its counter again, so its first ballot may carry c1's counter; the epoch is in the ballot, so it is
+// never b1. Below it, the acceptors holding c1's promise refuse it and it goes above; above it, it wins.
+TEST(DoneGuarantee, ARestartBetweenSettlesItWhicheverWayItsEpochFalls) {
+  for (const bool fast : {false, true})
+    for (const uint8_t epoch : {uint8_t{100}, uint8_t{102}})
+      for (const bool reading : {false, true}) {
+        SCOPED_TRACE(std::string(fast ? "fast" : "full") + " epoch " + std::to_string(epoch) + (reading ? " read" : " change"));
+        UnknownChange c1(fast);
+        const Ballot restarted{c1.accept.ballot.counter, node(1), node(epoch)};
+        ASSERT_NE(restarted, c1.accept.ballot);
+        const auto later = c1.later(restarted, reading ? identity_change() : put("c2"));
+        ASSERT_EQ(later.phase(), Attempt::Phase::committed) << later.why();
+        c1.expect_settled(reading ? "old" : "c2");
+      }
+}
+
+// A retry whose function finds its own operation in the base and returns the base unchanged (Mimir's reply "applied")
+// is a whole-value change: it sends that value to a majority, so c1's value is chosen when it commits. Only a
+// value-less change (change_deltas) commits with no accept. A majority without c1 has the function apply it anew.
+TEST(DoneGuarantee, ARetryReturningItsBaseCarriesItToAMajority) {
+  for (const bool fast : {false, true})
+    for (const auto& majority : {std::vector<identity::NodeId>{node(2), node(3)}, {node(1), node(3)}, {node(1), node(2)}}) {
+      const bool holds = majority[1] == node(3);
+      SCOPED_TRACE(std::string(fast ? "fast" : "full") + (holds ? " with c1's acceptor" : " without it"));
+      UnknownChange c1(fast);
+      bool found = false;
+      const Change retry = [&found](std::span<const std::optional<Bytes>> current) {
+        found = current[0] && text(*current[0]) == "c1";
+        if (found) return Changed{std::vector<std::optional<Bytes>>(current.begin(), current.end()), bytes("applied")};
+        return Changed{{bytes("c1")}, bytes("applied now")};
+      };
+      Attempt attempt(three, slot, ballot(6, 1), {bytes("n")}, retry, {}, genesis);
+      drive(c1.acceptors, attempt, node(1), majority, majority);
+      ASSERT_EQ(attempt.phase(), Attempt::Phase::committed) << attempt.why();
+      EXPECT_EQ(found, holds);
+      EXPECT_FALSE(attempt.read_only());
+      ASSERT_TRUE(attempt.accept());
+      EXPECT_EQ(attempt.accepted().size(), 2u);
+      size_t holding = 0;
+      for (const auto& at : three.nodes)
+        if (c1.acceptors.held[at]["n"].value && text(*c1.acceptors.held[at]["n"].value) == "c1" && c1.acceptors.held[at]["n"].accepted == ballot(6, 1))
+          ++holding;
+      EXPECT_GE(holding, 2u);
+      // The majority c1's acceptor is not in reads it too.
+      Attempt read(three, slot, ballot(9, 2), {bytes("n")}, identity_change(), {}, genesis);
+      drive(c1.acceptors, read, node(2), {node(1), node(2)}, {node(1), node(2)});
+      ASSERT_EQ(read.phase(), Attempt::Phase::committed);
+      EXPECT_EQ(text(*read.values()[0]), "c1");
+    }
+}
+
+// The limit, named in agreement.h: a value-less change (change_deltas) that makes no delta, and whose majority all
+// answer the same base, commits with no accept. It stops c1's accept at its ballot, but accepts nothing, so a later
+// proposer whose majority holds c1 adopts it. Linearizable, c1 being pending still; it settles nothing.
+TEST(DoneGuarantee, AValueLessChangeCommittedWithNoAcceptSettlesNothing) {
+  UnknownChange c1(false);
+  const DeltaChange none = [](std::span<const Base> bases) { return Deltas{std::vector<std::optional<Bytes>>(bases.size()), bytes("read")}; };
+  auto read = Attempt::deltas(three, slot, ballot(6, 1), {bytes("n")}, none, genesis, node(1));
+  for (const uint8_t at : {uint8_t{1}, uint8_t{2}}) (void)read.on_prepare(node(at), c1.acceptors.prepare(node(at), node(1), read.prepare()));
+  ASSERT_EQ(read.phase(), Attempt::Phase::committed);
+  ASSERT_TRUE(read.read_only());
+  for (const uint8_t at : {uint8_t{1}, uint8_t{2}}) EXPECT_TRUE(c1.acceptors.accept(node(at), node(1), c1.accept).refused);
+  Attempt adopter(three, slot, ballot(9, 2), {bytes("n")}, identity_change(), {}, genesis);
+  drive(c1.acceptors, adopter, node(2), {node(2), node(3)}, {node(2), node(3)});
+  ASSERT_EQ(adopter.phase(), Attempt::Phase::committed);
+  EXPECT_EQ(text(*adopter.values()[0]), "c1");
 }
 
 TEST(AgreementGuard, GuardsAreAPlainChangesNamedOnceAndSetBeforeAnyAnswer) {
