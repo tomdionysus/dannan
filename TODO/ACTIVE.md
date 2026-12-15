@@ -60,7 +60,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        AnAcceptorStillKeepingIsNotCountedSilent;
      - the 64 MiB test on hosted TSan, once; the full gate; the squash. COMPLETED.md records that node_test.cpp's
        AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and what replaced it.
-     **The standing 400** (Decisions) after it.
+     **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, from feature/progress-frames):
+     code, docs and seven StandingRefusal tests written, `ci.sh check` 0, never compiled. No split was needed: every 400
+     of the agreement layer is of the request's content, and a frame that cannot be read ends its session with no reply.
+     A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Left: green on
+     `StandingRefusal.*:TooLarge.*:Registers.*`; red with build/red-standing (413 alone stands); the gate; the squash.
   2. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
