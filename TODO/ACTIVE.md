@@ -605,12 +605,17 @@ once they are on apt.
 
 ## Decisions
 
-- **The stamp floor is a field of `agree::SlotState`** (2026-12-15; to be told to the coordinating session and Dagda). A u64 beside
+- **The stamp floor is a field of `agree::SlotState`** (2026-12-15; to be told to the coordinating session). A u64 beside
   `promised`: the slot's record is loaded with every request and kept whole in keep()'s one durable step, so the floor is
   as durable as a promise with no new store call, and no reserved name to hide from names() and transfers. A transfer's prepare
   answers carry it and its accept the highest, so it goes with a moved slot. A store that writes the record field by field
   would drop it silently, so `AcceptorStore` gains a call by which a store says it keeps it (default: no), and the advert
-  that allows its use is published only when the store says so. Not yet written.
+  that allows its use is published only when the store says so. Not yet written. Dagda's session agrees, 2026-12-15: its 0.9.0
+  store reserves the u64 as 0, says no, and refuses to open on one that is not 0. It asked what a yes that becomes a no does:
+  the advert is looked at on each use and again before the accept, never remembered, and what needs the floor is refused
+  while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
+  `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
+  below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
 - **Relay credit is paid in whole batches** (2026-12-15). What an end has paid then depends on how many chunks it took, not on
   how their writes fell; paths.h already says credit goes back in batches. The wire is unchanged.
 - **The relay mend lands as its own commit, before ClassWaits, after one gate of both** (2026-12-15). The fault was
