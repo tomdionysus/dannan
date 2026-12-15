@@ -265,6 +265,12 @@
   when there is no ETag, and a 412 its Vary. `http::StaticSite` answers through it, so lists of tags, weak tags and If-Match count there too.
 - Added: `http::http_date()` and `http::parse_http_date()`, which reads all three forms RFC 9110 names. A year of two digits is judged
   against the time of day, so `http::ServerOptions` gains `wall`, a `contract::WallClock`; without one such a date is ignored.
+- Added: ranges (RFC 9110 14, [http/range.h](dannan/http/range.h)). `Exchange::serve()`, and so `http::StaticSite`, answers a GET's
+  Range with 206 and the bytes asked for alone: one range by itself, several as `multipart/byteranges` in the order asked, those that overlap or
+  touch joined; 416 with the length when none can be satisfied. If-Range is judged first. Nothing outside the ranges is read.
+  `ServeOptions::most_ranges` (64; 0 for no ranges) bounds what one request may ask, and a request for more bytes than there are
+  is answered whole. Several ranges need `ServerOptions::entropy`, from which each answer's boundary is drawn; without it, or for a
+  representation with a Content-Encoding, they are answered whole, and a single range still with 206. `http::parse_ranges()` is the parser.
 - Added: `http::CacheControl`, `http::add_vary()` and `http::set_age()` ([http/caching.h](dannan/http/caching.h)), which write those fields.
 - Mended: a 204 or a 304 is sent with no Content-Length, where a GET's said 0, and a body given to either is not sent, where the answer
   failed (RFC 9110 8.6).

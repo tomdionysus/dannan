@@ -25,6 +25,7 @@
 
 #include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/export.h"
 #include "dannan/http/fields.h"
 #include "dannan/http/representation.h"
@@ -136,6 +137,11 @@ class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
   /// When its status is 200 the request's preconditions are evaluated first (dannan/http/conditional.h), and nothing is
   /// read when they do not let it proceed: 304 with the ETag and the representation's headers, and Last-Modified only
   /// when there is no ETag; or 412 with its Vary.
+  ///
+  /// A GET's Range is answered then, if If-Range allows it (dannan/http/range.h): 206 with the one range, or with several as
+  /// multipart/byteranges in the order asked, those that overlap or touch joined; 416 when none can be satisfied. It is answered whole
+  /// when it asks for more than ServeOptions::most_ranges or than there is, and when several are asked for with no ServerOptions::entropy
+  /// or of a representation with a Content-Encoding. Nothing outside the ranges is read.
   ///
   /// The first piece is read before the head goes, so a source that cannot give it is still answered: 503 when it
   /// is unavailable or late (ServeOptions), 500 for any other fault. A fault after that, or a source whose bytes are not
@@ -253,6 +259,10 @@ struct DANNAN_API ServerOptions {
   /// The time of day, by which Exchange::serve judges a condition's date in the old form, with two digits of a year
   /// (0.16.0). It outlives the server. None: such a date is ignored, so the answer is the whole one.
   const contract::WallClock* wall = nullptr;
+  /// Where the boundary of an answer in several parts is drawn from, 128 bits for each (0.16.0). It outlives the server. None: a
+  /// request for several ranges is answered whole, as a boundary that could be foretold would let whoever wrote a stored
+  /// file forge parts of the answer; a request for one range is still answered with it alone.
+  crypto::Entropy* entropy = nullptr;
 };
 
 /// An HTTP/1.1 server over Dannan's listeners (plain or TLS, as each is set). Thread-safe.
