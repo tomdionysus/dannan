@@ -120,14 +120,12 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   static std::string not_served(Slot slot) {
     return "this node is not in the replica set that serves slot " + std::to_string(slot) + ", which alone may change its names";
   }
-  // A transaction's: apply() is forwarded, a transaction not yet (0.16.0).
-  static std::string not_served_together(Slot slot) { return not_served(slot) + "; a transaction is not yet forwarded to a member, though apply() is"; }
 
   // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.
   void run(Slot slot, Try attempt, contract::TimePoint until, uint32_t moves, std::function<void(Outcome)> done) {
     const auto set = serving(slot);
     // The acceptors refuse a proposer outside the set, so it is told at once rather than asking
-    // again. Forwarding to a member is item 3's.
+    // again: forwarding is the caller's.
     if (moves > 0 && !set.contains(self)) {
       Outcome out;
       out.serving = set;
@@ -470,26 +468,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
           else if (part == first)
             part = 0;
     }
-    find(0);
-  }
-
-  // A part on a set without this node, as last heard, is read first: its slot may have come back since.
-  void find(size_t i) {
-    while (i < parts.size() && shared->serving(parts[i].slot).contains(shared->self)) ++i;
-    if (i == parts.size()) return begin();
-    const auto slot = parts[i].slot;
-    auto read = [self = shared_from_this(), slot, i](const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-      Agreement::any_change_on(self->core, self->shared->space, slot, {self->parts[i].names.empty() ? self->parts[i].guards[0].name : self->parts[i].names[0]},
-                               set.nodes, set.version, Agreement::identity_change(), {}, remaining, self->executor, std::move(next));
-    };
-    shared->run(slot, std::move(read), until, 0, [self = shared_from_this(), slot, i](const Outcome& found) {
-      if (found.committed) return self->find(i + 1);
-      Outcome out;
-      const auto set = self->shared->serving(slot);
-      if (!set.contains(self->shared->self)) out.serving = set;
-      out.why = (out.serving ? Shared::not_served_together(slot) : "slot " + std::to_string(slot) + " could not be read where it now is") + ": " + found.why;
-      self->refuse(std::move(out));
-    });
+    begin();
   }
 
   void begin() {
@@ -569,11 +548,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     if (txn.refused_part) {
       const auto slot = parts[*txn.refused_part].slot;
       out.why += " (part " + std::to_string(*txn.refused_part) + " is slot " + std::to_string(slot) + ")";
-      const auto set = shared->serving(slot);
-      if (!set.contains(shared->self)) {
-        out.serving = set;
-        out.why = Shared::not_served_together(slot) + ": " + out.why;
-      }
+      if (const auto set = shared->serving(slot); !set.contains(shared->self)) out.serving = set;
     }
     done(std::move(out));
   }

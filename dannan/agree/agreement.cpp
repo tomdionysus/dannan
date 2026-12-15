@@ -3664,8 +3664,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
                              std::to_string(max_names) + ", the record beside the first part's included");
       for (const auto& name : part.names)
         if (is_reserved(name)) return refuse(i, "part " + std::to_string(i) + " names a register under the reserved prefix");
-      if (std::find(part.replicas.begin(), part.replicas.end(), core->self) == part.replicas.end())
-        return refuse(i, "part " + std::to_string(i) + "'s set does not include this node, which alone may lock it (forwarding is item 3's)");
+      if (part.replicas.empty()) return refuse(i, "part " + std::to_string(i) + "'s set has no node in it");
       for (size_t j = 0; j < i; ++j)
         if (parts[j].slot == part.slot) return refuse(i, "parts " + std::to_string(j) + " and " + std::to_string(i) + " are one slot: one part per slot");
     }
@@ -4766,8 +4765,8 @@ void Agreement::txn_begin(std::string space, Slot slot, std::vector<identity::No
   Outcome refused;
   if (slot >= _core->table.slots)
     refused.why = "the record's slot is past this cluster's table of " + std::to_string(_core->table.slots);
-  else if (std::find(replicas.begin(), replicas.end(), _core->self) == replicas.end())
-    refused.why = "the record's set does not include this node, which alone may write it";
+  else if (replicas.empty())
+    refused.why = "the record's set has no node in it";
   if (!refused.why.empty()) return asio::post(executor, [done = std::move(done), refused = std::move(refused)] { done(nullptr, refused); });
   txn->core = _core;
   txn->space = std::move(space);
