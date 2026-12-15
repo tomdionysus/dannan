@@ -56,21 +56,24 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
   1. **In progress on `feature/class-waits-fifo` (worktree build/wt-develop): ClassWaits FIFO** (Decisions
-     2026-12-15). Written: the code, CHANGELOG and upgrading.md, the seven tests, and
-     two red trees (build/red-fifo-a with no holding; build/red-fifo-b class-blind, every wait shared, no retry at
-     a waiter's leaving); the filter run is going (build/fifo-filter.log). sched_class_waits_test.cpp has the test Arbiter on the new
-     API, plus ALargeWaiterIsServedBeforeASmallBeatThatArrivesBehindIt, AnExpiredHeadPassesToTheNext and
-     AClassKeepsArrivalOrder. sched_memory_test.cpp has AControlWaiterBehindABulkHeadIsAdmittedFirst,
-     AHeadWaitingOnItsOwnOwnersShareHoldsBackNoOtherOwner, ATryIsRefusedWhileALargerWaiterHoldsBack and
-     ARetryHeldBackByAWaiterIsCalledWhenTheWaiterLeaves. Next:
-     1. the filter run green, and each red tree failing its tests; then the gate and ci.sh check;
-     2. squash onto develop, and tell the coordinating session, naming Dagda's repin.
-     Then come the option A progress frames and the standing 400 (Decisions).
+     2026-12-15). Code, docs and seven tests are committed (e7ffc85a). Filter run, 2026-12-15: 39/39 with the change;
+     with no holding (build/red-fifo-a) the three ClassWaits tests, the try and the retry fail, as they should.
+     `ci.sh check` is 0. Left:
+     1. build/red-fifo-b again (its first run did not compile, so its results were red-fifo-a's binary): the control
+        test and the own-share test must fail;
+     2. the gate; squash onto develop; COMPLETED.md;
+     3. send the develop id and counts to the coordinating session, who relays it to Dagda (it drops OrderedWaits at
+        its 0.16 repin).
+     Then the option A progress frames and the standing 400 (Decisions).
   2. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
-- **Waiting on the maintainer:** the "message too large told as silence" proposal, and D12. Tir Admin is paused.
+- **Waiting on the maintainer:** the "message too large told as silence" proposal. Tir Admin is paused.
+- **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
+  maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
+  Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
+  coordinating session). Mimir will say whether its batching needs the count of drops.
 - **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, and LLMS.yaml.
 - **Build cluster:** one build machine was down from 22:53Z on 2026-12-14; the work moved to another, where its tree
   has the incremental build (build dir build/ci/release). Claim per step; queue with `claim-board wait`.
@@ -83,7 +86,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   posted, no accept of it reaches a majority after a later change of the same name from the same node has committed.
   C, transact's fn is never called after done is posted or the facade is destroyed. D (widen in place,
   TxnChanged::more) and E (grouping the acceptor queue, with Dagda's group-commit, wait for Mimir's M4 measurement)
-  are now 0.16.0's too (see the six below). Told whether A or B moves
+  are 0.17.0's (Decisions 2026-12-15). Told whether A or B moves
   the compatibility notes; ruled (Decisions, 2026-12-14).
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
   written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
@@ -94,12 +97,6 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   must_hold checks; Fanout's interest coarsening at 1 KiB (net/fanout.h:92, `encode_interest`) becomes a setting matching
   (iv). Tests first, from the ruling: a record of 65 adverts and one of a 1 KiB+1 value decode and set; the sum past the
   bound refused at both; the startup refusal names both settings.
-- **(Superseded by Decisions 2026-12-15, "0.17.0 opens": only (1) stays in 0.16.0.) The last six**, after A, B, C, the notice asks,
-  the stream and route bounds and ClassWaits FIFO, each red first. 0.16.0 ships when all of it passes its gate. The order
-  sent to the coordinating session: (1) the forwarded data transact; (2) widen in place; (3) Message carrying the caller's
-  remaining deadline, seen by the handler and session_closed; (4) SNI certificate choice; (5) DNSSEC validation;
-  (6) acceptor-queue grouping (M4 being asked for). Also 0.16.0: forwarded names() (with 1), Lir's prefix guard, and guards
-  across several slots (Mimir's WATCH answer being asked for).
 - **With Anghammarad (the mail server on Dannan and Dagda) as the user:** SNI certificate choice on the
   listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
   resolver, for DANE on outbound SMTP. Each gets a design note when reached; its design is
@@ -734,7 +731,6 @@ once they are on apt.
   forwarded data transact, widen in place, acceptor-queue grouping, SNI certificate choice, DNSSEC validation, and
   Message carrying the caller's remaining deadline. Earlier Decisions that name 0.17.0 are superseded by this one.
   Descopes go to the maintainer through the coordinating session, never decided here.
-  - Order accepted as sent (see "0.16.0's last six").
   - Item 5, the maintainer's ruling on DNSSEC scope: TLSA, MX, A and AAAA, with NSEC and NSEC3 denial, and algorithms
     8, 13 and 15. Anything else is insecure, never passed. Verifying algorithm 8 (RSA) is the RSA rule's
     external-system exception, forced by the root's signing: it is used for validation only, and the code says so
