@@ -47,25 +47,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   1. **Progress frames: done** (36488cac; COMPLETED.md, the hosted TSan result among it).
   2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions),
      `feature/too-large` (worktree build/wt-toolarge): code, tests, CHANGELOG, docs/running.md, docs/upgrading.md and LLMS.yaml
-     written. The two
-     transfer tests that failed at first were the tests' own faults and are mended: one named a mover in neither set, which the
-     acceptors refuse; the other expected one attempt, where the value's commit had reserved ballot 2 and the restarted mover
-     begins at 1, so it takes two (the test now asserts the promise held and the ballot made). Rerun, 2026-12-15: 8 of 8 pass
-     (build/toolarge-run2.log). Red check a (develop's code): AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce fails, as it
-     must. Red check b (no check in `send_accept`): the accept's test fails as it must; it is running again for the two mended
-     tests, which must now fail too (build/red-toolarge-b2.log; claim `red`; trees build/red/a and build/red/b, to delete
-     after). Left: that result, develop merged in, `ci.sh check`, the gate and the squash.
+     written. The rerun passes 8 of 8 (build/toolarge-run2.log). Both red checks failed as they must: a (develop's code),
+     AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce; b (no check in `send_accept`), the accept's test and
+     AMoveItsJoiningNodesCannotBeSentIsBegunNowhere. AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers passes either way: it
+     says what must not be refused. develop is merged in (14d45e23), `ci.sh check` 0, and the gate is running
+     (`build/gate-on.sh`, build/gate-toolarge.log, claim `gate`). Left: its result, then the squash.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
      The floor is done: 234 tests green, all ten broken copies turn a test red, LLMS.yaml written, `ci.sh check` 0. Guards across
      slots: the code (add37612), guide and CHANGELOG are written; the first run passed, 131 tests (2026-12-15, build/guards-run.log),
      from before the race tests and the merge of develop. In it `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits`
      passed without the mend: the order of messages chanced to favour it, so it proved nothing. Both tests of two transactions that
-     guard each other now hold every message until both have locked. The merged tip with those and the tests of the bound, the forget
-     floor (`GuardedForgotten.*`) and the race is building without the code for any of them (build/guards-red.log, claim
-     `guards`); the bound's, the forget floor's and the mutual guard's must be red. The bound's code is written (`check_guards`
-     in agreement.cpp, called in `guarded_on` and for each part in `transact_on`), committed, not yet compiled. Next: the forget
-     floor, in the form under Decisions; the
+     guard each other now hold every message until both have locked. The run that was to see the new tests
+     red did not compile (the test file lacked agree/wire.h, for `max_names`), so **none of the bound's, the forget floor's or
+     the mutual guard's tests has been seen red**; broken copies must show it, the bound's and the forget floor's included.
+     The bound's code (`check_guards` in agreement.cpp) is committed, not compiled. The forget floor's code is written in
+     caspaxos, wire and agreement (62faf9f6), not compiled. Next: its tests (the acceptor's, the attempt's and the wire's beside
+     the stamp floor's in agree_caspaxos_test.cpp; catch-up, a read and a mixed cluster in agree_guarded_change_test.cpp); the
      intent's changed_at with the rest of its tests (section 5a lists them; they need the new field to compile); broken copies
      for the race tests, the guide on both, and the gate.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
@@ -87,7 +85,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     carry it as they do the stamp floor, and `keeps_stamp_floor()` answers for both. Where a name's changed_at is zero, a read
     returns it and a guard is judged by it. Forgetting another name of the same slot can fail such a guard once: safe, and the
     guide says so. Dagda is told its 0.9.0 store keeps it, has reserved the room (nothing frozen or released),
-    and is owed the exact names once on develop. Its form, settled on 2026-12-15 from the code (none written yet):
+    and is owed the exact names once on develop. Its form, settled on 2026-12-15 from the code:
     `SlotState::forget_floor`, a `Ballot`; raised in `on_purge` to the erased state's changed_at (not its promise, and not for
     transactions' records); told in the prepare's and the accept's answers, and written on the wire always beside the stamp floor,
     never alone, since one advert answers for both and neither is released; an accept raises it to the highest its promisers told,
@@ -95,7 +93,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     asks for the floors too (`Run::raise` 0 where the replicas' adverts allow), as today only transactions do and a read
     could not tell it. A guard on a name whose changed_at is zero passes only at exactly the floor, not at or below it: a
     changed_at read from a view that is not linearizable may be above the floor and never have been committed.
-    Settled as the code around it was read (2026-12-15, still unwritten):
+    Settled as the code around it was read (2026-12-15; written in 62faf9f6):
     - An acceptor refuses a prepare, an accept and a fast accept whose ballot is not above its slot's forget floor, as it does
       for the space's floor. An accept raises the forget floor at acceptors that purged nothing, so without this a reader could
       be told a floor above its own ballot, and the name be written and forgotten below it without moving it: the guard would
