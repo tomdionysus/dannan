@@ -46,36 +46,28 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1).
-  2. **Develop's hosted CI must be green.** The one failure, `Node.ACleanStopGivesUpTheVoteBeforeItCloses` at 7ff06678, was the test's premise and is
-     mended (87bf0870; read from the code and the log, not reproduced). To watch: run 49667669465 (87bf0870) and those after it.
+  2. **Develop's hosted CI must be green.** It is at 87bf0870 (run 49667669465), which mends `Node.ACleanStopGivesUpTheVoteBeforeItCloses`. Going: df8e2ae1
+     (run 49667770865, build/ci-df8e.log).
   3. **Aonbharr's D3, D2 and D1** are written, proven and stacked, each with develop merged in and `ci.sh check` passing. They land in that order, one
      squash each. A gate on a stacked tip counts when what lands beneath it is exactly what the tip already holds outside TODO.
      - D3, `feature/body-source` at 88a33219 (build/wt-body; build/gate-body.log, claim `body`): 167 tests, all 35 broken copies red; its gate is going.
-     - D2, `feature/conditionals` at 9c24fff4 (build/wt-cond; build/gate-cond.log, claim `cond`): 201 tests, all 41 red. Its gate is going on 64e73893, and
-       **its docs step will fail there**: ten members of `CacheControl` had no comment. 9c24fff4 adds them, comments only, so it needs the docs step alone
-       again (`bash ../docs-on.sh <machine>` from the worktree). Mended there too: a 204 or 304 carried `Content-Length: 0`.
+     - D2, `feature/conditionals` at 9c24fff4 (build/wt-cond): 201 tests, all 41 red. **Gated:** at 64e73893 build 0 and dannan_tests 2507 of 2507; docs failed on
+       ten members of `CacheControl` without comments, and passes at 9c24fff4, which adds them alone. Lands once D3 has. Mended there too: a 204 or 304
+       carried `Content-Length: 0`.
      - D1, `feature/ranges` at be026968 (build/wt-ranges): 226 tests, all 43 red. **Gated:** at ce764476 build 0 and dannan_tests 2530 of 2530; docs failed on
        the same members and one of `ByteRange`, and passes at be026968, which adds comments alone.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
-     transaction, not a list of operations, since sets may share no node. Going, on `feature/forwarded-transact` (build/wt-progress): the steps as
-     data, `TxnStep` and the change each makes (`agree/txn_step.h`), with their tests; first build going (build/steps.log, claim `steps`). Written
-     after it, not yet built: `Transacting`, `Finishing`, `txn_abort()` and `txn_revoke()` make every change through one `Agreement::step_on()`, where the
-     forwarding goes; a lock's and a give-back's floor raise is derived from the step (`raise_of`), so a step is whole on the wire. The step's message
-     and answer (`StepMessage`, `StepAnswer` in `agree/wire.h`), a `check` kind for guards, their tests and fuzz seeds, the serving member (`serve_step()`), the
-     forwarding (`Agreement::Stepping`) and the guards as steps (`Guarded::make_step()`, with `check_part()` and `decide_guarded()` on it) are written too. The
-     refusals of a set without this node are out of `start()`, `txn_begin()` and the registers facade (an empty set is refused), the two tests that expected
-     them now say what 0.16.0 does, and `agree_forwarded_transact_test.cpp` (suite `ForwardedTransact`, 8 tests) and the guide's part are written: all at
-     79aaacd8, `ci.sh check` 0, **not yet built** (build/fwd.log, claim `fwd`, is the tip's first build; build/steps.log, claim `steps`, is an older commit's and
-     tells only of the steps). Next, in order: the tip building and its suites passing; who answered each step and who was passed told in the outcome
-     (condition 3; the public fields are not designed); `names()` by `agree_list`, whose refusal stands; the rest of the design's tests (a late lock after the give-back, a
-     commit unknown where the record was cleared first, a guarded commit refused after a silent member, a slot moved between lock and commit, a holder's record
-     in a slot this node is outside of, a reserved name in a step, conditions 1 and 2); CHANGELOG, LLMS.yaml; broken copies; the gate. **A lock is not asked of a second member
-     after a silent one** (Decisions, 2026-12-15). From the reading:
-     - The closures that become steps are all in `Agreement::Transacting`: the lock's `lay`, `begin`'s, `decide`'s and `commit_at`'s commits,
-       `abort_record`, `give_back`, `clear_record`, and the plain read in `read_passed`; beside them `check_part`'s guarded check and `forget_cleared`.
-     - Four of them tell the owner something beside the outcome (`theirs`, `record_seen`, `proposed`, `raised`): a forwarded step's answer has to carry it.
-     - Laying the record is the one step that is not repeatable (`again` false), so silence there is condition 2's case.
-     - `change_followed()` refuses when a move leaves this node out of the set, and `start()` and `txn_begin()` when it was never in: the three places to forward.
+     transaction, not a list of operations, since sets may share no node. On `feature/forwarded-transact` (build/wt-progress), `ci.sh check` 0:
+     - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
+       refusals of a set without this node taken out, `TxnOutcome::forwarded` and `Outcome::forwarded` (condition 3), the forget of a cleared record by the
+       member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
+     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. **The forwarding's own tests (`ForwardedTransact`, 14) have not been seen to build or pass:**
+       build/fwd.log (79aaacd8) and build/fwd3.log (af44c44e) are going, claims `fwd` on two machines; the commit after af44c44e, the forget, is in neither.
+     - Next, in order: the tip built and its suites passing; `names()` by `agree_list`, whose refusal (`Names::round()`, registers.cpp) and the guide's two lines on it
+       stand until then; the rest of the design's tests (a late lock after the give-back, a commit unknown where the record was cleared first, a guarded commit refused
+       after a silent member, a slot moved between lock and commit, a reserved name in a step, conditions 1 and 2); CHANGELOG, LLMS.yaml; broken copies; develop
+       merged in; the gate.
+     - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
   5. **Aonbharr's D5 and D7**: their notes are proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`) and with the coordinating session.
      D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress, on the ranges branch as it was)
      has `choose_encoding` with its tests and fuzz target: built, 20 of 20 pass. The rest waits for the review.
@@ -596,6 +588,14 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **What a transaction's outcome tells of its forwarded steps (2026-12-15, 5b, condition 3).** `forwarded` lists each step a member was asked for, up to the
+  answer: its kind, slot, maker, and those passed over, each with why and whether it may have made the step (`unknown`, which a silent one always is).
+  A step this node makes itself is not listed, as `accepted` and `silent` tell of it. The steps that resolve the transaction end after the
+  answer, so `resolved` alone tells of them.
+
+- **A cleared record is forgotten by the member that cleared it (2026-12-15, 5b).** Only a node of the set may forget, so a coordinator outside it would have
+  left every record's name to the sweep.
 
 - **A guarded commit refused after a silent member is told unknown (2026-12-15, 5b).** The silent one may have committed while the guards still held, so a later
   member's "a guard failed" does not say that the transaction did not commit. With no member silent before it, the refusal stands as it did.
