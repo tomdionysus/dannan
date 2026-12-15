@@ -59,8 +59,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      transaction, not a list of operations, since sets may share no node. Going, on `feature/forwarded-transact` (build/wt-progress): the steps as
      data, `TxnStep` and the change each makes (`agree/txn_step.h`), with their tests; first build going (build/steps.log, claim `steps`). Written
      after it, not yet built: `Transacting`, `Finishing`, `txn_abort()` and `txn_revoke()` make every change through one `Agreement::step_on()`, where the
-     forwarding goes; a lock's and a give-back's floor raise is derived from the step (`raise_of`), so a step is whole on the wire. Next: that
-     built and the transaction suites passing unchanged, then the message, the serving member, forwarding, `names()`. **A lock is not asked of a second member
+     forwarding goes; a lock's and a give-back's floor raise is derived from the step (`raise_of`), so a step is whole on the wire. The step's message
+     and answer (`StepMessage`, `StepAnswer` in `agree/wire.h`), a `check` kind for guards, their tests and fuzz seeds are written too, not yet built. Next: the
+     tip built and the transaction suites passing unchanged, then the serving member, forwarding, `names()`. **A lock is not asked of a second member
      after a silent one** (Decisions, 2026-12-15). From the reading:
      - The closures that become steps are all in `Agreement::Transacting`: the lock's `lay`, `begin`'s, `decide`'s and `commit_at`'s commits,
        `abort_record`, `give_back`, `clear_record`, and the plain read in `read_passed`; beside them `check_part`'s guarded check and `forget_cleared`.
