@@ -757,6 +757,13 @@ TEST(AdminApi, AWriteRightAfterBeginWaitsForTheHead) {
 // More than a loopback connection's buffers hold, so the write cannot finish while the client reads nothing.
 const size_t past_the_buffers = 64 * 1024 * 1024;
 
+// A stream route whose largest event is such a write.
+RouteOptions large_stream_route() {
+  auto options = stream_route();
+  options.event_bytes = past_the_buffers;
+  return options;
+}
+
 // Moves the clock a stream route's idle bound at a time until the write is told. The bound runs from the
 // write's last progress, which may come after a move while the buffers fill (hosted run 49396580039, TSan):
 // the wait fired then finds it and watches again from it, and the next move ends it. The buffers hold a
@@ -792,7 +799,7 @@ TEST(AdminApi, AStreamWhoseClientTakesNothingEndsAtItsIdle) {
                        });
                        issued.set_value();
                      }),
-            stream_route());
+            large_stream_route());
   });
   served_time = &served.time;
   Client client(served.port());
@@ -826,7 +833,7 @@ TEST(AdminApi, AStreamsIdleRunsFromItsWritesLastProgress) {
                        });
                        issued.set_value();
                      }),
-            stream_route());
+            large_stream_route());
   });
   served_time = &served.time;
   Client client(served.port());
@@ -862,7 +869,7 @@ TEST(AdminApi, TheCredentialsExpiryEndsAStreamAfterItsWriteInFlight) {
                        call->write(std::string(past_the_buffers, 'x'), [&](bool ok) { wrote.set_value(ok); });
                        issued.set_value();
                      }),
-            stream_route());
+            large_stream_route());
   });
   auto streaming = resolved({"lir:read"});
   streaming.expires_unix_ms = now_ms + 30'000;
@@ -1256,6 +1263,303 @@ TEST(AdminApi, AListAddedByAddListAnswersItsPagesAndCarriesItsSchema) {
   ASSERT_TRUE(added.options.list.has_value());
   EXPECT_EQ(added.options.list->default_sort, "state,id");
   EXPECT_EQ(added.options.list->fields.size(), 5u);
+}
+
+// --- The stream and route bounds (0.16.0) -------------------------------------
+// The rulings of 2026-12-14 and the coordinating session's of 2026-12-15: an event has a bound of its own,
+// a stream's queue another, and every other route a whole bound of its deadline and its transfer.
+
+Api::Counts counted(const Served& served, http::Verb method, const std::string& pattern) {
+  for (const auto& route : served.api->counts())
+    if (route.method == method && route.pattern == pattern) return route;
+  ADD_FAILURE() << "no route " << pattern;
+  return Api::Counts{};
+}
+
+// Reads raw bytes until the last of them are `tail`; false when the connection ends first, or after ten
+// seconds, a bound on a hang and never a proof.
+bool drained_to(Client& client, const std::string& tail) {
+  std::string last;
+  const auto until = std::chrono::steady_clock::now() + 10s;
+  while (last != tail) {
+    std::array<char, 65536> chunk;
+    std::optional<std::pair<boost::system::error_code, size_t>> got;
+    client.socket.async_read_some(asio::buffer(chunk), [&](boost::system::error_code error, size_t size) { got.emplace(error, size); });
+    client.io.restart();
+    client.io.run_until(until);
+    if (!got) {
+      client.socket.cancel();
+      client.io.restart();
+      client.io.run();
+      return false;
+    }
+    if (got->first) return false;
+    last.append(chunk.data(), got->second);
+    if (last.size() > tail.size()) last.erase(0, last.size() - tail.size());
+  }
+  return true;
+}
+
+// Whether the connection ends, taking whatever comes; false when it has not in ten seconds.
+bool cut(Client& client) {
+  const auto until = std::chrono::steady_clock::now() + 10s;
+  for (;;) {
+    std::array<char, 65536> chunk;
+    std::optional<boost::system::error_code> got;
+    client.socket.async_read_some(asio::buffer(chunk), [&](boost::system::error_code error, size_t) { got.emplace(error); });
+    client.io.restart();
+    client.io.run_until(until);
+    if (!got) {
+      client.socket.cancel();
+      client.io.restart();
+      client.io.run();
+      return false;
+    }
+    if (*got) return true;
+  }
+}
+
+// Sends `bytes` one at a time, moving the clock `step` after the server has read each: the core's idle never
+// passes while a byte comes every step.
+void trickle(Served& served, Client& client, const std::string& bytes, std::chrono::milliseconds step) {
+  for (const char byte : bytes) {
+    const auto read = served.time.reads();
+    client.send(std::string(1, byte));
+    ASSERT_TRUE(served.time.await_reads(read + 1, 10s)) << "the server read nothing in ten seconds";
+    served.time.advance(step);
+  }
+}
+
+std::string posted(const std::string& target, size_t length) {
+  return "POST " + target + " HTTP/1.1\r\nHost: x\r\n" + bearer("writer") + console_origin +
+         "Content-Type: application/json\r\nContent-Length: " + std::to_string(length) + "\r\n\r\n";
+}
+
+// A route reading a body of one string field, `n`, that holds its call once the body is in.
+Handler holds_after_its_body(std::promise<void>& reading, std::promise<std::shared_ptr<Call>>& read) {
+  return [&reading, &read](std::shared_ptr<Call> call) {
+    call->read_json({{"n", json::kind::string, true}}, [&read, call](std::optional<json::object> body) {
+      if (body) read.set_value(call);
+    });
+    reading.set_value();
+  };
+}
+
+TEST(AdminApi, AnEventLargerThanItsRoutesBoundIsRefusedAndCountedAndTheStreamGoesOn) {
+  std::promise<std::shared_ptr<Call>> held;
+  std::promise<bool> large;
+  std::promise<bool> small;
+  Served served([&](Api& api) {
+    auto options = stream_route();
+    options.event_bytes = 16;
+    api.add(http::Verb::get, "/api/v1/events", "lir:read",
+            streamer(held,
+                     [&](const std::shared_ptr<Call>& call) {
+                       call->write(std::string(17, 'x'), [&](bool ok) { large.set_value(ok); });
+                       call->write("data: 1\n\n", [&](bool ok) { small.set_value(ok); });
+                     }),
+            options);
+  });
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/events", bearer("reader")));
+  auto call = held.get_future().get();
+  EXPECT_FALSE(told_within(large));
+  EXPECT_TRUE(told_within(small));
+  EXPECT_TRUE(client.await("data: 1\n\n"));
+  const auto counts = counted(served, http::Verb::get, "/api/v1/events");
+  EXPECT_EQ(counts.events_refused, 1u);
+  EXPECT_EQ(counts.stream_overflows, 0u);
+}
+
+// A client that takes too little against a service that writes on: the write in flight waits on it, the
+// queue behind it is bounded, and the write that would pass the bound ends the stream, it and the queued
+// pieces told false at once, so what the stream holds stays at its bound. The piece in flight is past the
+// kernel's buffers, so it stays in flight however the kernel tunes them.
+TEST(AdminApi, AStreamWhoseClientFallsPastItsQueueBoundEndsAndIsCounted) {
+  std::promise<std::shared_ptr<Call>> held;
+  std::promise<bool> queued;
+  std::promise<bool> overflowing;
+  std::promise<bool> after;
+  const size_t half = 40 * 1024 * 1024;
+  Served served([&](Api& api) {
+    auto options = stream_route();
+    options.event_bytes = past_the_buffers;
+    options.stream_queue_bytes = past_the_buffers;
+    api.add(http::Verb::get, "/api/v1/events", "lir:read",
+            streamer(held, [&](const std::shared_ptr<Call>& call) { call->write(std::string(past_the_buffers, 'x'), {}); }), options);
+  });
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/events", bearer("reader")));
+  auto call = held.get_future().get();
+  // Its first bytes have come, so the piece has left the queue.
+  ASSERT_TRUE(client.await("xxxx"));
+  call->write(std::string(half, 'q'), [&](bool ok) { queued.set_value(ok); });
+  call->write(std::string(half, 'o'), [&](bool ok) { overflowing.set_value(ok); });
+  EXPECT_FALSE(told_within(overflowing));
+  EXPECT_FALSE(told_within(queued));
+  call->write("data: late\n\n", [&](bool ok) { after.set_value(ok); });
+  EXPECT_FALSE(told_within(after));
+  const auto counts = counted(served, http::Verb::get, "/api/v1/events");
+  EXPECT_EQ(counts.stream_overflows, 1u);
+  EXPECT_EQ(counts.events_refused, 0u);
+  // Taking the rest, the client reads the piece that was in flight, then the stream's end and nothing queued.
+  EXPECT_TRUE(drained_to(client, "x\r\n0\r\n\r\n"));
+}
+
+// The whole bound is the deadline, the transfer and the core's margin: 2 + 1 + 1 s here. A body still coming
+// then is the client's slowness, answered 408, not the handler's, which the deadline answers.
+TEST(AdminApi, ABodyStillComingAtItsWholeBoundIs408AndCounted) {
+  std::promise<void> reading;
+  std::promise<std::shared_ptr<Call>> read;
+  Served served([&](Api& api) {
+    RouteOptions options;
+    options.deadline = 2000ms;
+    options.transfer = 1000ms;
+    api.add(http::Verb::post, "/api/v1/things", "lir:things.write", holds_after_its_body(reading, read), options);
+  });
+  const std::string body = R"({"n":"abcdefgh"})";
+  Client client(served.port());
+  client.send(posted("/api/v1/things", body.size()));
+  ASSERT_EQ(reading.get_future().wait_for(10s), std::future_status::ready);
+  // Eight steps of half a second: the deadline passes at the fourth, the whole bound at the eighth.
+  trickle(served, client, body.substr(0, 8), 500ms);
+  const auto answer = client.answer();
+  EXPECT_EQ(answer.result(), http::Status::request_timeout);
+  EXPECT_EQ(code_of(answer), "invalid");
+  const auto counts = counted(served, http::Verb::post, "/api/v1/things");
+  EXPECT_EQ(counts.bodies_timed_out, 1u);
+  EXPECT_EQ(counts.answers_cut, 0u);
+}
+
+// The body is read off the handler's clock: a client slower than the deadline, within the transfer, is
+// served, and the deadline runs on from the body's end with what was left of it.
+TEST(AdminApi, ABodySlowerThanItsDeadlineIsReadOffItsClock) {
+  std::promise<void> reading;
+  std::promise<std::shared_ptr<Call>> read;
+  Served served([&](Api& api) {
+    RouteOptions options;
+    options.deadline = 2000ms;
+    api.add(http::Verb::post, "/api/v1/things", "lir:things.write", holds_after_its_body(reading, read), options);
+  });
+  const std::string body = R"({"n":"abcdefgh"})";
+  Client client(served.port());
+  client.send(posted("/api/v1/things", body.size()));
+  ASSERT_EQ(reading.get_future().wait_for(10s), std::future_status::ready);
+  // Six and a half seconds of body, three deadlines.
+  trickle(served, client, body.substr(0, body.size() - 3), 500ms);
+  client.send(body.substr(body.size() - 3));
+  auto future = read.get_future();
+  ASSERT_EQ(future.wait_for(10s), std::future_status::ready) << "the body was not read";
+  auto call = future.get();
+  served.time.advance(1999ms);
+  EXPECT_FALSE(call->answered());
+  served.time.advance(1ms);
+  const auto answer = client.answer();
+  EXPECT_EQ(answer.result(), http::Status::service_unavailable);
+  EXPECT_EQ(code_of(answer), "timed_out");
+}
+
+// What is left of the deadline after the body never runs past the deadline and the transfer from the call's
+// start, so the kit's 503 comes before the core's whole bound: 2 s + 3 s here.
+TEST(AdminApi, TheDeadlineAfterASlowBodyEndsWithinItsTransfer) {
+  std::promise<void> reading;
+  std::promise<std::shared_ptr<Call>> read;
+  Served served([&](Api& api) {
+    RouteOptions options;
+    options.deadline = 2000ms;
+    options.transfer = 3000ms;
+    api.add(http::Verb::post, "/api/v1/things", "lir:things.write", holds_after_its_body(reading, read), options);
+  });
+  const std::string body = R"({"n":"ab"})";
+  Client client(served.port());
+  client.send(posted("/api/v1/things", body.size()));
+  ASSERT_EQ(reading.get_future().wait_for(10s), std::future_status::ready);
+  // Nine steps: the body ends at 4.5 s, with all 2 s of the deadline left.
+  trickle(served, client, body.substr(0, 9), 500ms);
+  client.send(body.substr(9));
+  auto future = read.get_future();
+  ASSERT_EQ(future.wait_for(10s), std::future_status::ready) << "the body was not read";
+  auto call = future.get();
+  served.time.advance(499ms);
+  EXPECT_FALSE(call->answered());
+  served.time.advance(1ms);
+  const auto answer = client.answer();
+  EXPECT_EQ(answer.result(), http::Status::service_unavailable);
+  EXPECT_EQ(code_of(answer), "timed_out");
+}
+
+// An answer the client takes too slowly to finish by the whole bound is cut there: 2 + 1 + 1 s.
+TEST(AdminApi, AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted) {
+  Served served([&](Api& api) {
+    RouteOptions options;
+    options.deadline = 2000ms;
+    options.transfer = 1000ms;
+    api.add(
+        http::Verb::get, "/api/v1/large", "lir:read",
+        [](std::shared_ptr<Call> call) { call->respond(http::Status::ok, json::string(std::string(past_the_buffers, 'x'))); }, options);
+  });
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/large", bearer("reader")));
+  // 4 MiB a second, so the core's idle never passes. The count is read before the client takes: the server's
+  // write may already wait on it, and the bytes taken free room in the buffers, so the write goes on and its
+  // progress reads the clock. Sixteen of the 64 MiB, with what the buffers hold, leave the answer going.
+  for (int second = 0; second < 4; ++second) {
+    const auto read = served.time.reads();
+    ASSERT_TRUE(client.take(4 * 1024 * 1024));
+    ASSERT_TRUE(served.time.await_reads(read + 1, 10s)) << "the server wrote nothing in ten seconds";
+    served.time.advance(1000ms);
+  }
+  EXPECT_TRUE(cut(client));
+  const auto counts = counted(served, http::Verb::get, "/api/v1/large");
+  EXPECT_EQ(counts.answers_cut, 1u);
+  EXPECT_EQ(counts.bodies_timed_out, 0u);
+}
+
+// The defaults, and each route's own: the OpenAPI document carries the bounds the routes run under.
+TEST(AdminApi, TheBoundsDefaultsAndARoutesOwnAreInTheOpenApiDocument) {
+  const auto routes = [](Api& api) {
+    const auto none = [](std::shared_ptr<Call>) {};
+    api.add(http::Verb::get, "/api/v1/plain", "lir:read", none);
+    RouteOptions slow;
+    slow.transfer = 90000ms;
+    api.add(http::Verb::get, "/api/v1/slow", "lir:read", none, slow);
+    api.add(http::Verb::get, "/api/v1/events", "lir:read", none, stream_route());
+    auto small = stream_route();
+    small.event_bytes = 1000;
+    api.add(http::Verb::get, "/api/v1/small", "lir:read", none, small);
+    auto queued = stream_route();
+    queued.stream_queue_bytes = 5000;
+    api.add(http::Verb::get, "/api/v1/queued", "lir:read", none, queued);
+  };
+  const auto field = [](const json::object& document, const std::string& path, const char* name) -> std::optional<int64_t> {
+    const auto& operation = document.at("paths").at(path).at("get").as_object();
+    const auto* found = operation.if_contains(name);
+    if (!found) return std::nullopt;
+    return found->to_number<int64_t>();
+  };
+  Served defaults(routes);
+  const auto document = defaults.api->openapi();
+  EXPECT_EQ(field(document, "/api/v1/plain", "x-tir-transfer-ms"), 30000);
+  EXPECT_EQ(field(document, "/api/v1/slow", "x-tir-transfer-ms"), 90000);
+  EXPECT_EQ(field(document, "/api/v1/events", "x-tir-transfer-ms"), std::nullopt);
+  EXPECT_EQ(field(document, "/api/v1/events", "x-tir-event-bytes"), 1024 * 1024);
+  EXPECT_EQ(field(document, "/api/v1/events", "x-tir-queue-bytes"), 4 * 1024 * 1024);
+  EXPECT_EQ(field(document, "/api/v1/events", "x-tir-total-ms"), std::nullopt);
+  EXPECT_EQ(field(document, "/api/v1/small", "x-tir-event-bytes"), 1000);
+  EXPECT_EQ(field(document, "/api/v1/small", "x-tir-queue-bytes"), 4000);
+  EXPECT_EQ(field(document, "/api/v1/queued", "x-tir-event-bytes"), 1024 * 1024);
+  EXPECT_EQ(field(document, "/api/v1/queued", "x-tir-queue-bytes"), 5000);
+  ApiOptions options;
+  options.stream_total = 600000ms;
+  options.stream_queue_bytes = 7000;
+  options.transfer = 45000ms;
+  Served set(routes, options);
+  const auto changed = set.api->openapi();
+  EXPECT_EQ(field(changed, "/api/v1/plain", "x-tir-transfer-ms"), 45000);
+  EXPECT_EQ(field(changed, "/api/v1/slow", "x-tir-transfer-ms"), 90000);
+  EXPECT_EQ(field(changed, "/api/v1/events", "x-tir-total-ms"), 600000);
+  EXPECT_EQ(field(changed, "/api/v1/events", "x-tir-queue-bytes"), 7000);
+  EXPECT_EQ(field(changed, "/api/v1/queued", "x-tir-queue-bytes"), 5000);
 }
 
 }  // namespace
