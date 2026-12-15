@@ -1292,12 +1292,19 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // already sent raised it to, as a retry may find that accept in its bases and not make the change again.
   std::optional<uint64_t> raise;
 
-  // Before the attempt is sent. A transfer always carries the floor. Looked at for each attempt, as a node's
-  // store may have changed since the last.
+  // Before the attempt is sent. Looked at for each attempt, as a node's store may have changed since the last. A
+  // transfer always carries the floor, asking each node whose store keeps one: the others are sent no such field.
   void raise_stamps() {
-    const auto& prepare = attempt->prepare();
-    const auto wanted = prepare.to ? std::optional<uint64_t>(0) : raise;
-    if (wanted && core->stamps_served(space, attempt->recipients())) attempt->raise_stamp(*wanted);
+    if (attempt->prepare().to)
+      attempt->raise_stamp(0);
+    else if (raise && core->stamps_served(space, attempt->recipients()))
+      attempt->raise_stamp(*raise);
+  }
+  // `request`, a prepare or an accept, as `node` is sent it: a transfer's, as its advert is now.
+  template <typename Request>
+  Request told_of_floor(const identity::NodeId& node, Request request) const {
+    if (request.to && !core->stamps_served(space, {node})) request.raise_stamp.reset();
+    return request;
   }
 
   // The accepts an acceptor may have taken, for the attempt's own().
@@ -1447,10 +1454,12 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     raise_stamps();
     outstanding = attempt->recipients().size();
     const auto request = encode(PrepareMessage{space, attempt->prepare(), core->current_fingerprint()});
+    const bool mixed = attempt->prepare().to && !core->stamps_served(space, attempt->recipients());
     for (const auto& node : attempt->recipients())
       // An acceptor still keeping its promise says so (0.16.0): the round bounds only one that moves nothing.
       core->send(
-          node, net::message::agree_prepare, request, std::min(left(), promise_life),
+          node, net::message::agree_prepare,
+          mixed ? encode(PrepareMessage{space, told_of_floor(node, attempt->prepare()), core->current_fingerprint()}) : request, std::min(left(), promise_life),
           [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered unanswered) {
             asio::post(self->strand,
                        [self, at, node, answer = std::move(answer), unanswered = std::move(unanswered)] { self->prepared(at, node, answer, unanswered); });
@@ -1620,6 +1629,13 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // A guarded transaction's: without the floor, whoever alters a guard's name next could commit below it.
     if (!accept.guards.empty() && raise && (!accept.raise_stamp || !core->stamps_served(space, attempt->prepare().set.nodes)))
       return fail("a replica of the set no longer publishes that its store keeps the stamp floor", false);
+    // Once the slot is moved to a node that cannot hold its floor, a majority of the new set could answer without it,
+    // and a transaction commit below one it follows. A transfer already begun is finished all the same: nothing else
+    // could use the slot until it is.
+    if (accept.to && !finishing && accept.raise_stamp.value_or(0) > 0)
+      for (const auto& node : accept.to->nodes)
+        if (!attempt->prepare().set.contains(node) && !core->stamps_served(space, {node}))
+          return fail("the slot's transactions need a stamp floor, which the store of joining node " + node.to_string() + " does not keep", false);
     if (!accept.to) {
       // Remembered, so a later attempt that finds it newest commits it rather than changing it
       // again, and one that cannot tell never changes it twice.
@@ -1645,7 +1661,11 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // Every recipient sent the whole accept shares one encoding.
     std::optional<net::Bytes> whole;
     for (const auto& to : due) {
-      auto mine = attempt->accept_for(to, accept);
+      auto mine = told_of_floor(to, attempt->accept_for(to, accept));
+      if (mine.raise_stamp != accept.raise_stamp) {
+        send_accept_to(to, encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()}), generation);
+        continue;
+      }
       if (!mine.deltas.empty() || !mine.held.empty()) {
         send_accept_to(to, encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()}), generation);
         continue;
@@ -1704,7 +1724,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // A committed transfer still answers a joining node that lacks a value, whatever the run does now.
     if (auto* move = move_made(at)) {
       if (!decoded) return;
-      if (auto again = move->on_accept(node, *decoded)) send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->current_fingerprint()}), at);
+      if (auto again = move->on_accept(node, *decoded))
+        send_accept_to(node, encode(AcceptMessage{space, told_of_floor(node, std::move(*again)), core->current_fingerprint()}), at);
       return;
     }
     if (finished || at != generation) return;
@@ -1724,7 +1745,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         for (auto& each : sent)
           if (each.generation == at) each.refused.erase(node);
         ++outstanding;
-        return send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->current_fingerprint()}), at);
+        return send_accept_to(node, encode(AcceptMessage{space, told_of_floor(node, std::move(*again)), core->current_fingerprint()}), at);
       }
     if (attempt->prepare().to) send_due(*attempt->accept());
     if (attempt->phase() == Attempt::Phase::committed) return committed();
