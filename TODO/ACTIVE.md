@@ -596,16 +596,15 @@ once they are on apt.
   **In progress** on `feature/multi-slot-guards` (standing 400 merged in), at a44e6eb5. Written there: the floor in the
   acceptor, the wire, the store's say and its advert; locks ask, resolves and finishers raise, a guarded commit raises, and a
   transaction commits above the highest told; `recover()` brings a lost floor back; `raise_stamp` on both public `change()`
-  forms and `change_deltas()`, with five `Stepwise` tests; the transfer rule below; the docs. The acceptor, the wire and the store's
-  say are built and green (122 passed; the two stamp-order tests red, as that tree had no wiring). 0f541c12 is building on
-  a build machine (build/floor-tip.log, claim `floor`); the transfer rule and its four `StampFloorMove` tests, after it, are unbuilt.
+  forms and `change_deltas()`, with five `Stepwise` tests; the transfer rule below; the docs. All but the transfer
+  rule is built and green at 0f541c12, 230 of 230 on the filter, the two stamp-order tests that were red among them.
   Next, in order:
-  1. Fix what floor-tip shows. Filter: `AgreementStampFloor.*:Agree*:Guarded*:*Transaction*:*MemoryStore*:Registers*:Recovery*:Stepwise.*`.
-  2. Build the tip and run the same filter with `StampFloorMove.*`.
-  3. Ten broken copies, one tree (build/red-floor, made by build/red-floor.py <label>, run from build/; then
+  1. The tip with the transfer rule and its four `StampFloorMove` tests, then the broken copies, run in one task
+     (build/red-floor.log, claim `floor`), which stops if the good copy fails.
+  2. Ten broken copies, one tree (build/red-floor, made by build/red-floor.py <label>, run from build/; then
      `progress-run.sh <ip> red-<label> '<filter>' red-floor`), each to fail a test: resent, carried, prepare, guarded, resolve,
      finisher, recovery, moved, begun, sent. One that fails none needs a test, or its line is not needed.
-  4. LLMS.yaml; then guards on several slots (5a).
+  3. LLMS.yaml; then guards on several slots (5a).
   **Decided: a hosted system raises and asks in its own change** (2026-12-15). Its slots may be ones this node does not serve, so
   Dannan cannot raise them itself; a round of Dannan's own per slot would also cost every commit a trip. Its lock's change
   already goes to the slot's replicas, `Transaction::commit` already takes `after`, and the two meet at no extra cost.
