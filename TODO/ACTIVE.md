@@ -54,15 +54,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
   1. **In progress on `feature/admin-stream-bounds` (from develop fc21c276): the admin stream and route bounds**
-     (Decisions, 2026-12-14). State: the code is written and committed as work in progress, not yet built:
-     server.{h,cpp} (total_passed, the 408), admin/api.{h,cpp} (CallBounds, RouteCounters, Api::counts(),
-     pause/resume_deadline, the write bounds, x-tir-transfer-ms / event-bytes / queue-bytes / total-ms),
-     dannan_routes.cpp (GET /api/v1/dannan/bounds, read scope). Next: the tests (below; the kit's in
-     admin_api_test.cpp, the route's in admin_dannan_routes_test.cpp, added to its `routes` list for the 401/403
-     test, and http_server_test.cpp for the core), a red tree with the behaviour lines taken out, then
-     filter runs, the docs, gate-b. Determinism: a trickled body waits `time.await_reads(r + 1)` after each byte
-     before moving the clock (the core's idle is deadline + 1 s, less than the whole bound, so a stalled body
-     is cut by idle first: the 408 test must trickle). The design:
+     (Decisions, 2026-12-14). State: code 7dab4cce, tests and docs a8f3eb02 (admin.md's Event streams and
+     Bounds, CHANGELOG, upgrading.md), both pushed or to push. Filter run of the 29 new and touched tests: green
+     29/29; red tree (build/red-bounds, behaviour lines out) 8 fail, each for its reason; the core's close test
+     passes red, as it pins the old close plus the hook. Gate (build/gate-bounds.log): build 0, docs 0, suite
+     2335 passed, 4 failed: three older stream tests (AStreamWhoseClientTakesNothingEndsAtItsIdle,
+     AStreamsIdleRunsFromItsWritesLastProgress, TheCredentialsExpiryEndsAStreamAfterItsWriteInFlight) write a
+     64 MiB piece on a route with the default 1 MiB event bound, which is now refused: those routes declare
+     `event_bytes = past_the_buffers` (the test's route states its largest event, as the design asks). And
+     AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted passed in the filter run but timed out (10 s) in the
+     whole suite: find its mechanism before changing it (read the failure line on the build machine's tree,
+     dannan-guard; the test takes 1 MiB a step and awaits a clock read, which a write that completes whole may
+     not make). Then: gate again, ci.sh check, squash onto develop, push origin and forge, COMPLETED.md entry,
+     and tell the coordinating session the counts with build/admin-api-bounds-wording.md (the admin-api.md
+     wording). There is no settings.md: the admin settings are ApiOptions, set by the service.
      - Core (http): when `RouteOptions::total` passes with nothing answered and the body not read to its end
        (`body_over()` false), answer 408 through `made()` and close; otherwise abort as now (server.cpp:304-307).
        New `RouteOptions::total_passed` (a function told on the strand, true when answered 408, false when the
@@ -89,8 +94,6 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        total, counted; an answer taken one byte per step is cut at the total, counted; a body slower than the
        deadline but within the transfer reaches the handler, which answers; defaults (transfer 30 s, stream_total
        none, queue 4 MiB) and per-route raises.
-     - Docs: admin.md (the floor: 1 MiB in 30 s, about 35 KB/s, and the knob), settings.md (admin.transfer,
-       admin.stream_queue_bytes, admin.stream_total), CHANGELOG, upgrading.md (Call's constructor).
      Then ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
   2. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
