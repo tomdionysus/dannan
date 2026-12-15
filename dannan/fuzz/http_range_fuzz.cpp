@@ -44,7 +44,7 @@ void judge(std::span<const uint8_t> data) {
 const Registration http_range("http_range", judge, [] {
   std::vector<std::vector<uint8_t>> out;
   for (const std::string seed :
-       {"3@bytes=0-499, 400-999,-500", "3@bytes=9500-,0-0", "0@bytes=-5", "4@bytes=0-,18446744073709551614-18446744073709551615", "2@items=1-2"})
+       {"0@bytes=0-499, 400-999,-500", "0@bytes=9500-,0-0", "2@bytes=-5", "1@bytes=0-,18446744073709551614-18446744073709551615", "4@items=1-2"})
     out.emplace_back(seed.begin(), seed.end());
   return out;
 });
