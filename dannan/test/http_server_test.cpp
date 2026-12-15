@@ -1251,8 +1251,6 @@ struct Letting {
   ~Letting() { held->reset(); }
 };
 
-const size_t past_the_buffers = 64 * 1024 * 1024;
-
 // The wire bound runs only while something is pending: a stream with nothing to say outlives it.
 TEST(HttpServer, AQuietStreamWithNothingPendingOutlivesItsIdle) {
   test::SteppedTime time;
