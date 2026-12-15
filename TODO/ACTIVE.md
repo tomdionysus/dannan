@@ -51,19 +51,24 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   suite on that branch merged with develop's tip, the three refusal tests named in the commit among it; then the
   squash onto develop; then the hosted run on the new develop id, release x86-64 green, its id to the coordinating
   session; then merge develop into this branch.
-- **Then: the 64 MiB tsan stall (the coordinating session, 2026-12-15, ahead of B).**
-  Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget (node_test.cpp:3408) fails tsan x86-64: "not committed within
-  the deadline", nothing logged, no race. Suspect: the handler runs inline on the session's read strand
-  (session.cpp:236-246) and the first call_progress tick is armed only then, on the same strand, so the join and the
-  64 MiB decode go unreported; past the round's silence (first_round 250 ms) the caller's no-progress watch
-  (client.cpp:134-154) cancels and each retry re-sends 64 MiB. A tsan build of efd28c4f with a scratch debug sink is
-  on a build machine (build dir build/tsan); run the test and read "made no progress" lines. Order (ruled): confirm
-  the mechanism; a stepped-time test that holds the handler busy with no tick and shows the cancel, red without
-  tsan; the fix is real progress across that work (option A, real progress only): no longer first_round, no silence
-  allowance, no skip. Tell the coordinating session at once whether 0.15.x has it, and if 0.15's
-  cut-at-every-round form hits a value under its queue limit on a Pi without tsan, the size and time where it starts
-  (Mimir and Manannan run 0.15). Provisional: 0.15.0 had no no-progress watch; its agreement call's deadline was the
-  round itself.
+- **Then: the 64 MiB tsan stall (the coordinating session, 2026-12-15, ahead of B). Mechanism confirmed by timing**
+  (a scratch tsan tree with timing logs, never committed; no reruns). Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget
+  (node_test.cpp:3408): the caller's accept writes for about 1.1 s (write completions are progress); then the peer
+  joins the whole message in Assembler::push on the session's read strand (266 ms failing, 220 ms passing), and the
+  progress tick is armed only after it (session.cpp:230-231). At the round's silence (first_round 250 ms) the
+  caller's watch cancels (client.cpp:134-154); the handler itself takes 4 ms. **Defect 2, first:** after that one
+  cancel the accept is never sent again in the 16 s left, on a healthy session; the change ends at its 20 s deadline
+  ("not committed within the deadline", from arm_watch). Being traced: send_accept_to (agreement.cpp:1289, deadline
+  left(), silence round()) answers a cut call as no answer, which should reach settle_or_retry (1380) and retry
+  (1418); suspect the cancelled call's done is never called (client.cpp:840-843 Watchdog cancel to
+  Session::cancel, session.cpp:394), so `outstanding` never reaches 0. Then (rulings, the coordinating session):
+  defect 2's test and fix; tell them at once whether 0.15.x has a cut or timed-out round that does not retry before
+  the call's deadline (a patch candidate for the maintainer). **The join's fix (ruled):** no whole-message join step:
+  assemble as fragments arrive, appending each into the reserved buffer, so the last fragment costs one fragment and
+  progress follows real bytes; failing that, the join moves off the read strand with progress per chunk. Test (a),
+  stepped time, red without tsan: the call is not cut, and the strand serves another request during a large
+  assembly. No longer first_round, no silence allowance, no skip. Then the 0.15.x size and time where its
+  cut-at-every-round form starts under its queue limit on a Pi (Mimir and Manannan run 0.15).
 - **Next, in order:**
   1. B on this branch, committed but not built: the window code (release, retire, retire_departed, note_all,
      issuers, format 3, decode_count, released), the proposer reds (CallDeadline.NothingOfAChangeIsSentAfterItsDone,
@@ -619,6 +624,10 @@ once they are on apt.
 
 ## Decisions
 
+- **The 64 MiB stall's fixes (the coordinating session, 2026-12-15).** A cut round must cost one round, never the
+  change: defect 2 is fixed first. The whole-message join is removed, not reported around: assembly appends each
+  fragment as it arrives (or, failing that, runs off the read strand with progress per chunk), because a 266 ms join
+  on the read strand blocks every request on the session.
 - **GCC 14's false -Wstringop-overread on sets of names (the coordinating session, 2026-12-15).** Fixed by ordering
   the set with NameBefore (wire.h), not by a pragma, a dropped warning or a pairwise scan (max_names is 4096, so a
   scan is quadratic per call). The commit cites the meta-bug, GCC 97048, since no report matches the exact form. The
