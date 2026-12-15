@@ -997,6 +997,14 @@ std::optional<Accept> Attempt::change_bases(std::vector<std::optional<Bytes>> cu
     _result = own->second;
     return accept;
   }
+  if (_told_bases) {
+    _told_bases->clear();
+    for (const auto& base : bases)
+      if (!base.changed_at.zero())
+        _told_bases->emplace_back(base.changed_at);
+      else
+        _told_bases->push_back(_prepare.raise_stamp ? std::optional(_forget_floor) : std::nullopt);
+  }
   auto changed = _change(current);
   // Another proposer may have built on an earlier accept of this change: applied again, it
   // could be in the value twice. Only a repeatable change goes on. A decline is no exception:
