@@ -2559,6 +2559,8 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
               // catch up: the read's ballot is above the floor at a majority of the others, so a stale
               // accept for a forgotten name is refused here as it is there (the review of 2026-11-17).
               held.floor = std::max(held.floor, outcome.ballot);
+              // And the stamp floor: what a majority took before is told by the others' answers.
+              held.slot.stamp_floor = std::max(held.slot.stamp_floor, outcome.stamp_floor.value_or(0));
               served->store->keep(
                   slot, held, [core, space, slot, record = held.slot, done = std::move(done), outcome = std::move(outcome)](AcceptorStore::Kept kept) mutable {
                     if (kept.kept) core->note(space, slot, record);
@@ -2570,7 +2572,7 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
                   });
             });
       },
-      true);
+      true, {}, 0);
 }
 
 namespace {

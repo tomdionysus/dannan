@@ -313,6 +313,37 @@ TEST(GuardedTransaction, AnOverwriteCommitsAboveATransactionItFinishedItself) {
   EXPECT_GT(later.commit_stamp, 9000u);
 }
 
+// A node that lost its disk has the floor back before it votes, so a majority it is in still tells of it.
+TEST(GuardedTransaction, ANodeThatLostItsDiskRecoversTheStampFloor) {
+  Guarding g;
+  g.set(slot, bytes("k"), bytes("one"));
+  g.clock = 2000;
+  // Node 2 is cut off while the first commits, so nodes 0 and 1 alone raise their floors.
+  for (size_t from = 0; from < 2; ++from) g.cluster.block(from, 2);
+  const auto first = g.transact({});
+  ASSERT_TRUE(first.committed) << first.why;
+  g.cluster.unblock_all();
+  ASSERT_LT(g.cluster.store(2).slot(slot).value_or(SlotState{}).stamp_floor, first.commit_stamp);
+
+  g.cluster.crash(1);
+  g.cluster.restart(1, true, false);
+  ASSERT_FALSE(g.cluster.store(1).slot(slot));
+  std::optional<Outcome> recovered;
+  g.cluster.agreement(1).recover(
+      Cluster::space, 60000ms, g.world.io.get_executor(), [](Slot, const Name&, const std::optional<Bytes>&, const Bytes&) {},
+      [&](Outcome o) { recovered = std::move(o); });
+  g.world.run_until([&] { return recovered.has_value(); }, 60'000'000);
+  ASSERT_TRUE(recovered && recovered->committed) << (recovered ? recovered->why : "no answer");
+  ASSERT_TRUE(g.cluster.store(1).slot(slot));
+  EXPECT_GE(g.cluster.store(1).slot(slot)->stamp_floor, first.commit_stamp);
+
+  g.cluster.crash(0);
+  g.clock = 1000;
+  const auto later = g.written_by(1, bytes("k"));
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, first.commit_stamp);
+}
+
 // A store that keeps no floor is never sent one: what needs it is refused, and all else goes on without.
 TEST(GuardedTransaction, RefusedBeforeAnythingIsWrittenUnlessEveryStoreKeepsTheStampFloor) {
   Guarding g;
