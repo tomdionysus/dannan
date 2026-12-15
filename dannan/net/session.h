@@ -76,6 +76,29 @@ struct DANNAN_API Admission {
   std::string refused;
 };
 
+// How a request's handler says that its work moved (0.16.0): note() each time a step of it is done (a part decoded,
+// a store's write finished). The session tells the caller only of requests whose count rose since it last told, so a
+// handler that is blocked is silent to its caller, whatever its connection does. Never note() from a timer: that makes
+// a wedged handler look alive. Copies count together; an empty one counts nothing. Thread-safe, and safe to call
+// after the request is answered or its session has gone.
+class DANNAN_API Progress {
+ public:
+  Progress() = default;
+  // One that counts, from zero.
+  static Progress counted() {
+    Progress out;
+    out._count = std::make_shared<std::atomic<uint64_t>>(0);
+    return out;
+  }
+  void note() const noexcept {
+    if (_count) _count->fetch_add(1, std::memory_order_relaxed);
+  }
+  uint64_t count() const noexcept { return _count ? _count->load(std::memory_order_relaxed) : 0; }
+
+ private:
+  std::shared_ptr<std::atomic<uint64_t>> _count;
+};
+
 // The way to answer one inbound request; empty for a notification. Callable
 // once, from any thread; a session's reply goes at the request's class and
 // is never dropped for capacity, and after the session closes it goes
@@ -83,14 +106,17 @@ struct DANNAN_API Admission {
 class DANNAN_API Reply {
  public:
   Reply() = default;
-  explicit Reply(std::function<void(Message)> send) : _send(std::move(send)) {}
+  explicit Reply(std::function<void(Message)> send, Progress progress = {}) : _send(std::move(send)), _progress(std::move(progress)) {}
   explicit operator bool() const noexcept { return static_cast<bool>(_send); }
   void operator()(Message message) {
     if (auto send = std::exchange(_send, {})) send(std::move(message));
   }
+  // Where the request's handler notes its steps (0.16.0); counts nothing for a notification.
+  const Progress& progress() const noexcept { return _progress; }
 
  private:
   std::function<void(Message)> _send;
+  Progress _progress;
 };
 
 // What a session's owner is told. Called on the session's strand, in
@@ -232,6 +258,14 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
     boost::asio::any_io_executor executor;
     contract::TimePoint last_progress;
   };
+  // A request of the far end's, not yet fully answered. It moved when its handler noted a step, or, once its
+  // reply is queued, when this end wrote a part of any message: a reply waiting behind a transfer is on its way.
+  struct HeldRequest {
+    Progress progress;
+    uint64_t told = 0;
+    bool replied = false;
+    uint64_t wrote = 0;
+  };
 
   Session(Socket socket, Established established, Role role, std::shared_ptr<const RouteTable> routes, SessionHandlers handlers, SessionOptions options);
 
@@ -251,8 +285,8 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   void queue_reply(uint64_t request_id, sched::FrameType frame, Message message);
   void queue_control(MessageType type, uint64_t target);
   // Telling the far end its requests are still held (0.16.0): armed when one arrives with none
-  // armed; at each tick, one call_progress naming every request not yet fully answered that
-  // arrived less than answer_work ago, and armed again while any is.
+  // armed; at each tick, one call_progress naming the requests that moved since they were last told
+  // (none moved: nothing sent), and armed again while any is held.
   void arm_progress() DANNAN_REQUIRES(_mutex);
   void progress_tick();
   // A call_progress from the far end: each named call of ours still pending has made progress.
@@ -309,8 +343,10 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   bool _send_shut DANNAN_GUARDED_BY(_mutex) = false;
   std::shared_ptr<contract::TimeWait> _linger DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<contract::TimeWait> _progress_tick DANNAN_GUARDED_BY(_mutex);
-  // When each request held and still within answer_work arrived; one past it, or answered, is dropped at the next tick.
-  std::map<uint64_t, contract::TimePoint> _held_since DANNAN_GUARDED_BY(_mutex);
+  // One fully answered is dropped at the next tick.
+  std::map<uint64_t, HeldRequest> _held DANNAN_GUARDED_BY(_mutex);
+  // Fragments of requests and replies written, this end's reports and notifications not among them.
+  uint64_t _wrote DANNAN_GUARDED_BY(_mutex) = 0;
 };
 
 // The client's and the server's handshakes on a connected socket. The
