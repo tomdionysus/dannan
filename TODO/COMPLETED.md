@@ -4,6 +4,30 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## B: the applied window's release, batch and grouped format, and the done guarantee, in 0.16.0 (2026-12-15, squashed from feature/applied-window)
+
+Mimir's ask B, design TODO/2026-12-13-0.16.0-design.md section 6 with rulings 1-9. `AppliedWindow::release(issuer,
+open)` forgets an issuer's ids below its lowest open counter, a retry told `Noted::released`; `note_all` notes a batch
+all or none, telling `{noted, index}`; format 3 (`AppliedWindowBounds::encoding = WindowEncoding::v3`) groups ids by
+issuer at 16 bytes and the reply each, format 2 stays the default and refuses `release`; `decode_count` bounds what a
+peer's value may claim; `retire`, `retire_departed(roster)` and `issuers()` drop old issuers. The done guarantee on
+`change()` and `transact()`: once done is posted, no accept of the change reaches a majority after a later change of
+the same name by the same node has committed (the proposer sends nothing after done, take_last drops the
+reservation, a restart's ballot carries its epoch, the fast accept checks its promise). Docs: the guide's "Told
+unknown, and applying once", CHANGELOG, upgrading.md, the headers.
+
+Reds, each a tree copy with one break: the acceptor taking an accept below its promise failed the four DoneGuarantee
+tests; take_last keeping the reservation failed AReservationUsedByAChangeToldUnknownIsNotUsedAgain; the fast accept's
+promise check failed FastPath.IsRefusedWhereItsReservationIsNotThePromise alone (no whole run reaches it past the
+other guards); the after-done stop, removed with the deadline stop that also covers it, failed
+NothingOfAChangeIsSentAfterItsDone and AnAcceptAskedForWholePastItIsNotSentAgain. Mimir's pinning test
+AValueLessChangeCommittedWithNoAcceptSettlesNothing is red against the acceptor break and green on B.
+
+Gate, develop 2480f1dd merged, on the second build machine: release build clean, dannan_tests 2322/2322, the docs
+build with warnings as errors clean (two fixes: the batch structs' members documented, a guide link). `tools/ci.sh
+check` clean.
+
+
 ## A write's idle bound tested over a memory link the test drives (2026-12-15, develop 2480f1dd, squashed from feature/write-idle-test)
 
 Finding (c), hosted run 49452680935's asan x86-64: HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle waited only

@@ -136,7 +136,7 @@ apply twice. In 0.16.0:
 - `note_all(batch, now)` notes a batch all or none.
 - Format 3 groups ids by issuer, 16 bytes and the reply per id, against format 2's 48. It is chosen per window
   by `AppliedWindowBounds::encoding`; format 2 stays the default, and `release` needs format 3. Turn it on
-  only once no node is on 0.15.x, which cannot read it ([upgrading](../upgrading.md)).
+  only once no node is on 0.15.x, which cannot read it (docs/upgrading.md).
 - A restart leaves its old issuer behind, dropped once it holds nothing. A node gone for good is dropped by
   `retire_departed(roster)` at each window's next change; Dannan never reads a hosted value, so it cannot.
 - An id is retried only by the process that issued it.
