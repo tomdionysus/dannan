@@ -23,7 +23,9 @@
 #include <string>
 #include <vector>
 
+#include "dannan/agree/registers.h"
 #include "dannan/contract/time_wait.h"
+#include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/history.h"
 #include "dannan/test/fixtures/sim/linearizable.h"
 #include "dannan/test/fixtures/sim/models.h"
@@ -663,6 +665,56 @@ TEST(SimNodes, AnAcceptorWedgedInItsKeepIsCutAtTheRound) {
   const auto out = change_on_slow_stores(100ms, Keeps::blocked);
   EXPECT_FALSE(out.committed);
   EXPECT_GE(out.attempts, 5u) << out.why;
+}
+
+// A forwarded compare-and-set whose member's round takes seconds, on stores that note their steps: what moves at the
+// acceptors is told to the member, and what the member sees move is told to the node that forwarded, so the first member
+// asked makes it. Counted silent at its round (250 ms), it would be asked of another while the first still worked.
+TEST(SimNodes, AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked) {
+  World world(964);
+  SimNodes nodes(world, 4, {}, 0, 0, false);
+  std::vector<std::shared_ptr<Store>> stores(nodes.size());
+  for (auto& store : stores) {
+    store = std::make_shared<Store>(true);
+    store->slow_keep = [&world](std::function<void()> keep, net::Progress progress) { slow_keep_noting(world, std::move(keep), std::move(progress), 20); };
+  }
+  const std::vector<identity::NodeId> members(nodes.ids().begin(), nodes.ids().begin() + 3);
+  nodes.configure = [&](size_t, NodeConfig& config) {
+    config.agreement_genesis = members;
+    config.agreement_slots = 1;
+    config.session_limits.answer_progress = 100ms;
+  };
+  const std::string space = "slow";
+  nodes.host = [&](size_t i, Node& node, bool) {
+    node.context().agreement().serve(space, space, stores[i]);
+    node.context().nodes().advertise(space, {});
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+          const auto roster = nodes.node(i).context().nodes().active();
+          for (size_t j = 0; j < nodes.size(); ++j)
+            if (std::none_of(roster.begin(), roster.end(), [&](const auto& record) { return record.id == nodes.id(j) && record.adverts.contains(space); }))
+              return false;
+        }
+        return true;
+      },
+      2'000'000));
+  agree::Registers outside(nodes.node(3).context().agreement(), space, &nodes.clock(3));
+  // Every forward is kept as it is sent and only the first let go, so one more asked is one kept.
+  const auto forwards = nodes.network().hold({net::message::agree_forward, SimNetwork::Leg::request, 3});
+  std::optional<agree::Outcome> out;
+  const auto began = world.now_ms();
+  outside.apply(agree::RegisterOp::compare_and_set(agree::Name{'k'}, std::nullopt, agree::Bytes{'v'}), 20000ms, world.io.get_executor(),
+                [&](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return out || nodes.network().held(forwards) == 1; }, 2'000'000));
+  ASSERT_FALSE(out) << out->why;
+  ASSERT_EQ(nodes.network().release(forwards), 1u);
+  ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
+  EXPECT_TRUE(out->committed) << out->why;
+  EXPECT_EQ(nodes.network().held(forwards), 0u) << "another member was asked";
+  EXPECT_GT(world.now_ms() - began, 2000u) << "the stores were not slow, so nothing was shown";
 }
 
 // Mimir's second ask: a node restarted with its state keeps its identity; restarted wiped it is a
