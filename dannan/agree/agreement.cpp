@@ -177,6 +177,26 @@ struct Space {
   std::deque<Queued> queue DANNAN_GUARDED_BY(mutex);
   bool busy DANNAN_GUARDED_BY(mutex) = false;
   bool closed DANNAN_GUARDED_BY(mutex) = false;
+  // A value a store answered beyond the piece asked, kept for the same fetch's next pieces (0.16.0), so
+  // a fetch of n pieces asks the store once: by the sender and what it fetches. Let go at the fetch's
+  // last piece, once it has not asked for fetch_keep, as it asks for another part, or as the space closes.
+  struct Kept {
+    identity::NodeId from;
+    Slot slot = 0;
+    Name name;
+    Ballot ballot;
+    std::optional<Bytes> since;
+    AcceptorStore::Fetched fetched;
+    uint64_t total = 0;
+    contract::TimePoint asked{};
+    uint64_t id = 0;
+    bool fetches(const identity::NodeId& sender, const FetchMessage& fetch) const {
+      return from == sender && slot == fetch.slot && name == fetch.name && ballot == fetch.ballot && since == fetch.since;
+    }
+    uint64_t end() const { return fetched.offset + fetched.bytes.size(); }
+  };
+  std::vector<Kept> kept DANNAN_GUARDED_BY(mutex);
+  uint64_t kept_ids DANNAN_GUARDED_BY(mutex) = 0;
 
   void enqueue(Queued request, const std::shared_ptr<Space>& self) {
     {
@@ -198,6 +218,7 @@ struct Space {
       contract::Lock lock(mutex);
       closed = true;
       refused.swap(queue);
+      kept.clear();
     }
     for (auto& request : refused) request.refuse();
   }
@@ -727,8 +748,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     return std::nullopt;
   }
 
-  // A fetch: the value held at exactly the ballot asked, the piece from the offset asked.
-  // Read in the space's order with its other requests; nothing is kept.
+  // A fetch: the value held at exactly the ballot asked, the piece from the offset asked. Read in
+  // the space's order with its other requests. What the store answers beyond the piece is kept for
+  // the fetch's next pieces (Space::Kept), so the store is asked once per fetch, not once a piece.
   std::optional<net::Message> serve_fetch(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again) {
     namespace m = net::message;
     FetchMessage fetch;
@@ -755,43 +777,129 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (!space->store->ready()) return refusal("this acceptor is catching up");
     const auto stopped = [answer, refusal] { answer(refusal("this node no longer serves the space")); };
     space->enqueue(
-        {[weak = std::weak_ptr<Space>(space), fetch = std::move(fetch), refusal, answer](std::function<void()> done) mutable {
+        {[weak = std::weak_ptr<Space>(space), core = weak_from_this(), from, fetch = std::move(fetch), refusal, answer](std::function<void()> done) mutable {
            const auto served = weak.lock();
-           if (!served) {
+           const auto owner = core.lock();
+           if (!served || !owner) {
              answer(refusal("this node no longer serves the space"));
+             return done();
+           }
+           if (auto piece = owner->kept_piece(*served, from, fetch)) {
+             answer(net::Message{m::agree_fetch_reply, encode(*piece), {}});
              return done();
            }
            const auto slot = fetch.slot;
            const auto name = fetch.name;
            const auto ballot = fetch.ballot;
            const auto since = fetch.since;
-           served->store->value(slot, name, ballot, since, [fetch = std::move(fetch), refusal, answer, done](std::optional<AcceptorStore::Fetched> fetched) {
-             if (!fetched) {
-               answer(net::Message{m::agree_fetch_reply, encode(FetchAnswer{}), {}});
-               return done();
-             }
-             const auto& value = fetched->bytes;
-             if (value.size() > max_value || fetch.offset > value.size() || (fetched->past && !fetch.since)) {
-               answer(refusal(value.size() > max_value        ? "the value is over the largest value"
-                              : fetched->past && !fetch.since ? "the store answered past a summary it was not asked for"
-                                                              : "the offset is past the value"));
-               return done();
-             }
-             const auto start = static_cast<size_t>(fetch.offset);
-             const auto length = std::min(max_piece, value.size() - start);
-             FetchAnswer piece{std::nullopt,
-                               true,
-                               value.size(),
-                               fetch.offset,
-                               Bytes(value.begin() + static_cast<std::ptrdiff_t>(start), value.begin() + static_cast<std::ptrdiff_t>(start + length)),
-                               fetched->past};
-             answer(net::Message{m::agree_fetch_reply, encode(piece), {}});
-             done();
-           });
+           const auto offset = fetch.offset;
+           served->store->value(slot, name, ballot, since, offset, max_piece,
+                                [weak, core, from, fetch = std::move(fetch), refusal, answer, done](std::optional<AcceptorStore::Fetched> fetched) {
+                                  if (!fetched) {
+                                    answer(net::Message{m::agree_fetch_reply, encode(FetchAnswer{}), {}});
+                                    return done();
+                                  }
+                                  const auto& part = fetched->bytes;
+                                  const auto end = fetched->offset + part.size();
+                                  const auto total = fetched->total.value_or(end);
+                                  const char* wrong = total > max_value               ? "the value is over the largest value"
+                                                      : fetched->past && !fetch.since ? "the store answered past a summary it was not asked for"
+                                                      : fetch.offset > total          ? "the offset is past the value"
+                                                      : end > total                   ? "the store answered a part past the value's end"
+                                                                                      : nullptr;
+                                  const auto wanted = wrong ? 0 : std::min<uint64_t>(fetch.offset + max_piece, total);
+                                  if (!wrong && (fetched->offset > fetch.offset || end < wanted))
+                                    wrong = "the store answered a part that does not hold the piece";
+                                  if (wrong) {
+                                    answer(refusal(wrong));
+                                    return done();
+                                  }
+                                  const auto from_part = static_cast<std::ptrdiff_t>(fetch.offset - fetched->offset);
+                                  FetchAnswer piece{
+                                      std::nullopt,
+                                      true,
+                                      total,
+                                      fetch.offset,
+                                      Bytes(part.begin() + from_part, part.begin() + from_part + static_cast<std::ptrdiff_t>(wanted - fetch.offset)),
+                                      fetched->past};
+                                  answer(net::Message{m::agree_fetch_reply, encode(piece), {}});
+                                  const auto served = weak.lock();
+                                  const auto owner = core.lock();
+                                  if (served && owner && wanted < end) owner->keep_fetched(served, from, fetch, std::move(*fetched), total);
+                                  done();
+                                });
          },
          stopped},
         space);
     return std::nullopt;
+  }
+
+  // The piece at `fetch`'s offset from what is kept for it, if anything kept holds it. A kept part
+  // of the same fetch that does not hold the piece is let go: the fetch has moved past it or back.
+  std::optional<FetchAnswer> kept_piece(Space& space, const identity::NodeId& from, const FetchMessage& fetch) {
+    contract::Lock lock(space.mutex);
+    const auto at = std::find_if(space.kept.begin(), space.kept.end(), [&](const Space::Kept& each) { return each.fetches(from, fetch); });
+    if (at == space.kept.end()) return std::nullopt;
+    if (fetch.offset < at->fetched.offset || fetch.offset >= at->end()) {
+      space.kept.erase(at);
+      return std::nullopt;
+    }
+    const auto wanted = std::min<uint64_t>(fetch.offset + max_piece, at->total);
+    if (wanted > at->end()) {
+      space.kept.erase(at);
+      return std::nullopt;
+    }
+    const auto& part = at->fetched.bytes;
+    const auto from_part = static_cast<std::ptrdiff_t>(fetch.offset - at->fetched.offset);
+    FetchAnswer piece{std::nullopt,
+                      true,
+                      at->total,
+                      fetch.offset,
+                      Bytes(part.begin() + from_part, part.begin() + from_part + static_cast<std::ptrdiff_t>(wanted - fetch.offset)),
+                      at->fetched.past};
+    if (wanted == at->end())
+      space.kept.erase(at);
+    else
+      at->asked = time->now();
+    return piece;
+  }
+
+  // Keeps what a store answered beyond the piece for the fetch's next pieces, in place of anything
+  // kept for the same fetch, and arms its idle bound.
+  void keep_fetched(const std::shared_ptr<Space>& space, const identity::NodeId& from, const FetchMessage& fetch, AcceptorStore::Fetched fetched,
+                    uint64_t total) {
+    if (tuning.fetch_keep.count() <= 0) return;
+    uint64_t id = 0;
+    {
+      contract::Lock lock(space->mutex);
+      if (space->closed) return;
+      std::erase_if(space->kept, [&](const Space::Kept& each) { return each.fetches(from, fetch); });
+      id = ++space->kept_ids;
+      space->kept.push_back(Space::Kept{from, fetch.slot, fetch.name, fetch.ballot, fetch.since, std::move(fetched), total, time->now(), id});
+    }
+    forget_idle(space, id, tuning.fetch_keep);
+  }
+
+  // Lets a kept part go once its fetch has not asked for fetch_keep; asked since, it waits the rest.
+  void forget_idle(const std::weak_ptr<Space>& weak, uint64_t id, std::chrono::milliseconds after) {
+    schedule(after, [core = weak_from_this(), weak, id] {
+      const auto owner = core.lock();
+      const auto space = weak.lock();
+      if (!owner || !space) return;
+      std::chrono::milliseconds rest{0};
+      {
+        contract::Lock lock(space->mutex);
+        const auto at = std::find_if(space->kept.begin(), space->kept.end(), [id](const Space::Kept& each) { return each.id == id; });
+        if (at == space->kept.end()) return;
+        const auto idle = owner->time->now() - at->asked;
+        if (idle >= owner->tuning.fetch_keep) {
+          space->kept.erase(at);
+          return;
+        }
+        rest = std::chrono::ceil<std::chrono::milliseconds>(owner->tuning.fetch_keep - idle);
+      }
+      owner->forget_idle(weak, id, rest);
+    });
   }
 
   // This node's own acceptor, without the network.
@@ -1507,6 +1615,7 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   if (tuning.retry_jitter.count() < 0) throw std::invalid_argument("an agreement's retry jitter cannot be negative");
   if (tuning.notice_wait.count() < 0) throw std::invalid_argument("an agreement's notice wait cannot be negative");
   if (tuning.page_wait.count() <= 0) throw std::invalid_argument("an agreement's page wait must be positive");
+  if (tuning.fetch_keep.count() < 0) throw std::invalid_argument("an agreement's fetch keep cannot be negative");
   if (tuning.found_window == 0) throw std::invalid_argument("found() rounds at least one slot at once");
   if (tuning.catch_up_batch == 0) throw std::invalid_argument("a catch-up batch holds at least one name");
   _core->tuning = tuning;

@@ -1834,7 +1834,7 @@ TEST(TooLarge, ARefusalThatIsNotForGoodIsRetried) {
 TEST(CallDeadline, AValueFetchedPastItIsNotChanged) {
   Proposing proposing(5000ms);
   NameState held;
-  held.accepted = held.changed_at = ballot(1, 2, 12);
+  held.accepted = held.changed_at = Ballot{1, node(1), node(9)};
   held.has_value = true;
   proposing.promise(held);
   ASSERT_EQ(proposing.asked.back().type, net::message::agree_fetch);
@@ -1869,55 +1869,121 @@ TEST(CallDeadline, AOneRoundChangeThatRunsPastItIsNotSent) {
   proposing.expect_ended_at_the_deadline(false);
 }
 
-// A round cut short costs that round, never the change (the 64 MiB stall, 2026-12-15): a one-round change whose accepts
-// come back unanswered, the caller's watch having cut them, is made again at once, the full way, well before its deadline.
-TEST(CallDeadline, AOneRoundChangeWhoseAcceptsAreCutIsMadeAgainAtOnce) {
+// A cut accept costs one round (the 64 MiB stall, 2026-12-15): the retry that finds this run's own last accept
+// newest holds its bytes already and fetches nothing back.
+TEST(CallDeadline, ARetryFindingItsOwnLastAcceptNewestFetchesNothing) {
   Proposing proposing(20000ms);
   proposing.promise();
   for (const size_t i : {3u, 4u}) proposing.answer(i, encode(AcceptAnswer{}));
   ASSERT_TRUE(proposing.out);
   ASSERT_TRUE(proposing.out->committed) << proposing.out->why;
   proposing.change(20000ms);
-  ASSERT_EQ(proposing.count(net::message::agree_prepare), 3u) << "the change takes the one round";
-  ASSERT_EQ(proposing.count(net::message::agree_accept), 6u);
-  proposing.answer(6, encode(AcceptAnswer{}));
-  for (const size_t i : {7u, 8u}) proposing.refuse(i, false);
-  EXPECT_FALSE(proposing.out) << (proposing.out ? proposing.out->why : std::string());
-  EXPECT_EQ(proposing.count(net::message::agree_prepare), 6u) << "made again the full way, at once";
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 6u) << "the change takes the one round";
+  const auto fast = decode_accept(proposing.asked.back().payload).accept.ballot;
+  for (const size_t i : {6u, 7u, 8u}) proposing.refuse(i, false);
+  ASSERT_FALSE(proposing.out) << proposing.out->why;
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 6u) << "made again the full way, at once";
+  NameState own;
+  own.accepted = own.changed_at = fast;
+  own.has_value = true;
+  const auto answer = encode(PrepareAnswer{{}, {}, {}, {}, {own}});
+  for (const size_t i : {9u, 10u}) proposing.answer(i, answer);
+  EXPECT_EQ(proposing.count(net::message::agree_fetch), 0u) << "its own value is not fetched back";
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 9u);
 }
 
-// The same with the proposer in the set and one other, as the 64 MiB stall ran: the other's accept cut, the change is made
-// again at once.
-TEST(CallDeadline, AnAcceptCutOnATwoNodeSetIsMadeAgainAtOnce) {
-  Alone alone(ReplicaSet::of({node(1), node(2)}, 0), true);
-  std::optional<Outcome> out;
-  const auto change = [&] {
-    out.reset();
-    alone.agreement.change(
-        "alone", 0, {numbered(0)}, {node(1), node(2)}, 0, [](std::span<const std::optional<Bytes>>) { return Changed{{reply("v")}, {}}; }, {}, 20000ms,
-        alone.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
-    alone.settle();
-  };
-  const auto answer_remote = [&](net::MessageType type, std::optional<net::Bytes> with) {
-    for (auto& each : alone.asked)
-      if (each.type == type && each.done) {
-        std::exchange(each.done, {})(std::move(with), with ? Unanswered{} : Unanswered{"RPC made no progress for 250 ms; cancelled for retry", false});
-        alone.settle();
-        return true;
-      }
-    return false;
-  };
-  change();
-  ASSERT_TRUE(answer_remote(net::message::agree_prepare, encode(PrepareAnswer{{}, {}, {}, {}, {NameState{}}})));
-  ASSERT_TRUE(answer_remote(net::message::agree_accept, encode(AcceptAnswer{})));
-  ASSERT_TRUE(out);
-  ASSERT_TRUE(out->committed) << out->why;
-  change();
-  const auto prepares = alone.count(net::message::agree_prepare);
-  ASSERT_TRUE(answer_remote(net::message::agree_accept, std::nullopt));
-  EXPECT_FALSE(out) << (out ? out->why : std::string());
-  if (alone.count(net::message::agree_prepare) == prepares && !alone.waiting.empty()) alone.wake();
-  EXPECT_GT(alone.count(net::message::agree_prepare), prepares) << "made again the full way, before its deadline";
+namespace {
+
+// A store that counts the loads that carry values, and answers every fetch with the interface's default.
+struct CountingStore final : AcceptorStore {
+  std::shared_ptr<MemoryStore> held;
+  size_t loads = 0;
+  explicit CountingStore(std::shared_ptr<MemoryStore> inner) : held(std::move(inner)) {}
+  void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) override {
+    if (values) ++loads;
+    held->load(slot, names, every, values, std::move(done));
+  }
+  void keep(Slot slot, const Held& state, std::function<void(Kept)> done) override { held->keep(slot, state, std::move(done)); }
+  bool ready() const override { return held->ready(); }
+  void records(std::function<void(std::vector<std::pair<Slot, SlotState>>)> done) override { held->records(std::move(done)); }
+};
+
+// One node of a set of three, serving "counted" from a CountingStore holding `bytes` at ballot 1 for name 0.
+struct Holding : Alone {
+  const ReplicaSet set = ReplicaSet::of({node(1), node(2), node(3)}, 0);
+  std::shared_ptr<CountingStore> counted;
+  explicit Holding(size_t bytes) : Alone(ReplicaSet::of({node(1), node(2), node(3)}, 0), true) {
+    counted = std::make_shared<CountingStore>(std::make_shared<MemoryStore>(io.get_executor(), true));
+    agreement.serve("counted", "counted", counted);
+    Held held;
+    AcceptorState state;
+    state.promised = state.accepted = state.changed_at = Ballot{1, node(1), node(9)};
+    state.value = Bytes(bytes, 'v');
+    state.has_value = true;
+    held.names.push_back(numbered(0));
+    held.states.push_back(std::move(state));
+    bool kept = false;
+    counted->keep(0, held, [&](AcceptorStore::Kept told) { kept = told.kept; });
+    settle();
+    EXPECT_TRUE(kept);
+  }
+  // The piece at `offset`, asked by node 2.
+  FetchAnswer fetch(uint64_t offset) {
+    std::optional<net::Message> answer;
+    const auto now = agreement.serve_request(
+        node(2),
+        net::Message{net::message::agree_fetch,
+                     encode(FetchMessage{"counted", set, 0, numbered(0), Ballot{1, node(1), node(9)}, offset, table_fingerprint(1, set), {}, {}}),
+                     {}},
+        [&](net::Message told) { answer = std::move(told); });
+    if (now) answer = std::move(*now);
+    settle();
+    EXPECT_TRUE(answer);
+    return answer ? decode_fetch_answer(answer->payload) : FetchAnswer{};
+  }
+};
+
+}  // namespace
+
+// A fetch is answered in pieces; a store answering whole is asked once for them all, not once a piece, so
+// a value of n pieces is not copied n times (the 64 MiB stall's retry, 2026-12-15).
+TEST(FetchPieces, AFetchOfManyPiecesLoadsTheStoreOnce) {
+  Holding holding(3 * max_piece + 5);
+  uint64_t offset = 0;
+  for (size_t piece = 0; piece < 4; ++piece) {
+    const auto answer = holding.fetch(offset);
+    ASSERT_FALSE(answer.refused) << answer.refused->why;
+    ASSERT_TRUE(answer.held);
+    EXPECT_EQ(answer.offset, offset);
+    EXPECT_EQ(answer.total, 3 * max_piece + 5);
+    offset += answer.piece.size();
+  }
+  EXPECT_EQ(offset, 3 * max_piece + 5);
+  EXPECT_EQ(holding.counted->loads, 1u);
+}
+
+// What is kept for a fetch's next pieces is let go with its last: a fetch begun again loads again.
+TEST(FetchPieces, TheKeptValueIsLetGoAtTheLastPiece) {
+  Holding holding(max_piece + 5);
+  EXPECT_EQ(holding.fetch(0).piece.size(), max_piece);
+  EXPECT_EQ(holding.fetch(max_piece).piece.size(), 5u);
+  EXPECT_EQ(holding.counted->loads, 1u);
+  EXPECT_EQ(holding.fetch(0).piece.size(), max_piece);
+  EXPECT_EQ(holding.counted->loads, 2u) << "nothing was kept past the last piece";
+}
+
+// A proposer that moves to another holder, or gives up, asks no more: what was kept for it is let go once it
+// has not asked for fetch_keep.
+TEST(FetchPieces, TheKeptValueIsLetGoWhenTheFetchStopsAsking) {
+  Holding holding(2 * max_piece);
+  const auto armed = holding.waiting.size();
+  EXPECT_EQ(holding.fetch(0).piece.size(), max_piece);
+  ASSERT_EQ(holding.waiting.size(), armed + 1);
+  EXPECT_EQ(holding.waiting.back().after, Agreement::Tuning{}.fetch_keep);
+  holding.time.advance(Agreement::Tuning{}.fetch_keep);
+  holding.wake();
+  EXPECT_EQ(holding.fetch(max_piece).piece.size(), max_piece);
+  EXPECT_EQ(holding.counted->loads, 2u) << "the kept value was let go when the fetch stopped asking";
 }
 
 // The accepts already sent may have been taken, so the outcome is unknown.
