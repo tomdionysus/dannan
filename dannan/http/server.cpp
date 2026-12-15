@@ -302,9 +302,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
     progress();
     arm_idle();
     if (options.total)
-      total_wait = contract::TimeWait::start(executor(), time, time.now() + *options.total, [self = shared_from_this()] {
-        if (self->place) self->abort();
-      });
+      total_wait = contract::TimeWait::start(executor(), time, time.now() + *options.total,
+                                             [self = shared_from_this(), told = options.total_passed] { self->total_passed(told); });
     // The exchange's own copy of its head, client and scheme: the parser is the next request's once
     // this one is answered.
     const auto peer = stream->peer().address();
@@ -381,6 +380,20 @@ struct Connection : std::enable_shared_from_this<Connection> {
           self->wire_end();
           done(error);
         });
+  }
+
+  // The total passed: a body still coming with nothing answered is the client's slowness, told 408; anything
+  // else is closed.
+  void total_passed(const std::function<void(bool)>& told) {
+    if (!place || closing) return;
+    const bool slow_body = !answered && !body_over();
+    if (slow_body) {
+      answered = begun = ended = true;
+      after_interim([this] { write_whole(made(Status::request_timeout, "the body did not come in time"), false, head().version(), false); });
+    } else {
+      abort();
+    }
+    if (told) told(slow_body);
   }
 
   // Ends the exchange too, so its place is given back before the client can see the end.

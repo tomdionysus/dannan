@@ -227,15 +227,16 @@ std::string etag_of(const crypto::Hash& hash, std::span<const uint8_t> bytes) {
 
 // --- Call ----------------------------------------------------------------------
 
-Call::Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, uint64_t body_bytes, Paging paging,
-           http::Headers kit_headers, boost::asio::any_io_executor executor)
+Call::Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, CallBounds bounds, Paging paging,
+           http::Headers kit_headers, boost::asio::any_io_executor executor, std::shared_ptr<RouteCounters> counters)
     : _exchange(std::move(exchange)),
       _principal(std::move(principal)),
       _expires_unix_ms(expires_unix_ms),
-      _body_bytes(body_bytes),
+      _bounds(bounds),
       _paging(paging),
       _kit_headers(std::move(kit_headers)),
-      _executor(std::move(executor)) {}
+      _executor(std::move(executor)),
+      _counters(counters ? std::move(counters) : std::make_shared<RouteCounters>()) {}
 
 Call::~Call() {
   contract::Lock lock(_mutex);
@@ -256,12 +257,39 @@ void Call::arm(const contract::TimeSource& time, const contract::WallClock& wall
       if (auto call = weak.lock()) call->end();
     });
   }
-  auto wait = contract::TimeWait::start(_executor, time, time.now() + deadline, std::move(expire));
+  const auto now = time.now();
+  auto wait = contract::TimeWait::start(_executor, time, now + deadline, std::move(expire));
   {
     contract::Lock lock(_mutex);
     _deadline = std::move(wait);
     _expiry = std::move(expiry);
+    _time = &time;
+    _deadline_at = now + deadline;
+    _latest = now + deadline + _bounds.transfer;
   }
+}
+
+void Call::pause_deadline() {
+  contract::Lock lock(_mutex);
+  if (!_time || !_deadline || _paused) return;
+  _deadline->cancel();
+  _paused = true;
+  _paused_at = _time->now();
+}
+
+void Call::resume_deadline() {
+  if (_answered.load()) return;
+  contract::Lock lock(_mutex);
+  if (!_paused) return;
+  _paused = false;
+  // What was left of the deadline when the body began, run from now, and never past what the core allows.
+  const auto left = std::max(_deadline_at - _paused_at, contract::TimePoint::duration::zero());
+  const auto at = std::min(_time->now() + left, _latest);
+  _deadline_at = at;
+  std::weak_ptr<Call> weak = weak_from_this();
+  _deadline = contract::TimeWait::start(_executor, *_time, at, [weak] {
+    if (auto call = weak.lock()) call->refuse(Code::timed_out(), "the request was not answered within its deadline");
+  });
 }
 
 bool Call::claim() {
@@ -311,11 +339,48 @@ bool Call::begin(http::Status status, http::Headers headers, std::function<void(
 }
 
 void Call::write(std::string piece, std::function<void(bool ok)> ready) {
-  if (_ended.load() || !_begun.load()) {
-    boost::asio::post(_executor, [ready = std::move(ready)] { ready(false); });
-    return;
+  const auto refused = [this](std::function<void(bool ok)> told) {
+    if (told) boost::asio::post(_executor, [told = std::move(told)] { told(false); });
+  };
+  if (_ended.load() || !_begun.load()) return refused(std::move(ready));
+  if (piece.size() > _bounds.event_bytes) {
+    // The service's own fault, not the client's: the stream goes on.
+    ++_counters->events_refused;
+    return refused(std::move(ready));
   }
-  queue(Piece{std::move(piece), std::move(ready), false});
+  std::vector<std::function<void(bool ok)>> dropped;
+  bool overflowed = false;
+  bool late = false;
+  bool start = false;
+  {
+    contract::Lock lock(_mutex);
+    if (_queued_bytes + piece.size() > _bounds.queue_bytes) {
+      // The client takes less than the service says: the stream ends behind the write in flight, and the
+      // client reconnects. An end() that came first already queued the end.
+      if (_ended.exchange(true)) {
+        late = true;
+      } else {
+        for (auto& queued : _queue)
+          if (queued.ready) dropped.push_back(std::move(queued.ready));
+        _queue.clear();
+        _queued_bytes = 0;
+        _queue.push_back(Piece{{}, {}, true});
+        if (_expiry) _expiry->cancel();
+        overflowed = true;
+      }
+    } else {
+      _queued_bytes += piece.size();
+      _queue.push_back(Piece{std::move(piece), std::move(ready), false});
+    }
+    if (!late && !_writing) start = _writing = true;
+  }
+  if (late) return refused(std::move(ready));
+  if (overflowed) {
+    ++_counters->stream_overflows;
+    refused(std::move(ready));
+    for (auto& told : dropped) refused(std::move(told));
+  }
+  if (start) pump();
 }
 
 void Call::end() {
@@ -347,6 +412,7 @@ void Call::pump() {
     }
     next = std::move(_queue.front());
     _queue.pop_front();
+    _queued_bytes -= next.text.size();
   }
   if (next.end) {
     // Nothing follows the end: write() refuses once end() was called.
@@ -371,14 +437,16 @@ void Call::read_json(std::vector<Field> fields, std::function<void(std::optional
   if (const auto length = std::string_view(head[bhttp::field::content_length]); !length.empty()) {
     uint64_t declared = 0;
     const auto [end, error] = std::from_chars(length.data(), length.data() + length.size(), declared);
-    if (error == std::errc() && end == length.data() + length.size() && declared > _body_bytes)
-      return refused(Code::too_large(), "the body is larger than this route takes (" + std::to_string(_body_bytes) + " bytes)");
+    if (error == std::errc() && end == length.data() + length.size() && declared > _bounds.body_bytes)
+      return refused(Code::too_large(), "the body is larger than this route takes (" + std::to_string(_bounds.body_bytes) + " bytes)");
   }
+  pause_deadline();
   read_more(std::make_shared<std::string>(), std::move(fields), std::move(done));
 }
 
 void Call::read_more(std::shared_ptr<std::string> body, std::vector<Field> fields, std::function<void(std::optional<json::object>)> done) {
-  const auto room = static_cast<size_t>(std::min<uint64_t>(read_piece, _body_bytes - std::min<uint64_t>(_body_bytes, body->size()) + 1));
+  const auto bound = _bounds.body_bytes;
+  const auto room = static_cast<size_t>(std::min<uint64_t>(read_piece, bound - std::min<uint64_t>(bound, body->size()) + 1));
   _exchange->read_body(
       room, [self = shared_from_this(), body, fields = std::move(fields), done = std::move(done)](std::optional<std::string> piece, std::string) mutable {
         if (!piece) {
@@ -387,10 +455,13 @@ void Call::read_more(std::shared_ptr<std::string> body, std::vector<Field> field
           done(std::nullopt);
           return;
         }
-        if (piece->empty()) return self->finish_json(*body, fields, std::move(done));
+        if (piece->empty()) {
+          self->resume_deadline();
+          return self->finish_json(*body, fields, std::move(done));
+        }
         *body += *piece;
-        if (body->size() > self->_body_bytes) {
-          self->refuse(Code::too_large(), "the body is larger than this route takes (" + std::to_string(self->_body_bytes) + " bytes)");
+        if (body->size() > self->_bounds.body_bytes) {
+          self->refuse(Code::too_large(), "the body is larger than this route takes (" + std::to_string(self->_bounds.body_bytes) + " bytes)");
           done(std::nullopt);
           return;
         }
@@ -456,32 +527,60 @@ Api::Api(ApiOptions options, Verifier& verifier, const contract::TimeSource& tim
 // say holds its exchange with nothing pending, ended by its credential. Any other route's handler is
 // bounded by its deadline, which the core's bounds must not reach first, or the connection closes
 // unanswered.
-http::RouteOptions Api::core_options(const RouteOptions& options) const {
+// The whole exchange is bounded by deadline + transfer, with the same margin, so the kit's 503 comes first
+// when the handler is late; a stream by stream_total alone. The core tells when the whole bound passed.
+http::RouteOptions Api::core_options(const RouteOptions& options, std::shared_ptr<RouteCounters> counters) const {
   http::RouteOptions http_options;
   // read_json counts the body itself, so its 413 carries the kit's headers.
   http_options.body_limit = UINT64_MAX;
+  const auto margin = std::chrono::seconds(1);
   if (options.stream) {
     http_options.idle = _options.stream_idle;
     http_options.handler_idle = std::chrono::milliseconds(0);
+    http_options.total = _options.stream_total;
   } else {
-    http_options.idle = options.deadline.value_or(_options.deadline) + std::chrono::seconds(1);
+    const auto deadline = options.deadline.value_or(_options.deadline);
+    http_options.idle = deadline + margin;
+    http_options.total = deadline + options.transfer.value_or(_options.transfer) + margin;
   }
+  http_options.total_passed = [counters = std::move(counters)](bool answered) { ++(answered ? counters->bodies_timed_out : counters->answers_cut); };
   return http_options;
+}
+
+CallBounds Api::bounds(const RouteOptions& options) const {
+  CallBounds out;
+  out.body_bytes = options.body_bytes.value_or(_options.body_bytes);
+  out.event_bytes = options.event_bytes.value_or(out.body_bytes);
+  const auto queue = options.stream_queue_bytes ? options.stream_queue_bytes : _options.stream_queue_bytes;
+  out.queue_bytes = queue.value_or(out.event_bytes > UINT64_MAX / 4 ? UINT64_MAX : out.event_bytes * 4);
+  out.transfer = options.transfer.value_or(_options.transfer);
+  return out;
+}
+
+std::vector<Api::Counts> Api::counts() const {
+  std::vector<Counts> out;
+  out.reserve(_routes.size());
+  for (const auto& route : _routes)
+    out.push_back({route.method, route.pattern, route.counters->stream_overflows.load(), route.counters->events_refused.load(),
+                   route.counters->bodies_timed_out.load(), route.counters->answers_cut.load()});
+  return out;
 }
 
 void Api::add(http::Verb method, std::string pattern, std::string scope, Handler handler, RouteOptions options) {
   if (scope.empty()) throw std::invalid_argument("admin: a route needs a scope: " + pattern);
-  const auto http_options = core_options(options);
+  auto counters = std::make_shared<RouteCounters>();
+  const auto http_options = core_options(options, counters);
   _added.push_back({method, pattern, scope, options});
-  _routes.push_back({method, std::move(pattern), std::move(scope), std::move(handler), false, std::move(options), http_options});
+  _routes.push_back({method, std::move(pattern), std::move(scope), std::move(handler), false, std::move(options), http_options, std::move(counters)});
 }
 
 void Api::open(http::Verb method, std::string pattern, Handler handler, RouteOptions options) {
-  const auto http_options = core_options(options);
+  auto counters = std::make_shared<RouteCounters>();
+  const auto http_options = core_options(options, counters);
   options.acr_values.clear();
   options.max_age.reset();
   _added.push_back({method, pattern, {}, options});
-  _routes.push_back({method, std::move(pattern), {}, std::move(handler), true, std::move(options), http_options});
+  _routes.push_back({method, std::move(pattern), {}, std::move(handler), true, std::move(options), http_options, std::move(counters)});
 }
 
 json::object Api::openapi() const {
@@ -517,7 +616,15 @@ json::object Api::openapi() const {
     operation["responses"] = std::move(responses);
 
     operation["x-tir-deadline-ms"] = static_cast<int64_t>(options.deadline.value_or(_options.deadline).count());
-    operation["x-tir-body-bytes"] = whole(options.body_bytes.value_or(_options.body_bytes));
+    const auto route_bounds = bounds(options);
+    operation["x-tir-body-bytes"] = whole(route_bounds.body_bytes);
+    if (options.stream) {
+      operation["x-tir-event-bytes"] = whole(route_bounds.event_bytes);
+      operation["x-tir-queue-bytes"] = whole(route_bounds.queue_bytes);
+      if (_options.stream_total) operation["x-tir-total-ms"] = static_cast<int64_t>(_options.stream_total->count());
+    } else {
+      operation["x-tir-transfer-ms"] = static_cast<int64_t>(route_bounds.transfer.count());
+    }
     if (!options.acr_values.empty() || options.max_age) {
       json::object step_up;
       if (!options.acr_values.empty()) {
@@ -667,8 +774,8 @@ void Api::checked(size_t index, std::shared_ptr<http::Exchange> exchange, Verdic
     }
   }
   auto headers = kit_headers(*exchange);
-  auto call = std::make_shared<Call>(std::move(exchange), principal, verdict.expires_unix_ms, route.options.body_bytes.value_or(_options.body_bytes),
-                                     Paging{_options.page_ceiling, _options.page_default}, std::move(headers), _executor);
+  auto call = std::make_shared<Call>(std::move(exchange), principal, verdict.expires_unix_ms, bounds(route.options),
+                                     Paging{_options.page_ceiling, _options.page_default}, std::move(headers), _executor, route.counters);
   call->arm(_time, _wall, route.options.deadline.value_or(_options.deadline), route.options.stream);
   try {
     route.handler(call);

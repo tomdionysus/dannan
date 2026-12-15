@@ -54,7 +54,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
   1. **In progress on `feature/admin-stream-bounds` (from develop fc21c276): the admin stream and route bounds**
-     (Decisions, 2026-12-14). Nothing written yet; the design, read from admin/api.{h,cpp} and http/server.{h,cpp}:
+     (Decisions, 2026-12-14). State: the code is written and committed as work in progress, not yet built:
+     server.{h,cpp} (total_passed, the 408), admin/api.{h,cpp} (CallBounds, RouteCounters, Api::counts(),
+     pause/resume_deadline, the write bounds, x-tir-transfer-ms / event-bytes / queue-bytes / total-ms),
+     dannan_routes.cpp (GET /api/v1/dannan/bounds, read scope). Next: the tests (below; the kit's in
+     admin_api_test.cpp, the route's in admin_dannan_routes_test.cpp, added to its `routes` list for the 401/403
+     test, and http_server_test.cpp for the core), a red tree with the behaviour lines taken out, then
+     filter runs, the docs, gate-b. Determinism: a trickled body waits `time.await_reads(r + 1)` after each byte
+     before moving the clock (the core's idle is deadline + 1 s, less than the whole bound, so a stalled body
+     is cut by idle first: the 408 test must trickle). The design:
      - Core (http): when `RouteOptions::total` passes with nothing answered and the body not read to its end
        (`body_over()` false), answer 408 through `made()` and close; otherwise abort as now (server.cpp:304-307).
        New `RouteOptions::total_passed` (a function told on the strand, true when answered 408, false when the
