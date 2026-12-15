@@ -46,7 +46,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. Watch develop's hosted CI on A's squash (COMPLETED.md); tell the coordinating session.
   2. **B, in progress on `feature/applied-window`.** Design TODO/2026-12-13-0.16.0-design.md section 6, every point
-     accepted by the coordinating session and Mimir (rulings 1-9 there). No code yet. Next: the tests, in
+     accepted by the coordinating session and Mimir (rulings 1-9 there). **State:** the window tests are written,
+     uncommitted, in agree_registers_test.cpp after AFirstFormatWindowFarAheadDoesNotBlockItsValue (op_of, v3(),
+     second_format helpers; they use issuers(), counter(), Note, note_all's {noted, index}, WindowEncoding,
+     decode_count). Two corrections sent to the coordinating session, awaiting objection: (1) only a value-less
+     change committed with no accept (caspaxos.cpp:611-617) fails to settle c1; strict reads always accept, so the
+     text names that limit and a test pins it; (2) the fast variant's red is the proposer's: take_last
+     (agreement.cpp:438) keeping the reservation, tested with the Proposing fixture (agree_registers_test.cpp,
+     CallDeadline tests near 2140); the acceptor break is `below` (caspaxos.cpp:241). Next: the core tests (full,
+     restart epoch below and above, strict read, fast) beside the AgreementGuard interleaving, the
+     Proposing-level reds; then stubs, one build red, the code. Plan for builds: (1) stubs plus the acceptor break,
+     (2) the code plus the proposer breaks, (3) clean. The tests, in
      agree_registers_test.cpp after the first-format tests (window: release, released, note_all, v3, decode_count,
      reaping, retire and retire_departed, the bound, 0.15's refusal text) and beside the AgreementGuard interleaving
      in agree_caspaxos_test.cpp (the guarantee: full path, fast path, strict read, restart with epoch below and above;
