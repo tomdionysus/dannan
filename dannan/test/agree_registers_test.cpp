@@ -2742,7 +2742,7 @@ TEST(CallDeadline, NothingOfAChangeIsSentAfterItsDone) {
   while (!proposing.out && !proposing.waiting.empty()) proposing.wake();
   proposing.expect_ended_at_the_deadline(true);
   const auto sent = proposing.asked.size();
-  proposing.answer(4, encode(AcceptAnswer{Refusal{"promised above", ballot(9, 2, 12)}, {}}));
+  proposing.answer(4, encode(AcceptAnswer{Refusal{"promised above", ballot(9, 2, 12), {}, {}}, {}}));
   proposing.answer(5, encode(AcceptAnswer{{}, {0}}));
   while (!proposing.waiting.empty()) proposing.wake();
   EXPECT_EQ(proposing.asked.size(), sent) << "a message of the change was sent after its done";
