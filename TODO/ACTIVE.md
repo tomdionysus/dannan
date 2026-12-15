@@ -73,8 +73,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      overwrite is red on 0.15.0's own code too, list which consumers compare commit stamps or read snapshots by them; the
      coordinating session takes it to the maintainer as a 0.15.x patch question. The per-slot floor is accepted. Read
      2026-12-15 for `commit_stamp`, `txn_*`, the Txn types and `transact(` in source: none at Mimir's and Ilmarinen's
-     develop, nor in Manannan's or Lir's checked-out trees. Dagda's develop could not be searched (the index answered
-     nothing for it), so its session was asked.
+     develop, nor in Manannan's or Lir's checked-out trees. Dagda's session searched every local
+     branch of its own and the 0.8.6 tag: none. So nothing read relies on the order of stamps.
   3. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
