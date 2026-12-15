@@ -241,6 +241,9 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   // On the strand: charges the fragment read and passes it on, then reads the next; or, when the
   // ledger cannot hold it now, waits for a release (0.14.0).
   void admit();
+  // On the strand: joins one fragment of a message the assembler holds whole but unjoined (an old
+  // wire's), delivering it once joined, and posts itself again while any waits.
+  void join_step();
   // On the strand, when a read ends in error: a retirement ending after both ends said so, or
   // a failure.
   void read_ended(const boost::system::error_code& error);
@@ -282,6 +285,7 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   const std::shared_ptr<std::atomic<bool>> _gone = std::make_shared<std::atomic<bool>>(false);
   // Reader state, on the strand.
   bool _eof_told = false;
+  bool _join_posted = false;
   FrameOpener _opener;
   MessageAssembler _assembler;
   std::array<uint8_t, frame_header_size> _header{};
