@@ -11,6 +11,7 @@
 
 #include "dannan/agree/caspaxos.h"
 #include "dannan/agree/registers.h"
+#include "dannan/agree/txn_step.h"
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 
@@ -163,6 +164,34 @@ DANNAN_API net::Bytes encode(const ForwardMessage& message);
 /// after the fields it knows are passed over: a later version appends a field (an operation id, say) that a
 /// 0.16 peer ignores, and changes the version byte only for what a 0.16 peer could not read.
 DANNAN_API ForwardMessage decode_forward(std::span<const uint8_t> bytes);
+/// One step of a transaction sent by a coordinator outside the slot's set to a member (0.16.0), which makes it as the
+/// coordinator would there, and answers the whole Outcome and what the step tells beside it (encode_step_answer). The
+/// other fields are as a ForwardMessage's.
+struct DANNAN_API StepMessage {
+  std::string space;                     ///< The space the transaction is in.
+  uint64_t table = 0;                    ///< The sender's table_fingerprint().
+  ReplicaSet set;                        ///< The set the sender learned serves the slot.
+  Slot slot = 0;                         ///< The slot the step is made in.
+  TxnStep step;                          ///< What to make.
+  std::chrono::milliseconds deadline{};  ///< What is left of the step's time.
+};
+
+/// A step's answer: what the member's own change came to.
+struct DANNAN_API StepAnswer {
+  Outcome outcome;  ///< The change's.
+  TxnTold told;     ///< What the step tells its coordinator beside it.
+};
+
+/// The message's bytes, as decode_step() reads them.
+DANNAN_API net::Bytes encode(const StepMessage& message);
+/// Refuses an unknown kind, lists past their bounds and a decision that is no record; what a member asks of the step
+/// itself is unusable()'s. Passes over bytes after the fields it knows, as decode_forward().
+DANNAN_API StepMessage decode_step(std::span<const uint8_t> bytes);
+/// The answer's bytes, as decode_step_answer() reads them.
+DANNAN_API net::Bytes encode(const StepAnswer& answer);
+/// Refuses lists past their bounds; passes over bytes after the fields it knows, as decode_forward().
+DANNAN_API StepAnswer decode_step_answer(std::span<const uint8_t> bytes);
+
 /// A forward's answer: every field of the member's Outcome.
 DANNAN_API net::Bytes encode_forward_answer(const Outcome& outcome);
 /// Refuses lists past their bounds; passes over bytes after the fields it knows, as decode_forward().

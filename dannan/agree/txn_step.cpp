@@ -8,6 +8,7 @@
 #include "dannan/agree/txn_step.h"
 
 #include <algorithm>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -125,6 +126,7 @@ Changed abort(const TxnStep& step, const std::optional<Bytes>& value) {
 Changed run(const TxnStep& step, TxnTold& told, const Attempt::Bases* bases, Values values) {
   switch (step.kind) {
     case TxnStep::Kind::read:
+    case TxnStep::Kind::check:
       break;
     case TxnStep::Kind::lock:
       return lock(step, told, bases, values);
@@ -151,11 +153,26 @@ bool repeats(const TxnStep& step) noexcept { return step.kind != TxnStep::Kind::
 
 std::optional<uint64_t> raise_of(const TxnStep& step) noexcept {
   if (step.kind == TxnStep::Kind::lock) return 0;
+  if (step.kind == TxnStep::Kind::check) return step.stamp;
+  // Raised to the commit's own stamp, which the change chooses.
+  if (step.kind == TxnStep::Kind::commit && !step.guards.empty()) return 0;
   if (step.kind == TxnStep::Kind::give_back && step.values) return step.stamp;
   return std::nullopt;
 }
 
 std::string unusable(const TxnStep& step) {
+  const bool check = step.kind == TxnStep::Kind::check;
+  if (!step.guards.empty() && !check && step.kind != TxnStep::Kind::commit) return "a transaction's step that checks no guards has some";
+  if (step.guards.size() > max_names) return "a transaction's step has more than " + std::to_string(max_names) + " guards";
+  std::set<Name, NameBefore> guarded;
+  for (const auto& guard : step.guards) {
+    if (is_reserved(guard.name)) return "a transaction's step guards a register under the reserved prefix";
+    if (!guarded.insert(guard.name).second) return "a transaction's step guards a register twice";
+  }
+  if (check) {
+    if (step.guards.empty()) return "a transaction's check has no guards";
+    return step.names.empty() ? std::string() : "a transaction's check names a register to change";
+  }
   if (step.names.empty()) return "a transaction's step names no register";
   if (step.names.size() > max_names) return "a transaction's step names more than " + std::to_string(max_names) + " registers";
   const auto record = record_name(step.id);
