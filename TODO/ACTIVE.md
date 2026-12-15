@@ -76,7 +76,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
      asked when the rest of the scope is near its end.** Meanwhile the cost can be measured.
      While builds run, the next piece of work not waiting on one is **Aonbharr's D3** (`2026-12-13-d3-body-source.md`, accepted), on a branch off
-     develop, then D2, D1, D5, D7. Not begun.
+     develop, then D2, D1, D5, D7. D3 is begun: `feature/body-source` (worktree build/wt-body), its header `dannan/http/representation.h`
+     written from the note. Next: the tests, seen red, then `serve()`, `FileSource`, and StaticSite moved onto it.
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
