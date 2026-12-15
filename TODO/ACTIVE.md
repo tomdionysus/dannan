@@ -45,18 +45,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
-     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1).
+     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80).
   2. **Develop's hosted CI must be green.** It is at 87bf0870 (run 49667669465), which mends `Node.ACleanStopGivesUpTheVoteBeforeItCloses`. Going: df8e2ae1
-     (run 49667770865, build/ci-df8e.log).
-  3. **Aonbharr's D3, D2 and D1** are written, proven and stacked, each with develop merged in and `ci.sh check` passing. They land in that order, one
-     squash each. A gate on a stacked tip counts when what lands beneath it is exactly what the tip already holds outside TODO.
-     - D3, `feature/body-source` at 88a33219 (build/wt-body; build/gate-body.log, claim `body`): 167 tests, all 35 broken copies red; its gate is going (build 0, the suite running).
-     - D2, `feature/conditionals` at 9c24fff4 (build/wt-cond): 201 tests, all 41 red. **Gated:** at 64e73893 build 0 and dannan_tests 2507 of 2507; docs failed on
-       ten members of `CacheControl` without comments, and passes at 9c24fff4, which adds them alone. Lands once D3 has. Mended there too: a 204 or 304
-       carried `Content-Length: 0`.
-     - D1, `feature/ranges` at be026968 (build/wt-ranges): 226 tests, all 43 red. **Gated:** at ce764476 build 0 and dannan_tests 2530 of 2530; docs failed on
-       the same members and one of `ByteRange`, and passes at be026968, which adds comments alone.
-  4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
+     (run 49667770865, build/ci-df8e.log), and after it the push that holds D3, D2 and D1.
+  3. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
      transaction, not a list of operations, since sets may share no node. On `feature/forwarded-transact` (build/wt-progress), `ci.sh check` 0:
      - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
        refusals of a set without this node taken out, `TxnOutcome::forwarded` and `Outcome::forwarded` (condition 3), the forget of a cleared record by the
@@ -70,20 +62,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
        silence is bounded by `page_wait` and `first_round` together, since it waits `page_wait` itself on a replica that is gone.
-  5. **Aonbharr's D5 and D7**: their notes are proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`) and with the coordinating session.
+  4. **Aonbharr's D5 and D7**: their notes are proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`) and with the coordinating session.
      D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress, on the ranges branch as it was)
      has `choose_encoding` with its tests and fuzz target: built, 20 of 20 pass. The rest waits for the review.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when the
     rest of the scope is near its end.**
-  6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
+  5. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
      docs line is written (docs/upgrading.md, the 0.15.0 section). No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
      the coordinating session tells it.
-  7. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
+  6. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
@@ -93,7 +85,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
   (../mimir/build/designs/large-objects-proposal.md): one chosen node deletes, the upload's lifecycle lives in Dagda, a fresh
   period after a whole-cluster stop, extents in the first version. No go-ahead to build, and nothing new is asked of Dannan.
-  It does lean on the forwarded transact (0.16.0, not written) where lease and key are in slots no one node serves; Mimir is told.
+  It does lean on the forwarded transact (0.16.0, written, not gated) where lease and key are in slots no one node serves; Mimir is told.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
@@ -521,7 +513,7 @@ Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` an
    - **D2**: RFC 9110 13.2.2 and `evaluate()`. Design note [`2026-12-15-d2-conditionals.md`](2026-12-15-d2-conditionals.md), accepted
      2026-12-15 with one change.
    - **D1**: ranges, multipart and If-Range. Design note [`2026-12-15-d1-ranges.md`](2026-12-15-d1-ranges.md), accepted
-     2026-12-15. On `feature/ranges`; its state is under Resume here.
+     2026-12-15. Landed, 63034a80.
      It follows Macha 0.97.2's rules, with the range bound
      a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
    - **Host and the absolute form** (found 2026-12-10, read in `http/server.cpp`, `headed()` and
