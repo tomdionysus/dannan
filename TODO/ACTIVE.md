@@ -623,8 +623,16 @@ once they are on apt.
   AgreementWire. The accept's answer is what a lock relies on: an accept that raised the floor and a later one share an
   acceptor, even where the later prepare came before the raise. A check is a prepare, never a bare read, so that a transfer
   cannot pass it by. Next: build it and prove the tests on broken copies (no floor on a resent accept; the transfer not
-  carrying the highest; the prepare not raising); `AcceptorStore`'s say and MemoryStore's yes; the advert beside
-  `advertise_serving` (agreement.cpp); raise and ask in Run's attempts; the stamp in decide, lock and resolve; recover().
+  carrying the highest; the prepare not raising). Written since at 5b6c30eb, also never built:
+  `AcceptorStore::keeps_stamp_floor()` (default no, MemoryStore yes); `Agreement::stamps_advert`; a `raise` through
+  any_change_on, change_followed and Run (0 asks alone), told in `Outcome::stamp_floor`; `Changed::stamp`, for the guarded
+  commit, whose stamp is worked out in the change. Locks ask, resolves (the owner's and a finisher's) raise to the commit
+  stamp, decide commits above the highest floor told. A guarded transaction is refused while a store of the home set keeps
+  none, at the start and before the accept; any other goes on without the floor. The raise is a run's and not only the
+  change's, because a retry that finds its own accept in its bases does not make the change again.
+  Next after the build: GuardedTransaction.* (two were red, two are new) and their broken copies (a resolve that does not
+  raise; a finisher that does not; a commit that does not); a lost floor and recover(); a hosted system's slots, whose
+  resolver raises nothing yet; the guide, LLMS.yaml and the changelog; then guards on several slots (5a).
   **Open:** a slot moved to nodes whose stores say no loses its floor, and their yes after an upgrade would start from 0.
   Leaning: a move carries the floor only where every node of both sets says yes, so refuse a move that would drop a floor
   in use. To settle before the tag.
