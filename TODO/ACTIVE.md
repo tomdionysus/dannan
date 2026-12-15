@@ -51,11 +51,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
        the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - Run whole: 250 passed, none failed. Of the 24 broken copies 21 are red, the names read for 0 to 8 and 10 and right. One (15) stayed green: the
+     - Run whole: 250 passed, none failed. Of the 24 broken copies 21 are red, each in the tests meant for it. One (15) stayed green: the
        fast path's own look at the forget floor could never decide anything, as the check every accept has follows it. It is removed, and the copy now
        breaks that one check. Two (9, 18) did not compile and are mended.
      - Going: copies 9, 15 and 18, then the guards tests again on the tree with that removal (build/guards-left.log, build/intent3.log, claim `intent`).
-       To read still: the failing names of 11 to 23 in build/guards-red.log.
      - Then `ci.sh check`; merge develop; the gate; the squash, with the record below and Dagda told the exact names and the store's duties.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
@@ -76,9 +75,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        Going: the first build (build/cond.log, claim `cond`), of an older tree; it will stop at the shadowed name at least. Left: a build and run of the branch
        as it is (add `StaticSite*` and `Fuzz*` to the filter); the 41 broken copies (`build/breaks-d2.py <n>`, none run); then, after D3 has
        landed, develop merged in, the gate and the squash.
-     - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`): `http/range.h`, `parse_ranges` and its tests
-       written, not compiled. Left: `serve()`'s 206, 416 and multipart, If-Range, `most_ranges`, `ServerOptions::entropy`, the note's tests 3 to 11, the
-       fuzz target, the docs, broken copies.
+     - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). Written, none of it compiled:
+       `http/range.h`, `serve()`'s 206, 416 and multipart, If-Range (`detail::range_stands`), `most_ranges`, `ServerOptions::entropy`, the note's tests 1 to 10,
+       the docs. Left: StaticSite's test (11: a cached and a streamed file, and no read outside the range), the fuzz target
+       (`fuzz/http_range_fuzz.cpp` and its name in fuzz/CMakeLists.txt), broken copies (a build/breaks-d1.py like breaks-d2.py), `ci.sh check`, a build and run.
      - Then D5 and D7, each with a design note first.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
