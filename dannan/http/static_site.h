@@ -12,6 +12,7 @@
 /// Mimir): GET and HEAD, strong ETags. From 0.16.0 it reads through a storage::FileSystem as each
 /// request asks, small files cached and large ones streamed, so no bound of its own limits a site.
 
+#include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -54,6 +55,9 @@ struct DANNAN_API StaticSiteOptions {
   /// MIME types by extension (".wasm" -> "application/wasm"), added to or replacing the built-in
   /// ones; a file with neither is application/octet-stream.
   std::map<std::string, std::string> types;
+  /// Where a streamed file's pieces are read (0.16.0): an executor whose threads may wait on the device. Empty: on the
+  /// server's own.
+  boost::asio::any_io_executor blocking;
 };
 
 /// A static site. Thread-safe; copies share one listing and one cache.
@@ -62,9 +66,11 @@ struct DANNAN_API StaticSiteOptions {
 /// so a file rewritten in place is served new at once (on a device whose times are coarse, a rewrite
 /// of the same size within one tick is not seen until the time moves). A small file is read whole,
 /// then served from the cache while its size and time are unchanged; a read that fails answers 500
-/// and caches nothing. A large file is streamed: its head with the length, then a piece at a time; a
-/// read that fails part way ends that answer, and the server closes its connection with a WARN.
-/// Reads wait on the device, on the server's executor, a piece at a time.
+/// and caches nothing. A large file is streamed by Exchange::serve(): its first piece is read before its
+/// head goes, so a read that fails at once answers 500, or 503 for a file that is busy; one that fails
+/// part way ends that answer, and the server closes its connection with a WARN. Its pieces are read on
+/// StaticSiteOptions::blocking. All else, a small file's one read included, waits on the device on the
+/// server's executor.
 ///
 /// @code
 /// storage::PosixFileSystem files;   // in the composition root
@@ -88,8 +94,9 @@ class DANNAN_API StaticSite {
   /// strong ETag, 304 when If-None-Match names it, 404 for none, 405 for a method other than GET or
   /// HEAD.
   void answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const;
-  /// As above, with `extra` added to every answer given, whatever its status (a host's CORS and Vary).
-  void answer(const std::shared_ptr<Exchange>& exchange, const std::string& path, const Headers& extra) const;
+  /// As above, with `extra` added to every answer given, whatever its status (a host's CORS and Vary;
+  /// what describes the body is refused, see AnswerFields).
+  void answer(const std::shared_ptr<Exchange>& exchange, const std::string& path, const AnswerFields& extra) const;
 
   /// How many files are listed.
   size_t files() const noexcept;

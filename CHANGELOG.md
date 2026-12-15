@@ -247,6 +247,17 @@
   nothing goes on the wire (`NodeConfig::call_fault`). A test can hand a node an answer no live peer would give, such
   as a refusal past a bound the startup check keeps out of reach. `CallFault` gains the `reply` member.
 
+- Added: `http::Exchange::serve(Representation, ServeOptions)` ([http/representation.h](dannan/http/representation.h))
+  answers a GET or a HEAD with a resource's bytes from an `http::BodySource`: the head with the length, the type, the
+  ETag and Last-Modified, then one piece at a time, each read once the last is written, so a slow client holds one
+  piece. A HEAD reads nothing. The first piece is read before the head goes, so a source that fails at once is answered: 503
+  when it is unavailable, or late by `read_deadline`, with `retry_after` as Retry-After, and 500 for any other fault. A
+  fault after that closes the connection, so a client sees a short body and never a wrong one. Each is logged WARN.
+  `ServeOptions::always` puts fields such as CORS and Vary on every answer, refusals included; a field that frames the message
+  or describes its body is refused when the `http::AnswerFields` is made.
+  `http::FileSource` is a source over an open `storage::File`, read on an executor whose threads may block.
+  `http::StaticSite` answers through it, and `StaticSiteOptions::blocking` names that executor. A streamed file whose first
+  read fails now answers 500, or 503 when it is busy, where it closed the connection.
 - Breaking, `http::StaticSite(options, files)`: the site reads through the `storage::FileSystem` its root hands it
   (each root passes its `PosixFileSystem`), as each request asks, where it loaded every file into memory once. No bound
   of its own limits a site: `max_files` and `max_bytes` default to no limit. A file of at most `cache_file_bytes` (1 MiB)
