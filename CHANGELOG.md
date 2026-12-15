@@ -6,7 +6,8 @@
   and told to every lock, and a transaction commits above it. `AcceptorStore::keeps_stamp_floor()` (default no) says a
   store keeps it, and `Agreement::stamps_advert` publishes it; a system that lays its own intents asks and raises it
   with `raise_stamp` on `change` and `change_deltas`; a guarded transaction is refused while a replica of its
-  first part's set does not (docs/guide/transactions.md, docs/upgrading.md).
+  first part's set does not. A transfer carries the floor, and fails, naming the node, where a joining node's store
+  would lose one in use (docs/guide/transactions.md, docs/upgrading.md).
 - Fixed, agreement: a change whose prepare or accept a majority of its replicas refuse as one they cannot read (400
   `invalid_request`) was asked again until its deadline, hiding the reason. It now ends once the attempt's answers are
   in, as a 413 does, with the peer's words. A minority's refusal ends nothing, and a transport fault is still retried.
