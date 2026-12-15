@@ -61,22 +61,27 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      Green on the filter, 268 passed, the forwarded test over slow stores included (6ed2f49d; build/progress-runs.log). Red as meant,
      each in a tree of its own: (a) progress_tick telling every held request fails AHandlerThatNotesNothingIsNotReported and
      Client.ACallWithNoProgressFailsAtTheLanesDeadline; (b) serve_forward passing an empty Progress fails the forwarded test; (c) the
-     store's progress not passed to keep() fails AnAcceptorStillKeepingIsNotCountedSilent and the forwarded test. Left: the
-     report's size and rate stated in the docs; the 64 MiB test on hosted TSan, once; merge develop once the above has
+     store's progress not passed to keep() fails AnAcceptorStillKeepingIsNotCountedSilent and the forwarded test. The docs state
+     the report's size and rate (bcc6f89d), `ci.sh check` 0. Left: the 64 MiB test on hosted TSan, once; merge develop once the above has
      landed; the full gate; the squash. COMPLETED.md records that node_test.cpp's
      AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and what replaced it.
      **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, from feature/progress-frames):
      code, docs and seven StandingRefusal tests written, `ci.sh check` 0. Green on the filter, 178 passed; red with 413
      alone standing, 4 of the seven fail (build/standing-runs.log, claim `standing`). No split was needed: every 400
      of the agreement layer is of the request's content, and a frame that cannot be read ends its session with no reply.
-     A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Left: red with a late prepare refusal
-     counted (build/red-standing-b); the gate; the squash, after progress frames.
+     A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Found: with the late
+     refusal counted (build/red-standing-b) all 178 still passed, as APreparesLateRefusalSaysNothingOfTheAccept has two
+     accepts refused as well, which end the change either way. New test APreparesLateRefusalIsNotCountedWithTheAccepts (one accept
+     refused, two lost), progress merged in, 273998e6. Running, build/late-runs.log: late-green must pass, late-red
+     must fail that test, then stamp0150 (below). Left: that; release `standing`; the gate; the squash, after progress frames.
   2. **Guards across several slots, next:** the draft is section 5a of the 0.16.0 design. The coordinating
-     session accepts its shape and asks for a fixed winner between two that guard each other (in the draft now). First: run the
-     two stamp-order tests on `feature/multi-slot-guards` (worktree build/wt-guards, from feature/standing-400), and tell
-     the coordinating session the result before anything else, since the overwrite would be a fault in 0.15.0. If the
-     overwrite is red on 0.15.0's own code too, list which consumers compare commit stamps or read snapshots by them; the
-     coordinating session takes it to the maintainer as a 0.15.x patch question. The per-slot floor is accepted. Read
+     session accepts its shape and asks for a fixed winner between two that guard each other (in the draft now). The two
+     stamp-order tests are red on `feature/multi-slot-guards` (worktree build/wt-guards): AChangeOfAGuardNameCommitsAboveTheTransactionItGuarded and
+     AnOverwriteCommitsAboveTheTransactionItOverwrites, each 1002 against 2002. Being run on 0.15.0's own code (worktree
+     build/red-stamp-0150, detached at the tag, uncommitted scratch tests `StampProof.*`): the overwrite with no `after`, expected red, and with
+     `TxnChanged::after` set to the first's stamp, expected green. First thing on the result: tell the coordinating session,
+     with that `after` field's part in it and the consumers read; they take it to the maintainer as a 0.15.x patch question. The stamp
+     source is the test's own, so a node whose clock is behind; nothing orders two nodes' stamps but the record's floor and `after`. The per-slot floor is accepted. Read
      2026-12-15 for `commit_stamp`, `txn_*`, the Txn types and `transact(` in source: none at Mimir's and Ilmarinen's
      develop, nor in Manannan's or Lir's checked-out trees. Dagda's session searched every local
      branch of its own and the 0.8.6 tag: none. So nothing read relies on the order of stamps.
@@ -600,6 +605,12 @@ once they are on apt.
 
 ## Decisions
 
+- **The stamp floor is a field of `agree::SlotState`** (2026-12-15; to be told to the coordinating session and Dagda). A u64 beside
+  `promised`: the slot's record is loaded with every request and kept whole in keep()'s one durable step, so the floor is
+  as durable as a promise with no new store call, and no reserved name to hide from names() and transfers. A transfer's prepare
+  answers carry it and its accept the highest, so it goes with a moved slot. A store that writes the record field by field
+  would drop it silently, so `AcceptorStore` gains a call by which a store says it keeps it (default: no), and the advert
+  that allows its use is published only when the store says so. Not yet written.
 - **Relay credit is paid in whole batches** (2026-12-15). What an end has paid then depends on how many chunks it took, not on
   how their writes fell; paths.h already says credit goes back in batches. The wire is unchanged.
 - **The relay mend lands as its own commit, before ClassWaits, after one gate of both** (2026-12-15). The fault was
