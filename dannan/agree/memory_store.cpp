@@ -65,7 +65,8 @@ void MemoryStore::value(Slot slot, const Name& name, const Ballot& ballot, const
         const auto& value = *held->second.value;
         const auto start = std::min<uint64_t>(offset, value.size());
         const auto end = start + std::min<uint64_t>(length, value.size() - start);
-        out = Fetched{Bytes(value.begin() + static_cast<std::ptrdiff_t>(start), value.begin() + static_cast<std::ptrdiff_t>(end)), false, start, value.size()};
+        out = Fetched{Bytes(value.begin() + static_cast<std::ptrdiff_t>(start), value.begin() + static_cast<std::ptrdiff_t>(end)), false, start, value.size(),
+                      held->second.summary};
       }
     }
   }

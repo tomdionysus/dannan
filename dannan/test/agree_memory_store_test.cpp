@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "dannan/agree/memory_store.h"
+#include "dannan/agree/wire.h"
 #include "dannan/identity/crypto.h"
 
 namespace dannan::agree {

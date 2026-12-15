@@ -822,6 +822,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                                       fetch.offset,
                                       Bytes(part.begin() + from_part, part.begin() + from_part + static_cast<std::ptrdiff_t>(wanted - fetch.offset)),
                                       fetched->past};
+                                  if (fetch.summaries) piece.summary = fetched->summary;
                                   answer(net::Message{m::agree_fetch_reply, encode(piece), {}});
                                   const auto served = weak.lock();
                                   const auto owner = core.lock();
@@ -857,6 +858,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                       fetch.offset,
                       Bytes(part.begin() + from_part, part.begin() + from_part + static_cast<std::ptrdiff_t>(wanted - fetch.offset)),
                       at->fetched.past};
+    if (fetch.summaries) piece.summary = at->fetched.summary;
     if (wanted == at->end())
       space.kept.erase(at);
     else
@@ -874,6 +876,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       contract::Lock lock(space->mutex);
       if (space->closed) return;
       std::erase_if(space->kept, [&](const Space::Kept& each) { return each.fetches(from, fetch); });
+      uint64_t held = 0;
+      for (const auto& each : space->kept) held += each.fetched.bytes.size();
+      // Past the budget nothing more is kept: the fetch's next piece asks the store again.
+      if (held + fetched.bytes.size() > tuning.fetch_keep_bytes) return;
       id = ++space->kept_ids;
       space->kept.push_back(Space::Kept{from, fetch.slot, fetch.name, fetch.ballot, fetch.since, std::move(fetched), total, time->now(), id});
     }
@@ -1038,11 +1044,22 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     publish(Agreement::notice_advert(space), on ? std::optional<net::Bytes>(net::Bytes{1}) : std::nullopt);
   }
 
-  // Whether this node's acceptors of `space` check guards, in its advert: while it serves the space.
-  void advertise_guards(const std::string& space, bool on) {
+  // What this node's acceptors of `space` do, in its advert while it serves the space: they check guards,
+  // and tag each fetched piece with its version's summary.
+  void advertise_serving(const std::string& space, bool on) {
     contract::Lock lock(publishing);
     if (!may_publish || !publish) return;
-    publish(Agreement::guards_advert(space), on ? std::optional<net::Bytes>(net::Bytes{1}) : std::nullopt);
+    const auto value = on ? std::optional<net::Bytes>(net::Bytes{1}) : std::nullopt;
+    publish(Agreement::guards_advert(space), value);
+    publish(Agreement::summaries_advert(space), value);
+  }
+
+  // Whether `node`'s acceptors of `space` tag fetched pieces with summaries: this node's own do.
+  bool summaries_served(const std::string& space, const identity::NodeId& node) const {
+    if (node == self) return true;
+    if (!adverts) return false;
+    const auto published = adverts(Agreement::summaries_advert(space));
+    return std::any_of(published.begin(), published.end(), [&](const auto& each) { return each.first == node; });
   }
 
   // Whether every node of `set` says its acceptors of `space` check guards. Without adverts nothing can
@@ -1275,6 +1292,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // Whether what has come is only what lies past `since`: every piece from one holder says
     // the same, and a fetch moving to another holder starts again.
     bool past = false;
+    // The summary of the version the first piece came from, where its holder tags pieces (0.16.0).
+    std::optional<Bytes> summary;
   };
 
   // Every value the attempt wants and this run has not yet asked for, each from its holders:
@@ -1303,11 +1322,12 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       return settle_or_retry();
     }
     const auto& prepare = attempt->prepare();
+    const auto& holder = fetching->holders[fetching->holder];
     const auto request = encode(FetchMessage{space, prepare.set, slot, fetching->key, fetching->ballot, fetching->value.size(), core->current_fingerprint(),
-                                             fetching->since, prepare.to});
+                                             fetching->since, prepare.to, core->summaries_served(space, holder)});
     // A value moving back is no silence: the round bounds only a holder that moves nothing.
     core->send(
-        fetching->holders[fetching->holder], net::message::agree_fetch, request, left(),
+        holder, net::message::agree_fetch, request, left(),
         [self = shared_from_this(), at = generation, fetching](std::optional<net::Bytes> answer, Unanswered) {
           asio::post(self->strand, [self, at, fetching, answer = std::move(answer)] { self->fetched_piece(at, fetching, answer); });
         },
@@ -1324,6 +1344,16 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       } catch (const net::DecodeError&) {
       }
     }
+    // A piece of another version than the fetch's first (a merge write outside agreement since, or a holder
+    // that tags no pieces after one that did): the fetch starts again from this holder's first piece, so no
+    // value joins pieces of two versions.
+    if (piece && !piece->refused && piece->held && piece->offset > 0 && piece->offset == fetching->value.size() && piece->summary != fetching->summary) {
+      fetching->value.clear();
+      fetching->total.reset();
+      fetching->past = false;
+      fetching->summary.reset();
+      return fetch_piece(fetching);
+    }
     const bool usable = piece && !piece->refused && piece->held && piece->offset == fetching->value.size() &&
                         (!fetching->total || (*fetching->total == piece->total && fetching->past == piece->past)) &&
                         (!piece->piece.empty() || piece->total == piece->offset) && (!piece->past || fetching->since);
@@ -1335,9 +1365,11 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         fetching->value.clear();
         fetching->total.reset();
         fetching->past = false;
+        fetching->summary.reset();
       }
       return fetch_piece(fetching);
     }
+    if (piece->offset == 0) fetching->summary = piece->summary;
     fetching->total = piece->total;
     fetching->past = piece->past;
     fetching->value.insert(fetching->value.end(), piece->piece.begin(), piece->piece.end());
@@ -1750,7 +1782,7 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
     if (!_core->spaces.emplace(space, std::move(served)).second) throw std::invalid_argument("the space " + space + " is already served");
   }
   if (notices) _core->advertise_notices(space, true);
-  _core->advertise_guards(space, true);
+  _core->advertise_serving(space, true);
   if (interval.count() > 0) start_repair(_core, space, interval);
   // The slot advert from what the store already holds.
   store->records([weak = std::weak_ptr<Core>(_core), space](std::vector<std::pair<Slot, SlotState>> records) {
@@ -1774,7 +1806,7 @@ void Agreement::unserve(const std::string& space) {
   if (served) served->close();
   _core->withdraw(space);
   if (served && served->options.on_committed) _core->advertise_notices(space, false);
-  _core->advertise_guards(space, false);
+  _core->advertise_serving(space, false);
 }
 
 std::vector<identity::NodeId> Agreement::hint(const std::string& space, Slot slot) const {

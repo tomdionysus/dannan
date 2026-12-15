@@ -522,6 +522,7 @@ net::Bytes encode(const FetchMessage& message) {
   if (message.since && message.since->size() > max_summary) throw std::invalid_argument("a fetch's since is a summary, at most 64 bytes");
   put(out, message.since);
   put(out, message.to);
+  if (message.summaries) out.u8(1);
   return out.take();
 }
 
@@ -535,6 +536,10 @@ net::Bytes encode(const FetchAnswer& answer) {
   out.u64(answer.offset);
   out.bytes(answer.piece);
   out.u8(answer.past ? 1 : 0);
+  if (answer.summary) {
+    if (answer.summary->size() > max_summary) throw std::invalid_argument("a fetched piece's summary is at most 64 bytes");
+    out.bytes(*answer.summary);
+  }
   return out.take();
 }
 
@@ -554,6 +559,10 @@ FetchMessage decode_fetch(std::span<const uint8_t> bytes) {
   if (since > 1) throw DecodeError("a fetch's since's presence is 0 or 1");
   if (since) out.since = in.bytes(max_summary);
   out.to = get_optional_set(in, "a transfer's set");
+  if (in.remaining() > 0) {
+    if (in.u8() != 1) throw DecodeError("a fetch's summaries flag is written only when set");
+    out.summaries = true;
+  }
   in.finish();
   return out;
 }
@@ -572,9 +581,10 @@ FetchAnswer decode_fetch_answer(std::span<const uint8_t> bytes) {
   const auto past = in.u8();
   if (past > 1) throw DecodeError("a fetch's past is 0 or 1");
   out.past = past == 1;
+  if (in.remaining() > 0) out.summary = in.bytes(max_summary);
   in.finish();
   if (out.total > max_value) throw DecodeError("a fetched value over the largest value");
-  if (!out.held && (out.total || out.offset || !out.piece.empty() || out.past)) throw DecodeError("a fetch not held carries a piece");
+  if (!out.held && (out.total || out.offset || !out.piece.empty() || out.past || out.summary)) throw DecodeError("a fetch not held carries a piece");
   if (out.offset > out.total || out.piece.size() > out.total - out.offset) throw DecodeError("a fetched piece outside its value");
   return out;
 }
