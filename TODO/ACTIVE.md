@@ -598,8 +598,10 @@ once they are on apt.
   finishers and guarded commits raise, and a transaction commits above the highest told; `recover()`; `raise_stamp` on the
   public changes; the transfer rule and its four `StampFloorMove` tests; the docs and changelog. Next, in order:
   1. The ten broken copies (same task and log; build/red-floor.py <label>), each to fail a test. Red as meant so far: resent,
-     carried, prepare. **`guarded` fails none:** find whether its line is needed, then a test or its removal. To come:
-     resolve, finisher, recovery, moved, begun, sent.
+     carried, prepare, resolve, finisher. **`guarded` failed none:** its line is needed (an owner that dies after its commit and
+     before resolving), but the resolve of the same slot raised the floor too and hid it. Test added at 639102a5,
+     GuardedTransaction.AChangeOfAGuardNameCommitsAboveATransactionWhoseOwnerDiedUnresolved, not yet run: to pass on the
+     good copy and fail on `guarded` (copy the test into build/red-floor first). To come: recovery, moved, begun, sent.
   2. LLMS.yaml, `ci.sh check`.
   3. Guards on several slots (5a). Its red tests are written (a3a09c77, `GuardedSlots.*` in agree_guarded_change_test.cpp),
      first run on claim `guards`, build/slots-red.log. Mimir's case d, the bound's error and a guard changed between its check
@@ -607,9 +609,12 @@ once they are on apt.
      changes: another part may have guards, its own names still may not be guarded.
   **Shape of 5a (2026-12-15, from reading the code; none written).** A slot's check is a guarded change that names no register
   and raises the floor, so `Guarded` does the work: the guards are compared at each acceptor, no value is sent, holders are
-  finished, and values are read only after a failure. To confirm: that `Attempt` and the acceptor take no names. The commit's
-  stamp is taken before the checks, which raise each floor to it; a floor or record found above it means a new stamp and the
-  checks again. Guards all in the home slot keep the one-round path.
+  finished, and values are read only after a failure. By reading, the acceptor takes an empty name list (on_prepare and
+  on_accept in caspaxos.cpp); still to confirm in `Attempt`, the wire and the stores. The commit's stamp is taken before the
+  checks, and each check's accept raises its slot's floor to it. **The floor from before must be below the stamp, not equal.**
+  A floor is told after the raise (`raise_floor`), so a request that raises to S cannot tell an earlier S from its own: the
+  check's prepare asks with 0, as decide_guarded() does, and that answer is compared with S before the accept raises. At or
+  above S, in a slot or the record: a new stamp and the checks again. Guards all in the home slot keep the one-round path.
   **Open: who wins when two guard each other's writes.** As ruled (the older aborts the younger and checks again) neither
   commits, as an abort gives the name back under a new `changed_at`. Proposed in 5a: the intent records the version it was
   laid over, and aborting the younger is itself the check. Put to the coordinating session. Until it is settled
