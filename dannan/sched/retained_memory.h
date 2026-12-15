@@ -12,7 +12,6 @@
 
 #include <array>
 #include <atomic>
-#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -185,7 +184,8 @@ class DANNAN_API RetainedMemoryLedger {
   ///   once when the class could never hold that much.
   std::optional<Lease> acquire(WorkClass, MemoryOwner, uint64_t bytes, TimePoint deadline, std::atomic_bool* cancelled = nullptr, bool reclaimable = false,
                                std::function<void()> shed = {});
-  /// Never waits: a lease if `bytes` may be held now, else empty.
+  /// Never waits: a lease if `bytes` may be held now and no waiter ahead holds it back (waiters are
+  /// served by class, highest first, then in arrival order), else empty.
   std::optional<Lease> try_acquire(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable = false, std::function<void()> shed = {});
 
   /// What try_acquire_or_notify() gave.
@@ -196,9 +196,9 @@ class DANNAN_API RetainedMemoryLedger {
     /// ledger stopped. The retry is not kept.
     bool refused = false;
   };
-  /// Never waits and never blocks a thread (0.14.0): a lease if `bytes` may be held now; if not,
-  /// `retry` is kept and called once, after the next release or when the ledger stops, on the
-  /// releasing or stopping thread and outside the ledger's lock. It must not block: post the
+  /// Never waits and never blocks a thread (0.14.0): a lease if `bytes` may be held now and no
+  /// waiter ahead holds it back; if not, `retry` is kept and called once, after the next release,
+  /// when a waiter leaves, or when the ledger stops, on that thread and outside the ledger's lock. It must not block: post the
   /// retry to the holder's own executor. Refused at once, keeping nothing, for what could never
   /// be held.
   Attempt try_acquire_or_notify(WorkClass, MemoryOwner, uint64_t bytes, std::function<void()> retry);
@@ -238,7 +238,9 @@ class DANNAN_API RetainedMemoryLedger {
   // Takes the retries waiting on a release, to call outside the lock.
   std::vector<std::function<void()>> take_retries_locked() DANNAN_REQUIRES(_mutex);
   static void run(std::vector<std::function<void()>>& retries) noexcept;
-  bool available_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable) const DANNAN_REQUIRES(_mutex);
+  ClassWaits::Fit available_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable) const DANNAN_REQUIRES(_mutex);
+  // Fits now, and no waiter ahead holds it back: what a try-once may take.
+  bool admissible_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable) const DANNAN_REQUIRES(_mutex);
   std::vector<std::function<void()>> request_shedding_locked(WorkClass incoming) DANNAN_REQUIRES(_mutex);
   Lease admit_locked(WorkClass, MemoryOwner, uint64_t bytes, bool reclaimable, std::function<void()> shed) DANNAN_REQUIRES(_mutex);
   void release(uint64_t id);
@@ -251,7 +253,6 @@ class DANNAN_API RetainedMemoryLedger {
   const uint64_t _loader_reserve;
   const uint64_t _reassembly_reserve;
   mutable contract::Mutex _mutex;
-  std::condition_variable _changed;
   std::map<uint64_t, Allocation> _allocations DANNAN_GUARDED_BY(_mutex);
   uint64_t _next_id DANNAN_GUARDED_BY(_mutex) = 1;
   uint64_t _used DANNAN_GUARDED_BY(_mutex) = 0;
