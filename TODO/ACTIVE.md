@@ -53,12 +53,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
        refusals of a set without this node taken out, `TxnOutcome::forwarded` and `Outcome::forwarded` (condition 3), the forget of a cleared record by the
        member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
-     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. Nothing later has been seen to build: af44c44e and 59c634ed each stopped on errors, since
-       mended; 90ad91b4 is building (build/fwd5.log, claim `fwd`) and will stop in a test that calls `NodeId::to_string`, mended in the tip after it.
-     - Written, pushed, not built or tested: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one
-       member after another; eight new `RegistersNames` tests and one changed) and the rest of the design's tests (`ForwardedTransact`, now 21).
-     - Next, in order: the tip built and its suites passing; stale comments by the new message types; CHANGELOG, LLMS.yaml; broken copies; develop merged
-       in; the gate.
+     - Written since: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one member after another),
+       the rest of the design's tests (`ForwardedTransact`, 21), the comments, CHANGELOG, LLMS.yaml, upgrading.md and the guide; develop is merged in.
+     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. Nothing later has been seen to build whole, pass or go red. The tip, af6f606e, is
+       building (build/fwd6.log, claim `fwd`).
+     - Next, in order: those suites passing; the 34 broken copies (build/breaks-5b.py, all fit), each red; the gate; land.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
        silence is bounded by `page_wait` and `first_round` together, since it waits `page_wait` itself on a replica that is gone.
