@@ -51,8 +51,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      (build/toolarge-run.log). Left: mend what that shows; two red checks, building since 19:24Z on a second build machine, claim `red`
      (build/red-toolarge-b.log, then build/red-toolarge-a.log; trees build/red/a and build/red/b, mine to delete after): develop's
      code with this branch's sim_nodes_test.cpp, where AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce must fail, and this
-     branch without the check in `send_accept`, where the TooLarge tests of the bound must; LLMS.yaml (it names no outbound
-     bound today); `ci.sh check`; the gate; the squash.
+     branch without the check in `send_accept`, where the TooLarge tests of the bound must; then the gate and
+     the squash (LLMS.yaml written, `ci.sh check` 0).
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
      The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
@@ -72,7 +72,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
-     docs line may now be written. No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
+     docs line is written (docs/upgrading.md, the 0.15.0 section). No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
      offered to tell it, waiting on the coordinating session's word.
   5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
