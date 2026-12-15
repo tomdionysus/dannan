@@ -54,8 +54,10 @@ struct DANNAN_API TxnStep {
   bool record_seen = false;
   uint64_t expiry_stamp = 0;  ///< lock, begin: the pending record's.
   TxnRecord decision;         ///< commit: the record to write, but for its floor and its commit stamp.
-  uint64_t stamp = 0;         ///< commit: the stamp to commit at, or the lowest.
-  uint64_t after = 0;         ///< commit, not `exact`: a stamp the commit is to be above.
+  /// commit: the stamp to commit at, or the lowest. give_back with `values`: the transaction's commit stamp, which the
+  /// slot's floor is raised to.
+  uint64_t stamp = 0;
+  uint64_t after = 0;  ///< commit, not `exact`: a stamp the commit is to be above.
   /// commit: at `stamp` and no other, as its guards were checked there; a record whose floor has reached it is left pending.
   bool exact = false;
   /// give_back: the new values, name by name; none where the transaction did not commit.
@@ -78,6 +80,9 @@ struct DANNAN_API TxnTold {
 
 /// Whether a step may be made again where an earlier try may have been taken: every one but the lock that lays the record.
 DANNAN_API bool repeats(const TxnStep& step) noexcept;
+/// What the slot's stamp floor is raised to as the step is made: a commit's stamp where its values are written, zero (the
+/// floor asked for alone) for a lock, and none for the rest.
+DANNAN_API std::optional<uint64_t> raise_of(const TxnStep& step) noexcept;
 /// Why `step` may not be made: a name under the reserved prefix that is not its own record's, the record missing from a
 /// step that is of it, or counts that differ. Empty when it may. What a member asks of a step sent to it.
 DANNAN_API std::string unusable(const TxnStep& step);
