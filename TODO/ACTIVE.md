@@ -55,8 +55,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. **ClassWaits FIFO** (Decisions 2026-12-15), then the option A progress frames, then the standing 400
-     (Decisions), each on its own `feature/` branch, tests seen red first.
+  1. **In progress on `feature/class-waits-fifo` (worktree build/wt-develop): ClassWaits FIFO** (Decisions
+     2026-12-15). Written: seven tests, not yet run. sched_class_waits_test.cpp has the test Arbiter on the new
+     API, plus ALargeWaiterIsServedBeforeASmallBeatThatArrivesBehindIt, AnExpiredHeadPassesToTheNext and
+     AClassKeepsArrivalOrder. sched_memory_test.cpp has AControlWaiterBehindABulkHeadIsAdmittedFirst,
+     AHeadWaitingOnItsOwnOwnersShareHoldsBackNoOtherOwner, ATryIsRefusedWhileALargerWaiterHoldsBack and
+     ARetryHeldBackByAWaiterIsCalledWhenTheWaiterLeaves. Next:
+     1. the code: class_waits.h gets `Fit`, an intrusive queue of nodes each with its own condition variable,
+        `blocked()`, `wake_all()`, and `wait()` without `changed`; retained_memory returns `Fit`, and its try
+        paths check `blocked()`;
+     2. two red trees: no holding (the first three tests, the try and the retry), and class-blind with every
+        wait shared (control and own share);
+     3. the filter run, then the gate;
+     4. CHANGELOG and upgrading.md (the API and ABI change);
+     5. squash onto develop, and tell the coordinating session, naming Dagda's repin.
+     Then come the option A progress frames and the standing 400 (Decisions).
   2. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
@@ -756,6 +769,13 @@ once they are on apt.
       - try_acquire is refused while a larger waiter holds back.
     - The docs say that a sustained higher class can still hold a lower one, bounded only by the lower waiter's
       deadline: that is today's rule, and it stays.
+- **2026-12-15, ClassWaits: two refinements found in the code** (this session, within the ruling above):
+  - available() has a fourth answer, `reserved`: it fits from what is its own alone, so no waiter holds it back.
+    Reason: Macha's rule, pinned by ReassemblyUsesItsReserveBesideALowerWaiter, lets reassembly use its reserve
+    beside a queued lower waiter.
+  - A retry kept by try_acquire_or_notify is also called when a waiter that queued leaves (admitted, gave up or
+    no progress), not only at the next release. Reason: a retry held back by a waiter that then gave up would
+    otherwise wait for a release that may not come.
 - **2026-12-14, admin stream bounds (the coordinating session's rulings):** both options go in 0.16.0, landing after A,
   B and C with the notice asks. The admin kit has not been released, so this completes it rather than changing a
   shipped API.
