@@ -78,3 +78,16 @@ Last-Modified is `http_date`. `detail::imf_fixdate` becomes it.
 7. StaticSite: its present tests, then If-Match. It sends no Last-Modified today, and that does not change.
 8. The helpers: each directive, none, all; Vary added twice, in another case, and with `*`; an age below 0.
 9. A fuzz target over the date and the tag parsers: no crash, and a date written by `http_date` reads back as itself.
+
+## Settled while building (2026-12-15)
+
+- `ServerOptions::wall` is optional: without it `serve()` ignores a date in the two-digit form, and the answer is whole. `detail::evaluate` takes the
+  time as an optional for that one caller; the public `evaluate` always takes it.
+- A two-digit year is the latest that puts the date no more than 50 years after now, so one just ahead of a century's end is read as such.
+- The day's name must be one, and is not checked against the date. A leap second is the second after. A date past what the clock's type holds is the
+  nearest it does. A date field sent twice is ignored.
+- `*` counts only when it is the field's one item. A malformed item is passed over to the next comma, and hides no tag beside it.
+- CONNECT, OPTIONS and TRACE have no preconditions (RFC 9110 13.2.1).
+- A 412 has the representation's Vary as one line, and nothing else of its headers.
+- A 204 and a 304 are written with no Content-Length, whoever answers them.
+- StaticSite evaluates once more before it opens a file, so a request that stops opens none. It has no Last-Modified, so needs no clock.
