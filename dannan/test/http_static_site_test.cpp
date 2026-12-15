@@ -234,6 +234,30 @@ TEST(StaticSite, ARequestItsPreconditionsStopOpensNoFile) {
   }
 }
 
+// Ranges are serve()'s: of a small file from the cache, and of a streamed one. The site's server has no entropy, so several are whole.
+TEST(StaticSite, ARangeOfAFileIsAnsweredWithItAlone) {
+  StaticSiteOptions options;
+  options.cache_file_bytes = 50;
+  options.piece_bytes = 7;
+  Site site(options, "/", [](const std::filesystem::path& root) {
+    write_file(root / "small.txt", pattern(50));
+    write_file(root / "big.txt", pattern(1000));
+  });
+  for (const size_t size : {50u, 1000u}) {
+    SCOPED_TRACE(size);
+    const std::string path = size == 50 ? "/small.txt" : "/big.txt";
+    const std::string etag(site.ask(path)[bhttp::field::etag]);
+    const auto got = site.ask(path, "Range: bytes=20-39\r\nIf-Range: " + etag + "\r\n");
+    EXPECT_EQ(got.result(), Status::partial_content);
+    EXPECT_EQ(got[bhttp::field::content_range], "bytes 20-39/" + std::to_string(size));
+    EXPECT_EQ(got[bhttp::field::etag], etag);
+    EXPECT_EQ(got.body(), pattern(size).substr(20, 20));
+    EXPECT_EQ(site.ask(path, "Range: bytes=20-39\r\nIf-Range: \"other\"\r\n").body(), pattern(size));
+    EXPECT_EQ(site.ask(path, "Range: bytes=1000-\r\n").result(), Status::range_not_satisfiable);
+    EXPECT_EQ(site.ask(path, "Range: bytes=0-0,2-2\r\n").body(), pattern(size));
+  }
+}
+
 TEST(StaticSite, ImmutableAssetsAndASinglePageAppsFallback) {
   StaticSiteOptions options;
   options.immutable_prefix = "/assets/";
