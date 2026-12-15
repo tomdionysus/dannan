@@ -87,9 +87,9 @@ dannan::agree::max_txn_parts slots.
 
 `Registers::change(name, guards, fn, ...)` and `Registers::transact(names, guards, fn, ...)` (0.16.0) commit
 only if every dannan::agree::Guard's name was last altered at the `changed_at` the guard names: a write that
-depends on what was read of other names, without writing them. A guard of zero is a name never written, so a
-phantom fails it; a clear is a change, and so is an abort that puts a name's kept value back, which gets a new
-`changed_at`.
+depends on what was read of other names, without writing them. A name that reads absent has a `changed_at` too, so
+a phantom fails its guard; a clear is a change, and so is an abort that puts a name's kept value back, which gets a
+new `changed_at`.
 
 The guarantee: **a guarded change is linearized before any change of a guard name that does not refuse it.**
 A guard is promised at the prepare, checked by the proposer at the majority, and checked again by every
@@ -97,6 +97,12 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
 
 - A failed guard is told `guard_failed`, with every guard's value and `changed_at` in `guard_values` and
   `guard_changed_at`, read strictly after the refusal (empty if that read failed): what to try again with.
+- Guard an absent name at the `changed_at` a strict read told for it, never at a zero of your own. A name cleared
+  long enough is forgotten, its `changed_at` with it; each slot keeps the highest it has forgotten, its **forget
+  floor**, and every absent name of the slot without a `changed_at` of its own reads as that (zero until one is
+  forgotten). So a name written, cleared and forgotten since it was read fails its guard. Forgetting another name of
+  the slot fails it too, once, with nothing of the guarded name altered: try again with what `guard_changed_at`
+  tells.
 - A guard's name locked by a live transaction fails at once, told `guard_held`: a name being written is not
   unchanged, as WATCH has it, and waiting could go round in a circle between two transactions. A holder already
   decided is finished, and the guard judged on what it resolved to. Through the facade a holder past its lifetime
@@ -133,6 +139,10 @@ values, a guarded transaction raises that of every slot it has a guard in, and e
   transfer fails, naming the node, and is made once that node is upgraded. A slot no transaction has used moves
   anywhere.
 - It orders transactions. A plain change has no stamp.
+- The forget floor (guards, above) is kept, told and moved with it, under the same advert. While a replica's store
+  keeps neither, an absent name with no `changed_at` of its own reads as zero, and a guard on it cannot tell that it
+  was written and forgotten. A move is never refused for a forget floor: one to a node whose store keeps none can
+  lose it.
 
 ## Told unknown, and applying once
 

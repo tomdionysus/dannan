@@ -8,6 +8,10 @@
   with `raise_stamp` on `change` and `change_deltas`; a guarded transaction is refused while a replica of its
   first part's set does not. A transfer carries the floor, and fails, naming the node, where a joining node's store
   would lose one in use (docs/guide/transactions.md, docs/upgrading.md).
+- Fixed, guards: a guard on an absent name held though the name had been written, cleared and forgotten since it was
+  read, as forgetting a name took its `changed_at` too. Each slot now keeps the highest it has forgotten
+  (`SlotState::forget_floor`), beside its stamp floor and under the same advert. An absent name reads as it, and a
+  guard on one holds only at exactly that.
 - Fixed, agreement: a change whose prepare or accept a majority of its replicas refuse as one they cannot read (400
   `invalid_request`) was asked again until its deadline, hiding the reason. It now ends once the attempt's answers are
   in, as a 413 does, with the peer's words. A minority's refusal ends nothing, and a transport fault is still retried.

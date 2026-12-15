@@ -55,6 +55,11 @@ that.
   used is not moved to a node still on 0.15 (the transfer fails, naming it), so upgrade a spare before it is needed.
   Once floors are in use, a node taken back below 0.16.0 drops its own: wipe its store and recover it before it
   votes again.
+- `agree::SlotState` gains `forget_floor` beside it, an `agree::Ballot`: the highest `changed_at` of any name of the
+  slot forgotten. `keeps_stamp_floor()` answers for both, so a store that says yes keeps both, reads back a zero one
+  from what it already holds, and, on a purge, erases the names and keeps the slot's record in one durable step.
+- A read of an absent name may now tell a `changed_at` that is not zero: its slot's forget floor. A program that took
+  a zero `changed_at` to mean "no value" looks at the value instead.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
   at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
   which does not know the act, holds it back until it is upgraded, and the act names it.

@@ -210,7 +210,8 @@ interfaces:
       - A majority of the set can be reached. The minority side of a split is told that it cannot commit.
       - >-
         For commit stamps to follow the order of commits, and for a transaction with guards to run at all, every
-        replica's store must keep the slot's stamp floor (AcceptorStore::keeps_stamp_floor()).
+        replica's store must keep the slot's stamp floor (AcceptorStore::keeps_stamp_floor()). The same answer
+        covers the slot's forget floor, by which a guard on an absent name sees that it was written and forgotten.
     limits:
       - name: Slots
         value: 8192
