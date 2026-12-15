@@ -1635,7 +1635,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (accept.to && !finishing && accept.raise_stamp.value_or(0) > 0)
       for (const auto& node : accept.to->nodes)
         if (!attempt->prepare().set.contains(node) && !core->stamps_served(space, {node}))
-          return fail("the slot's transactions need a stamp floor, which the store of joining node " + node.to_string() + " does not keep", false);
+          return fail("the slot's transactions need a stamp floor, which the store of joining node " + to_string(node) + " does not keep", false);
     if (!accept.to) {
       // Remembered, so a later attempt that finds it newest commits it rather than changing it
       // again, and one that cannot tell never changes it twice.

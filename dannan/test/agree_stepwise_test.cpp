@@ -299,7 +299,7 @@ TEST(StampFloorMove, RefusedToAJoiningNodeWhoseStoreKeepsNoneWhileTheFloorIsInUs
   m.cluster.withdraw_advert(3, m.advert);
   const auto refused = m.move(0);
   EXPECT_FALSE(refused.committed);
-  EXPECT_NE(refused.why.find(m.cluster.id(3).to_string()), std::string::npos) << refused.why;
+  EXPECT_NE(refused.why.find(to_string(m.cluster.id(3))), std::string::npos) << refused.why;
   // Nothing of it was sent on: the old set goes on, its floor with it.
   const auto after = m.write(1, 0);
   EXPECT_TRUE(after.committed) << after.why;
