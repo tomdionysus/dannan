@@ -14,10 +14,6 @@
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/ip/address.hpp>
-#include <boost/beast/http/fields.hpp>
-#include <boost/beast/http/message.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -30,6 +26,8 @@
 #include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/export.h"
+#include "dannan/http/fields.h"
+#include "dannan/http/representation.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/limits.h"
 #include "dannan/listen/listener.h"
@@ -37,15 +35,6 @@
 #include "dannan/status/readiness.h"
 
 namespace dannan::http {
-
-/// A method.
-using Verb = boost::beast::http::verb;
-/// A status code.
-using Status = boost::beast::http::status;
-/// Header fields, case-insensitive by name, in the order added.
-using Headers = boost::beast::http::fields;
-/// A request's head: the method, the target, the version and the fields. Its body is streamed.
-using Request = boost::beast::http::request_header<>;
 
 /// A whole answer: its status, its fields and its body (any bytes).
 struct DANNAN_API Response {
@@ -139,6 +128,16 @@ class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
   void write(std::string piece, std::function<void(bool ok)> ready);
   /// Ends a streamed answer.
   void end();
+
+  /// Answers a GET or a HEAD with a representation (0.16.0; dannan/http/representation.h): its head with the length,
+  /// the type and the validators, then, for a GET, its bytes, each piece read once the last has been written, so a slow
+  /// client holds one piece. A HEAD reads nothing. Another method is answered 405 with Allow.
+  ///
+  /// The first piece is read before the head goes, so a source that cannot give it is still answered: 503 when it
+  /// is unavailable or late (ServeOptions), 500 for any other fault. A fault after that, or a source whose bytes are not
+  /// its length, closes the connection: the client sees a short body, never a wrong one. Each is logged WARN with the
+  /// method, the path and why. It keeps the exchange until the answer is over.
+  void serve(Representation representation, ServeOptions options = {});
 
   /// Answers 101 Switching Protocols and hands the connection over to `protocol`, one the request
   /// offered (0.15.0; dannan/http/upgrade.h, RFC 9110 7.8). `headers` go with the 101, and the default
