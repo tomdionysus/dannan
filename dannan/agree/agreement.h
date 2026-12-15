@@ -720,7 +720,8 @@ class DANNAN_API Agreement {
   /// more than `max_names` names (one fewer in the first, beside the record). All the new values go in one
   /// record, so together they are bounded by one value's size, and past it abort it. `TxnOptions::now` after
   /// begin and `fn` run on the Agreement's executor, as a change's function does, and never two of one
-  /// transaction's at once. Only the answers need `executor`, so one that is busy holds no lock.
+  /// transaction's at once. `fn` is run at most once, and never after `done` is posted (0.16.0). Only the answers need `executor`, so one that is busy holds no
+  /// lock.
   /// @throws std::invalid_argument without a part, a clock or a function; and what the clock throws at begin.
   /// @param resolved told once the intents are resolved and the record cleared, or why not; may be
   ///   empty.

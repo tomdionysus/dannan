@@ -8,6 +8,7 @@
 #include "dannan/agree/registers.h"
 
 #include <algorithm>
+#include <atomic>
 #include <boost/asio/post.hpp>
 #include <map>
 #include <set>
@@ -391,9 +392,18 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
   }
 };
 
+// One facade's lifetime: its transactions' functions run under `mutex` held shared, and its end takes it whole.
+struct Registers::Life {
+  contract::SharedMutex mutex;
+  bool ended DANNAN_GUARDED_BY(mutex) = false;
+};
+
 // One transaction by name: its names put into parts by slot, its answers put back into their order.
 struct Registers::Together : std::enable_shared_from_this<Together> {
   std::shared_ptr<Shared> shared;
+  std::shared_ptr<Life> life;
+  // Set on the transaction's strand where the facade had ended before `fn` could run; read once told.
+  std::atomic<bool> facade_ended{false};
   std::shared_ptr<Agreement::Core> core;
   std::vector<TxnPart> parts;
   // Each name's part and its place there, in the order the names were given.
@@ -490,7 +500,15 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     std::vector<std::optional<Bytes>> flat;
     flat.reserve(places.size());
     for (const auto& [part, place] : places) flat.push_back(current[part][place]);
-    auto made = fn(flat);
+    Changed made;
+    {
+      contract::ReadLock lock(life->mutex);
+      if (life->ended) {
+        facade_ended = true;
+        throw std::runtime_error("its facade was destroyed");
+      }
+      made = fn(flat);
+    }
     TxnChanged out;
     out.decline = made.decline;
     if (made.decline) {
@@ -515,7 +533,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     out.guard_held = txn.guard_held;
     out.guard_values = std::move(txn.guard_values);
     out.guard_changed_at = std::move(txn.guard_changed_at);
-    out.why = std::move(txn.why);
+    out.why = facade_ended ? std::string("the facade that began it was destroyed before its function ran: nothing of it was written") : std::move(txn.why);
     if (txn.committed) {
       out.result = std::move(txn.result);
       for (const auto& [part, place] : places) out.values.push_back(std::move(txn.values[part][place]));
@@ -758,8 +776,37 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
 };
 
 Registers::Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock, SlotFn slot)
-    : _shared(std::make_shared<Shared>(agreement, agreement._core, std::move(space), time, std::move(clock), std::move(slot))) {
+    : _shared(std::make_shared<Shared>(agreement, agreement._core, std::move(space), time, std::move(clock), std::move(slot))),
+      _life(std::make_shared<Life>()) {
   if (!_shared->slot_fn) throw std::invalid_argument("a register space needs a slot function");
+}
+
+Registers::~Registers() { end(); }
+
+Registers::Registers(const Registers& other) : _shared(other._shared), _life(std::make_shared<Life>()) {}
+
+Registers& Registers::operator=(const Registers& other) {
+  if (this == &other) return *this;
+  end();
+  _shared = other._shared;
+  _life = std::make_shared<Life>();
+  return *this;
+}
+
+Registers::Registers(Registers&& other) noexcept : _shared(std::move(other._shared)), _life(std::move(other._life)) {}
+
+Registers& Registers::operator=(Registers&& other) noexcept {
+  if (this == &other) return *this;
+  end();
+  _shared = std::move(other._shared);
+  _life = std::move(other._life);
+  return *this;
+}
+
+void Registers::end() noexcept {
+  if (!_life) return;
+  contract::WriteLock lock(_life->mutex);
+  _life->ended = true;
 }
 
 void Registers::names(Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline, asio::any_io_executor executor,
@@ -857,6 +904,7 @@ void Registers::transact(std::vector<Name> names, std::vector<Guard> guards, Cha
       throw std::invalid_argument("the guards' slot holds none of the transaction's names: they are checked in its commit round, in a slot it writes");
   const auto together = std::make_shared<Together>();
   together->shared = _shared;
+  together->life = _life;
   together->core = Agreement::open_core(_shared->core);
   together->fn = std::move(fn);
   together->until = _shared->time->now() + deadline;
