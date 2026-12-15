@@ -58,8 +58,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   piece), the progress-report test and the delivery example green. (3) Hosted run 49452680935 on develop bd31360c.
   Pushed on `feature/accept-cut-retry` since: that node test (with a `Cluster::holding` predicate in the sim
   fixture, holding node 0's first two accepts until the retry's prepare, and `Store::value_loads`), and the docs
-  (CHANGELOG Fixed entry, upgrading.md's `value(offset, length)` bullet, the Tuning comments in order). An Explore
-  agent is mapping the frame header and version negotiation for the join fix. 0.15.x figures, found so far: Mimir's
+  (CHANGELOG Fixed entry, upgrading.md's `value(offset, length)` bullet, the Tuning comments in order). The join fix's
+  map: the handshake already negotiates a wire range (channel.h:73-75, now 3..3; chosen at channel.cpp:337-343,
+  stored in `Established::version`, read by nothing yet); the 28-byte header has no room and an unknown flag is
+  refused (channel.cpp:482); the reader peeks the request id at header offset 20 (session.cpp:99-101);
+  `OutboundQueue::next` (outbound.cpp:123-155) knows the total when it cuts the first fragment; `seal` refuses a
+  payload over max_frame (channel.cpp:442). Shape: max_wire_version 4, where a first fragment's sealed payload begins
+  with the u64 total (the first slice max_frame - 8), the assembler reserving that buffer and appending each piece;
+  a session at version 3 keeps 0.15's bytes and joins off the strand with progress per chunk. No doc specifies the
+  frame; channel.h:63-67 and upgrading.md:73-77 (wire 3) are what to update. 0.15.x figures, found so far: Mimir's
   value limit is Redis's 512 MiB (the maintainer, 2026-12-10), measured 8 MiB commits and 64 MiB refused after
   about 20 s (mimir/docs/compatibility.md); Manannan's largest register is still to find.
 - **Findings, 2026-12-15 (the guard-fix suite on a loaded Pi), each on its own branch off develop:**
