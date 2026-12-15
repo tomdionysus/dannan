@@ -1716,7 +1716,7 @@ TEST(Changes, AFunctionThatThrowsFailsTheChangeAndNotTheNode) {
   EXPECT_EQ(t.get(0, bytes("a")), bytes("1"));
 }
 
-// Refused before anything is written: a reserved name, one slot twice, a set without this node.
+// Refused before anything is written: a reserved name, one slot twice, a set with no node in it.
 TEST(Transact, RefusesWhatItCannotLock) {
   Txn t(64, 5);
   auto run_refused = [&](std::vector<TxnPart> parts) {
@@ -1731,7 +1731,7 @@ TEST(Transact, RefusesWhatItCannotLock) {
   };
   EXPECT_NE(run_refused({t.part(0, {record_name(TxnId::of(1, node(1), node(1)))})}).find("reserved"), std::string::npos);
   EXPECT_NE(run_refused({t.part(0, {bytes("a")}), t.part(0, {bytes("b")})}).find("one slot"), std::string::npos);
-  EXPECT_NE(run_refused({TxnPart{0, t.cluster.ids({1, 2, 3}), 0, {bytes("a")}}}).find("does not include this node"), std::string::npos);
+  EXPECT_NE(run_refused({TxnPart{0, {}, 0, {bytes("a")}}}).find("has no node in it"), std::string::npos);
   EXPECT_THROW(
       t.cluster.agreement(0).transact(
           Cluster::space, {}, {[] { return uint64_t{1}; }, 1}, [](const auto&) { return TxnChanged{}; }, 1000ms, t.world.io.get_executor(), [](TxnOutcome) {}),

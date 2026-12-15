@@ -46,10 +46,8 @@ So a caller that must retry safely uses `compare_and_set`, and reads a decline w
 own as done: Manannan's journal step is a compare-and-set from the expected entry, or absent, to the next.
 With no member that would make it, the caller is told `Outcome::serving`, as `change` is.
 
-Not yet forwarded: a transaction. `transact` from a node outside any part's set is refused at once, before
-anything is changed, with `Outcome::serving` and a reason that says so. A transaction is coordinated by a node in
-every part's set, which a forwarder may not find; forwarding one, coordinated from outside the sets, is planned
-for 0.16.0.
+A transaction needs no such choice: `transact` from a node outside any of its sets, or all of them, is coordinated
+there (0.16.0). See the end of the next section.
 
 ## Several names: all or none
 
@@ -78,6 +76,18 @@ their new values after it, and `resolved` is told.
   would not have the floor a snapshot's reader may have left in the first.
 - dannan::agree::Outcome::unknown: the decision was tried and its record could not be read after. Put a mark of your own
   in what you write, and decline on seeing it, if you must try again.
+
+A transaction may be begun on any node that serves the space, in its names' sets or not (0.16.0). Its function runs where it was begun, and
+each of its steps in a slot whose set does not hold that node is made by a member of the set. The members are asked in
+turn:
+
+- One that refuses (it does not serve the space, or is of 0.15 and knows no steps) did nothing, and is passed for the
+  next. With no member that makes steps, nothing is written, and `Outcome::serving` names the set.
+- One that goes silent while it lays a lock ends the transaction: not committed, not `unknown`, and `why` names
+  the member. No other is asked to lay it, as the silent one may yet do so, late. Begin it again.
+- One that goes silent at any later step is passed for the next, which makes the step again to no further effect.
+- A commit with guards that a later member refuses for its guards, once one was silent, is told `unknown`: the silent one may
+  have committed while they held.
 
 A facade needs a clock to transact: dannan::agree::TxnClock, made of the node's hybrid clock and a lifetime in
 its stamps. The new values together are bounded by one value's size, and a transaction by

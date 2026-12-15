@@ -400,7 +400,7 @@ struct DANNAN_API AgreementTuning {
 };
 
 /// One slot's part of a transaction (atomic commit, 0.15.0): its slot, its set as for change(), and
-/// its names. The proposing node must be in the set until item 3's forwarding.
+/// its names. Where the proposing node is not in the set, the set's members make the part's changes (0.16.0).
 struct DANNAN_API TxnPart {
   /// The slot.
   Slot slot = 0;
