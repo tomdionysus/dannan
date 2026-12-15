@@ -12,7 +12,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
 #include <functional>
 #include <set>
 #include <utility>
@@ -1630,7 +1632,7 @@ struct Alone {
   std::shared_ptr<MemoryStore> store;
   Agreement agreement;
 
-  Alone(ReplicaSet genesis, bool ready)
+  Alone(ReplicaSet genesis, bool ready, Agreement::Tuning tuning = patient(), Agreement::Adverts adverts = {})
       : store(std::make_shared<MemoryStore>(io.get_executor(), ready)),
         agreement(
             io.get_executor(), node(1), node(9), Agreement::Table{1, std::move(genesis)},
@@ -1639,7 +1641,8 @@ struct Alone {
               asked.push_back({to, type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done)});
             },
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
-            [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, {}, {}, patient()) {
+            [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, {}, std::move(adverts),
+            tuning) {
     agreement.serve("alone", "alone", store);
   }
   // Whoever is asked is waited for far longer than a promise lives.
@@ -1702,11 +1705,17 @@ struct Proposing : Alone {
   // How often the change function ran, and what it does as it runs.
   size_t ran = 0;
   std::function<void()> on_change;
-  explicit Proposing(std::chrono::milliseconds deadline) : Alone(ReplicaSet::of({node(2), node(3), node(4)}, 0), true) { change(deadline); }
+  // The values the change function was given last.
+  std::vector<std::optional<Bytes>> seen;
+  explicit Proposing(std::chrono::milliseconds deadline, Agreement::Adverts adverts = {})
+      : Alone(ReplicaSet::of({node(2), node(3), node(4)}, 0), true, patient(), std::move(adverts)) {
+    change(deadline);
+  }
   void change(std::chrono::milliseconds deadline) {
     out.reset();
-    const auto set = [this](std::span<const std::optional<Bytes>>) {
+    const auto set = [this](std::span<const std::optional<Bytes>> values) {
       ++ran;
+      seen.assign(values.begin(), values.end());
       if (on_change) on_change();
       return Changed{{reply("v")}, {}};
     };
@@ -1834,7 +1843,7 @@ TEST(TooLarge, ARefusalThatIsNotForGoodIsRetried) {
 TEST(CallDeadline, AValueFetchedPastItIsNotChanged) {
   Proposing proposing(5000ms);
   NameState held;
-  held.accepted = held.changed_at = ballot(1, 2, 12);
+  held.accepted = held.changed_at = Ballot{1, node(1), node(9)};
   held.has_value = true;
   proposing.promise(held);
   ASSERT_EQ(proposing.asked.back().type, net::message::agree_fetch);
@@ -1867,6 +1876,542 @@ TEST(CallDeadline, AOneRoundChangeThatRunsPastItIsNotSent) {
   EXPECT_EQ(proposing.count(net::message::agree_prepare), 3u) << "the change did not take the one round";
   EXPECT_EQ(proposing.count(net::message::agree_accept), 3u);
   proposing.expect_ended_at_the_deadline(false);
+}
+
+namespace {
+
+// A store that counts the loads that carry values, and answers every fetch with the interface's default.
+struct CountingStore final : AcceptorStore {
+  std::shared_ptr<MemoryStore> held;
+  size_t loads = 0;
+  explicit CountingStore(std::shared_ptr<MemoryStore> inner) : held(std::move(inner)) {}
+  void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) override {
+    if (values) ++loads;
+    held->load(slot, names, every, values, std::move(done));
+  }
+  void keep(Slot slot, const Held& state, std::function<void(Kept)> done) override { held->keep(slot, state, std::move(done)); }
+  bool ready() const override { return held->ready(); }
+  void records(std::function<void(std::vector<std::pair<Slot, SlotState>>)> done) override { held->records(std::move(done)); }
+};
+
+// One node of a set of three, serving "counted" from a CountingStore holding `bytes` at ballot 1 for name 0.
+struct Holding : Alone {
+  const ReplicaSet set = ReplicaSet::of({node(1), node(2), node(3)}, 0);
+  std::shared_ptr<CountingStore> counted;
+  explicit Holding(size_t bytes, Agreement::Tuning tuning = patient()) : Alone(ReplicaSet::of({node(1), node(2), node(3)}, 0), true, tuning) {
+    counted = std::make_shared<CountingStore>(std::make_shared<MemoryStore>(io.get_executor(), true));
+    agreement.serve("counted", "counted", counted);
+    put(*counted, Bytes(bytes, 'v'), reply("s1"));
+  }
+  // The piece of `space` at `offset`, asked by `from`, with its summary if `summaries`.
+  FetchAnswer fetch(uint64_t offset, bool summaries = false, identity::NodeId from = node(2), const std::string& space = "counted") {
+    std::optional<net::Message> answer;
+    FetchMessage message{space, set, 0, numbered(0), Ballot{1, node(1), node(9)}, offset, table_fingerprint(1, set), {}, {}};
+    message.summaries = summaries;
+    const auto now =
+        agreement.serve_request(from, net::Message{net::message::agree_fetch, encode(message), {}}, [&](net::Message told) { answer = std::move(told); });
+    if (now) answer = std::move(*now);
+    settle();
+    EXPECT_TRUE(answer);
+    return answer ? decode_fetch_answer(answer->payload) : FetchAnswer{};
+  }
+  // The summary `in` holds for name 0: the store's own, made when the value was kept (agreement.h, keep()).
+  Bytes summary_in(AcceptorStore& in) {
+    Bytes told;
+    const std::array names{numbered(0)};
+    in.load(0, names, false, false, [&](Held held) { told = held.states.front().summary; });
+    settle();
+    EXPECT_FALSE(told.empty());
+    return told;
+  }
+  // `value` for name 0 at ballot 1 in `to`, with `summary`; once there, a merge write outside agreement: a new
+  // value at the same ballot, told apart by its summary.
+  void put(AcceptorStore& to, Bytes value, Bytes summary) {
+    Held held;
+    AcceptorState state;
+    state.promised = state.accepted = state.changed_at = Ballot{1, node(1), node(9)};
+    state.value = std::move(value);
+    state.has_value = true;
+    state.summary = std::move(summary);
+    held.names.push_back(numbered(0));
+    held.states.push_back(std::move(state));
+    bool kept = false;
+    to.keep(0, held, [&](AcceptorStore::Kept told) { kept = told.kept; });
+    settle();
+    EXPECT_TRUE(kept);
+  }
+};
+
+// A store that answers every fetch with `part`, as a store answering a range of its own choosing would.
+struct AnsweringStore final : AcceptorStore {
+  std::shared_ptr<MemoryStore> held;
+  AcceptorStore::Fetched part;
+  boost::asio::any_io_executor executor;
+  AnsweringStore(boost::asio::any_io_executor on, AcceptorStore::Fetched answer)
+      : held(std::make_shared<MemoryStore>(on, true)), part(std::move(answer)), executor(std::move(on)) {}
+  void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) override {
+    held->load(slot, names, every, values, std::move(done));
+  }
+  void keep(Slot slot, const Held& state, std::function<void(Kept)> done) override { held->keep(slot, state, std::move(done)); }
+  bool ready() const override { return held->ready(); }
+  void records(std::function<void(std::vector<std::pair<Slot, SlotState>>)> done) override { held->records(std::move(done)); }
+  void value(Slot, const Name&, const Ballot&, const std::optional<Bytes>&, uint64_t, uint64_t, std::function<void(std::optional<Fetched>)> done) override {
+    boost::asio::post(executor, [done = std::move(done), answer = part] { done(answer); });
+  }
+};
+
+// The bytes 0, 1, ... 250, 0, 1, ... from `from` for `count`: a part whose every byte says where it lies.
+Bytes counting(uint64_t from, uint64_t count) {
+  Bytes out(count);
+  for (uint64_t at = 0; at < count; ++at) out[at] = static_cast<uint8_t>((from + at) % 251);
+  return out;
+}
+
+// Every node of the set publishes summaries_advert for `space`.
+Agreement::Adverts summaries_published(const std::string& space) {
+  return [space](const std::string& key) {
+    std::vector<std::pair<identity::NodeId, net::Bytes>> out;
+    if (key == Agreement::summaries_advert(space))
+      for (const auto& each : {node(2), node(3), node(4)}) out.emplace_back(each, net::Bytes{1});
+    return out;
+  };
+}
+
+}  // namespace
+
+// A fetch is answered in pieces; a store answering whole is asked once for them all, not once a piece, so
+// a value of n pieces is not copied n times (the 64 MiB stall's retry, 2026-12-15).
+TEST(FetchPieces, AFetchOfManyPiecesLoadsTheStoreOnce) {
+  Holding holding(3 * max_piece + 5);
+  uint64_t offset = 0;
+  for (size_t piece = 0; piece < 4; ++piece) {
+    const auto answer = holding.fetch(offset);
+    ASSERT_FALSE(answer.refused) << answer.refused->why;
+    ASSERT_TRUE(answer.held);
+    EXPECT_EQ(answer.offset, offset);
+    EXPECT_EQ(answer.total, 3 * max_piece + 5);
+    offset += answer.piece.size();
+  }
+  EXPECT_EQ(offset, 3 * max_piece + 5);
+  EXPECT_EQ(holding.counted->loads, 1u);
+}
+
+// What is kept for a fetch's next pieces is let go with its last: a fetch begun again loads again.
+TEST(FetchPieces, TheKeptValueIsLetGoAtTheLastPiece) {
+  Holding holding(max_piece + 5);
+  EXPECT_EQ(holding.fetch(0).piece.size(), max_piece);
+  EXPECT_EQ(holding.fetch(max_piece).piece.size(), 5u);
+  EXPECT_EQ(holding.counted->loads, 1u);
+  EXPECT_EQ(holding.fetch(0).piece.size(), max_piece);
+  EXPECT_EQ(holding.counted->loads, 2u) << "nothing was kept past the last piece";
+}
+
+// A proposer that moves to another holder, or gives up, asks no more: what was kept for it is let go once it
+// has not asked for fetch_keep.
+TEST(FetchPieces, TheKeptValueIsLetGoWhenTheFetchStopsAsking) {
+  Holding holding(2 * max_piece);
+  const auto armed = holding.waiting.size();
+  EXPECT_EQ(holding.fetch(0).piece.size(), max_piece);
+  ASSERT_EQ(holding.waiting.size(), armed + 1);
+  EXPECT_EQ(holding.waiting.back().after, Agreement::Tuning{}.fetch_keep);
+  holding.time.advance(Agreement::Tuning{}.fetch_keep);
+  holding.wake();
+  EXPECT_EQ(holding.fetch(max_piece).piece.size(), max_piece);
+  EXPECT_EQ(holding.counted->loads, 2u) << "the kept value was let go when the fetch stopped asking";
+}
+
+// A fetch that keeps asking keeps its part: the idle clock runs from its last piece, not its first.
+TEST(FetchPieces, AFetchStillAskingKeepsItsPart) {
+  Holding holding(3 * max_piece);
+  const auto keep = Agreement::Tuning{}.fetch_keep;
+  const auto armed = holding.waiting.size();
+  EXPECT_EQ(holding.fetch(0).piece.size(), max_piece);
+  ASSERT_EQ(holding.waiting.size(), armed + 1);
+  holding.time.advance(keep - 400ms);
+  EXPECT_EQ(holding.fetch(max_piece).piece.size(), max_piece);
+  holding.time.advance(400ms);
+  holding.wake();
+  ASSERT_EQ(holding.waiting.size(), armed + 1) << "asked within fetch_keep, the part waits again";
+  EXPECT_EQ(holding.waiting.back().after, keep - 400ms) << "for what is left of fetch_keep since its last piece";
+  EXPECT_EQ(holding.fetch(2 * max_piece).piece.size(), max_piece);
+  EXPECT_EQ(holding.counted->loads, 1u);
+}
+
+// A fetch keep of zero keeps nothing: each piece asks the store, and nothing waits to let a part go.
+TEST(FetchPieces, AFetchKeepOfZeroKeepsNothing) {
+  auto tuning = Alone::patient();
+  tuning.fetch_keep = 0ms;
+  Holding holding(2 * max_piece, tuning);
+  const auto armed = holding.waiting.size();
+  EXPECT_EQ(holding.fetch(0).piece.size(), max_piece);
+  EXPECT_EQ(holding.fetch(max_piece).piece.size(), max_piece);
+  EXPECT_EQ(holding.counted->loads, 2u);
+  EXPECT_EQ(holding.waiting.size(), armed);
+}
+
+TEST(FetchPieces, AFetchKeepBelowZeroIsRefused) {
+  auto tuning = Alone::patient();
+  tuning.fetch_keep = -1ms;
+  EXPECT_THROW({ Alone alone(ReplicaSet::of({node(1), node(2), node(3)}, 0), true, tuning); }, std::invalid_argument);
+}
+
+// What a space keeps for fetches is bounded (the coordinating session's condition 2, 2026-12-15): a fetch whose
+// part would pass fetch_keep_bytes keeps nothing and loads again per piece; it never holds more.
+TEST(FetchPieces, WhatASpaceKeepsIsBounded) {
+  struct Case {
+    uint64_t budget;
+    size_t loads;
+  };
+  for (const auto& [budget, loads] : {Case{max_value, 2}, Case{2 * max_piece, 3}, Case{0, 4}}) {
+    auto tuning = Alone::patient();
+    tuning.fetch_keep_bytes = budget;
+    Holding holding(2 * max_piece, tuning);
+    for (const uint64_t offset : {uint64_t{0}, max_piece})
+      for (const auto& from : {node(2), node(3)}) {
+        const auto answer = holding.fetch(offset, false, from);
+        ASSERT_FALSE(answer.refused) << answer.refused->why;
+        EXPECT_EQ(answer.piece, Bytes(max_piece, 'v'));
+      }
+    EXPECT_EQ(holding.counted->loads, loads) << "a budget of " << budget;
+  }
+}
+
+// A store may answer a part of its own choosing; a part that does not hold the piece asked is refused.
+TEST(FetchPieces, AStoreAnsweringAPartWithoutThePieceIsRefused) {
+  Holding holding(1);
+  const auto late = std::make_shared<AnsweringStore>(holding.io.get_executor(), AcceptorStore::Fetched{counting(5, 10), false, 5, 2 * max_piece});
+  const auto short_part = std::make_shared<AnsweringStore>(holding.io.get_executor(), AcceptorStore::Fetched{counting(0, 10), false, 0, 2 * max_piece});
+  holding.agreement.serve("late", "late", late);
+  holding.agreement.serve("short", "short", short_part);
+  for (const std::string space : {"late", "short"}) {
+    const auto answer = holding.fetch(0, false, node(2), space);
+    ASSERT_TRUE(answer.refused) << space;
+    EXPECT_NE(answer.refused->why.find("does not hold the piece"), std::string::npos) << answer.refused->why;
+  }
+}
+
+// A part that holds the piece serves it from where it lies in the part.
+TEST(FetchPieces, APartHoldingThePieceServesItFromWhereItLies) {
+  Holding holding(1);
+  const auto store = std::make_shared<AnsweringStore>(holding.io.get_executor(), AcceptorStore::Fetched{counting(10, 2 * max_piece), false, 10, 3 * max_piece});
+  holding.agreement.serve("part", "part", store);
+  const auto answer = holding.fetch(20, false, node(2), "part");
+  ASSERT_FALSE(answer.refused) << answer.refused->why;
+  EXPECT_EQ(answer.offset, 20u);
+  EXPECT_EQ(answer.total, 3 * max_piece);
+  EXPECT_EQ(answer.piece, counting(20, max_piece));
+}
+
+// Each piece carries the summary of the version it is from when the fetch asks, whether loaded or kept
+// (the coordinating session's condition 1, 2026-12-15), and none when it does not.
+TEST(FetchPieces, EveryPieceTellsItsVersionsSummaryWhenAsked) {
+  Holding holding(2 * max_piece + 5);
+  const auto held = holding.summary_in(*holding.counted);
+  for (const uint64_t offset : {uint64_t{0}, max_piece, 2 * max_piece}) EXPECT_EQ(holding.fetch(offset, true).summary, held) << offset;
+  EXPECT_EQ(holding.counted->loads, 1u);
+  for (const uint64_t offset : {uint64_t{0}, max_piece}) EXPECT_FALSE(holding.fetch(offset).summary) << offset;
+}
+
+// A merge write mid-fetch leaves what is kept as it was: the fetch's every piece is of the one version it began.
+TEST(FetchPieces, AKeptPartIsOfOneVersionThoughTheStoreChanges) {
+  Holding holding(2 * max_piece);
+  const auto began = holding.summary_in(*holding.counted);
+  EXPECT_EQ(holding.fetch(0, true).piece, Bytes(max_piece, 'v'));
+  holding.put(*holding.counted, Bytes(2 * max_piece, 'w'), reply("s2"));
+  ASSERT_NE(holding.summary_in(*holding.counted), began) << "the merge write changed the store's summary";
+  const auto answer = holding.fetch(max_piece, true);
+  EXPECT_EQ(answer.piece, Bytes(max_piece, 'v'));
+  EXPECT_EQ(answer.summary, began);
+}
+
+// A store answering a range reads the version there now: after a merge write, the next piece is of the new
+// version, and says so.
+TEST(FetchPieces, ARangedStoresPieceTellsTheVersionItIsFrom) {
+  Holding holding(1);
+  holding.put(*holding.store, Bytes(2 * max_piece, 'v'), reply("s1"));
+  const auto first = holding.summary_in(*holding.store);
+  EXPECT_EQ(holding.fetch(0, true, node(2), "alone").summary, first);
+  holding.put(*holding.store, Bytes(2 * max_piece, 'w'), reply("s2"));
+  const auto now = holding.summary_in(*holding.store);
+  ASSERT_NE(now, first);
+  const auto answer = holding.fetch(max_piece, true, node(2), "alone");
+  EXPECT_EQ(answer.piece, Bytes(max_piece, 'w'));
+  EXPECT_EQ(answer.summary, now);
+}
+
+// A piece of another version than the fetch's first (a merge write outside agreement mid-fetch) starts the
+// fetch again from the first piece at the same holder: no value joins pieces of two versions.
+TEST(FetchPieces, APieceOfAnotherVersionStartsTheFetchAgain) {
+  Proposing proposing(20000ms, summaries_published("alone"));
+  NameState held;
+  held.accepted = held.changed_at = Ballot{1, node(1), node(9)};
+  held.has_value = true;
+  held.summary = reply("s1");
+  proposing.promise(held);
+  const auto total = max_piece + 1;
+  const auto asked = [&] {
+    EXPECT_EQ(proposing.asked.back().type, net::message::agree_fetch);
+    return decode_fetch(proposing.asked.back().payload);
+  };
+  const auto answer = [&](uint64_t offset, Bytes piece, std::string_view summary) {
+    proposing.answer(proposing.asked.size() - 1, encode(FetchAnswer{{}, true, total, offset, std::move(piece), false, reply(summary)}));
+  };
+  ASSERT_TRUE(asked().summaries) << "its holder publishes summaries";
+  ASSERT_EQ(asked().offset, 0u);
+  const auto holder = proposing.asked.back().to;
+  answer(0, Bytes(max_piece, 'a'), "s1");
+  ASSERT_EQ(asked().offset, max_piece);
+  answer(max_piece, Bytes(1, 'b'), "s2");
+  EXPECT_EQ(proposing.ran, 0u) << "no value joins pieces of two versions";
+  EXPECT_EQ(asked().offset, 0u) << "the fetch begins again";
+  EXPECT_EQ(proposing.asked.back().to, holder);
+  answer(0, Bytes(max_piece, 'b'), "s2");
+  answer(max_piece, Bytes(1, 'b'), "s2");
+  ASSERT_EQ(proposing.ran, 1u);
+  ASSERT_EQ(proposing.seen.size(), 1u);
+  EXPECT_EQ(proposing.seen[0], Bytes(total, 'b'));
+}
+
+// A holder that does not publish summaries (a 0.15 node) is not asked for them, and its pieces join as before.
+TEST(FetchPieces, SummariesAreAskedOnlyOfAHolderThatPublishesThem) {
+  Proposing proposing(20000ms);
+  NameState held;
+  held.accepted = held.changed_at = Ballot{1, node(1), node(9)};
+  held.has_value = true;
+  held.summary = reply("s1");
+  proposing.promise(held);
+  ASSERT_EQ(proposing.asked.back().type, net::message::agree_fetch);
+  EXPECT_FALSE(decode_fetch(proposing.asked.back().payload).summaries);
+  proposing.answer(proposing.asked.size() - 1, encode(FetchAnswer{{}, true, 1, 0, reply("x")}));
+  ASSERT_EQ(proposing.ran, 1u);
+  EXPECT_EQ(proposing.seen.at(0), reply("x"));
+}
+
+namespace {
+
+// The holder of "alone" as node 2 of the set Proposing changes on: whole (asked through a CountingStore, which
+// answers every fetch whole) or ranged (its MemoryStore), charging a ledger of `capacity` when that is not 0.
+struct Holder {
+  const ReplicaSet set = ReplicaSet::of({node(2), node(3), node(4)}, 0);
+  boost::asio::io_context io;
+  test::SteppedTime time;
+  std::vector<Alone::Waiting> waiting;
+  std::shared_ptr<MemoryStore> store = std::make_shared<MemoryStore>(io.get_executor(), true);
+  std::shared_ptr<CountingStore> counted = std::make_shared<CountingStore>(store);
+  std::optional<sched::RetainedMemoryLedger> memory;
+  std::optional<Agreement> agreement;
+  const uint64_t size;
+  uint8_t version = 0;
+
+  Holder(bool whole, uint64_t bytes, Agreement::Tuning tuning, uint64_t capacity) : size(bytes) {
+    if (capacity > 0) memory.emplace(capacity, 1, 0, 0, 1, &time);
+    agreement.emplace(
+        io.get_executor(), node(2), node(9), Agreement::Table{1, set},
+        [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds,
+           std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
+        [](const identity::NodeId&, const std::string&) { return true; }, &time,
+        [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, Agreement::Publish{},
+        Agreement::Adverts{}, tuning, Agreement::Unknown{}, memory ? &*memory : nullptr);
+    agreement->serve("alone", "alone", whole ? std::static_pointer_cast<AcceptorStore>(counted) : store);
+    write();
+  }
+  void settle() {
+    io.restart();
+    io.poll();
+  }
+  // A new version of name 0 at ballot 1, `size` bytes each 'a' plus its number, and its summary: a merge write
+  // outside agreement.
+  void write() {
+    const auto mark = static_cast<char>('a' + version++);
+    Held held;
+    AcceptorState state;
+    state.promised = state.accepted = state.changed_at = Ballot{1, node(1), node(9)};
+    state.value = Bytes(size, static_cast<uint8_t>(mark));
+    state.has_value = true;
+    state.summary = reply(std::string(1, mark));
+    held.names.push_back(numbered(0));
+    held.states.push_back(std::move(state));
+    bool kept = false;
+    store->keep(0, held, [&](AcceptorStore::Kept told) { kept = told.kept; });
+    settle();
+    EXPECT_TRUE(kept);
+  }
+  // What node 3 is told for `payload`, once it is told.
+  std::shared_ptr<std::optional<net::Message>> serve(const net::Bytes& payload) {
+    auto told = std::make_shared<std::optional<net::Message>>();
+    const auto now = agreement->serve_request(node(3), net::Message{net::message::agree_fetch, payload, {}}, [told](net::Message m) { *told = std::move(m); });
+    if (now) *told = std::move(*now);
+    settle();
+    return told;
+  }
+  // A fetch of name 0's piece at `offset` asking summaries; begun again, told `total`, with `wait` left, when
+  // `total` is not 0.
+  net::Bytes fetch(uint64_t offset, uint64_t total = 0, std::chrono::milliseconds wait = 0ms) const {
+    FetchMessage message{"alone", set, 0, numbered(0), Ballot{1, node(1), node(9)}, offset, table_fingerprint(1, set), {}, {}};
+    message.summaries = true;
+    if (total > 0) message.restart = FetchMessage::Restart{total, static_cast<uint64_t>(wait.count())};
+    return encode(message);
+  }
+  // Every wait of `after` is over.
+  void fire(std::chrono::milliseconds after) {
+    time.advance(after);
+    std::vector<Alone::Waiting> due;
+    std::vector<Alone::Waiting> later;
+    for (auto& each : waiting) (each.after == after ? due : later).push_back(std::move(each));
+    waiting = std::move(later);
+    for (auto& each : due) each.task();
+    settle();
+  }
+  // What the ledger holds for kept fetches.
+  uint64_t charged() const {
+    const auto owners = memory->stats().owner_bytes;
+    const auto at = owners.find(sched::MemoryOwner::fetch_kept);
+    return at == owners.end() ? 0 : at->second;
+  }
+};
+
+// The piece a told answer carries.
+FetchAnswer piece_in(const std::shared_ptr<std::optional<net::Message>>& told) {
+  EXPECT_TRUE(*told);
+  return *told ? decode_fetch_answer((*told)->payload) : FetchAnswer{};
+}
+
+// Carries every fetch `proposing` asks to `holder`, as from node 3, with a merge write before each, until it asks
+// no more or a bound passes: how many fetches began at the first piece.
+size_t carry(Proposing& proposing, Holder& holder) {
+  size_t begun = 0;
+  for (size_t carried = 0; carried < 32; ++carried) {
+    const auto at = std::find_if(proposing.asked.rbegin(), proposing.asked.rend(),
+                                 [](const Alone::Asked& each) { return each.type == net::message::agree_fetch && each.done; });
+    if (at == proposing.asked.rend()) break;
+    const auto i = static_cast<size_t>(std::distance(at, proposing.asked.rend())) - 1;
+    if (decode_fetch(proposing.asked[i].payload).offset == 0) ++begun;
+    holder.write();
+    const auto told = holder.serve(proposing.asked[i].payload);
+    if (!*told) break;
+    proposing.answer(i, (*told)->payload);
+  }
+  return begun;
+}
+
+// Name 0 held at ballot 1, as the promises tell it.
+NameState held_at_one() {
+  NameState held;
+  held.accepted = held.changed_at = Ballot{1, node(1), node(9)};
+  held.has_value = true;
+  held.summary = reply("a");
+  return held;
+}
+
+// The fetch ended with `size` bytes of one version, and the change commits.
+void expect_one_version_committed(Proposing& proposing, uint64_t size) {
+  ASSERT_EQ(proposing.ran, 1u) << "the fetch never ended";
+  const auto& value = proposing.seen.at(0);
+  ASSERT_TRUE(value);
+  ASSERT_EQ(value->size(), size);
+  EXPECT_TRUE(std::all_of(value->begin(), value->end(), [&](uint8_t each) { return each == value->front(); })) << "a value of two versions";
+  std::vector<size_t> accepts;
+  for (size_t i = 0; i < proposing.asked.size(); ++i)
+    if (proposing.asked[i].type == net::message::agree_accept && proposing.asked[i].done) accepts.push_back(i);
+  ASSERT_EQ(accepts.size(), 3u);
+  for (const size_t i : {accepts[0], accepts[1]}) proposing.answer(i, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  EXPECT_TRUE(proposing.out->committed) << proposing.out->why;
+}
+
+Agreement::Tuning keeping(uint64_t bytes) {
+  auto out = Alone::patient();
+  out.fetch_keep_bytes = bytes;
+  return out;
+}
+
+}  // namespace
+
+// A ranged store written outside agreement before every piece: the fetch begun again is answered from one load
+// of one version, so the change commits within two beginnings (the coordinating session's condition 2(i) on
+// option A, 2026-12-15).
+TEST(FetchRestart, ARangedStoreWrittenBeforeEveryPieceCommitsWithinTwoBeginnings) {
+  Proposing proposing(60000ms, summaries_published("alone"));
+  Holder holder(false, 2 * max_piece + 5, Alone::patient(), 64u << 20);
+  proposing.promise(held_at_one());
+  EXPECT_LE(carry(proposing, holder), 2u);
+  expect_one_version_committed(proposing, holder.size);
+}
+
+// 2(ii): a store answering whole, written before every piece, its value over what fetch_keep_bytes leaves.
+TEST(FetchRestart, AWholeStoreOverWhatIsLeftToKeepCommitsWithinTwoBeginnings) {
+  Proposing proposing(60000ms, summaries_published("alone"));
+  Holder holder(true, 2 * max_piece + 5, keeping(max_piece), 64u << 20);
+  proposing.promise(held_at_one());
+  EXPECT_LE(carry(proposing, holder), 2u);
+  expect_one_version_committed(proposing, holder.size);
+}
+
+// 2(iii): a value past all the ledger may ever hold for a kept fetch is refused at once, saying so, and loads nothing.
+TEST(FetchRestart, AValueOverTheLedgersWholeCapacityIsRefusedAtOnce) {
+  Holder holder(true, 4 * max_piece, keeping(max_piece), 2 * max_piece);
+  const auto answer = piece_in(holder.serve(holder.fetch(0, 4 * max_piece, 5000ms)));
+  ASSERT_TRUE(answer.refused) << "not refused at once";
+  EXPECT_NE(answer.refused->why.find("retained-memory ledger"), std::string::npos) << answer.refused->why;
+  EXPECT_EQ(holder.counted->loads, 0u);
+}
+
+// 2(iv): a wait for room ends at the fetch's deadline, saying it was waiting for memory, and loads nothing.
+TEST(FetchRestart, AWaitForMemoryEndsAtTheFetchsDeadlineSayingSo) {
+  Holder holder(true, 4 * max_piece, keeping(max_piece), 8 * max_piece);
+  const auto taken = holder.memory->try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::deferred_reply, 6 * max_piece);
+  ASSERT_TRUE(taken);
+  const auto told = holder.serve(holder.fetch(0, 4 * max_piece, 5000ms));
+  EXPECT_FALSE(*told) << "it waits for room";
+  holder.fire(5000ms);
+  const auto answer = piece_in(told);
+  ASSERT_TRUE(answer.refused);
+  EXPECT_NE(answer.refused->why.find("waited for retained memory"), std::string::npos) << answer.refused->why;
+  EXPECT_EQ(holder.counted->loads, 0u);
+  EXPECT_EQ(holder.charged(), 0u);
+}
+
+// Room made before the deadline ends the wait with the piece, the copy charged.
+TEST(FetchRestart, AWaitForMemoryEndsWhenRoomIsMade) {
+  Holder holder(true, 4 * max_piece, keeping(max_piece), 8 * max_piece);
+  auto taken = holder.memory->try_acquire(sched::WorkClass::foreground, sched::MemoryOwner::deferred_reply, 6 * max_piece);
+  ASSERT_TRUE(taken);
+  const auto told = holder.serve(holder.fetch(0, 4 * max_piece, 5000ms));
+  EXPECT_FALSE(*told);
+  taken->reset();
+  holder.settle();
+  const auto answer = piece_in(told);
+  ASSERT_FALSE(answer.refused) << answer.refused->why;
+  EXPECT_EQ(answer.piece, Bytes(max_piece, 'a'));
+  EXPECT_EQ(holder.charged(), 3 * max_piece);
+}
+
+// 2(v): the copy kept for a fetch begun again is charged for what is past fetch_keep_bytes, answers the fetch's
+// every later piece from its one load, and gives its bytes back to the ledger at the last.
+TEST(FetchRestart, TheKeptCopyIsChargedPastTheBudgetAndGivenBackAtTheLastPiece) {
+  Holder holder(true, 4 * max_piece, keeping(max_piece), 64u << 20);
+  const auto first = piece_in(holder.serve(holder.fetch(0, 4 * max_piece, 5000ms)));
+  ASSERT_FALSE(first.refused) << first.refused->why;
+  EXPECT_EQ(holder.charged(), 3 * max_piece);
+  holder.write();
+  for (const uint64_t offset : {max_piece, 2 * max_piece, 3 * max_piece}) {
+    const auto answer = piece_in(holder.serve(holder.fetch(offset)));
+    ASSERT_FALSE(answer.refused) << answer.refused->why;
+    EXPECT_EQ(answer.piece, Bytes(max_piece, 'a')) << offset;
+    EXPECT_EQ(answer.summary, first.summary) << offset;
+  }
+  EXPECT_EQ(holder.counted->loads, 1u);
+  EXPECT_EQ(holder.charged(), 0u);
+}
+
+// And at its idle bound, for a fetch that stops asking.
+TEST(FetchRestart, TheKeptCopyIsGivenBackWhenItsFetchGoesIdle) {
+  const auto tuning = keeping(max_piece);
+  Holder holder(true, 4 * max_piece, tuning, 64u << 20);
+  ASSERT_FALSE(piece_in(holder.serve(holder.fetch(0, 4 * max_piece, 5000ms))).refused);
+  EXPECT_EQ(holder.charged(), 3 * max_piece);
+  holder.fire(tuning.fetch_keep);
+  EXPECT_EQ(holder.charged(), 0u);
 }
 
 // The accepts already sent may have been taken, so the outcome is unknown.

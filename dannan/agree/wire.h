@@ -24,7 +24,6 @@ inline constexpr size_t max_space = 255;
 inline constexpr size_t max_replicas = 64;
 inline constexpr size_t max_names = 4096;
 inline constexpr size_t max_name = 64 * 1024;
-inline constexpr size_t max_value = 256u * 1024 * 1024;
 inline constexpr size_t max_why = 1024;
 // A fetch is answered in pieces of at most this, resumed by offset, so a value larger than
 // one message is never one message, and a control lane is never held long by one.
@@ -76,6 +75,20 @@ struct DANNAN_API FetchMessage {
   std::optional<Bytes> since{};
   // A transfer's new set: the sender and the acceptor may be in either.
   std::optional<ReplicaSet> to{};
+  // Each piece answered with the summary of the version it is from (0.16.0), asked only of an acceptor
+  // that publishes summaries_advert: trailing, and written only when true, so a 0.15 acceptor reads every
+  // fetch that does not ask.
+  bool summaries = false;
+  // A fetch begun again after a piece of another version (0.16.0): the holder loads the value whole once and
+  // keeps it for the rest of the fetch, past fetch_keep_bytes if need be, charging what is past it to its
+  // retained-memory ledger before it loads. `total` is the size the fetch was last told, for that charge;
+  // `wait_ms` how long the fetch has left, the most the holder waits for room. Trailing after `summaries`,
+  // which it needs: only a change of summary starts a fetch again.
+  struct Restart {
+    uint64_t total = 0;
+    uint64_t wait_ms = 0;
+  };
+  std::optional<Restart> restart{};
 };
 // Refused; or not held (the acceptor has moved on from that ballot, or never held it); or
 // held, with the answer's whole size and the piece at `offset`. `past`: the answer is only
@@ -87,6 +100,9 @@ struct DANNAN_API FetchAnswer {
   uint64_t offset = 0;
   Bytes piece{};
   bool past = false;
+  // The store's summary of the version the piece is from (0.16.0), when the fetch asked for it: trailing,
+  // and written only then.
+  std::optional<Bytes> summary{};
 };
 
 // A page of the names one replica holds in a slot (the register layer, 0.13.0): for recovery and
