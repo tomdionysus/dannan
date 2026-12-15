@@ -40,7 +40,7 @@ Bytes bytes(std::string_view text) { return Bytes(text.begin(), text.end()); }
 // An intent in a format a later build writes: the byte after the five of the mark.
 Bytes later_intent() {
   auto out = encode_intent(Intent{TxnId::of(5, node(9), node(9)), 3, bytes("2")});
-  out.at(5) = 2;
+  out.at(5) = 3;
   return out;
 }
 
@@ -82,6 +82,31 @@ TEST(Intents, RoundTripAndAreToldFromAnyOtherValue) {
   EXPECT_TRUE(decode_intent(past));
   past = encode_intent(Intent{TxnId{}, max_slots, std::nullopt});
   EXPECT_THROW(decode_intent(past), std::runtime_error);
+}
+
+// What the name's changed_at was when the lock was laid, for a guard on it: format 2. Without it the intent is
+// format 1 to the byte, which a 0.15 node reads.
+TEST(Intents, CarryWhatTheyWereLaidOverInAFormatOfItsOwn) {
+  Intent plain{TxnId::of(7, node(1), node(2)), 12, bytes("before")};
+  EXPECT_EQ(encode_intent(plain).at(5), 1);
+  EXPECT_FALSE(decode_intent(encode_intent(plain))->base);
+  auto based = plain;
+  based.base = Ballot{9, node(3), node(4)};
+  const auto written = encode_intent(based);
+  EXPECT_EQ(written.at(5), 2);
+  EXPECT_EQ(decode_intent(written), based);
+  EXPECT_NE(decode_intent(written), plain);
+  // Laid over a name never written: known, and zero.
+  based.base = Ballot{};
+  based.kept.reset();
+  EXPECT_EQ(encode_intent(based).at(5), 2);
+  EXPECT_EQ(decode_intent(encode_intent(based)), based);
+  auto truncated = written;
+  truncated.pop_back();
+  EXPECT_THROW(decode_intent(truncated), std::runtime_error);
+  auto longer = written;
+  longer.push_back(0);
+  EXPECT_THROW(decode_intent(longer), std::runtime_error);
 }
 
 TEST(TxnRecords, RoundTripInEveryState) {

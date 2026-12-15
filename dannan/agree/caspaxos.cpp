@@ -752,6 +752,14 @@ void Attempt::guard(std::vector<Guard> guards) {
   _guards = std::move(guards);
 }
 
+void Attempt::take_held(std::vector<Guard> held) {
+  if (_phase != Phase::preparing || !_heard.empty() || _accept) throw std::invalid_argument("guards are taken as held before the prepare is answered");
+  for (const auto& each : held)
+    if (std::none_of(_guards.begin(), _guards.end(), [&](const Guard& guard) { return guard.name == each.name; }))
+      throw std::invalid_argument("only a guard's name is taken as held");
+  _held_guards = std::move(held);
+}
+
 void Attempt::raise_stamp(uint64_t stamp) {
   if (!_heard.empty()) throw std::invalid_argument("the stamp floor is raised from before the first answer");
   _prepare.raise_stamp = stamp;
@@ -769,8 +777,12 @@ bool Attempt::guards_broken() {
       if (!best || answer.guards[i].accepted > best->accepted) best = &answer.guards[i];
     _guard_states.push_back(*best);
   }
+  const auto taken = [this](size_t i) {
+    return _guard_states[i].intent &&
+           std::find(_held_guards.begin(), _held_guards.end(), Guard{_guards[i].name, _guard_states[i].changed_at}) != _held_guards.end();
+  };
   for (size_t i = 0; i < _guards.size(); ++i)
-    if (_guard_states[i].intent) {
+    if (_guard_states[i].intent && !taken(i)) {
       _guard_intent = true;
       _why = "a guard's name is held by a transaction's intent";
       _phase = Phase::refused;
@@ -779,7 +791,7 @@ bool Attempt::guards_broken() {
   for (size_t i = 0; i < _guards.size(); ++i)
     // One with no changed_at of its own was never written or is forgotten: only the floor the caller read says
     // which. Exactly that floor: a changed_at above it may be one that never committed.
-    if ((_guard_states[i].changed_at.zero() ? _forget_floor : _guard_states[i].changed_at) != _guards[i].changed_at) {
+    if (!taken(i) && (_guard_states[i].changed_at.zero() ? _forget_floor : _guard_states[i].changed_at) != _guards[i].changed_at) {
       _guard_failed = true;
       _why = "a guard's name was altered since its ballot";
       _phase = Phase::refused;

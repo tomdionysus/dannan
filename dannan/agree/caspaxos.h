@@ -557,6 +557,11 @@ class DANNAN_API Attempt {
   /// guard's ballot and holds no intent. Throws std::invalid_argument for a transfer, for an
   /// attempt already answered, or for a guard naming one of the names or another guard's name.
   void guard(std::vector<Guard> guards);
+  /// Takes some guards as held though an intent is on their name: each by the guard's name and the changed_at the
+  /// intent itself was written at, so only that very write passes. For a caller that has read whose intent it is and that it was
+  /// laid over the guarded ballot, and that sees to it that its transaction never commits. Throws
+  /// std::invalid_argument once answered, or for a name that is no guard's.
+  void take_held(std::vector<Guard> held);
   /// Raises the slot's stamp floor to `stamp` with the prepare and the accept, and asks for it and the forget
   /// floor (zero: asks alone); a transfer carries the highest its promisers hold to every node. Throws std::invalid_argument
   /// once answered.
@@ -675,6 +680,7 @@ class DANNAN_API Attempt {
   std::vector<std::pair<Ballot, Bytes>> _own;
   std::vector<Guard> _guards;
   std::vector<GuardState> _guard_states;
+  std::vector<Guard> _held_guards;
   bool _guard_failed = false;
   bool _guard_intent = false;
   // Changed::stamp, of the change as this attempt made it.
