@@ -39,6 +39,8 @@ Read these first: each says what Dannan does and why.
 - An HTTP API or dashboard: dannan::http::Server, dannan::http::Router and dannan::http::Exchange.
 - A file, or any source of bytes, answered over HTTP: dannan::http::Exchange::serve, dannan::http::Representation and
   dannan::http::FileSource; a directory of them: dannan::http::StaticSite.
+- Conditional requests, and the fields a cache reads: dannan::http::evaluate, dannan::http::Validators,
+  dannan::http::CacheControl and dannan::http::add_vary.
 - A connection handed over to another protocol (HTTP/1.1 Upgrade): dannan::http::Exchange::upgrade, dannan::http::Upgrader
   and dannan::http::UpgradedStream.
 - Name lookups: dannan::dns::Resolver.

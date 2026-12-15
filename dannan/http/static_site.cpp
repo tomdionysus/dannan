@@ -15,6 +15,7 @@
 
 #include "dannan/contract/completion.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/http/conditional.h"
 #include "dannan/http/representation.h"
 #include "dannan/identity/crypto.h"
 
@@ -247,14 +248,6 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
   const auto& prefix = shared.options.immutable_prefix;
   const auto clean = path.empty() || path.front() != '/' ? "/" + path : path;
   what.headers.set(bhttp::field::cache_control, !prefix.empty() && clean.starts_with(prefix) ? "public, max-age=31536000, immutable" : "no-cache");
-  const std::string_view asked = exchange->head()[bhttp::field::if_none_match];
-  if (!asked.empty() && (asked == "*" || asked.find(etag) != std::string_view::npos)) {
-    Response response;
-    response.status = Status::not_modified;
-    response.headers = std::move(what.headers);
-    response.headers.set(bhttp::field::etag, etag);
-    return respond(std::move(response));
-  }
   ServeOptions options;
   options.piece_bytes = shared.options.piece_bytes;
   options.always = extra;
@@ -263,8 +256,10 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
     exchange->serve(std::move(what), std::move(options));
   };
 
-  // A HEAD asks only the length, so the file is not opened.
-  if (method == Verb::head) return serve(std::make_shared<FileSource>(nullptr, entry.size, shared.options.blocking));
+  // A HEAD asks only the length, and serve() reads nothing for a request whose preconditions stop it, so the file is not
+  // opened. There is no Last-Modified, so no date is judged and no clock is needed.
+  if (method == Verb::head || detail::evaluate(exchange->head(), what.validators, std::nullopt) != Precondition::proceed)
+    return serve(std::make_shared<FileSource>(nullptr, entry.size, shared.options.blocking));
 
   if (entry.size <= shared.options.cache_file_bytes) {
     auto body = shared.cached(name, entry);

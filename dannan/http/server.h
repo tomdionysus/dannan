@@ -133,6 +133,10 @@ class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
   /// the type and the validators, then, for a GET, its bytes, each piece read once the last has been written, so a slow
   /// client holds one piece. A HEAD reads nothing. Another method is answered 405 with Allow.
   ///
+  /// When its status is 200 the request's preconditions are evaluated first (dannan/http/conditional.h), and nothing is
+  /// read when they do not let it proceed: 304 with the ETag and the representation's headers, and Last-Modified only
+  /// when there is no ETag; or 412 with its Vary.
+  ///
   /// The first piece is read before the head goes, so a source that cannot give it is still answered: 503 when it
   /// is unavailable or late (ServeOptions), 500 for any other fault. A fault after that, or a source whose bytes are not
   /// its length, closes the connection: the client sees a short body, never a wrong one. Each is logged WARN with the
@@ -246,6 +250,9 @@ struct DANNAN_API ServerOptions {
   std::function<Response(Status status, const std::string& reason)> error_body;
   /// The time deadlines are kept on.
   const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
+  /// The time of day, by which Exchange::serve judges a condition's date in the old form, with two digits of a year
+  /// (0.16.0). It outlives the server. None: such a date is ignored, so the answer is the whole one.
+  const contract::WallClock* wall = nullptr;
 };
 
 /// An HTTP/1.1 server over Dannan's listeners (plain or TLS, as each is set). Thread-safe.

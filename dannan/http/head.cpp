@@ -8,7 +8,6 @@
 #include "dannan/http/head.h"
 
 #include <algorithm>
-#include <array>
 #include <boost/beast/core/string.hpp>
 #include <cctype>
 #include <optional>
@@ -65,22 +64,6 @@ std::vector<std::string> field_values(const Headers& headers, std::string_view n
 
 bool names(const std::vector<std::string>& values, std::string_view name) {
   return std::any_of(values.begin(), values.end(), [name](const std::string& value) { return boost::beast::iequals(value, name); });
-}
-
-std::string imf_fixdate(std::chrono::system_clock::time_point at) {
-  static constexpr std::array<const char*, 7> days{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-  static constexpr std::array<const char*, 12> months{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-  const auto day = std::chrono::floor<std::chrono::days>(at);
-  const std::chrono::year_month_day date(day);
-  const std::chrono::hh_mm_ss time(std::chrono::floor<std::chrono::seconds>(at - day));
-  const auto padded = [](long long value, size_t width) {
-    auto out = std::to_string(value);
-    if (out.size() < width) out.insert(0, width - out.size(), '0');
-    return out;
-  };
-  return std::string(days[std::chrono::weekday(day).c_encoding()]) + ", " + padded(static_cast<unsigned>(date.day()), 2) + " " +
-         months[static_cast<unsigned>(date.month()) - 1] + " " + padded(static_cast<int>(date.year()), 4) + " " + padded(time.hours().count(), 2) + ":" +
-         padded(time.minutes().count(), 2) + ":" + padded(time.seconds().count(), 2) + " GMT";
 }
 
 namespace {

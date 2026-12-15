@@ -306,6 +306,10 @@ interfaces:
         authority: normative
       - path: dannan/http/representation.h
         authority: normative
+      - path: dannan/http/conditional.h
+        authority: normative
+      - path: dannan/http/caching.h
+        authority: normative
       - path: dannan/http/client.h
         authority: normative
       - path: dannan/http/upgrade.h
