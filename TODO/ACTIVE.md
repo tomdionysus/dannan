@@ -54,7 +54,29 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. The orphan notice and transaction notice fields, in one squash.
+  1. **In progress on `feature/notice-fields` (from develop fc4f6da3; nothing written yet): the orphan notice and
+     the transaction notice fields, in one squash.** Worked out, tests first:
+     - Orphan: Attempt (caspaxos.h/.cpp) gains `adopted()`, per name 1 where the base's changed_at (non-zero) is
+       held by fewer than `_prepare.set.majority()` of the promisers' answers (`_per_name[i]`, from set members),
+       computed in `gather()` (plain and value-less, not a transfer). Agreement's `Core::notify` (agreement.cpp,
+       about line 1060; one caller, `succeed()`) no longer returns early for `read_only()` or `declined_change()`
+       where any name is adopted, and for an adopted name sends even when changed_at == previous, with
+       `previous` empty. The case today: a retry committing its own earlier minority accept (`earlier()` in)
+       sends no notice at all.
+     - Resolution: Attempt notes each name's base intent id (decode_intent on a base value that `is_intent`, ids
+       only, never the kept bytes), in `change_bases()` and `fast()`. A name whose base held txn X's intent and
+       whose new value is not X's intent is resolved: its notice carries `resolved_txn` (TxnId) and
+       `resolved_count`, the count of this commit's names resolving X. Abort resolutions count too.
+     - Wire: notice flag bit 8 with the id (40 bytes) and a u32 count after the value. A rolling upgrade is safe:
+       a 0.16.0 node advertises `notice_advert` as Bytes{2} (was {1}, `advertise_notices`, agreement.cpp about
+       line 1164), and the sender adds the fields only for receivers whose advert value is 2 or more.
+     - Docs: Notice in agreement.h (previous empty on a held name: adopted, so apply if newer, as a repair; the
+       fields are best effort, so a receiver holding parts falls back to `txn_state()` under a deadline),
+       CHANGELOG, upgrading.md, and the guide on notices.
+     - Tests, in agree_transaction_test.cpp beside `Transact.NoNoticeIsSentForTheRecord` (the fixture `Txn`,
+       `cluster.options_for` sets on_committed): resolution notices for a committed transaction (count 2 and 1)
+       and for an aborted one; lock notices and plain sets carry none; the old-advert gating; the orphan, where a
+       late minority accept is adopted by a strict read and the notice reaches every subscriber.
   2. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
   3. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
