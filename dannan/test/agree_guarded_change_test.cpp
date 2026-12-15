@@ -1124,6 +1124,37 @@ TEST(GuardedSlots, AYoungerHolderGivingItsNameBackBeforeTheCommitFailsNoGuard) {
   EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("new"));
 }
 
+// The guard in the record's own slot: aborting the younger and then sending the commit would leave the guard to whether
+// the younger gives its name back first. The older's messages wait from the moment the younger's record is aborted.
+TEST(GuardedSlots, AYoungerHolderInTheRecordsSlotIsAbortedOnlyAfterTheCheck) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.younger_locks(bytes("h"));
+  const auto intent = decode_intent(g.get_at(1, bytes("h")).values.at(0).value_or(Bytes{}));
+  ASSERT_TRUE(intent);
+  const auto aborted = [&] {
+    const auto held = g.cluster.store(2).state(intent->record_slot, record_name(intent->id));
+    return held && held->value && decode_record(*held->value).state == TxnState::aborted;
+  };
+  g.cluster.holding = [&](size_t from, size_t to, net::MessageType) {
+    if (from == 1) return g.younger_waits;
+    if (from != 0 || !aborted()) return false;
+    return g.waiting.insert(to), true;
+  };
+  g.begin(
+      0, {g.part(1, {bytes("k")}, {Guard{bytes("h"), written.changed_at.at(0)}})}, "new", [&](TxnOutcome o) { g.held = std::move(o); },
+      [&](std::string why) { g.held_resolved = std::move(why); });
+  g.world.run_until([&] { return g.waiting.size() == 2; }, 100'000);
+  ASSERT_EQ(g.waiting.size(), 2u);
+  ASSERT_FALSE(g.held);
+  g.let_younger_go();
+  EXPECT_FALSE(g.younger->committed);
+  ASSERT_NE(g.get_at(1, bytes("h")).changed_at.at(0), written.changed_at.at(0));
+  const auto first = g.let_go();
+  EXPECT_TRUE(first.committed) << first.why;
+  EXPECT_EQ(g.get_at(1, bytes("k")).values.at(0), bytes("new"));
+}
+
 // The younger commits after the older's check took its intent as held, and before the older could abort it.
 TEST(GuardedSlots, AYoungerHolderThatCommitsBeforeItIsAbortedFailsTheGuard) {
   GuardedSlots g;
