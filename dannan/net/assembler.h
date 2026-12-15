@@ -54,6 +54,8 @@ class DANNAN_API MessageAssembler {
   std::optional<Frame> push(WireFragment fragment);
   // Whether a message waits to be joined.
   bool joining() const noexcept { return !_joining.empty(); }
+  // The request whose message join_some() goes on with next, if any.
+  std::optional<uint64_t> joining_id() const noexcept { return _joining.empty() ? std::nullopt : std::optional<uint64_t>(_joining.front().request_id); }
   // Copies one fragment of the oldest message waiting into its whole, letting the fragment go: the
   // message once whole, else empty. Empty when none waits.
   std::optional<Frame> join_some();
