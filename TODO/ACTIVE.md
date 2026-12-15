@@ -60,7 +60,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      data, `TxnStep` and the change each makes (`agree/txn_step.h`), with their tests; first build going (build/steps.log, claim `steps`). Written
      after it, not yet built: `Transacting`, `Finishing`, `txn_abort()` and `txn_revoke()` make every change through one `Agreement::step_on()`, where the
      forwarding goes; a lock's and a give-back's floor raise is derived from the step (`raise_of`), so a step is whole on the wire. Next: that
-     built and the transaction suites passing unchanged, then the message, the serving member, forwarding, `names()`. From the reading:
+     built and the transaction suites passing unchanged, then the message, the serving member, forwarding, `names()`. **A lock is not asked of a second member
+     after a silent one** (Decisions, 2026-12-15). From the reading:
      - The closures that become steps are all in `Agreement::Transacting`: the lock's `lay`, `begin`'s, `decide`'s and `commit_at`'s commits,
        `abort_record`, `give_back`, `clear_record`, and the plain read in `read_passed`; beside them `check_part`'s guarded check and `forget_cleared`.
      - Four of them tell the owner something beside the outcome (`theirs`, `record_seen`, `proposed`, `raised`): a forwarded step's answer has to carry it.
@@ -84,52 +85,6 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
-- **Ruled by the coordinating session, 2026-12-15, both for `feature/multi-slot-guards`:**
-  - **The forget floor is a field of its own per slot**, a ballot in `SlotState`. `Held::floor` could not serve: it is one for
-    the whole space, raised by any forget and every batch of cleared records, to the highest promise, and no transfer carries it.
-    A purge raises the new one to the erased name's changed_at; clearing a transaction's record does not. Transfers and catch-up
-    carry it as they do the stamp floor, and `keeps_stamp_floor()` answers for both. Where a name's changed_at is zero, a read
-    returns it and a guard is judged by it. Forgetting another name of the same slot can fail such a guard once: safe, and the
-    guide says so. Dagda is told its 0.9.0 store keeps it, has reserved the room (nothing frozen or released),
-    and is owed the exact names once on develop. Its form, settled on 2026-12-15 from the code:
-    `SlotState::forget_floor`, a `Ballot`; raised in `on_purge` to the erased state's changed_at (not its promise, and not for
-    transactions' records); told in the prepare's and the accept's answers, and written on the wire always beside the stamp floor,
-    never alone, since one advert answers for both and neither is released; an accept raises it to the highest its promisers told,
-    as it does the stamp, so a later read never tells a lower one, and a transfer carries it the same way. A plain change or read
-    asks for the floors too (`Run::raise` 0 where the replicas' adverts allow), as today only transactions do and a read
-    could not tell it. A guard on a name whose changed_at is zero passes only at exactly the floor, not at or below it: a
-    changed_at read from a view that is not linearizable may be above the floor and never have been committed.
-    Settled as the code around it was read (2026-12-15; written in 62faf9f6):
-    - An acceptor refuses a prepare, an accept and a fast accept whose ballot is not above its slot's forget floor, as it does
-      for the space's floor. An accept raises the forget floor at acceptors that purged nothing, so without this a reader could
-      be told a floor above its own ballot, and the name be written and forgotten below it without moving it: the guard would
-      pass. Needs its own acceptor tests (prepare, accept, fast accept, transfer) and a run where that is tried.
-      Checked against the request's ballot, not through `SlotState::promised`, which would knock every cached name of the slot
-      off the fast path at each forget.
-    - A record is told from a name by `is_reserved(name)` in `on_purge`, so the purge needs no wire field.
-    - `Run::raise` stays empty for a plain call; `raise_stamps()` asks with `raise.value_or(0)` where `stamps_served`. A plain
-      guarded change is therefore still served by a set that keeps no floor, where a forgotten name reads as today.
-      `Outcome::stamp_floor` is told only where it was asked for, or for a transfer.
-    - An accept's forget floor is taken only when below its own ballot, and the decoder refuses any other: no acceptor promises
-      at or below its floor, so no honest proposer is told one that high, and one taken would shut out the slot.
-    - A tombstone made at exactly the floor may be stored with a zero changed_at by a resend or a catch-up, as it reads the same.
-    - Wire: `Accept::forget_floor`, `PrepareAnswer::forget_floor`, `AcceptAnswer::forget_floor`, each a Ballot written straight
-      after the stamp; a Prepare carries none, its stamp asking for both.
-    - `Run::succeed()` puts the floor in place of a zero changed_at; `Outcome::forget_floor` tells it too. `catch_up_on` installs
-      zero where an absent name's changed_at is that floor, and raises its own floor to it.
-    - A value-less read that its promisers agree on sends no accept: where a base's changed_at is zero they must agree on the
-      floor too (`delta_bases`), or it goes on to the accept, which raises it at a majority.
-    - A move is not refused for a forget floor, as it is for a stamp floor: every forget raises one with nobody asking, so a
-      refusal would stop every move to an older node. Such a move can lose it, which the guide must say.
-    It asks, and it is taken: one purge call erases the name and raises the floor, in
-    one durable record, so that a crash cannot part them.
-  - **Two transactions that guard each other's writes: one commits.** An intent records the changed_at it was laid over. The
-    older finds the younger's intent laid over the version it guards, aborts the younger's record and counts the guard as held;
-    if that record is gone, it reads again. Reason: the name was at the guarded version at the older's check and the younger
-    cannot commit, so the older serialises there. An orphan is mended the same way; an intent of 0.15's format fails a guard
-    once, as now, and the guide says so. The two-transaction test is seen red first. A 0.15 node cannot read the
-    field, so it goes behind the stamp floor's advert. The mechanism, check first and abort after, is in section 5a of the design;
-    the coordinating session accepted it on 2026-12-15 (aborting first lets the younger's own clean-up fail both).
 - **Mimir's part count** (over 256 parts, for FLUSHALL and the like): settled between the maintainer and Mimir, the coordinating
   session says. Nothing to do unless Mimir asks. Kvasir is told of 0.16.0 by the coordinating session, not from here.
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
@@ -142,14 +97,6 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   coordinating session). Mimir will say whether its batching needs the count of drops.
 - **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, LLMS.yaml, and the
   maintainer's yes.
-- **Develop's hosted CI:** green at b3ae7f70 and at run 49620957423 (the progress frames). The run with the standing 400
-  (49626176895) failed in coverage alone, at `AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted`, not from the
-  standing 400: the http core closed the connection, or answered 408, and only then told the route's hook, so a client that saw
-  the end could read the admin kit's count before it was made. The mend, `feature/cut-counted` (worktree build/wt-progress,
-  pushed): the hook is told first; `HttpServer.TheWholeBoundsHookIsToldBeforeTheClientSeesTheEnd` has the hook look at the
-  client's own socket, so it needs no timing. Building with the mend (build/cut-green.log, claim `cut`); then the same without it
-  (tree build/red/c/wt-progress, the same remote tree; build/cut-red.log), where that test must fail. Left: both results,
-  `ci.sh check`, the squash onto develop, and that run green. Unreleased code, so no CHANGELOG line.
 - **Build cluster:** claim per step; queue with `claim-board wait`. The FIFO gate's tree and the progress tree each keep an
   incremental build (build dir build/ci/release). All four machines restarted at 16:55Z on 2026-12-15, cause unknown.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
@@ -166,24 +113,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   resolver, for DANE on outbound SMTP. Each gets a design note when reached; its design is
   `../anghammarad/TODO/2026-12-14-design.md`, sections 2, 3, 10. Its third ask, 0.16.0 released, is already planned;
   its store step also needs a Dagda on 0.16, after Dagda 0.9.0.
-- **The forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
-  `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
-  `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift the refusal that landed first.
-- **Then, in order:** the adverts (`max_advert_bytes`, as the coordinating session settled under Decisions, 2026-12-14:
+- **After 0.16.0, in order:** the adverts (`max_advert_bytes`, as the coordinating session settled under Decisions, 2026-12-14:
   1 MiB replacing `max_adverts` and `max_advert_value`, keys 256 B, Fanout's interest bound a matching setting); capacity's rest, (iii) digest
-  names, then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
-  a316b26f); the 0.16.0 guide's TimeSource lesson; Mimir's "bring a ready store current" (planned for 0.16.0; nothing waits on
+  names, then (ii), (iv); the 0.16.0 guide's TimeSource lesson; Mimir's "bring a ready store current" (planned for 0.16.0; nothing waits on
   it; today Mimir pages catch_up per slot after a restart); the forge's eight branches GitHub lacks (feature/audit-batch2,
   -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a, verify/0.11.0-batch), removed once their
   content is shown in develop; the forced tests and named orders; LLMS.yaml before any release.
 - **Waiting:**
-  - (Answered 2026-12-14: A; see Now.) The TSan finding, for the record. Hosted tsan (x86-64) on develop fails only
-    `Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget` (node_test.cpp:3402). Measured 2026-12-14 under TSan on build-3: 8 MiB
-    0.9 s in 1 attempt, 16 MiB 5.5 s in 2, 32 MiB 14.7 s in 3, 64 MiB 75.4 s in 4. The no-progress watch sees nothing move
-    once the last byte is sent, so an acceptor's own work (decode, keep) that outlasts the round ends the attempt; a slow
-    durable store does the same without TSan. A (recommended): the answering side sends a small progress frame while the
-    handler runs; B: the round watches only delivery; C: a size-scaled allowance (not recommended). Once chosen, the red test
-    is a SimNodes acceptor whose keep outlasts a round after the value arrived, committing in one attempt.
   - Tir Admin (paused), on its resume list by the coordinating session's ruling: `<service>:admin` implying the narrower
     scopes (the kit keeps exact match meanwhile), and `internal` (500) for the contract's error table (the kit keeps
     answering it). The vote stays "voting", state "departed", until Tir Admin rules.
@@ -651,6 +587,12 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A forwarded lock is not repeated at another member after a silent one (2026-12-15, found while building 5b; narrows condition 1, told to the
+  coordinating session).** The silent member may run it late, after the transaction committed and gave the name back and another wrote it: it would lay
+  this transaction's intent over the newer value, and whoever met it would resolve it by the committed record, losing that write. So silence at any
+  lock ends the transaction not committed, naming the member. One that refused or could not be reached did nothing and is passed for the next. Every other
+  step bears a late run. Detail and tests: section 5b, on `feature/forwarded-transact`.
 
 - **D1's three choices and its bound (2026-12-15, the coordinating session).** A multipart boundary is 128 bits from an injected Entropy, drawn afresh for each
   answer; with none, several ranges are answered whole and one still gets its 206. It is not searched for in the body, as that would read every byte before
