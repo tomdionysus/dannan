@@ -19,6 +19,18 @@
   `dannan-admin token` (dannan-tools) makes one and prints its config line. A token is for programs, never
   typed into a page. Added on the way: `http::StaticSite::answer(exchange, path, extra)`, whose fields replace
   same-named ones on every answer, and `Node::votes()`, for the members route.
+- Fixed, agreement: a value fetched in pieces loaded the whole value from the store once per piece, so an n-piece
+  fetch copied it n times (64 MiB: 4 GiB; 256 MiB: 64 GiB), and a large accept whose round was cut could not finish
+  its retry's fetch before its deadline. `AcceptorStore::value` takes the piece asked for (`offset`, `length`) and
+  may answer just that range, any part holding it, or the whole; `Fetched` gains `offset`, `total` and `summary`.
+  What a store answers beyond the piece is kept for that fetch's next pieces, let go at its last piece, after
+  `AgreementTuning::fetch_keep` (1 s) idle, or as the space closes, and never past `fetch_keep_bytes` per space
+  (default `max_value`); past it, the next piece asks the store again. Each piece carries the summary of the
+  version it is from, as a trailing field of the fetch's answer written only when the fetch asks for it; a
+  fetcher asks only of a node that publishes `Agreement::summaries_advert(space)`, and starts again from the
+  first piece when a summary changes mid-fetch (a merge write outside agreement), never joining two versions.
+  `MemoryStore` answers the range. Changed, API: the `value` override takes the two new parameters; the
+  default still loads the name and answers the whole value. `agree::max_value` moved to `caspaxos.h`.
 - Added, `encoding::fold_case` (`dannan/encoding/case_fold.h`): Unicode 17.0.0 simple case folding (statuses C
   and S) of a code point or a UTF-8 string, ill-formed bytes passed through. Its table is made at build time
   by `tools/case_fold_table.cpp` from Unicode's `CaseFolding.txt`, vendored in `third_party/unicode` under the

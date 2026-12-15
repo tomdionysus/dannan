@@ -22,6 +22,13 @@ that.
   - `agree::Agreement::table()` returns by value; `adopt(set, fingerprint)` and `fingerprint()` are new.
   - `net::TransportHooks` gains `admit`. A transport of a program's own with no handshake asks it on both sides
     where a handshake would run, and serves nothing that either side refuses.
+- `agree::AcceptorStore::value` takes `offset` and `length`, the piece a fetch asks for now, after `since`. A
+  store that overrides it adds them; it may still answer the whole value, and the node keeps what lies beyond
+  the piece for the fetch's next pieces, so a store holding large values does best to answer the range.
+  `Fetched` gains `offset`, `total` and `summary`; fill `summary` with the summary of the version answered,
+  or a fetch that sees a merge write mid-way cannot tell. A rolling upgrade needs nothing: a fetcher asks a
+  piece's summary only of a node that publishes `Agreement::summaries_advert(space)`, and a 0.16.0 node answers
+  a 0.15 fetch with 0.15's bytes.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
   at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
   which does not know the act, holds it back until it is upgraded, and the act names it.
