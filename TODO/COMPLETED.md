@@ -4,6 +4,15 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The whole-bounds hook told before the client sees the end, in 0.16.0 (2026-12-15)
+
+One squash onto develop, 7ff06678, from feature/cut-counted. `RouteOptions::total_passed` was told after the connection was cut, so a
+client could see the end before the count moved; it is told first. Found by hosted run 49626176895, whose coverage job failed
+AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted.
+
+Red check: without the mend HttpServer.TheWholeBoundsHookIsToldBeforeTheClientSeesTheEnd fails (1 of 110), with it 110 pass. Gate on a
+build machine, at f9225ea6, whose code is what landed: build 0, dannan_tests 2364/2364, docs 0; ci.sh check 0.
+
 ## A message too large to send, told at once, in 0.16.0 (2026-12-15)
 
 One squash onto develop, 09223e6b, from feature/too-large. A change whose accept is larger than a replica's session may queue ended

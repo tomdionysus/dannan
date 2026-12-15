@@ -187,8 +187,9 @@ struct DANNAN_API RouteOptions {
   /// not read to its end, the client is too slow sending it: the core answers 408 and closes (0.16.0).
   /// Otherwise the connection closes.
   std::optional<std::chrono::milliseconds> total;
-  /// Told on the strand when `total` passed with the exchange in flight: true when the core answered 408,
-  /// false when it closed the connection (0.16.0). Empty: told nothing.
+  /// Told on the strand when `total` passed with the exchange in flight: true when the core answers 408,
+  /// false when it closes the connection (0.16.0). Told before either, so a count kept here is there for a
+  /// client that has seen the end. Empty: told nothing.
   std::function<void(bool answered)> total_passed;
 };
 
