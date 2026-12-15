@@ -1476,6 +1476,53 @@ TEST(HttpServer, ABodyStillComingAtTheWholeBoundIs408AndTheHookIsToldSo) {
   EXPECT_TRUE(future.get());
 }
 
+// The hook is told before the client can see anything of the end, the 408 or the close, so that a count it keeps
+// is there for whoever saw it. The hook looks at the client's own socket, on which nothing has come yet.
+TEST(HttpServer, TheWholeBoundsHookIsToldBeforeTheClientSeesTheEnd) {
+  for (const bool slow_body : {true, false}) {
+    SCOPED_TRACE(slow_body ? "a body still coming" : "a body read and held");
+    test::SteppedTime time;
+    ServerOptions options;
+    options.time = &time;
+    auto held = std::make_shared<std::shared_ptr<Exchange>>();
+    auto arrived = std::make_shared<std::promise<void>>();
+    auto looked = std::make_shared<std::promise<boost::system::error_code>>();
+    std::function<boost::system::error_code()> look;
+    Router router;
+    RouteOptions bounds;
+    bounds.total = 1000ms;
+    bounds.total_passed = [looked, &look](bool) { looked->set_value(look()); };
+    router.add(
+        Verb::put, "/held",
+        [held, arrived](std::shared_ptr<Exchange> exchange) {
+          *held = exchange;
+          exchange->read_body(64, [arrived](std::optional<std::string>, std::string) { arrived->set_value(); });
+        },
+        bounds);
+    Served served(std::move(router), options);
+    const Letting letting{held};
+    Client client(served.port());
+    look = [&client] {
+      char byte = 0;
+      boost::system::error_code error;
+      client.socket.receive(asio::buffer(&byte, 1), tcp::socket::message_peek, error);
+      return error;
+    };
+    client.send(std::string("PUT /held HTTP/1.1\r\nHost: x\r\nContent-Length: ") + (slow_body ? "10" : "2") + "\r\n\r\nab");
+    ASSERT_EQ(arrived->get_future().wait_for(10s), std::future_status::ready);
+    client.socket.non_blocking(true);
+    time.advance(1000ms);
+    auto seen = looked->get_future();
+    ASSERT_EQ(seen.wait_for(10s), std::future_status::ready);
+    EXPECT_EQ(seen.get(), asio::error::would_block);
+    std::string answer;
+    if (slow_body) {
+      EXPECT_TRUE(read_until(client, answer, "\r\n\r\n")) << answer;
+    }
+    EXPECT_TRUE(closed_within(client));
+  }
+}
+
 // Anything else at the whole bound, an answer going or a handler holding a body it has read, closes the
 // connection, and the hook is told it was not the body.
 TEST(HttpServer, AnAnswerGoingOrAHeldBodyAtTheWholeBoundClosesAndTheHookIsToldSo) {
