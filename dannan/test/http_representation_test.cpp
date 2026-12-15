@@ -932,7 +932,8 @@ TEST(HttpRepresentation, AClientThatTakesNothingEndsTheAnswerAndLetsTheSourceGo)
                           });
                       kept = source;
                       auto what = of(source);
-                      if (in_the_head) what.headers.set("X-Long", std::string(2 * link, 'x'));
+                      // In several fields, since one holds less than 64 KiB.
+                      for (int field = 0; in_the_head && field < 4; ++field) what.headers.insert("X-Long", std::string(link / 2, 'x'));
                       ServeOptions options;
                       options.piece_bytes = 2 * link;
                       exchange->serve(std::move(what), std::move(options));
