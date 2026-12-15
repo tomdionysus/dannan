@@ -166,7 +166,10 @@ A system that keeps its own rows takes the steps itself. `Agreement::txn_begin` 
 a dannan::agree::Agreement::Transaction. The system lays its intents where it stores its rows, each naming
 the transaction and its record's slot, and then calls `commit` or `abort` with every slot it laid one in. Its
 **resolver** is called for each slot, with the outcome and the commit stamp, and may be called again for a
-slot it has resolved. A row met with an intent in it is finished by `Agreement::txn_finish`, with the same
+slot it has resolved. For its commits to follow one another as a register's do (The order of commit stamps,
+above), the change that lays an intent passes `raise_stamp` 0 to `Agreement::change` or `change_deltas`, the
+highest `Outcome::stamp_floor` told goes to `commit` as `after`, and the change that resolves a committed intent
+passes the commit stamp. A row met with an intent in it is finished by `Agreement::txn_finish`, with the same
 resolver, on any node.
 
 A snapshot read at a stamp that meets an intent asks `Agreement::txn_state` with that stamp: a transaction

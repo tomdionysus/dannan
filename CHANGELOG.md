@@ -4,7 +4,8 @@
   name it changed, where its node's clock was behind, so a snapshot between the two held the later without the
   earlier. Each slot now keeps a stamp floor (`SlotState::stamp_floor`), raised by a resolve and by a guarded commit
   and told to every lock, and a transaction commits above it. `AcceptorStore::keeps_stamp_floor()` (default no) says a
-  store keeps it, and `Agreement::stamps_advert` publishes it; a guarded transaction is refused while a replica of its
+  store keeps it, and `Agreement::stamps_advert` publishes it; a system that lays its own intents asks and raises it
+  with `raise_stamp` on `change` and `change_deltas`; a guarded transaction is refused while a replica of its
   first part's set does not (docs/guide/transactions.md, docs/upgrading.md).
 - Fixed, agreement: a change whose prepare or accept a majority of its replicas refuse as one they cannot read (400
   `invalid_request`) was asked again until its deadline, hiding the reason. It now ends once the attempt's answers are
