@@ -49,22 +49,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   49452680935 on it: 14 of 15 green, release x86-64 among them (sent to the coordinating session); asan x86-64 failed
   on the finding (c) below. develop is
   merged into this branch and into `feature/accept-cut-retry`.
+- **Landed 2026-12-15 on develop: defect 2 with option A** (d2f76d5f, squashed from `feature/accept-cut-retry`;
+  gate 2285/2285, COMPLETED.md). Next in order: the join's first build, then finding (c).
 - **Landed 2026-12-15 on develop: findings (a) and (b)** (18cc17a5, ad15bafe, squashed from
   `fix/progress-report-race` and `fix/delivery-example-wait`); both green on a build machine with develop's tree.
-- **State at 2026-12-15 ~05:00 UTC, defect 2 (`feature/accept-cut-retry`).** The first green run showed three summary
-  tests and the node test wrong, not the code: (i) keep() gives a stored value the store's own summary (agreement.h:94;
-  MemoryStore: SHA-256), so the tests now read it from the store (`Holding::summary_in`) and check that a merge write
-  changes it; (ii) the proposer fetches from its own acceptor first, with no message (agreement.cpp:1299-1314), so no
-  piece crosses the world, and the loads also count the acceptors' answers (develop 13, the fix 6: 8 per-piece loads
-  became 1). The node test now runs the same cut with a value of one piece and of eight and requires equal loads. Their
-  earlier red proved nothing, so a run is in flight on a build machine (build/fetch-run.sh: the real tree green, then
-  build/red-src red, then build/red-node-src, develop plus the test, red). Then: the gate, the squash, COMPLETED.md.
-- **Defect 2 owes option A before its squash** (decision below). Done on feature/accept-cut-retry: the surface and
-  tests (9d313773), red on a build machine (the seven FetchRestart tests failed, the wire test passed, the 57 other
-  fetch tests passed), then the code (the holder charges what is past fetch_keep_bytes before loading whole, waits
-  for the ledger until the fetch's deadline, refuses at once what it can never hold; the fetcher asks the restart and
-  names the last refusal), green (64 of 64), the upgrading.md line and the CHANGELOG; develop (ad15bafe) merged.
-  Next: the branch gate (running), the counts to the coordinating session, the squash onto develop, COMPLETED.md.
 - **Finding (c), 2026-12-15, hosted run 49452680935's asan x86-64:** HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle
   (http_server_test.cpp:1282) is a test defect. It waits only until the write's bound is armed, but every write_some
   completion is progress (http/server.cpp:378), so a completion after `time.advance` (the kernel still taking the large
