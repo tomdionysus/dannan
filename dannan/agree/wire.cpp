@@ -180,7 +180,7 @@ std::vector<Name> get_guards(Reader& in, bool unguarded) {
   auto guards = get_names(in);
   if (guards.empty()) throw DecodeError("no guards written as a list of none");
   if (unguarded) throw DecodeError("a transfer or a fast accept is never guarded");
-  if (std::set<Name>(guards.begin(), guards.end()).size() != guards.size()) throw DecodeError("a guard named twice");
+  if (std::set<Name, NameBefore>(guards.begin(), guards.end()).size() != guards.size()) throw DecodeError("a guard named twice");
   return guards;
 }
 
