@@ -65,7 +65,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   trailing after summaries (wire.h, encoded and decoded), the Agreement's optional ledger (wired by the node as
   &_memory), MemoryOwner::fetch_kept = 5, AgreementWire.AFetchBegunAgainTellsItsTotalAndWaitAfterItsSummariesFlag and
   seven FetchRestart tests in agree_registers_test.cpp (Holder fixture: node 2 holding "alone", carry() bridges
-  Proposing's fetches to it with a merge write before each). Next: the red run (the FetchRestart tests must fail; the
+  Proposing's fetches to it with a merge write before each). The holder and fetcher code, the upgrading.md line
+  and the CHANGELOG are written in the main checkout, uncommitted. Next: the red run (the FetchRestart tests must fail; the
   stale-binary run before it is void, as 420d664e did not compile: fixed in 9d313773), then the code: the holder
   charges the excess over fetch_keep_bytes before loading (try_acquire_or_notify, foreground, a timer at wait_ms
   refusing "waited for retained memory ..."; refused at once naming the "retained-memory ledger"), loads whole
@@ -711,6 +712,14 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-15: option A's mechanics (Dannan, within the coordinating session's decision below).** The restart rides
+  as a trailing field after the summaries flag: a restart implies summaries, which are unreleased 0.16.0, so no new
+  advert is needed. The holder charges the ledger before it loads, from the told total, so a wait never holds bytes
+  the ledger does not count; a value grown since tops up with try_acquire, and without room is not kept. The wait
+  runs outside the space's serial queue, so other fetches go on; the charge is WorkClass::foreground; with no ledger
+  (a program's own Agreement) nothing is charged and the copy is kept anyway. The holder's wait is covered against
+  the fetcher's round by the session's progress reports (every 100 ms for up to 60 s), so no new frame is needed.
 
 - **2026-12-15: a restarted fetch asks its holder for one version whole (option A, the coordinating session).** Under
   a merge write per piece, a ranged store, or a whole-value store over what is left of fetch_keep_bytes, tags every piece
