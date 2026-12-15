@@ -44,11 +44,11 @@ that.
   `keeps_stamp_floor()`, which answers no by default. A store that writes the record keeps the field with the
   rest, as durably as a promise, and then answers yes; one that answers no goes on as before, but a guarded
   transaction is refused on its slots. Let a store answer yes only where what it already holds reads back as a
-  floor of 0. A rolling upgrade needs nothing: the floor is sent and asked for only where every replica of the
+  floor of 0. A rolling upgrade in place needs nothing: the floor is sent and asked for only where every replica of the
   set publishes `Agreement::stamps_advert(space)`. A slot whose replicas are all upgraded and that a transaction has
   used is not moved to a node still on 0.15 (the transfer fails, naming it), so upgrade a spare before it is needed.
-  Once floors are in use, a node taken back below 0.16.0 drops
-  its own: wipe its store and recover it before it votes again.
+  Once floors are in use, a node taken back below 0.16.0 drops its own: wipe its store and recover it before it
+  votes again.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
   at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
   which does not know the act, holds it back until it is upgraded, and the act names it.
