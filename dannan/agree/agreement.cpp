@@ -3263,12 +3263,15 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       made.values = {encode_record(decided)};
       return made;
     };
-    if (!parts[0].guards.empty()) return decide_guarded(std::move(commit), proposed);
+    // A stepwise transaction (Transaction) has no parts, and so no guards.
+    if (guarded()) return decide_guarded(std::move(commit), proposed);
     on_record(std::move(commit), until, [self = shared_from_this(), proposed](Outcome result) { self->decided(*proposed, std::move(result)); });
   }
 
-  // The commit round with the first part's guards: one guarded change of the record, which waits out an
-  // intent on a guard as the locks do, the older judging the holder's expiry.
+  bool guarded() const { return !parts.empty() && !parts[0].guards.empty(); }
+
+  // The commit round with the first part's guards: one guarded change of the record. A live intent on a guard
+  // fails it at once; a decided one is finished first, and an expired one aborted, the older judging its expiry.
   void decide_guarded(Change commit, std::shared_ptr<bool> proposed) {
     auto guarded = std::make_shared<Guarded>();
     guarded->core = core;
@@ -3303,7 +3306,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
 
   void decided(bool proposed, Outcome result) {
     // A guard refused the commit, or the gate did, and no accept of it was sent: the transaction aborts.
-    if (!parts[0].guards.empty() && !result.committed && !result.unknown && (result.guard_failed || result.guard_held || result.attempts == 0)) {
+    if (guarded() && !result.committed && !result.unknown && (result.guard_failed || result.guard_held || result.attempts == 0)) {
       out.guard_failed = result.guard_failed;
       out.guard_held = result.guard_held;
       out.guard_values = std::move(result.guard_values);
