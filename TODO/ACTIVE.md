@@ -45,18 +45,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   tsan included, was running when this was written: check it, and tell the coordinating session its result.
 - **Next, in order:**
   1. Watch develop's hosted CI on A's squash (COMPLETED.md); tell the coordinating session.
-  2. **B, in progress on `feature/applied-window`** (design: TODO/2026-12-13-0.16.0-design.md section 6, with its
-     rulings, all accepted by the coordinating session and Mimir). Code not started; tests being written in
-     agree_registers_test.cpp after the first-format tests. **Open, to answer the coordinating session (from Mimir),
-     each with a test:** (a) a strict Registers::read as the later act; (b) whether "the same node" covers a later
-     durability epoch (next_ballot, agreement.cpp:513, is only above what this process made or heard; the argument
-     that holds anyway: c1's accept was sent only after a majority promised b1, so any later prepare meets it and
-     goes above); (c) the fast path: c1 on a reserved ballot (caspaxos.h:234, agreement.cpp:1259, accept.reserve)
-     has no prepare of its own, so the proof must cover the reservation or the guarantee exclude it in plain words;
-     (d) "the lowest counter of this issuer still open for this window's name", tested with a slow operation on
-     another name; who calls retire(issuer): wired into the roster removal, tested, or stated on the removal path;
-     the bound stated: at most one empty group per live node id per window, plus groups holding ids. Waiting on
-     Mimir: whether any path retries an id from another process.
+  2. **B, in progress on `feature/applied-window`.** Design TODO/2026-12-13-0.16.0-design.md section 6, every point
+     accepted by the coordinating session and Mimir (rulings 1-9 there). No code yet. Next: the tests, in
+     agree_registers_test.cpp after the first-format tests (window: release, released, note_all, v3, decode_count,
+     reaping, retire and retire_departed, the bound, 0.15's refusal text) and beside the AgreementGuard interleaving
+     in agree_caspaxos_test.cpp (the guarantee: full path, fast path, strict read, restart with epoch below and above;
+     reds: an acceptor taking an accept below its promise, a fast accept whose reservation is not its promise, the
+     proposer re-sending c1's accept after done); see each red; then the code (operations.h/.cpp), the API reference
+     on change() and transact() (per node), Membership's remove reference, the guide, upgrading.md (v3 per window,
+     only once no 0.15 node remains), CHANGELOG.
   3. C: transact's fn is never called after done or the facade's destruction.
   4. The orphan notice and transaction notice fields, in one squash.
   5. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
