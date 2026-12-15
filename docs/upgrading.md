@@ -82,6 +82,11 @@ that.
 - `http::RouteOptions::total` passing on an exchange whose body is still coming, with nothing answered, now
   answers 408 before it closes the connection; anything else at the total closes it, as before. The new
   `total_passed` is told which (true for the 408), for a route that counts them. A route needs no change.
+- `http::Exchange::serve()` answers with a file, or any source of bytes: the program gives the bytes as an
+  `http::BodySource` (`http::FileSource` for an open file), with their type, ETag and time. Nothing need change to take the
+  release; a handler that streamed a file with `begin`, `write` and `end` may use it instead.
+- `http::StaticSiteOptions` gains `blocking`, the executor a streamed file's pieces are read on; unset, they are read on
+  the server's own, as before. Its answers now carry `Accept-Ranges: bytes`.
 - A retiring peer session that has finished shuts only its send side and closes on the peer's own close, bounded
   by `cluster.retire_linger_ms` (default `cluster.dead_after_ms`; 0 closes outright, as 0.15 did). Past the bound
   it closes "retired" and counts it in `status::TrafficTotals::retire_lingers_cut` (`Node::traffic()`).
