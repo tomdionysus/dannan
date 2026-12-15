@@ -1,6 +1,6 @@
 # Dannan - Active Work
 
-Last updated: 2026-12-14, 00:30Z by the build machines' clock. 0.15.0 is released (COMPLETED.md); what follows is after it.
+Last updated: 2026-12-15. 0.15.0 is released (COMPLETED.md); what follows is after it.
 
 **Forced tests and named orders (the first work after 0.15.0; the maintainer, relayed 2026-12-11: "bullshit brute force 1000 run
 testing is poor engineering and will not be tolerated"; "No, do some actual engineering please").** A race is found by reading and shown
@@ -58,8 +58,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **Do not write that line until the
-     maintainer has answered.** No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers,
-     searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
+     maintainer has answered.** No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
+     and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
      offered to tell it, waiting on the coordinating session's word. Remove the worktree build/red-stamp-0150 once answered.
   5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
@@ -593,18 +593,27 @@ once they are on apt.
   while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
   `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
   below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
-  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), at a44e6eb5. Written there: the floor in the
-  acceptor, the wire, the store's say and its advert; locks ask, resolves and finishers raise, a guarded commit raises, and a
-  transaction commits above the highest told; `recover()` brings a lost floor back; `raise_stamp` on both public `change()`
-  forms and `change_deltas()`, with five `Stepwise` tests; the transfer rule below; the docs. All but the transfer
-  rule is built and green at 0f541c12, 230 of 230 on the filter, the two stamp-order tests that were red among them.
-  Next, in order:
-  1. The tip with the transfer rule and its four `StampFloorMove` tests, then the broken copies, run in one task
-     (build/red-floor.log, claim `floor`), which stops if the good copy fails.
-  2. Ten broken copies, one tree (build/red-floor, made by build/red-floor.py <label>, run from build/; then
-     `progress-run.sh <ip> red-<label> '<filter>' red-floor`), each to fail a test: resent, carried, prepare, guarded, resolve,
-     finisher, recovery, moved, begun, sent. One that fails none needs a test, or its line is not needed.
-  3. LLMS.yaml; then guards on several slots (5a).
+  **In progress** on `feature/multi-slot-guards` (standing 400 merged in). Written and green on the filter (claim `floor`,
+  build/red-floor.log, at d3a06e0e): the floor in the acceptor, the wire, the store's say and its advert; locks ask, resolves,
+  finishers and guarded commits raise, and a transaction commits above the highest told; `recover()`; `raise_stamp` on the
+  public changes; the transfer rule and its four `StampFloorMove` tests; the docs and changelog. Next, in order:
+  1. The ten broken copies (same task and log; build/red-floor.py <label>), each to fail a test. Red as meant so far: resent,
+     carried, prepare. **`guarded` fails none:** find whether its line is needed, then a test or its removal. To come:
+     resolve, finisher, recovery, moved, begun, sent.
+  2. LLMS.yaml, `ci.sh check`.
+  3. Guards on several slots (5a). Its red tests are written (a3a09c77, `GuardedSlots.*` in agree_guarded_change_test.cpp),
+     first run on claim `guards`, build/slots-red.log. Mimir's case d, the bound's error and a guard changed between its check
+     and the commit are not written yet. When built, GuardedTransaction.AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused
+     changes: another part may have guards, its own names still may not be guarded.
+  **Shape of 5a (2026-12-15, from reading the code; none written).** A slot's check is a guarded change that names no register
+  and raises the floor, so `Guarded` does the work: the guards are compared at each acceptor, no value is sent, holders are
+  finished, and values are read only after a failure. To confirm: that `Attempt` and the acceptor take no names. The commit's
+  stamp is taken before the checks, which raise each floor to it; a floor or record found above it means a new stamp and the
+  checks again. Guards all in the home slot keep the one-round path.
+  **Open: who wins when two guard each other's writes.** As ruled (the older aborts the younger and checks again) neither
+  commits, as an abort gives the name back under a new `changed_at`. Proposed in 5a: the intent records the version it was
+  laid over, and aborting the younger is itself the check. Put to the coordinating session. Until it is settled
+  GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits has no way to pass; the rest of 5a does not wait on it.
   **Decided: a hosted system raises and asks in its own change** (2026-12-15). Its slots may be ones this node does not serve, so
   Dannan cannot raise them itself; a round of Dannan's own per slot would also cost every commit a trip. Its lock's change
   already goes to the slot's replicas, `Transaction::commit` already takes `after`, and the two meet at no extra cost.
