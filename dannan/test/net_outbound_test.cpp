@@ -200,6 +200,59 @@ TEST(OutboundRefusal, TheCallersLimitsBound) {
   EXPECT_EQ(outbound_refusal(0, 0, 10, limits), nullptr);
 }
 
+// The largest payload an empty queue takes is what outbound_refusal() says of one, for every shape of limits.
+TEST(OutboundRefusal, TheLargestEverQueuedIsTheLargestAnEmptyQueueTakes) {
+  std::vector<OutboundLimits> shapes(6);
+  for (auto& each : shapes) {
+    each.max_messages = 4;
+    each.max_bytes = 1000;
+    each.small_message = 10;
+    each.small_reserve_messages = 1;
+    each.small_reserve_bytes = 100;
+  }
+  shapes[1].small_reserve_messages = 4;
+  shapes[2].small_reserve_bytes = 995;
+  shapes[3].small_reserve_bytes = 2000;
+  shapes[4].small_message = 5000;
+  shapes[5].small_reserve_bytes = 0;
+  const std::vector<size_t> largest{900, 10, 10, 10, 1000, 1000};
+  for (size_t i = 0; i < shapes.size(); ++i) {
+    EXPECT_EQ(largest_outbound(shapes[i]), largest[i]) << i;
+    EXPECT_EQ(outbound_refusal(0, 0, largest[i], shapes[i]), nullptr) << i;
+    EXPECT_NE(outbound_refusal(0, 0, largest[i] + 1, shapes[i]), nullptr) << i;
+  }
+  shapes[0].max_messages = 0;
+  EXPECT_EQ(largest_outbound(shapes[0]), 0u);
+}
+
+// A message no empty queue would take is refused for good, naming both sizes, however full the queue or the
+// ledger is; one refused only for what is queued now is not.
+TEST(Outbound, AMessageLargerThanItWillEverQueueIsRefusedForGood) {
+  OutboundLimits limits;
+  limits.max_bytes = 1000;
+  limits.small_message = 10;
+  limits.small_reserve_bytes = 100;
+  sched::RetainedMemoryLedger memory(4096, 512, 1024, 512, 512, &ledger_clock);
+  OutboundQueue queue(&memory, {}, limits);
+  const auto refused = [&](uint64_t id, size_t size) {
+    try {
+      queue.push(id, FrameType::loader, msg(size), false);
+    } catch (const OutboundRefused& why) {
+      return std::make_pair(why.too_large, std::string(why.what()));
+    }
+    ADD_FAILURE() << size << " bytes were taken";
+    return std::make_pair(false, std::string());
+  };
+  ASSERT_TRUE(queue.push(1, FrameType::loader, msg(900), false));
+  EXPECT_FALSE(refused(3, 900).first);
+  for (const size_t size : {size_t{901}, size_t{100000}}) {
+    const auto [for_good, why] = refused(5, size);
+    EXPECT_TRUE(for_good) << size;
+    EXPECT_NE(why.find(std::to_string(size) + " bytes"), std::string::npos) << why;
+    EXPECT_NE(why.find("the 900 "), std::string::npos) << why;
+  }
+}
+
 // A queue built with limits holds them: past its messages a request is refused, and refused
 // replies' substitutes stop at with_refusals().
 TEST(Outbound, AQueueHoldsItsOwnLimits) {
