@@ -230,8 +230,8 @@ struct DANNAN_API Seeded {
 /// never waited for. Gaps are seen by chaining: `previous` is the version the change replaced, so
 /// a receiver whose view holds another version, or none for a name with a `previous`, missed one.
 /// A commit that adopted what no notice told of (an accept that reached too few acceptors to be known
-/// committed, chosen by this commit, a strict read's included) is told with `previous` empty (0.16.0):
-/// a receiver that holds the name applies it if it is newer, as a repair.
+/// committed, chosen by this commit, a strict read's included) is told as a repair (0.16.0): `previous`
+/// empty and `repair` set, applied only if newer, as some receivers may hold it already.
 struct DANNAN_API Notice {
   /// The space and slot.
   std::string space;

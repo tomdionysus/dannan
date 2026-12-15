@@ -1270,7 +1270,7 @@ TEST(Transact, ANodeThatAdvertisesNoticesAsBeforeIsToldResolutionsWithoutTheFiel
 
 // An accept that reached one acceptor and never committed, adopted by another node's strict read, is
 // chosen by that read: every node that asks for notices is told of it, with no previous version, as
-// nobody was told of what it replaced (0.16.0; before, a read sent no notice and the value was never told).
+// it may be held already: a repair (0.16.0; before, a read sent no notice and the value was never told).
 TEST(Transact, ALateAcceptAdoptedByAStrictReadIsToldToEverySubscriber) {
   Txn t(384);
   std::vector<std::pair<size_t, Notice>> told;
@@ -1299,7 +1299,7 @@ TEST(Transact, ALateAcceptAdoptedByAStrictReadIsToldToEverySubscriber) {
   for (const auto& [at, notice] : told) {
     if (notice.name != bytes("a") || notice.value != bytes("late")) continue;
     EXPECT_TRUE(notice.previous.empty());
-    EXPECT_FALSE(notice.repair);
+    EXPECT_TRUE(notice.repair);
     reached.insert(at);
   }
   EXPECT_EQ(reached, (std::set<size_t>{0, 1, 2}));

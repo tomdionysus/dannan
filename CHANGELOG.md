@@ -85,7 +85,9 @@
   notices without the fields.
 - Fixed, a value adopted unseen was never told: a commit that chose an accept too few acceptors held to be known
   committed, a strict read's or a retry committing its own earlier accept, sent no notice. It now tells every
-  subscriber, with `previous` empty, so a receiver applies it if newer.
+  subscriber as a repair (`previous` empty, `repair` set), so a receiver applies it if newer, a 0.15 one included.
+  A commit cannot tell an accept that reached a majority from one that did not when its quorum met one copy, so
+  such a value may be told once more, as a repair a receiver that holds it ignores.
 - Added, `agree::Registers` takes a caller's slot function, `Registers::SlotFn`, its constructor's last
   argument, defaulting to `slot_of`: change, read, forget, apply and transact place every name by it, and a slot
   it answers past the table refuses the call. `ForwardMessage` carries the slot the sender chose, and the member

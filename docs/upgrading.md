@@ -94,8 +94,8 @@ that.
   session's strand, so the session serves its other requests and reads meanwhile, and each fragment counts as
   progress for the call it answers.
 - `agree::Notice` gains `resolved_txn` and `resolved_count` ([guide/transactions.md](guide/transactions.md)), and a
-  notice may arrive with `previous` empty for a name the receiver holds: a value adopted unseen, applied if newer,
-  as a repair. A rolling upgrade needs nothing: a 0.16 node advertises notices as 2 and sends the fields only to a
+  commit may now tell a value adopted unseen as a repair (`previous` empty, `repair` set), which a receiver that
+  already holds it ignores, as with anti-entropy's repairs. A rolling upgrade needs nothing: a 0.16 node advertises notices as 2 and sends the fields only to a
   node that does, so a 0.15 node reads its notices as before.
 
 ## To 0.15.0: every node restarts together

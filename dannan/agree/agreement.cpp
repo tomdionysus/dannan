@@ -1117,7 +1117,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       notice.slot = slot;
       notice.name = names[i];
       notice.version = version_of(changed_at[i]);
+      // Adopted: other receivers may hold it already, so it is told as a repair, applied if newer.
       if (!previous[i].zero() && !orphan) notice.previous = version_of(previous[i]);
+      notice.repair = orphan;
       if (i < values.size()) {
         notice.deleted = !values[i];
         if (values[i] && values[i]->size() <= bound) notice.value = values[i];
