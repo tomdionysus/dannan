@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A body source, preconditions and ranges (Aonbharr's D3, D2 and D1), in 0.16.0 (2026-12-15)
+
+Three squashes onto develop, stacked: 62ae107e from feature/body-source, fe15cfb2 from feature/conditionals, 63034a80 from
+feature/ranges. Nothing else landed on develop outside TODO after they were merged with it, so each gated tip is what landed.
+
+- D3: `http::Exchange::serve(Representation, ServeOptions)` answers from an `http::BodySource` a piece at a time; `http::FileSource`;
+  `ServeOptions::always`, with the fields that frame or describe a body refused; `http::StaticSite` answers through it. Red checks: 35 of 35
+  broken copies. Gate on a build machine, at 88a33219: build 0, dannan_tests 2481/2481, docs 0.
+- D2: `http::evaluate()`, the three date forms, `ServerOptions::wall`, `http::CacheControl`, `add_vary()`, `set_age()`. Mended: a 204 or a 304
+  carried a Content-Length. Red checks: 41 of 41. Gate at 64e73893: build 0, dannan_tests 2507/2507, docs 1 (ten members without
+  comments); at 9c24fff4, which adds comments alone, docs 0.
+- D1: 206, `multipart/byteranges`, 416 and If-Range; `http::parse_ranges()`; `ServeOptions::most_ranges`; `ServerOptions::entropy`, without which
+  several ranges are answered whole. Red checks: 43 of 43. Gate at ce764476: build 0, dannan_tests 2530/2530, docs 1 (members without
+  comments); at be026968, which adds comments alone, docs 0.
+
+Docs: CHANGELOG, LLMS.yaml, guide/index.md, upgrading.md. ci.sh check 0 on each.
+
 ## Guards across several slots, the stamp floor and the forget floor, in 0.16.0 (2026-12-15)
 
 One squash onto develop, df8e2ae1, from feature/multi-slot-guards. A transaction may guard names in any slots. With every guard in the
