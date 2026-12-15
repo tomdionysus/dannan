@@ -469,7 +469,8 @@ struct GuardedSlots : Guarding {
     for (const auto& one : parts) counts.push_back(one.names.size());
     cluster.agreement(at).transact(
         Cluster::space, std::move(parts), {[this] { return ++clock; }, 60'000},
-        [counts, next = bytes(value)](const auto&) {
+        [this, counts, next = bytes(value)](const auto&) {
+          computed = true;
           TxnChanged made;
           for (const auto count : counts) made.values.emplace_back(count, next);
           return made;
@@ -483,6 +484,45 @@ struct GuardedSlots : Guarding {
     world.run_until([&] { return out.has_value() && resolved.has_value(); }, 20'000'000);
     EXPECT_TRUE(out.has_value());
     return out ? *out : TxnOutcome{};
+  }
+  // Node 0's transaction writing `k` in slot 0, guarded in slot 1 alone, run until its checks are out and its commit is
+  // held on the way to both other nodes; let_go() sends it.
+  bool computed = false;
+  std::set<size_t> checked, waiting;
+  std::optional<TxnOutcome> held;
+  std::optional<std::string> held_resolved;
+  void hold_commit(Guard guard) {
+    computed = false;
+    cluster.holding = [this](size_t from, size_t to, net::MessageType type) {
+      if (from != 0 || !computed) return false;
+      if (checked.contains(to)) return waiting.insert(to), true;
+      if (type == net::message::agree_accept) checked.insert(to);
+      return false;
+    };
+    begin(
+        0, {part(0, {bytes("k")}), part(1, {}, {std::move(guard)})}, "new", [this](TxnOutcome o) { held = std::move(o); },
+        [this](std::string why) { held_resolved = std::move(why); });
+    world.run_until([this] { return waiting.size() == 2; }, 100'000);
+    ASSERT_EQ(waiting.size(), 2u);
+    ASSERT_FALSE(held);
+  }
+  TxnOutcome let_go() {
+    cluster.holding = {};
+    cluster.release(0, 1);
+    cluster.release(0, 2);
+    world.run_until([this] { return held && held_resolved; }, 20'000'000);
+    EXPECT_TRUE(held && held_resolved);
+    return held ? *held : TxnOutcome{};
+  }
+  // Slot 1's floor raised to `stamp`, as a hosted system raises it.
+  void raise(uint64_t stamp) {
+    std::optional<Outcome> out;
+    cluster.agreement(0).change(
+        Cluster::space, 1, {bytes("other")}, cluster.genesis().nodes, Cluster::genesis_version,
+        [](std::span<const std::optional<Bytes>>) { return Changed{{bytes("x")}, {}, {}, false}; }, {}, 5000ms, world.io.get_executor(),
+        [&](Outcome o) { out = std::move(o); }, stamp);
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    ASSERT_TRUE(out && out->committed) << (out ? out->why : "no answer");
   }
 };
 
@@ -552,6 +592,159 @@ TEST(GuardedSlots, AChangeOfAGuardInAnotherSlotCommitsAboveTheTransactionItGuard
   const auto later = g.run({g.part(1, {bytes("h")})}, "later", 1);
   ASSERT_TRUE(later.committed) << later.why;
   EXPECT_GT(later.commit_stamp, guarded.commit_stamp);
+}
+
+// The guard is changed once it has been checked and before the commit: the transaction stands, and whoever changed it
+// comes after, though its clock is behind.
+TEST(GuardedSlots, AGuardChangedBetweenItsCheckAndTheCommitIsChangedAboveTheTransaction) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.clock = 2000;
+  g.hold_commit(Guard{bytes("h"), written.changed_at.at(0)});
+  g.clock = 1000;
+  const auto later = g.run({g.part(1, {bytes("h")})}, "later", 1);
+  ASSERT_TRUE(later.committed) << later.why;
+  const auto first = g.let_go();
+  ASSERT_TRUE(first.committed) << first.why;
+  EXPECT_GT(later.commit_stamp, first.commit_stamp);
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("new"));
+}
+
+// A reader at a snapshot meets the intent after the checks and before the commit, and is told that the transaction is
+// pending: it then commits above that snapshot, and with the guard checked again at the stamp it does commit at.
+TEST(GuardedSlots, ASnapshotReadBetweenTheChecksAndTheCommitHasTheChecksMadeAgainAboveIt) {
+  constexpr uint64_t snapshot = 7000;
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.hold_commit(Guard{bytes("h"), written.changed_at.at(0)});
+  const auto raw = g.get(bytes("k")).values.at(0);
+  ASSERT_TRUE(raw);
+  const auto intent = decode_intent(*raw);
+  ASSERT_TRUE(intent);
+  std::optional<TxnState> state;
+  g.cluster.agreement(1).txn_state(
+      Cluster::space, *intent, g.cluster.genesis().nodes, Cluster::genesis_version, 5000ms, g.world.io.get_executor(),
+      [&](std::optional<TxnState> told, TxnRecord, Outcome) { state = told; }, snapshot);
+  g.world.run_until([&] { return state.has_value(); }, 4'000'000);
+  ASSERT_EQ(state, TxnState::pending);
+  const auto first = g.let_go();
+  ASSERT_TRUE(first.committed) << first.why;
+  EXPECT_GT(first.commit_stamp, snapshot);
+  // Whoever changes the guard now has to come after it, so the guard's slot was told of the later stamp.
+  g.clock = 1000;
+  const auto later = g.run({g.part(1, {bytes("h")})}, "later", 1);
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, first.commit_stamp);
+}
+
+// The same, and the guard changed before the checks are made again: they fail, and nothing is written.
+TEST(GuardedSlots, AGuardChangedBeforeItsChecksAreMadeAgainAbortsTheTransaction) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.hold_commit(Guard{bytes("h"), written.changed_at.at(0)});
+  const auto intent = decode_intent(g.get(bytes("k")).values.at(0).value_or(Bytes{}));
+  ASSERT_TRUE(intent);
+  std::optional<TxnState> state;
+  g.cluster.agreement(1).txn_state(
+      Cluster::space, *intent, g.cluster.genesis().nodes, Cluster::genesis_version, 5000ms, g.world.io.get_executor(),
+      [&](std::optional<TxnState> told, TxnRecord, Outcome) { state = told; }, 7000);
+  g.world.run_until([&] { return state.has_value(); }, 4'000'000);
+  ASSERT_EQ(state, TxnState::pending);
+  ASSERT_TRUE(g.run({g.part(1, {bytes("h")})}, "later", 1).committed);
+  const auto first = g.let_go();
+  EXPECT_FALSE(first.committed);
+  EXPECT_FALSE(first.unknown);
+  EXPECT_TRUE(first.guard_failed) << first.why;
+  EXPECT_EQ(first.guard_values, (std::vector<std::optional<Bytes>>{bytes("later")}));
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+// An earlier writer of the guard's slot committed above this node's clock: the transaction commits above it.
+TEST(GuardedSlots, AStampFloorAboveTheClockInAGuardedSlotIsCommittedAbove) {
+  for (const bool writes : {true, false}) {
+    GuardedSlots g;
+    const auto written = g.set(1, bytes("h"), bytes("one"));
+    g.raise(9000);
+    const auto out = g.run({g.part(0, writes ? std::vector{bytes("k")} : std::vector<Name>{}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}}),
+                            g.part(2, {bytes("n")})});
+    ASSERT_TRUE(out.committed) << out.why;
+    EXPECT_GT(out.commit_stamp, 9000u);
+  }
+}
+
+TEST(GuardedSlots, AGuardedSlotAtTheLargestStampIsRefusedSayingSo) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.raise(UINT64_MAX);
+  const auto out = g.run({g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find("largest stamp"), std::string::npos) << out.why;
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+// The caller names the set that served a guard's slot before it moved: the check follows it to the one that does.
+TEST(GuardedSlots, AGuardInASlotThatHasMovedIsCheckedWhereItIs) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  std::optional<Outcome> moved;
+  g.cluster.agreement(0).transfer(Cluster::space, 1, g.cluster.genesis().nodes, Cluster::genesis_version, g.cluster.ids({0, 1}), Cluster::genesis_version + 1,
+                                  10000ms, g.world.io.get_executor(), [&](Outcome o) { moved = std::move(o); });
+  g.world.run_until([&] { return moved.has_value(); }, 4'000'000);
+  ASSERT_TRUE(moved && moved->committed) << (moved ? moved->why : "no answer");
+  const auto parts = [&] { return std::vector{g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})}; };
+  const auto out = g.run(parts());
+  EXPECT_TRUE(out.committed) << out.why;
+}
+
+// A guarded slot none of whose other replicas answers: the guards are not known to hold, and nothing is written.
+TEST(GuardedSlots, AGuardThatCannotBeCheckedAbortsTheTransaction) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.cluster.holding = [&g](size_t from, size_t, net::MessageType) { return from == 0 && g.computed; };
+  std::optional<TxnOutcome> out;
+  g.begin(0, {g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})}, "new", [&](TxnOutcome o) { out = std::move(o); }, {});
+  g.world.run_until([&] { return out.has_value(); }, 20'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->unknown);
+  EXPECT_FALSE(out->guard_failed);
+  EXPECT_NE(out->why.find("part 1"), std::string::npos) << out->why;
+}
+
+// No stamp to check at or commit at: nothing is committed, and a name that was locked is given back.
+TEST(GuardedSlots, WithoutAStampNothingIsCheckedOrCommitted) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  std::optional<TxnOutcome> out;
+  std::optional<std::string> settled;
+  g.cluster.agreement(0).transact(
+      Cluster::space, {g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})},
+      {[&g]() -> uint64_t {
+         if (g.computed) throw std::runtime_error("the clock is out of bounds");
+         return ++g.clock;
+       },
+       60'000},
+      [&g](const auto&) {
+        g.computed = true;
+        return TxnChanged{{{bytes("new")}, {}}, {}, false};
+      },
+      10000ms, g.world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { settled = std::move(why); });
+  g.world.run_until([&] { return out && settled; }, 8'000'000);
+  ASSERT_TRUE(out && settled);
+  EXPECT_FALSE(out->committed);
+  EXPECT_NE(out->why.find("there is no stamp to commit at"), std::string::npos) << out->why;
+  EXPECT_EQ(*settled, "");
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+TEST(GuardedSlots, APartWithNeitherANameNorAGuardIsRefused) {
+  GuardedSlots g;
+  g.cluster.recording = true;
+  const auto out = g.run({g.part(0, {bytes("k")}), g.part(1, {})});
+  EXPECT_FALSE(out.committed);
+  EXPECT_EQ(out.refused_part, 1u) << out.why;
+  EXPECT_TRUE(g.cluster.crossed.empty());
 }
 
 // Each guards what the other writes: never both, as each read the other's name as it was; and one of them does
