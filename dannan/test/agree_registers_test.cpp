@@ -1869,6 +1869,57 @@ TEST(CallDeadline, AOneRoundChangeThatRunsPastItIsNotSent) {
   proposing.expect_ended_at_the_deadline(false);
 }
 
+// A round cut short costs that round, never the change (the 64 MiB stall, 2026-12-15): a one-round change whose accepts
+// come back unanswered, the caller's watch having cut them, is made again at once, the full way, well before its deadline.
+TEST(CallDeadline, AOneRoundChangeWhoseAcceptsAreCutIsMadeAgainAtOnce) {
+  Proposing proposing(20000ms);
+  proposing.promise();
+  for (const size_t i : {3u, 4u}) proposing.answer(i, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  ASSERT_TRUE(proposing.out->committed) << proposing.out->why;
+  proposing.change(20000ms);
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 3u) << "the change takes the one round";
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 6u);
+  proposing.answer(6, encode(AcceptAnswer{}));
+  for (const size_t i : {7u, 8u}) proposing.refuse(i, false);
+  EXPECT_FALSE(proposing.out) << (proposing.out ? proposing.out->why : std::string());
+  EXPECT_EQ(proposing.count(net::message::agree_prepare), 6u) << "made again the full way, at once";
+}
+
+// The same with the proposer in the set and one other, as the 64 MiB stall ran: the other's accept cut, the change is made
+// again at once.
+TEST(CallDeadline, AnAcceptCutOnATwoNodeSetIsMadeAgainAtOnce) {
+  Alone alone(ReplicaSet::of({node(1), node(2)}, 0), true);
+  std::optional<Outcome> out;
+  const auto change = [&] {
+    out.reset();
+    alone.agreement.change(
+        "alone", 0, {numbered(0)}, {node(1), node(2)}, 0, [](std::span<const std::optional<Bytes>>) { return Changed{{reply("v")}, {}}; }, {}, 20000ms,
+        alone.io.get_executor(), [&](Outcome outcome) { out = std::move(outcome); });
+    alone.settle();
+  };
+  const auto answer_remote = [&](net::MessageType type, std::optional<net::Bytes> with) {
+    for (auto& each : alone.asked)
+      if (each.type == type && each.done) {
+        std::exchange(each.done, {})(std::move(with), with ? Unanswered{} : Unanswered{"RPC made no progress for 250 ms; cancelled for retry", false});
+        alone.settle();
+        return true;
+      }
+    return false;
+  };
+  change();
+  ASSERT_TRUE(answer_remote(net::message::agree_prepare, encode(PrepareAnswer{{}, {}, {}, {}, {NameState{}}})));
+  ASSERT_TRUE(answer_remote(net::message::agree_accept, encode(AcceptAnswer{})));
+  ASSERT_TRUE(out);
+  ASSERT_TRUE(out->committed) << out->why;
+  change();
+  const auto prepares = alone.count(net::message::agree_prepare);
+  ASSERT_TRUE(answer_remote(net::message::agree_accept, std::nullopt));
+  EXPECT_FALSE(out) << (out ? out->why : std::string());
+  if (alone.count(net::message::agree_prepare) == prepares && !alone.waiting.empty()) alone.wake();
+  EXPECT_GT(alone.count(net::message::agree_prepare), prepares) << "made again the full way, before its deadline";
+}
+
 // The accepts already sent may have been taken, so the outcome is unknown.
 TEST(CallDeadline, AnAcceptAskedForWholePastItIsNotSentAgain) {
   Proposing proposing(5000ms);
