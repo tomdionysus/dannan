@@ -4,6 +4,73 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## B: the applied window's release, batch and grouped format, and the done guarantee, in 0.16.0 (2026-12-15, squashed from feature/applied-window)
+
+Mimir's ask B, design TODO/2026-12-13-0.16.0-design.md section 6 with rulings 1-9. `AppliedWindow::release(issuer,
+open)` forgets an issuer's ids below its lowest open counter, a retry told `Noted::released`; `note_all` notes a batch
+all or none, telling `{noted, index}`; format 3 (`AppliedWindowBounds::encoding = WindowEncoding::v3`) groups ids by
+issuer at 16 bytes and the reply each, format 2 stays the default and refuses `release`; `decode_count` bounds what a
+peer's value may claim; `retire`, `retire_departed(roster)` and `issuers()` drop old issuers. The done guarantee on
+`change()` and `transact()`: once done is posted, no accept of the change reaches a majority after a later change of
+the same name by the same node has committed (the proposer sends nothing after done, take_last drops the
+reservation, a restart's ballot carries its epoch, the fast accept checks its promise). Docs: the guide's "Told
+unknown, and applying once", CHANGELOG, upgrading.md, the headers.
+
+Reds, each a tree copy with one break: the acceptor taking an accept below its promise failed the four DoneGuarantee
+tests; take_last keeping the reservation failed AReservationUsedByAChangeToldUnknownIsNotUsedAgain; the fast accept's
+promise check failed FastPath.IsRefusedWhereItsReservationIsNotThePromise alone (no whole run reaches it past the
+other guards); the after-done stop, removed with the deadline stop that also covers it, failed
+NothingOfAChangeIsSentAfterItsDone and AnAcceptAskedForWholePastItIsNotSentAgain. Mimir's pinning test
+AValueLessChangeCommittedWithNoAcceptSettlesNothing is red against the acceptor break and green on B.
+
+Gate, develop 2480f1dd merged, on the second build machine: release build clean, dannan_tests 2322/2322, the docs
+build with warnings as errors clean (two fixes: the batch structs' members documented, a guide link). `tools/ci.sh
+check` clean.
+
+
+## A write's idle bound tested over a memory link the test drives (2026-12-15, develop 2480f1dd, squashed from feature/write-idle-test)
+
+Finding (c), hosted run 49452680935's asan x86-64: HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle waited only
+until the write's bound was armed, but every write completion is progress (http/server.cpp:378), so the kernel taking
+bytes after the clock moved pushed the bound on. A test defect; the server misses no end. The test now runs over
+`StreamListener::inject`'s 64 KiB memory link: eight 400 ms steps each take a link's worth, then the write must end
+no sooner than an idle after the last take. Red: with that progress() removed it is cut at step 4, every time.
+Green 3/3 beside its neighbours; gate on a build machine: release build, dannan_tests 2297/2297.
+
+## Wire 4: a message's first fragment tells its total; an old-wire join yields the strand, in 0.16.0 (2026-12-15, develop 468c7419, squashed from feature/fragment-total)
+
+The 64 MiB tsan stall (Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget): the peer joined a whole large message in
+one step on the session's read strand, with no progress noted, so the caller's round went silent and cancelled. At
+wire 4 (the handshake now offers 3..4) the first fragment of a message of more than one seals its u64 total ahead of
+its payload; the assembler takes one buffer of the total at once, copies each piece in and gives it back as it
+arrives, holds what arrives to the total, and charges the total to the incomplete budget from the first fragment. At
+wire 3 (a 0.15.x peer) a message whole on the wire waits in MessageAssembler::_joining and Session::join_step joins one
+fragment per strand turn, noting progress for its own call; a waiting message can be promoted, discarded or cleared.
+Decision: yield the strand rather than a join thread (no new port, no hand-off of the pieces). Tests: channel,
+outbound, assembler (joined a fragment a call, discard and clear mid-join, promoted while waiting), session
+(ALargeMessageCrossesInFragmentsAtWireThree; AWireThreeJoinLeavesTheStrandBetweenItsFragments on a one-thread io
+context). Red, deterministic: the old code served the large message before the small request queued behind it
+({65536, 10}); promote() not reaching the waiting messages failed the promotion test. The green run first caught two
+test pieces under the pool's floor and that promote() gap. Gate on a build machine: release build, dannan_tests
+2297/2297. Docs: channel.h, upgrading.md (wire version 4), CHANGELOG.
+
+## A value fetched in pieces from one store load, one version at a time, in 0.16.0 (2026-12-15, develop d2f76d5f, squashed from feature/accept-cut-retry)
+
+- Defect 2: a fetch reloaded the whole value per piece (64 MiB: 4 GiB copied), so a cut large accept could not
+  finish its retry's fetch. AcceptorStore::value takes (offset, length) and may answer a range, a part or the whole;
+  what lies past the piece is kept for the fetch (Space::Kept) within fetch_keep_bytes and fetch_keep. Each piece
+  carries its version's summary (asked only of a node advertising summaries_advert), and a summary change restarts
+  the fetch from the first piece. MemoryStore answers the range; max_value moved to caspaxos.h.
+- Option A (the coordinating session's decision): a restarted fetch sends FetchMessage::Restart {total, wait_ms}
+  after the summaries flag; the holder charges what is past fetch_keep_bytes to the retained-memory ledger
+  (MemoryOwner::fetch_kept, foreground) before loading whole, waits no longer than wait_ms, refuses at once what the
+  ledger can never hold, keeps the copy with its leases and tops up if the value grew; leases go back with the copy.
+  The fetcher names the last refusal in its reason. Agreement's constructor takes the ledger (node passes its own).
+- Proof: red first on a build machine with the tests and not the code: the seven FetchRestart tests failed (16
+  beginnings against a bound of 2, no refusal, nothing charged), the wire test passed. Green: the fetch filter 64/64.
+  Gate: develop ad15bafe merged, release build with warnings as errors, dannan_tests 2285/2285. Hosted CI on develop
+  runs the sanitizers. Docs: upgrading.md (the value's range, the restart's kept copy), CHANGELOG.
+
 ## The guarded change: a change that commits only while its guards are unchanged, in 0.16.0 (2026-12-15, squashed from feature/guarded-change)
 
 - Mimir's ask A, as accepted (design TODO/2026-12-13-0.16.0-design.md section 5). The core (caspaxos.h/.cpp,

@@ -110,6 +110,37 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
 - Every replica of the slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
   space does; otherwise the call is refused before anything is sent, so an older replica never ignores a guard.
 
+## Told unknown, and applying once
+
+A change told `unknown` may yet commit: its accept may be held somewhere and taken later. What bounds that
+(0.16.0, on `change()` and `transact()`): **once a change's done is posted, no accept of it reaches a majority
+after a later change of the same name, proposed by the same node, has committed.** After done the proposer sends
+nothing more of it; the later change's ballot is above the first's; and its prepare raised a majority's promise
+above that ballot, which every majority meets. So a node that is told unknown, and then commits a change or a
+strict read of the name (`Registers::read`, `Agreement::read`), knows the first is settled: in what it read, or
+never.
+
+- It is per node. A later change from another node may carry a lower ballot, and says nothing of it.
+- A value-less change (`change_deltas`) that makes no delta, its majority all answering one base, commits with
+  no accept and settles nothing: a later reader may still adopt the first. Settle with a strict read.
+- A restart is covered: the ballot carries the node's epoch, and the fast path is not kept across one.
+
+To apply an operation once, whatever its retries, keep a dannan::agree::AppliedWindow inside the value: the
+change function looks the operation's id up and answers its first reply, or notes it with its reply and
+changes the value. The window is bounded by count and a horizon, and refuses what it cannot judge rather than
+apply twice. In 0.16.0:
+
+- `release(issuer, open)` forgets an issuer's ids below `open`, its lowest counter still open on that name,
+  so a window need not hold every finished id until the horizon. A retry of one is told `Noted::released`.
+  It rests on the guarantee above: the release is itself a later change from the issuer's node.
+- `note_all(batch, now)` notes a batch all or none.
+- Format 3 groups ids by issuer, 16 bytes and the reply per id, against format 2's 48. It is chosen per window
+  by `AppliedWindowBounds::encoding`; format 2 stays the default, and `release` needs format 3. Turn it on
+  only once no node is on 0.15.x, which cannot read it (docs/upgrading.md).
+- A restart leaves its old issuer behind, dropped once it holds nothing. A node gone for good is dropped by
+  `retire_departed(roster)` at each window's next change; Dannan never reads a hosted value, so it cannot.
+- An id is retried only by the process that issued it.
+
 ## Values that are not registers
 
 A system that keeps its own rows takes the steps itself. `Agreement::txn_begin` writes the record and gives
@@ -147,6 +178,7 @@ by some hundred bytes for each transaction cleared while a replica was away.
 ## Where to read on
 
 - dannan::agree::Registers: change, read, forget, transact.
+- dannan::agree::AppliedWindow: find, note, note_all, release, retire_departed.
 - dannan::agree::Agreement: transact, txn_begin, txn_finish, txn_state, txn_sweep.
 - [Founding and agreement](founding.md): the slots and sets beneath.
 - TODO/2026-11-29-atomic-commit.md: the design, and what proves it.

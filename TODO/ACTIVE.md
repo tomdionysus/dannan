@@ -40,16 +40,23 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **Landed 2026-12-15: A, the guarded change** (squashed onto develop from feature/guarded-change, COMPLETED.md).
-- **Landed 2026-12-15: the idle-stream test fix** (develop 4b22a6f9, COMPLETED.md). Hosted CI run 49432650682 on it,
-  tsan included, was running when this was written: check it, and tell the coordinating session its result.
+- **Landed 2026-12-15 on develop, each in COMPLETED.md:** A, the guarded change; the idle-stream test fix
+  (4b22a6f9); the guard-name fix (bd31360c); findings (a) and (b) (18cc17a5, ad15bafe); defect 2 with option A
+  (d2f76d5f, gate 2285/2285); **the join fix, wire 4** (468c7419, squashed from `feature/fragment-total`, gate
+  2297/2297), which ends the 64 MiB stall; finding (c), the write-idle test over a memory link (2480f1dd, gate
+  2297/2297); **B, the applied window's release, batch and grouped format and the done guarantee** (squashed from
+  `feature/applied-window`, gate 2322/2322 and the docs). Counts sent to the coordinating session.
+- **Waiting on the coordinating session:** its answer on the red-form finding (two of B's named breaks are covered by
+  a second guard; shown by removing both, or at the level where one stands alone).
+- **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
+  finish before its deadline on a Pi without tsan, and the times; which live systems reach it). Found so far: Mimir's
+  value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
+  Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. Watch develop's hosted CI on A's squash (COMPLETED.md); tell the coordinating session.
-  2. B: AppliedWindow release and note_all; the caller's encoding; the done-then-later-commit guarantee, forced test.
-  3. C: transact's fn is never called after done or the facade's destruction.
-  4. The orphan notice and transaction notice fields, in one squash.
-  5. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
-  6. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
+  1. C: transact's fn is never called after done or the facade's destruction.
+  2. The orphan notice and transaction notice fields, in one squash.
+  3. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  4. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
 - **Waiting on the maintainer:** the "message too large told as silence" proposal, and D12. Tir Admin is paused.
@@ -592,6 +599,72 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A red against a named break that a second guard also covers removes both, or is shown at the level where it
+  stands alone** (2026-12-15, B): a single-line break that leaves the property held by another check proves nothing.
+  The fast accept's promise check is shown at the acceptor (FastPath.IsRefusedWhereItsReservationIsNotThePromise);
+  the after-done stop with its deadline stop beside it. Both guards stay. Sent to the coordinating session.
+
+- **2026-12-15: an old-wire join yields its strand a fragment at a time (Dannan, within the ruling below).** "Off the
+  read strand" is met with no new thread or executor: the session joins one piece per strand turn, so other requests
+  and reads run between pieces and each piece is progress. Why: a worker thread would need a new port and a hand-off
+  of the pieces' ownership, for no gain over yielding; a piece is a fragment, the cost the ruling sets.
+
+- **2026-12-15: option A's mechanics (Dannan, within the coordinating session's decision below).** The restart rides
+  as a trailing field after the summaries flag: a restart implies summaries, which are unreleased 0.16.0, so no new
+  advert is needed. The holder charges the ledger before it loads, from the told total, so a wait never holds bytes
+  the ledger does not count; a value grown since tops up with try_acquire, and without room is not kept. The wait
+  runs outside the space's serial queue, so other fetches go on; the charge is WorkClass::foreground; with no ledger
+  (a program's own Agreement) nothing is charged and the copy is kept anyway. The holder's wait is covered against
+  the fetcher's round by the session's progress reports (every 100 ms for up to 60 s), so no new frame is needed.
+
+- **2026-12-15: a restarted fetch asks its holder for one version whole (option A, the coordinating session).** Under
+  a merge write per piece, a ranged store, or a whole-value store over what is left of fetch_keep_bytes, tags every piece
+  with its current version and the fetch restarts until its deadline. So a restart asks for the value from one load,
+  kept for the fetch even past fetch_keep_bytes, the excess charged to the retained-memory ledger: completion within two
+  attempts. Conditions: the ledger wait ends at the fetch's deadline with a reason naming it; a value the holder can never
+  hold is refused at once with its reason; stepped tests, red first, for a ranged store and an over-budget whole store
+  committing within two attempts, the over-capacity refusal, the wait's timeout, and the copy released with its bytes
+  back to the ledger; upgrading.md or the hosting doc says a restarted fetch may hold one whole value past
+  fetch_keep_bytes under the ledger. Rejected: a snapshot contract on the store (live only for stores that keep
+  versions); one whole message (a cancel would cost the whole value, not one round).
+
+- **2026-12-15: a told total counts against the incomplete-reassembly budget from its first fragment.** The buffer for
+  the whole message is taken then, so that is when the memory is held; counting only what has arrived would let a
+  peer's first fragments reserve far past the budget. The ledger is still charged per fragment as bytes arrive.
+
+- **Defect 2: no own-accept skip; the fetch serves one version within a bound** (the coordinating session, 2026-12-15,
+  on Dannan's finding). A retry that finds its own last accept newest still fetches it: a merge write outside
+  agreement changes a value and keeps its ballot, so the run's copy may lack it, and skipping would lose data. The
+  own-acceptor fetch is local and, with the kept copy, linear. Conditions on the kept copy: every piece of a fetch
+  is from one version (the summary on each piece, the fetcher restarting on a change), and the kept bytes are
+  bounded per space in Tuning. The 0.15.x candidate is the internal kept copy under the same conditions.
+
+- **Defect 2's fix and the join (the coordinating session, 2026-12-15).** Both fetch fixes in 0.16.0: the ranged
+  AcceptorStore::value with a default kept once per fetch (the root fix: a piece costs one piece), and no fetch
+  back of the run's own last accept (a useless round trip); neither replaces the other. 0.15.x gets the internal
+  half as a patch candidate, as it is a liveness fault with no data exposed. The join: the total size goes in the
+  first fragment behind a negotiated wire version, appended into a reserved buffer; for a peer on the old wire the
+  join moves off the read strand with progress per chunk, and upgrading.md states what a 0.16 node does with a 0.15
+  peer. Both paths tested: no cut, and the strand serves another request during a large assembly. Why: the frame
+  header has no room for a total (an unknown flag is refused), and without one a growing buffer repeats the step.
+
+- **The 64 MiB stall's fixes (the coordinating session, 2026-12-15).** A cut round must cost one round, never the
+  change: defect 2 is fixed first. The whole-message join is removed, not reported around: assembly appends each
+  fragment as it arrives (or, failing that, runs off the read strand with progress per chunk), because a 266 ms join
+  on the read strand blocks every request on the session.
+- **GCC 14's false -Wstringop-overread on sets of names (the coordinating session, 2026-12-15).** Fixed by ordering
+  the set with NameBefore (wire.h), not by a pragma, a dropped warning or a pairwise scan (max_names is 4096, so a
+  scan is quadratic per call). The commit cites the meta-bug, GCC 97048, since no report matches the exact form. The
+  squash lands after the whole suite passes on the branch merged with develop's tip, and the hosted run on the new
+  develop id must show release x86-64 green.
+- **B, the second format refuses what it cannot carry (this session, 2026-12-15; to tell the coordinating session).** Encoding a window under v2 while any issuer's watermark is nonzero is a logic_error, as release() under v2 is. Reason: v2 has no field for a watermark, so writing it would silently drop the released range and let a released id be taken as new, applied twice; a window reaches that state only by a v3 decode or release, both caller errors under v2.
+- **B, AppliedWindow (the coordinating session and Mimir, 2026-12-15; design section 6).** `open` is the issuer's
+  lowest open counter for the window's name; a released id's note is `Noted::released` (taking it as new applies it
+  twice); release() under v2 is a logic_error, and v3 is per window, turned on only once no 0.15 node remains; both
+  reds for the guarantee; the guarantee is per node and says so; an old epoch's empty group is reaped once a later
+  group of the same node exists, and retire(issuer) drops a departed node's, its held ids into the spans. Reason:
+  each keeps the window from applying an operation twice while keeping it bounded across restarts.
 
 - **2026-12-15, the guard bound and forgotten names (the coordinating session, in the multi-slot guard item).**
   - A guard list over the bound is refused at the call with an invalid_argument naming Dannan, the bound and the
