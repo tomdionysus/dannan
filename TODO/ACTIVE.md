@@ -58,10 +58,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   progress tick is armed only after it (session.cpp:230-231). At the round's silence (first_round 250 ms) the
   caller's watch cancels (client.cpp:134-154); the handler itself takes 4 ms. **Defect 2, first:** after that one
   cancel the accept is never sent again in the 16 s left, on a healthy session; the change ends at its 20 s deadline
-  ("not committed within the deadline", from arm_watch). Being traced: send_accept_to (agreement.cpp:1289, deadline
-  left(), silence round()) answers a cut call as no answer, which should reach settle_or_retry (1380) and retry
-  (1418); suspect the cancelled call's done is never called (client.cpp:840-843 Watchdog cancel to
-  Session::cancel, session.cpp:394), so `outstanding` never reaches 0. Then (rulings, the coordinating session):
+  ("not committed within the deadline", from arm_watch). Being traced on `feature/accept-cut-retry` (pushed): the
+  cancelled call's done IS called (Session::cancel, session.cpp:394-410, posts "RPC cancelled"), so that suspect is
+  ruled out. Two proposer-level tests there (CallDeadline.AOneRoundChangeWhoseAcceptsAreCutIsMadeAgainAtOnce,
+  AnAcceptCutOnATwoNodeSetIsMadeAgainAtOnce) pass on develop: the Agreement alone retries a cut accept, so the
+  fault is below it or in what the node's real send path does (the outbound budget while 64 MiB is held, the
+  session's cancel_transfer, the client's watch). Next: agreement and client DIAG logs in the scratch tsan tree,
+  one forced failing run (the round lowered there only), then the red test at the level the logs name. Then (rulings, the coordinating session):
   defect 2's test and fix; tell them at once whether 0.15.x has a cut or timed-out round that does not retry before
   the call's deadline (a patch candidate for the maintainer). **The join's fix (ruled):** no whole-message join step:
   assemble as fragments arrive, appending each into the reserved buffer, so the last fragment costs one fragment and
