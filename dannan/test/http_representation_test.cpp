@@ -598,7 +598,7 @@ TEST(HttpRepresentation, EachReadHasItsOwnDeadline) {
   EXPECT_EQ(got.response.body(), pattern(4000));
 }
 
-// The handler bound does not run during a read with a deadline, which may be the longer, and runs again after it.
+// The handler bound does not run during a read with a deadline, which may be the longer.
 TEST(HttpRepresentation, AReadsDeadlineMayBeLongerThanTheHandlerBound) {
   auto held = std::make_shared<Held>();
   ServeOptions options;
@@ -615,6 +615,29 @@ TEST(HttpRepresentation, AReadsDeadlineMayBeLongerThanTheHandlerBound) {
   const auto got = client.answer();
   ASSERT_FALSE(got.error) << got.error.message();
   EXPECT_EQ(got.response.body(), "abc");
+}
+
+// It runs again for the connection's next request.
+TEST(HttpRepresentation, TheHandlerBoundRunsAgainForTheNextRequest) {
+  auto held = std::make_shared<Held>();
+  auto calls = std::make_shared<std::atomic<int>>(0);
+  const auto prompt = std::make_shared<ScriptedSource>("first");
+  const auto silent = std::make_shared<ScriptedSource>("abc", Held::at(0, held));
+  ServeOptions timed;
+  timed.read_deadline = 10s;
+  RouteOptions bounds;
+  bounds.handler_idle = 1s;
+  Serving serving(Handler([=](std::shared_ptr<Exchange> exchange) {
+                    if (calls->fetch_add(1) == 0) return exchange->serve(of(prompt), timed);
+                    exchange->serve(of(silent));
+                  }),
+                  bounds);
+  Client client(serving);
+  EXPECT_EQ(client.ask("GET").response.body(), "first");
+  client.send("GET");
+  ASSERT_EQ(held->taken.get_future().wait_for(10s), std::future_status::ready);
+  serving.time.advance(1s);
+  EXPECT_EQ(client.answer().error, bhttp::error::end_of_stream);
 }
 
 // With no read deadline the handler bound alone governs, and closes the connection unanswered.
