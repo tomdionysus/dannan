@@ -45,7 +45,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **ClassWaits FIFO**, `feature/class-waits-fifo` (worktree build/wt-develop; code e7ffc85a; Decisions 2026-12-15): its
-     full gate is running (build/gate-fifo.log, claim `gate-c`). The filter run (39/39) and both red trees were as they
+     full gate has compiled and its tests are running (build/gate-fifo.log, claim `gate-c`). The filter run (39/39) and both red trees were as they
      should be. Then: squash onto develop, COMPLETED.md, and the develop id and counts to the coordinating session, who
      relays them to Dagda (it drops OrderedWaits at its 0.16 repin).
      **Option A progress frames**, `feature/progress-frames` (worktree build/wt-progress, 1a4e9f50): all the code, docs and
@@ -61,7 +61,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - the 64 MiB test on hosted TSan, once; the full gate; the squash. COMPLETED.md records that node_test.cpp's
        AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and what replaced it.
      **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, from feature/progress-frames):
-     code, docs and seven StandingRefusal tests written, `ci.sh check` 0, never compiled. No split was needed: every 400
+     code, docs and seven StandingRefusal tests written, `ci.sh check` 0. Its first compile is running with the
+     progress-frames filter and that branch's newest test in the same run (build/standing-green.log, claim `standing`). No split was needed: every 400
      of the agreement layer is of the request's content, and a frame that cannot be read ends its session with no reply.
      A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Left: green on
      `StandingRefusal.*:TooLarge.*:Registers.*`; red with build/red-standing (413 alone stands); the gate; the squash.
@@ -70,7 +71,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      two stamp-order tests on `feature/multi-slot-guards` (worktree build/wt-guards, from feature/standing-400), and tell
      the coordinating session the result before anything else, since the overwrite would be a fault in 0.15.0. If the
      overwrite is red on 0.15.0's own code too, list which consumers compare commit stamps or read snapshots by them; the
-     coordinating session takes it to the maintainer as a 0.15.x patch question. The per-slot floor is accepted.
+     coordinating session takes it to the maintainer as a 0.15.x patch question. The per-slot floor is accepted. Read
+     2026-12-15 for `commit_stamp`, `txn_*`, the Txn types and `transact(` in source: none at Mimir's and Ilmarinen's
+     develop, nor in Manannan's or Lir's checked-out trees. Dagda's develop could not be searched (the index answered
+     nothing for it), so its session was asked.
   3. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
@@ -776,6 +780,12 @@ once they are on apt.
 - **2026-12-15, `answer_work` is removed before it is released** (this session, following the moved-only ruling): it
   bounded how long a held request was told, because telling did not mean moving. Now only movement is told, so a wedged
   handler is cut at its round by itself, and the bound would only cut work that does move at 60 s.
+- **2026-12-15, commit stamps and guards** (the coordinating session; the design's section 5a):
+  - Each slot keeps one durable stamp floor that only rises, in 0.16.0, with an advert and the wire and store change. Reason:
+    a history that no serial order allows is a fault to mend, not a limit to document; one floor per slot needs no dropping.
+    The docs are to say that stamps may be a little higher than need be.
+  - Of two transactions that guard each other's writes the older wins, and the younger is told guard_held. Reason: with
+    both failing, retries could fail together for ever.
 - **2026-12-15, the standing 400, as written** (this session, within the ruling under "the guard bound and forgotten names"):
   - The rule is one function, `agree::refused_by`: 413, or 400 with the code `invalid_request`. Every other refusal is of the
     moment. Reason: the node, the simulator and a hosted system's own transport must say the same.
