@@ -45,7 +45,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   tsan included, was running when this was written: check it, and tell the coordinating session its result.
 - **Next, in order:**
   1. Watch develop's hosted CI on A's squash (COMPLETED.md); tell the coordinating session.
-  2. B: AppliedWindow release and note_all; the caller's encoding; the done-then-later-commit guarantee, forced test.
+  2. **B, in progress on `feature/applied-window`** (design: TODO/2026-12-13-0.16.0-design.md section 6, with its
+     rulings, all accepted by the coordinating session and Mimir). Code not started; tests being written in
+     agree_registers_test.cpp after the first-format tests. **Open, to answer the coordinating session (from Mimir),
+     each with a test:** (a) a strict Registers::read as the later act; (b) whether "the same node" covers a later
+     durability epoch (next_ballot, agreement.cpp:513, is only above what this process made or heard; the argument
+     that holds anyway: c1's accept was sent only after a majority promised b1, so any later prepare meets it and
+     goes above); (c) the fast path: c1 on a reserved ballot (caspaxos.h:234, agreement.cpp:1259, accept.reserve)
+     has no prepare of its own, so the proof must cover the reservation or the guarantee exclude it in plain words;
+     (d) "the lowest counter of this issuer still open for this window's name", tested with a slow operation on
+     another name; who calls retire(issuer): wired into the roster removal, tested, or stated on the removal path;
+     the bound stated: at most one empty group per live node id per window, plus groups holding ids. Waiting on
+     Mimir: whether any path retries an id from another process.
   3. C: transact's fn is never called after done or the facade's destruction.
   4. The orphan notice and transaction notice fields, in one squash.
   5. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
@@ -592,6 +603,13 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **B, AppliedWindow (the coordinating session and Mimir, 2026-12-15; design section 6).** `open` is the issuer's
+  lowest open counter for the window's name; a released id's note is `Noted::released` (taking it as new applies it
+  twice); release() under v2 is a logic_error, and v3 is per window, turned on only once no 0.15 node remains; both
+  reds for the guarantee; the guarantee is per node and says so; an old epoch's empty group is reaped once a later
+  group of the same node exists, and retire(issuer) drops a departed node's, its held ids into the spans. Reason:
+  each keeps the window from applying an operation twice while keeping it bounded across restarts.
 
 - **2026-12-15, the guard bound and forgotten names (the coordinating session, in the multi-slot guard item).**
   - A guard list over the bound is refused at the call with an invalid_argument naming Dannan, the bound and the
