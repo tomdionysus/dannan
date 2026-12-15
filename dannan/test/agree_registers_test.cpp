@@ -2165,10 +2165,18 @@ struct MovingLarge {
 // Joining nodes that can never be sent what the slot holds: the old set takes nothing of the move and serves on.
 TEST(TooLarge, AMoveItsJoiningNodesCannotBeSentIsBegunNowhere) {
   MovingLarge moving;
+  // The value's commit reserved its writer's next ballot, which refuses the mover's first, made since its restart: the
+  // accept is the second's.
+  const auto held = moving.cluster.store(0).state(0, numbered(0));
+  ASSERT_TRUE(held);
+  ASSERT_EQ(held->promised.counter, 2u);
+  const auto began = moving.world.now_ms();
   const auto out = moving.move({3, 4, 5});
   EXPECT_FALSE(out.committed);
   EXPECT_FALSE(out.unknown);
-  EXPECT_EQ(out.attempts, 1u);
+  EXPECT_EQ(out.attempts, 2u);
+  EXPECT_EQ(out.ballot.counter, 3u);
+  EXPECT_LT(moving.world.now_ms() - began, 1000u) << "ended with its reason, not at its deadline";
   EXPECT_NE(out.why.find("may take 20000"), std::string::npos) << out.why;
   for (const size_t i : {size_t{0}, size_t{1}, size_t{2}}) {
     const auto record = moving.cluster.store(i).slot(0);
@@ -2181,7 +2189,8 @@ TEST(TooLarge, AMoveItsJoiningNodesCannotBeSentIsBegunNowhere) {
 // One joining node that cannot be sent it leaves the new set a majority that holds it already: the move is made.
 TEST(TooLarge, AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers) {
   MovingLarge moving;
-  const auto out = moving.move({0, 1, 4});
+  // The mover takes it from itself and node 0 holds it: two of the new three, and node 4 never can.
+  const auto out = moving.move({0, 3, 4});
   EXPECT_TRUE(out.committed) << out.why;
 }
 
