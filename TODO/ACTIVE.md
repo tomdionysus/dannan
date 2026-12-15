@@ -617,22 +617,23 @@ once they are on apt.
   while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
   `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
   below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
-  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), written, its docs too (guide, upgrading, changelog), the first build running: `SlotState::stamp_floor`;
-  `raise_stamp` on Prepare and Accept (optional; 0 asks alone); `stamp_floor` on both answers, only when asked, as a 0.15.0
-  node refuses trailing bytes; `Attempt::raise_stamp()` and `stamp_floor()`; tests AgreementStampFloor.* and two in
-  AgreementWire. The accept's answer is what a lock relies on: an accept that raised the floor and a later one share an
-  acceptor, even where the later prepare came before the raise. A check is a prepare, never a bare read, so that a transfer
-  cannot pass it by. Next: build it and prove the tests on broken copies (no floor on a resent accept; the transfer not
-  carrying the highest; the prepare not raising). Written since at 5b6c30eb, also never built:
-  `AcceptorStore::keeps_stamp_floor()` (default no, MemoryStore yes); `Agreement::stamps_advert`; a `raise` through
-  any_change_on, change_followed and Run (0 asks alone), told in `Outcome::stamp_floor`; `Changed::stamp`, for the guarded
-  commit, whose stamp is worked out in the change. Locks ask, resolves (the owner's and a finisher's) raise to the commit
-  stamp, decide commits above the highest floor told. A guarded transaction is refused while a store of the home set keeps
-  none, at the start and before the accept; any other goes on without the floor. The raise is a run's and not only the
-  change's, because a retry that finds its own accept in its bases does not make the change again.
-  Next after the build: GuardedTransaction.* (two were red, two are new) and their broken copies (a resolve that does not
-  raise; a finisher that does not; a commit that does not); a lost floor and recover(); a hosted system's slots, whose
-  resolver raises nothing yet; the guide, LLMS.yaml and the changelog; then guards on several slots (5a).
+  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), at 27672fac. Written there: the floor in the
+  acceptor, the wire, the store's say and its advert; locks ask, resolves and finishers raise, a guarded commit raises, and a
+  transaction commits above the highest told; `catch_up` and so `recover()` bring a lost floor back, with a test
+  (ANodeThatLostItsDiskRecoversTheStampFloor); the simulated store says it keeps the floor, without which every guarded
+  transaction test would be refused; the docs (guide, upgrading, changelog). Built so far: only the acceptor, the wire and the
+  store's say, that run not yet ended. The floor's wiring through transactions and the recovery are unbuilt.
+  Next, in order:
+  1. A hosted system that lays its own intents: a trailing optional raise on both public `change()` forms and on
+     `change_deltas()`, passed to any_change_on, guarded_on and the deltas' Run, with `Changed::stamp` and
+     `Outcome::stamp_floor` stated in the header; a test of two stepwise transactions, and the guide's words.
+  2. Build the tip; run `AgreementStampFloor.*:Agree*:Guarded*:*Transaction*:*MemoryStore*:Registers*:Recovery*`.
+  3. Broken copies, each seen red: no floor on a resent accept; a transfer not carrying the highest; a prepare not raising;
+     a resolve that does not raise; a finisher that does not; a guarded commit that does not; a recovery that does not.
+  4. LLMS.yaml; then guards on several slots (5a).
+  **Decided: a hosted system raises and asks in its own change** (2026-12-15). Its slots may be ones this node does not serve, so
+  Dannan cannot raise them itself; a round of Dannan's own per slot would also cost every commit a trip. Its lock's change
+  already goes to the slot's replicas, `Transaction::commit` already takes `after`, and the two meet at no extra cost.
   **Open:** a slot moved to nodes whose stores say no loses its floor, and their yes after an upgrade would start from 0.
   Leaning: a move carries the floor only where every node of both sets says yes, so refuse a move that would drop a floor
   in use. To settle before the tag.
