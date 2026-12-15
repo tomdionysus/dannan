@@ -12,9 +12,11 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <atomic>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
@@ -153,6 +155,21 @@ struct Client {
     }
     if (*got) ADD_FAILURE() << "the answer could not be read: " << got->message();
     return parser.release();
+  }
+  // Reads `bytes` raw bytes; false when the connection ends first, or after ten seconds, a bound on a hang.
+  bool take(size_t bytes) {
+    std::string into(bytes, '\0');
+    std::optional<boost::system::error_code> got;
+    asio::async_read(socket, asio::buffer(into), [&](boost::system::error_code error, size_t) { got.emplace(error); });
+    io.restart();
+    io.run_until(std::chrono::steady_clock::now() + 10s);
+    if (!got) {
+      socket.cancel();
+      io.restart();
+      io.run();
+      return false;
+    }
+    return !*got;
   }
   // Reads raw bytes until `text` has come `count` times; false when the connection ends first, or after
   // ten seconds, a bound on a hang and never a proof.
@@ -740,10 +757,27 @@ TEST(AdminApi, AWriteRightAfterBeginWaitsForTheHead) {
 // More than a loopback connection's buffers hold, so the write cannot finish while the client reads nothing.
 const size_t past_the_buffers = 64 * 1024 * 1024;
 
+// Moves the clock a stream route's idle bound at a time until the write is told. The bound runs from the
+// write's last progress, which may come after a move while the buffers fill (hosted run 49396580039, TSan):
+// the wait fired then finds it and watches again from it, and the next move ends it. The buffers hold a
+// bounded amount, so the progress ends.
+void move_until_told(test::SteppedTime& time, const std::atomic<int>& told) {
+  while (told.load() < 0) {
+    const auto rearmed = time.watched() + 1;
+    time.advance(59'999ms);
+    time.advance(1ms);
+    ASSERT_TRUE(time.await_watched_or(
+        rearmed, [&] { return told.load() >= 0; }, 10s))
+        << "the write was neither told nor its bound armed again within ten seconds";
+  }
+}
+
 TEST(AdminApi, AStreamWhoseClientTakesNothingEndsAtItsIdle) {
   std::promise<std::shared_ptr<Call>> held;
   std::promise<void> issued;
-  std::promise<bool> told;
+  // -1 until the write is told; declared before the server, which may tell a write as it goes.
+  std::atomic<int> told{-1};
+  std::promise<bool> after;
   size_t before = 0;
   const test::SteppedTime* served_time = nullptr;
   Served served([&](Api& api) {
@@ -752,7 +786,10 @@ TEST(AdminApi, AStreamWhoseClientTakesNothingEndsAtItsIdle) {
                      [&](const std::shared_ptr<Call>& call) {
                        // The clock's waiters before the write: it adds the core's wire bound once pending.
                        before = served_time->watchers();
-                       call->write(std::string(past_the_buffers, 'x'), [&](bool ok) { told.set_value(ok); });
+                       call->write(std::string(past_the_buffers, 'x'), [&](bool ok) {
+                         told = ok ? 1 : 0;
+                         served_time->nudge();
+                       });
                        issued.set_value();
                      }),
             stream_route());
@@ -763,12 +800,50 @@ TEST(AdminApi, AStreamWhoseClientTakesNothingEndsAtItsIdle) {
   auto call = held.get_future().get();
   ASSERT_EQ(issued.get_future().wait_for(10s), std::future_status::ready);
   ASSERT_TRUE(served.time.await_watchers(before + 1, 10s));
-  served.time.advance(59'999ms);
-  served.time.advance(1ms);
-  EXPECT_FALSE(told_within(told));
-  std::promise<bool> after;
+  move_until_told(served.time, told);
+  EXPECT_EQ(told.load(), 0);
   call->write("data: 2\n\n", [&](bool ok) { after.set_value(ok); });
   EXPECT_FALSE(told_within(after));
+}
+
+// The idle bound runs from the write's last progress, not its start: a client that takes some of it after
+// the clock moved is not ended a bound after the write began, but a bound after that progress (hosted run
+// 49396580039's hang, forced: one move of a bound after the write began tells nothing).
+TEST(AdminApi, AStreamsIdleRunsFromItsWritesLastProgress) {
+  std::promise<std::shared_ptr<Call>> held;
+  std::promise<void> issued;
+  std::atomic<int> told{-1};
+  size_t before = 0;
+  const test::SteppedTime* served_time = nullptr;
+  Served served([&](Api& api) {
+    api.add(http::Verb::get, "/api/v1/events", "lir:read",
+            streamer(held,
+                     [&](const std::shared_ptr<Call>& call) {
+                       before = served_time->watchers();
+                       call->write(std::string(past_the_buffers, 'x'), [&](bool ok) {
+                         told = ok ? 1 : 0;
+                         served_time->nudge();
+                       });
+                       issued.set_value();
+                     }),
+            stream_route());
+  });
+  served_time = &served.time;
+  Client client(served.port());
+  client.send(request("GET", "/api/v1/events", bearer("reader")));
+  auto call = held.get_future().get();
+  ASSERT_EQ(issued.get_future().wait_for(10s), std::future_status::ready);
+  ASSERT_TRUE(served.time.await_watchers(before + 1, 10s));
+  served.time.advance(30s);
+  // Half the write, more than the buffers hold: the server wrote some of it at this time.
+  ASSERT_TRUE(client.take(past_the_buffers / 2));
+  const auto rearmed = served.time.watched() + 1;
+  served.time.advance(30s);
+  // A bound after the write began: the wait finds the progress and watches again, telling nothing.
+  ASSERT_TRUE(served.time.await_watched_or(rearmed, [&] { return told.load() >= 0; }, 10s));
+  EXPECT_EQ(told.load(), -1);
+  move_until_told(served.time, told);
+  EXPECT_EQ(told.load(), 0);
 }
 
 // The stream ends after the write in flight, never across it: one write at a time on the connection.

@@ -54,6 +54,12 @@ until the service ends it, the client goes, or the credential expires (the Verdi
 and the client then reconnects. A write that the client does not take is bounded by
 `admin.stream_idle`; a stream with nothing to say is not, and sends nothing to keep itself open.
 
+The idle bound runs from the write's last progress, so it bounds a client that takes nothing, not
+one that takes slowly: a client that takes a byte within each bound keeps its stream open. Nothing
+else bounds a stream's length or rate but its credential's expiry. Pieces written while one is
+going wait in the Call, without limit: a writer that must bound what a slow client holds of it
+waits for each write's `ready` before the next, and ends the stream when they fall too far behind.
+
 ## Credentials
 
 The Verifier is a port: one credential in, a Verdict out (resolved with its principal, unresolved,
