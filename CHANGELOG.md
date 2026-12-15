@@ -238,6 +238,8 @@
   piece. A HEAD reads nothing. The first piece is read before the head goes, so a source that fails at once is answered: 503
   when it is unavailable, or late by `read_deadline`, with `retry_after` as Retry-After, and 500 for any other fault. A
   fault after that closes the connection, so a client sees a short body and never a wrong one. Each is logged WARN.
+  `ServeOptions::always` puts fields such as CORS and Vary on every answer, refusals included; a field that frames the message
+  or describes its body is refused when the `http::AnswerFields` is made.
   `http::FileSource` is a source over an open `storage::File`, read on an executor whose threads may block.
   `http::StaticSite` answers through it, and `StaticSiteOptions::blocking` names that executor. A streamed file whose first
   read fails now answers 500, or 503 when it is busy, where it closed the connection.

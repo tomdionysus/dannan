@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <boost/asio/post.hpp>
 #include <span>
+#include <stdexcept>
 #include <utility>
 
 #include "dannan/storage/file_system.h"
@@ -31,6 +32,31 @@ contract::Fault fault_of(storage::ErrorClass kind) {
 }
 
 }  // namespace
+
+AnswerFields::AnswerFields(Headers fields) : _fields(std::move(fields)) {
+  using boost::beast::http::field;
+  for (const auto& each : _fields) switch (each.name()) {
+      case field::content_length:
+      case field::content_type:
+      case field::content_encoding:
+      case field::content_range:
+      case field::transfer_encoding:
+      case field::trailer:
+      case field::te:
+      case field::connection:
+      case field::keep_alive:
+      case field::proxy_connection:
+      case field::upgrade:
+        throw std::invalid_argument(std::string(each.name_string()) + " is not a field for every answer: it frames one message or describes its body");
+      default:
+        break;
+    }
+}
+
+void AnswerFields::put(Headers& headers) const {
+  for (const auto& field : _fields) headers.erase(field.name_string());
+  for (const auto& field : _fields) headers.insert(field.name_string(), field.value());
+}
 
 FileSource::FileSource(std::unique_ptr<storage::File> file, uint64_t length, boost::asio::any_io_executor blocking)
     : _file(std::move(file)), _length(length), _blocking(std::move(blocking)) {}

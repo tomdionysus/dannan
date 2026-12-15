@@ -65,6 +65,22 @@ struct DANNAN_API Representation {
   Status status = Status::ok;
 };
 
+/// Fields for every answer, whatever its status, such as a host's CORS and Vary. Each takes the place of any of the same name.
+class DANNAN_API AnswerFields {
+ public:
+  /// None.
+  AnswerFields() = default;
+  /// @throws std::invalid_argument for a field that frames the message or says what its body is, as no one value is true
+  ///   of every answer: Content-Length, Content-Type, Content-Encoding, Content-Range, Transfer-Encoding, Trailer, TE,
+  ///   Connection, Keep-Alive, Proxy-Connection and Upgrade.
+  AnswerFields(Headers fields);
+  /// Puts them into `headers`, every one of a name, in place of what it has of that name.
+  void put(Headers& headers) const;
+
+ private:
+  Headers _fields;
+};
+
 /// How a representation is served.
 struct DANNAN_API ServeOptions {
   /// The most one read asks for, and so the most a slow client holds in memory.
@@ -72,12 +88,12 @@ struct DANNAN_API ServeOptions {
   /// Sent as Retry-After on the 503 given when the source is unavailable, or late, before the head has gone. None: not sent.
   std::optional<std::chrono::seconds> retry_after;
   /// How long one read may take: past it the answer is 503, or, once the head has gone, the connection closes.
-  /// The route's handler bound does not run meanwhile, so this may be the longer; its total still does. None: the
+  /// The route's handler bound does not run from the first such read until the next request, so this may be the longer; its total does. None: the
   /// handler bound alone holds, which closes the connection.
   std::optional<std::chrono::milliseconds> read_deadline;
-  /// Fields on every answer serve() gives, its 405, 500 and 503 included, in place of any of the same name (a host's
-  /// CORS and Vary). Representation::headers goes only with the representation.
-  Headers always;
+  /// Fields on every answer serve() gives, its 405, 500 and 503 included: for a host's CORS and Vary, not for what
+  /// describes the body. Representation::headers goes only with the representation.
+  AnswerFields always;
 };
 
 /// The bytes of one open file, read on an executor whose threads may block. A busy file is Fault::unavailable, an
