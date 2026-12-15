@@ -69,7 +69,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4; merge develop; the gate.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
-  5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed. Lir reviews it, and answers its three questions, before any code.
+  5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
+     digest; the cost stated and to be measured). Lir reviews it, and answers its three questions, before any code. **Lir is stopped at the
+     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
+     asked when the rest of the scope is near its end.** Meanwhile the cost can be measured.
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
