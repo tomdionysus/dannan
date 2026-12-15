@@ -479,8 +479,9 @@ struct GuardedSlots : Guarding {
     for (const auto& one : parts) counts.push_back(one.names.size());
     cluster.agreement(at).transact(
         Cluster::space, std::move(parts), {[this] { return ++clock; }, 60'000},
-        [this, counts, next = bytes(value)](const auto&) {
+        [this, at, counts, next = bytes(value)](const auto&) {
           computed = true;
+          locked.insert(at);
           TxnChanged made;
           for (const auto count : counts) made.values.emplace_back(count, next);
           return made;
@@ -498,6 +499,21 @@ struct GuardedSlots : Guarding {
   // Node 0's transaction writing `k` in slot 0, guarded in slot 1 alone, run until its checks are out and its commit is
   // held on the way to both other nodes; let_go() sends it.
   bool computed = false;
+  // The nodes whose transactions hold their locks and have yet to check a guard, until both_locked() lets them.
+  std::set<size_t> locked;
+  // Nodes 0 and 1's transactions, begun by `both`, each locked before either checks a guard: whichever order the messages
+  // would have come in, each meets the other's intent.
+  void both_locked(const std::function<void()>& both) {
+    locked.clear();
+    cluster.holding = [this](size_t from, size_t, net::MessageType) { return locked.contains(from); };
+    both();
+    world.run_until([this] { return locked.size() == 2; }, 200'000);
+    ASSERT_EQ(locked.size(), 2u);
+    cluster.holding = {};
+    for (const size_t from : {0, 1})
+      for (const size_t to : {0, 1, 2})
+        if (from != to) cluster.release(from, to);
+  }
   std::set<size_t> checked, waiting;
   std::optional<TxnOutcome> held;
   std::optional<std::string> held_resolved;
@@ -868,12 +884,14 @@ TEST(GuardedSlots, OfTwoThatGuardEachOthersWritesExactlyOneCommits) {
   const auto b = g.set(1, bytes("b"), bytes("b0"));
   std::optional<TxnOutcome> first, second;
   size_t settled = 0;
-  g.begin(
-      0, {g.part(0, {bytes("a")}), g.part(1, {}, {Guard{bytes("b"), b.changed_at.at(0)}})}, "a1", [&](TxnOutcome o) { first = std::move(o); },
-      [&](std::string) { ++settled; });
-  g.begin(
-      1, {g.part(1, {bytes("b")}), g.part(0, {}, {Guard{bytes("a"), a.changed_at.at(0)}})}, "b1", [&](TxnOutcome o) { second = std::move(o); },
-      [&](std::string) { ++settled; });
+  g.both_locked([&] {
+    g.begin(
+        0, {g.part(0, {bytes("a")}), g.part(1, {}, {Guard{bytes("b"), b.changed_at.at(0)}})}, "a1", [&](TxnOutcome o) { first = std::move(o); },
+        [&](std::string) { ++settled; });
+    g.begin(
+        1, {g.part(1, {bytes("b")}), g.part(0, {}, {Guard{bytes("a"), a.changed_at.at(0)}})}, "b1", [&](TxnOutcome o) { second = std::move(o); },
+        [&](std::string) { ++settled; });
+  });
   g.world.run_until([&] { return first && second && settled == 2; }, 20'000'000);
   ASSERT_TRUE(first && second);
   EXPECT_NE(first->committed, second->committed) << first->why << " / " << second->why;
@@ -888,12 +906,14 @@ TEST(GuardedSlots, OfTwoInOneSlotThatGuardEachOthersWritesExactlyOneCommits) {
   const auto b = g.set(0, bytes("b"), bytes("b0"));
   std::optional<TxnOutcome> first, second;
   size_t settled = 0;
-  g.begin(
-      0, {g.part(0, {bytes("a")}, {Guard{bytes("b"), b.changed_at.at(0)}})}, "a1", [&](TxnOutcome o) { first = std::move(o); },
-      [&](std::string) { ++settled; });
-  g.begin(
-      1, {g.part(0, {bytes("b")}, {Guard{bytes("a"), a.changed_at.at(0)}})}, "b1", [&](TxnOutcome o) { second = std::move(o); },
-      [&](std::string) { ++settled; });
+  g.both_locked([&] {
+    g.begin(
+        0, {g.part(0, {bytes("a")}, {Guard{bytes("b"), b.changed_at.at(0)}})}, "a1", [&](TxnOutcome o) { first = std::move(o); },
+        [&](std::string) { ++settled; });
+    g.begin(
+        1, {g.part(0, {bytes("b")}, {Guard{bytes("a"), a.changed_at.at(0)}})}, "b1", [&](TxnOutcome o) { second = std::move(o); },
+        [&](std::string) { ++settled; });
+  });
   g.world.run_until([&] { return first && second && settled == 2; }, 20'000'000);
   ASSERT_TRUE(first && second);
   EXPECT_NE(first->committed, second->committed) << first->why << " / " << second->why;
