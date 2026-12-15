@@ -15,6 +15,7 @@
 #include <boost/asio/io_context.hpp>
 #include <functional>
 #include <set>
+#include <tuple>
 #include <utility>
 
 #include "dannan/agree/agreement.h"
@@ -354,6 +355,311 @@ TEST(AppliedWindow, AFirstFormatWindowFarAheadDoesNotBlockItsValue) {
   EXPECT_EQ(window.find(op(16, 1)), reply("kept"));
   EXPECT_EQ(window.note(op(17, 3), reply("later"), 1120001, 1120001), Noted::noted);
   EXPECT_FALSE(window.find(op(16, 1)));
+}
+
+// An id of node `n`'s start `e`: its issuer is (node(n), node(e)).
+OperationId op_of(uint8_t n, uint8_t e, uint64_t counter) {
+  auto out = op(n, counter);
+  std::fill(out.bytes.begin() + 16, out.bytes.begin() + 32, e);
+  return out;
+}
+
+AppliedWindow::Bounds v3(size_t count = 1024) {
+  AppliedWindow::Bounds out;
+  out.count = count;
+  out.encoding = WindowEncoding::v3;
+  return out;
+}
+
+// A window as 0.15.0 wrote it: format 2, its spans, then its ids in the order noted.
+Bytes second_format(const std::vector<std::pair<uint64_t, uint64_t>>& spans, const std::vector<std::tuple<OperationId, uint64_t, std::string>>& ids) {
+  net::Writer out;
+  out.u8(2);
+  out.u8(static_cast<uint8_t>(spans.size()));
+  for (const auto& [from, to] : spans) {
+    out.u64(from);
+    out.u64(to);
+  }
+  out.u32(static_cast<uint32_t>(ids.size()));
+  for (const auto& [id, issued, text] : ids) {
+    out.fixed(id.bytes);
+    out.u64(issued);
+    out.bytes(reply(text));
+  }
+  return out.take();
+}
+
+TEST(AppliedWindow, AnIdNamesItsIssuerAndCounter) {
+  const auto id = op_of(4, 9, 0x0102030405060708ull);
+  EXPECT_EQ(id.counter(), 0x0102030405060708ull);
+  OperationIssuer issuer;
+  std::fill(issuer.bytes.begin(), issuer.bytes.begin() + 16, 4);
+  std::fill(issuer.bytes.begin() + 16, issuer.bytes.end(), 9);
+  EXPECT_EQ(id.issuer(), issuer);
+  EXPECT_NE(op_of(4, 8, 1).issuer(), issuer);
+}
+
+// The issuer told its ids below `open` done: they go, and leave no span, so another issuer's id
+// issued then is still taken (Mimir B).
+TEST(AppliedWindow, ReleaseErasesBelowTheWatermarkAndAddsNoSpan) {
+  AppliedWindow window(v3());
+  for (uint64_t i = 1; i <= 5; ++i) ASSERT_EQ(window.note(op(1, i), reply("r"), 1000, 1000), Noted::noted);
+  window.release(op(1, 0).issuer(), 4);
+  EXPECT_EQ(window.size(), 2u);
+  for (uint64_t i = 1; i <= 3; ++i) EXPECT_FALSE(window.find(op(1, i))) << i;
+  EXPECT_EQ(window.find(op(1, 4)), reply("r"));
+  EXPECT_EQ(window.find(op(1, 5)), reply("r"));
+  EXPECT_EQ(window.note(op(2, 1), reply("r"), 1000, 1000), Noted::noted);
+  // A lower watermark changes nothing.
+  const auto before = window.encode();
+  window.release(op(1, 0).issuer(), 2);
+  EXPECT_EQ(window.encode(), before);
+}
+
+// The watermark is the lowest counter still open for this window's name: an id open below it is never
+// erased by a release from its issuer that it is not below.
+TEST(AppliedWindow, AReleaseBelowAStillOpenIdLeavesItHeld) {
+  AppliedWindow window(v3());
+  for (uint64_t i = 1; i <= 3; ++i) ASSERT_EQ(window.note(op(1, i), reply("r"), 1000, 1000), Noted::noted);
+  window.release(op(1, 0).issuer(), 3);
+  EXPECT_FALSE(window.find(op(1, 1)));
+  EXPECT_FALSE(window.find(op(1, 2)));
+  EXPECT_EQ(window.find(op(1, 3)), reply("r"));
+}
+
+// An older id of the issuer still open on another name is not this window's: it does not hold this
+// window's watermark back, and this window never holds it.
+TEST(AppliedWindow, ASlowOperationOnAnotherNameDoesNotHoldTheWatermarkBack) {
+  AppliedWindow window(v3());
+  // Counter 1 is open on another name; 2 and 3 were done here.
+  ASSERT_EQ(window.note(op(1, 2), reply("r"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op(1, 3), reply("r"), 1000, 1000), Noted::noted);
+  window.release(op(1, 0).issuer(), 4);
+  EXPECT_EQ(window.size(), 0u);
+  EXPECT_EQ(window.note(op(1, 4), reply("r"), 1000, 1000), Noted::noted);
+}
+
+// A released id's retry is a caller's error; taken as new it would be applied twice. Told released,
+// never too_old, however many releases and horizons later.
+TEST(AppliedWindow, ANoteOfAReleasedIdIsToldReleased) {
+  AppliedWindow window(v3());
+  ASSERT_EQ(window.note(op(1, 1), reply("r"), 1000, 1000), Noted::noted);
+  window.release(op(1, 0).issuer(), 2);
+  EXPECT_EQ(window.note(op(1, 1), reply("again"), 1000, 1001), Noted::released);
+  EXPECT_FALSE(window.find(op(1, 1)));
+  uint64_t now = 1000;
+  for (uint64_t i = 2; i < 50; ++i) {
+    now += 200000;
+    // Another issuer's ids pass the horizon and leave spans over every time the released id could claim.
+    ASSERT_EQ(window.note(op(2, i), reply("r"), now, now), Noted::noted);
+    window.release(op(1, 0).issuer(), i + 1);
+    EXPECT_EQ(window.note(op(1, 1), reply("again"), 1000, now), Noted::released) << i;
+    EXPECT_EQ(window.note(op(1, i), reply("again"), now - 300000, now), Noted::released) << i;
+  }
+}
+
+// Format 2 cannot keep a watermark: a release there could not keep its promise past the next decode.
+TEST(AppliedWindow, ReleaseUnderTheSecondFormatIsRefused) {
+  AppliedWindow window;
+  ASSERT_EQ(window.note(op(1, 1), reply("r"), 1000, 1000), Noted::noted);
+  EXPECT_THROW(window.release(op(1, 0).issuer(), 2), std::logic_error);
+  EXPECT_EQ(window.find(op(1, 1)), reply("r"));
+}
+
+// All or none: the third of three refused leaves the window byte for byte as it was, though the
+// first would have dropped ids past the horizon.
+TEST(AppliedWindow, NoteAllIsAllOrNone) {
+  AppliedWindow window(v3());
+  ASSERT_EQ(window.note(op(1, 1), reply("old"), 1000, 1000), Noted::noted);
+  const auto before = window.encode();
+  std::vector<AppliedWindow::Note> batch{{op(2, 1), reply("a"), 500000}, {op(2, 2), reply("b"), 500000}, {op(2, 3), reply("c"), 900000}};
+  const auto refused = window.note_all(batch, 500000);
+  EXPECT_EQ(refused.noted, Noted::ahead);
+  EXPECT_EQ(refused.index, 2u);
+  EXPECT_EQ(window.encode(), before);
+  batch[2].issued_unix_ms = 500000;
+  const auto all = window.note_all(batch, 500000);
+  EXPECT_EQ(all.noted, Noted::noted);
+  EXPECT_EQ(all.index, 3u);
+  EXPECT_EQ(window.size(), 3u);
+  EXPECT_FALSE(window.find(op(1, 1)));
+  EXPECT_EQ(window.find(op(2, 3)), reply("c"));
+  // Each is judged against the window the earlier ones left: the second is full.
+  AppliedWindow small(v3(1));
+  const auto full = small.note_all({{op(3, 1), reply("a"), 1000}, {op(3, 2), reply("b"), 1000}}, 1000);
+  EXPECT_EQ(full.noted, Noted::full);
+  EXPECT_EQ(full.index, 1u);
+  EXPECT_EQ(small.size(), 0u);
+}
+
+TEST(AppliedWindow, AnIdTwiceInABatchKeepsItsFirstReply) {
+  AppliedWindow window(v3());
+  const auto out = window.note_all({{op(1, 1), reply("first"), 1000}, {op(1, 1), reply("second"), 1000}}, 1000);
+  EXPECT_EQ(out.noted, Noted::noted);
+  EXPECT_EQ(window.size(), 1u);
+  EXPECT_EQ(window.find(op(1, 1)), reply("first"));
+}
+
+// Grouped by issuer: each id costs its counter, issue time and reply, and the window reads back the same.
+TEST(AppliedWindow, TheThirdFormatEncodesAndDecodes) {
+  AppliedWindow window(v3());
+  AppliedWindow second;
+  uint64_t now = 1000;
+  for (uint64_t i = 1; i <= 6; ++i) {
+    ASSERT_EQ(window.note(op(1 + i % 2, i), reply("r" + std::to_string(i)), now, now), Noted::noted);
+    ASSERT_EQ(second.note(op(1 + i % 2, i), reply("r" + std::to_string(i)), now, now), Noted::noted);
+  }
+  window.release(op(1, 0).issuer(), 4);
+  now += 200000;
+  ASSERT_EQ(window.note(op(3, 1), reply("late"), now, now), Noted::noted);
+  ASSERT_EQ(window.note(op(1, 2), reply("again"), 1000, now), Noted::released);
+  const auto bytes = window.encode();
+  EXPECT_EQ(bytes[0], 3);
+  const auto decoded = AppliedWindow::decode(bytes, v3());
+  EXPECT_EQ(decoded.encode(), bytes);
+  EXPECT_EQ(decoded.size(), window.size());
+  EXPECT_EQ(decoded.find(op(3, 1)), reply("late"));
+  auto again = AppliedWindow::decode(bytes, v3());
+  EXPECT_EQ(again.note(op(1, 2), reply("again"), 1000, now), Noted::released);
+  EXPECT_EQ(again.note(op(2, 1), reply("again"), 1000, now), Noted::too_old);
+  // Smaller than the second format of the same ids.
+  AppliedWindow grouped(v3());
+  for (uint64_t i = 1; i <= 6; ++i) ASSERT_EQ(grouped.note(op(1 + i % 2, i), reply("r" + std::to_string(i)), 1000, 1000), Noted::noted);
+  EXPECT_EQ(grouped.encode().size() + 6 * 32, second.encode().size() + 2 * (32 + 8 + 4));
+}
+
+// The default is 0.15.0's format, byte for byte, ids of issuers interleaved as noted.
+TEST(AppliedWindow, TheDefaultIsTheSecondFormatByteForByte) {
+  AppliedWindow window;
+  ASSERT_EQ(window.note(op(1, 1), reply("a"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op(2, 1), reply("b"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op(1, 2), reply("c"), 1001, 1001), Noted::noted);
+  ASSERT_EQ(window.note(op(3, 1), reply("d"), 200000, 200000), Noted::noted);
+  const auto stored = second_format({{1000, 1001}}, {{op(3, 1), 200000, "d"}});
+  EXPECT_EQ(window.encode(), stored);
+  const auto interleaved = second_format({}, {{op(1, 1), 1000, "a"}, {op(2, 1), 1000, "b"}, {op(1, 2), 1001, "c"}});
+  EXPECT_EQ(AppliedWindow::decode(interleaved).encode(), interleaved);
+  // A 0.16.0 node on the third format reads 0.15.0's window.
+  const auto read = AppliedWindow::decode(interleaved, v3());
+  EXPECT_EQ(read.find(op(2, 1)), reply("b"));
+  EXPECT_EQ(read.encode()[0], 3);
+}
+
+// The format is the writer's: a node on the second reads a third-format window and writes the
+// second, unless the window holds a watermark the second format cannot keep.
+TEST(AppliedWindow, ANodeOnTheSecondFormatWritesItBack) {
+  AppliedWindow window(v3());
+  ASSERT_EQ(window.note(op(1, 1), reply("a"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op(2, 1), reply("b"), 1000, 1000), Noted::noted);
+  const auto read = AppliedWindow::decode(window.encode());
+  EXPECT_EQ(read.encode(), second_format({}, {{op(1, 1), 1000, "a"}, {op(2, 1), 1000, "b"}}));
+  window.release(op(1, 0).issuer(), 2);
+  const auto released = AppliedWindow::decode(window.encode());
+  EXPECT_THROW((void)released.encode(), std::logic_error);
+}
+
+// 0.15.0 refuses every format byte but 1 and 2 ("an applied window in a format this build does not
+// know"), so a third-format window is never misread there; this build names a later one.
+TEST(AppliedWindow, AnOlderBuildRefusesTheThirdFormatAndThisOneALaterOne) {
+  AppliedWindow window(v3());
+  ASSERT_EQ(window.note(op(1, 1), reply("a"), 1000, 1000), Noted::noted);
+  const auto bytes = window.encode();
+  EXPECT_NE(bytes[0], 1);
+  EXPECT_NE(bytes[0], 2);
+  auto later = bytes;
+  later[0] = 4;
+  try {
+    (void)AppliedWindow::decode(later);
+    ADD_FAILURE();
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string(error.what()).find("format 4"), std::string::npos) << error.what();
+  }
+}
+
+// The decode ceiling is the caller's, apart from the count kept: a window written under larger bounds
+// still decodes, and one past the ceiling is refused with both numbers named.
+TEST(AppliedWindow, TheDecodeCeilingIsTheCallers) {
+  for (const auto encoding : {WindowEncoding::v2, WindowEncoding::v3}) {
+    AppliedWindow::Bounds bounds;
+    bounds.encoding = encoding;
+    AppliedWindow window(bounds);
+    for (uint64_t i = 1; i <= 5; ++i) ASSERT_EQ(window.note(op(1, i), reply("r"), 1000, 1000), Noted::noted);
+    auto small = bounds;
+    small.count = 2;
+    small.decode_count = 5;
+    EXPECT_EQ(AppliedWindow::decode(window.encode(), small).size(), 5u);
+    small.decode_count = 4;
+    try {
+      (void)AppliedWindow::decode(window.encode(), small);
+      ADD_FAILURE();
+    } catch (const std::runtime_error& error) {
+      const std::string text = error.what();
+      EXPECT_NE(text.find('5'), std::string::npos) << text;
+      EXPECT_NE(text.find('4'), std::string::npos) << text;
+    }
+  }
+}
+
+// A restart leaves its old issuer behind, and only its own process could retry its ids: once the node's
+// later start has a group, the old one goes when it holds no ids, and is kept while it does.
+TEST(AppliedWindow, ARestartDropsTheOldEmptyGroupAndKeepsOneHoldingIds) {
+  AppliedWindow window(v3());
+  ASSERT_EQ(window.note(op_of(1, 1, 1), reply("r"), 1000, 1000), Noted::noted);
+  window.release(op_of(1, 1, 0).issuer(), 2);
+  EXPECT_EQ(window.issuers(), 1u);
+  ASSERT_EQ(window.note(op_of(1, 2, 1), reply("r"), 1000, 1000), Noted::noted);
+  EXPECT_EQ(window.issuers(), 1u);
+  ASSERT_EQ(window.note(op_of(1, 2, 2), reply("r"), 1000, 1000), Noted::noted);
+  // Start 2 holds an id when start 3 begins: kept until it passes the horizon, then dropped.
+  ASSERT_EQ(window.note(op_of(1, 3, 1), reply("r"), 2000, 2000), Noted::noted);
+  EXPECT_EQ(window.issuers(), 2u);
+  ASSERT_EQ(window.note(op_of(1, 3, 2), reply("r"), 200000, 200000), Noted::noted);
+  EXPECT_EQ(window.issuers(), 1u);
+  EXPECT_EQ(window.note(op_of(1, 2, 1), reply("again"), 1000, 200000), Noted::too_old);
+}
+
+// A node gone for good starts nothing new: retire drops its group, its held ids into the spans, so a late
+// retry is told too_old and never taken as new.
+TEST(AppliedWindow, RetireDropsAGroupAndALateRetryIsTooOld) {
+  AppliedWindow window(v3());
+  ASSERT_EQ(window.note(op_of(2, 2, 1), reply("r"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op_of(3, 3, 1), reply("r"), 1000, 1000), Noted::noted);
+  window.retire(op_of(2, 2, 0).issuer());
+  EXPECT_EQ(window.issuers(), 1u);
+  EXPECT_FALSE(window.find(op_of(2, 2, 1)));
+  EXPECT_EQ(window.note(op_of(2, 2, 1), reply("again"), 1000, 1001), Noted::too_old);
+  EXPECT_EQ(window.find(op_of(3, 3, 1)), reply("r"));
+}
+
+// The roster given is who remains: every group of a node not in it is retired.
+TEST(AppliedWindow, RetireDepartedDropsEveryGroupOfANodeNotInTheRoster) {
+  AppliedWindow window(v3());
+  ASSERT_EQ(window.note(op_of(1, 1, 1), reply("r"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op_of(2, 1, 1), reply("r"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op_of(2, 2, 1), reply("r"), 1000, 1000), Noted::noted);
+  ASSERT_EQ(window.note(op_of(3, 1, 1), reply("r"), 1000, 1000), Noted::noted);
+  EXPECT_EQ(window.issuers(), 4u);
+  const std::vector<identity::NodeId> roster{node(1), node(3)};
+  window.retire_departed(roster);
+  EXPECT_EQ(window.issuers(), 2u);
+  EXPECT_EQ(window.note(op_of(2, 1, 1), reply("again"), 1000, 1001), Noted::too_old);
+  EXPECT_EQ(window.note(op_of(2, 2, 1), reply("again"), 1000, 1001), Noted::too_old);
+  EXPECT_EQ(window.find(op_of(1, 1, 1)), reply("r"));
+  EXPECT_EQ(window.find(op_of(3, 1, 1)), reply("r"));
+}
+
+// The bound: at most one empty group per node, plus the groups holding ids. Many restarts do not grow it.
+TEST(AppliedWindow, AWindowDoesNotGrowOverManyRestarts) {
+  AppliedWindow window(v3());
+  size_t first = 0;
+  for (int e = 1; e <= 200; ++e) {
+    const auto epoch = static_cast<uint8_t>(e);
+    for (uint64_t i = 1; i <= 3; ++i) ASSERT_EQ(window.note(op_of(1, epoch, i), reply("r"), 1000, 1000), Noted::noted);
+    window.release(op_of(1, epoch, 0).issuer(), 4);
+    EXPECT_EQ(window.issuers(), 1u) << e;
+    if (e == 1) first = window.encode().size();
+    EXPECT_EQ(window.encode().size(), first) << e;
+  }
 }
 
 // A change on `cluster` from node `at`, run to its end.
@@ -1878,6 +2184,43 @@ TEST(CallDeadline, AnAcceptAskedForWholePastItIsNotSentAgain) {
   proposing.answer(3, encode(AcceptAnswer{{}, {0}}));
   EXPECT_EQ(proposing.count(net::message::agree_accept), 3u);
   proposing.expect_ended_at_the_deadline(true);
+}
+
+// The done guarantee's proposer half (section 6): once done is told, nothing of the change is sent again,
+// whatever answers come late. A retry here would carry c1 above a later change's ballot.
+TEST(CallDeadline, NothingOfAChangeIsSentAfterItsDone) {
+  Proposing proposing(5000ms);
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  proposing.time.advance(5000ms);
+  proposing.refuse(3, false);
+  while (!proposing.out && !proposing.waiting.empty()) proposing.wake();
+  proposing.expect_ended_at_the_deadline(true);
+  const auto sent = proposing.asked.size();
+  proposing.answer(4, encode(AcceptAnswer{Refusal{"promised above", ballot(9, 2, 12)}, {}}));
+  proposing.answer(5, encode(AcceptAnswer{{}, {0}}));
+  while (!proposing.waiting.empty()) proposing.wake();
+  EXPECT_EQ(proposing.asked.size(), sent) << "a message of the change was sent after its done";
+}
+
+// The fast path's half (section 6, ruling 7c): a reservation leaves the table when used and comes back only
+// on a known commit, so after a one-round change told unknown the next change prepares again.
+TEST(CallDeadline, AReservationUsedByAChangeToldUnknownIsNotUsedAgain) {
+  Proposing proposing(5000ms);
+  proposing.promise();
+  for (const size_t i : {3u, 4u}) proposing.answer(i, encode(AcceptAnswer{}));
+  ASSERT_TRUE(proposing.out);
+  ASSERT_TRUE(proposing.out->committed) << proposing.out->why;
+  proposing.change(5000ms);
+  ASSERT_EQ(proposing.count(net::message::agree_prepare), 3u) << "the second change takes the one round";
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 6u);
+  proposing.time.advance(5000ms);
+  proposing.refuse(6, false);
+  while (!proposing.out && !proposing.waiting.empty()) proposing.wake();
+  proposing.expect_ended_at_the_deadline(true);
+  proposing.change(5000ms);
+  EXPECT_EQ(proposing.count(net::message::agree_prepare), 6u) << "the reservation the unknown change used was used again";
+  EXPECT_EQ(proposing.count(net::message::agree_accept), 6u);
 }
 
 // An answer already on its way costs nothing: one that completes a majority is told as it is.

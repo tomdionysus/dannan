@@ -540,6 +540,15 @@ class DANNAN_API Agreement {
   /// that cannot tell whether another proposer built on an earlier accept of it ends
   /// `Outcome::unknown`, unless the change says it is repeatable (Changed::repeatable). A `change` or a
   /// `reduce` that throws ends it, not committed, with what was thrown in `Outcome::why`.
+  ///
+  /// Once done is posted, the change is done with, whatever it says (0.16.0, a guarantee): no accept of it
+  /// reaches a majority after a later change of the same name proposed by this node has committed, a
+  /// strict read() included, and nothing of it is sent after done. So an Outcome::unknown is settled by the
+  /// node's next act on the name: that act either holds the change's effect, ordered first, or the
+  /// change never takes effect. It holds across this node's restarts (the ballot carries the epoch) and on
+  /// the fast path. It says nothing about a later change of the name proposed by another node, whose
+  /// ballot may be lower. change_deltas() is the exception: a delta change may commit with no accept,
+  /// which raises no acceptor's promise past an earlier change's.
   /// @param reduce how a majority's answers become each name's current value; empty: the
   ///   highest-ballot answer's.
   /// @throws std::invalid_argument for more than one name, as a change of several could be half taken:
@@ -662,7 +671,10 @@ class DANNAN_API Agreement {
   ///
   /// `TxnOutcome::unknown`: the record could not be read after a commit of it was tried. The record
   /// says which way it went until it is cleared, and nothing does after. A caller that may try again
-  /// keeps a mark of its own in what it writes, and has `fn` decline on seeing it.
+  /// keeps a mark of its own in what it writes, and has `fn` decline on seeing it. Each step is a change,
+  /// and change()'s guarantee holds for each (0.16.0): a lock or a commit left unknown never takes effect
+  /// after this node's next change of that name has committed. The resolution that follows the answer is
+  /// made of new changes, never a step sent again.
   ///
   /// A name held by another transaction's intent: what can be finished of that one is (txn_finish()), and
   /// the lock is tried again, within the deadline. While it is live, the older of the two wins, by their

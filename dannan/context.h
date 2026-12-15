@@ -220,6 +220,9 @@ class DANNAN_API Nodes {
   /// An operator's word that `node` has left the cluster for good: out of the agreed roster,
   /// durably, so the partition reading no longer counts it. A node retired while still active is a
   /// member again when it is next seen to join, a restart included. Waits on the state device.
+  /// Dannan never decodes or changes a hosted system's values, so an `agree::AppliedWindow` kept in one
+  /// still holds the retired node's groups: the hosted system drops them at each window's next change, giving
+  /// AppliedWindow::retire_departed() the nodes of members() (0.16.0).
   /// @return false if it was not a member.
   /// @throws std::invalid_argument for this node.
   virtual bool retire(const identity::NodeId& node) = 0;

@@ -35,6 +35,19 @@
   failing guard aborts a transaction. No fast path and no reservation for a guarded change. A node publishes
   `Agreement::guards_advert(space)` while serving a space, and a guarded call is refused before any prepare,
   and again before the accept, unless every replica of the set publishes it.
+- Added, the applied window's release and grouped encoding (Mimir's ask B): `AppliedWindow::release(issuer,
+  open)` keeps a rising watermark per issuer (`OperationIssuer`, an id's node and epoch; `OperationId::issuer()`
+  and `counter()`) and drops that issuer's ids below it, leaving no span; a note of one is `Noted::released`,
+  never taken as new. `retire(issuer)` and `retire_departed(roster)` drop a departed node's groups, its held ids
+  into the spans, so a late retry is `too_old`; a restarted node's empty old groups go by themselves, so a window
+  holds at most one empty group per node. `note_all(batch, now)` notes a batch all or none. Format 3
+  (`AppliedWindowBounds::encoding = WindowEncoding::v3`) groups ids by issuer, 16 bytes and the reply an id
+  against format 2's 48; `v2` stays the default and is 0.15.0's bytes. decode() reads 1, 2 and 3, names the
+  format of a later build's window, and takes at most `AppliedWindowBounds::decode_count` ids. The done
+  guarantee, stated on `Agreement::change()` and `transact()`: once done is posted, no accept of the change
+  reaches a majority after a later change of the name by the same node has committed, a strict read included,
+  across restarts and on the fast path; `change_deltas()` is the exception. See docs/upgrading.md for turning v3
+  on.
 - Added, `agree::Registers` takes a caller's slot function, `Registers::SlotFn`, its constructor's last
   argument, defaulting to `slot_of`: change, read, forget, apply and transact place every name by it, and a slot
   it answers past the table refuses the call. `ForwardMessage` carries the slot the sender chose, and the member

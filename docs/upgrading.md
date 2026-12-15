@@ -62,6 +62,16 @@ that.
   `net::default_dead_after`. A rolling upgrade needs nothing: the wire is unchanged, a 0.15 end closes outright,
   which a 0.16 end takes as the peer's close, and a 0.16 end's shut side reads as the close a 0.15 end retires on.
   `Session::notify` after this end's retirement notice is now refused with `sent(false)`.
+- The applied window (`agree::AppliedWindow`) gains `release(issuer, open)`, `retire(issuer)`,
+  `retire_departed(roster)`, `note_all(batch, now)`, `issuers()`, `Noted::released`, and a third format, grouped
+  by issuer with a watermark each, chosen by `AppliedWindowBounds::encoding`. The default stays `v2`, 0.15.0's
+  bytes, so a rolling upgrade needs nothing. A 0.15 node refuses a v3 window, and the format is per window,
+  chosen by whichever node writes it: turn `v3` on only once no node of the cluster runs 0.15.x, then on every
+  node. `release()` needs `v3` (under `v2` it is a `std::logic_error`, as a watermark could not be kept), and a
+  `v2` node that reads a v3 window holding a watermark cannot write it back; so turn `v3` on everywhere before
+  anything releases. `AppliedWindowBounds::decode_count` (1 << 20, 0.15.0's ceiling) caps the ids a decode takes.
+  `OperationId` gains `issuer()` and `counter()`. An operation is retried only by the process that issued its
+  id, which is what lets a restarted node's old groups go.
 
 ## To 0.15.0: every node restarts together
 
