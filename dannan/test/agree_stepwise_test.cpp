@@ -276,9 +276,10 @@ struct FloorMove {
     EXPECT_TRUE(out);
     return out ? *out : Outcome{};
   }
-  Outcome write(size_t at, std::optional<uint64_t> raise) {
+  Outcome write(size_t at, std::optional<uint64_t> raise) { return write(at, raise, cluster.genesis()); }
+  Outcome write(size_t at, std::optional<uint64_t> raise, const ReplicaSet& set) {
     cluster.agreement(at).change(
-        Cluster::space, 0, {Name{'r', 'o', 'w'}}, cluster.genesis().nodes, Cluster::genesis_version,
+        Cluster::space, 0, {Name{'r', 'o', 'w'}}, set.nodes, set.version,
         [](std::span<const std::optional<Bytes>>) { return Changed{{Bytes{1}}, {}, {}, false}; }, {}, 5000ms, world.io.get_executor(), done(), raise);
     return ended();
   }
@@ -338,7 +339,7 @@ TEST(StampFloorMove, CarriedThoughANodeOfTheOldSetKeepsNone) {
 }
 
 // Taken by one node of the old set before its mover died, and the joining node taken back to an older build since:
-// finished all the same, as nothing can use the slot until it is.
+// finished all the same by the new set's first change, as nothing can use the slot until it is.
 TEST(StampFloorMove, OneAlreadyBegunIsFinishedWhateverTheJoiningNodeKeeps) {
   FloorMove m;
   ASSERT_TRUE(m.write(0, FloorMove::floor).committed);
@@ -351,9 +352,9 @@ TEST(StampFloorMove, OneAlreadyBegunIsFinishedWhateverTheJoiningNodeKeeps) {
   m.cluster.restart(1);
   m.cluster.crash(2);
   m.cluster.withdraw_advert(3, m.advert);
-  const auto met = m.write(0, std::nullopt);
-  ASSERT_TRUE(met.serving) << met.why;
-  EXPECT_EQ(*met.serving, m.to);
+  const auto after = m.write(0, std::nullopt, m.to);
+  EXPECT_TRUE(after.committed) << after.why;
+  EXPECT_GE(after.finished, 1u);
 }
 
 TEST(Stepwise, AnAbortGivesEverySlotBack) {
