@@ -783,6 +783,13 @@ once they are on apt.
 - **2026-12-15, `answer_work` is removed before it is released** (this session, following the moved-only ruling): it
   bounded how long a held request was told, because telling did not mean moving. Now only movement is told, so a wedged
   handler is cut at its round by itself, and the bound would only cut work that does move at 60 s.
+- **2026-12-15, the standing 400, as written** (this session, within the ruling under "the guard bound and forgotten names"):
+  - The rule is one function, `agree::refused_by`: 413, or 400 with the code `invalid_request`. Every other refusal is of the
+    moment. Reason: the node, the simulator and a hosted system's own transport must say the same.
+  - No split of transport faults was made. Reason: every 400 the agreement layer sends is of the request's content, and a
+    frame that cannot be read ends its session with no reply, so the two never shared a code.
+  - A prepare's refusal counts only while the attempt is preparing. Reason: told after the accepts are out, it would mark
+    that node's accept refused too, and a change it may have taken would be told as not made, not `unknown`.
 - **2026-12-15, CORS in 0.16.0 is the admin kit's, bearer tokens only** (asked by Manannan and confirmed by it): its
   console sends a bearer token and calls only `admin::Api` routes, so no Allow-Credentials, no CSRF header, and nothing in
   the bare HTTP core. It did not move to 0.17.0.
