@@ -390,6 +390,9 @@ struct DANNAN_API Changed {
   // ignored. The attempt still commits its read as an identity change, so the value the decline
   // was made on is a majority's, as strict as a read; the outcome says declined, not committed.
   bool decline = false;
+  // A stamp the slot's floor is raised to by this change's accept (0.16.0), where the attempt asks for the floor
+  // at all: for a change that works its stamp out from the values it is given. Zero: none.
+  uint64_t stamp = 0;
 };
 using Change = std::function<Changed(std::span<const std::optional<Bytes>> current)>;
 
@@ -657,6 +660,8 @@ class DANNAN_API Attempt {
   std::vector<GuardState> _guard_states;
   bool _guard_failed = false;
   bool _guard_intent = false;
+  // Changed::stamp, of the change as this attempt made it.
+  uint64_t _change_stamp = 0;
   uint64_t _stamp_floor = 0;
   // Once a majority has promised: refused, and true, where a guard does not hold.
   bool guards_broken();

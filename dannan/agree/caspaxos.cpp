@@ -477,6 +477,7 @@ Attempt Attempt::fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name
   for (size_t i = 0; i < values.size(); ++i) accept.changed_at.push_back(accept.values[i] == values[i] ? changed_at[i] : ballot);
   for (size_t i = 0; i < values.size(); ++i) accept.ancestry.push_back(descend(last, i < ancestry.size() ? ancestry[i] : std::vector<Ballot>{}));
   out._result = std::move(changed.result);
+  if (!changed.decline) out._change_stamp = changed.stamp;
   out._accept = std::move(accept);
   out._phase = Phase::accepting;
   return out;
@@ -742,7 +743,7 @@ void Attempt::raise_stamp(uint64_t stamp) {
   if (!_heard.empty()) throw std::invalid_argument("the stamp floor is raised from before the first answer");
   _prepare.raise_stamp = stamp;
   // The fast path has its accept already.
-  if (_accept) _accept->raise_stamp = stamp;
+  if (_accept) _accept->raise_stamp = std::max(stamp, _change_stamp);
 }
 
 bool Attempt::guards_broken() {
@@ -776,7 +777,7 @@ Accept Attempt::accepting(Accept accept) {
   // A plain change's accept carries its guards' names, for each acceptor to check their promises.
   if (!_prepare.to) accept.guards = _prepare.guards;
   // The highest floor any promiser holds, so a transfer's goes to every node of the new set.
-  if (_prepare.raise_stamp) accept.raise_stamp = std::max(*_prepare.raise_stamp, _stamp_floor);
+  if (_prepare.raise_stamp) accept.raise_stamp = std::max({*_prepare.raise_stamp, _stamp_floor, _change_stamp});
   _accept = accept;
   _phase = Phase::accepting;
   _heard.clear();
@@ -1002,6 +1003,7 @@ std::optional<Accept> Attempt::change_bases(std::vector<std::optional<Bytes>> cu
   }
   note_unchanged(accept);
   _result = std::move(changed.result);
+  _change_stamp = changed.stamp;
   return accept;
 }
 

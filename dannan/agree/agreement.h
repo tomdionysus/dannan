@@ -160,6 +160,12 @@ class DANNAN_API AcceptorStore {
   /// Whether this acceptor may vote: false after a restart that lost its state, until it has caught
   /// up. A store that votes with lost state can commit two values for one name.
   virtual bool ready() const = 0;
+  /// Whether this store keeps SlotState::stamp_floor with the rest of a slot's record, as durably as a promise
+  /// (0.16.0). The same for the store's life. The default says no, as a store that writes the record field by
+  /// field would drop the floor without a word. While any replica's store of a slot says no, a guarded transaction
+  /// there is refused, and any other takes its stamp without the floor. A store that has lost a floor has lost
+  /// state, as one that lost a promise has: it is not ready().
+  virtual bool keeps_stamp_floor() const { return false; }
   /// Every slot record the store holds, for the slot advert after a start. The default holds none,
   /// and the advert fills as requests arrive.
   virtual void records(std::function<void(std::vector<std::pair<Slot, SlotState>>)> done) { done({}); }
@@ -222,6 +228,9 @@ struct DANNAN_API Outcome {
   std::vector<std::optional<Bytes>> guard_values;
   /// guard_failed: the ballot that last altered each guard's name, as `guard_values` was read.
   std::vector<Ballot> guard_changed_at;
+  /// Committed, by a call that asked for the slot's stamp floor of a set whose every store keeps it (0.16.0): the
+  /// highest its acceptors told. Empty where it was not asked for, or a replica's store keeps none.
+  std::optional<uint64_t> stamp_floor;
 };
 
 /// What Agreement::seed() did.
@@ -504,6 +513,9 @@ class DANNAN_API Agreement {
   /// value's summary (0.16.0): a fetcher asks for the tag only from a node that publishes it, as a 0.15 node
   /// refuses the request that asks.
   static std::string summaries_advert(const std::string& space) { return "agree.summaries/" + space; }
+  /// The advert a node publishes while it serves `space` with a store that keeps the stamp floor (0.16.0,
+  /// AcceptorStore::keeps_stamp_floor()): the floor is raised and asked for only where every replica publishes it.
+  static std::string stamps_advert(const std::string& space) { return "agree.stamps/" + space; }
 
   /// The runtime's pacing and bounds (AgreementTuning).
   using Tuning = AgreementTuning;
@@ -971,10 +983,12 @@ class DANNAN_API Agreement {
   // The core's own forms of the calls above, for work that must not hold the Agreement
   // (recover()); and a read's identity change. `finish_moves`: an unfinished transfer from the
   // change's own set is finished too, as one to it always is. `moving`, here and below: noted as its calls
-  // move, for an operation made for a forwarder.
+  // move, for an operation made for a forwarder. `raise`, here and below: the stamp the slot's floor is raised to,
+  // zero to ask for it alone, where every replica's store keeps one; told in Outcome::stamp_floor.
   static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                            std::function<void(Outcome)> done, bool finish_moves = false, net::Progress moving = {});
+                            std::function<void(Outcome)> done, bool finish_moves = false, net::Progress moving = {},
+                            std::optional<uint64_t> raise = std::nullopt);
   // change() with guards, which must be some, holding only the core: the facade's. `judge`: the stamp a guard
   // holder's expiry is judged at; none judges no holder expired.
   static void guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
@@ -1005,7 +1019,7 @@ class DANNAN_API Agreement {
   // may have been taken where it was; else it then ends there, its outcome unknown.
   static void change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
                               contract::TimePoint until, boost::asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done,
-                              uint32_t moves = 0, bool again = true);
+                              uint32_t moves = 0, bool again = true, std::optional<uint64_t> raise = std::nullopt);
   static Change identity_change();
   // A register operation forwarded here by a node outside its slot's set (0.16.0): the one call through
   // the peer-call port that is not a round's, and the table it names.
