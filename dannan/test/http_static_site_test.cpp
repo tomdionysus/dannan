@@ -17,6 +17,7 @@
 #include <boost/asio/write.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -299,6 +300,36 @@ TEST(StaticSite, AReadThatFailsMidStreamEndsOnlyThatAnswer) {
   EXPECT_EQ(site.ask("/").body(), "<html>home</html>");
   site.files.clear(fault);
   EXPECT_EQ(site.ask("/big.txt").body(), body);
+}
+
+// A streamed file whose first read fails is answered, as its head has not gone: 503 when it is busy, which passes, 500
+// for any other fault.
+TEST(StaticSite, AStreamedFileWhoseFirstReadFailsIsAnswered) {
+  StaticSiteOptions options;
+  options.cache_file_bytes = 8;
+  Site site(options, "/", [&](const std::filesystem::path& root) { write_file(root / "big.txt", pattern(1000)); });
+  for (const auto& [code, status] : {std::pair{EIO, Status::internal_server_error}, std::pair{EBUSY, Status::service_unavailable}}) {
+    const auto fault = site.files.arm({.under = site.dir.path() / "big.txt", .operations = storage::reading_files, .code = code});
+    EXPECT_EQ(site.ask("/big.txt").result(), status);
+    site.files.clear(fault);
+  }
+  EXPECT_EQ(site.ask("/big.txt").body(), pattern(1000));
+}
+
+// A streamed file's pieces are read on `blocking`, when it is given, and nothing is answered before they are.
+TEST(StaticSite, AStreamedFileIsReadOnTheBlockingExecutor) {
+  asio::io_context blocking;
+  StaticSiteOptions options;
+  options.cache_file_bytes = 8;
+  options.piece_bytes = 400;
+  options.blocking = blocking.get_executor();
+  Site site(options, "/", [&](const std::filesystem::path& root) { write_file(root / "big.txt", pattern(1000)); });
+  auto work = std::make_optional(asio::make_work_guard(blocking));
+  auto answer = std::async(std::launch::async, [&] { return site.ask("/big.txt").body(); });
+  for (int piece = 0; piece < 3; ++piece) EXPECT_EQ(blocking.run_one_for(10s), 1u) << "piece " << piece;
+  EXPECT_EQ(answer.get(), pattern(1000));
+  work.reset();
+  EXPECT_EQ(blocking.run(), 0u) << "read more than its three pieces there";
 }
 
 // A small file whose read fails answers 500 and caches nothing: once the disk reads, the file.

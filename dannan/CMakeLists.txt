@@ -84,6 +84,7 @@ add_library(dannan SHARED
   http/client.cpp
   http/forms.cpp
   http/head.cpp
+  http/representation.cpp
   http/server.cpp
   http/static_site.cpp
   admin/api.cpp

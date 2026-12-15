@@ -13,7 +13,9 @@
 #include <span>
 #include <stdexcept>
 
+#include "dannan/contract/completion.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/http/representation.h"
 #include "dannan/identity/crypto.h"
 
 namespace dannan::http {
@@ -173,27 +175,18 @@ struct StaticSite::Shared {
 
 namespace {
 
-// One streamed answer: a piece read, written, and the next once it has gone. A read that fails or
-// comes up short drops the exchange unended, and the server closes the connection.
-struct Stream : std::enable_shared_from_this<Stream> {
-  Stream(std::shared_ptr<Exchange> e, std::unique_ptr<storage::File> f, uint64_t s, size_t p)
-      : exchange(std::move(e)), file(std::move(f)), size(s), piece(std::max<size_t>(p, 1)) {}
-  void next() {
-    if (offset == size) return exchange->end();
-    std::string out(static_cast<size_t>(std::min<uint64_t>(piece, size - offset)), '\0');
-    const auto read = file->read_at(offset, std::span(reinterpret_cast<uint8_t*>(out.data()), out.size()));
-    if (!read || read.value() == 0) return;
-    out.resize(read.value());
-    offset += read.value();
-    exchange->write(std::move(out), [self = shared_from_this()](bool ok) {
-      if (ok) self->next();
-    });
+// A small file's bytes, shared with the cache.
+class CachedSource final : public BodySource {
+ public:
+  explicit CachedSource(std::shared_ptr<const std::string> bytes) : _bytes(std::move(bytes)) {}
+  uint64_t length() const override { return _bytes->size(); }
+  void read(uint64_t offset, size_t room, boost::asio::any_io_executor executor, std::function<void(contract::Outcome<std::string>)> done) override {
+    using Read = contract::Outcome<std::string>;
+    contract::answer_now<Read>(executor, std::move(done), Read::success(_bytes->substr(static_cast<size_t>(offset), room)));
   }
-  std::shared_ptr<Exchange> exchange;
-  std::unique_ptr<storage::File> file;
-  const uint64_t size;
-  const size_t piece;
-  uint64_t offset = 0;
+
+ private:
+  const std::shared_ptr<const std::string> _bytes;
 };
 
 Response plain(Status status, std::string text) {
@@ -221,16 +214,11 @@ void StaticSite::reload() {
 
 void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const { answer(exchange, path, Headers{}); }
 
-void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path, const Headers& extra) const {
+void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path, const AnswerFields& extra) const {
   auto& shared = *_shared;
   // The host's fields replace any of the same name the site set; a field it repeats is kept repeated.
-  const auto with_extra = [&extra](Headers headers) {
-    for (const auto& field : extra) headers.erase(field.name_string());
-    for (const auto& field : extra) headers.insert(field.name_string(), field.value());
-    return headers;
-  };
   const auto respond = [&](Response response) {
-    response.headers = with_extra(std::move(response.headers));
+    extra.put(response.headers);
     exchange->respond(std::move(response));
   };
   const auto method = exchange->head().method();
@@ -253,22 +241,30 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
   const auto tag = name + "\n" + std::to_string(entry.size) + "\n" + std::to_string(entry.modified_ns);
   const auto digest = identity::sha256(std::span(reinterpret_cast<const uint8_t*>(tag.data()), tag.size()));
   const auto etag = "\"" + identity::hex(digest).substr(0, 32) + "\"";
-  Response response;
-  response.headers.set(bhttp::field::etag, etag);
+  Representation what;
+  what.validators.etag = etag;
+  what.media_type = type;
   const auto& prefix = shared.options.immutable_prefix;
   const auto clean = path.empty() || path.front() != '/' ? "/" + path : path;
-  response.headers.set(bhttp::field::cache_control, !prefix.empty() && clean.starts_with(prefix) ? "public, max-age=31536000, immutable" : "no-cache");
+  what.headers.set(bhttp::field::cache_control, !prefix.empty() && clean.starts_with(prefix) ? "public, max-age=31536000, immutable" : "no-cache");
   const std::string_view asked = exchange->head()[bhttp::field::if_none_match];
   if (!asked.empty() && (asked == "*" || asked.find(etag) != std::string_view::npos)) {
+    Response response;
     response.status = Status::not_modified;
+    response.headers = std::move(what.headers);
+    response.headers.set(bhttp::field::etag, etag);
     return respond(std::move(response));
   }
-  response.headers.set(bhttp::field::content_type, type);
+  ServeOptions options;
+  options.piece_bytes = shared.options.piece_bytes;
+  options.always = extra;
+  const auto serve = [&](std::shared_ptr<BodySource> source) {
+    what.source = std::move(source);
+    exchange->serve(std::move(what), std::move(options));
+  };
 
-  if (method == Verb::head)
-    return exchange->begin(Status::ok, with_extra(std::move(response.headers)), entry.size, [exchange](bool ok) {
-      if (ok) exchange->end();
-    });
+  // A HEAD asks only the length, so the file is not opened.
+  if (method == Verb::head) return serve(std::make_shared<FileSource>(nullptr, entry.size, shared.options.blocking));
 
   if (entry.size <= shared.options.cache_file_bytes) {
     auto body = shared.cached(name, entry);
@@ -285,16 +281,12 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
       body = std::make_shared<const std::string>(std::move(read_body));
       shared.keep(name, entry, body);
     }
-    response.body = *body;
-    return respond(std::move(response));
+    return serve(std::make_shared<CachedSource>(std::move(body)));
   }
 
   auto opened = shared.files.open(file_path, storage::OpenMode::reading());
   if (!opened) return respond(plain(Status::internal_server_error, "the file cannot be read\n"));
-  auto stream = std::make_shared<Stream>(exchange, std::move(opened.value()), entry.size, shared.options.piece_bytes);
-  exchange->begin(Status::ok, with_extra(std::move(response.headers)), entry.size, [stream](bool ok) {
-    if (ok) stream->next();
-  });
+  serve(std::make_shared<FileSource>(std::move(opened.value()), entry.size, shared.options.blocking));
 }
 
 void StaticSite::add_routes(Router& router, const std::string& mount) const {
