@@ -23,6 +23,18 @@
   and S) of a code point or a UTF-8 string, ill-formed bytes passed through. Its table is made at build time
   by `tools/case_fold_table.cpp` from Unicode's `CaseFolding.txt`, vendored in `third_party/unicode` under the
   Unicode License V3.
+- Added, guarded changes (docs/guide/transactions.md): `agree::Guard {name, changed_at}`, taken by new
+  overloads of `Agreement::change`, `Registers::change` and `Registers::transact`, and by `TxnPart::guards` (the
+  first part only, checked in the commit round). The change commits only if every guard's name was last altered
+  at its `changed_at`, and is linearized before any change of a guard name that does not refuse it. Guards are
+  promised at the prepare and checked at the accept, trailing fields of `Prepare`, `Accept` and the prepare's
+  answer written only when present, so an unguarded message is 0.15.0's bytes; nothing of a guard is kept. A
+  failure is told `guard_failed`, with the guards' values and `changed_at` read strictly; a guard locked by a
+  live transaction fails at once, told `guard_held`; a decided holder is finished, and one past its lifetime
+  aborted through the facade, before the guard is judged. A
+  failing guard aborts a transaction. No fast path and no reservation for a guarded change. A node publishes
+  `Agreement::guards_advert(space)` while serving a space, and a guarded call is refused before any prepare,
+  and again before the accept, unless every replica of the set publishes it.
 - Added, `agree::Registers` takes a caller's slot function, `Registers::SlotFn`, its constructor's last
   argument, defaulting to `slot_of`: change, read, forget, apply and transact place every name by it, and a slot
   it answers past the table refuses the call. `ForwardMessage` carries the slot the sender chose, and the member
@@ -33,7 +45,7 @@
   is paged at once and the pages merged; a name they do not agree on (held by too few, locked by a transaction,
   cleared on some) is decided by a strict read, which finishes what it can. A transaction's record is never
   listed. Answered from a node in the slot's set; one outside it is refused with `serving`. Forwarding it from
-  outside the set is planned for 0.17.0.
+  outside the set is planned.
 - Fixed, a retiring session could close "Broken pipe" rather than "retired": a progress report queued at a tick
   while the reply to the far end's last call was being written followed that reply, and met the far end's close. A
   report is now told as of its writing: the outbound queue drops the session's own report when every request it
@@ -54,8 +66,8 @@
   twice declines with the standing value; a set, a clear or a forget is answered `unknown`, as a member's own
   silent round is, and no other member is asked, so a caller that must retry safely uses compare-and-set.
   `change`, `read` and `forget` still answer `serving` outside the set: a function does not cross the wire.
-  Not yet: a transaction is not forwarded until 0.17.0. `transact` from outside a part's set is refused at once,
-  nothing changed, with `serving` and a reason naming 0.17.0. New
+  Not yet: a transaction is not forwarded. `transact` from outside a part's set is refused at once,
+  nothing changed, with `serving` and a reason saying so. New
   core messages `agree_forward` (type 35) and `agree_forward_reply` (121), on the control lane. Changed, ABI:
   `agree::Unanswered` gains `refused`, a refusal told apart from silence. See docs/upgrading.md.
 - Added, agreement: founding without a founder (`agree::Founding`, `Context::founding()`). Nodes started with no

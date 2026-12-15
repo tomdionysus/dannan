@@ -21,7 +21,7 @@ merged; a name they do not agree on, held by too few, locked by a transaction or
 a strict read, which finishes what it can, as `read()` does. A transaction's record is never listed. The page's
 `last` is the cursor for the next, and `more` says whether to ask again; past the deadline, what was proven is
 answered with `more`. It is answered from a node in the slot's set; one outside it is refused with
-`NamesPage::serving`, and forwarding it is planned for 0.17.0.
+`NamesPage::serving`, and forwarding it is planned.
 
 ## From a node outside the set: apply
 
@@ -49,7 +49,7 @@ With no member that would make it, the caller is told `Outcome::serving`, as `ch
 Not yet forwarded: a transaction. `transact` from a node outside any part's set is refused at once, before
 anything is changed, with `Outcome::serving` and a reason that says so. A transaction is coordinated by a node in
 every part's set, which a forwarder may not find; forwarding one, coordinated from outside the sets, is planned
-for 0.17.0.
+for 0.16.0.
 
 ## Several names: all or none
 
@@ -82,6 +82,33 @@ their new values after it, and `resolved` is told.
 A facade needs a clock to transact: dannan::agree::TxnClock, made of the node's hybrid clock and a lifetime in
 its stamps. The new values together are bounded by one value's size, and a transaction by
 dannan::agree::max_txn_parts slots.
+
+## Unchanged since it was read: guards
+
+`Registers::change(name, guards, fn, ...)` and `Registers::transact(names, guards, fn, ...)` (0.16.0) commit
+only if every dannan::agree::Guard's name was last altered at the `changed_at` the guard names: a write that
+depends on what was read of other names, without writing them. A guard of zero is a name never written, so a
+phantom fails it; a clear is a change, and so is an abort that puts a name's kept value back, which gets a new
+`changed_at`.
+
+The guarantee: **a guarded change is linearized before any change of a guard name that does not refuse it.**
+A guard is promised at the prepare, checked by the proposer at the majority, and checked again by every
+acceptor at the accept, so nothing about it is kept, and no guard value crosses the wire unless it fails.
+
+- A failed guard is told `guard_failed`, with every guard's value and `changed_at` in `guard_values` and
+  `guard_changed_at`, read strictly after the refusal (empty if that read failed): what to try again with.
+- A guard's name locked by a live transaction fails at once, told `guard_held`: a name being written is not
+  unchanged, as WATCH has it, and waiting could go round in a circle between two transactions. A holder already
+  decided is finished, and the guard judged on what it resolved to. Through the facade a holder past its lifetime
+  is aborted, as a lock on the changed name is, so an orphan fails a guard once (its abort is a change) and never
+  holds it; `Agreement::change` judges no holder expired.
+- Every guard is in the changed name's slot. In a transaction every guard is in one slot that holds one of its
+  names; that part goes first, since the commit round is the change of the record beside the first part. A
+  failing guard aborts the transaction, and every name keeps its value. A guard elsewhere, or naming a name of
+  the call, is refused with `std::invalid_argument`.
+- A guarded change takes no fast path, and reserves none.
+- Every replica of the slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
+  space does; otherwise the call is refused before anything is sent, so an older replica never ignores a guard.
 
 ## Values that are not registers
 
