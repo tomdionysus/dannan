@@ -70,6 +70,7 @@ add_library(dannan SHARED
   agree/admission.cpp
   agree/registers.cpp
   agree/transaction.cpp
+  agree/txn_step.cpp
   agree/wire.cpp
   listen/carrier.cpp
   listen/certificates.cpp
