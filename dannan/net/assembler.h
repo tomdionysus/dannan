@@ -23,7 +23,10 @@ namespace dannan::net {
 
 // Reassembles one session's incoming fragments into messages, with bounds
 // beyond the per-message one: how many messages may be incomplete at once,
-// and how many bytes they may hold together. Every fragment's bytes are
+// and how many bytes they may hold together. A message whose first fragment
+// tells its total (wire 4) is joined as it arrives into one buffer of that
+// total, which counts against the incomplete budget from its first fragment;
+// what arrives is held to it. Every fragment's bytes are
 // charged to the node's retained-memory ledger as reassembly, as `owner` (a
 // data lane's apart from the control lane's, 0.14.0); the leases travel with
 // the finished message. A fragment that breaks a rule throws FrameRefused and
@@ -58,11 +61,17 @@ class DANNAN_API MessageAssembler {
   struct Partial {
     sched::FrameType frame = sched::FrameType::control;
     MessageType type{};
-    // The fragments as they came, joined once when the last arrives: no fragment says how
-    // large the whole will be, and growing one buffer would leave it up to twice the size.
+    // Untold (wire 3): the fragments as they came, joined once when the last arrives, since
+    // growing one buffer would leave it up to twice the size.
     std::vector<Bytes> pieces;
+    // What has arrived.
     size_t size = 0;
     MemoryHold memory;
+    // Told (wire 4): the whole size, and the one buffer each piece is copied into as it arrives.
+    std::optional<uint64_t> total{};
+    Bytes joined{};
+    // What the message holds of the incomplete budget: its told total, else what has arrived.
+    size_t held() const noexcept { return total ? static_cast<size_t>(*total) : size; }
   };
 
   // The class a fragment's bytes are charged at: its message's, raised by any promotion.

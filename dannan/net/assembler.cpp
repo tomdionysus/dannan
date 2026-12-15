@@ -58,11 +58,19 @@ std::optional<Frame> MessageAssembler::push(WireFragment fragment) {
     charge(memory, fragment.frame, fragment.payload.size());
     return Frame{0, fragment.frame, {fragment.type, std::move(fragment.payload), std::move(memory)}};
   }
+  if (fragment.total && (!fragment.first || fragment.last)) throw FrameRefused("only the first fragment of a message of more than one tells a total");
   auto found = _partial.find(fragment.request_id);
   if (fragment.first) {
     if (found != _partial.end()) throw FrameRefused("duplicate first fragment");
     if (_partial.size() >= _max_messages) throw FrameRefused("too many incomplete messages");
-    found = _partial.emplace(fragment.request_id, Partial{fragment.frame, fragment.type, {}, 0, {}}).first;
+    if (const auto total = fragment.total) {
+      // The whole is held from here: its buffer is taken now.
+      if (*total > _max_message) throw FrameRefused("message too large");
+      if (*total <= fragment.payload.size()) throw FrameRefused("a told total is no more than its first fragment");
+      if (_partial_bytes > _max_bytes || *total > _max_bytes - _partial_bytes) throw FrameRefused("incomplete reassembly budget exceeded");
+    }
+    found = _partial.emplace(fragment.request_id, Partial{fragment.frame, fragment.type, {}, 0, {}, fragment.total, {}}).first;
+    _partial_bytes += found->second.held();
   } else if (found == _partial.end()) {
     throw FrameRefused("continuation without a first fragment");
   }
@@ -70,11 +78,33 @@ std::optional<Frame> MessageAssembler::push(WireFragment fragment) {
   if (partial.type != fragment.type) throw FrameRefused("message type changed during transfer");
   if (sched::frame_priority(fragment.frame) > sched::frame_priority(partial.frame)) throw FrameRefused("frame class was demoted during transfer");
   partial.frame = more_urgent(fragment.frame, partial.frame);
-  if (partial.size > _max_message || fragment.payload.size() > _max_message - partial.size) throw FrameRefused("message too large");
-  if (_partial_bytes > _max_bytes || fragment.payload.size() > _max_bytes - _partial_bytes) throw FrameRefused("incomplete reassembly budget exceeded");
-  charge(partial.memory, partial.frame, fragment.payload.size());
-  partial.size += fragment.payload.size();
-  _partial_bytes += fragment.payload.size();
+  const auto bytes = fragment.payload.size();
+  if (partial.total) {
+    if (bytes > *partial.total - partial.size) throw FrameRefused("a fragment runs past its message's told total");
+    if (fragment.last && partial.size + bytes != *partial.total) throw FrameRefused("a message ends short of its told total");
+  } else {
+    if (partial.size > _max_message || bytes > _max_message - partial.size) throw FrameRefused("message too large");
+    if (_partial_bytes > _max_bytes || bytes > _max_bytes - _partial_bytes) throw FrameRefused("incomplete reassembly budget exceeded");
+  }
+  charge(partial.memory, partial.frame, bytes);
+  partial.size += bytes;
+  if (partial.total) {
+    // Copied into the whole and let go at once, so the message holds its total and one fragment.
+    if (fragment.first) {
+      if (_buffers)
+        partial.joined = _buffers->take(static_cast<size_t>(*partial.total));
+      else
+        partial.joined.reserve(static_cast<size_t>(*partial.total));
+    }
+    partial.joined.insert(partial.joined.end(), fragment.payload.begin(), fragment.payload.end());
+    if (_buffers) _buffers->give(std::move(fragment.payload));
+    if (!fragment.last) return std::nullopt;
+    Frame out{fragment.request_id, partial.frame, {partial.type, std::move(partial.joined), std::move(partial.memory)}};
+    _partial_bytes -= partial.held();
+    _partial.erase(found);
+    return out;
+  }
+  _partial_bytes += bytes;
   partial.pieces.push_back(std::move(fragment.payload));
   if (!fragment.last) return std::nullopt;
   // One buffer of exactly the message's size; each piece is let go as it is copied, so at
@@ -110,7 +140,8 @@ void MessageAssembler::promote(uint64_t request_id, sched::FrameType frame) {
 void MessageAssembler::discard(uint64_t request_id) {
   const auto found = _partial.find(request_id);
   if (found == _partial.end()) return;
-  _partial_bytes -= found->second.size;
+  _partial_bytes -= found->second.held();
+  if (_buffers && found->second.total) _buffers->give(std::move(found->second.joined));
   _partial.erase(found);
 }
 

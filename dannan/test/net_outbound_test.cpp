@@ -247,6 +247,35 @@ TEST(Outbound, AMessageLargerThanAFrameLeavesInFragments) {
   EXPECT_FALSE(queue.next(4096));
 }
 
+// At wire 4 the first fragment of a message of more than one tells its total, which takes 8 bytes of the frame:
+// its slice is that much shorter, and the rest follow at the full frame. A message of one frame tells none.
+TEST(Outbound, AtWireFourTheFirstFragmentTellsTheTotalInPlaceOfEightBytes) {
+  OutboundQueue queue;
+  queue.push(1, FrameType::loader, msg(10000), false);
+  queue.push(2, FrameType::loader, msg(4096), false);
+  auto first = queue.next(4096, true);
+  ASSERT_TRUE(first);
+  EXPECT_TRUE(first->first);
+  EXPECT_FALSE(first->last);
+  EXPECT_EQ(first->total, std::optional<uint64_t>(10000));
+  EXPECT_EQ(first->payload.size(), 4096u - 8u);
+  queue.written();
+  auto one = queue.next(4096, true);
+  ASSERT_TRUE(one);
+  EXPECT_EQ(one->request_id, 2u);
+  EXPECT_TRUE(one->first && one->last);
+  EXPECT_FALSE(one->total);
+  queue.written();
+  size_t sent = first->payload.size();
+  while (auto rest = queue.next(4096, true)) {
+    EXPECT_FALSE(rest->first);
+    EXPECT_FALSE(rest->total);
+    sent += rest->payload.size();
+    queue.written();
+  }
+  EXPECT_EQ(sent, 10000u);
+}
+
 // The writer reconsiders after every frame: urgent work overtakes a long
 // transfer already under way.
 TEST(Outbound, UrgentWorkOvertakesATransferBetweenItsFrames) {

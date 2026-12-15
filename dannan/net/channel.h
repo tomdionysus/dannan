@@ -64,15 +64,21 @@
 // size, counter, request id), a 12-byte nonce, a 16-byte tag, then the
 // payload under the Suite's frames Aead (a 32-byte key) with the header as
 // associated data. Each direction counts its frames from 1; a frame out of
-// sequence is refused.
+// sequence is refused. At wire 4 the first fragment of a message of more than
+// one begins its payload with the message's total size (u64), so the reader
+// takes one buffer for the whole at once; at wire 3 no fragment says it.
 namespace dannan::net {
 
 /// The wire versions this build speaks. Rolling upgrades: a node speaks a
 /// range, the server picks the highest common version, and nothing is
 /// negotiated below a node's own minimum.
 inline constexpr uint16_t min_wire_version = 3;
-/// The newest wire version this build speaks.
-inline constexpr uint16_t max_wire_version = 3;
+/// The newest wire version this build speaks. 4 (0.16.0): a first fragment tells its message's total.
+inline constexpr uint16_t max_wire_version = 4;
+/// The first wire version whose first fragments tell their message's total.
+inline constexpr uint16_t told_total_wire_version = 4;
+/// What a told total takes of a first fragment's payload.
+inline constexpr size_t told_total_size = 8;
 inline constexpr size_t min_frame_size = 4 * 1024;
 inline constexpr size_t max_frame_size = 4 * 1024 * 1024;
 /// A hello or an ack: a post-quantum certificate (about 5.6 KB for ML-DSA-65), its signature (3309
@@ -247,6 +253,8 @@ struct DANNAN_API WireFragment {
   bool first = false;
   bool last = false;
   Bytes payload;
+  // The message's whole size, which the first fragment of a message of more than one tells at wire 4 (0.16.0).
+  std::optional<uint64_t> total{};
 };
 
 // Seals one direction's frames. Single owner: the session's writer.
@@ -256,10 +264,12 @@ class DANNAN_API FrameSealer {
   // without a Suite or a table.
   FrameSealer(const Established& session, std::shared_ptr<const RouteTable> routes);
   ~FrameSealer();
-  // The frame as it goes on the wire. Throws std::invalid_argument for a
-  // payload over the negotiated limit, or a type the table forbids on this
-  // lane in this class.
-  Bytes seal(uint64_t request_id, sched::FrameType frame, MessageType type, bool first, bool last, std::span<const uint8_t> payload);
+  // The frame as it goes on the wire, telling `total` ahead of the payload (wire 4). Throws
+  // std::invalid_argument for a payload over the negotiated limit (a told total counted in it), a
+  // type the table forbids on this lane in this class, or a total that is missing from, or told by, a
+  // fragment that is not the first of a message of more than one at wire 4.
+  Bytes seal(uint64_t request_id, sched::FrameType frame, MessageType type, bool first, bool last, std::span<const uint8_t> payload,
+             std::optional<uint64_t> total = std::nullopt);
   uint64_t counter() const noexcept { return _counter; }
 
  private:
@@ -268,6 +278,7 @@ class DANNAN_API FrameSealer {
   std::array<uint8_t, 32> _key;
   Lane _lane;
   size_t _max_frame;
+  bool _told_totals;
   std::shared_ptr<const RouteTable> _routes;
   uint64_t _counter = 0;
 };
@@ -286,8 +297,9 @@ class DANNAN_API FrameOpener {
   // Checks a header and returns the bytes that follow it (nonce, tag and
   // payload). Throws FrameRefused.
   size_t header(std::span<const uint8_t, frame_header_size> header);
-  // Opens the body of the frame whose header was just accepted. Throws
-  // FrameRefused if it does not authenticate.
+  // Opens the body of the frame whose header was just accepted, lifting a told total off a first
+  // fragment's payload (wire 4). Throws FrameRefused if it does not authenticate, or if such a
+  // fragment has no room for its total.
   WireFragment open(std::span<const uint8_t> body);
   uint64_t counter() const noexcept { return _counter; }
 
@@ -296,6 +308,7 @@ class DANNAN_API FrameOpener {
   std::array<uint8_t, 32> _key;
   Lane _lane;
   size_t _max_frame;
+  bool _told_totals;
   std::shared_ptr<const RouteTable> _routes;
   std::shared_ptr<sched::BufferPool> _buffers;
   uint64_t _counter = 0;

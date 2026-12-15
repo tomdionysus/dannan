@@ -432,14 +432,22 @@ FrameSealer::FrameSealer(const Established& session, std::shared_ptr<const Route
       _key(session.keys.tx),
       _lane(session.lane),
       _max_frame(session.max_frame),
+      _told_totals(session.version >= told_total_wire_version),
       _routes(std::move(routes)) {
   if (!_routes) throw std::invalid_argument("FrameSealer: a route table is required");
 }
 
 FrameSealer::~FrameSealer() { identity::cleanse(_key); }
 
-Bytes FrameSealer::seal(uint64_t request_id, sched::FrameType frame, MessageType type, bool first, bool last, std::span<const uint8_t> payload) {
-  if (payload.size() > _max_frame) throw std::invalid_argument("frame payload exceeds the negotiated limit");
+Bytes FrameSealer::seal(uint64_t request_id, sched::FrameType frame, MessageType type, bool first, bool last, std::span<const uint8_t> payload,
+                        std::optional<uint64_t> total) {
+  const bool tells = _told_totals && first && !last;
+  if (total.has_value() != tells)
+    throw std::invalid_argument(tells ? "the first fragment of a message of more than one tells its total"
+                                      : "only the first fragment of a message of more than one tells a total, at wire 4");
+  if (total && *total <= payload.size()) throw std::invalid_argument("a told total is more than its first fragment");
+  const size_t size = payload.size() + (total ? told_total_size : 0);
+  if (size > _max_frame) throw std::invalid_argument("frame payload exceeds the negotiated limit");
   if (!_routes->allowed(type, _lane, frame))
     throw std::invalid_argument("message " + _routes->name(type) + " may not travel as " + sched::frame_type_name(frame) + " on the " + lane_name(_lane) +
                                 " lane");
@@ -448,14 +456,23 @@ Bytes FrameSealer::seal(uint64_t request_id, sched::FrameType frame, MessageType
   header.u8(static_cast<uint8_t>(frame));
   header.u8(static_cast<uint8_t>((first ? flag_first : 0) | (last ? flag_last : 0)));
   header.u16(static_cast<uint16_t>(type));
-  header.u32(static_cast<uint32_t>(payload.size()));
+  header.u32(static_cast<uint32_t>(size));
   header.u64(++_counter);
   header.u64(request_id);
   auto out = header.take();
-  out.resize(frame_header_size + frame_nonce_size + frame_tag_size + payload.size());
+  out.resize(frame_header_size + frame_nonce_size + frame_tag_size + size);
   const std::span<uint8_t> whole(out);
   const auto nonce = whole.subspan(frame_header_size, frame_nonce_size);
   _entropy.fill(nonce);
+  // A told total goes ahead of the payload; the copy is one frame's, once per message.
+  Bytes told;
+  if (total) {
+    Writer prefix;
+    prefix.u64(*total);
+    told = prefix.take();
+    told.insert(told.end(), payload.begin(), payload.end());
+    payload = told;
+  }
   _aead.seal_into(_key, nonce, payload, whole.subspan(frame_header_size + frame_nonce_size + frame_tag_size), whole.first(frame_header_size),
                   whole.subspan(frame_header_size + frame_nonce_size, frame_tag_size));
   return out;
@@ -466,6 +483,7 @@ FrameOpener::FrameOpener(const Established& session, std::shared_ptr<const Route
       _key(session.keys.rx),
       _lane(session.lane),
       _max_frame(session.max_frame),
+      _told_totals(session.version >= told_total_wire_version),
       _routes(std::move(routes)),
       _buffers(std::move(buffers)) {
   if (!_routes) throw std::invalid_argument("FrameOpener: a route table is required");
@@ -488,7 +506,7 @@ size_t FrameOpener::header(std::span<const uint8_t, frame_header_size> bytes) {
   if (!_routes->allowed(type, _lane, *frame))
     throw FrameRefused("message " + _routes->name(type) + " is invalid as " + sched::frame_type_name(*frame) + " on the " + lane_name(_lane) + " lane");
   std::copy(bytes.begin(), bytes.end(), _header.begin());
-  _pending = WireFragment{request_id, *frame, type, (flags & flag_first) != 0, (flags & flag_last) != 0, {}};
+  _pending = WireFragment{request_id, *frame, type, (flags & flag_first) != 0, (flags & flag_last) != 0, {}, {}};
   _pending_size = size;
   _have_header = true;
   return frame_nonce_size + frame_tag_size + size;
@@ -510,6 +528,11 @@ WireFragment FrameOpener::open(std::span<const uint8_t> body) {
                        _pending.payload, _header))
     throw FrameRefused("frame failed authentication");
   ++_counter;
+  if (_told_totals && _pending.first && !_pending.last) {
+    if (_pending.payload.size() < told_total_size) throw FrameRefused("a first fragment without room for its total");
+    _pending.total = Reader(std::span<const uint8_t>(_pending.payload).first(told_total_size)).u64();
+    _pending.payload.erase(_pending.payload.begin(), _pending.payload.begin() + told_total_size);
+  }
   return std::move(_pending);
 }
 
