@@ -49,13 +49,17 @@ struct DANNAN_API Intent {
   Slot record_slot = 0;
   /// The value before the transaction.
   std::optional<Bytes> kept;
+  /// What last altered the value before it was laid, as a guard on the name would give it (Guard): zero for a name never
+  /// written. None where it is not known: an intent of 0.15, or one laid where a replica keeps no floors.
+  std::optional<Ballot> base{};
   /// As written.
   auto operator<=>(const Intent&) const = default;
 };
 
 /// Whether `bytes` begin with an intent's mark, readable here or not.
 DANNAN_API bool is_intent(std::span<const uint8_t> bytes) noexcept;
-/// An intent as bytes, beginning with a mark no other value of Dannan's begins with.
+/// An intent as bytes, beginning with a mark no other value of Dannan's begins with. One with a base is in a format
+/// that 0.15 refuses to read (decode_intent() throws there); one without is in 0.15's own.
 DANNAN_API Bytes encode_intent(const Intent& intent);
 /// The intent `bytes` hold, or nothing when they do not begin with an intent's mark (any other value).
 /// @throws std::runtime_error for bytes that have the mark and cannot be read, such as one in a later
