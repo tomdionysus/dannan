@@ -56,23 +56,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
   1. **In progress on `feature/class-waits-fifo` (worktree build/wt-develop): ClassWaits FIFO** (Decisions
-     2026-12-15). Written: seven tests, not yet run. sched_class_waits_test.cpp has the test Arbiter on the new
+     2026-12-15). Written: the code, CHANGELOG and upgrading.md, the seven tests, and
+     two red trees (build/red-fifo-a with no holding; build/red-fifo-b class-blind, every wait shared, no retry at
+     a waiter's leaving); the filter run is going (build/fifo-filter.log). sched_class_waits_test.cpp has the test Arbiter on the new
      API, plus ALargeWaiterIsServedBeforeASmallBeatThatArrivesBehindIt, AnExpiredHeadPassesToTheNext and
      AClassKeepsArrivalOrder. sched_memory_test.cpp has AControlWaiterBehindABulkHeadIsAdmittedFirst,
      AHeadWaitingOnItsOwnOwnersShareHoldsBackNoOtherOwner, ATryIsRefusedWhileALargerWaiterHoldsBack and
      ARetryHeldBackByAWaiterIsCalledWhenTheWaiterLeaves. Next:
-     1. the code: class_waits.h gets `Fit`, an intrusive queue of nodes each with its own condition variable,
-        `blocked()`, `wake_all()`, and `wait()` without `changed`; retained_memory returns `Fit`, and its try
-        paths check `blocked()`;
-     2. two red trees: no holding (the first three tests, the try and the retry), and class-blind with every
-        wait shared (control and own share);
-     3. the filter run, then the gate;
-     4. CHANGELOG and upgrading.md (the API and ABI change);
-     5. squash onto develop, and tell the coordinating session, naming Dagda's repin.
+     1. the filter run green, and each red tree failing its tests; then the gate and ci.sh check;
+     2. squash onto develop, and tell the coordinating session, naming Dagda's repin.
      Then come the option A progress frames and the standing 400 (Decisions).
-  2. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
-     prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
-     of capacity, and D3.
+  2. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
+     slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
+     guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
+     otherwise, that decision wins.
 - **Waiting on the maintainer:** the "message too large told as silence" proposal, and D12. Tir Admin is paused.
 - **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, and LLMS.yaml.
 - **Build cluster:** one build machine was down from 22:53Z on 2026-12-14; the work moved to another, where its tree
@@ -97,7 +94,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   must_hold checks; Fanout's interest coarsening at 1 KiB (net/fanout.h:92, `encode_interest`) becomes a setting matching
   (iv). Tests first, from the ruling: a record of 65 adverts and one of a 1 KiB+1 value decode and set; the sum past the
   bound refused at both; the startup refusal names both settings.
-- **0.16.0's last six (the maintainer, 2026-12-15: there is no 0.17.0 in the plan)**, after A, B, C, the notice asks,
+- **(Superseded by Decisions 2026-12-15, "0.17.0 opens": only (1) stays in 0.16.0.) The last six**, after A, B, C, the notice asks,
   the stream and route bounds and ClassWaits FIFO, each red first. 0.16.0 ships when all of it passes its gate. The order
   sent to the coordinating session: (1) the forwarded data transact; (2) widen in place; (3) Message carrying the caller's
   remaining deadline, seen by the handler and session_closed; (4) SNI certificate choice; (5) DNSSEC validation;
@@ -769,6 +766,23 @@ once they are on apt.
       - try_acquire is refused while a larger waiter holds back.
     - The docs say that a sustained higher class can still hold a lower one, bounded only by the lower waiter's
       deadline: that is today's rule, and it stays.
+- **2026-12-15, 0.17.0 opens (the maintainer, directly: "move things no-one is actively waiting on to 0.17.0 - be
+  careful, be sure, ask"; each group then answered by the maintainer after the projects were asked).** Supersedes "no
+  0.17.0" of the same day, and every older line that places one of these in 0.16.0. Reason: Mimir 0.3.0 and
+  Anghammarad's store wait on the 0.16.0 tag, and no one reached is stopped on what moves, save where said.
+  - **To 0.17.0:** SNI certificate choice (D4); DNSSEC validation; acceptor-queue grouping (its durable figure waits on
+    Dagda 0.9.0); widen in place (TxnChanged::more); Message carrying the caller's remaining deadline; placement with
+    transfer; Kvasir's four asks; check_openapi; the per-client bound (D14), the readiness answer and the refusal
+    counter; http::Client with localhost and literal addresses; the IoC check helper; the adverts
+    (`feature/advert-bytes` stays parked); Mimir's "bring a ready store current" and the count of drops; `sim::Disk`'s
+    new mode; Fanout's cost of many unsubscribes and selective channel interest; capacity (ii) the bounds as settings
+    and 512 MiB values, (iii) digest names, (iv) Fanout; the rest of Aonbharr's list (D6, D8, D9, D10, D12, D13).
+  - **Stay in 0.16.0:** ClassWaits FIFO; the option A progress frames; the standing 400; guards across several slots
+    (Mimir is stopped on it); the forwarded data transact and names() (Manannan needs it beside founding); Lir's
+    prefix guard; transactions of any size, capacity (i) alone; D3, D2, D1, D5 and D7, for Aonbharr 0.2.0.
+  - **Not asked, so unchanged in 0.16.0:** small calls behind bulk on a relayed session (Dagda 0.8.6 does not mend it
+    and has measured nothing; prove it here first); the clock offset's age; D11's constants; Host and the absolute form
+    (waits on the maintainer); the sanitized packages (Dagda promised its own to its users).
 - **2026-12-15, ClassWaits: two refinements found in the code** (this session, within the ruling above):
   - available() has a fourth answer, `reserved`: it fits from what is its own alone, so no waiter holds it back.
     Reason: Macha's rule, pinned by ReassemblyUsesItsReserveBesideALowerWaiter, lets reassembly use its reserve
