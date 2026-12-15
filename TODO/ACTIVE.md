@@ -62,10 +62,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      after it, not yet built: `Transacting`, `Finishing`, `txn_abort()` and `txn_revoke()` make every change through one `Agreement::step_on()`, where the
      forwarding goes; a lock's and a give-back's floor raise is derived from the step (`raise_of`), so a step is whole on the wire. The step's message
      and answer (`StepMessage`, `StepAnswer` in `agree/wire.h`), a `check` kind for guards, their tests and fuzz seeds, the serving member (`serve_step()`), the
-     forwarding (`Agreement::Stepping`) and the guards as steps (`Guarded::make_step()`, with `check_part()` and `decide_guarded()` on it) are written too, at
-     923820a0, not yet built. Next, in order: the refusal in `start()` and in `txn_begin()` of a set without this node (an empty set is still refused), and the
-     facade's `find()` and `not_served_together()` taken out (registers.cpp), with the two tests that expect them; the tip built and the transaction
-     suites passing; who answered each step told in the outcome; `names()`; the design's tests. **A lock is not asked of a second member
+     forwarding (`Agreement::Stepping`) and the guards as steps (`Guarded::make_step()`, with `check_part()` and `decide_guarded()` on it) are written too. The
+     refusals of a set without this node are out of `start()`, `txn_begin()` and the registers facade (an empty set is refused), the two tests that expected
+     them now say what 0.16.0 does, and `agree_forwarded_transact_test.cpp` (suite `ForwardedTransact`, 8 tests) and the guide's part are written: all at
+     79aaacd8, `ci.sh check` 0, **not yet built** (build/fwd.log, claim `fwd`, is the tip's first build; build/steps.log, claim `steps`, is an older commit's and
+     tells only of the steps). Next, in order: the tip building and its suites passing; who answered each step and who was passed told in the outcome
+     (condition 3; the public fields are not designed); `names()` by `agree_list`, whose refusal stands; the rest of the design's tests (a late lock after the give-back, a
+     commit unknown where the record was cleared first, a guarded commit refused after a silent member, a slot moved between lock and commit, a holder's record
+     in a slot this node is outside of, a reserved name in a step, conditions 1 and 2); CHANGELOG, LLMS.yaml; broken copies; the gate. **A lock is not asked of a second member
      after a silent one** (Decisions, 2026-12-15). From the reading:
      - The closures that become steps are all in `Agreement::Transacting`: the lock's `lay`, `begin`'s, `decide`'s and `commit_at`'s commits,
        `abort_record`, `give_back`, `clear_record`, and the plain read in `read_passed`; beside them `check_part`'s guarded check and `forget_cleared`.
