@@ -131,6 +131,7 @@ enum class Noted : uint8_t {
 ///   case agree::Noted::full: return refused("too many operations in flight");
 ///   case agree::Noted::too_old: return unknown("too late to say whether it was applied");
 ///   case agree::Noted::ahead: return refused("issued by a clock too far ahead");
+///   case agree::Noted::released: return refused("released by its issuer, so already applied");
 /// }
 /// return changed_with(new_value, window.encode(), reply);
 /// @endcode
