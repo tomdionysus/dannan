@@ -2327,6 +2327,49 @@ TEST(AgreementGuard, AnIntentOnTheGuardNameRefusesAsHeldNotAsFailed) {
   EXPECT_FALSE(attempt.accept());
 }
 
+// The caller has read whose intent it is and what it was laid over: that one write is taken as held, and no other.
+TEST(AgreementGuard, AnIntentTakenAsHeldPassesOnlyAsTheVeryWriteNamed) {
+  const auto laid = [](uint64_t stamp) -> Change {
+    const auto intent = encode_intent(Intent{TxnId::of(stamp, node(1), node(101)), slot, bytes("v")});
+    return [intent](std::span<const std::optional<Bytes>> current) { return Changed{std::vector<std::optional<Bytes>>(current.size(), intent), {}}; };
+  };
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(2, 1), {bytes("g")}, laid(7)).phase(), Attempt::Phase::committed);
+  const std::vector<Guard> guards{Guard{bytes("g"), ballot(1, 1)}};
+  const std::vector<Guard> held{Guard{bytes("g"), ballot(2, 1)}};
+
+  auto passes = guarded(three, ballot(3, 2), {bytes("k")}, put("x"), guards);
+  passes.take_held(held);
+  drive(acceptors, passes, node(2));
+  ASSERT_EQ(passes.phase(), Attempt::Phase::committed) << passes.why();
+
+  // Another's intent in its place: held, not failed, for the caller to read again.
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(4, 1), {bytes("g")}, laid(8)).phase(), Attempt::Phase::committed);
+  auto another = guarded(three, ballot(5, 2), {bytes("k")}, put("y"), guards);
+  another.take_held(held);
+  drive(acceptors, another, node(2));
+  EXPECT_EQ(another.phase(), Attempt::Phase::refused);
+  EXPECT_TRUE(another.guard_intent());
+
+  // Given back or resolved: no intent, and a changed_at that is not the guard's.
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(6, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  auto resolved = guarded(three, ballot(7, 2), {bytes("k")}, put("z"), guards);
+  resolved.take_held(held);
+  drive(acceptors, resolved, node(2));
+  EXPECT_TRUE(resolved.guard_failed());
+  EXPECT_FALSE(resolved.guard_intent());
+}
+
+TEST(AgreementGuard, OnlyAGuardsNameIsTakenAsHeldAndOnlyBeforeAnAnswer) {
+  Acceptors acceptors;
+  auto attempt = guarded(three, ballot(1, 1), {bytes("k")}, put("x"), {Guard{bytes("g"), Ballot{}}});
+  EXPECT_THROW(attempt.take_held({Guard{bytes("k"), ballot(1, 1)}}), std::invalid_argument);
+  drive(acceptors, attempt, node(1));
+  ASSERT_EQ(attempt.phase(), Attempt::Phase::committed);
+  EXPECT_THROW(attempt.take_held({Guard{bytes("g"), ballot(1, 1)}}), std::invalid_argument);
+}
+
 // The guard name's change prepared after this prepare and before its accept: every acceptor that promised it refuses
 // the accept, naming that promise, so the guarded change never commits after it.
 TEST(AgreementGuard, AGuardNamesChangePreparedBeforeTheAcceptRefusesIt) {
