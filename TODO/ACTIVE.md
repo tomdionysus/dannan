@@ -58,20 +58,26 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   completion is progress (http/server.cpp:378), so a completion after `time.advance` (the kernel still taking the large
   body, slow under ASan) re-arms the bound one second on. The server misses no end. Fix, agreed with the coordinating
   session: drive a fake stream port that stops taking bytes at a known point, assert the bound does not fire while
-  bytes move; red: the current test against a fake that keeps taking past the step. Own branch, after the join's first
-  build.
+  bytes move; red: the current test against a fake that keeps taking past the step. Written, unbuilt, on
+  `feature/write-idle-test` (worktree build/wt-develop, off develop d2f76d5f): the test over
+  `StreamListener::inject`'s 64 KiB memory link, eight 400 ms steps each taking a link's worth, then the end no
+  sooner than an idle after the last take. Red: the same test with server.cpp:378's progress() removed (cut while
+  bytes move, every time). Next: red and green on a build machine, then the suite, the squash.
 - **The join fix on `feature/fragment-total`** (now in the main checkout; develop d2f76d5f merged, 36bad35b): wire 3..4; at 4 the first fragment of a message of more than one seals its
   u64 total ahead of its payload (counted in max_frame; the queue's first slice is max_frame - 8); the opener lifts it
   into `WireFragment::total`; the assembler takes one buffer of the total at the first fragment, copies each piece in
   and gives it back, holds what arrives to the total, and charges the total to the incomplete budget at once. Tests:
   channel (sealed and opened at 4, refused at 3, a short first fragment refused, the version test now 3..4 as ruled),
   outbound, assembler. First build and whole suite running on a build machine (build/gate-join.sh, claim "join").
-  The version-3 path, written, unbuilt: an untold message of more than one piece no longer joins in push(); it
-  waits in MessageAssembler::_joining (counted in incomplete bytes and messages) and join_some() copies one piece a
-  call; discard() and clear() cover it. Next: the session posts one join step per strand turn (session.cpp:140,
-  admit()), noting progress for its own call, while the reader goes on; then tests (assembler: join_some piece by
-  piece, discard mid-join; session, stepped: during a large version-3 assembly the strand serves another request and
-  the call is not cut), the docs (channel.h, upgrading.md, CHANGELOG), the gate, the squash. The join fix's
+  The version-3 path, written and pushed, unbuilt: an untold message of more than one piece waits in
+  MessageAssembler::_joining (counted in incomplete bytes and messages), join_some() copies one piece a call, and
+  Session::join_step (session.cpp:151) runs one per strand turn, noting progress for its own call, while the reader
+  goes on. Tests: assembler (join_some piece by piece, discard and clear mid-join, the old tests through a `whole`
+  helper); session (ALargeMessageCrossesInFragmentsAtWireThree; AWireThreeJoinLeavesTheStrandBetweenItsFragments, on a
+  one-thread io context: sixteen frames and a small request held in the socket, the small one served first). Docs:
+  channel.h, upgrading.md, CHANGELOG. Red tree laid out at build/red-join (36bad35b plus the new session test; the
+  assembler tests need the new API). Next: when the first build ends, red with build/filter-run.sh
+  (F='Session.*WireThree*'), then green, the gate, the squash. The join fix's
   map: the handshake already negotiates a wire range (channel.h:73-75, now 3..3; chosen at channel.cpp:337-343,
   stored in `Established::version`, read by nothing yet); the 28-byte header has no room and an unknown flag is
   refused (channel.cpp:482); the reader peeks the request id at header offset 20 (session.cpp:99-101);
