@@ -593,11 +593,11 @@ struct GuardedSlots : Guarding {
   void younger_locks(const Name& name) {
     const auto now = std::exchange(clock, clock + 5000);
     locked.clear();
-    cluster.holding = [this](size_t from, size_t, net::MessageType) { return from == 1 && locked.contains(1); };
+    younger_waits = true;
+    cluster.holding = [this](size_t from, size_t, net::MessageType) { return from == 1 && younger_waits && locked.contains(1); };
     begin(1, {part(1, {name})}, "younger", [this](TxnOutcome o) { younger = std::move(o); }, [this](std::string why) { younger_resolved = std::move(why); });
     world.run_until([this] { return locked.contains(1); }, 200'000);
     ASSERT_TRUE(locked.contains(1));
-    younger_waits = true;
     clock = now;
   }
   // The intent on `name`, from the stores: a read by node 1 would wait with the rest of what it sends.
