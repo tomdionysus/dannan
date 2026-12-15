@@ -46,8 +46,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b).
   2. **The whole-bounds hook told before the client sees the end**, `feature/cut-counted` (worktree build/wt-progress): mends the
-     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. Its green run is going
-     (build/cut-green.log, claim `cut`); then the red run, `ci.sh check`, the gate, the squash. Develop's hosted CI must then be green.
+     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. Its green run
+     (build/cut-green.log, claim `cut`) and its red run (build/cut-red.log, claim `cut-red`, on another machine) are going; `ci.sh check`
+     is 0. Then merge develop, the gate, the squash. Develop's hosted CI must then be green.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
@@ -58,15 +59,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        favoured it; both such tests now hold every message until both have locked.
      - Written, code, tests (section 5a's list) and guide: the intent's changed_at. Its code is in its first build
        (build/intent.log, claim `intent`, on another machine); the tests came after that build's sync and have never been compiled.
-     - Next: both results; build and run the new tests; broken copies for all of these and the race tests; merge develop; the gate.
-  4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
+       `ci.sh check` is 0 with them.
+     - Next: both results; build and run the new tests; the eleven broken copies of the holder mechanism and the race
+       (`python3 build/breaks.py <n>` makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red), and
+       copies for the forget floor, the bound and the mutual guard, not yet written; merge develop; the gate.
+  4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, proposed and not built. It forwards each step of a
+     transaction, not a list of operations, since sets may share no node. Waits on the coordinating session's answer (asked 2026-12-15).
+  5. **Lir's prefix guard**: its ruling is under Decisions; no design written yet.
+  6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
      docs line is written (docs/upgrading.md, the 0.15.0 section). No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
      the coordinating session tells it.
-  5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
+  7. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
