@@ -40,6 +40,8 @@ struct Outside {
   std::map<Slot, size_t> reader{{0, 3}, {1, 6}, {2, 3}};
   // The steps that reached each node, in order.
   std::vector<std::pair<size_t, Kind>> steps;
+  // The transactions that a commit step was sent for, each time one was.
+  std::vector<TxnId> commits;
 
   // `batch`: how many cleared records a node notes before it forgets them.
   explicit Outside(std::optional<size_t> batch = std::nullopt) {
@@ -57,7 +59,10 @@ struct Outside {
     set(0, bytes("a"), bytes("1"));
     set(1, bytes("b"), bytes("2"));
     cluster.arriving = [this](size_t, size_t to, net::MessageType type, const net::Bytes& payload) {
-      if (type == net::message::agree_step) steps.emplace_back(to, decode_step(payload).step.kind);
+      if (type != net::message::agree_step) return;
+      const auto step = decode_step(payload).step;
+      steps.emplace_back(to, step.kind);
+      if (step.kind == Kind::commit) commits.push_back(step.id);
     };
   }
   ReplicaSet move(Slot slot, std::vector<identity::NodeId> nodes) {
@@ -103,6 +108,10 @@ struct Outside {
       parts.push_back(part(2, {}));
       parts.back().guards = std::move(guards);
     }
+    return swap_parts(std::move(parts), decline);
+  }
+  // The same over `parts`: `a` the first's one name, `b` the second's.
+  std::pair<TxnOutcome, std::string> swap_parts(std::vector<TxnPart> parts, bool decline = false) {
     std::optional<TxnOutcome> out;
     std::optional<std::string> resolved;
     cluster.agreement(0).transact(
@@ -127,6 +136,45 @@ struct Outside {
       before(from, to, type, payload);
       if (to == at && type == net::message::agree_step && decode_step(payload).step.kind == kind) cluster.block(at, 0);
     };
+  }
+  // As the first commit's member is given up, and before the next hears of it, `change` is made: it begins as the step to
+  // node 2 is sent, which waits on the way until `change` says that it is done.
+  void between_commits(std::function<void(std::function<void()> done)> change) {
+    cluster.holding = [this, begun = false, change = std::move(change)](size_t from, size_t to, net::MessageType type) mutable {
+      if (begun || from != 0 || to != 2 || type != net::message::agree_step) return false;
+      begun = true;
+      world.after(0, [this, change] { change([this] { cluster.release(0, 2); }); });
+      return true;
+    };
+  }
+  // `name` of slot 0 written by node 3, `done` once it is; none clears it.
+  void write(const Name& name, std::optional<Bytes> value, std::function<void()> done) {
+    cluster.agreement(3).change(
+        Cluster::space, 0, {name}, sets[0].nodes, sets[0].version, [value](std::span<const std::optional<Bytes>>) { return Changed{{value}, {}, {}, false}; },
+        {}, 5000ms, world.io.get_executor(),
+        [done = std::move(done)](Outcome out) {
+          EXPECT_TRUE(out.committed) << out.why;
+          done();
+        });
+  }
+  // `step` sent by `from` to `to` for slot 0: whether it was answered, and the refusal's words.
+  std::pair<bool, std::string> sent(size_t from, size_t to, const TxnStep& step) {
+    std::optional<std::pair<bool, std::string>> heard;
+    cluster.call(from, to, net::message::agree_step,
+                 encode(StepMessage{Cluster::space, table_fingerprint(Cluster::slots, cluster.genesis()), sets[0], 0, step, 5000ms}), 5000ms,
+                 [&](std::optional<net::Bytes> reply, std::string why) { heard = {reply.has_value(), std::move(why)}; });
+    world.run_until([&] { return heard.has_value(); }, 4'000'000);
+    return heard.value_or(std::pair(true, std::string("no answer")));
+  }
+  // The transaction whose intent is met in `slot` finished by node 0 or a member, its expiry judged at `now`.
+  std::optional<TxnState> finish(size_t by, const Intent& met, Slot slot, const Name& name, uint64_t now) {
+    std::optional<std::optional<TxnState>> state;
+    cluster.agreement(by).txn_finish(
+        Cluster::space, met, part(slot, {name}), [this](Slot of) { return sets[of]; }, now, 5000ms, world.io.get_executor(),
+        [&](std::optional<TxnState> found, const TxnRecord&, const Outcome&) { state = found; });
+    world.run_until([&] { return state.has_value(); }, 8'000'000);
+    EXPECT_TRUE(state);
+    return state.value_or(std::nullopt);
   }
   // The names under the reserved prefix that node `at` keeps any state of, cleared ones included.
   size_t records(size_t at) {
@@ -225,7 +273,7 @@ TEST(ForwardedTransact, ALockWhoseMemberGoesSilentEndsItNotCommittedNamingTheMem
     const auto [out, resolved] = o.swap();
     EXPECT_FALSE(out.committed);
     EXPECT_FALSE(out.unknown) << out.why;
-    EXPECT_NE(out.why.find(o.cluster.id(at).to_string() + " went silent"), std::string::npos) << out.why;
+    EXPECT_NE(out.why.find(identity::to_string(o.cluster.id(at)) + " went silent"), std::string::npos) << out.why;
     EXPECT_EQ(o.reached(at, Kind::lock), 1u);
     EXPECT_EQ(o.reached(at + 1, Kind::lock), 0u);
     EXPECT_EQ(o.reached(1, Kind::commit) + o.reached(2, Kind::commit) + o.reached(3, Kind::commit), 0u);
@@ -330,7 +378,7 @@ TEST(ForwardedTransact, WithNoMemberThatMakesStepsNothingIsWritten) {
   EXPECT_FALSE(out.unknown) << out.why;
   EXPECT_EQ(out.refused_part, 1u);
   EXPECT_NE(out.why.find("no member of it answered"), std::string::npos) << out.why;
-  for (const size_t at : {4, 5, 6}) EXPECT_NE(out.why.find(o.cluster.id(at).to_string() + " refused"), std::string::npos) << out.why;
+  for (const size_t at : {4, 5, 6}) EXPECT_NE(out.why.find(identity::to_string(o.cluster.id(at)) + " refused"), std::string::npos) << out.why;
   o.expect_unchanged();
 }
 
@@ -377,18 +425,184 @@ TEST(ForwardedTransact, ACommitFromAnotherNodeIsRefused) {
   step.decision.state = TxnState::committed;
   step.stamp = 9;
   ASSERT_EQ(unusable(step), "");
-  const auto sent_by = [&](size_t from) {
-    std::optional<std::pair<bool, std::string>> heard;
-    o.cluster.call(from, 1, net::message::agree_step,
-                   encode(StepMessage{Cluster::space, table_fingerprint(Cluster::slots, o.cluster.genesis()), o.sets[0], 0, step, 5000ms}), 5000ms,
-                   [&](std::optional<net::Bytes> reply, std::string why) { heard = {reply.has_value(), std::move(why)}; });
-    o.world.run_until([&] { return heard.has_value(); }, 4'000'000);
-    return heard.value_or(std::pair(true, std::string("no answer")));
-  };
-  const auto other = sent_by(5);
+  const auto other = o.sent(5, 1, step);
   EXPECT_FALSE(other.first);
   EXPECT_NE(other.second.find("only the node that began"), std::string::npos) << other.second;
   EXPECT_FALSE(o.get(0, record_name(step.id)));
+}
+
+// A step that names another's record, or any reserved name that is not its own, is refused by the member it is sent to.
+TEST(ForwardedTransact, AStepThatNamesAReservedNameIsRefused) {
+  Outside o;
+  const auto other = TxnId::of(5, o.cluster.id(6), o.cluster.id(6));
+  o.set(0, bytes("a"), bytes("1"));
+  for (const auto kind : {Kind::read, Kind::lock, Kind::clear}) {
+    SCOPED_TRACE(static_cast<int>(kind));
+    TxnStep step;
+    step.kind = kind;
+    step.id = TxnId::of(7, o.cluster.id(0), o.cluster.id(0));
+    step.names = {record_name(other)};
+    const auto told = o.sent(0, 1, step);
+    EXPECT_FALSE(told.first);
+    EXPECT_FALSE(told.second.empty());
+  }
+  EXPECT_EQ(o.records(1) + o.records(2) + o.records(3), 0u);
+}
+
+// The member asked for a lock is given up, and lays it long after, over a value written since. The transaction never
+// commits, so finishing that intent leaves the newer value: what a lock asked of a second member would lose.
+TEST(ForwardedTransact, ALockLaidLateLeavesTheNewerValue) {
+  Outside o;
+  o.cluster.holding = [](size_t from, size_t to, net::MessageType type) { return from == 0 && to == 4 && type == net::message::agree_step; };
+  const auto [out, resolved] = o.swap();
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown) << out.why;
+  EXPECT_EQ(o.reached(4, Kind::lock), 0u);
+  o.set(1, bytes("b"), bytes("newer"));
+  o.cluster.holding = {};
+  o.cluster.release(0, 4);
+  bool settled = false;
+  o.world.after(10'000, [&settled] { settled = true; });
+  o.world.run_until([&] { return settled; }, 8'000'000);
+  EXPECT_EQ(o.reached(4, Kind::lock), 1u);
+  const auto raw = o.get(1, bytes("b"));
+  ASSERT_TRUE(raw);
+  if (is_intent(*raw)) {
+    const auto late = decode_intent(*raw);
+    ASSERT_TRUE(late);
+    EXPECT_EQ(late->id, out.id);
+    EXPECT_NE(o.finish(0, *late, 1, bytes("b"), 100), TxnState::committed);
+  }
+  EXPECT_EQ(o.get(1, bytes("b")), bytes("newer"));
+  EXPECT_EQ(o.get(0, bytes("a")), bytes("1"));
+}
+
+// The member that committed went silent, and the record was finished and cleared before the next was asked: that it is gone
+// says nothing of how it ended, so the caller is told unknown.
+TEST(ForwardedTransact, ARecordClearedBeforeTheNextMemberIsAskedIsToldUnknown) {
+  Outside o;
+  o.silent_after(Kind::commit, 1);
+  o.between_commits([&o](std::function<void()> done) {
+    ASSERT_FALSE(o.commits.empty());
+    o.write(record_name(o.commits.front()), std::nullopt, std::move(done));
+  });
+  const auto [out, resolved] = o.swap();
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.unknown) << out.why;
+  EXPECT_EQ(o.reached(1, Kind::commit), 1u);
+  EXPECT_GE(o.reached(2, Kind::commit), 1u);
+}
+
+// A guard in the record's slot is checked by the commit itself. The first member goes silent, having committed while the
+// guard held or never having heard, and the guard is changed before the next is asked. The next refuses, but cannot say
+// which of the two it was: told unknown, never a failed guard.
+TEST(ForwardedTransact, AGuardedCommitRefusedAfterASilentMemberIsToldUnknown) {
+  for (const bool heard : {true, false}) {
+    SCOPED_TRACE(heard);
+    Outside o;
+    const auto written = o.set(0, bytes("g"), bytes("one"));
+    if (heard)
+      o.silent_after(Kind::commit, 1);
+    else
+      // The last lock is laid by node 4, so what node 1 is sent after it is the commit.
+      o.cluster.arriving = [&o, before = o.cluster.arriving](size_t from, size_t to, net::MessageType type, const net::Bytes& payload) {
+        before(from, to, type, payload);
+        if (to == 4 && type == net::message::agree_step && decode_step(payload).step.kind == Kind::lock) o.cluster.block(0, 1);
+      };
+    o.between_commits([&o](std::function<void()> done) { o.write(bytes("g"), bytes("two"), std::move(done)); });
+    std::vector<TxnPart> parts{o.part(0, {bytes("a")}), o.part(1, {bytes("b")})};
+    parts[0].guards = {Guard{bytes("g"), written.changed_at.at(0)}};
+    const auto [out, resolved] = o.swap_parts(std::move(parts));
+    EXPECT_EQ(o.reached(1, Kind::commit), heard ? 1u : 0u);
+    EXPECT_GE(o.reached(2, Kind::commit), 1u);
+    EXPECT_FALSE(out.committed);
+    EXPECT_TRUE(out.unknown) << out.why;
+    EXPECT_FALSE(out.guard_failed);
+    const auto commit = Outside::told(out, Kind::commit, 0);
+    ASSERT_FALSE(commit.passed.empty());
+    EXPECT_EQ(commit.passed[0].member, o.cluster.id(1));
+    EXPECT_TRUE(commit.passed[0].unknown);
+  }
+}
+
+// The record's slot moves once its lock is laid: the member asked to commit has left the set, says where the slot went,
+// and the commit is made there.
+TEST(ForwardedTransact, ASlotMovedBetweenTheLockAndTheCommitIsFollowed) {
+  Outside o;
+  const auto to = ReplicaSet::of(o.cluster.ids({2, 3, 5}), o.sets[0].version + 1);
+  o.cluster.holding = [&o, &to, begun = false](size_t from, size_t at, net::MessageType type) mutable {
+    if (begun || from != 0 || at != 4 || type != net::message::agree_step) return false;
+    begun = true;
+    o.world.after(0, [&o, &to] {
+      o.cluster.agreement(1).transfer(Cluster::space, 0, o.sets[0].nodes, o.sets[0].version, to.nodes, to.version, 5000ms, o.world.io.get_executor(),
+                                      [&o](Outcome moved) {
+                                        EXPECT_TRUE(moved.committed) << moved.why;
+                                        o.cluster.release(0, 4);
+                                      });
+    });
+    return true;
+  };
+  const auto [out, resolved] = o.swap();
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(resolved, "");
+  o.sets[0] = to;
+  o.expect_swapped();
+  EXPECT_FALSE(o.get(0, record_name(out.id)));
+}
+
+// The record laid and its reply lost, and nobody in its slot heard again: told not committed, with the abort unconfirmed.
+// The next to meet the lock after its expiry finishes it as aborted, so what was told stays true.
+TEST(ForwardedTransact, ARecordLaidUnheardIsAbortedByTheNextToMeetItsLock) {
+  Outside o;
+  o.cluster.arriving = [&o, before = o.cluster.arriving](size_t from, size_t to, net::MessageType type, const net::Bytes& payload) {
+    before(from, to, type, payload);
+    if (to != 1 || type != net::message::agree_step) return;
+    for (const size_t at : {1, 2, 3}) {
+      o.cluster.block(0, at);
+      o.cluster.block(at, 0);
+    }
+  };
+  const auto [out, resolved] = o.swap();
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown) << out.why;
+  EXPECT_NE(resolved, "");
+  EXPECT_TRUE(o.commits.empty());
+  const auto raw = o.get(0, bytes("a"));
+  ASSERT_TRUE(raw && is_intent(*raw));
+  const auto met = decode_intent(*raw);
+  ASSERT_TRUE(met);
+  EXPECT_EQ(met->id, out.id);
+  EXPECT_EQ(o.finish(3, *met, 0, bytes("a"), uint64_t{1} << 62), TxnState::aborted);
+  o.expect_unchanged();
+}
+
+// A transaction told not committed is never sent a commit afterwards, by its owner's retry nor after its restart: each
+// transaction's id is its own.
+TEST(ForwardedTransact, ATransactionToldNotCommittedIsNeverCommittedLater) {
+  Outside o;
+  o.silent_after(Kind::lock, 1);
+  const auto failed = o.swap().first;
+  ASSERT_FALSE(failed.committed);
+  ASSERT_FALSE(failed.unknown) << failed.why;
+  o.cluster.arriving = [&o](size_t, size_t, net::MessageType type, const net::Bytes& payload) {
+    if (type != net::message::agree_step) return;
+    const auto step = decode_step(payload).step;
+    if (step.kind == Kind::commit) o.commits.push_back(step.id);
+  };
+  o.cluster.unblock_all();
+  const auto again = o.swap().first;
+  ASSERT_TRUE(again.committed) << again.why;
+  o.cluster.crash(0);
+  o.cluster.restart(0);
+  // The same stamps again, as a clock that went back would give.
+  o.clock = 1'000'000;
+  const auto restarted = o.swap().first;
+  ASSERT_TRUE(restarted.committed) << restarted.why;
+  EXPECT_NE(again.id, failed.id);
+  EXPECT_NE(restarted.id, failed.id);
+  EXPECT_NE(restarted.id, again.id);
+  EXPECT_FALSE(o.commits.empty());
+  EXPECT_EQ(std::count(o.commits.begin(), o.commits.end(), failed.id), 0);
 }
 
 }  // namespace
