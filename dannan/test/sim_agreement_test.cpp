@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/agree/memory_store.h"
 #include "dannan/agree/wire.h"
 #include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/agreement.h"
