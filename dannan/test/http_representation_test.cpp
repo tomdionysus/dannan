@@ -327,13 +327,6 @@ TEST(HttpRepresentation, AWeakTagIsSentAsOne) {
   EXPECT_EQ(ask(Serving(what)).response["ETag"], "W/\"v1\"");
 }
 
-TEST(HttpRepresentation, ATimeIsWrittenAsAnHttpDate) {
-  EXPECT_EQ(detail::imf_fixdate(at(1994, 11, 6, 8h + 49min + 37s)), "Sun, 06 Nov 1994 08:49:37 GMT");
-  EXPECT_EQ(detail::imf_fixdate(at(2024, 2, 29, 23h + 59min + 59s + 999ms)), "Thu, 29 Feb 2024 23:59:59 GMT");
-  EXPECT_EQ(detail::imf_fixdate(at(1970, 1, 1, 0ms)), "Thu, 01 Jan 1970 00:00:00 GMT");
-  EXPECT_EQ(detail::imf_fixdate(at(1970, 1, 1, -1ms)), "Wed, 31 Dec 1969 23:59:59 GMT");
-}
-
 // Test 7.
 TEST(HttpRepresentation, AnotherMethodIsAnswered405WithAllow) {
   const auto source = std::make_shared<ScriptedSource>("abc");

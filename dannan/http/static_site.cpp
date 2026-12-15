@@ -247,14 +247,6 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
   const auto& prefix = shared.options.immutable_prefix;
   const auto clean = path.empty() || path.front() != '/' ? "/" + path : path;
   what.headers.set(bhttp::field::cache_control, !prefix.empty() && clean.starts_with(prefix) ? "public, max-age=31536000, immutable" : "no-cache");
-  const std::string_view asked = exchange->head()[bhttp::field::if_none_match];
-  if (!asked.empty() && (asked == "*" || asked.find(etag) != std::string_view::npos)) {
-    Response response;
-    response.status = Status::not_modified;
-    response.headers = std::move(what.headers);
-    response.headers.set(bhttp::field::etag, etag);
-    return respond(std::move(response));
-  }
   ServeOptions options;
   options.piece_bytes = shared.options.piece_bytes;
   options.always = extra;

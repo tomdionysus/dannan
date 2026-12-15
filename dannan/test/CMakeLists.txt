@@ -56,7 +56,9 @@ add_executable(dannan_tests
   dns_test.cpp
   identity_signing_test.cpp
   ioc_check_test.cpp
+  http_caching_test.cpp
   http_client_test.cpp
+  http_conditional_test.cpp
   http_forms_test.cpp
   http_representation_test.cpp
   http_server_test.cpp
