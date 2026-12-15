@@ -49,15 +49,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `ci.sh check` 0; the full gate is queued on a build machine (build/gate-standing.log). Next: the squash.
      Then **a message too large to send, told at once** (Decisions), `feature/too-large` (worktree build/wt-toolarge, on the
      standing 400; 61af253c): code, tests, CHANGELOG, docs/running.md and docs/upgrading.md written; the first build and
-     the filtered run wait for two cores on a build machine (build/toolarge-run.log). Left: mend what that shows;
+     the filtered run have cores since 19:14Z on 2026-12-15 (build/toolarge-run.log). Left: mend what that shows;
      run AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce and the AMove... tests on a copy without the check in
      `send_accept`, where they must fail; LLMS.yaml (it names no outbound bound today); the gate; the squash.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
      The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
      3c835a72), LLMS.yaml written, `ci.sh check` 0. Guards across slots: all eight `GuardedSlots` tests are red as they must be and
-     the ten existing guard tests green (2026-12-15, build/slots-red.log). Next: the code, as the design's 5a says, with
-     the check's floor as decided on 2026-12-15 (Decisions).
+     the ten existing guard tests green (2026-12-15, build/slots-red.log). The code is
+     written (add37612, 2026-12-15), in the agreement and the facade, with the guide and CHANGELOG; its first build and run wait
+     for two cores (build/guards-run.log). `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` is expected to stay red
+     until the coordinating session rules. Left: what the run shows; tests for a floor raised and for a guard changed between the checks
+     and the commit, a check answered by a floor above its stamp, a slot moved under a check, guards over thousands in many
+     slots; then the guard bound and the forget floor.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -836,6 +840,13 @@ once they are on apt.
   again; told S, it stands, though an acceptor tells the floor after raising it, so an S there before cannot be told from its own.
   Reason: a guarded slot is only read here, so the one history to keep out is an earlier writer of the guard's name above S.
   One at S is seen with this transaction or not at all. Names that are written take their floor at the lock, as before.
+- **2026-12-15, guards across slots, as written** (this session): guards on the first part alone keep the commit's own round;
+  with any elsewhere, every guard is checked in a round before it, the first part's too, so that there is one order of events
+  to reason about. Guards alone write no record, as nothing would ever need to read it. A part of guards alone is left out of the
+  record. The facade takes guards in any slots, and no names; two tests that stated the old one-slot rule were rewritten, not
+  deleted: AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused, now AGuardNamingOneOfItsPartsNamesOrAnotherGuardsIsRefused, and
+  AGuardInAnotherSlotOrOnTheNameIsRefused, now AChangesGuardInAnotherSlotOrAnyOnItsNameIsRefused. A plain guarded change still
+  takes guards of its own slot only.
 - **2026-12-15, a message too large to send, as written** (this session, within the maintainer's ruling):
   - The accept's size is looked at before any replica is sent it, this node's own included, against `AgreementTuning::max_send_bytes`, which
     a node lowers to what its sessions queue. Reason: left to the session's refusal, the proposer's own acceptor has taken the
