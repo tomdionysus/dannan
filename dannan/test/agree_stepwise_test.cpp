@@ -292,6 +292,9 @@ struct FloorMove {
     return ended();
   }
   uint64_t floor_at(size_t i) { return cluster.store(i).slot(0).value_or(SlotState{}).stamp_floor; }
+  bool answered(size_t by, net::MessageType type) const {
+    return std::any_of(cluster.crossed.begin(), cluster.crossed.end(), [&](const auto& each) { return each.to == by && each.type == type; });
+  }
 };
 
 TEST(StampFloorMove, RefusedToAJoiningNodeWhoseStoreKeepsNoneWhileTheFloorIsInUse) {
@@ -315,6 +318,9 @@ TEST(StampFloorMove, MadeToAnyNodeWhileNoTransactionHasUsedTheSlot) {
   const auto moved = m.move(0);
   EXPECT_TRUE(moved.committed) << moved.why;
   // And that node, which may be of a build that refuses the field, is not sent it: an acceptor asked tells its floor.
+  // The move is committed without its answer, which is waited for.
+  m.world.run_until([&] { return m.answered(3, net::message::agree_accept); }, 2'000'000);
+  ASSERT_TRUE(m.answered(3, net::message::agree_accept));
   size_t told = 0;
   for (const auto& crossed : m.cluster.crossed) {
     if (crossed.type != net::message::agree_accept) continue;
@@ -332,8 +338,16 @@ TEST(StampFloorMove, CarriedThoughANodeOfTheOldSetKeepsNone) {
   FloorMove m;
   ASSERT_TRUE(m.write(0, FloorMove::floor).committed);
   m.cluster.withdraw_advert(2, m.advert);
+  m.cluster.recording = true;
   const auto moved = m.move(0);
   ASSERT_TRUE(moved.committed) << moved.why;
+  // Nor is it sent the field in the prepare.
+  m.world.run_until([&] { return m.answered(2, net::message::agree_prepare); }, 2'000'000);
+  ASSERT_TRUE(m.answered(2, net::message::agree_prepare));
+  for (const auto& crossed : m.cluster.crossed)
+    if (crossed.to == 2 && crossed.type == net::message::agree_prepare) {
+      EXPECT_FALSE(decode_prepare_answer(crossed.answer).stamp_floor);
+    }
   m.world.run_until([&] { return m.floor_at(3) == FloorMove::floor; }, 2'000'000);
   EXPECT_EQ(m.floor_at(3), FloorMove::floor);
 }
