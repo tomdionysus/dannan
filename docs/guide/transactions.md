@@ -111,6 +111,8 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
   commits above the transaction; a snapshot that reads past the stamp in between has the checks made again at a
   higher one, within the deadline.
 - A guarded change takes no fast path, and reserves none.
+- One slot takes at most 4096 guards in a call, and a transaction may have that many in each of its slots. More are
+  refused with `std::invalid_argument`, naming the slot and both counts, before anything is sent.
 - Every replica of each guarded slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
   space does; otherwise the call is refused before anything is sent, so an older replica never ignores a guard.
 
