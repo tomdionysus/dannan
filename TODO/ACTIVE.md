@@ -81,11 +81,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `detail::imf_fixdate()`, and the tests (`test/http_representation_test.cpp`: the note's 14 and the points below). Going: their first build and run,
        with the HttpServer and StaticSite tests (build/body.log, claim `body`), on the tree before the next item.
      - Written after that build began, so never compiled: StaticSite onto `serve()` (small files from the cache through a source of its own, large ones
-       and a HEAD through `FileSource`; `StaticSiteOptions::blocking`, empty by default; its own If-None-Match kept until D2). A large file whose first read
-       fails now answers 500, where it closed the connection: check StaticSite's test of a failing read (http_static_site_test.cpp, about 285) against it, and
-       add tests of `blocking`, the 500, and a busy file's 503.
-     - Then: broken copies showing each test red, as the code was written first; docs (the HTTP guide text, CHANGELOG, upgrading, LLMS.yaml);
-       `ci.sh check`; merge develop; the gate; the squash.
+       and a HEAD through `FileSource`; `StaticSiteOptions::blocking`, empty by default; its own If-None-Match kept until D2), with tests of
+       `blocking`, of a first read that fails (500, or 503 when busy, where it closed the connection); and the handler bound kept off from the first timed
+       read to the connection's next request, with its test. The docs are written (CHANGELOG, upgrading, the guide's index, LLMS.yaml).
+     - Then: a second build and run; broken copies showing each test red, as the code was written first; `ci.sh check` again; merge develop; the gate; the squash.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
