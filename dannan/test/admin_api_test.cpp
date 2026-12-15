@@ -757,6 +757,13 @@ TEST(AdminApi, AWriteRightAfterBeginWaitsForTheHead) {
 // More than a loopback connection's buffers hold, so the write cannot finish while the client reads nothing.
 const size_t past_the_buffers = 64 * 1024 * 1024;
 
+// A stream route whose largest event is such a write.
+RouteOptions large_stream_route() {
+  auto options = stream_route();
+  options.event_bytes = past_the_buffers;
+  return options;
+}
+
 // Moves the clock a stream route's idle bound at a time until the write is told. The bound runs from the
 // write's last progress, which may come after a move while the buffers fill (hosted run 49396580039, TSan):
 // the wait fired then finds it and watches again from it, and the next move ends it. The buffers hold a
@@ -792,7 +799,7 @@ TEST(AdminApi, AStreamWhoseClientTakesNothingEndsAtItsIdle) {
                        });
                        issued.set_value();
                      }),
-            stream_route());
+            large_stream_route());
   });
   served_time = &served.time;
   Client client(served.port());
@@ -826,7 +833,7 @@ TEST(AdminApi, AStreamsIdleRunsFromItsWritesLastProgress) {
                        });
                        issued.set_value();
                      }),
-            stream_route());
+            large_stream_route());
   });
   served_time = &served.time;
   Client client(served.port());
@@ -862,7 +869,7 @@ TEST(AdminApi, TheCredentialsExpiryEndsAStreamAfterItsWriteInFlight) {
                        call->write(std::string(past_the_buffers, 'x'), [&](bool ok) { wrote.set_value(ok); });
                        issued.set_value();
                      }),
-            stream_route());
+            large_stream_route());
   });
   auto streaming = resolved({"lir:read"});
   streaming.expires_unix_ms = now_ms + 30'000;
@@ -1493,10 +1500,12 @@ TEST(AdminApi, AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted) {
   });
   Client client(served.port());
   client.send(request("GET", "/api/v1/large", bearer("reader")));
-  // A mebibyte a second, each taken before the clock moves, so the core's idle never passes.
+  // 4 MiB a second, so the core's idle never passes. The count is read before the client takes: the server's
+  // write may already wait on it, and the bytes taken free room in the buffers, so the write goes on and its
+  // progress reads the clock. Sixteen of the 64 MiB, with what the buffers hold, leave the answer going.
   for (int second = 0; second < 4; ++second) {
     const auto read = served.time.reads();
-    ASSERT_TRUE(client.take(1024 * 1024));
+    ASSERT_TRUE(client.take(4 * 1024 * 1024));
     ASSERT_TRUE(served.time.await_reads(read + 1, 10s)) << "the server wrote nothing in ten seconds";
     served.time.advance(1000ms);
   }
