@@ -29,6 +29,12 @@
   version it is from, as a trailing field of the fetch's answer written only when the fetch asks for it; a
   fetcher asks only of a node that publishes `Agreement::summaries_advert(space)`, and starts again from the
   first piece when a summary changes mid-fetch (a merge write outside agreement), never joining two versions.
+  The fetch begun again asks its holder, in a trailing field after the summaries flag, to load the value once,
+  whole, and keep it for the rest of the fetch past `fetch_keep_bytes`, charging what is past it to the node's
+  retained-memory ledger (new owner `sched::MemoryOwner::fetch_kept`) before the load: a wait for room ends at the
+  fetch's deadline, a value the ledger could never hold is refused at once, both saying so, and the fetch's
+  reason names the last refusal. So a store written between every piece commits at the fetch's second beginning.
+  Changed, ABI: `Agreement`'s constructor takes the ledger as a trailing optional parameter.
   `MemoryStore` answers the range. Changed, API: the `value` override takes the two new parameters; the
   default still loads the name and answers the whole value. `agree::max_value` moved to `caspaxos.h`.
 - Added, `encoding::fold_case` (`dannan/encoding/case_fold.h`): Unicode 17.0.0 simple case folding (statuses C

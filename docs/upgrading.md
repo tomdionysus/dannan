@@ -29,6 +29,14 @@ that.
   or a fetch that sees a merge write mid-way cannot tell. A rolling upgrade needs nothing: a fetcher asks a
   piece's summary only of a node that publishes `Agreement::summaries_advert(space)`, and a 0.16.0 node answers
   a 0.15 fetch with 0.15's bytes.
+- A fetch that sees a summary change starts again and asks its holder to load the value once, whole, and keep it
+  for the rest of the fetch, even past `AgreementTuning::fetch_keep_bytes`, so a store written outside agreement
+  between every piece does not restart the fetch until its deadline. A holder can therefore hold one whole value
+  per fetch begun again beyond `fetch_keep_bytes`; what is past it is charged to the node's retained-memory
+  ledger as `sched::MemoryOwner::fetch_kept`, waited for no longer than the fetch's deadline, and refused at once,
+  saying so, when the ledger could never hold it. `agree::Agreement`'s constructor takes the ledger as a trailing
+  optional parameter: a program that builds its own Agreement and passes none has nothing charged, and the copy
+  is kept all the same.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
   at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
   which does not know the act, holds it back until it is upgraded, and the act names it.
