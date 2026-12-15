@@ -102,12 +102,16 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
   decided is finished, and the guard judged on what it resolved to. Through the facade a holder past its lifetime
   is aborted, as a lock on the changed name is, so an orphan fails a guard once (its abort is a change) and never
   holds it; `Agreement::change` judges no holder expired.
-- Every guard is in the changed name's slot. In a transaction every guard is in one slot that holds one of its
-  names; that part goes first, since the commit round is the change of the record beside the first part. A
-  failing guard aborts the transaction, and every name keeps its value. A guard elsewhere, or naming a name of
-  the call, is refused with `std::invalid_argument`.
+- `change` takes guards in the changed name's slot. `transact` takes them in any slots, whether or not it writes
+  there, and with no names at all: it then commits if every guard held together, and writes nothing. A failing
+  guard aborts the transaction, and every name keeps its value. A guard naming a name of the call is refused with
+  `std::invalid_argument`.
+- Guards all in one slot cost a transaction no round: they are checked in its commit. In more slots they are
+  checked in one round before it, at the stamp it will commit at. Whoever changes a guard's name after that check
+  commits above the transaction; a snapshot that reads past the stamp in between has the checks made again at a
+  higher one, within the deadline.
 - A guarded change takes no fast path, and reserves none.
-- Every replica of the slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
+- Every replica of each guarded slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
   space does; otherwise the call is refused before anything is sent, so an older replica never ignores a guard.
 
 ## The order of commit stamps
@@ -116,7 +120,7 @@ A transaction commits above every transaction it follows (0.16.0): one whose nam
 its lock, and one that was guarded by a name it changes. So no snapshot holds the second without the first,
 whatever the two nodes' clocks say. Each slot keeps a **stamp floor**, one number that only rises: resolving a
 committed transaction raises it to that transaction's commit stamp in the same accept that writes the new
-values, a guarded commit raises its first part's, and every lock is told it.
+values, a guarded transaction raises that of every slot it has a guard in, and every lock is told it.
 
 - A commit stamp may be higher than it need be, as a slot has one floor for all its names. It is never lower.
 - It needs every replica's store to keep the floor (`AcceptorStore::keeps_stamp_floor()`, published as
