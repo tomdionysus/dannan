@@ -51,11 +51,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
        the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - Run whole: 250 passed, none failed. Of the 24 broken copies 21 are red, each in the tests meant for it. One (15) stayed green: the
-       fast path's own look at the forget floor could never decide anything, as the check every accept has follows it. It is removed, and the copy now
-       breaks that one check. Two (9, 18) did not compile and are mended.
-     - Going: copies 9, 15 and 18, then the guards tests again on the tree with that removal (build/guards-left.log, build/intent3.log, claim `intent`).
-     - Then `ci.sh check`; merge develop; the gate; the squash, with the record below and Dagda told the exact names and the store's duties.
+     - 250 tests pass; all 24 broken copies red, each in the tests meant for it. Copy 15 had shown the fast path's own look at the forget floor
+       to be redundant: removed, and the copy now breaks the check every accept has.
+     - Develop is merged in (66aa0640). One conflict, in `send_accept`: both kept, so an accept is made for each node, its floor taken out where that node's
+       store cannot keep one, before the size check and before any is sent. `ci.sh check` 0.
+     - Going: the gate (build/gate-guards.log, claim `intent`). Then the squash, with the record below and Dagda told the exact names and the store's duties.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
@@ -66,19 +66,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      develop, then D2, D1, D5, D7. D3 is in hand: `feature/body-source` (worktree build/wt-body), work in
      progress commits.
      - All written: `http/fields.h`, `http/representation.h` (`FileSource`, `AnswerFields`), `Exchange::serve()`, StaticSite onto it, the handler bound
-       kept off from a timed read, the tests and the docs. `ci.sh check` passed. The first build found one shadowed name in a test, mended.
-     - Going: the second build, and the first run (build/body.log, claim `body`).
-     - Then: the 35 broken copies (build/breaks-d3.py, none run); `ci.sh check`; merge develop; the gate; the squash.
+       kept off from a timed read, the tests and the docs. `ci.sh check` passed. Two faults found by the first runs, both in tests: a
+       shadowed name, and a head made of one field longer than the 64 KiB Beast holds.
+     - Develop merged in, for 7ff06678's mend of the admin test. Going: its tests, then the 35 broken copies (build/body.log, build/body-red.log, claim `body`).
+     - Then: `ci.sh check`; the gate; the squash.
      - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, on
        `feature/body-source`). All written, with its tests, a fuzz target
        (`fuzz/http_condition_fuzz.cpp`) and its docs; `ci.sh check` passes. Found on the way and mended there: a 204 or 304 carried `Content-Length: 0`.
-       Going: the first build (build/cond.log, claim `cond`), of an older tree; it will stop at the shadowed name at least. Left: a build and run of the branch
-       as it is (add `StaticSite*` and `Fuzz*` to the filter); the 41 broken copies (`build/breaks-d2.py <n>`, none run); then, after D3 has
+       Going: its tests, then the 41 broken copies (build/cond.log, build/cond-red.log, claim `cond`). AdminApi.AnAnswerStillGoingAtItsWholeBound... may fail
+       there, as the branch lacks 7ff06678; build/wt-cond must not change while its copies run, as each is made from it. Then, after D3 has
        landed, develop merged in, the gate and the squash.
      - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). Written, none of it compiled:
        `http/range.h`, `serve()`'s 206, 416 and multipart, If-Range (`detail::range_stands`), `most_ranges`, `ServerOptions::entropy`, the note's tests 1 to 10,
-       StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Left: broken copies (build/breaks-d1.py), a build and run, the gate.
-     - Then D5 and D7, each with a design note first.
+       StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Left: a build and run,
+       then its 43 broken copies (`build/red-all.sh <ip> ranges breaks-d1.py wt-ranges red/f/wt-ranges '<filter>'`; all fit, none run), and the gate.
+     - Then D5 and D7, each with a design note first. Read for them, nothing written: `serve()` needs the length before the head, so a
+       gzip body has to be made whole, within a bound, before it is served, and then has its own ETag and ranges.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
