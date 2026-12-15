@@ -43,13 +43,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Landed 2026-12-15 on develop, each in COMPLETED.md:** A, the guarded change; the idle-stream test fix
   (4b22a6f9); the guard-name fix (bd31360c); findings (a) and (b) (18cc17a5, ad15bafe); defect 2 with option A
   (d2f76d5f, gate 2285/2285); **the join fix, wire 4** (468c7419, squashed from `feature/fragment-total`, gate
-  2297/2297), which ends the 64 MiB stall. Counts sent to the coordinating session.
-- **Finding (c), in progress on `feature/write-idle-test`** (worktree build/wt-develop, off d2f76d5f; pushed):
-  HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle (http_server_test.cpp:1282) was a test defect: every write_some
-  completion is progress (http/server.cpp:378), so a completion after `time.advance` re-armed the bound. The test now
-  runs over `StreamListener::inject`'s 64 KiB memory link, eight 400 ms steps each taking a link's worth, then the
-  end no sooner than an idle after the last take. Red (build/red-c, that progress() removed): cut at step 4; green
-  3/3. Next: merge develop 468c7419, the whole suite, the squash.
+  2297/2297), which ends the 64 MiB stall; finding (c), the write-idle test over a memory link (2480f1dd, gate
+  2297/2297). Counts sent to the coordinating session.
 - **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
   finish before its deadline on a Pi without tsan, and the times; which live systems reach it). Found so far: Mimir's
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
