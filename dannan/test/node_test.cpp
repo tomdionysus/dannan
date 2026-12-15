@@ -2778,23 +2778,6 @@ TEST(Node, AClockCeilingThatCannotBeReadRefusesTheStart) {
   EXPECT_EQ(started(), "");
 }
 
-// A work bound shorter than the round would stop reports for a request still within its first round, so a caller would
-// cut work that is moving: refused at startup. Zero (no bound) and the round itself are taken.
-TEST(Node, AnAnswerWorkBoundShorterThanTheRoundIsRefused) {
-  Io io;
-  test::TempDir dir;
-  const auto key = cluster_key(dir.path());
-  auto short_bound = config(dir.path() / "a", key);
-  short_bound.session_limits.answer_work = short_bound.agreement_tuning.first_round - 1ms;
-  EXPECT_THROW(Node(io.context, io.root.ports(), short_bound), std::invalid_argument);
-  auto none = config(dir.path() / "a", key);
-  none.session_limits.answer_work = 0ms;
-  EXPECT_NO_THROW(Node(io.context, io.root.ports(), none));
-  auto the_round = config(dir.path() / "a", key);
-  the_round.session_limits.answer_work = the_round.agreement_tuning.first_round;
-  EXPECT_NO_THROW(Node(io.context, io.root.ports(), the_round));
-}
-
 // A node whose state directory the disk refuses is not built: nothing of it runs half made.
 TEST(Node, ANodeWhoseStateTheDiskRefusesIsNotBuilt) {
   Io io;

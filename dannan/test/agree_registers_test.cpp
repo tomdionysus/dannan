@@ -85,7 +85,7 @@ TEST(OperationIds, AreUniqueAndCarryTheNodeAndEpoch) {
   boost::asio::io_context io;
   Agreement::Table table;
   table.genesis = ReplicaSet::of({node(1)}, 0);
-  const auto call = [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds,
+  const auto call = [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
                        std::function<void(std::optional<net::Bytes>, std::string)>) {};
   const auto advertises = [](const identity::NodeId&, const std::string&) { return true; };
   test::SteppedTime time;
@@ -1943,7 +1943,7 @@ struct Alone {
         agreement(
             io.get_executor(), node(1), node(9), Agreement::Table{1, std::move(genesis)},
             [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
-                   std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
+                   net::Progress, std::function<void(std::optional<net::Bytes>, Unanswered)> done) {
               asked.push_back({to, type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done)});
             },
             [](const identity::NodeId&, const std::string&) { return true; }, &time,
@@ -2513,7 +2513,7 @@ struct Holder {
     if (capacity > 0) memory.emplace(capacity, 1, 0, 0, 1, &time);
     agreement.emplace(
         io.get_executor(), node(2), node(9), Agreement::Table{1, set},
-        [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds,
+        [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
            std::function<void(std::optional<net::Bytes>, Unanswered)>) {},
         [](const identity::NodeId&, const std::string&) { return true; }, &time,
         [this](std::chrono::milliseconds after, std::function<void()> task) { waiting.push_back({after, std::move(task)}); }, Agreement::Publish{},

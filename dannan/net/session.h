@@ -140,15 +140,11 @@ struct DANNAN_API SessionLimits {
   size_t max_message_bytes = 128ull * 1024 * 1024;
   // What it queues to send, and how many calls await replies (0.13.0, the audit).
   OutboundLimits outbound;
-  // How often the session tells a caller which of its requests this end still holds unanswered (0.16.0, message::call_progress),
-  // so a caller's no-progress watch counts only silence, never work still under way. Shorter than any watch a caller sets:
-  // the shortest Dannan sets is agree::first_round (250 ms). Zero: never told, as a 0.15 node.
+  // How often the session tells a caller which of its requests moved here since it was last told (0.16.0,
+  // message::call_progress; Progress), so a caller's no-progress watch counts a silent handler and never one whose work
+  // moves. At most one report each interval, of eight bytes a request. Shorter than any watch a caller sets: the
+  // shortest Dannan sets is agree::first_round (250 ms). Zero: never told, as a 0.15 node.
   std::chrono::milliseconds answer_progress{100};
-  // How long from its arrival a request is reported at most (0.16.0): a report means the work may still be moving, so a
-  // handler held past this, wedged, goes unreported and its caller's watch cuts it at its round. Above the longest single
-  // step a legitimate handler takes (one keep of the largest message, max_message_bytes, on a slow card); at least the
-  // round (the node refuses less). Zero: no bound, reported while held.
-  std::chrono::milliseconds answer_work{60000};
   // How long a retirement that has finished waits for the peer's close after shutting its own send side (0.16.0), so no
   // write of either end meets a closed reader. Unset: the node's dead_after, a peer silent that long being dead by the
   // heartbeat's rule. Zero: closed outright, as a 0.15 node.
@@ -168,9 +164,8 @@ struct DANNAN_API SessionOptions {
   size_t max_incomplete_bytes = 256ull * 1024 * 1024;
   size_t max_message_bytes = 128ull * 1024 * 1024;
   OutboundLimits outbound;
-  // SessionLimits::answer_progress and answer_work.
+  // SessionLimits::answer_progress.
   std::chrono::milliseconds answer_progress{100};
-  std::chrono::milliseconds answer_work{60000};
   // SessionLimits::retire_linger; zero closes outright.
   std::chrono::milliseconds retire_linger{default_dead_after};
   // For tests, to order the end of a write against what the reader sees (0.13.0): called on
