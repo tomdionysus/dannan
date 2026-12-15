@@ -183,7 +183,11 @@ interfaces:
       - name: Message size
         value: 128
         unit: MiB
-        description: The default, which the node's configuration can change.
+        description: >-
+          The default of what a node takes, which its configuration can
+          change. What one session queues to send has its own bound,
+          120 MiB by default (session_limits.outbound): a longer message is
+          refused at once, naming both sizes.
       - name: Frame size
         value: 256
         unit: KiB
@@ -216,6 +220,13 @@ interfaces:
       - name: Slots
         value: 8192
         description: The most a cluster's table may have.
+      - name: One change as sent
+        value: 120
+        unit: MiB
+        description: >-
+          The default outbound bound of a session, which the configuration
+          can change. A change or transfer that is larger ends at once and
+          commits nowhere, its reason naming the size and the bound.
       - name: Parts of one transaction
         value: 256
         description: The most slots one transaction may change or guard names in.

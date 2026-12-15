@@ -136,6 +136,12 @@ that.
   settled at the handshake, and a call that needs it is refused before anything is sent (a guarded change), passed
   to the next member (a forwarded operation, answered 501) or sent in 0.15.0's form (a notice, a fetch, the wire).
   The one thing left to the operator is the applied window's `v3`, above.
+- A change whose accept is larger than the node's own sessions ever queue (120 MiB at the defaults) ends at once,
+  committed nowhere, with "too large to send to enough replicas to commit:", the size and the bound, where it was retried
+  until its deadline without saying why. So does a transfer its joining nodes could not be sent. New, each with a default
+  that keeps existing callers' code as it is: `AgreementTuning::max_send_bytes`, `too_large` in `net::CallOutcome`,
+  `net::Admission` and `net::OutboundRefused`, and the function `net::largest_outbound()`. A peer-call port of a program's
+  own sets the first to what its transport carries.
 
 ## To 0.15.0: every node restarts together
 
@@ -227,3 +233,8 @@ There is no way back for a node once it has started on 0.15.0: 0.14 cannot open 
 The SONAME is new, and a program is rebuilt. `CHANGELOG.md`'s 0.15.0 section lists every changed interface.
 The first one met is that the program's root chooses the algorithms: it makes a
 dannan::crypto::openssl::StandardSuite and hands its Suite to the node.
+
+Known in 0.15.0: a transaction's commit stamp can be lower than that of a transaction whose name it overwrites, where the
+overwriting node's clock is behind. The values are right either way; what can be wrong is a snapshot read at a stamp
+between the two, which then holds the second without the first. A program that knows the first's stamp passes it as
+`TxnChanged::after`, and the second commits above it. One that reads snapshots at commit stamps and cannot know it needs 0.16.0.

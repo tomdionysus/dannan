@@ -44,46 +44,102 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
-  2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions),
-     `feature/too-large` (worktree build/wt-toolarge; develop merged in, its code unchanged by that): code, tests, CHANGELOG,
-     docs/running.md and docs/upgrading.md written; its first build and filtered run started at 19:19Z on 2026-12-15
-     (build/toolarge-run.log). Left: mend what that shows; two red checks, building since 19:24Z on a second build machine, claim `red`
-     (build/red-toolarge-b.log, then build/red-toolarge-a.log; trees build/red/a and build/red/b, mine to delete after): develop's
-     code with this branch's sim_nodes_test.cpp, where AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce must fail, and this
-     branch without the check in `send_accept`, where the TooLarge tests of the bound must; LLMS.yaml (it names no outbound
-     bound today); `ci.sh check`; the gate; the squash.
+  1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
+     whole-bounds hook (7ff06678).
+  2. **Develop's hosted CI must be green** with 7ff06678, which mends its one coverage failure.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
-     under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
-     The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
-     3c835a72), LLMS.yaml written, `ci.sh check` 0. Guards across slots: all eight `GuardedSlots` tests are red as they must be and
-     the ten existing guard tests green (2026-12-15, build/slots-red.log). The code is
-     written (add37612, 2026-12-15), in the agreement and the facade, with the guide and CHANGELOG; its first build and run
-     started at 19:20Z (build/guards-run.log; each branch now builds in a remote tree of its own). `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` is expected to stay red
-     until the coordinating session rules. The tests of what may
-     come between the checks and the commit are written (b6a1f771) and came after that build: a guard changed, a snapshot read, both,
-     a floor above the clock or at the largest stamp, a guarded slot moved, one out of reach, no stamp, an empty part.
-     The tests of case d and of the bound's error are written (not compiled); the bound's code comes after they are seen red.
-     Left: what the runs show; develop merged in (begun: CHANGELOG.md, docs/upgrading.md, agreement.cpp and agreement.h
-     conflict, each where both sides added at one place); the bound's code; then the forget floor.
-  4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
+     under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
+     - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
+       the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
+     - Run whole: 250 passed, none failed. Of the 24 broken copies 21 are red, each in the tests meant for it. One (15) stayed green: the
+       fast path's own look at the forget floor could never decide anything, as the check every accept has follows it. It is removed, and the copy now
+       breaks that one check. Two (9, 18) did not compile and are mended.
+     - Going: copies 9, 15 and 18, then the guards tests again on the tree with that removal (build/guards-left.log, build/intent3.log, claim `intent`).
+     - Then `ci.sh check`; merge develop; the gate; the squash, with the record below and Dagda told the exact names and the store's duties.
+  4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
+     conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
+  5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
+     digest; the cost stated and to be measured). Lir reviews it, and answers its three questions, before any code. **Lir is stopped at the
+     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
+     asked when the rest of the scope is near its end.** Meanwhile the cost can be measured.
+     While builds run, the next piece of work not waiting on one is **Aonbharr's D3** (`2026-12-13-d3-body-source.md`, accepted), on a branch off
+     develop, then D2, D1, D5, D7. D3 is in hand: `feature/body-source` (worktree build/wt-body), work in
+     progress commits.
+     - All written: `http/fields.h`, `http/representation.h` (`FileSource`, `AnswerFields`), `Exchange::serve()`, StaticSite onto it, the handler bound
+       kept off from a timed read, the tests and the docs. `ci.sh check` passed. The first build found one shadowed name in a test, mended.
+     - Going: the second build, and the first run (build/body.log, claim `body`).
+     - Then: the 35 broken copies (build/breaks-d3.py, none run); `ci.sh check`; merge develop; the gate; the squash.
+     - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, on
+       `feature/body-source`). All written, with its tests, a fuzz target
+       (`fuzz/http_condition_fuzz.cpp`) and its docs; `ci.sh check` passes. Found on the way and mended there: a 204 or 304 carried `Content-Length: 0`.
+       Going: the first build (build/cond.log, claim `cond`), of an older tree; it will stop at the shadowed name at least. Left: a build and run of the branch
+       as it is (add `StaticSite*` and `Fuzz*` to the filter); the 41 broken copies (`build/breaks-d2.py <n>`, none run); then, after D3 has
+       landed, develop merged in, the gate and the squash.
+     - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). Written, none of it compiled:
+       `http/range.h`, `serve()`'s 206, 416 and multipart, If-Range (`detail::range_stands`), `most_ranges`, `ServerOptions::entropy`, the note's tests 1 to 10,
+       StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Left: broken copies (build/breaks-d1.py), a build and run, the gate.
+     - Then D5 and D7, each with a design note first.
+     - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
+  6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
-     docs line may now be written. No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
+     docs line is written (docs/upgrading.md, the 0.15.0 section). No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
-     offered to tell it, waiting on the coordinating session's word.
-  5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
+     the coordinating session tells it.
+  7. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
-- **Waiting on the coordinating session:** who wins when two transactions guard each other's writes (the rest of 5a goes on);
-  and Mimir's answer on the dropped item (2026-12-15). Its plan for 0.3.0 rested on it since 2026-12-13, no code does: an EXEC,
-  EVAL or MSET past 120 MiB in a message or 256 MiB in all, and more than 256 parts, which FLUSHALL, FLUSHDB and SWAPDB need
-  above 256 shards though their bytes are few. `max_txn_parts` is not structural (a u32 count), but every build so far
-  refuses to decode more, so a higher one needs an advert. The maintainer was offered "only raise the count" and chose to drop
-  all of it, without being told of FLUSHALL. Mimir asks that it not go back to them before the coordinating session answers.
+- **Ruled by the coordinating session, 2026-12-15, both for `feature/multi-slot-guards`:**
+  - **The forget floor is a field of its own per slot**, a ballot in `SlotState`. `Held::floor` could not serve: it is one for
+    the whole space, raised by any forget and every batch of cleared records, to the highest promise, and no transfer carries it.
+    A purge raises the new one to the erased name's changed_at; clearing a transaction's record does not. Transfers and catch-up
+    carry it as they do the stamp floor, and `keeps_stamp_floor()` answers for both. Where a name's changed_at is zero, a read
+    returns it and a guard is judged by it. Forgetting another name of the same slot can fail such a guard once: safe, and the
+    guide says so. Dagda is told its 0.9.0 store keeps it, has reserved the room (nothing frozen or released),
+    and is owed the exact names once on develop. Its form, settled on 2026-12-15 from the code:
+    `SlotState::forget_floor`, a `Ballot`; raised in `on_purge` to the erased state's changed_at (not its promise, and not for
+    transactions' records); told in the prepare's and the accept's answers, and written on the wire always beside the stamp floor,
+    never alone, since one advert answers for both and neither is released; an accept raises it to the highest its promisers told,
+    as it does the stamp, so a later read never tells a lower one, and a transfer carries it the same way. A plain change or read
+    asks for the floors too (`Run::raise` 0 where the replicas' adverts allow), as today only transactions do and a read
+    could not tell it. A guard on a name whose changed_at is zero passes only at exactly the floor, not at or below it: a
+    changed_at read from a view that is not linearizable may be above the floor and never have been committed.
+    Settled as the code around it was read (2026-12-15; written in 62faf9f6):
+    - An acceptor refuses a prepare, an accept and a fast accept whose ballot is not above its slot's forget floor, as it does
+      for the space's floor. An accept raises the forget floor at acceptors that purged nothing, so without this a reader could
+      be told a floor above its own ballot, and the name be written and forgotten below it without moving it: the guard would
+      pass. Needs its own acceptor tests (prepare, accept, fast accept, transfer) and a run where that is tried.
+      Checked against the request's ballot, not through `SlotState::promised`, which would knock every cached name of the slot
+      off the fast path at each forget.
+    - A record is told from a name by `is_reserved(name)` in `on_purge`, so the purge needs no wire field.
+    - `Run::raise` stays empty for a plain call; `raise_stamps()` asks with `raise.value_or(0)` where `stamps_served`. A plain
+      guarded change is therefore still served by a set that keeps no floor, where a forgotten name reads as today.
+      `Outcome::stamp_floor` is told only where it was asked for, or for a transfer.
+    - An accept's forget floor is taken only when below its own ballot, and the decoder refuses any other: no acceptor promises
+      at or below its floor, so no honest proposer is told one that high, and one taken would shut out the slot.
+    - A tombstone made at exactly the floor may be stored with a zero changed_at by a resend or a catch-up, as it reads the same.
+    - Wire: `Accept::forget_floor`, `PrepareAnswer::forget_floor`, `AcceptAnswer::forget_floor`, each a Ballot written straight
+      after the stamp; a Prepare carries none, its stamp asking for both.
+    - `Run::succeed()` puts the floor in place of a zero changed_at; `Outcome::forget_floor` tells it too. `catch_up_on` installs
+      zero where an absent name's changed_at is that floor, and raises its own floor to it.
+    - A value-less read that its promisers agree on sends no accept: where a base's changed_at is zero they must agree on the
+      floor too (`delta_bases`), or it goes on to the accept, which raises it at a majority.
+    - A move is not refused for a forget floor, as it is for a stamp floor: every forget raises one with nobody asking, so a
+      refusal would stop every move to an older node. Such a move can lose it, which the guide must say.
+    It asks, and it is taken: one purge call erases the name and raises the floor, in
+    one durable record, so that a crash cannot part them.
+  - **Two transactions that guard each other's writes: one commits.** An intent records the changed_at it was laid over. The
+    older finds the younger's intent laid over the version it guards, aborts the younger's record and counts the guard as held;
+    if that record is gone, it reads again. Reason: the name was at the guarded version at the older's check and the younger
+    cannot commit, so the older serialises there. An orphan is mended the same way; an intent of 0.15's format fails a guard
+    once, as now, and the guide says so. The two-transaction test is seen red first. A 0.15 node cannot read the
+    field, so it goes behind the stamp floor's advert. The mechanism, check first and abort after, is in section 5a of the design;
+    the coordinating session accepted it on 2026-12-15 (aborting first lets the younger's own clean-up fail both).
+- **Mimir's part count** (over 256 parts, for FLUSHALL and the like): settled between the maintainer and Mimir, the coordinating
+  session says. Nothing to do unless Mimir asks. Kvasir is told of 0.16.0 by the coordinating session, not from here.
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
   (../mimir/build/designs/large-objects-proposal.md): one chosen node deletes, the upload's lifecycle lives in Dagda, a fresh
   period after a whole-cluster stop, extents in the first version. No go-ahead to build, and nothing new is asked of Dannan.
@@ -92,8 +148,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
   coordinating session). Mimir will say whether its batching needs the count of drops.
-- **Before the 0.16.0 tag:** develop's hosted CI green (its clang job failed from f66abdf4 to 8a792dc5 on an unused test
-  constant GCC lets by, removed 2026-12-15; the build stopped there, so the next run says whether it was all), the coordinating session's fresh yes, and LLMS.yaml.
+- **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, LLMS.yaml, and the
+  maintainer's yes.
+- **Develop's hosted CI:** green at b3ae7f70 and at run 49620957423 (the progress frames). The run with the standing 400
+  (49626176895) failed in coverage alone, at `AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted`, not from the
+  standing 400: the http core closed the connection, or answered 408, and only then told the route's hook, so a client that saw
+  the end could read the admin kit's count before it was made. The mend, `feature/cut-counted` (worktree build/wt-progress,
+  pushed): the hook is told first; `HttpServer.TheWholeBoundsHookIsToldBeforeTheClientSeesTheEnd` has the hook look at the
+  client's own socket, so it needs no timing. Building with the mend (build/cut-green.log, claim `cut`); then the same without it
+  (tree build/red/c/wt-progress, the same remote tree; build/cut-red.log), where that test must fail. Left: both results,
+  `ci.sh check`, the squash onto develop, and that run green. Unreleased code, so no CHANGELOG line.
 - **Build cluster:** claim per step; queue with `claim-board wait`. The FIFO gate's tree and the progress tree each keep an
   incremental build (build dir build/ci/release). All four machines restarted at 16:55Z on 2026-12-15, cause unknown.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
@@ -523,8 +587,11 @@ Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` an
    - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. Design note
      [`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), sent to the coordinating session 2026-12-13; a read
      answers `contract::Outcome<std::string>` (the piece type `write` takes), and empty means the end.
-   - **D2**: RFC 9110 13.2.2 and `evaluate()`.
-   - **D1**: ranges, multipart and If-Range. It follows Macha 0.97.2's rules, with the range bound
+   - **D2**: RFC 9110 13.2.2 and `evaluate()`. Design note [`2026-12-15-d2-conditionals.md`](2026-12-15-d2-conditionals.md), accepted
+     2026-12-15 with one change.
+   - **D1**: ranges, multipart and If-Range. Design note [`2026-12-15-d1-ranges.md`](2026-12-15-d1-ranges.md), accepted
+     2026-12-15. Begun on `feature/ranges` (build/wt-ranges, on feature/conditionals): `http/range.h` and its tests, not yet compiled.
+     It follows Macha 0.97.2's rules, with the range bound
      a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
    - **Host and the absolute form** (found 2026-12-10, read in `http/server.cpp`, `headed()` and
      `parse_target()`; not yet proven by a test; proposed beside D1 to D3, the maintainer to
@@ -593,6 +660,21 @@ once they are on apt.
 
 ## Decisions
 
+- **D1's three choices and its bound (2026-12-15, the coordinating session).** A multipart boundary is 128 bits from an injected Entropy, drawn afresh for each
+  answer; with none, several ranges are answered whole and one still gets its 206. It is not searched for in the body, as that would read every byte before
+  the head. Ranges that overlap or touch are joined in the place of the first asked; the rest keep their order. Several ranges of an encoded
+  representation are answered whole. More than `ServeOptions::most_ranges` (64), or ranges that as asked come to more than the representation,
+  are answered whole.
+
+- **`ServerOptions::wall` is optional (2026-12-15, D2).** It is needed only to judge a date whose year has two digits, which no client has sent for
+  decades, so a server that serves none is not made to name one. Without it such a date is ignored and the answer is whole, which is always right for a GET.
+  `evaluate()` itself takes `now` always, as ruled. Two readings settled with it: a two-digit year is the latest that is not more than 50 years after now
+  (so in December 1999, "00" is a month away and not a century ago); a date past what the clock's type holds is the nearest it does, not refused.
+
+- **A transaction from outside the sets is forwarded step by step** (the coordinating session, 2026-12-15), not as a list of
+  operations: it keeps one transaction model, works from any node and adds no list API. Its three conditions, with their tests, head
+  section 5b of the 0.16.0 design. An unheard lay of the record is told not committed, as only the owner's own commit step commits a
+  record and none was sent; if the tests cannot pin that, it goes back to unknown.
 - **The stamp floor is a field of `agree::SlotState`** (2026-12-15; to be told to the coordinating session). A u64 beside
   `promised`: the slot's record is loaded with every request and kept whole in keep()'s one durable step, so the floor is
   as durable as a promise with no new store call, and no reserved name to hide from names() and transfers. A transfer's prepare
