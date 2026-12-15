@@ -178,6 +178,22 @@ class DANNAN_API AcceptorStore {
   virtual void caught_up() {}
 };
 
+/// One step of a transaction in a slot whose set does not hold the node that began it (0.16.0): the member that made
+/// it, and those that were asked first.
+struct DANNAN_API ForwardedStep {
+  /// A member that was asked and did not make the step, or did not say so.
+  struct DANNAN_API Passed {
+    identity::NodeId member;  ///< Which.
+    bool unknown = false;     ///< It did not answer, or could not say: it may have made the step, or may yet. Else it did not.
+    std::string why;          ///< What it answered, or how it was not heard.
+  };
+  TxnStep::Kind kind = TxnStep::Kind::read;  ///< Which step.
+  Slot slot = 0;                             ///< The slot it is made in.
+  /// The member whose answer was taken: this node, where the slot moved to a set that holds it. None: no member answered.
+  std::optional<identity::NodeId> member;
+  std::vector<Passed> passed;  ///< Those passed over before it, in the order asked.
+};
+
 /// What an agreement call did, and who said what: never a boolean.
 struct DANNAN_API Outcome {
   /// Whether it committed.
@@ -240,6 +256,8 @@ struct DANNAN_API Outcome {
   /// Committed: the slot's forget floor (0.16.0), the highest its acceptors told; zero where nothing was ever
   /// forgotten there, or a replica's store keeps no floors.
   Ballot forget_floor;
+  /// A transaction (0.16.0): TxnOutcome::forwarded. Not carried in a forwarded operation's answer, which has none.
+  std::vector<ForwardedStep> forwarded;
 };
 
 /// What Agreement::seed() did.
@@ -462,6 +480,9 @@ struct DANNAN_API TxnOutcome {
   std::vector<Ballot> guard_changed_at{};
   /// The slots found on a newer set than the caller named, and that set: where to begin next time.
   std::vector<std::pair<Slot, ReplicaSet>> moved{};
+  /// Every step that members of a set without this node were asked for (0.16.0), in the order they ended, up to this
+  /// answer. Those that resolve the transaction come after it: `resolved` says whether they all were made.
+  std::vector<ForwardedStep> forwarded{};
 };
 
 /// Leaderless per-key agreement over the cluster, as Context::agreement().

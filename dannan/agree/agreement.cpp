@@ -3607,6 +3607,8 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
         [self = shared_from_this(), slot, known, then = std::move(then)](Outcome result, const TxnTold& told, const ReplicaSet& on) {
           const auto& served = !result.committed && result.serving && result.serving->version > on.version ? *result.serving : on;
           if (served.version > known) self->moved(slot, served);
+          auto& forwarded = self->out.forwarded;
+          forwarded.insert(forwarded.end(), result.forwarded.begin(), result.forwarded.end());
           then(std::move(result), told);
         },
         options.serving);
@@ -4500,6 +4502,9 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
   bool maybe = false;
   std::string passed;
   TxnTold told;
+  // The same for the caller, member by member, once any was asked: a step this node makes itself is not told.
+  ForwardedStep asked;
+  bool forwarded = false;
 
   void start(ReplicaSet on) {
     set = std::move(on);
@@ -4510,6 +4515,7 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
         core, space, slot, set, step, until, executor,
         [self = shared_from_this()](Outcome out, const TxnTold& here, const ReplicaSet& on) {
           self->set = on;
+          self->asked.member = self->core->self;
           self->answered(std::move(out), here);
         },
         {}, serving);
@@ -4519,6 +4525,7 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
     const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now());
     if (left.count() <= 0) pass_over("the deadline passed");
     if (left.count() <= 0 || member == set.nodes.size()) return unanswered();
+    forwarded = true;
     core->send(
         set.nodes[member], net::message::agree_step, encode(StepMessage{space, core->current_fingerprint(), set, slot, step, left}), left,
         [self = shared_from_this()](std::optional<net::Bytes> reply, Unanswered why) {
@@ -4537,7 +4544,11 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
       } catch (const std::exception& error) {
         why = Unanswered{std::string("its answer could not be read: ") + error.what()};
       }
-    if (answer) return answered(std::move(answer->outcome), answer->told);
+    if (answer) {
+      asked.member = set.nodes[member];
+      return answered(std::move(answer->outcome), answer->told);
+    }
+    asked.passed.push_back({set.nodes[member], !why.refused, why.why});
     pass_over(name + (why.refused ? " refused: " : " went silent: ") + why.why);
     if (!why.refused) {
       maybe = true;
@@ -4559,8 +4570,14 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
     const bool elsewhere = !judged && (repeats(step) || !out.unknown) && out.serving;
     const bool before = maybe;
     maybe = maybe || out.unknown;
-    if (elsewhere && out.serving->version > set.version && reroutes++ < core->tuning.registers_moves) return start(*out.serving);
-    if (elsewhere && !set.contains(core->self) && member < set.nodes.size()) {
+    const bool follow = elsewhere && out.serving->version > set.version && reroutes < core->tuning.registers_moves;
+    const bool next = elsewhere && !set.contains(core->self) && member < set.nodes.size();
+    if (follow || next) asked.passed.push_back({*std::exchange(asked.member, std::nullopt), out.unknown, out.why});
+    if (follow) {
+      ++reroutes;
+      return start(*out.serving);
+    }
+    if (next) {
       pass_over(set.nodes[member].to_string() + " did not make it: " + out.why);
       ++member;
       return ask();
@@ -4573,6 +4590,16 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
       out.guard_changed_at.clear();
       out.why = "an earlier try may have been taken (" + passed + "), and a later one was not: " + out.why;
     }
+    finish(std::move(out));
+  }
+
+  void finish(Outcome out) {
+    out.forwarded.clear();
+    if (forwarded) {
+      asked.kind = step.kind;
+      asked.slot = slot;
+      out.forwarded.push_back(std::move(asked));
+    }
     done(std::move(out), told, set);
   }
 
@@ -4581,7 +4608,7 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
     out.unknown = maybe;
     out.serving = set;
     out.why = "this node is not in the set that serves it, and no member of it answered: " + passed;
-    done(std::move(out), told, set);
+    finish(std::move(out));
   }
 };
 
