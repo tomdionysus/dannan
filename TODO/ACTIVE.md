@@ -51,30 +51,26 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      develop): chunks that land while a credit is being written make an odd amount owing, paid whole, so an end that took
      64 could have paid for 59. Forced schedule (pay 8, then 11 each time), old code: all three
      `LevelZero.AnEndHeldByItsWindow*` fail, each at 94 as predicted. The mend pays whole batches only
-     (`relay_credit_due`, with `LevelZero.CreditIsPaidInWholeBatches`), on `fix/relay-credit-batch` (worktree
-     build/wt-credit, uncommitted until the same schedule passes with it: build/credit-probe.log, claim `credit`;
-     scratch trees build/red-credit and build/green-credit). Then one gate of the mend and this branch together, landed
-     as two squashes, the mend first. The filter run (39/39) and both red trees were as they
-     should be. Then: that gate, the squashes onto develop, COMPLETED.md, and the develop id and counts to the coordinating session, who
-     relays them to Dagda (it drops OrderedWaits at its 0.16 repin).
+     (`relay_credit_due`), on `fix/relay-credit-batch` (77e0e154): the same schedule passes with it, all three and
+     `LevelZero.CreditIsPaidInWholeBatches`. Both are merged here (5269dd6b) and their one full gate runs (build/gate-fifo2.log,
+     claim `credit`). Then: two squashes onto develop, the mend first; COMPLETED.md; the develop id and counts to the
+     coordinating session, who relays them to Dagda (it drops OrderedWaits at its 0.16 repin); delete the trees
+     build/red-credit and build/green-credit.
      **Option A progress frames**, `feature/progress-frames` (worktree build/wt-progress, 1a4e9f50): all the code, docs and
      tests are written, `answer_work` gone; `net::Progress` is in net/progress.h, so a store includes no session.
-     First compile clean; filter run 165 passed, 1 failed: `NodeSettings.EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable`
-     counted 92 settings for 93: the `answer_work` key went and no other, so the test now says 92 (6ed2f49d). (`build/progress-run.sh <ip> <label> '<filter>'`; never edit it while it runs.)
-     The run predates sim_nodes_test.cpp's AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked. Left, in order:
-     - green on the filter, the new test included;
-     - red, each in a tree of its own: (a) session.cpp's progress_tick telling every held request (drop its `continue` on
-       an unchanged count), for AHandlerThatNotesNothingIsNotReported; (b) agreement.cpp's serve_forward passing an empty
-       Progress to the calls it makes, for the forwarded test; (c) the store's progress not passed to keep(), for
-       AnAcceptorStillKeepingIsNotCountedSilent;
-     - the 64 MiB test on hosted TSan, once; the full gate; the squash. COMPLETED.md records that node_test.cpp's
-       AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and what replaced it.
+     Green on the filter, 268 passed, the forwarded test over slow stores included (6ed2f49d; build/progress-runs.log). Red as meant,
+     each in a tree of its own: (a) progress_tick telling every held request fails AHandlerThatNotesNothingIsNotReported and
+     Client.ACallWithNoProgressFailsAtTheLanesDeadline; (b) serve_forward passing an empty Progress fails the forwarded test; (c) the
+     store's progress not passed to keep() fails AnAcceptorStillKeepingIsNotCountedSilent and the forwarded test. Left: the
+     report's size and rate stated in the docs; the 64 MiB test on hosted TSan, once; merge develop once the above has
+     landed; the full gate; the squash. COMPLETED.md records that node_test.cpp's
+     AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and what replaced it.
      **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, from feature/progress-frames):
-     code, docs and seven StandingRefusal tests written, `ci.sh check` 0. Its first compile is running with the
-     progress-frames filter and that branch's newest test in the same run (build/standing-green.log, claim `standing`). No split was needed: every 400
+     code, docs and seven StandingRefusal tests written, `ci.sh check` 0. Green on the filter, 178 passed; red with 413
+     alone standing, 4 of the seven fail (build/standing-runs.log, claim `standing`). No split was needed: every 400
      of the agreement layer is of the request's content, and a frame that cannot be read ends its session with no reply.
-     A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Left: green on
-     `StandingRefusal.*:TooLarge.*:Registers.*`; red with build/red-standing (413 alone stands); the gate; the squash.
+     A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Left: red with a late prepare refusal
+     counted (build/red-standing-b); the gate; the squash, after progress frames.
   2. **Guards across several slots, next:** the draft is section 5a of the 0.16.0 design. The coordinating
      session accepts its shape and asks for a fixed winner between two that guard each other (in the draft now). First: run the
      two stamp-order tests on `feature/multi-slot-guards` (worktree build/wt-guards, from feature/standing-400), and tell
@@ -604,6 +600,10 @@ once they are on apt.
 
 ## Decisions
 
+- **Relay credit is paid in whole batches** (2026-12-15). What an end has paid then depends on how many chunks it took, not on
+  how their writes fell; paths.h already says credit goes back in batches. The wire is unchanged.
+- **The relay mend lands as its own commit, before ClassWaits, after one gate of both** (2026-12-15). The fault was
+  found by ClassWaits' gate but is not of it, and unrelated changes stay separate.
 - **A value adopted unseen is told as a repair; the transaction fields go only to nodes advertising notices as 2**
   (2026-12-15, the notice fields; accepted by the coordinating session). A quorum cannot tell an
   orphan from a committed value it met once, so the notice must be harmless when the receiver holds it: a repair is
