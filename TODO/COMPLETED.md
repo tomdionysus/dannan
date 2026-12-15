@@ -4,6 +4,15 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A write's idle bound tested over a memory link the test drives (2026-12-15, develop 2480f1dd, squashed from feature/write-idle-test)
+
+Finding (c), hosted run 49452680935's asan x86-64: HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle waited only
+until the write's bound was armed, but every write completion is progress (http/server.cpp:378), so the kernel taking
+bytes after the clock moved pushed the bound on. A test defect; the server misses no end. The test now runs over
+`StreamListener::inject`'s 64 KiB memory link: eight 400 ms steps each take a link's worth, then the write must end
+no sooner than an idle after the last take. Red: with that progress() removed it is cut at step 4, every time.
+Green 3/3 beside its neighbours; gate on a build machine: release build, dannan_tests 2297/2297.
+
 ## Wire 4: a message's first fragment tells its total; an old-wire join yields the strand, in 0.16.0 (2026-12-15, develop 468c7419, squashed from feature/fragment-total)
 
 The 64 MiB tsan stall (Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget): the peer joined a whole large message in
