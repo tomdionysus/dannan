@@ -175,13 +175,27 @@ std::optional<Refusal> get_refusal(Reader& in) {
 
 // A plain prepare's or accept's trailing guard names: absent when unguarded, never written empty, never a
 // transfer's or a fast accept's, each distinct from the others.
+// A list of none is written only where a stamp floor follows.
 std::vector<Name> get_guards(Reader& in, bool unguarded) {
   if (in.remaining() == 0) return {};
   auto guards = get_names(in);
-  if (guards.empty()) throw DecodeError("no guards written as a list of none");
+  if (guards.empty() && in.remaining() == 0) throw DecodeError("no guards written as a list of none");
+  if (guards.empty()) return guards;
   if (unguarded) throw DecodeError("a transfer or a fast accept is never guarded");
   if (std::set<Name, NameBefore>(guards.begin(), guards.end()).size() != guards.size()) throw DecodeError("a guard named twice");
   return guards;
+}
+
+std::optional<uint64_t> get_stamp(Reader& in) {
+  if (in.remaining() == 0) return std::nullopt;
+  return in.u64();
+}
+
+// A prepare's and an accept's trailing guards and stamp: as a 0.15.0 message without both, which refuses either.
+template <typename Request>
+void put_trailing(Writer& out, const Request& request) {
+  if (!request.guards.empty() || request.raise_stamp) put_names(out, request.guards);
+  if (request.raise_stamp) out.u64(*request.raise_stamp);
 }
 
 void open(Reader& in) {
@@ -204,7 +218,7 @@ net::Bytes encode(const PrepareMessage& message) {
   out.u8(message.prepare.values ? 1 : 0);
   // Trailing, and only when guarded: an unguarded prepare is the bytes 0.15.0 wrote, and a 0.15.0 node refuses a
   // guarded one as undecodable rather than take it unguarded.
-  if (!message.prepare.guards.empty()) put_names(out, message.prepare.guards);
+  put_trailing(out, message.prepare);
   return out.take();
 }
 
@@ -250,7 +264,7 @@ net::Bytes encode(const AcceptMessage& message) {
   out.u8(accept.ancestry.empty() ? 0 : 1);
   for (const auto& each : accept.ancestry) put_ancestry(out, each);
   // Trailing, and only when guarded, as the prepare's.
-  if (!accept.guards.empty()) put_names(out, accept.guards);
+  put_trailing(out, accept);
   return out.take();
 }
 
@@ -372,7 +386,7 @@ net::Bytes encode(const PrepareAnswer& answer) {
   put_names(out, answer.names);
   put_states(out, answer.states);
   // Trailing, and only for a guarded prepare's: each guard's state, never its value.
-  if (!answer.guards.empty()) {
+  if (!answer.guards.empty() || answer.stamp_floor) {
     out.u32(static_cast<uint32_t>(answer.guards.size()));
     for (const auto& guard : answer.guards) {
       put(out, guard.accepted);
@@ -380,6 +394,7 @@ net::Bytes encode(const PrepareAnswer& answer) {
       out.u8(static_cast<uint8_t>((guard.has_value ? 1 : 0) | (guard.intent ? 2 : 0)));
     }
   }
+  if (answer.stamp_floor) out.u64(*answer.stamp_floor);
   return out.take();
 }
 
@@ -389,6 +404,7 @@ net::Bytes encode(const AcceptAnswer& answer) {
   put(out, answer.refused);
   out.u32(static_cast<uint32_t>(answer.need_whole.size()));
   for (const auto i : answer.need_whole) out.u32(static_cast<uint32_t>(i));
+  if (answer.stamp_floor) out.u64(*answer.stamp_floor);
   return out.take();
 }
 
@@ -409,6 +425,7 @@ PrepareMessage decode_prepare(std::span<const uint8_t> bytes) {
   if (values > 1) throw DecodeError("a prepare's values wanted is 0 or 1");
   out.prepare.values = values == 1;
   out.prepare.guards = get_guards(in, out.prepare.to.has_value());
+  out.prepare.raise_stamp = get_stamp(in);
   in.finish();
   return out;
 }
@@ -460,6 +477,7 @@ AcceptMessage decode_accept(std::span<const uint8_t> bytes) {
   if (ancestry)
     for (size_t i = 0; i < out.accept.names.size(); ++i) out.accept.ancestry.push_back(get_ancestry(in));
   out.accept.guards = get_guards(in, out.accept.to || out.accept.fast_from);
+  out.accept.raise_stamp = get_stamp(in);
   in.finish();
   return out;
 }
@@ -475,7 +493,7 @@ PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes) {
   out.states = get_states(in);
   if (in.remaining() > 0) {
     const auto count = in.u32();
-    if (count == 0 || count > max_names) throw DecodeError("the states of " + std::to_string(count) + " guards");
+    if ((count == 0 && in.remaining() == 0) || count > max_names) throw DecodeError("the states of " + std::to_string(count) + " guards");
     for (uint32_t i = 0; i < count; ++i) {
       GuardState guard;
       guard.accepted = get_ballot(in);
@@ -488,6 +506,8 @@ PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes) {
       out.guards.push_back(guard);
     }
   }
+  out.stamp_floor = get_stamp(in);
+  if (out.refused && out.stamp_floor) throw DecodeError("a refusal that also tells the stamp floor");
   in.finish();
   return out;
 }
@@ -505,6 +525,8 @@ AcceptAnswer decode_accept_answer(std::span<const uint8_t> bytes) {
     out.need_whole.push_back(index);
   }
   if (out.refused && !out.need_whole.empty()) throw DecodeError("a refusal that also needs names whole");
+  out.stamp_floor = get_stamp(in);
+  if (out.stamp_floor && (out.refused || !out.need_whole.empty())) throw DecodeError("an accept not taken that also tells the stamp floor");
   in.finish();
   return out;
 }
