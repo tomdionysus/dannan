@@ -821,7 +821,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
           shared_from_this(), sent.space, sent.slot, std::move(sent.set), std::move(sent.step), time->now() + sent.deadline, executor,
           [core = shared_from_this(), space = sent.space, slot = sent.slot, cleared = std::move(cleared), answer = std::move(answer)](
               Outcome out, const TxnTold& told, const ReplicaSet& on) {
-            if (!cleared.empty() && out.committed && !out.values.at(0)) Agreement::forget_cleared(core, space, slot, on, cleared);
+            if (!cleared.empty() && out.committed && out.values.size() == 1 && !out.values[0]) Agreement::forget_cleared(core, space, slot, on, cleared);
             answer(net::Message{net::message::agree_step_reply, encode(StepAnswer{std::move(out), told}), {}});
           },
           std::move(progress));
@@ -4519,8 +4519,8 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
     if (!set.contains(core->self)) return ask();
     step_here(
         core, space, slot, set, step, until, executor,
-        [self = shared_from_this()](Outcome out, const TxnTold& here, const ReplicaSet& on) {
-          self->set = on;
+        [self = shared_from_this()](Outcome out, const TxnTold& here, const ReplicaSet& ended_on) {
+          self->set = ended_on;
           self->asked.member = self->core->self;
           self->answered(std::move(out), here);
         },
@@ -4543,7 +4543,7 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
   void pass_over(const std::string& why) { passed += (passed.empty() ? "" : "; ") + why; }
 
   void heard(std::optional<net::Bytes> reply, Unanswered why) {
-    const auto name = set.nodes[member].to_string();
+    const auto name = identity::to_string(set.nodes[member]);
     std::optional<StepAnswer> answer;
     if (reply) try {
         answer = decode_step_answer(*reply);
@@ -4584,7 +4584,7 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
       return start(*out.serving);
     }
     if (next) {
-      pass_over(set.nodes[member].to_string() + " did not make it: " + out.why);
+      pass_over(identity::to_string(set.nodes[member]) + " did not make it: " + out.why);
       ++member;
       return ask();
     }
