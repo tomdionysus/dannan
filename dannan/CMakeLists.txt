@@ -84,6 +84,7 @@ add_library(dannan SHARED
   http/carried_stream.cpp
   http/client.cpp
   http/conditional.cpp
+  http/range.cpp
   http/forms.cpp
   http/head.cpp
   http/representation.cpp
