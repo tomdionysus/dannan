@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A stream's idle bound tested from its write's last progress (2026-12-15, develop 4b22a6f9)
+
+- Hosted run 49396580039 (TSan) hung in AdminApi.AStreamWhoseClientTakesNothingEndsAtItsIdle: the loopback buffers
+  took part of the write after the clock moved, so the idle bound ran from that progress (http/server.cpp:348, 378)
+  and one move of a bound told nothing. The code was right; the test assumed the bound ran from the write's start.
+- `move_until_told` moves a bound at a time and waits for the write to be told or its bound armed again
+  (SteppedTime::await_watched_or and nudge(), test fixture); `after` declared before the server.
+- Forced test AdminApi.AStreamsIdleRunsFromItsWritesLastProgress: red on the cluster under the old assumption (line 843,
+  told still -1 after one bound), green in `Agreement*:Guarded*:AdminApi.*:Registers*:Txn*:Transaction*` 164 of 164.
+- docs/guide/admin.md: what bounds a stream (the idle bound from the last progress, the credential's expiry, nothing
+  else; a writer bounds what a slow client holds by waiting for each write's ready).
+- Accepted by the coordinating session. Hosted run 49432650682, tsan included.
+
 ## Nothing is written after this end's retire notice; a retirement half-closes, in 0.16.0 (2026-12-14, squashed from feature/notify-after-retire)
 
 - Why: the audit after the retiring race (every writer once this end has retired). Real: notify after the notice;

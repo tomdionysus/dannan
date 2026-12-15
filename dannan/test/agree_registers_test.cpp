@@ -979,7 +979,7 @@ TEST(Registers, ATransactionFromOutsideTheSetIsRefusedNamingTheVersionThatForwar
   EXPECT_FALSE(out.unknown);
   ASSERT_TRUE(out.serving) << out.why;
   EXPECT_EQ(out.serving->nodes, f.cluster.ids({2, 3, 4}));
-  EXPECT_NE(out.why.find("not forwarded to a member until 0.17.0"), std::string::npos) << out.why;
+  EXPECT_NE(out.why.find("not yet forwarded to a member"), std::string::npos) << out.why;
   EXPECT_FALSE(made);
   for (size_t member_at : {2, 3, 4}) EXPECT_EQ(f.forwards_answered_by(member_at), 0u);
   EXPECT_EQ(f.read_at(3), reply("before"));

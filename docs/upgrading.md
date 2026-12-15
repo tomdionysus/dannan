@@ -43,6 +43,11 @@ that.
   program's own sets it from `net::refusal_of`, as the node does, or every refusal counts as silence and a
   forwarded set answers `unknown` where it could have asked the next member. In a rolling upgrade a 0.15 member
   answers a forward with 501 and is passed; with only 0.15 members the caller is told `serving`, as before.
+- Guarded changes ([guide/transactions.md](guide/transactions.md)): `agree::Guard`; overloads of
+  `Agreement::change` and `Registers::change`/`transact` taking guards; `TxnPart::guards`; `Outcome` and
+  `TxnOutcome` gain `guard_failed`, `guard_held`, `guard_values` and `guard_changed_at`;
+  `Agreement::guards_advert(space)`. An unguarded call's bytes are 0.15.0's. A guarded call is refused before
+  anything is sent until every replica of the slot's set runs 0.16.0, so upgrade a set before guarding on it.
 - `http::RouteOptions` gains `handler_idle`, and `idle` changes meaning. `idle` is the wire bound: it runs only
   while a read or a write is pending and is reset by every partial read and write. `handler_idle` bounds an
   exchange held with nothing pending; unset it equals `idle`, so a route that sets only `idle` is closed when it
