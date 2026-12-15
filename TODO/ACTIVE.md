@@ -40,117 +40,20 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **Landed 2026-12-15: A, the guarded change** (squashed onto develop from feature/guarded-change, COMPLETED.md).
-- **Landed 2026-12-15: the idle-stream test fix** (develop 4b22a6f9, COMPLETED.md). Hosted run 49432650682 on it:
-  green but tsan (the stall below), reported.
-- **Landed 2026-12-15: the guard-name fix** (develop bd31360c, squashed from `feature/guard-names-scan`): the
-  guard-name sets ordered by NameBefore, after GCC 14's false -Wstringop-overread at -O3 failed hosted run
-  49434380956's release build. Cluster suite on the branch: 2258 passed, 2 failed on load (findings below). Hosted run
-  49452680935 on it: 14 of 15 green, release x86-64 among them (sent to the coordinating session); asan x86-64 failed
-  on the finding (c) below. develop is
-  merged into this branch and into `feature/accept-cut-retry`.
-- **Landed 2026-12-15 on develop: defect 2 with option A** (d2f76d5f, squashed from `feature/accept-cut-retry`;
-  gate 2285/2285, COMPLETED.md). Next in order: the join's first build, then finding (c).
-- **Landed 2026-12-15 on develop: findings (a) and (b)** (18cc17a5, ad15bafe, squashed from
-  `fix/progress-report-race` and `fix/delivery-example-wait`); both green on a build machine with develop's tree.
-- **Finding (c), 2026-12-15, hosted run 49452680935's asan x86-64:** HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle
-  (http_server_test.cpp:1282) is a test defect. It waits only until the write's bound is armed, but every write_some
-  completion is progress (http/server.cpp:378), so a completion after `time.advance` (the kernel still taking the large
-  body, slow under ASan) re-arms the bound one second on. The server misses no end. Fix, agreed with the coordinating
-  session: drive a fake stream port that stops taking bytes at a known point, assert the bound does not fire while
-  bytes move; red: the current test against a fake that keeps taking past the step. Written, unbuilt, on
-  `feature/write-idle-test` (worktree build/wt-develop, off develop d2f76d5f): the test over
-  `StreamListener::inject`'s 64 KiB memory link, eight 400 ms steps each taking a link's worth, then the end no
-  sooner than an idle after the last take. Red: the same test with server.cpp:378's progress() removed (cut while
-  bytes move, every time). Red tree laid out at build/red-c (the branch with that progress() removed). Next: red and green on a build
-  machine (build/red-green.sh runs both fixes' pairs), then the suite, the squash.
-- **The join fix on `feature/fragment-total`** (now in the main checkout; develop d2f76d5f merged, 36bad35b): wire 3..4; at 4 the first fragment of a message of more than one seals its
-  u64 total ahead of its payload (counted in max_frame; the queue's first slice is max_frame - 8); the opener lifts it
-  into `WireFragment::total`; the assembler takes one buffer of the total at the first fragment, copies each piece in
-  and gives it back, holds what arrives to the total, and charges the total to the incomplete budget at once. Tests:
-  channel (sealed and opened at 4, refused at 3, a short first fragment refused, the version test now 3..4 as ruled),
-  outbound, assembler. First build and whole suite running on a build machine (build/gate-join.sh, claim "join").
-  The version-3 path, written and pushed, unbuilt: an untold message of more than one piece waits in
-  MessageAssembler::_joining (counted in incomplete bytes and messages), join_some() copies one piece a call, and
-  Session::join_step (session.cpp:151) runs one per strand turn, noting progress for its own call, while the reader
-  goes on. Tests: assembler (join_some piece by piece, discard and clear mid-join, the old tests through a `whole`
-  helper); session (ALargeMessageCrossesInFragmentsAtWireThree; AWireThreeJoinLeavesTheStrandBetweenItsFragments, on a
-  one-thread io context: sixteen frames and a small request held in the socket, the small one served first). Docs:
-  channel.h, upgrading.md, CHANGELOG. Red tree laid out at build/red-join (36bad35b plus the new session test; the
-  assembler tests need the new API). The first build of 36bad35b (before the wire-3 path) passed the whole suite, 2292/2292, 2026-12-15. Next: red with build/filter-run.sh
-  (F='Session.*WireThree*'), then green, the gate, the squash. The join fix's
-  map: the handshake already negotiates a wire range (channel.h:73-75, now 3..3; chosen at channel.cpp:337-343,
-  stored in `Established::version`, read by nothing yet); the 28-byte header has no room and an unknown flag is
-  refused (channel.cpp:482); the reader peeks the request id at header offset 20 (session.cpp:99-101);
-  `OutboundQueue::next` (outbound.cpp:123-155) knows the total when it cuts the first fragment; `seal` refuses a
-  payload over max_frame (channel.cpp:442). Shape: max_wire_version 4, where a first fragment's sealed payload begins
-  with the u64 total (the first slice max_frame - 8), the assembler reserving that buffer and appending each piece;
-  a session at version 3 keeps 0.15's bytes and joins off the strand with progress per chunk. No doc specifies the
-  frame; channel.h:63-67 and upgrading.md:73-77 (wire 3) are what to update. 0.15.x figures, found so far: Mimir's
-  value limit is Redis's 512 MiB (the maintainer, 2026-12-10), measured 8 MiB commits and 64 MiB refused after
-  about 20 s (mimir/docs/compatibility.md); Manannan's largest register is 64 KiB (Dagda's register bound, manannan/docs/running.md:368-370): one
-  piece, so the per-piece reload never reaches it.
-- **Findings, 2026-12-15 (the guard-fix suite on a loaded Pi), each on its own branch off develop:**
-  (a), being fixed on `fix/progress-report-race`: Session.AProgressReportMovesOnlyThePendingCallItNames (net_session_test.cpp:1509) read an idle time of 0 for
-  its call. Mechanism: the dialler stamps a call's progress when its request write completes (session.cpp:470-473),
-  and the holder may read the request before that handler runs, so under load the stamp can land after the test's
-  `time.advance(300ms)`. Fix: wait for the traffic count before advancing, as session.cpp:475 documents and
-  CountsTrafficByClassInBothDirections (:433-438) already does. (b) Guides/Examples.EachRunsAndSucceeds/delivery,
-  fixed on `fix/delivery-example-wait` (pushed): the example waited only until the publisher saw the subscriber, but
-  a subscriber pushes its interest to the peers it holds active (node.cpp:1551-1554), so under load it held none,
-  its interest was held by nobody and the publishes went nowhere. It now waits for both sides and fails at once if
-  the publisher does not hold the interest. (a)'s fix is pushed on `fix/progress-report-race`: the test holds the
-  request's write completion (the `dialler_written` hook) until the holder has read it, then waits for the traffic
-  count before moving the clock. Both await the "nodered" run, then a squash each onto develop.
-- **Then: the 64 MiB tsan stall (the coordinating session, 2026-12-15, ahead of B). Mechanism confirmed by timing**
-  (a scratch tsan tree with timing logs, never committed; no reruns). Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget
-  (node_test.cpp:3408): the caller's accept writes for about 1.1 s (write completions are progress); then the peer
-  joins the whole message in Assembler::push on the session's read strand (266 ms failing, 220 ms passing), and the
-  progress tick is armed only after it (session.cpp:230-231). At the round's silence (first_round 250 ms) the
-  caller's watch cancels (client.cpp:134-154); the handler itself takes 4 ms. **Defect 2, first:** after that one
-  cancel the accept is never sent again in the 16 s left, on a healthy session; the change ends at its 20 s deadline
-  ("not committed within the deadline", from arm_watch). **Defect 2's cause (found 2026-12-15, one forced
-  failing run with agreement logs in the scratch tsan tree):** the retry is prompt and both promises come back; the
-  value-less prepare then fetches the 64 MiB base in max_piece (1 MiB) pieces, and the fetch handler
-  (agreement.cpp:757-790) calls store->value() per piece, whose default (agreement.h:120) hands over the whole
-  value: n pieces copy the value n times (64 MiB: 4 GiB; 256 MiB: 64 GiB). About 290 ms a piece under tsan, so 64
-  pieces outrun the 16.8 s left. 0.15.x has the same fetch, and its accept's whole deadline is the round, so a
-  large accept lands on this retry at every round. **Being built on `feature/accept-cut-retry`** (uncommitted
-  work in the main checkout; the branch's two green tests are replaced, and are not on develop). Done so far:
-  AcceptorStore::value(..., offset, length, done), with Fetched gaining offset, total (and summary, next); Space::Kept (the
-  part a store answered beyond the piece, keyed by sender, slot, name, ballot and since, let go at the last piece,
-  after Tuning::fetch_keep (1 s) idle on the injected clock via core->schedule, when asked for another part, or as the
-  space closes); serve_fetch serving from it, refusing a part that does not hold the piece; MemoryStore's ranged
-  answer; the FetchPieces tests (one load per n-piece fetch, let go at the last piece, let go on idle) and
-  MemoryStoreTest.AFetchIsAnsweredWithTheRangeAskedFor. A red build was running on the cluster (a release tree there,
-  MemoryStore's fix held back for its red); its build failed on a missing include in the test, since fixed. Written
-  since and pushed on the branch (057363ce, work in progress): the snapshot and the bound below, as designed, with the
-  fetcher restarting from piece 0 at the same holder, and their tests (FetchPieces.*, the wire test
-  AgreementWire.AFetchsSummariesAreTrailingAndWrittenOnlyWhenAsked); CallDeadline.ARetryFindingItsOwnLastAcceptNewestFetchesNothing
-  is removed, per the ruling. The red tree (build/red-src: the same tests, the four behaviours taken out) first
-  failed to build because agreement.h's fetch_keep_bytes default names max_value, then in wire.h; max_value now sits
-  in caspaxos.h, beside the agreement types (2b2f9c7d). Next: red, then green. **The design (the coordinating session's two
-  conditions, 2026-12-15):** (1) snapshot: Fetched::summary (the default from the loaded state, MemoryStore from its
-  state); FetchMessage gains a trailing "summaries" flag and FetchAnswer a trailing summary, written only when asked;
-  an advert Agreement::summaries_advert(space), published while serving (like guards_advert), so the fetcher asks for
-  summaries only from a holder that publishes it (0.15 decoders refuse trailing bytes); the fetcher restarts from 0 when
-  a piece's summary differs from the fetch's. Test: a merge write mid-fetch, red if pieces mix. (2) bound:
-  Tuning::fetch_keep_bytes, the total kept per space (default max_value); past it, nothing is kept and the next piece
-  loads again; tested on stepped time with counted loads. Also: the coverage tests drafted in the session (a part
-  without the piece refused, a part served from its middle, fetch_keep 0 and below zero, a fetch still asking keeps its
-  part) need an `Agreement::Tuning` parameter on Alone; then the node-level test (a cut large accept commits before its
-  deadline, loads counted); the docs (agreement.h, upgrading.md, CHANGELOG, the guide). **0.15.x patch candidate**
-  (the load-once-per-fetch kept copy, internal, under the same snapshot and bound conditions): the Pi figures without
-  tsan (the size where a cut or timed-out round can no longer finish before the deadline, and the times) and which
-  live systems reach it (Mimir's max value, Manannan's
-  largest register) go to the coordinating session, who takes it to the maintainer. Then (rulings, the coordinating session):
-  defect 2's test and fix; tell them at once whether 0.15.x has a cut or timed-out round that does not retry before
-  the call's deadline (a patch candidate for the maintainer). **The join's fix (ruled):** no whole-message join step:
-  assemble as fragments arrive, appending each into the reserved buffer, so the last fragment costs one fragment and
-  progress follows real bytes; failing that, the join moves off the read strand with progress per chunk. Test (a),
-  stepped time, red without tsan: the call is not cut, and the strand serves another request during a large
-  assembly. No longer first_round, no silence allowance, no skip. Then the 0.15.x size and time where its
-  cut-at-every-round form starts under its queue limit on a Pi (Mimir and Manannan run 0.15).
+- **Landed 2026-12-15 on develop, each in COMPLETED.md:** A, the guarded change; the idle-stream test fix
+  (4b22a6f9); the guard-name fix (bd31360c); findings (a) and (b) (18cc17a5, ad15bafe); defect 2 with option A
+  (d2f76d5f, gate 2285/2285); **the join fix, wire 4** (468c7419, squashed from `feature/fragment-total`, gate
+  2297/2297), which ends the 64 MiB stall. Counts sent to the coordinating session.
+- **Finding (c), in progress on `feature/write-idle-test`** (worktree build/wt-develop, off d2f76d5f; pushed):
+  HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle (http_server_test.cpp:1282) was a test defect: every write_some
+  completion is progress (http/server.cpp:378), so a completion after `time.advance` re-armed the bound. The test now
+  runs over `StreamListener::inject`'s 64 KiB memory link, eight 400 ms steps each taking a link's worth, then the
+  end no sooner than an idle after the last take. Red (build/red-c, that progress() removed): cut at step 4; green
+  3/3. Next: merge develop 468c7419, the whole suite, the squash.
+- **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
+  finish before its deadline on a Pi without tsan, and the times; which live systems reach it). Found so far: Mimir's
+  value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
+  Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
   1. B on this branch, committed but not built: the window code (release, retire, retire_departed, note_all,
      issuers, format 3, decode_count, released), the proposer reds (CallDeadline.NothingOfAChangeIsSentAfterItsDone,

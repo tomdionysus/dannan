@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Wire 4: a message's first fragment tells its total; an old-wire join yields the strand, in 0.16.0 (2026-12-15, develop 468c7419, squashed from feature/fragment-total)
+
+The 64 MiB tsan stall (Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget): the peer joined a whole large message in
+one step on the session's read strand, with no progress noted, so the caller's round went silent and cancelled. At
+wire 4 (the handshake now offers 3..4) the first fragment of a message of more than one seals its u64 total ahead of
+its payload; the assembler takes one buffer of the total at once, copies each piece in and gives it back as it
+arrives, holds what arrives to the total, and charges the total to the incomplete budget from the first fragment. At
+wire 3 (a 0.15.x peer) a message whole on the wire waits in MessageAssembler::_joining and Session::join_step joins one
+fragment per strand turn, noting progress for its own call; a waiting message can be promoted, discarded or cleared.
+Decision: yield the strand rather than a join thread (no new port, no hand-off of the pieces). Tests: channel,
+outbound, assembler (joined a fragment a call, discard and clear mid-join, promoted while waiting), session
+(ALargeMessageCrossesInFragmentsAtWireThree; AWireThreeJoinLeavesTheStrandBetweenItsFragments on a one-thread io
+context). Red, deterministic: the old code served the large message before the small request queued behind it
+({65536, 10}); promote() not reaching the waiting messages failed the promotion test. The green run first caught two
+test pieces under the pool's floor and that promote() gap. Gate on a build machine: release build, dannan_tests
+2297/2297. Docs: channel.h, upgrading.md (wire version 4), CHANGELOG.
+
 ## A value fetched in pieces from one store load, one version at a time, in 0.16.0 (2026-12-15, develop d2f76d5f, squashed from feature/accept-cut-retry)
 
 - Defect 2: a fetch reloaded the whole value per piece (64 MiB: 4 GiB copied), so a cut large accept could not
