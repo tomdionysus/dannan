@@ -166,6 +166,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
   // The exchange's bounds: the wire's while a read or a write is pending, the handler's while none is.
   std::chrono::milliseconds idle{0};
   std::chrono::milliseconds handler_idle{0};
+  // A source's read is under a deadline of its own, and the handler's bound waits.
+  bool timed_read = false;
   // Reads and writes of the exchange on the wire now.
   int pending = 0;
   bool waiting_head = false;
@@ -299,6 +301,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
     ++serial;
     idle = options.idle;
     handler_idle = options.handler_idle.value_or(options.idle);
+    timed_read = false;
     progress();
     arm_idle();
     if (options.total)
@@ -336,7 +339,16 @@ struct Connection : std::enable_shared_from_this<Connection> {
 
   void progress() { last_progress = time.now(); }
 
-  std::chrono::milliseconds bound() const { return pending > 0 ? idle : handler_idle; }
+  std::chrono::milliseconds bound() const {
+    if (pending > 0) return idle;
+    return timed_read ? std::chrono::milliseconds{0} : handler_idle;
+  }
+
+  void time_read(bool timed) {
+    timed_read = timed;
+    progress();
+    arm_idle();
+  }
 
   // Runs the bound that holds now from the last progress; a change of state calls it again.
   void arm_idle() {
@@ -734,6 +746,126 @@ struct Connection : std::enable_shared_from_this<Connection> {
   }
 };
 
+// One representation being answered, on the connection's strand: a piece read, written, and the next once it has gone.
+// The first is read before the head goes, so that its fault can still be answered.
+struct Serving : std::enable_shared_from_this<Serving> {
+  std::shared_ptr<Connection> connection;
+  std::shared_ptr<Exchange> exchange;
+  uint64_t of = 0;
+  Representation what;
+  ServeOptions options;
+  uint64_t length = 0;
+  uint64_t offset = 0;
+  // Whether a read's answer is awaited, and the wait that ends it.
+  bool reading = false;
+  bool begun = false;
+  std::shared_ptr<contract::TimeWait> late;
+
+  // Not ended, nor answered by another call before this one began.
+  bool live() const { return connection->current(of) && !connection->closing && (begun || !connection->answered); }
+
+  void warn(const std::string& why) const {
+    connection->shared->logger.warn(std::string(bhttp::to_string(exchange->head().method())) + " " + exchange->path() + ": " + why);
+  }
+
+  void add_always(Headers& headers) const {
+    for (const auto& field : options.always) headers.erase(field.name_string());
+    for (const auto& field : options.always) headers.insert(field.name_string(), field.value());
+  }
+
+  void start() {
+    if (!live()) return;
+    const auto method = exchange->head().method();
+    if (method != Verb::get && method != Verb::head) {
+      warn("a representation answers GET and HEAD alone; answered 405");
+      Headers allow;
+      allow.set(bhttp::field::allow, "GET, HEAD");
+      return refuse(Status::method_not_allowed, "the method is not allowed here", allow);
+    }
+    if (!what.source) return fail(contract::Fault::invalid, "the representation has no source");
+    length = what.source->length();
+    if (method == Verb::head || length == 0) return begin({});
+    read();
+  }
+
+  void read() {
+    reading = true;
+    const auto room = static_cast<size_t>(std::min<uint64_t>(std::max<size_t>(options.piece_bytes, 1), length - offset));
+    if (options.read_deadline) {
+      connection->time_read(true);
+      late = contract::TimeWait::start(connection->executor(), connection->time, connection->time.now() + *options.read_deadline, [self = shared_from_this()] {
+        if (self->answered())
+          self->fail(contract::Fault::unavailable, "its source did not answer a read in " + std::to_string(self->options.read_deadline->count()) + " ms");
+      });
+    }
+    what.source->read(offset, room, connection->executor(), [self = shared_from_this(), room](contract::Outcome<std::string> got) {
+      if (self->answered()) self->took(room, std::move(got));
+    });
+  }
+
+  // Whether what came ends the read under way: the first of its answer and its deadline does, and the other is dropped.
+  bool answered() {
+    if (!std::exchange(reading, false)) return false;
+    if (late) std::exchange(late, nullptr)->cancel();
+    if (!live()) return false;
+    if (options.read_deadline) connection->time_read(false);
+    return true;
+  }
+
+  void took(size_t room, contract::Outcome<std::string> got) {
+    if (!got.ok()) return fail(got.fault, "its source could not be read: " + got.message);
+    if (got.value.empty()) return fail(contract::Fault::failed, "its source ended at " + std::to_string(offset) + " of " + std::to_string(length) + " bytes");
+    if (got.value.size() > room)
+      return fail(contract::Fault::failed, "its source gave " + std::to_string(got.value.size()) + " bytes where " + std::to_string(room) + " were asked");
+    offset += got.value.size();
+    if (!begun) return begin(std::move(got.value));
+    write(std::move(got.value));
+  }
+
+  // The head, then `first` if there is one; with none the answer is over.
+  void begin(std::string first) {
+    begun = true;
+    auto headers = std::move(what.headers);
+    if (!what.media_type.empty()) headers.set(bhttp::field::content_type, what.media_type);
+    if (what.validators.etag) headers.set(bhttp::field::etag, (what.validators.weak ? "W/" : "") + *what.validators.etag);
+    if (what.validators.last_modified) headers.set(bhttp::field::last_modified, imf_fixdate(*what.validators.last_modified));
+    if (what.status == Status::ok) headers.set(bhttp::field::accept_ranges, "bytes");
+    add_always(headers);
+    connection->begin(of, what.status, std::move(headers), length, [self = shared_from_this(), first = std::move(first)](bool ok) mutable {
+      if (!ok) return;
+      if (first.empty()) return self->connection->end(self->of);
+      self->write(std::move(first));
+    });
+  }
+
+  void write(std::string piece) {
+    connection->write(of, std::move(piece), [self = shared_from_this()](bool ok) {
+      if (!ok || !self->live()) return;
+      if (self->offset == self->length) return self->connection->end(self->of);
+      self->read();
+    });
+  }
+
+  void fail(contract::Fault fault, const std::string& why) {
+    if (begun) {
+      warn(why + "; the connection is closed");
+      return connection->abort();
+    }
+    const bool passing = fault == contract::Fault::unavailable;
+    warn(why + (passing ? "; answered 503" : "; answered 500"));
+    Headers retry;
+    if (passing && options.retry_after) retry.set(bhttp::field::retry_after, std::to_string(options.retry_after->count()));
+    refuse(passing ? Status::service_unavailable : Status::internal_server_error, passing ? "try again later" : "the request failed", retry);
+  }
+
+  void refuse(Status status, const std::string& reason, const Headers& extra) {
+    auto response = connection->made(status, reason);
+    for (const auto& field : extra) response.headers.set(field.name_string(), field.value());
+    add_always(response.headers);
+    connection->respond(of, std::move(response));
+  }
+};
+
 }  // namespace detail
 
 void Server::Shared::gone(detail::Connection* connection) {
@@ -827,6 +959,16 @@ void Exchange::write(std::string piece, std::function<void(bool)> ready) {
 
 void Exchange::end() {
   asio::post(_connection->executor(), [connection = _connection, of = _connection->serial_of(this)] { connection->end(of); });
+}
+
+void Exchange::serve(Representation representation, ServeOptions options) {
+  auto serving = std::make_shared<detail::Serving>();
+  serving->connection = _connection;
+  serving->exchange = shared_from_this();
+  serving->of = _connection->serial_of(this);
+  serving->what = std::move(representation);
+  serving->options = std::move(options);
+  asio::post(_connection->executor(), [serving] { serving->start(); });
 }
 
 void Exchange::upgrade(std::string protocol, Headers headers, asio::any_io_executor executor,

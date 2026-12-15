@@ -40,7 +40,9 @@ set(DANNAN_DOC_HEADERS
   encoding/case_fold.h
   encoding/zlib.h
   http/client.h
+  http/fields.h
   http/forms.h
+  http/representation.h
   http/requester.h
   http/server.h
   http/static_site.h

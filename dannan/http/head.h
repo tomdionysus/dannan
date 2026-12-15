@@ -11,6 +11,7 @@
 // from the library, so the tests compile head.cpp themselves.
 
 #include <boost/asio/ip/address.hpp>
+#include <chrono>
 #include <map>
 #include <string>
 #include <string_view>
@@ -34,6 +35,9 @@ std::vector<std::string> list_items(std::string_view list);
 std::vector<std::string> field_values(const Headers& headers, std::string_view name);
 // Whether `values` has `name`, whatever the case of either.
 bool names(const std::vector<std::string>& values, std::string_view name);
+
+// A time as a field gives it, to the second: "Sun, 06 Nov 1994 08:49:37 GMT" (RFC 9110 5.6.7).
+std::string imf_fixdate(std::chrono::system_clock::time_point at);
 
 // The path and query of a request target, split and decoded strictly: the path's segments (each
 // decoded), the decoded path, and the query. Throws std::invalid_argument for a malformed escape or
