@@ -45,11 +45,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
-  2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions), `feature/too-large` (worktree build/wt-toolarge, on the
-     standing 400; 61af253c): code, tests, CHANGELOG, docs/running.md and docs/upgrading.md written; the first build and
-     the filtered run have cores since 19:14Z on 2026-12-15 (build/toolarge-run.log). Left: mend what that shows;
-     run AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce and the AMove... tests on a copy without the check in
-     `send_accept`, where they must fail; LLMS.yaml (it names no outbound bound today); the gate; the squash.
+  2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions),
+     `feature/too-large` (worktree build/wt-toolarge; develop merged in, its code unchanged by that): code, tests, CHANGELOG,
+     docs/running.md and docs/upgrading.md written; its first build and filtered run started at 19:19Z on 2026-12-15
+     (build/toolarge-run.log). Left: mend what that shows; two red checks, each built in that branch's remote tree: develop's
+     code with this branch's sim_nodes_test.cpp, where AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce must fail, and this
+     branch without the check in `send_accept`, where the TooLarge tests of the bound must; LLMS.yaml (it names no outbound
+     bound today); `ci.sh check`; the gate; the squash.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
      The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
@@ -57,9 +59,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      the ten existing guard tests green (2026-12-15, build/slots-red.log). The code is
      written (add37612, 2026-12-15), in the agreement and the facade, with the guide and CHANGELOG; its first build and run
      started at 19:20Z (build/guards-run.log; each branch now builds in a remote tree of its own). `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` is expected to stay red
-     until the coordinating session rules. Left: what the run shows; tests for a floor raised and for a guard changed between the checks
-     and the commit, a check answered by a floor above its stamp, a slot moved under a check, guards over thousands in many
-     slots; then the guard bound and the forget floor.
+     until the coordinating session rules. The tests of what may
+     come between the checks and the commit are written (b6a1f771) and came after that build: a guard changed, a snapshot read, both,
+     a floor above the clock or at the largest stamp, a guarded slot moved, one out of reach, no stamp, an empty part.
+     Left: what the runs show; develop merged in (the standing 400 reached this branch only in part, so expect conflicts);
+     guards over thousands in many slots; LLMS.yaml; then the guard bound and the forget floor.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -78,6 +82,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   above 256 shards though their bytes are few. `max_txn_parts` is not structural (a u32 count), but every build so far
   refuses to decode more, so a higher one needs an advert. The maintainer was offered "only raise the count" and chose to drop
   all of it, without being told of FLUSHALL. Mimir asks that it not go back to them before the coordinating session answers.
+- **Owed, for discussion only:** a critique of Mimir's paper on large objects as leased piece lists
+  (../mimir/build/designs/large-objects-discussion.md), to Mimir and Dagda, asked by the maintainer through Mimir on
+  2026-12-15. Nothing is built and no plan changes for it. Its questions here: one transaction across two spaces; a renewable
+  deadline judged by a quorum, and on which clock; whether an older accept can complete a list after its expiry commits; how a
+  node that was away learns of it. No deadline.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
