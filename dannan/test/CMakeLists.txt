@@ -58,6 +58,7 @@ add_executable(dannan_tests
   ioc_check_test.cpp
   http_client_test.cpp
   http_forms_test.cpp
+  http_representation_test.cpp
   http_server_test.cpp
   http_static_site_test.cpp
   http_upgrade_test.cpp
