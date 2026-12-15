@@ -1637,43 +1637,81 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       for (const auto& node : accept.to->nodes)
         if (!attempt->prepare().set.contains(node) && !core->stamps_served(space, {node}))
           return fail("the slot's transactions need a stamp floor, which the store of joining node " + to_string(node) + " does not keep", false);
+    if (!accept.to && accept.guards.empty()) {
+      // This node's next ballot, reserved by the acceptors that take this, for the fast path. A guarded
+      // change takes no fast path and reserves nothing.
+      accept.reserve = core->next_ballot(0);
+      reserved = accept.reserve;
+    }
+    auto made = made_for(attempt->due(), accept);
+    // Before any replica takes it, this node's own included: what cannot be sent was committed nowhere.
+    if (auto why = unsendable(accept, made)) return fail(std::move(*why), false);
     if (!accept.to) {
       // Remembered, so a later attempt that finds it newest commits it rather than changing it
       // again, and one that cannot tell never changes it twice.
       // A decline's identity accept is not: found by a retry, it would read as this change taken.
       if (!attempt->declined_change()) sent.push_back(Sent{accept.ballot, attempt->result(), generation, attempt->recipients().size(), {}, {}});
-      // This node's next ballot, reserved by the acceptors that take this, for the fast path. A guarded
-      // change takes no fast path and reserves nothing.
-      if (accept.guards.empty()) {
-        accept.reserve = core->next_ballot(0);
-        reserved = accept.reserve;
-      }
     }
     outstanding = 0;
-    send_due(accept);
+    send_made(std::move(made));
+  }
+
+  using Made = std::vector<std::pair<identity::NodeId, std::shared_ptr<const net::Bytes>>>;
+
+  // Each node's own form of `accept`: the ballot only or a delta where it holds the base, else whole.
+  // Every node sent the whole accept as it is shares one encoding.
+  Made made_for(const std::vector<identity::NodeId>& nodes, const Accept& accept) const {
+    Made out;
+    std::shared_ptr<const net::Bytes> whole;
+    for (const auto& to : nodes) {
+      auto mine = told_of_floor(to, attempt->accept_for(to, accept));
+      // Its own form: compact, or without the floor its store cannot hold.
+      const bool own = !mine.deltas.empty() || !mine.held.empty() || mine.raise_stamp != accept.raise_stamp;
+      if (!own && whole) {
+        out.emplace_back(to, whole);
+        continue;
+      }
+      auto message = std::make_shared<const net::Bytes>(encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()}));
+      if (!own) whole = message;
+      out.emplace_back(to, std::move(message));
+    }
+    return out;
+  }
+
+  // Why `accept` cannot commit: too few of a set it needs can be sent theirs, by AgreementTuning::max_send_bytes.
+  // A transfer's joining nodes, sent theirs only once the old set has taken it, are looked at now: a move taken by
+  // the old set that the new one can never be sent would hold up every later change of the slot.
+  std::optional<std::string> unsendable(const Accept& accept, const Made& made) const {
+    std::map<identity::NodeId, size_t> larger;
+    const auto look = [&](const Made& each) {
+      for (const auto& [to, message] : each)
+        if (to != core->self && message->size() > core->tuning.max_send_bytes) larger[to] = message->size();
+    };
+    look(made);
+    if (accept.to) {
+      std::vector<identity::NodeId> joining;
+      for (const auto& node : accept.to->nodes)
+        if (std::none_of(made.begin(), made.end(), [&node](const auto& each) { return each.first == node; })) joining.push_back(node);
+      look(made_for(joining, accept));
+    }
+    const auto stuck = [&larger](const ReplicaSet& set) {
+      const auto over = static_cast<size_t>(std::count_if(set.nodes.begin(), set.nodes.end(), [&larger](const auto& node) { return larger.contains(node); }));
+      return set.nodes.size() - over < set.majority();
+    };
+    if (larger.empty() || (!stuck(accept.set) && !(accept.to && stuck(*accept.to)))) return std::nullopt;
+    size_t most = 0;
+    for (const auto& [_, size] : larger) most = std::max(most, size);
+    return "too large to send to enough replicas to commit: an accept of " + std::to_string(most) + " bytes, where a message to a peer may take " +
+           std::to_string(core->tuning.max_send_bytes) + " (agreement_tuning.max_send_bytes, or session_limits.outbound)";
   }
 
   // To the recipients the attempt says are due it: a transfer's joining nodes only once the old set
   // has taken it.
-  void send_due(const Accept& accept) {
-    const auto due = attempt->due();
-    outstanding += due.size();
-    // Each recipient's own form: the ballot only or a delta where it holds the base, else whole.
-    // Every recipient sent the whole accept shares one encoding.
-    std::optional<net::Bytes> whole;
-    for (const auto& to : due) {
-      auto mine = told_of_floor(to, attempt->accept_for(to, accept));
-      if (mine.raise_stamp != accept.raise_stamp) {
-        send_accept_to(to, encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()}), generation);
-        continue;
-      }
-      if (!mine.deltas.empty() || !mine.held.empty()) {
-        send_accept_to(to, encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()}), generation);
-        continue;
-      }
-      if (!whole) whole = encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()});
-      send_accept_to(to, *whole, generation);
-    }
+  void send_due(const Accept& accept) { send_made(made_for(attempt->due(), accept)); }
+
+  void send_made(Made made) {
+    outstanding += made.size();
+    for (const auto& [to, message] : made) send_accept_to(to, *message, generation);
   }
 
   // `made_by` is the generation whose accept it is, which its answer is given to.

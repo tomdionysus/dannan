@@ -377,7 +377,7 @@ Admission Session::call(MessageType type, Bytes&& payload, sched::FrameType fram
     try {
       (void)_queue.push(id, frame, Message{type, std::move(payload), {}}, false);
     } catch (const OutboundRefused& refused) {
-      return {0, refused.what()};
+      return {0, refused.what(), refused.too_large};
     }
     _next_request += 2;
     _pending.emplace(id, Pending{std::move(done), std::move(executor), _options.time->now(), std::move(moving)});

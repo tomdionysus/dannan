@@ -4,6 +4,27 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The whole-bounds hook told before the client sees the end, in 0.16.0 (2026-12-15)
+
+One squash onto develop, 7ff06678, from feature/cut-counted. `RouteOptions::total_passed` was told after the connection was cut, so a
+client could see the end before the count moved; it is told first. Found by hosted run 49626176895, whose coverage job failed
+AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted.
+
+Red check: without the mend HttpServer.TheWholeBoundsHookIsToldBeforeTheClientSeesTheEnd fails (1 of 110), with it 110 pass. Gate on a
+build machine, at f9225ea6, whose code is what landed: build 0, dannan_tests 2364/2364, docs 0; ci.sh check 0.
+
+## A message too large to send, told at once, in 0.16.0 (2026-12-15)
+
+One squash onto develop, 09223e6b, from feature/too-large. A change whose accept is larger than a replica's session may queue ended
+as silence, at its deadline. Its size is now looked at before any replica is sent it, this node's own included, and a transfer's
+joining nodes are looked at too; the session's own refusal is told as standing. Docs: CHANGELOG, running.md, upgrading.md,
+LLMS.yaml.
+
+Red checks: on develop's code AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce fails; without the check in `send_accept`,
+AnAcceptLargerThanAPeerMayBeSentEndsTheChangeBeforeAnyIsSent and AMoveItsJoiningNodesCannotBeSentIsBegunNowhere fail.
+AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers passes either way: it states what must not be refused. Gate on a build
+machine, at 14d45e23, whose code is what landed: build 0, dannan_tests 2363/2363, docs 0; ci.sh check 0.
+
 ## A request a majority cannot read ends the change, in 0.16.0 (2026-12-15)
 
 One squash onto develop, f18ff64f, from feature/standing-400. A change whose prepare or accept a majority of its replicas refuse
@@ -23,7 +44,8 @@ a keep, and a member running a forwarded operation tells its forwarder. Docs: CH
 Tests: three broken copies were red as meant. node_test.cpp's AnAnswerWorkBoundShorterThanTheRoundIsRefused went with the setting it
 tested; AStepNotedAfterTheAnswerOrTheSessionIsHarmless stands in its place. Gate on a build machine, at c66271a4: build 0,
 dannan_tests 2348/2348, docs 0. What landed differs from that only by an unused test constant. ci.sh check 0.
-Still to read: develop's hosted TSan job, for Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget.
+Hosted run 49620957423 (develop at b3ae7f70) passed all 15 jobs, TSan 2348 of 2348,
+Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget among them in 12.8 s.
 
 ## ClassWaits by class then arrival, and the relay's credit in whole batches, in 0.16.0 (2026-12-15)
 
