@@ -41,7 +41,16 @@ struct Outside {
   // The steps that reached each node, in order.
   std::vector<std::pair<size_t, Kind>> steps;
 
-  Outside() {
+  // `batch`: how many cleared records a node notes before it forgets them.
+  explicit Outside(std::optional<size_t> batch = std::nullopt) {
+    if (batch) {
+      cluster.tuning_for = [batch](size_t) {
+        Agreement::Tuning tuning;
+        tuning.txn_cleared_batch = *batch;
+        return tuning;
+      };
+      for (size_t i = 0; i < cluster.size(); ++i) cluster.restart(i);
+    }
     sets[0] = move(0, cluster.ids({1, 2, 3}));
     sets[1] = move(1, cluster.ids({4, 5, 6}));
     sets[2] = move(2, cluster.ids({1, 2, 3}));
@@ -118,6 +127,12 @@ struct Outside {
       before(from, to, type, payload);
       if (to == at && type == net::message::agree_step && decode_step(payload).step.kind == kind) cluster.block(at, 0);
     };
+  }
+  // The names under the reserved prefix that node `at` keeps any state of, cleared ones included.
+  size_t records(size_t at) {
+    size_t held = 0;
+    cluster.store(at).each_name([&](Slot, const std::string& name, const AcceptorState&) { held += is_reserved(Bytes(name.begin(), name.end())); });
+    return held;
   }
   size_t reached(size_t at, Kind kind) const { return static_cast<size_t>(std::count(steps.begin(), steps.end(), std::pair(at, kind))); }
   // What the outcome tells of the one step of `kind` made in `slot`.
@@ -317,6 +332,39 @@ TEST(ForwardedTransact, WithNoMemberThatMakesStepsNothingIsWritten) {
   EXPECT_NE(out.why.find("no member of it answered"), std::string::npos) << out.why;
   for (const size_t at : {4, 5, 6}) EXPECT_NE(out.why.find(o.cluster.id(at).to_string() + " refused"), std::string::npos) << out.why;
   o.expect_unchanged();
+}
+
+// Only a node of the set may forget a cleared record, so the member that cleared it does, and no name is left.
+TEST(ForwardedTransact, ItsClearedRecordIsForgottenByTheMemberThatClearedIt) {
+  Outside o(1);
+  const auto [out, resolved] = o.swap();
+  ASSERT_TRUE(out.committed) << out.why;
+  ASSERT_EQ(resolved, "");
+  o.world.run_until([&] { return o.records(1) + o.records(2) + o.records(3) == 0; }, 400'000);
+  for (const size_t at : {1, 2, 3}) EXPECT_EQ(o.records(at), 0u) << at;
+}
+
+// An intent met in one slot whose record is in another, this node in neither's set: the record is read, the kept value
+// given back, and the name that the read left there is forgotten.
+TEST(ForwardedTransact, AnOrphanWhoseRecordIsInASlotOutsideThisNodeIsFinished) {
+  Outside o(1);
+  const Intent orphan{TxnId::of(10, o.cluster.id(6), o.cluster.id(6)), 0, bytes("2")};
+  o.set(1, bytes("b"), encode_intent(orphan));
+  std::optional<std::optional<TxnState>> state;
+  Outcome told;
+  o.cluster.agreement(0).txn_finish(
+      Cluster::space, orphan, o.part(1, {bytes("b")}), [&o](Slot slot) { return o.sets[slot]; }, 100, 5000ms, o.world.io.get_executor(),
+      [&](std::optional<TxnState> found, const TxnRecord&, const Outcome& out) {
+        told = out;
+        state = found;
+      });
+  o.world.run_until([&] { return state.has_value(); }, 8'000'000);
+  ASSERT_TRUE(state);
+  EXPECT_EQ(*state, TxnState::gone) << told.why;
+  EXPECT_TRUE(told.committed) << told.why;
+  o.expect_unchanged();
+  o.world.run_until([&] { return o.records(1) + o.records(2) + o.records(3) == 0; }, 400'000);
+  for (const size_t at : {1, 2, 3}) EXPECT_EQ(o.records(at), 0u) << at;
 }
 
 // Only the coordinator that a transaction's id names may commit it: the same step from another node is refused, and changes nothing.
