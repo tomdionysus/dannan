@@ -40,15 +40,11 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
+- **Landed 2026-12-15: A, the guarded change** (squashed onto develop from feature/guarded-change, COMPLETED.md).
 - **Landed 2026-12-15: the idle-stream test fix** (develop 4b22a6f9, COMPLETED.md). Hosted CI run 49432650682 on it,
   tsan included, was running when this was written: check it, and tell the coordinating session its result.
 - **Next, in order:**
-  1. A (below). Its first full run segfaulted, every time, in Stepwise.OneIsEndedOnce: the commit round read
-     `parts[0].guards` of a stepwise Transaction, which has no parts. Fixed (`Transacting::guarded()`, agreement.cpp);
-     the existing test is the red. Then: the full suite (2226 plus the new tests), clang-format, docs gate (`DANNAN_CI_JOBS=1 tools/ci.sh
-     docs`), `tools/check-exports.sh build/ci/release/dannan/libdannan.so.0.16.0`, `ci.sh check`; merge develop's tip
-     (now 4b22a6f9) into feature/guarded-change, squash onto develop with 0ec28356, record in COMPLETED.md (the red
-     runs are listed under "A's red runs" below), push both remotes, send the id.
+  1. Watch develop's hosted CI on A's squash (COMPLETED.md); tell the coordinating session.
   2. B: AppliedWindow release and note_all; the caller's encoding; the done-then-later-commit guarantee, forced test.
   3. C: transact's fn is never called after done or the facade's destruction.
   4. The orphan notice and transaction notice fields, in one squash.
@@ -60,31 +56,6 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, and LLMS.yaml.
 - **Build cluster:** one build machine was down from 22:53Z on 2026-12-14; the work moved to another, where its tree
   has the incremental build (build dir build/ci/release). Claim per step; queue with `claim-board wait`.
-- **A's red runs, 2026-12-15, all on the cluster, each red then green:** ALiveIntentFailsTheGuardAtOnceToldAsHeld against
-  the old wait (more than one attempt); AnExpiredIntentOnAGuardIsAbortedAsALockIs with the judge returning 0 (held, not
-  failed), now also covering the orphan retry; InterleavingWithNoReaderCommitsBothTFirst against an accept ignoring
-  the guard's promise; InterleavingReadAtXAndYSeesTNew against the reader taking the lowest ballot (that break fails
-  all three); InterleavingReadAtYAndZSeesTOldAndTNeverCommits against the prepare not raising the name's promise.
-  Green: `Agreement*:Guarded*:AdminApi.*:Registers*:Txn*:Transaction*` 164 of 164.
-- **In hand: A, the guarded change, on `feature/guarded-change`.** The ask and rulings are in
-  TODO/2026-12-13-0.16.0-design.md section 5 (with its revisions). **All code written, uncommitted, and built on
-  the cluster:** the core (caspaxos.h/.cpp, wire.cpp: Guard, trailing `guards` on Prepare/Accept/PrepareAnswer, the
-  acceptor's rules, guards_broken() at the majority); Agreement (guarded change() and guarded_on(), Outcome's four
-  guard fields, guards_advert(space) published in serve(), the gate before any prepare and again before the accept,
-  struct Guarded: a live intent on a guard fails it at once as guard_held, a decided or expired one is finished first); transact with guards (TxnPart::guards, first part only,
-  TxnOutcome's four guard fields, decide_guarded()); Registers change/transact with guards (the guards' part first).
-  Tests: AgreementGuard.* (12) and 2 AgreementWire in agree_caspaxos_test.cpp; GuardedChange.* (10),
-  GuardedTransaction.* (5), GuardedRegisters.* (3) in agree_guarded_change_test.cpp. Docs written: guide
-  (transactions.md, "Unchanged since it was read: guards"), CHANGELOG, upgrading.md; API reference in the headers.
-  **`Agreement*:Guarded*` 55 of 55 on the cluster** after one fix: Guarded passed finish_on no stamp, which aborts a
-  live holder whatever its expiry (ALiveIntentHoldsTheGuardToTheDeadline red, then green); now 0, judging none
-  expired. Then: guarded_on takes a `judge`, and Registers passes its clock's judged_at(), so an expired holder of a
-  guard is aborted as a lock on the name is; test GuardedRegisters.AnExpiredIntentOnAGuardIsAbortedAsALockIs, its
-  seen red, then restored.
-  Next, in order: the three interleaving variants each red once against its named break (the {y,z} reader's prepare not
-  raising z's promise; the {x,y} reader not adopting T@b; an accept ignoring the guard's promise), recorded in
-  COMPLETED.md; full suite (2226 plus the new), docs gate, exports, `ci.sh check`; merge develop's tip, squash onto
-  develop with 0ec28356, record, push both remotes, send the id to the coordinating session.
 - **Mimir's Q1 and Q2 answered (2026-12-14, with code evidence).** Q1: every chosen value is listed by
   Registers::names (n - majority + 1 pages meet any accepting majority; others decided by a strict read); notices do
   not surface an adopted orphan (offered: a notice when a commit adopts a base not known committed, on request).
