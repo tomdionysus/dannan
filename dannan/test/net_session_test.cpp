@@ -689,18 +689,18 @@ TEST(Session, ACancelCrossingTheLastReplyMeetsNoClosedReader) {
     std::lock_guard lock(mutex);
     notice_go_on();
   }
-  // The acceptor has written its cancel and finished in turn; only then is its reading of the dialler's end let go.
-  // Two lingers: the dialler's and now the acceptor's.
-  ASSERT_TRUE(time.await_watchers(2, 10s)) << "the acceptor never finished: "
-                                           << (pair.acceptor_closed.wait_for(0s) == std::future_status::ready ? pair.acceptor_closed.get() : "open");
+  // The acceptor has written its cancel and finished in turn, shutting only its send side and arming its linger; the
+  // dialler closes on that end. Only then is the acceptor's reading of the dialler's end let go. Not counted by the
+  // clock's live watchers: the dialler's close takes its own linger off, so a count may never see both at once.
+  ASSERT_EQ(pair.dialler_closed.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(pair.dialler_closed.get(), "retired");
+  ASSERT_NE(pair.acceptor_closed.wait_for(0s), std::future_status::ready) << "the acceptor closed outright: " << pair.acceptor_closed.get();
   {
     std::lock_guard lock(mutex);
     eof_go_on();
   }
   ASSERT_EQ(pair.acceptor_closed.wait_for(10s), std::future_status::ready);
-  ASSERT_EQ(pair.dialler_closed.wait_for(10s), std::future_status::ready);
   EXPECT_EQ(pair.acceptor_closed.get(), "retired");
-  EXPECT_EQ(pair.dialler_closed.get(), "retired");
   EXPECT_EQ(pair.traffic->retire_lingers_cut.load(), 0u);
 }
 
