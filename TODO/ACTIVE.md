@@ -76,8 +76,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
      asked when the rest of the scope is near its end.** Meanwhile the cost can be measured.
      While builds run, the next piece of work not waiting on one is **Aonbharr's D3** (`2026-12-13-d3-body-source.md`, accepted), on a branch off
-     develop, then D2, D1, D5, D7. D3 is begun: `feature/body-source` (worktree build/wt-body), its header `dannan/http/representation.h`
-     written from the note. Next: the tests, seen red, then `serve()`, `FileSource`, and StaticSite moved onto it.
+     develop, then D2, D1, D5, D7. D3 is begun: `feature/body-source` (worktree build/wt-body), a work in
+     progress commit that has never been compiled.
+     - Written: `http/fields.h` (the aliases, so `server.h` and `representation.h` do not include each other), `http/representation.h` and `.cpp`
+       (`FileSource`), `Exchange::serve()` with `detail::Serving` in server.cpp, and the CMake and docs lists.
+     - Not written: `detail::imf_fixdate()` in head.cpp (declared in head.h, used by `serve()`, so it does not link yet); the tests
+       (`test/http_representation_test.cpp`, the note's 14 and the five points below; broken copies show them red, as the code was written first);
+       StaticSite onto `serve()` (a small file from an in-memory source of its own, a large one from `FileSource`; a `blocking` executor in its options,
+       empty by default; its `extra` passed as `ServeOptions::always`; its own If-None-Match kept until D2); docs (the HTTP guide text, CHANGELOG, upgrading, LLMS.yaml).
+     - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
