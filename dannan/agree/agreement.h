@@ -448,7 +448,7 @@ struct DANNAN_API TxnOutcome {
   /// Aborted because a guard had changed: guard_values and guard_changed_at say how each guard stands, as
   /// read strictly after the refusal (empty if any slot's read failed).
   bool guard_failed = false;
-  /// Aborted because a guard's name was still held by another transaction at the deadline.
+  /// Aborted because a guard's name is held by a live transaction's intent: told at once, as in Outcome.
   bool guard_held = false;
   /// With guard_failed: every guard's value, part by part, guard by guard (none: absent).
   std::vector<std::optional<Bytes>> guard_values{};
@@ -653,7 +653,8 @@ class DANNAN_API Agreement {
   /// view). A strict read, a change, or a transaction sees the two in that order.
   ///
   /// A guard whose name holds a transaction's intent: the transaction is finished if decided (txn_finish(),
-  /// judging no expiry) and the guards checked again; one still live fails the call at once with
+  /// judging no expiry) and the guards checked again, where one that was aborted fails no guard whose version its
+  /// intent says it was laid over (Intent::base); one still live fails the call at once with
   /// `guard_held`, since a name being written is not unchanged. A failed guard ends the call with
   /// `guard_failed` and every guard's value read strictly. Never on the fast path, and it reserves
   /// nothing for one. No guards: change() as above.

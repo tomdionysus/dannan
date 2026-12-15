@@ -89,7 +89,9 @@
   answer written only when present, so an unguarded message is 0.15.0's bytes; nothing of a guard is kept. A
   failure is told `guard_failed`, with the guards' values and `changed_at` read strictly; a guard locked by a
   live transaction fails at once, told `guard_held`; a decided holder is finished, and one past its lifetime
-  aborted through the facade, before the guard is judged. A
+  aborted through the facade, before the guard is judged. An intent says which version it was laid over
+  (`Intent::base`, the intent's format 2), so one that is aborted fails no guard on that version, and of two transactions
+  that guard each other's writes one commits. A
   failing guard aborts a transaction. No fast path and no reservation for a guarded change. A node publishes
   `Agreement::guards_advert(space)` while serving a space, and a guarded call is refused before any prepare,
   and again before the accept, unless every replica of the set publishes it.

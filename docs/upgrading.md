@@ -58,6 +58,9 @@ that.
 - `agree::SlotState` gains `forget_floor` beside it, an `agree::Ballot`: the highest `changed_at` of any name of the
   slot forgotten. `keeps_stamp_floor()` answers for both, so a store that says yes keeps both, reads back a zero one
   from what it already holds, and, on a purge, erases the names and keeps the slot's record in one durable step.
+- A transaction's lock is written in a second format (`agree::Intent::base`), 40 bytes longer, where every replica of
+  the name's set publishes `Agreement::stamps_advert(space)`, and in 0.15's elsewhere. A 0.15 node outside that set that reads
+  such a name is told that it cannot read the lock; it never takes one for a value.
 - A read of an absent name may now tell a `changed_at` that is not zero: its slot's forget floor. A program that took
   a zero `changed_at` to mean "no value" looks at the value instead.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
