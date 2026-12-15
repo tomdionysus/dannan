@@ -61,14 +61,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   build/red-src red, then build/red-node-src, develop plus the test, red). Then: the gate, the squash, COMPLETED.md.
 - **Defect 2 owes option A before its squash** (decision below): the restart's whole-version keep under the ledger
   and its five stepped tests, red first, and the doc line; then merge develop, the gate, the counts to the coordinating
-  session, the squash. Mapped so far: the Agreement takes no ledger (agreement.h:502-503), so one is added at the
-  end of its constructor and wired by the node (null: no ledger, the copy kept anyway, as the assembler does); a new
-  MemoryOwner for kept fetch copies (retained_memory.h:33-45); the keep is keep_fetched (agreement.cpp:871-887, the
-  budget check at :882) and the restart is fetched_piece (:1350-1356); FetchMessage gains a trailing "restarted" with
-  the fetch's remaining time, so the holder's try_acquire_or_notify wait ends at the fetcher's deadline with a refusal
-  naming the memory wait, which the fetcher keeps as its unfetched reason. Open: whether a held answer sends progress
-  reports (outbound.h:111, the reports), since the fetcher's call is bounded by one round of silence (agreement.cpp:1328).
-  The fetch runs on a build machine (build/fetch-run.sh) are still in flight; their claim "fetch" goes when they end.
+  session, the squash. State: 9d313773 holds the surface and the tests, unbuilt: FetchMessage::Restart {total, wait_ms}
+  trailing after summaries (wire.h, encoded and decoded), the Agreement's optional ledger (wired by the node as
+  &_memory), MemoryOwner::fetch_kept = 5, AgreementWire.AFetchBegunAgainTellsItsTotalAndWaitAfterItsSummariesFlag and
+  seven FetchRestart tests in agree_registers_test.cpp (Holder fixture: node 2 holding "alone", carry() bridges
+  Proposing's fetches to it with a merge write before each). Next: the red run (the FetchRestart tests must fail; the
+  stale-binary run before it is void, as 420d664e did not compile: fixed in 9d313773), then the code: the holder
+  charges the excess over fetch_keep_bytes before loading (try_acquire_or_notify, foreground, a timer at wait_ms
+  refusing "waited for retained memory ..."; refused at once naming the "retained-memory ledger"), loads whole
+  (offset 0, length max_value), keeps the copy with its lease past the budget, tops up if the value grew; the fetcher
+  sends Restart {last total, left()} on a summary-change restart and keeps a refusal's why in its unfetched reason.
 - **Finding (c), 2026-12-15, hosted run 49452680935's asan x86-64:** HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle
   (http_server_test.cpp:1282) is a test defect. It waits only until the write's bound is armed, but every write_some
   completion is progress (http/server.cpp:378), so a completion after `time.advance` (the kernel still taking the large
