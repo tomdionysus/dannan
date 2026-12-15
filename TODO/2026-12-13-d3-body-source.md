@@ -133,6 +133,7 @@ Dannan's own choices, where the note was silent or two of its rules met; none ch
    representation, so a host's CORS fields would be missing from a refusal. Accepted by the coordinating session with a bound (2026-12-15): it
    refuses, when it is made, a field that would break the framing or lie about the body: Content-Length, Transfer-Encoding, Connection
    and the other hop-by-hop fields, Content-Encoding and Content-Type. It is for fields such as CORS and Vary.
+   Built as `http::AnswerFields`, which also refuses Content-Range and is the type of `StaticSite::answer`'s extra fields.
 3. **A source that ends early, or gives more than was asked, on its first read** is answered 500: nothing has been promised yet. After the
    head it closes the connection, as the note says.
 4. **An empty `blocking` executor** in `FileSource` reads on the executor the answer is wanted on, as StaticSite does today, so StaticSite needs no new
