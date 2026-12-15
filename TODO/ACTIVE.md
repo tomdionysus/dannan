@@ -46,22 +46,25 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
   2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 8cd7d702): proven, develop merged in,
-     `ci.sh check` 0; the full gate is queued on a build machine (build/gate-standing.log). Next: the squash. Then **a message too large to send, told at
-     once** (under "After 0.15.0"; the maintainer, 2026-12-15): red test first.
+     `ci.sh check` 0; the full gate is queued on a build machine (build/gate-standing.log). Next: the squash.
+     Then **a message too large to send, told at once** (Decisions), `feature/too-large` (worktree build/wt-toolarge, on the standing 400;
+     aeb6c34c): the code is written and **not yet compiled**. Left, the tests: `largest_outbound` and a push over it, with the ledger
+     full too (net_outbound_test); `CallOutcome::too_large` (net_client_test); at the agreement, a change over
+     `max_send_bytes` sends no accept and is not unknown, one node of three over it commits, a move whose joining nodes cannot be sent it
+     is taken by no old node (agree_registers_test, `Proposing`); three nodes with a small `session_limits.outbound` end
+     in one attempt (sim_nodes_test), which must be red on 8cd7d702. Then docs/running.md, docs/upgrading.md, LLMS.yaml, the gate.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
-     The floor: 234 tests green, and every broken copy turns a test red (`guarded` since 639102a5, `sent`'s prepare since
-     0e037dec). `sent`'s accept to a joining node still passed: the test took an answer that asks for the value whole, or a
-     refusal, for the one that took it. Mended in wt-guards, not yet committed; both copies run by build/floor-sent.sh
-     (build/red-floor4.log), where `sent` must fail both StampFloorMove tests. Left: LLMS.yaml's line on the floor, `ci.sh check`. Guards across slots:
-     eight red tests written, no code yet.
+     The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
+     3c835a72), LLMS.yaml written, `ci.sh check` 0. Guards across slots: eight red tests written (a3a09c77), being built and run on a
+     build machine (build/slots-red.log); no code yet.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
      docs line may now be written. No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
-     offered to tell it, waiting on the coordinating session's word. Remove the worktree build/red-stamp-0150.
+     offered to tell it, waiting on the coordinating session's word.
   5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
@@ -828,6 +831,14 @@ once they are on apt.
     The docs are to say that stamps may be a little higher than need be.
   - Of two transactions that guard each other's writes the older wins, and the younger is told guard_held. Reason: with
     both failing, retries could fail together for ever.
+- **2026-12-15, a message too large to send, as written** (this session, within the maintainer's ruling):
+  - The accept's size is looked at before any replica is sent it, this node's own included, against `AgreementTuning::max_send_bytes`, which
+    a node lowers to what its sessions queue. Reason: left to the session's refusal, the proposer's own acceptor has taken the
+    value by then, so the outcome is unknown where it can be a plain no.
+  - A transfer's joining nodes are looked at then too. Reason: a move the old set has taken and the new can never be sent would
+    hold up every later change of the slot.
+  - The session's refusal is still told as standing (`too_large` in `CallOutcome`). Reason: a forwarded operation, and an
+    accept sent again whole to a replica that asked, are not seen by the first check.
 - **2026-12-15, the standing 400, as written** (this session, within the ruling under "the guard bound and forgotten names"):
   - The rule is one function, `agree::refused_by`: 413, or 400 with the code `invalid_request`. Every other refusal is of the
     moment. Reason: the node, the simulator and a hosted system's own transport must say the same.
