@@ -617,17 +617,16 @@ once they are on apt.
   while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
   `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
   below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
-  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), at 27672fac. Written there: the floor in the
+  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), at 0f541c12. Written there: the floor in the
   acceptor, the wire, the store's say and its advert; locks ask, resolves and finishers raise, a guarded commit raises, and a
   transaction commits above the highest told; `catch_up` and so `recover()` bring a lost floor back, with a test
   (ANodeThatLostItsDiskRecoversTheStampFloor); the simulated store says it keeps the floor, without which every guarded
   transaction test would be refused; the docs (guide, upgrading, changelog). Built so far: only the acceptor, the wire and the
   store's say, that run not yet ended. The floor's wiring through transactions and the recovery are unbuilt.
   Next, in order:
-  1. A hosted system that lays its own intents: a trailing optional raise on both public `change()` forms and on
-     `change_deltas()`, passed to any_change_on, guarded_on and the deltas' Run, with `Changed::stamp` and
-     `Outcome::stamp_floor` stated in the header; a test of two stepwise transactions, and the guide's words.
-  2. Build the tip; run `AgreementStampFloor.*:Agree*:Guarded*:*Transaction*:*MemoryStore*:Registers*:Recovery*`.
+  1. Done, unbuilt (0f541c12): `raise_stamp`, trailing and optional, on both public `change()` forms and `change_deltas()`,
+     with four `Stepwise` tests and the guide's words.
+  2. Build the tip; run `AgreementStampFloor.*:Agree*:Guarded*:*Transaction*:*MemoryStore*:Registers*:Recovery*:Stepwise.*`.
   3. Broken copies, each seen red: no floor on a resent accept; a transfer not carrying the highest; a prepare not raising;
      a resolve that does not raise; a finisher that does not; a guarded commit that does not; a recovery that does not.
   4. LLMS.yaml; then guards on several slots (5a).
