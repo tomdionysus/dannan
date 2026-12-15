@@ -50,9 +50,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      once** (under "After 0.15.0"; the maintainer, 2026-12-15): red test first.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
-     The floor: 234 tests green, and every broken copy but `sent` (the field left out for a node whose store keeps none)
-     turns a test red; `guarded` does since 639102a5. The test for `sent` looked before that node had answered; mended in
-     0e037dec, its red run in build/red-floor3.log. Left: LLMS.yaml's line on the floor, `ci.sh check`. Guards across slots:
+     The floor: 234 tests green, and every broken copy turns a test red (`guarded` since 639102a5, `sent` since 0e037dec). Left: LLMS.yaml's line on the floor, `ci.sh check`. Guards across slots:
      eight red tests written, no code yet.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -63,10 +61,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      offered to tell it, waiting on the coordinating session's word. Remove the worktree build/red-stamp-0150.
   5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
-     guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
+     guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
-- **Waiting on the maintainer:** whether capacity (i), which keeps large values in Dannan in pieces, still belongs after
-  the maintainer's word of 2026-12-15 on what Dannan is (Decisions). Nothing of it is started. Tir Admin is paused.
+- **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
 - **Waiting on the coordinating session:** who wins when two transactions guard each other's writes; the rest of 5a goes on.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
@@ -95,7 +92,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift the refusal that landed first.
 - **Then, in order:** the adverts (`max_advert_bytes`, as the coordinating session settled under Decisions, 2026-12-14:
   1 MiB replacing `max_adverts` and `max_advert_value`, keys 256 B, Fanout's interest bound a matching setting); capacity's rest, (iii) digest
-  names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
+  names, then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
   a316b26f); the 0.16.0 guide's TimeSource lesson; Mimir's "bring a ready store current" (planned for 0.16.0; nothing waits on
   it; today Mimir pages catch_up per slot after a restart); the forge's eight branches GitHub lacks (feature/audit-batch2,
   -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a, verify/0.11.0-batch), removed once their
@@ -114,20 +111,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - The maintainer: D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
   - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
-- **Capacity's rest, the design (accepted by the coordinating session, 2026-12-13):**
-     Required in 0.16.0, accepted by the coordinating session (2026-12-13), after the listener steps and before the admin kit:
-     no bound of Dannan's reaches a dependant's users. (i) transact() takes an all-or-nothing transaction of any size: values
-     and records over cluster.agree.piece (default 4 MiB) held as content-addressed piece registers in their own slot, a
-     manifest in the register, locks batched by bytes as well as names, parts up to the slot count, unreferenced pieces swept
-     after a grace that a transaction checks before its commit point; Registers and transact() keep their signatures, no
-     store interface changes. (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
-     (iii) Names over the name bound mapped to a digest name by Dannan, the full name kept with the value. (iv) Fanout: topic
-     length and the interest bound as settings, payloads over the piece size sent in pieces on the data lane. Mimir's measured failure is proven
-     (the control queue bound) and its test landed. Tests at every crash point
-     (piece without manifest, manifest refused for a missing piece, crash between commit point and resolve, the sweep racing a
-     slow transaction forced with the stepped clock, repair and a move carrying pieces, a two-node 600 MB EXEC over many
-     slots). Cost: two to three weeks for (i)-(ii), about three days for (iii), four to five for (iv). Slots (8192) and
-     replicas (64) stay: they do not reach users, and are not a reason elsewhere.
+- **Capacity's rest** is 0.17.0's, less (i), which is dropped (Decisions, 2026-12-15): (ii) bounds as settings, (iii) names over
+  the name bound mapped to a digest name with the full name kept, (iv) Fanout's bounds as settings. Its full design is in git.
 
 **Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
 "Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
@@ -814,14 +799,18 @@ once they are on apt.
     and 512 MiB values, (iii) digest names, (iv) Fanout; the rest of Aonbharr's list (D6, D8, D9, D10, D12, D13).
   - **Stay in 0.16.0:** ClassWaits FIFO; the option A progress frames; the standing 400; guards across several slots
     (Mimir is stopped on it); the forwarded data transact and names() (Manannan needs it beside founding); Lir's
-    prefix guard; transactions of any size, capacity (i) alone; D3, D2, D1, D5 and D7, for Aonbharr 0.2.0.
+    prefix guard; D3, D2, D1, D5 and D7, for Aonbharr 0.2.0.
   - **Not asked, so unchanged in 0.16.0:** small calls behind bulk on a relayed session (Dagda 0.8.6 does not mend it
     and has measured nothing; prove it here first); the clock offset's age; D11's constants; Host and the absolute form
     (waits on the maintainer); the sanitized packages (Dagda promised its own to its users).
 - **2026-12-15, what Dannan is (the maintainer):** "Rationale: Dannan is primarily a clustering orchestration technology, with
   a useful library for systems built on it. It shouldn't be transferring large data, and it certainly shouldn't be storing it."
   Said of a message too large to send, which is to fail at once, naming the bound. It pulls against capacity (i) to (iv)
-  and 512 MiB values, which the 2026-12-13 ruling on a dependant's limits led to: asked of the maintainer, not decided here.
+  and 512 MiB values, which the 2026-12-13 ruling on a dependant's limits led to.
+- **2026-12-15, capacity (i), transactions of any size, is dropped (the maintainer, asked).** Dannan never stores a value in
+  pieces. Large values go in Dagda, and a transaction commits small references to them. Nothing of it was built. Every line
+  here and in the 0.16.0 design that plans piece registers is superseded. What is left of capacity in 0.17.0's list, (ii) 512 MiB
+  values and (iv) Fanout payloads in pieces, goes back to the maintainer under the same rationale before any of it is started.
 - **2026-12-15, `answer_work` is removed before it is released** (this session, following the moved-only ruling): it
   bounded how long a held request was told, because telling did not mean moving. Now only movement is told, so a wedged
   handler is cut at its round by itself, and the bound would only cut work that does move at 60 s.
@@ -1079,9 +1068,6 @@ once they are on apt.
     the new work.
   - (iii) digest names: (A), mapped in Agreement at the proposer; listings show the digest form with the decode helper public; a store
     that must list full names decodes the envelopes of its long names only; the reserved-prefix refusal stands.
-  - (i) piece registers: owned pieces, each keeping its content digest for the read check; no deduplication (nobody needs it, and a sweep
-    without reference counts is the better design); the grace is 1 h as a setting; a write whose deadline exceeds the grace is refused at
-    once, naming the setting to raise.
   - D3 accepted: a `std::string` piece, 405 for another method; passed to Aonbharr; after the admin kit.
   - Aonbharr's four D3 additions (a24b7c82), accepted and folded into the note (a316b26f): `Representation::status` (Range and the
     conditionals not applied off 200, HEAD reading nothing); the encoded bytes are the representation, Vary and Content-Encoding sent
@@ -1172,7 +1158,8 @@ once they are on apt.
 - **A dependant is never capped by Dannan (the maintainer, through the coordinating session, 2026-12-13):** "We don't limit
   functionality to make things easier for ourselves or because of some arbitary underlying limit. Mimir is a Redis compatible
   server, so it must ALWAYS be as capable as Redis." A bound of Dannan's that reaches a dependant's users is a defect: it is
-  made configurable or lifted. First consequence: transactions of any size, required in 0.16.0. Clarified (the maintainer,
+  made configurable or lifted. Its first consequence, transactions of any
+  size, was dropped on 2026-12-15. Clarified (the maintainer,
   through the coordinating session, 2026-12-13): "Dannan / Dagda are special cases. Their capabilties are what other sessions
   need from them." Dannan's yardstick is what its dependants need, not a reference system, so CLAUDE.md gains no line; the
   capacity item stands in full. The CMake bump to 0.16.0 on develop (to clear the abi job) is with the maintainer, not a yes.
