@@ -397,17 +397,17 @@ struct Connection : std::enable_shared_from_this<Connection> {
   }
 
   // The total passed: a body still coming with nothing answered is the client's slowness, told 408; anything
-  // else is closed.
+  // else is closed. The hook is told first, so what it counts is there before the client can see the end.
   void total_passed(const std::function<void(bool)>& told) {
     if (!place || closing) return;
     const bool slow_body = !answered && !body_over();
+    if (told) told(slow_body);
     if (slow_body) {
       answered = begun = ended = true;
       after_interim([this] { write_whole(made(Status::request_timeout, "the body did not come in time"), false, head().version(), false); });
     } else {
       abort();
     }
-    if (told) told(slow_body);
   }
 
   // Ends the exchange too, so its place is given back before the client can see the end.

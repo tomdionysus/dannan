@@ -551,9 +551,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   std::atomic<uint64_t> runs{0};
   mutable contract::Mutex mutex;
   std::map<std::string, std::shared_ptr<Space>> spaces DANNAN_GUARDED_BY(mutex);
-  // Set as the owner goes: `call` reaches into the node, so no change still in flight
-  // may use it after. Held shared across each call, so the owner's end waits for one.
-  contract::SharedMutex lifetime;
+  // Set as the owner goes: `call`, `advertises` and `adverts` reach into the node, so no change still in flight
+  // may use them after. Held shared across each call, so the owner's end waits for one.
+  mutable contract::SharedMutex lifetime;
   bool closed DANNAN_GUARDED_BY(lifetime) = false;
 
   std::shared_ptr<Space> find(const std::string& name) const {
@@ -633,8 +633,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     const auto space = find(request.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
     // Only the owner's nodes vote or write (Lugh's review).
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     const auto refusal = [kind = request.kind, replied](std::string why) {
       if (kind == Request::Kind::prepare) return net::Message{replied, encode(PrepareAnswer{refusal_of(std::move(why)), {}, {}, {}, {}}), {}};
       if (kind == Request::Kind::seed) return net::Message{replied, encode(SeedAnswer{refusal_of(std::move(why))}), {}};
@@ -776,8 +775,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     progress.note();  // decoded
     const auto space = find(forward.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + forward.space);
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (forward.table != current_fingerprint()) {
       if (defer_unknown(from, forward.table, message, answer, again, progress)) return std::nullopt;
       return net::error_reply(409, "table_differs", "the sender's slot table (count or genesis set) differs from this node's");
@@ -925,8 +923,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (fetch.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(fetch.slot) + " is past this cluster's table");
     const auto space = find(fetch.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + fetch.space);
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     const auto refusal = [](std::string why) {
       return net::Message{m::agree_fetch_reply, encode(FetchAnswer{refusal_of(std::move(why)), false, 0, 0, {}}), {}};
     };
@@ -1085,7 +1082,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // After a commit: one notice per register it altered, to each replica of its set that asks for
   // the space's notices, this node included. Never retried, never waited on.
   void notify(const std::string& space, Slot slot, const Attempt& committed) {
-    if (committed.prepare().to || !adverts) return;
+    if (committed.prepare().to) return;
     const auto& names = committed.prepare().names;
     const auto& changed_at = committed.changed_at();
     const auto& previous = committed.previous_changed_at();
@@ -1095,8 +1092,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     // A read, or a decline, alters nothing, unless it chose what no notice told of.
     const bool alters = !committed.read_only() && !committed.declined_change();
     if (!alters && std::none_of(adopted.begin(), adopted.end(), [](uint8_t each) { return each != 0; })) return;
+    const auto published_by = published(Agreement::notice_advert(space));
+    if (!published_by) return;
     std::vector<std::pair<identity::NodeId, bool>> asking;
-    for (const auto& [node, value] : adverts(Agreement::notice_advert(space)))
+    for (const auto& [node, value] : *published_by)
       if (committed.prepare().set.contains(node)) asking.emplace_back(node, !value.empty() && value[0] >= notice_advert_fields);
     if (asking.empty()) return;
     const auto bound = notice_inline.load(std::memory_order_relaxed);
@@ -1158,8 +1157,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (notice.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(notice.slot) + " is past this cluster's table");
     const auto space = find(notice.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + notice.space);
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (space->options.on_committed) {
       if (space->entropy && !notice.repair) space->entropy->told(notice);
       const auto at = space->options.executor ? space->options.executor : space->executor;
@@ -1185,8 +1183,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (request.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(request.slot) + " is past this cluster's table");
     const auto space = find(request.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (request.table != current_fingerprint()) {
       if (defer_unknown(from, request.table, message, answer, again)) return std::nullopt;
       return refused("the sender's slot table (count or genesis set) differs from this node's");
@@ -1220,6 +1217,19 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     return std::nullopt;
   }
 
+  // Every node's advert `key`, by node. None without adverts, and none once the owner has gone.
+  std::optional<std::vector<std::pair<identity::NodeId, net::Bytes>>> published(const std::string& key) const {
+    contract::ReadLock lock(lifetime);
+    if (closed || !adverts) return std::nullopt;
+    return adverts(key);
+  }
+
+  // Whether `node` advertises `capability`: nobody does once the owner has gone.
+  bool capable(const identity::NodeId& node, const std::string& capability) const {
+    contract::ReadLock lock(lifetime);
+    return !closed && advertises(node, capability);
+  }
+
   // Whether this node asks for `space`'s notices, in its advert.
   void advertise_notices(const std::string& space, bool on) {
     contract::Lock lock(publishing);
@@ -1228,30 +1238,36 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   }
 
   // What this node's acceptors of `space` do, in its advert while it serves the space: they check guards,
-  // and tag each fetched piece with its version's summary.
-  void advertise_serving(const std::string& space, bool on) {
+  // and tag each fetched piece with its version's summary; and, where `stamps`, its store keeps the stamp floor.
+  void advertise_serving(const std::string& space, bool on, bool stamps) {
     contract::Lock lock(publishing);
     if (!may_publish || !publish) return;
     const auto value = on ? std::optional<net::Bytes>(net::Bytes{1}) : std::nullopt;
     publish(Agreement::guards_advert(space), value);
     publish(Agreement::summaries_advert(space), value);
+    publish(Agreement::stamps_advert(space), stamps ? value : std::nullopt);
   }
 
   // Whether `node`'s acceptors of `space` tag fetched pieces with summaries: this node's own do.
   bool summaries_served(const std::string& space, const identity::NodeId& node) const {
     if (node == self) return true;
-    if (!adverts) return false;
-    const auto published = adverts(Agreement::summaries_advert(space));
-    return std::any_of(published.begin(), published.end(), [&](const auto& each) { return each.first == node; });
+    const auto published_by = published(Agreement::summaries_advert(space));
+    return published_by && std::any_of(published_by->begin(), published_by->end(), [&](const auto& each) { return each.first == node; });
   }
 
   // Whether every node of `set` says its acceptors of `space` check guards. Without adverts nothing can
   // say so.
-  bool guards_served(const std::string& space, const ReplicaSet& set) const {
-    if (!adverts) return false;
+  bool guards_served(const std::string& space, const ReplicaSet& set) const { return all_publish(Agreement::guards_advert(space), set.nodes); }
+
+  // Whether every one of `nodes` says its store of `space` keeps the stamp floor, as their adverts are now.
+  bool stamps_served(const std::string& space, const std::vector<identity::NodeId>& nodes) const { return all_publish(Agreement::stamps_advert(space), nodes); }
+
+  bool all_publish(const std::string& advert, const std::vector<identity::NodeId>& nodes) const {
+    const auto published_by = published(advert);
+    if (!published_by) return false;
     std::set<identity::NodeId> publishing_nodes;
-    for (const auto& [node, value] : adverts(Agreement::guards_advert(space))) publishing_nodes.insert(node);
-    return std::all_of(set.nodes.begin(), set.nodes.end(), [&](const identity::NodeId& node) { return publishing_nodes.contains(node); });
+    for (const auto& [node, value] : *published_by) publishing_nodes.insert(node);
+    return std::all_of(nodes.begin(), nodes.end(), [&](const identity::NodeId& node) { return publishing_nodes.contains(node); });
   }
 };
 
@@ -1282,6 +1298,25 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     std::set<identity::NodeId> took;
   };
   std::vector<Sent> sent;
+  // The stamp the slot's floor is raised to, zero to ask for it alone: never below what an accept of this run
+  // already sent raised it to, as a retry may find that accept in its bases and not make the change again.
+  std::optional<uint64_t> raise;
+
+  // Before the attempt is sent. Looked at for each attempt, as a node's store may have changed since the last. A
+  // transfer always carries the floors, asking each node whose store keeps them: the others are sent no such field.
+  // A plain call asks too, as a name forgotten reads as the forget floor.
+  void raise_stamps() {
+    if (attempt->prepare().to)
+      attempt->raise_stamp(0);
+    else if (core->stamps_served(space, attempt->recipients()))
+      attempt->raise_stamp(raise.value_or(0));
+  }
+  // `request`, a prepare or an accept, as `node` is sent it: a transfer's, as its advert is now.
+  template <typename Request>
+  Request told_of_floor(const identity::NodeId& node, Request request) const {
+    if (request.to && !core->stamps_served(space, {node})) request.raise_stamp.reset();
+    return request;
+  }
 
   // The accepts an acceptor may have taken, for the attempt's own().
   std::vector<std::pair<Ballot, Bytes>> may_be_taken() const {
@@ -1402,6 +1437,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   void begin(uint64_t above) {
     if (finished) return;
+    if (raise && attempt && !attempt->prepare().to && attempt->accept()) raise = std::max(*raise, attempt->accept()->raise_stamp.value_or(0));
     if (late()) return fail(attempt ? attempt->why() : std::string(), true);
     ++generation;
     ++attempts;
@@ -1417,6 +1453,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         attempt = std::make_unique<Attempt>(std::move(*fast));
         // A value-less change may decline before anything is sent.
         if (!attempt->accept()) return settle_or_retry();
+        raise_stamps();
         return send_accept(*attempt->accept());
       }
     }
@@ -1425,12 +1462,15 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // No answer carries a value; the bases are fetched, from this node's own acceptor when it
     // holds them.
     attempt->value_less();
+    raise_stamps();
     outstanding = attempt->recipients().size();
     const auto request = encode(PrepareMessage{space, attempt->prepare(), core->current_fingerprint()});
+    const bool mixed = attempt->prepare().to && !core->stamps_served(space, attempt->recipients());
     for (const auto& node : attempt->recipients())
       // An acceptor still keeping its promise says so (0.16.0): the round bounds only one that moves nothing.
       core->send(
-          node, net::message::agree_prepare, request, std::min(left(), promise_life),
+          node, net::message::agree_prepare,
+          mixed ? encode(PrepareMessage{space, told_of_floor(node, attempt->prepare()), core->current_fingerprint()}) : request, std::min(left(), promise_life),
           [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered unanswered) {
             asio::post(self->strand,
                        [self, at, node, answer = std::move(answer), unanswered = std::move(unanswered)] { self->prepared(at, node, answer, unanswered); });
@@ -1597,6 +1637,16 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // unchecked.
     if (!accept.guards.empty() && !core->guards_served(space, attempt->prepare().set))
       return fail("a replica of the set no longer publishes that it checks guards", false);
+    // A guarded transaction's: without the floor, whoever alters a guard's name next could commit below it.
+    if (!accept.guards.empty() && raise && (!accept.raise_stamp || !core->stamps_served(space, attempt->prepare().set.nodes)))
+      return fail("a replica of the set no longer publishes that its store keeps the stamp floor", false);
+    // Once the slot is moved to a node that cannot hold its floor, a majority of the new set could answer without it,
+    // and a transaction commit below one it follows. A transfer already begun is finished all the same: nothing else
+    // could use the slot until it is.
+    if (accept.to && !finishing && accept.raise_stamp.value_or(0) > 0)
+      for (const auto& node : accept.to->nodes)
+        if (!attempt->prepare().set.contains(node) && !core->stamps_served(space, {node}))
+          return fail("the slot's transactions need a stamp floor, which the store of joining node " + to_string(node) + " does not keep", false);
     if (!accept.to && accept.guards.empty()) {
       // This node's next ballot, reserved by the acceptors that take this, for the fast path. A guarded
       // change takes no fast path and reserves nothing.
@@ -1619,19 +1669,20 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   using Made = std::vector<std::pair<identity::NodeId, std::shared_ptr<const net::Bytes>>>;
 
   // Each node's own form of `accept`: the ballot only or a delta where it holds the base, else whole.
-  // Every node sent the whole accept shares one encoding.
+  // Every node sent the whole accept as it is shares one encoding.
   Made made_for(const std::vector<identity::NodeId>& nodes, const Accept& accept) const {
     Made out;
     std::shared_ptr<const net::Bytes> whole;
     for (const auto& to : nodes) {
-      auto mine = attempt->accept_for(to, accept);
-      const bool compact = !mine.deltas.empty() || !mine.held.empty();
-      if (!compact && whole) {
+      auto mine = told_of_floor(to, attempt->accept_for(to, accept));
+      // Its own form: compact, or without the floor its store cannot hold.
+      const bool own = !mine.deltas.empty() || !mine.held.empty() || mine.raise_stamp != accept.raise_stamp;
+      if (!own && whole) {
         out.emplace_back(to, whole);
         continue;
       }
       auto message = std::make_shared<const net::Bytes>(encode(AcceptMessage{space, std::move(mine), core->current_fingerprint()}));
-      if (!compact) whole = message;
+      if (!own) whole = message;
       out.emplace_back(to, std::move(message));
     }
     return out;
@@ -1722,7 +1773,8 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // A committed transfer still answers a joining node that lacks a value, whatever the run does now.
     if (auto* move = move_made(at)) {
       if (!decoded) return;
-      if (auto again = move->on_accept(node, *decoded)) send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->current_fingerprint()}), at);
+      if (auto again = move->on_accept(node, *decoded))
+        send_accept_to(node, encode(AcceptMessage{space, told_of_floor(node, std::move(*again)), core->current_fingerprint()}), at);
       return;
     }
     if (finished || at != generation) return;
@@ -1742,7 +1794,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         for (auto& each : sent)
           if (each.generation == at) each.refused.erase(node);
         ++outstanding;
-        return send_accept_to(node, encode(AcceptMessage{space, std::move(*again), core->current_fingerprint()}), at);
+        return send_accept_to(node, encode(AcceptMessage{space, told_of_floor(node, std::move(*again)), core->current_fingerprint()}), at);
       }
     if (attempt->prepare().to) send_due(*attempt->accept());
     if (attempt->phase() == Attempt::Phase::committed) return committed();
@@ -1849,6 +1901,11 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (!attempt->is_deltas()) out.values = attempt->values();
     out.changed_at = attempt->changed_at();
     out.result = attempt->result();
+    // What is held, cached and told in a notice keeps its zero; only the caller is told the floor for it.
+    out.forget_floor = attempt->forget_floor();
+    for (auto& each : out.changed_at)
+      if (each.zero()) each = out.forget_floor;
+    if (attempt->prepare().raise_stamp && (raise || attempt->prepare().to)) out.stamp_floor = attempt->stamp_floor();
     if (attempt->prepare().to) out.names = attempt->names();
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
     core->notify(space, slot, *attempt);
@@ -1875,6 +1932,12 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 };
 
 namespace {
+
+// The changed_at an acceptor is to hold for `outcome`'s name at `i`: none for an absent one told the forget floor
+// in its place. A tombstone made at exactly that floor reads the same without it.
+Ballot held_changed_at(const Outcome& outcome, size_t i) {
+  return !outcome.values[i] && outcome.changed_at[i] == outcome.forget_floor ? Ballot{} : outcome.changed_at[i];
+}
 
 // The default schedule: a timer on the executor, looked at again as the time source says,
 // so a stepped source in a test moves it without a real wait.
@@ -2042,7 +2105,7 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
     if (!_core->spaces.emplace(space, std::move(served)).second) throw std::invalid_argument("the space " + space + " is already served");
   }
   if (notices) _core->advertise_notices(space, true);
-  _core->advertise_serving(space, true);
+  _core->advertise_serving(space, true, store->keeps_stamp_floor());
   if (interval.count() > 0) start_repair(_core, space, interval);
   // The slot advert from what the store already holds.
   store->records([weak = std::weak_ptr<Core>(_core), space](std::vector<std::pair<Slot, SlotState>> records) {
@@ -2066,13 +2129,15 @@ void Agreement::unserve(const std::string& space) {
   if (served) served->close();
   _core->withdraw(space);
   if (served && served->options.on_committed) _core->advertise_notices(space, false);
-  _core->advertise_serving(space, false);
+  _core->advertise_serving(space, false, false);
 }
 
 std::vector<identity::NodeId> Agreement::hint(const std::string& space, Slot slot) const {
   std::vector<identity::NodeId> out;
-  if (!_core->adverts || slot >= _core->table.slots) return out;
-  for (const auto& [node, bitmap] : _core->adverts(slot_advert(space)))
+  if (slot >= _core->table.slots) return out;
+  const auto published_by = _core->published(slot_advert(space));
+  if (!published_by) return out;
+  for (const auto& [node, bitmap] : *published_by)
     if (slot / 8 < bitmap.size() && ((bitmap[slot / 8] >> (slot % 8)) & 1u)) out.push_back(node);
   std::sort(out.begin(), out.end());
   return out;
@@ -2084,40 +2149,56 @@ void check_slot(Slot slot, const Agreement::Table& table) {
   if (slot >= table.slots) throw std::invalid_argument("slot " + std::to_string(slot) + " is past this cluster's table of " + std::to_string(table.slots));
 }
 
+// Past it, every replica would drop the message as one it cannot read.
+void check_guards(Slot slot, const std::vector<Guard>& guards) {
+  if (guards.size() > max_names)
+    throw std::invalid_argument("Dannan checks at most " + std::to_string(max_names) + " guards in one slot: " + std::to_string(guards.size()) +
+                                " were given in slot " + std::to_string(slot));
+}
+
 }  // namespace
 
 void Agreement::change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change,
-                       Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+                       Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done,
+                       std::optional<uint64_t> raise_stamp) {
   if (names.size() > 1) throw std::invalid_argument("a change names one register, and transact() changes several; a read may name several");
-  any_change(std::move(space), slot, std::move(names), std::move(replicas), version, std::move(change), std::move(reduce), deadline, std::move(executor),
-             std::move(done));
-}
-
-void Agreement::any_change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change,
-                           Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
   any_change_on(_core, std::move(space), slot, std::move(names), std::move(replicas), version, std::move(change), std::move(reduce), deadline,
-                std::move(executor), std::move(done));
+                std::move(executor), std::move(done), false, {}, raise_stamp);
 }
 
 void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                               uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                              std::function<void(Outcome)> done, bool finish_moves, net::Progress moving) {
+                              std::function<void(Outcome)> done, bool finish_moves, net::Progress moving, std::optional<uint64_t> raise,
+                              std::shared_ptr<Attempt::Bases> bases) {
   check_slot(slot, core->table);
   const auto set = ReplicaSet::of(std::move(replicas), version);
   const auto key = Core::last_key(space, slot, set, names);
   // An owner's reduction sees what changed outside agreement only in a prepare's answers, so a
   // change with one never takes the fast path (Mimir's merge writes).
   const bool may_be_fast = !reduce;
-  auto make = [set, slot, names, change, reduce = std::move(reduce), genesis = core->current_genesis()](Ballot ballot) {
-    return Attempt(set, slot, ballot, names, change, reduce, genesis);
+  // Looked at for each attempt, as a node's store may have changed since the last.
+  const auto bases_told = [bases, weak = std::weak_ptr<Core>(core), space, nodes = set.nodes] {
+    if (!bases) return false;
+    bases->clear();
+    const auto held = weak.lock();
+    return held && held->stamps_served(space, nodes);
+  };
+  auto make = [set, slot, names, change, reduce = std::move(reduce), genesis = core->current_genesis(), bases, bases_told](Ballot ballot) {
+    Attempt attempt(set, slot, ballot, names, change, reduce, genesis);
+    if (bases_told()) attempt.tell_bases(bases);
+    return attempt;
   };
   auto run = std::make_shared<Run>(core, std::move(space), slot, std::move(make), core->time->now() + deadline, std::move(executor), std::move(done));
   run->finish_moves = finish_moves;
   run->moving = std::move(moving);
+  run->raise = raise;
   if (may_be_fast) {
-    run->make_fast = [core, key, set, slot, names, change]() -> std::optional<Attempt> {
+    run->make_fast = [core, key, set, slot, names, change, bases, bases_told]() -> std::optional<Attempt> {
       auto last = core->take_last(key);
       if (!last) return std::nullopt;
+      // No acceptor has been asked yet, so nothing tells an absent name's floor.
+      if (bases_told())
+        for (const auto& each : last->changed_at) bases->push_back(each.zero() ? std::nullopt : std::optional(each));
       return Attempt::fast(set, slot, last->reserved, names, change, last->ballot, last->values, last->changed_at, last->ancestry);
     };
     run->on_commit = [core, key](const Attempt& committed, const Ballot& reserved) {
@@ -2144,6 +2225,8 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
   std::vector<Guard> guards;
   Change change;
   Reduce reduce;
+  // As any_change_on()'s.
+  std::optional<uint64_t> raise;
   contract::TimePoint until;
   asio::any_io_executor executor;
   std::function<void(Outcome)> done;
@@ -2151,6 +2234,25 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
   // and the guards checked again. Without one, 0: no holder is judged expired, so it is finished only if
   // decided (finish_on's none would abort it), and a live one fails the guard.
   std::function<std::optional<uint64_t>(const Intent&)> judge;
+  // What says which set serves a holder's record; may be empty.
+  Serving serving;
+  // A transaction whose intents are on guards' names, laid over exactly the guarded versions: while it never commits,
+  // those guards hold.
+  struct Holder {
+    Intent intent;
+    TxnPart met;
+  };
+  // Such holders are, in a check, taken as held and reported here once it commits, for the caller to abort; in a
+  // commit round, which may not be sent while one could still commit, handed to `to_checks`, with nothing sent;
+  // with neither, aborted by their records alone before the change is made.
+  std::shared_ptr<std::vector<Holder>> report;
+  std::function<void()> to_checks;
+  // Transactions known to be committed or gone, whose intents are finished and never taken as held.
+  std::set<TxnId> ended;
+  std::vector<Holder> taking;
+  std::vector<Guard> held_at;
+  // Its own steps, one at a time.
+  asio::any_io_executor steps;
   net::Progress moving;
   uint32_t looks = 0;
   uint32_t attempts = 0;
@@ -2168,6 +2270,7 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
   }
 
   void start() {
+    steps = asio::make_strand(core->executor);
     if (!core->guards_served(space, set)) {
       Outcome refused;
       refused.why = "a replica of the set does not publish that it checks guards: nothing was sent";
@@ -2177,14 +2280,16 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
   }
 
   void run() {
-    auto make = [set = set, slot = slot, names = names, guards = guards, change = change, reduce = reduce, genesis = core->current_genesis()](Ballot ballot) {
+    auto make = [set = set, slot = slot, names = names, guards = guards, held = held_at, change = change, reduce = reduce,
+                 genesis = core->current_genesis()](Ballot ballot) {
       Attempt attempt(set, slot, ballot, names, change, reduce, genesis);
       attempt.guard(guards);
+      if (!held.empty()) attempt.take_held(held);
       return attempt;
     };
-    auto run = std::make_shared<Run>(core, space, slot, std::move(make), until, core->executor,
-                                     [self = shared_from_this()](Outcome out) { self->ran(std::move(out)); });
+    auto run = std::make_shared<Run>(core, space, slot, std::move(make), until, steps, [self = shared_from_this()](Outcome out) { self->ran(std::move(out)); });
     run->moving = moving;
+    run->raise = raise;
     Run::start(run);
   }
 
@@ -2197,51 +2302,101 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
       return finish_holders();
     }
     if (out.guard_failed) return read_guards(std::move(out));
+    if (out.committed && report) *report = taking;
     tell(std::move(out));
   }
 
-  // Each guard's name still holding an intent: its transaction finished if decided, aborted if past its
-  // expiry as the judge says; a holder still live fails the guard at once (guard_held), and otherwise the
-  // guards are checked again, so an orphan never fails a guard for longer than one call.
+  // Each guard's name still holding an intent, read with the version it was written at. One laid over the guarded version
+  // may be taken as held; any other's transaction is finished if decided, aborted if past its expiry as the
+  // judge says. A holder still live fails the guard at once (guard_held), and otherwise the guards are checked
+  // again, so an orphan never fails a guard for longer than one call.
   void finish_holders() {
-    any_change_on(core, space, slot, guard_names(), set.nodes, set.version, identity_change(), {}, left(), core->executor,
-                  [self = shared_from_this()](Outcome read) {
-                    if (!read.committed) {
-                      self->last.why += "; the guards could not be read to finish their holders: " + read.why;
-                      return self->tell(std::move(self->last));
-                    }
-                    std::vector<std::pair<Intent, Name>> held;
-                    for (size_t i = 0; i < read.values.size() && i < self->guards.size(); ++i)
-                      if (read.values[i])
-                        if (auto intent = decode_intent(*read.values[i])) held.emplace_back(std::move(*intent), self->guards[i].name);
-                    if (held.empty()) return self->again();
-                    auto pending = std::make_shared<size_t>(held.size());
-                    auto live = std::make_shared<bool>(false);
-                    for (auto& [intent, name] : held)
-                      finish_on(self->core, self->space, intent, TxnPart{self->slot, self->set.nodes, self->set.version, {name}}, {},
-                                self->judge ? self->judge(intent) : std::optional<uint64_t>{0}, true, self->left(), self->core->executor,
-                                [self, pending, live](std::optional<TxnState> state, TxnRecord, Outcome) {
-                                  if (!state || *state == TxnState::pending) *live = true;
-                                  if (--*pending != 0) return;
-                                  // A name being written is not unchanged: a live holder fails the guard now.
-                                  if (*live) {
-                                    self->last.why = "a guard's name is held by a live transaction's intent";
-                                    return self->tell(std::move(self->last));
-                                  }
-                                  self->again();
-                                });
-                  });
+    any_change_on(core, space, slot, guard_names(), set.nodes, set.version, identity_change(), {}, left(), steps, [self = shared_from_this()](Outcome read) {
+      if (!read.committed) {
+        self->last.why += "; the guards could not be read to finish their holders: " + read.why;
+        return self->tell(std::move(self->last));
+      }
+      self->found_holders(read);
+    });
+  }
+
+  void found_holders(const Outcome& read) {
+    taking.clear();
+    held_at.clear();
+    std::vector<Holder> rest;
+    for (size_t i = 0; i < read.values.size() && i < guards.size(); ++i) {
+      if (!read.values[i]) continue;
+      std::optional<Intent> intent;
+      try {
+        intent = decode_intent(*read.values[i]);
+      } catch (const std::runtime_error& unknown) {
+        // A later build's lock, which only such a build can finish.
+        last.why = std::string("a guard's name could not be read: ") + unknown.what();
+        return tell(std::move(last));
+      }
+      if (!intent) continue;
+      const bool takeable = intent->base == guards[i].changed_at && !ended.contains(intent->id);
+      auto& into = takeable ? taking : rest;
+      if (takeable) held_at.push_back(Guard{guards[i].name, read.changed_at.at(i)});
+      const auto same = std::find_if(into.begin(), into.end(), [&](const Holder& each) { return each.intent.id == intent->id; });
+      if (takeable && same != into.end())
+        same->met.names.push_back(guards[i].name);
+      else
+        into.push_back(Holder{std::move(*intent), TxnPart{slot, set.nodes, set.version, {guards[i].name}}});
+    }
+    if (!taking.empty() && to_checks && done) {
+      done = nullptr;
+      return asio::post(executor, std::exchange(to_checks, nullptr));
+    }
+    const auto aborting = report ? 0 : taking.size();
+    if (rest.empty() && aborting == 0) return again();
+    auto pending = std::make_shared<size_t>(rest.size() + aborting);
+    auto live = std::make_shared<bool>(false);
+    const auto finish = [&](const Holder& holder, bool record_only) {
+      finish_on(
+          core, space, holder.intent, holder.met, serving, judge ? judge(holder.intent) : std::optional<uint64_t>{0}, true, left(), steps,
+          [self = shared_from_this(), pending, live, record_only, id = holder.intent.id](std::optional<TxnState> state, TxnRecord, Outcome) {
+            if (!state || *state == TxnState::pending)
+              *live = true;
+            else if (record_only && *state != TxnState::aborted)
+              self->ended.insert(id);
+            if (--*pending != 0) return;
+            // A name being written is not unchanged: a live holder fails the guard now.
+            if (*live) {
+              self->last.why = "a guard's name is held by a live transaction's intent";
+              return self->tell(std::move(self->last));
+            }
+            // One committed or gone is not taken as held: the guards are read again, and it is finished.
+            if (!self->ended.empty()) {
+              self->taking.clear();
+              self->held_at.clear();
+            }
+            self->again();
+          },
+          {}, record_only);
+    };
+    for (const auto& holder : rest) finish(holder, false);
+    if (aborting)
+      for (const auto& holder : taking) finish(holder, true);
+  }
+
+  // The names of holders aborted by their records alone, behind the answer: their own nodes may be gone. Nothing
+  // waits for it, and whoever meets one left does the same.
+  static void give_back(const std::shared_ptr<Core>& core, const std::string& space, const Serving& serving, const std::vector<Holder>& holders) {
+    for (const auto& holder : holders)
+      finish_on(core, space, holder.intent, holder.met, serving, 0, false, core->tuning.resolve_wait, core->executor,
+                [](std::optional<TxnState>, TxnRecord, Outcome) {});
   }
 
   void again() {
-    pause_on(core, looks++, left(), core->executor, [self = shared_from_this()] {
+    pause_on(core, looks++, left(), steps, [self = shared_from_this()] {
       if (self->late()) return self->tell(std::move(self->last));
       self->run();
     });
   }
 
   void read_guards(Outcome out) {
-    any_change_on(core, space, slot, guard_names(), set.nodes, set.version, identity_change(), {}, left(), core->executor,
+    any_change_on(core, space, slot, guard_names(), set.nodes, set.version, identity_change(), {}, left(), steps,
                   [self = shared_from_this(), out = std::move(out)](Outcome read) mutable {
                     if (read.committed) {
                       out.guard_values = std::move(read.values);
@@ -2253,6 +2408,8 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
 
   void tell(Outcome out) {
     if (!done) return;
+    // Aborted for this change, and perhaps by nobody else: their names are given back.
+    if (!report) give_back(core, space, serving, std::exchange(taking, {}));
     asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
     done = nullptr;
   }
@@ -2260,20 +2417,21 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
 
 void Agreement::change(std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards, std::vector<identity::NodeId> replicas,
                        uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                       std::function<void(Outcome)> done) {
+                       std::function<void(Outcome)> done, std::optional<uint64_t> raise_stamp) {
   if (guards.empty())
     return this->change(std::move(space), slot, std::move(names), std::move(replicas), version, std::move(change), std::move(reduce), deadline,
-                        std::move(executor), std::move(done));
+                        std::move(executor), std::move(done), raise_stamp);
   if (names.size() > 1) throw std::invalid_argument("a change names one register, and transact() changes several; a read may name several");
   check_slot(slot, _core->table);
   guarded_on(_core, std::move(space), slot, std::move(names), std::move(guards), std::move(replicas), version, std::move(change), std::move(reduce), deadline,
-             std::move(executor), std::move(done));
+             std::move(executor), std::move(done), {}, {}, raise_stamp);
 }
 
 void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
                            std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                            asio::any_io_executor executor, std::function<void(Outcome)> done, std::function<std::optional<uint64_t>(const Intent&)> judge,
-                           net::Progress moving) {
+                           net::Progress moving, std::optional<uint64_t> raise) {
+  check_guards(slot, guards);
   std::set<Name, NameBefore> seen(names.begin(), names.end());
   for (const auto& guard : guards)
     if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names the change's name, or another guard's");
@@ -2291,11 +2449,13 @@ void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space,
   guarded->done = std::move(done);
   guarded->judge = std::move(judge);
   guarded->moving = std::move(moving);
+  guarded->raise = raise;
   asio::post(core->executor, [guarded] { guarded->start(); });
 }
 
 void Agreement::change_deltas(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
-                              DeltaChange change, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+                              DeltaChange change, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done,
+                              std::optional<uint64_t> raise_stamp) {
   check_slot(slot, _core->table);
   if (!change) throw std::invalid_argument("a value-less change needs its change");
   if (names.size() > 1) throw std::invalid_argument("a value-less change names one register");
@@ -2306,6 +2466,7 @@ void Agreement::change_deltas(std::string space, Slot slot, std::vector<Name> na
     return Attempt::deltas(set, slot, ballot, names, change, genesis, self);
   };
   auto run = std::make_shared<Run>(_core, std::move(space), slot, std::move(make), _core->time->now() + deadline, std::move(executor), std::move(done));
+  run->raise = raise_stamp;
   run->make_fast = [core = _core, key, set, slot, names, change]() -> std::optional<Attempt> {
     auto last = core->take_last(key);
     if (!last) return std::nullopt;
@@ -2489,7 +2650,9 @@ void Agreement::forget_on(const std::shared_ptr<Core>& core, std::string space, 
         }
         // Every replica must hold the tombstone before any forgets it: sent again, the same
         // accept, to all.
-        const Accept again{set,          std::nullopt, slot, tombstone.ballot, names, std::vector<std::optional<Bytes>>(names.size()), tombstone.changed_at,
+        std::vector<Ballot> changed_at;
+        for (size_t i = 0; i < names.size(); ++i) changed_at.push_back(held_changed_at(tombstone, i));
+        const Accept again{set,          std::nullopt, slot, tombstone.ballot, names, std::vector<std::optional<Bytes>>(names.size()), std::move(changed_at),
                            std::nullopt, std::nullopt};
         fan_out(send, set.nodes, net::message::agree_accept, encode(AcceptMessage{space, again, fingerprint}), deadline, executor,
                 [space, slot, names, set, send, deadline, executor, fingerprint, done = std::move(done),
@@ -2558,7 +2721,7 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
                 held.states[i] = AcceptorState{std::max(held.states[i].promised, outcome.ballot),
                                                outcome.ballot,
                                                outcome.values[i],
-                                               outcome.changed_at[i],
+                                               held_changed_at(outcome, i),
                                                {},
                                                outcome.values[i].has_value(),
                                                std::nullopt,
@@ -2572,6 +2735,9 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
               // catch up: the read's ballot is above the floor at a majority of the others, so a stale
               // accept for a forgotten name is refused here as it is there (the review of 2026-11-17).
               held.floor = std::max(held.floor, outcome.ballot);
+              // And the slot's own two: what a majority took before is told by the others' answers.
+              held.slot.stamp_floor = std::max(held.slot.stamp_floor, outcome.stamp_floor.value_or(0));
+              held.slot.forget_floor = std::max(held.slot.forget_floor, outcome.forget_floor);
               served->store->keep(
                   slot, held, [core, space, slot, record = held.slot, done = std::move(done), outcome = std::move(outcome)](AcceptorStore::Kept kept) mutable {
                     if (kept.kept) core->note(space, slot, record);
@@ -2583,7 +2749,7 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
                   });
             });
       },
-      true);
+      true, {}, 0);
 }
 
 namespace {
@@ -2640,8 +2806,8 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     pager->executor = std::move(executor);
     pager->done = std::move(done);
     // Where to look first: the nodes whose advert says they serve the slot, then the genesis set.
-    if (pager->core->adverts)
-      for (const auto& [node, bitmap] : pager->core->adverts(Agreement::slot_advert(pager->space)))
+    if (const auto published_by = pager->core->published(Agreement::slot_advert(pager->space)))
+      for (const auto& [node, bitmap] : *published_by)
         if (slot / 8 < bitmap.size() && ((bitmap[slot / 8] >> (slot % 8)) & 1u)) pager->peers.push_back(node);
     for (const auto& node : pager->core->current_genesis().nodes)
       if (std::find(pager->peers.begin(), pager->peers.end(), node) == pager->peers.end()) pager->peers.push_back(node);
@@ -2806,8 +2972,9 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
     const auto& genesis = core->current_genesis().nodes;
     if (std::any_of(genesis.begin(), genesis.end(), [this](const auto& node) { return node != core->self; })) return false;
     if (!core->adverts) return true;
-    const auto serving = core->adverts(Agreement::slot_advert(space));
-    return std::all_of(serving.begin(), serving.end(), [this](const auto& each) { return each.first == core->self; });
+    // None: the node is stopping, which tells nothing of the others.
+    const auto serving = core->published(Agreement::slot_advert(space));
+    return serving && std::all_of(serving->begin(), serving->end(), [this](const auto& each) { return each.first == core->self; });
   }
 
   bool stopped() const {
@@ -3254,12 +3421,21 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   // What the decide writes over the pending record, but for its stamps; and what its stamp is above.
   std::shared_ptr<TxnRecord> decision;
   uint64_t after = 0;
+  // The highest stamp floor its locks were told: at least the stamp of every transaction resolved or guarded in
+  // its slots before them.
+  uint64_t floor = 0;
   // What resolves a part that names no register.
   Resolver resolver;
   // Whether a try of the first lock has found this transaction's record: from then on one that is missing was
   // decided and cleared. The transaction is one object, held by its steps and never copied, and the first
   // lock's tries follow one another, so each sees what the last one found; no other part is tried before it.
   std::shared_ptr<bool> record_seen = std::make_shared<bool>(false);
+  // Whether the guards of the record's slot are checked in a round of their own after all: a holder of one has to be
+  // aborted between the check and the commit.
+  bool own_round = false;
+  // Holders met in the checks that had committed or gone, and those aborted for this transaction.
+  std::set<TxnId> ended;
+  std::vector<Guarded::Holder> aborted;
 
   // What a change or a read of one record found: where it stands and the record, or no state and
   // the outcome's reason.
@@ -3386,19 +3562,22 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
 
   // A change of `names` where `slot` is now served, which every later step of this transaction begins at.
   // `again`: as change_followed()'s.
-  void change(Slot slot, ReplicaSet set, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true) {
+  void change(Slot slot, ReplicaSet set, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true,
+              std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {}) {
     const auto known = set.version;
     Agreement::change_followed(
         core, space, slot, std::move(set), std::move(names), std::move(make), by, steps,
-        [self = shared_from_this(), slot, known, then = std::move(then)](Outcome result, const ReplicaSet& ended) {
-          const auto& served = !result.committed && result.serving && result.serving->version > ended.version ? *result.serving : ended;
+        [self = shared_from_this(), slot, known, then = std::move(then)](Outcome result, const ReplicaSet& on) {
+          const auto& served = !result.committed && result.serving && result.serving->version > on.version ? *result.serving : on;
           if (served.version > known) self->moved(slot, served);
           then(std::move(result));
         },
-        0, again);
+        0, again, raise, std::move(bases));
   }
-  void change(size_t i, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true) {
-    change(parts[i].slot, ReplicaSet::of(parts[i].replicas, parts[i].version), std::move(names), std::move(make), by, std::move(then), again);
+  void change(size_t i, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true,
+              std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {}) {
+    change(parts[i].slot, ReplicaSet::of(parts[i].replicas, parts[i].version), std::move(names), std::move(make), by, std::move(then), again, raise,
+           std::move(bases));
   }
   // Two steps may learn of moves out of order: the newest is kept.
   void moved(Slot slot, const ReplicaSet& set) {
@@ -3416,6 +3595,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   }
 
   void tell(TxnOutcome outcome) {
+    Guarded::give_back(core, space, options.serving, std::exchange(aborted, {}));
     if (!done) return;
     asio::post(executor, [done = std::move(done), outcome = std::move(outcome)] { done(outcome); });
     done = nullptr;
@@ -3442,7 +3622,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     for (size_t i = 0; i < parts.size(); ++i) {
       const auto& part = parts[i];
       if (part.slot >= core->table.slots) return refuse(i, "part " + std::to_string(i) + "'s slot is past this cluster's table");
-      if (part.names.empty()) return refuse(i, "part " + std::to_string(i) + " names no register");
+      if (part.names.empty() && part.guards.empty()) return refuse(i, "part " + std::to_string(i) + " names no register and has no guard");
       // The first part's change names the record too.
       if (part.names.size() + (i == 0 ? 1 : 0) > max_names)
         return refuse(i, "part " + std::to_string(i) + " names " + std::to_string(part.names.size()) + " registers: one change names at most " +
@@ -3456,8 +3636,14 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     }
     home = parts[0].slot;
     home_set = ReplicaSet::of(parts[0].replicas, parts[0].version);
-    if (!parts[0].guards.empty() && !core->guards_served(space, home_set))
-      return refuse(0, "a replica of the first part's set does not publish that it checks guards: nothing was sent");
+    for (size_t i = 0; i < parts.size(); ++i) {
+      if (parts[i].guards.empty()) continue;
+      const auto set = "a replica of part " + std::to_string(i) + "'s set does not publish that ";
+      if (!core->guards_served(space, ReplicaSet::of(parts[i].replicas, parts[i].version))) return refuse(i, set + "it checks guards: nothing was sent");
+      if (!core->stamps_served(space, parts[i].replicas)) return refuse(i, set + "its store keeps the stamp floor: nothing was sent");
+    }
+    // Guards alone write nothing, so there is no record of them.
+    if (!writes()) return compute();
     // The record first, so that whoever meets an intent can read where its transaction stands.
     lock(0);
   }
@@ -3476,7 +3662,9 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     pending.expiry_stamp = id.stamp() + options.lifetime;
     // Another transaction's intent on one of them, as the change last found it.
     auto theirs = std::make_shared<std::optional<Intent>>();
-    Change lay = [id = id, record_slot = home, carries_record, pending, theirs, seen = record_seen](std::span<const std::optional<Bytes>> values) {
+    // What each name was when the intent is laid, for a guard on it. An intent of its own already there keeps what it says.
+    auto bases = std::make_shared<Attempt::Bases>();
+    Change lay = [id = id, record_slot = home, carries_record, pending, theirs, bases, seen = record_seen](std::span<const std::optional<Bytes>> values) {
       Changed made;
       made.repeatable = true;
       theirs->reset();
@@ -3505,14 +3693,14 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
             continue;
           }
         }
-        made.values.push_back(encode_intent(Intent{id, record_slot, values[n]}));
+        made.values.push_back(encode_intent(Intent{id, record_slot, values[n], n < bases->size() ? (*bases)[n] : std::nullopt}));
       }
       if (carries_record) made.values.push_back(values.back() ? values.back() : std::optional<Bytes>(encode_record(pending)));
       return made;
     };
     change(
         i, std::move(names), std::move(lay), until, [self = shared_from_this(), i, theirs](Outcome result) { self->locked(i, *theirs, std::move(result)); },
-        !carries_record);
+        !carries_record, 0, bases);
   }
 
   void locked(size_t i, const std::optional<Intent>& theirs, Outcome result) {
@@ -3524,6 +3712,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
           i, " was not locked, and nothing of this transaction is written: its record is laid once, and an earlier try may have laid it (" + result.why + ")");
     if (!result.committed)
       return part_done(i, (looks[i] ? " holds a name another transaction had locked, and" : "") + std::string(" was not locked: ") + result.why);
+    floor = std::max(floor, result.stamp_floor.value_or(0));
     std::string why;
     for (size_t n = 0; n < parts[i].names.size(); ++n) {
       auto held = own(id, result.values[n]);
@@ -3571,9 +3760,12 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     if (i == 0) {
       // Without its record no other part is tried.
       if (failing) return give_up();
-      for (size_t next = 1; next < parts.size(); ++next) lock(next);
+      for (size_t next = 1; next < parts.size(); ++next)
+        if (!parts[next].names.empty()) lock(next);
     }
-    if (answered < parts.size()) return;
+    // The first part is always locked, for the record; another only for names of its own.
+    const auto needed = 1 + std::count_if(parts.begin() + 1, parts.end(), [](const TxnPart& part) { return !part.names.empty(); });
+    if (answered < static_cast<size_t>(needed)) return;
     if (failing) return give_up();
     compute();
   }
@@ -3598,19 +3790,24 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     decision = std::make_shared<TxnRecord>();
     decision->state = TxnState::committed;
     decision->expiry_stamp = id.stamp() + options.lifetime;
-    for (const auto& part : parts) {
-      decision->slots.push_back(part.slot);
-      decision->names.push_back(part.names);
+    // A part of guards alone has nothing to resolve, so the record does not name it.
+    for (size_t p = 0; p < parts.size(); ++p) {
+      if (parts[p].names.empty()) continue;
+      decision->slots.push_back(parts[p].slot);
+      decision->names.push_back(parts[p].names);
+      decision->values.push_back(made.values[p]);
     }
-    decision->values = std::move(made.values);
     // Every new value is in the one record.
     if (const auto size = record_size(*decision); size > max_value) {
       out.why = "the transaction's new values make a record of " + std::to_string(size) + " bytes: one value is at most " + std::to_string(max_value);
       return give_up();
     }
-    out.values = decision->values;
+    out.values = std::move(made.values);
     out.result = std::move(made.result);
-    after = made.after;
+    if (floor == std::numeric_limits<uint64_t>::max()) {
+      return refuse_commit("a slot's stamp floor is the largest stamp, and none is above it");
+    }
+    after = std::max(made.after, floor);
     decide();
   }
 
@@ -3634,7 +3831,15 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   // the record already decided or gone. A lock still on its way lays nothing that commits.
   void give_up() {
     tell(out);
+    if (!parts.empty() && !writes()) return tell_resolved({});
     resolve(TxnState::aborted, {});
+  }
+
+  void refuse_commit(std::string why) {
+    out.why = std::move(why);
+    out.values.clear();
+    out.result.clear();
+    give_up();
   }
 
   // The record from pending to committed, with every new value: the one decision. Its stamp is
@@ -3646,11 +3851,9 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       stamp = options.now();
     } catch (const std::exception& error) {
       // The hybrid clock issues none while the node's clock is out of bounds.
-      out.why = std::string("there is no stamp to commit at: ") + error.what();
-      out.values.clear();
-      out.result.clear();
-      return give_up();
+      return refuse_commit(std::string("there is no stamp to commit at: ") + error.what());
     }
+    if (checks_first()) return check(std::max(stamp, after + 1));
     // Whether an earlier attempt of this change may have written the commit.
     auto proposed = std::make_shared<bool>(false);
     Change commit = [decision = decision, after = after, stamp, proposed](std::span<const std::optional<Bytes>> values) {
@@ -3661,6 +3864,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       const auto held = values[0] ? std::optional(decode_record(*values[0])) : std::nullopt;
       if (!held || held->state != TxnState::pending) {
         made.values = {values[0]};
+        if (held) made.stamp = held->commit_stamp;
         return made;
       }
       *proposed = true;
@@ -3668,6 +3872,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       decided.floor = held->floor;
       decided.commit_stamp = std::max({stamp, held->floor + 1, after + 1});
       made.values = {encode_record(decided)};
+      made.stamp = decided.commit_stamp;
       return made;
     };
     // A stepwise transaction (Transaction) has no parts, and so no guards.
@@ -3675,28 +3880,259 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     on_record(std::move(commit), until, [self = shared_from_this(), proposed](Outcome result) { self->decided(*proposed, std::move(result)); });
   }
 
-  bool guarded() const { return !parts.empty() && !parts[0].guards.empty(); }
+  // A part of guards alone writes nothing. One with neither names nor guards is a slot of a stepwise
+  // transaction, whose owner wrote the names there itself.
+  static bool unwritten(const TxnPart& part) { return part.names.empty() && !part.guards.empty(); }
+  // Whether any part is written, and so whether there is a record.
+  bool writes() const { return !std::all_of(parts.begin(), parts.end(), unwritten); }
+  bool guarded() const { return !parts.empty() && !parts[0].guards.empty() && !checks_first(); }
+  // Guards in the record's slot alone are checked in the commit's own round. With any elsewhere, with no record to
+  // write, or once a holder of one has to be aborted first, every guard is checked in a round before it.
+  bool checks_first() const {
+    if (parts.empty()) return false;
+    if (own_round) return true;
+    const auto has_guards = [](const TxnPart& part) { return !part.guards.empty(); };
+    return std::any_of(parts.begin() + 1, parts.end(), has_guards) || (has_guards(parts[0]) && !writes());
+  }
 
-  // The commit round with the first part's guards: one guarded change of the record. A live intent on a guard
-  // fails it at once; a decided one is finished first, and an expired one aborted, the older judging its expiry.
-  void decide_guarded(Change commit, std::shared_ptr<bool> proposed) {
-    auto guarded = std::make_shared<Guarded>();
-    guarded->core = core;
-    guarded->space = space;
-    guarded->slot = home;
-    guarded->set = home_set;
-    guarded->names = {record};
-    guarded->guards = parts[0].guards;
-    guarded->change = std::move(commit);
-    guarded->until = until;
-    guarded->executor = steps;
-    guarded->judge = [id = id, now = options.now](const Intent& theirs) -> std::optional<uint64_t> {
+  // One round of checks, a guarded change of no names in each guarded slot, all at `stamp`. Each leaves its
+  // slot's floor at the stamp or above, so whoever alters a guard's name after its check commits above this
+  // transaction. A check writes nothing, so a round may be made again whatever became of the last.
+  struct Checks {
+    uint64_t stamp = 0;
+    size_t pending = 0;
+    std::vector<Outcome> told;
+    // Part by part, whose intents its check took as held.
+    std::vector<std::shared_ptr<std::vector<Guarded::Holder>>> holders;
+  };
+
+  void check(uint64_t stamp) {
+    auto round = std::make_shared<Checks>();
+    round->stamp = stamp;
+    round->told.resize(parts.size());
+    round->holders.resize(parts.size());
+    for (const auto& part : parts)
+      if (!part.guards.empty()) ++round->pending;
+    for (size_t i = 0; i < parts.size(); ++i)
+      if (!parts[i].guards.empty()) check_part(round, i);
+  }
+
+  void check_part(const std::shared_ptr<Checks>& round, size_t i) {
+    const auto set = ReplicaSet::of(parts[i].replicas, parts[i].version);
+    Change nothing = [](std::span<const std::optional<Bytes>>) {
+      Changed made;
+      made.repeatable = true;
+      return made;
+    };
+    auto one = guards_of(i, set, {}, std::move(nothing), round->stamp);
+    one->report = round->holders[i] = std::make_shared<std::vector<Guarded::Holder>>();
+    one->done = [self = shared_from_this(), round, i, known = set.version](Outcome result) {
+      const bool judged = result.committed || result.guard_failed || result.guard_held;
+      if (!judged && result.serving && result.serving->version > known && self->left().count() > 0) {
+        self->moved(self->parts[i].slot, *result.serving);
+        return self->check_part(round, i);
+      }
+      round->told[i] = std::move(result);
+      if (--round->pending == 0) self->checked(*round);
+    };
+    one->start();
+  }
+
+  void checked(Checks& round) {
+    uint64_t told = 0;
+    std::optional<size_t> failed, held, unheard;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      if (parts[i].guards.empty()) continue;
+      const auto& result = round.told[i];
+      told = std::max(told, result.stamp_floor.value_or(0));
+      if (result.guard_failed) {
+        if (!failed) failed = i;
+      } else if (result.guard_held) {
+        if (!held) held = i;
+      } else if (!result.committed && !unheard) {
+        unheard = i;
+      }
+    }
+    const auto refused = [&round](size_t i) { return "the commit was refused: part " + std::to_string(i) + ": " + round.told[i].why; };
+    if (failed) {
+      out.guard_failed = true;
+      out.why = refused(*failed);
+      return read_passed(std::make_shared<Checks>(std::move(round)));
+    }
+    if (held) {
+      out.guard_held = true;
+      return refuse_commit(refused(*held));
+    }
+    if (unheard) return refuse_commit(refused(*unheard));
+    // A floor above the stamp may be an earlier writer's of a guard's name, which this is to commit above.
+    if (told > round.stamp) return check_again(told);
+    std::vector<Guarded::Holder> holders;
+    for (const auto& part : round.holders)
+      if (part) holders.insert(holders.end(), part->begin(), part->end());
+    if (holders.empty()) return passed(round.stamp);
+    abort_holders(std::move(holders), round.stamp);
+  }
+
+  void passed(uint64_t stamp) {
+    if (writes()) return commit_at(stamp);
+    out.committed = true;
+    out.commit_stamp = stamp;
+    tell(out);
+    tell_resolved({});
+  }
+
+  // The holders whose intents the checks at `stamp` took as held, aborted by their records alone. Not before every
+  // check has passed: one aborted gives its names back, under a new version, and a round made again would find them
+  // altered. Aborted, by this or by anyone, its guards held: they were at their versions at the check, and whoever
+  // alters them later commits above it.
+  void abort_holders(std::vector<Guarded::Holder> holders, uint64_t stamp) {
+    // Once for each: one aborted may have cleared its record by a second look.
+    std::set<TxnId> ids;
+    std::vector<Guarded::Holder> each;
+    for (const auto& holder : holders)
+      if (ids.insert(holder.intent.id).second) each.push_back(holder);
+    aborted.insert(aborted.end(), holders.begin(), holders.end());
+    auto pending = std::make_shared<size_t>(each.size());
+    auto live = std::make_shared<bool>(false);
+    auto over = std::make_shared<bool>(false);
+    const auto judge = judge_holder();
+    for (const auto& holder : each)
+      Agreement::finish_on(
+          core, space, holder.intent, holder.met, options.serving, judge(holder.intent), false, left(), steps,
+          [self = shared_from_this(), pending, live, over, stamp, id = holder.intent.id](std::optional<TxnState> state, TxnRecord, Outcome) {
+            if (!state || *state == TxnState::pending) {
+              *live = true;
+            } else if (*state != TxnState::aborted) {
+              self->ended.insert(id);
+              *over = true;
+            }
+            if (--*pending != 0) return;
+            if (*live) {
+              self->out.guard_held = true;
+              return self->refuse_commit("the commit was refused: a guard's name is held by a live transaction's intent");
+            }
+            // It committed, or nobody can say: its intent is finished, and the guards are judged by what is left.
+            if (*over) return self->decide();
+            self->passed(stamp);
+          },
+          {}, true);
+  }
+
+  // The checks at a stamp above `told`, a floor that the last one was not above.
+  void check_again(uint64_t told) {
+    if (told == std::numeric_limits<uint64_t>::max()) return refuse_commit("a slot's stamp floor is the largest stamp, and none is above it");
+    after = std::max(after, told);
+    decide();
+  }
+
+  // A guard failed: every guard is told, so those that held are read too. Told part by part, or none.
+  void read_passed(const std::shared_ptr<Checks>& round) {
+    round->pending = 1;
+    for (size_t i = 0; i < parts.size(); ++i) {
+      if (parts[i].guards.empty() || !round->told[i].guard_values.empty()) continue;
+      std::vector<Name> names;
+      for (const auto& guard : parts[i].guards) names.push_back(guard.name);
+      ++round->pending;
+      change(i, std::move(names), identity_change(), until, [self = shared_from_this(), round, i](Outcome read) {
+        if (read.committed) {
+          round->told[i].guard_values = std::move(read.values);
+          round->told[i].guard_changed_at = std::move(read.changed_at);
+        }
+        if (--round->pending == 0) self->tell_failed(*round);
+      });
+    }
+    if (--round->pending == 0) tell_failed(*round);
+  }
+
+  void tell_failed(Checks& round) {
+    for (size_t i = 0; i < parts.size(); ++i) {
+      if (parts[i].guards.empty()) continue;
+      auto& result = round.told[i];
+      if (result.guard_values.size() != parts[i].guards.size()) {
+        out.guard_values.clear();
+        out.guard_changed_at.clear();
+        break;
+      }
+      std::move(result.guard_values.begin(), result.guard_values.end(), std::back_inserter(out.guard_values));
+      out.guard_changed_at.insert(out.guard_changed_at.end(), result.guard_changed_at.begin(), result.guard_changed_at.end());
+    }
+    refuse_commit(std::move(out.why));
+  }
+
+  // The record committed at the stamp the checks were made at, and no other. A reader may have raised the
+  // record's floor to it or past it since: the record is then left pending, and the checks made again.
+  void commit_at(uint64_t stamp) {
+    auto proposed = std::make_shared<bool>(false);
+    auto raised = std::make_shared<std::optional<uint64_t>>();
+    Change commit = [decision = decision, stamp, proposed, raised](std::span<const std::optional<Bytes>> values) {
+      Changed made;
+      made.repeatable = true;
+      raised->reset();
+      const auto held = values[0] ? std::optional(decode_record(*values[0])) : std::nullopt;
+      if (!held || held->state != TxnState::pending) {
+        made.values = {values[0]};
+        if (held) made.stamp = held->commit_stamp;
+        return made;
+      }
+      if (held->floor >= stamp) {
+        *raised = held->floor;
+        made.decline = true;
+        return made;
+      }
+      *proposed = true;
+      auto decided = *decision;
+      decided.floor = held->floor;
+      decided.commit_stamp = stamp;
+      made.values = {encode_record(decided)};
+      made.stamp = stamp;
+      return made;
+    };
+    on_record(std::move(commit), until, [self = shared_from_this(), proposed, raised](Outcome result) {
+      // Declined is a read of the record, still pending: no earlier try of this commit was taken.
+      if (result.declined && *raised) return self->check_again(**raised);
+      self->decided(*proposed, std::move(result));
+    });
+  }
+
+  // What a holder's expiry is judged at: nothing for a younger one, which is aborted whatever its expiry.
+  std::function<std::optional<uint64_t>(const Intent&)> judge_holder() const {
+    return [id = id, now = options.now](const Intent& theirs) -> std::optional<uint64_t> {
       if (!(theirs.id < id)) return std::nullopt;
       try {
         return now();
       } catch (const std::exception&) {
         return 0;
       }
+    };
+  }
+
+  // A guarded change in part `i`'s slot. A live intent on a guard fails it at once; a decided one is finished
+  // first, and an expired one aborted, the older judging its expiry.
+  std::shared_ptr<Guarded> guards_of(size_t i, const ReplicaSet& set, std::vector<Name> names, Change make, uint64_t raise) {
+    auto guarded = std::make_shared<Guarded>();
+    guarded->core = core;
+    guarded->space = space;
+    guarded->slot = parts[i].slot;
+    guarded->set = set;
+    guarded->names = std::move(names);
+    guarded->guards = parts[i].guards;
+    guarded->change = std::move(make);
+    guarded->raise = raise;
+    guarded->until = until;
+    guarded->executor = steps;
+    guarded->judge = judge_holder();
+    guarded->serving = options.serving;
+    guarded->ended = ended;
+    return guarded;
+  }
+
+  // The commit round with the first part's guards: one guarded change of the record. It raises the floor to
+  // the commit's own stamp, so that whoever alters a guard's name later commits above it.
+  void decide_guarded(Change commit, std::shared_ptr<bool> proposed) {
+    auto guarded = guards_of(0, home_set, {record}, std::move(commit), 0);
+    guarded->to_checks = [self = shared_from_this()] {
+      self->own_round = true;
+      self->decide();
     };
     guarded->done = [self = shared_from_this(), proposed](Outcome result) { self->decided(*proposed, std::move(result)); };
     guarded->start();
@@ -3718,10 +4154,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       out.guard_held = result.guard_held;
       out.guard_values = std::move(result.guard_values);
       out.guard_changed_at = std::move(result.guard_changed_at);
-      out.values.clear();
-      out.result.clear();
-      out.why = "the commit was refused: " + result.why;
-      return give_up();
+      return refuse_commit("the commit was refused: " + result.why);
     }
     auto [state, held] = standing(result);
     if (state == TxnState::committed) {
@@ -3761,14 +4194,18 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   std::string unresolved;
   void resolve(TxnState state, const TxnRecord& held) {
     const bool committed = state == TxnState::committed;
-    resolving = parts.size();
+    resolving = parts.size() - static_cast<size_t>(std::count_if(parts.begin(), parts.end(), unwritten));
     if (resolving == 0) return clear(committed);
+    // Where the part is in the record, which names only those written.
+    size_t at = 0;
     for (size_t p = 0; p < parts.size(); ++p) {
+      if (unwritten(parts[p])) continue;
       auto then = [self = shared_from_this(), p, committed](Outcome result) { self->resolved_part(p, committed, std::move(result)); };
       if (parts[p].names.empty())
         hand_over(core, steps, resolver, parts[p].slot, id, state, held.commit_stamp, core->tuning.resolve_wait, std::move(then));
       else
-        change(p, parts[p].names, give_back(id, committed ? std::optional(held.values.at(p)) : std::nullopt), resolve_by(), std::move(then));
+        change(p, parts[p].names, give_back(id, committed ? std::optional(held.values.at(at++)) : std::nullopt), resolve_by(), std::move(then), true,
+               committed ? std::optional(held.commit_stamp) : std::nullopt);
     }
   }
 
@@ -3814,6 +4251,8 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
   Outcome out;
   // Whether the caller is told once the names it met are resolved, and waits for nothing else.
   bool early = false;
+  // Whether the record alone is aborted, and nothing resolved or cleared.
+  bool record_only = false;
   size_t resolving = 0;
 
   // The set this begins at for `slot`.
@@ -3825,8 +4264,9 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
   }
 
   // `then` is given the set it ended on too.
-  void change(Slot slot, std::vector<Name> names, Change make, std::function<void(Outcome, const ReplicaSet&)> then) {
-    Agreement::change_followed(core, space, slot, set_of(slot), std::move(names), std::move(make), until, steps, std::move(then));
+  void change(Slot slot, std::vector<Name> names, Change make, std::function<void(Outcome, const ReplicaSet&)> then,
+              std::optional<uint64_t> raise = std::nullopt) {
+    Agreement::change_followed(core, space, slot, set_of(slot), std::move(names), std::move(make), until, steps, std::move(then), 0, true, raise);
   }
   void forget_record(const ReplicaSet& set) const {
     if (met) Agreement::forget_cleared(core, space, intent.record_slot, set, record_name(intent.id));
@@ -3844,7 +4284,7 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
       out.committed = false;
       return tell();
     }
-    if (*state == TxnState::pending) return tell();
+    if (record_only || *state == TxnState::pending) return tell();
     if (*state == TxnState::gone) forget_record(set);
     if (*state != TxnState::committed) {
       if (!met) return clear();
@@ -3883,8 +4323,10 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
       refused.why = "the record names no register in it, so only the system that laid its intents can";
       return asio::post(steps, [then = std::move(then), refused = std::move(refused)] { then(refused); });
     }
-    change(slot, names, Transacting::give_back(intent.id, std::move(values)),
-           [then = std::move(then)](Outcome result, const ReplicaSet&) { then(std::move(result)); });
+    const auto raise = values ? std::optional(record.commit_stamp) : std::nullopt;
+    change(
+        slot, names, Transacting::give_back(intent.id, std::move(values)),
+        [then = std::move(then)](Outcome result, const ReplicaSet&) { then(std::move(result)); }, raise);
   }
 
   // A record stays while an intent may still need it.
@@ -4064,7 +4506,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
 
 void Agreement::change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
                                 contract::TimePoint until, asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done, uint32_t moves,
-                                bool again) {
+                                bool again, std::optional<uint64_t> raise, std::shared_ptr<Attempt::Bases> bases) {
   Outcome refused;
   // A record is another node's bytes, and a slot it names may be past the table here.
   if (slot >= core->table.slots) refused.why = "it is past this cluster's table of " + std::to_string(core->table.slots);
@@ -4074,16 +4516,17 @@ void Agreement::change_followed(const std::shared_ptr<Core>& core, const std::st
   }
   if (!refused.why.empty()) return asio::post(executor, [done = std::move(done), refused = std::move(refused), set = std::move(set)] { done(refused, set); });
   const auto left = std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
-  any_change_on(core, space, slot, names, set.nodes, set.version, make, {}, left, executor,
-                [core, space, slot, set, names, make, until, executor, done = std::move(done), moves, again](Outcome result) mutable {
-                  // Followed though it may have been taken where it was, unless the caller's change is not to be made twice.
-                  const bool moved =
-                      !result.committed && !result.declined && (again || !result.unknown) && result.serving && result.serving->version > set.version;
-                  if (moved && moves < core->tuning.registers_moves && core->time->now() < until)
-                    return change_followed(core, space, slot, *result.serving, std::move(names), std::move(make), until, std::move(executor), std::move(done),
-                                           moves + 1, again);
-                  done(std::move(result), set);
-                });
+  any_change_on(
+      core, space, slot, names, set.nodes, set.version, make, {}, left, executor,
+      [core, space, slot, set, names, make, until, executor, done = std::move(done), moves, again, raise, bases](Outcome result) mutable {
+        // Followed though it may have been taken where it was, unless the caller's change is not to be made twice.
+        const bool moved = !result.committed && !result.declined && (again || !result.unknown) && result.serving && result.serving->version > set.version;
+        if (moved && moves < core->tuning.registers_moves && core->time->now() < until)
+          return change_followed(core, space, slot, *result.serving, std::move(names), std::move(make), until, std::move(executor), std::move(done), moves + 1,
+                                 again, raise, bases);
+        done(std::move(result), set);
+      },
+      false, {}, raise, bases);
 }
 
 void Agreement::transact(std::string space, std::vector<TxnPart> parts, TxnOptions options,
@@ -4104,13 +4547,13 @@ void Agreement::transact_on(const std::shared_ptr<Core>& core, std::string space
                             asio::any_io_executor executor, std::function<void(TxnOutcome)> done, std::function<void(std::string)> resolved) {
   if (parts.empty()) throw std::invalid_argument("a transaction has at least one part");
   if (!options.now || !fn) throw std::invalid_argument("a transaction needs its clock and its function");
-  for (size_t i = 1; i < parts.size(); ++i)
-    if (!parts[i].guards.empty())
-      throw std::invalid_argument("part " + std::to_string(i) +
-                                  " has guards: they are checked in the commit round, in the first part's slot; put the guarded names' slot first");
-  std::set<Name, NameBefore> seen(parts[0].names.begin(), parts[0].names.end());
-  for (const auto& guard : parts[0].guards)
-    if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names one of the first part's names, or another guard's");
+  for (size_t i = 0; i < parts.size(); ++i) {
+    check_guards(parts[i].slot, parts[i].guards);
+    std::set<Name, NameBefore> seen(parts[i].names.begin(), parts[i].names.end());
+    for (const auto& guard : parts[i].guards)
+      if (!seen.insert(guard.name).second)
+        throw std::invalid_argument("a guard of part " + std::to_string(i) + " names one of the part's names, or another guard's");
+  }
   auto txn = std::make_shared<Transacting>();
   txn->core = core;
   txn->space = std::move(space);
@@ -4309,7 +4752,7 @@ void Agreement::txn_revoke(std::string space, const Intent& intent, std::vector<
 
 void Agreement::finish_on(const std::shared_ptr<Core>& core, std::string space, const Intent& intent, std::optional<TxnPart> met, Serving serving,
                           std::optional<uint64_t> now, bool early, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                          std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done, Resolver resolver) {
+                          std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done, Resolver resolver, bool record_only) {
   auto finishing = std::make_shared<Finishing>();
   finishing->core = core;
   finishing->space = std::move(space);
@@ -4318,6 +4761,7 @@ void Agreement::finish_on(const std::shared_ptr<Core>& core, std::string space, 
   finishing->serving = std::move(serving);
   finishing->now = now;
   finishing->early = early;
+  finishing->record_only = record_only;
   finishing->until = core->time->now() + deadline;
   finishing->steps = asio::make_strand(core->executor);
   finishing->executor = std::move(executor);
