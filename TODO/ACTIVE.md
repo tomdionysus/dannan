@@ -46,39 +46,29 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1).
-  2. **Develop's hosted CI must be green.** The one failure at 7ff06678, `Node.ACleanStopGivesUpTheVoteBeforeItCloses` on `deb (arm64)`, was the
-     test's premise: it stopped B once A counted B, when B need not know A yet. It now waits for both views, and `Node::stop`'s contract states the window
-     (87bf0870; 148 node tests pass). Read from the code and the log, not reproduced. To watch: runs 49667669465 (87bf0870) and 49667770865 (df8e2ae1).
-  3. **Dagda is told** the floors' names and the store's duties, with df8e2ae1.
-  4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
-     conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. May be begun: the guards have landed.
-  5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
-     digest; the cost stated and to be measured). Lir reviews it, and answers its three questions, before any code. **Lir is stopped at the
-     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
-     asked when the rest of the scope is near its end.** Meanwhile the cost can be measured.
-     While builds run, the next piece of work not waiting on one is **Aonbharr's D3** (`2026-12-13-d3-body-source.md`, accepted), on a branch off
-     develop, then D2, D1, D5, D7. D3 is in hand: `feature/body-source` (worktree build/wt-body), work in
-     progress commits.
-     - All written: `http/fields.h`, `http/representation.h` (`FileSource`, `AnswerFields`), `Exchange::serve()`, StaticSite onto it, the handler bound
-       kept off from a timed read, the tests and the docs. `ci.sh check` passed. Two faults found by the first runs, both in tests: a
-       shadowed name, and a head made of one field longer than the 64 KiB Beast holds.
-     - Proven: 167 tests pass and all 35 broken copies fail as they should. The last guard to be proven was `Serving::reading`
-       (HttpRepresentation.AnAnswerAheadOfADeadlineAlreadyPassedStands).
-     - Going: the gate (build/gate-body.log, claim `body`). Then the squash.
-     - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, on
-       `feature/body-source`). All written, with its tests, a fuzz target
-       (`fuzz/http_condition_fuzz.cpp`) and its docs; `ci.sh check` passes. Found on the way and mended there: a 204 or 304 carried `Content-Length: 0`.
-       Its 201 tests pass on arm64 and all 41 broken copies fail as they should (one, `unmodified-ignored`, did not compile at first and was
-       run again mended). Next, after D3 has landed: develop merged in, the gate and the squash.
-     - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). All written, with its tests, the fuzz
-       target `http_range` and its docs. 226 tests pass and all 43 broken copies fail as they should (two had lived, through gaps in the tests alone: a number
-       that wraps to a small one in 64 bits, and If-Range against a time with a fraction). Next: develop merged in and the gate, after D2 has landed.
-     - **D5 and D7**: their notes are written and proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`), with the coordinating session.
-       D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (worktree
-       build/wt-compress, on the ranges branch) has `choose_encoding` with its tests and fuzz target;
-       going: its first build and tests (build/compress.log, claim `compress`);
-       the rest waits for the review.
-     - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
+  2. **Develop's hosted CI must be green.** The one failure, `Node.ACleanStopGivesUpTheVoteBeforeItCloses` at 7ff06678, was the test's premise and is
+     mended (87bf0870; read from the code and the log, not reproduced). To watch: run 49667669465 (87bf0870) and those after it.
+  3. **Aonbharr's D3, D2 and D1** are written, proven and stacked, each with develop merged in and `ci.sh check` passing; each tip's gate (whole build, suite,
+     docs) is going. They land in that order, one squash each. A gate on a stacked tip counts when what lands beneath it is exactly what the tip already
+     holds outside TODO.
+     - D3, `feature/body-source` at 88a33219 (build/wt-body; build/gate-body.log, claim `body`): 167 tests, all 35 broken copies red.
+     - D2, `feature/conditionals` at 64e73893 (build/wt-cond; build/gate-cond.log, claim `cond`): 201 tests, all 41 red. Mended there too: a 204 or 304
+       carried `Content-Length: 0`.
+     - D1, `feature/ranges` at ce764476 (build/wt-ranges; build/gate-ranges.log, the other claim `cond`): 226 tests, all 43 red.
+  4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
+     transaction, not a list of operations, since sets may share no node. Begun: `feature/forwarded-transact` (build/wt-progress), the code read, nothing
+     written. Next: its tests from the design, seen red, then the code. From the reading:
+     - The closures that become steps are all in `Agreement::Transacting`: the lock's `lay`, `begin`'s, `decide`'s and `commit_at`'s commits,
+       `abort_record`, `give_back`, `clear_record`, and the plain read in `read_passed`; beside them `check_part`'s guarded check and `forget_cleared`.
+     - Four of them tell the owner something beside the outcome (`theirs`, `record_seen`, `proposed`, `raised`): a forwarded step's answer has to carry it.
+     - Laying the record is the one step that is not repeatable (`again` false), so silence there is condition 2's case.
+     - `change_followed()` refuses when a move leaves this node out of the set, and `start()` and `txn_begin()` when it was never in: the three places to forward.
+  5. **Aonbharr's D5 and D7**: their notes are proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`) and with the coordinating session.
+     D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress, on the ranges branch as it was)
+     has `choose_encoding` with its tests and fuzz target; going: its first build and tests (build/compress.log, claim `compress`). The rest waits for the review.
+  - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
+    maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when the
+    rest of the scope is near its end.**
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
