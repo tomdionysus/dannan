@@ -91,8 +91,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     older finds the younger's intent laid over the version it guards, aborts the younger's record and counts the guard as held;
     if that record is gone, it reads again. Reason: the name was at the guarded version at the older's check and the younger
     cannot commit, so the older serialises there. An orphan is mended the same way; an intent of 0.15's format fails a guard
-    once, as now, and the guide says so. The two-transaction test is seen red first. If a 0.15 node would misread the
-    field it goes behind an advert, `keeps_stamp_floor()`'s if it can.
+    once, as now, and the guide says so. The two-transaction test is seen red first. A 0.15 node cannot read the
+    field, so it goes behind the stamp floor's advert. The mechanism (check first, then abort) is in section 5a of the design.
 - **Mimir's part count** (over 256 parts, for FLUSHALL and the like): settled between the maintainer and Mimir, the coordinating
   session says. Nothing to do unless Mimir asks. Kvasir is told of 0.16.0 by the coordinating session, not from here.
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
