@@ -65,7 +65,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
         its 0.16 repin).
      Then the option A progress frames (started on `feature/progress-frames`, worktree build/wt-progress) and the
      standing 400 (Decisions).
-     Progress frames, the design so far (only read for, nothing written yet):
+     Progress frames, the design. Written as work in progress, not yet compiled: Session, Reply, Answer,
+     keep's overload, serve_request. Left: a forwarded operation (its member notes each acceptor's answer, or its sender
+     cuts a compare-and-set at the round), MemoryStore, answer_work, the tests, the docs:
      - one counter per held request, made by `Session`, carried by `net::Reply` and `net::Answer`, so a handler notes
        each step it finishes; `Session::progress_tick` names only requests whose counter moved since the last report,
        and those whose reply is queued while the session's writes advance (a reply behind a transfer is still told);
