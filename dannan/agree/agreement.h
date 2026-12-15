@@ -106,6 +106,14 @@ class DANNAN_API AcceptorStore {
   ///
   /// "Kept" means it survives a crash at any point after `done`.
   virtual void keep(Slot slot, const Held& held, std::function<void(Kept)> done) = 0;
+  /// The same, told where to note its steps (0.16.0). A store whose keep of a large value can take longer than
+  /// the caller's round (AgreementTuning::first_round) notes each write it finishes, and the caller waits on; one that
+  /// notes nothing is taken for stuck after a round without progress, and the attempt is made again. Note only work
+  /// done, never from a timer. The default notes nothing and calls keep() above.
+  virtual void keep(Slot slot, const Held& held, std::function<void(Kept)> done, net::Progress progress) {
+    (void)progress;
+    keep(slot, held, std::move(done));
+  }
   /// What value() answers.
   struct Fetched {
     /// The value, or only what lies past the `since` asked with: all of it, or a part of it.
@@ -925,9 +933,11 @@ class DANNAN_API Agreement {
 
   /// A peer's agreement request (prepare, accept, purge or settle), answered through `answer`, later.
   /// The node routes them here.
+  /// @param progress where each step of the work is noted (net::Answer::progress(); 0.16.0).
   /// @return the message to answer at once when it cannot be served (an unknown space, a refusal
   ///   before the store is asked), or nothing when the answer will be given.
-  std::optional<net::Message> serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer);
+  std::optional<net::Message> serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer,
+                                            net::Progress progress = {});
 
   /// @cond internal
  private:

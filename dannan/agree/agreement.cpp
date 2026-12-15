@@ -599,19 +599,21 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 
   // A request naming a table this node does not have, while it has no genesis set: the node is told,
   // fetches the asker's founding record and adopts it, and the request is served again, once.
-  bool defer_unknown(const identity::NodeId& from, uint64_t asked, const net::Message& message, const std::function<void(net::Message)>& answer, bool again) {
+  bool defer_unknown(const identity::NodeId& from, uint64_t asked, const net::Message& message, const std::function<void(net::Message)>& answer, bool again,
+                     const net::Progress& progress = {}) {
     if (again || !unknown || asked == current_fingerprint() || !unfounded()) return false;
-    unknown(from, asked, [weak = weak_from_this(), from, message, answer] {
+    unknown(from, asked, [weak = weak_from_this(), from, message, answer, progress] {
       const auto core = weak.lock();
       if (!core) return;
-      if (auto now = core->serve(from, message, answer, true)) answer(std::move(*now));
+      if (auto now = core->serve(from, message, answer, progress, true)) answer(std::move(*now));
     });
     return true;
   }
 
   // Serves a request: an answer at once, or nothing when `answer` will be called. `again`: served
   // a second time, after an unknown table was looked up.
-  std::optional<net::Message> serve(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again = false) {
+  std::optional<net::Message> serve(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer,
+                                    net::Progress progress = {}, bool again = false) {
     // An answer given later, through whatever the store holds, reaches the asker only while the
     // owner is there.
     answer = guarded(std::move(answer));
@@ -625,6 +627,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     } catch (const net::DecodeError& error) {
       return net::error_reply(400, "invalid_request", error.what());
     }
+    progress.note();  // decoded
     const auto replied = reply_type(request.kind);
     if (request.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(request.slot) + " is past this cluster's table");
     const auto space = find(request.space);
@@ -638,13 +641,13 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       return net::Message{replied, encode(AcceptAnswer{refusal_of(std::move(why))}), {}};
     };
     if (request.table != current_fingerprint()) {
-      if (defer_unknown(from, request.table, message, answer, again)) return std::nullopt;
+      if (defer_unknown(from, request.table, message, answer, again, progress)) return std::nullopt;
       return refusal("the sender's slot table (count or genesis set) differs from this node's");
     }
     if (!space->store->ready()) return refusal("this acceptor is catching up");
     const auto stopped = [answer, refusal] { answer(refusal("this node no longer serves the space")); };
     auto task = [core = shared_from_this(), weak = std::weak_ptr<Space>(space), me = self, genesis = current_genesis(), from, refusal,
-                 request = std::move(request), replied, answer](std::function<void()> done) mutable {
+                 request = std::move(request), replied, answer, progress](std::function<void()> done) mutable {
       const auto served = weak.lock();
       if (!served) {
         answer(refusal("this node no longer serves the space"));
@@ -657,7 +660,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       // Held by the store until it answers: the space only weakly, and the keep's completion not
       // at all, so a store still busy as the owner goes holds nothing of the space's.
       served->store->load(
-          slot, names, every, values, [core, weak, me, genesis, from, refusal, request = std::move(request), replied, answer, done](Held held) mutable {
+          slot, names, every, values,
+          [core, weak, me, genesis, from, refusal, request = std::move(request), replied, answer, done, progress](Held held) mutable {
+            progress.note();  // loaded
             const auto serving = weak.lock();
             if (!serving) {
               answer(refusal("this node no longer serves the space"));
@@ -733,21 +738,23 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
               answer({replied, std::move(reply), {}});
               return done();
             }
-            serving->store->keep(request.slot, *keep,
-                                 [core, name = serving->name, slot = request.slot, record = keep->slot, answer, done, replied, refusal,
-                                  reply = std::move(reply), kind = request.kind, carried = request.names.size()](AcceptorStore::Kept kept) {
-                                   if (kept.kept) {
-                                     core->note(name, slot, record);
-                                     answer(net::Message{replied, reply, {}});
-                                   } else if (kind == Request::Kind::accept && !kept.need_whole.empty() &&
-                                              std::all_of(kept.need_whole.begin(), kept.need_whole.end(), [carried](size_t i) { return i < carried; })) {
-                                     // The store's own check refused a delta: nothing kept, those names asked for whole.
-                                     answer(net::Message{replied, encode(AcceptAnswer{std::nullopt, std::move(kept.need_whole)}), {}});
-                                   } else {
-                                     answer(refusal("the store could not keep"));
-                                   }
-                                   done();
-                                 });
+            serving->store->keep(
+                request.slot, *keep,
+                [core, name = serving->name, slot = request.slot, record = keep->slot, answer, done, replied, refusal, reply = std::move(reply),
+                 kind = request.kind, carried = request.names.size()](AcceptorStore::Kept kept) {
+                  if (kept.kept) {
+                    core->note(name, slot, record);
+                    answer(net::Message{replied, reply, {}});
+                  } else if (kind == Request::Kind::accept && !kept.need_whole.empty() &&
+                             std::all_of(kept.need_whole.begin(), kept.need_whole.end(), [carried](size_t i) { return i < carried; })) {
+                    // The store's own check refused a delta: nothing kept, those names asked for whole.
+                    answer(net::Message{replied, encode(AcceptAnswer{std::nullopt, std::move(kept.need_whole)}), {}});
+                  } else {
+                    answer(refusal("the store could not keep"));
+                  }
+                  done();
+                },
+                progress);
           });
     };
     space->enqueue({std::move(task), stopped}, space);
@@ -4314,8 +4321,9 @@ void Agreement::held_on(const std::shared_ptr<Core>& core, const std::string& sp
   served->store->load(slot, *asked, false, true, [asked, done = std::move(done)](Held held) { done(std::move(held)); });
 }
 
-std::optional<net::Message> Agreement::serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer) {
-  return _core->serve(from, request, std::move(answer));
+std::optional<net::Message> Agreement::serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer,
+                                                     net::Progress progress) {
+  return _core->serve(from, request, std::move(answer), std::move(progress));
 }
 
 }  // namespace dannan::agree
