@@ -318,7 +318,9 @@ TEST(StampFloorMove, MadeToAnyNodeWhileNoTransactionHasUsedTheSlot) {
   for (const auto& crossed : m.cluster.crossed) {
     if (crossed.type != net::message::agree_accept) continue;
     const auto floor = decode_accept_answer(crossed.answer).stamp_floor;
-    if (crossed.to == 3) EXPECT_FALSE(floor);
+    if (crossed.to == 3) {
+      EXPECT_FALSE(floor);
+    }
     if (floor) ++told;
   }
   EXPECT_GT(told, 0u);
