@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 #include <functional>
@@ -1914,6 +1915,15 @@ struct Holding : Alone {
     EXPECT_TRUE(answer);
     return answer ? decode_fetch_answer(answer->payload) : FetchAnswer{};
   }
+  // The summary `in` holds for name 0: the store's own, made when the value was kept (agreement.h, keep()).
+  Bytes summary_in(AcceptorStore& in) {
+    Bytes told;
+    const std::array names{numbered(0)};
+    in.load(0, names, false, false, [&](AcceptorStore::Held held) { told = held.states.front().summary; });
+    settle();
+    EXPECT_FALSE(told.empty());
+    return told;
+  }
   // `value` for name 0 at ballot 1 in `to`, with `summary`; once there, a merge write outside agreement: a new
   // value at the same ballot, told apart by its summary.
   void put(AcceptorStore& to, Bytes value, Bytes summary) {
@@ -2096,7 +2106,8 @@ TEST(FetchPieces, APartHoldingThePieceServesItFromWhereItLies) {
 // (the coordinating session's condition 1, 2026-12-15), and none when it does not.
 TEST(FetchPieces, EveryPieceTellsItsVersionsSummaryWhenAsked) {
   Holding holding(2 * max_piece + 5);
-  for (const uint64_t offset : {uint64_t{0}, max_piece, 2 * max_piece}) EXPECT_EQ(holding.fetch(offset, true).summary, reply("s1")) << offset;
+  const auto held = holding.summary_in(*holding.counted);
+  for (const uint64_t offset : {uint64_t{0}, max_piece, 2 * max_piece}) EXPECT_EQ(holding.fetch(offset, true).summary, held) << offset;
   EXPECT_EQ(holding.counted->loads, 1u);
   for (const uint64_t offset : {uint64_t{0}, max_piece}) EXPECT_FALSE(holding.fetch(offset).summary) << offset;
 }
@@ -2104,11 +2115,13 @@ TEST(FetchPieces, EveryPieceTellsItsVersionsSummaryWhenAsked) {
 // A merge write mid-fetch leaves what is kept as it was: the fetch's every piece is of the one version it began.
 TEST(FetchPieces, AKeptPartIsOfOneVersionThoughTheStoreChanges) {
   Holding holding(2 * max_piece);
+  const auto began = holding.summary_in(*holding.counted);
   EXPECT_EQ(holding.fetch(0, true).piece, Bytes(max_piece, 'v'));
   holding.put(*holding.counted, Bytes(2 * max_piece, 'w'), reply("s2"));
+  ASSERT_NE(holding.summary_in(*holding.counted), began) << "the merge write changed the store's summary";
   const auto answer = holding.fetch(max_piece, true);
   EXPECT_EQ(answer.piece, Bytes(max_piece, 'v'));
-  EXPECT_EQ(answer.summary, reply("s1"));
+  EXPECT_EQ(answer.summary, began);
 }
 
 // A store answering a range reads the version there now: after a merge write, the next piece is of the new
@@ -2116,11 +2129,14 @@ TEST(FetchPieces, AKeptPartIsOfOneVersionThoughTheStoreChanges) {
 TEST(FetchPieces, ARangedStoresPieceTellsTheVersionItIsFrom) {
   Holding holding(1);
   holding.put(*holding.store, Bytes(2 * max_piece, 'v'), reply("s1"));
-  EXPECT_EQ(holding.fetch(0, true, node(2), "alone").summary, reply("s1"));
+  const auto first = holding.summary_in(*holding.store);
+  EXPECT_EQ(holding.fetch(0, true, node(2), "alone").summary, first);
   holding.put(*holding.store, Bytes(2 * max_piece, 'w'), reply("s2"));
+  const auto now = holding.summary_in(*holding.store);
+  ASSERT_NE(now, first);
   const auto answer = holding.fetch(max_piece, true, node(2), "alone");
   EXPECT_EQ(answer.piece, Bytes(max_piece, 'w'));
-  EXPECT_EQ(answer.summary, reply("s2"));
+  EXPECT_EQ(answer.summary, now);
 }
 
 // A piece of another version than the fetch's first (a merge write outside agreement mid-fetch) starts the
