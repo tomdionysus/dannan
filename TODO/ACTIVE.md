@@ -60,13 +60,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   session: drive a fake stream port that stops taking bytes at a known point, assert the bound does not fire while
   bytes move; red: the current test against a fake that keeps taking past the step. Own branch, after the join's first
   build.
-- **The join fix on `feature/fragment-total`** (worktree build/wt-join, off develop), fd5f26c6 work in progress,
-  `tools/ci.sh check` clean, not yet built: wire 3..4; at 4 the first fragment of a message of more than one seals its
+- **The join fix on `feature/fragment-total`** (now in the main checkout; develop d2f76d5f merged, 36bad35b): wire 3..4; at 4 the first fragment of a message of more than one seals its
   u64 total ahead of its payload (counted in max_frame; the queue's first slice is max_frame - 8); the opener lifts it
   into `WireFragment::total`; the assembler takes one buffer of the total at the first fragment, copies each piece in
   and gives it back, holds what arrives to the total, and charges the total to the incomplete budget at once. Tests:
   channel (sealed and opened at 4, refused at 3, a short first fragment refused, the version test now 3..4 as ruled),
-  outbound, assembler. Next: the first build, then the version-3 path off the strand, the docs. The join fix's
+  outbound, assembler. First build and whole suite running on a build machine (build/gate-join.sh, claim "join").
+  The version-3 path, written, unbuilt: an untold message of more than one piece no longer joins in push(); it
+  waits in MessageAssembler::_joining (counted in incomplete bytes and messages) and join_some() copies one piece a
+  call; discard() and clear() cover it. Next: the session posts one join step per strand turn (session.cpp:140,
+  admit()), noting progress for its own call, while the reader goes on; then tests (assembler: join_some piece by
+  piece, discard mid-join; session, stepped: during a large version-3 assembly the strand serves another request and
+  the call is not cut), the docs (channel.h, upgrading.md, CHANGELOG), the gate, the squash. The join fix's
   map: the handshake already negotiates a wire range (channel.h:73-75, now 3..3; chosen at channel.cpp:337-343,
   stored in `Established::version`, read by nothing yet); the 28-byte header has no room and an unknown flag is
   refused (channel.cpp:482); the reader peeks the request id at header offset 20 (session.cpp:99-101);
@@ -693,6 +698,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-15: an old-wire join yields its strand a fragment at a time (Dannan, within the ruling below).** "Off the
+  read strand" is met with no new thread or executor: the session joins one piece per strand turn, so other requests
+  and reads run between pieces and each piece is progress. Why: a worker thread would need a new port and a hand-off
+  of the pieces' ownership, for no gain over yielding; a piece is a fragment, the cost the ruling sets.
 
 - **2026-12-15: option A's mechanics (Dannan, within the coordinating session's decision below).** The restart rides
   as a trailing field after the summaries flag: a restart implies summaries, which are unreleased 0.16.0, so no new
