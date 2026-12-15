@@ -8,6 +8,7 @@
 #include "dannan/http/server.h"
 
 #include <algorithm>
+#include <array>
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/write.hpp>
@@ -29,14 +30,17 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "dannan/contract/exception.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
+#include "dannan/encoding/base.h"
 #include "dannan/http/caching.h"
 #include "dannan/http/carried_stream.h"
 #include "dannan/http/conditional.h"
 #include "dannan/http/head.h"
+#include "dannan/http/range.h"
 #include "dannan/listen/beast.h"
 
 namespace dannan::http {
@@ -759,8 +763,24 @@ struct Serving : std::enable_shared_from_this<Serving> {
   uint64_t of = 0;
   Representation what;
   ServeOptions options;
+  // The representation's length, and the answer's body's.
   uint64_t length = 0;
+  uint64_t size = 0;
+  // What the body is made of: bytes of the source, each run after what is written before it, and what ends them all. A whole
+  // answer is one run with neither.
+  struct Part {
+    std::string before;
+    uint64_t offset;
+    uint64_t end;
+  };
+  std::vector<Part> parts;
+  std::string ending;
+  // The part being read, and the next byte of it.
+  size_t part = 0;
   uint64_t offset = 0;
+  // What a 206 says of itself: its one range, or the type of its several.
+  std::string content_range;
+  std::string multipart;
   // Whether a read's answer is awaited, and the wait that ends it.
   bool reading = false;
   bool begun = false;
@@ -784,25 +804,85 @@ struct Serving : std::enable_shared_from_this<Serving> {
     }
     if (!what.source) return fail(contract::Fault::invalid, "the representation has no source");
     if (what.status == Status::ok && !proceeds()) return;
-    length = what.source->length();
+    length = size = what.source->length();
+    parts = {{{}, 0, length}};
+    if (method == Verb::get && what.status == Status::ok && !ranged()) return;
     if (method == Verb::head || length == 0) return begin({});
+    offset = parts.front().offset;
     read();
+  }
+
+  // Leaves the parts as the request's ranges have them, or whole where they are to be ignored; false when it has answered 416.
+  bool ranged() {
+    const auto& head = exchange->head();
+    if (options.most_ranges == 0 || head.count(bhttp::field::range) != 1 || !range_stands(head, what.validators, now())) return true;
+    const auto ranges = parse_ranges(head[bhttp::field::range], length, options.most_ranges);
+    if (!ranges) return true;
+    const auto of_length = "/" + std::to_string(length);
+    if (ranges->empty()) {
+      auto extra = vary();
+      extra.set(bhttp::field::content_range, "bytes *" + of_length);
+      refuse(Status::range_not_satisfiable, "there are no such bytes", extra);
+      return false;
+    }
+    const auto placed = [&](const ByteRange& range) {
+      return "bytes " + std::to_string(range.offset) + "-" + std::to_string(range.offset + range.length - 1) + of_length;
+    };
+    if (ranges->size() == 1) {
+      const auto& only = ranges->front();
+      parts = {{{}, only.offset, only.offset + only.length}};
+      size = only.length;
+      content_range = placed(only);
+      return true;
+    }
+    // Content-Encoding on an answer in parts would say that the parts' heads are encoded too.
+    auto* entropy = connection->shared->options.entropy;
+    if (!entropy || what.headers.count(bhttp::field::content_encoding) > 0) return true;
+    std::array<uint8_t, 16> drawn{};
+    try {
+      entropy->fill(drawn);
+    } catch (const std::exception& error) {
+      warn(std::string("no boundary could be drawn, so its ranges are answered whole: ") + error.what());
+      return true;
+    }
+    const auto boundary = encoding::hex(drawn);
+    const std::string type = what.media_type.empty() ? std::string(what.headers[bhttp::field::content_type]) : what.media_type;
+    multipart = "multipart/byteranges; boundary=" + boundary;
+    ending = "\r\n--" + boundary + "--\r\n";
+    size = ending.size();
+    parts.clear();
+    for (const auto& range : *ranges) {
+      auto before = (parts.empty() ? "--" : "\r\n--") + boundary + "\r\n" + (type.empty() ? "" : "Content-Type: " + type + "\r\n") +
+                    "Content-Range: " + placed(range) + "\r\n\r\n";
+      size += before.size() + range.length;
+      parts.push_back({std::move(before), range.offset, range.offset + range.length});
+    }
+    return true;
+  }
+
+  std::optional<std::chrono::system_clock::time_point> now() const {
+    const auto* wall = connection->shared->options.wall;
+    if (!wall) return std::nullopt;
+    return std::chrono::system_clock::time_point(std::chrono::milliseconds(wall->unix_ms()));
+  }
+
+  // The representation's Vary, which a refusal made from the request's fields has too.
+  Headers vary() const {
+    Headers out;
+    for (auto [field, end] = what.headers.equal_range(bhttp::field::vary); field != end; ++field) add_vary(out, field->value());
+    return out;
   }
 
   // Whether the request's preconditions let it be answered whole; else they have answered it.
   bool proceeds() {
-    std::optional<std::chrono::system_clock::time_point> now;
-    if (const auto* wall = connection->shared->options.wall) now = std::chrono::system_clock::time_point(std::chrono::milliseconds(wall->unix_ms()));
-    switch (evaluate(exchange->head(), what.validators, now)) {
+    switch (evaluate(exchange->head(), what.validators, now())) {
       case Precondition::proceed:
         return true;
       case Precondition::not_modified:
         not_modified();
         return false;
       case Precondition::failed:
-        Headers vary;
-        for (auto [field, end] = what.headers.equal_range(bhttp::field::vary); field != end; ++field) add_vary(vary, field->value());
-        refuse(Status::precondition_failed, "the resource is not as the request requires", vary);
+        refuse(Status::precondition_failed, "the resource is not as the request requires", vary());
         return false;
     }
     return true;
@@ -824,7 +904,7 @@ struct Serving : std::enable_shared_from_this<Serving> {
 
   void read() {
     reading = true;
-    const auto room = static_cast<size_t>(std::min<uint64_t>(std::max<size_t>(options.piece_bytes, 1), length - offset));
+    const auto room = static_cast<size_t>(std::min<uint64_t>(std::max<size_t>(options.piece_bytes, 1), parts[part].end - offset));
     if (options.read_deadline) {
       connection->time_read();
       late = contract::TimeWait::start(connection->executor(), connection->time, connection->time.now() + *options.read_deadline, [self = shared_from_this()] {
@@ -849,7 +929,15 @@ struct Serving : std::enable_shared_from_this<Serving> {
     if (got.value.empty()) return fail(contract::Fault::failed, "its source ended at " + std::to_string(offset) + " of " + std::to_string(length) + " bytes");
     if (got.value.size() > room)
       return fail(contract::Fault::failed, "its source gave " + std::to_string(got.value.size()) + " bytes where " + std::to_string(room) + " were asked");
+    const bool first = offset == parts[part].offset;
     offset += got.value.size();
+    if (first) got.value.insert(0, parts[part].before);
+    if (offset == parts[part].end) {
+      if (++part < parts.size())
+        offset = parts[part].offset;
+      else
+        got.value += ending;
+    }
     if (!begun) return begin(std::move(got.value));
     write(std::move(got.value));
   }
@@ -861,19 +949,23 @@ struct Serving : std::enable_shared_from_this<Serving> {
     if (!what.media_type.empty()) headers.set(bhttp::field::content_type, what.media_type);
     if (what.validators.etag) headers.set(bhttp::field::etag, (what.validators.weak ? "W/" : "") + *what.validators.etag);
     if (what.validators.last_modified) headers.set(bhttp::field::last_modified, http_date(*what.validators.last_modified));
-    if (what.status == Status::ok) headers.set(bhttp::field::accept_ranges, "bytes");
+    if (what.status == Status::ok && options.most_ranges > 0) headers.set(bhttp::field::accept_ranges, "bytes");
+    if (!content_range.empty()) headers.set(bhttp::field::content_range, content_range);
+    if (!multipart.empty()) headers.set(bhttp::field::content_type, multipart);
+    const bool partial = !content_range.empty() || !multipart.empty();
     options.always.put(headers);
-    connection->begin(of, what.status, std::move(headers), length, [self = shared_from_this(), first = std::move(first)](bool ok) mutable {
-      if (!ok) return;
-      if (first.empty()) return self->connection->end(self->of);
-      self->write(std::move(first));
-    });
+    connection->begin(of, partial ? Status::partial_content : what.status, std::move(headers), size,
+                      [self = shared_from_this(), first = std::move(first)](bool ok) mutable {
+                        if (!ok) return;
+                        if (first.empty()) return self->connection->end(self->of);
+                        self->write(std::move(first));
+                      });
   }
 
   void write(std::string piece) {
     connection->write(of, std::move(piece), [self = shared_from_this()](bool ok) {
       if (!ok || !self->live()) return;
-      if (self->offset == self->length) return self->connection->end(self->of);
+      if (self->part == self->parts.size()) return self->connection->end(self->of);
       self->read();
     });
   }

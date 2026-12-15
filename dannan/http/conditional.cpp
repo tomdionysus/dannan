@@ -218,6 +218,14 @@ Precondition detail::evaluate(const Request& request, const std::optional<Valida
   return Precondition::proceed;
 }
 
+bool detail::range_stands(const Request& request, const Validators& current, std::optional<Clock::time_point> now) {
+  if (request.count(bhttp::field::if_range) == 0) return true;
+  if (current.etag && !current.weak && request.count(bhttp::field::if_range) == 1 && detail::trimmed(request[bhttp::field::if_range]) == *current.etag)
+    return true;
+  const auto date = since(request, bhttp::field::if_range, now);
+  return date && current.last_modified && *date == std::chrono::floor<seconds>(*current.last_modified);
+}
+
 Precondition evaluate(const Request& request, const std::optional<Validators>& current, Clock::time_point now) {
   return detail::evaluate(request, current, std::optional(now));
 }

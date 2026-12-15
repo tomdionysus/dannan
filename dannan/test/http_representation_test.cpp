@@ -39,6 +39,7 @@
 #include "dannan/listen/listener.h"
 #include "dannan/listen/memory.h"
 #include "dannan/storage/file_system.h"
+#include "dannan/test/fixtures/crypto_fakes.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/stepped_time.h"
 
@@ -78,6 +79,7 @@ class ScriptedSource final : public BodySource {
     {
       std::lock_guard lock(_mutex);
       _rooms.push_back(room);
+      _offsets.push_back(offset);
     }
     _asked.notify_all();
     if (_script && _script(offset, room, executor, counted)) return;
@@ -87,6 +89,13 @@ class ScriptedSource final : public BodySource {
   std::vector<size_t> rooms() const {
     std::lock_guard lock(_mutex);
     return _rooms;
+  }
+  // Each read as where it began and where it was to stop.
+  std::vector<std::pair<uint64_t, uint64_t>> spans() const {
+    std::lock_guard lock(_mutex);
+    std::vector<std::pair<uint64_t, uint64_t>> out;
+    for (size_t i = 0; i < _rooms.size(); ++i) out.emplace_back(_offsets[i], _offsets[i] + _rooms[i]);
+    return out;
   }
   size_t reads() const { return rooms().size(); }
   bool await_reads(size_t at_least) const {
@@ -104,6 +113,7 @@ class ScriptedSource final : public BodySource {
   mutable std::mutex _mutex;
   mutable std::condition_variable _asked;
   std::vector<size_t> _rooms;
+  std::vector<uint64_t> _offsets;
 };
 
 // A script that answers the read at `at` with `answer`.
@@ -144,7 +154,7 @@ struct Serving {
   std::unique_ptr<listen::StreamListener> listener;
   std::unique_ptr<Server> server;
 
-  explicit Serving(Handler handler, RouteOptions bounds = {}, bool dated = true) {
+  explicit Serving(Handler handler, RouteOptions bounds = {}, bool dated = true, crypto::Entropy* entropy = nullptr) {
     Router router;
     for (const auto verb : {Verb::get, Verb::head, Verb::post}) router.add(verb, "/thing", handler, bounds);
     listen::ListenerConfig config;
@@ -154,12 +164,13 @@ struct Serving {
     ServerOptions options;
     options.time = &time;
     if (dated) options.wall = &wall;
+    options.entropy = entropy;
     server = std::make_unique<Server>(context.get_executor(), std::move(options), std::move(router), nullptr, status::ScopedLogger(sink, "http"));
     server->serve(*listener);
     for (int i = 0; i < 2; ++i) threads.emplace_back([this] { context.run(); });
   }
-  Serving(Representation what, ServeOptions options = {}, RouteOptions bounds = {}, bool dated = true)
-      : Serving(Handler([what, options](std::shared_ptr<Exchange> exchange) { exchange->serve(what, options); }), bounds, dated) {}
+  Serving(Representation what, ServeOptions options = {}, RouteOptions bounds = {}, bool dated = true, crypto::Entropy* entropy = nullptr)
+      : Serving(Handler([what, options](std::shared_ptr<Exchange> exchange) { exchange->serve(what, options); }), bounds, dated, entropy) {}
   ~Serving() {
     std::promise<void> stopped;
     server->stop([&] { stopped.set_value(); });
@@ -503,6 +514,275 @@ TEST(HttpRepresentation, AnOldDateIsJudgedByTheWallClockAndIgnoredWithoutOne) {
   Serving undated(what, {}, {}, false);
   EXPECT_EQ(ask(undated, "GET", old).response.result(), Status::ok);
   EXPECT_EQ(ask(undated, "GET", usual).response.result(), Status::not_modified);
+}
+
+// --- Ranges (D1's note, tests 3 to 10) -------------------------------------------------------
+
+using Spans = std::vector<std::pair<uint64_t, uint64_t>>;
+
+std::string range(const std::string& value) { return "Range: " + value + "\r\n"; }
+
+// Every byte one more than the last drawn, so that each boundary is known and no two are the same.
+class RisingEntropy final : public crypto::Entropy {
+ public:
+  void fill(std::span<uint8_t> out) override {
+    for (auto& byte : out) byte = _next++;
+  }
+
+ private:
+  uint8_t _next = 0;
+};
+const std::string first_boundary = "000102030405060708090a0b0c0d0e0f";
+const std::string second_boundary = "101112131415161718191a1b1c1d1e1f";
+
+class NoEntropy final : public crypto::Entropy {
+ public:
+  void fill(std::span<uint8_t>) override { throw std::runtime_error("the random generator failed"); }
+};
+
+TEST(HttpRepresentation, OneRangeIsAnswered206WithItAloneAndEveryFieldA200Has) {
+  const auto source = std::make_shared<ScriptedSource>(pattern(10000));
+  ServeOptions options;
+  Headers every;
+  every.set("Access-Control-Allow-Origin", "*");
+  options.always = every;
+  Serving serving(conditional(source), options);
+  Client client(serving);
+  const auto got = client.ask("GET", range("bytes=500-999"));
+  ASSERT_FALSE(got.error) << got.error.message();
+  EXPECT_EQ(got.response.result(), Status::partial_content);
+  EXPECT_EQ(got.response["Content-Range"], "bytes 500-999/10000");
+  EXPECT_EQ(got.response["Content-Length"], "500");
+  EXPECT_EQ(got.response.body(), pattern(10000).substr(500, 500));
+  EXPECT_EQ(source->spans(), (Spans{{500, 1000}}));
+  const auto whole = client.ask("GET");
+  EXPECT_EQ(whole.response.body(), pattern(10000));
+  for (const std::string name :
+       {"Content-Type", "ETag", "Last-Modified", "Cache-Control", "Content-Encoding", "Accept-Ranges", "Access-Control-Allow-Origin"}) {
+    EXPECT_EQ(got.response.count(name), 1u) << name;
+    EXPECT_EQ(got.response[name], whole.response[name]) << name;
+  }
+  EXPECT_EQ(got.response.count("Vary"), 2u);
+  EXPECT_EQ(whole.response.count("Content-Range"), 0u);
+}
+
+// The body is written out here by hand, so what is between the parts is held to the byte.
+TEST(HttpRepresentation, SeveralRangesAreAnsweredInPartsInTheOrderAsked) {
+  const auto source = std::make_shared<ScriptedSource>(pattern(10000));
+  RisingEntropy entropy;
+  auto what = of(source);
+  what.validators.etag = "\"v1\"";
+  Serving serving(what, {}, {}, true, &entropy);
+  const auto got = ask(serving, "GET", range("bytes=500-504,20000-,0-2,7-9,3-4"));
+  ASSERT_FALSE(got.error) << got.error.message();
+  EXPECT_EQ(got.response.result(), Status::partial_content);
+  EXPECT_EQ(got.response["Content-Type"], "multipart/byteranges; boundary=" + first_boundary);
+  EXPECT_EQ(got.response.count("Content-Range"), 0u);
+  EXPECT_EQ(got.response["ETag"], "\"v1\"");
+  const std::string body = "--" + first_boundary + "\r\nContent-Type: text/plain\r\nContent-Range: bytes 500-504/10000\r\n\r\n" +
+                           pattern(10000).substr(500, 5) + "\r\n--" + first_boundary +
+                           "\r\nContent-Type: text/plain\r\nContent-Range: bytes 0-4/10000\r\n\r\nabcde\r\n--" + first_boundary +
+                           "\r\nContent-Type: text/plain\r\nContent-Range: bytes 7-9/10000\r\n\r\nhij\r\n--" + first_boundary + "--\r\n";
+  EXPECT_EQ(got.response.body(), body);
+  EXPECT_EQ(got.response["Content-Length"], std::to_string(body.size()));
+  EXPECT_EQ(source->spans(), (Spans{{500, 505}, {0, 5}, {7, 10}}));
+}
+
+TEST(HttpRepresentation, APartHasTheTypeTheHeadersGiveOrNone) {
+  for (const std::string type : {"text/css", ""}) {
+    SCOPED_TRACE(type);
+    RisingEntropy entropy;
+    Representation what;
+    what.source = std::make_shared<ScriptedSource>("abcdef");
+    if (!type.empty()) what.headers.set("Content-Type", type);
+    const auto got = ask(Serving(what, {}, {}, true, &entropy), "GET", range("bytes=0-0,2-2"));
+    const std::string typed = type.empty() ? "" : "Content-Type: " + type + "\r\n";
+    EXPECT_EQ(got.response.body(), "--" + first_boundary + "\r\n" + typed + "Content-Range: bytes 0-0/6\r\n\r\na\r\n--" + first_boundary + "\r\n" + typed +
+                                       "Content-Range: bytes 2-2/6\r\n\r\nc\r\n--" + first_boundary + "--\r\n");
+  }
+}
+
+TEST(HttpRepresentation, NoByteOutsideTheRangesIsRead) {
+  struct Case {
+    size_t piece;
+    Spans spans;
+  };
+  for (const auto& each : {Case{4, {{10, 14}, {14, 18}, {18, 20}, {2, 5}}}, Case{10, {{10, 20}, {2, 5}}}, Case{1000, {{10, 20}, {2, 5}}}}) {
+    SCOPED_TRACE(each.piece);
+    const auto source = std::make_shared<ScriptedSource>(pattern(100));
+    RisingEntropy entropy;
+    ServeOptions options;
+    options.piece_bytes = each.piece;
+    const auto got = ask(Serving(of(source), options, {}, true, &entropy), "GET", range("bytes=10-19,2-4"));
+    ASSERT_FALSE(got.error) << got.error.message();
+    EXPECT_EQ(source->spans(), each.spans);
+    EXPECT_NE(got.response.body().find("\r\n\r\nklmnopqrst\r\n--"), std::string::npos) << got.response.body();
+    EXPECT_NE(got.response.body().find("\r\n\r\ncde\r\n--"), std::string::npos) << got.response.body();
+  }
+}
+
+TEST(HttpRepresentation, RangesThatCannotBeSatisfiedAreAnswered416WithTheLength) {
+  const auto source = std::make_shared<ScriptedSource>(pattern(10000));
+  ServeOptions options;
+  Headers every;
+  every.set("Access-Control-Allow-Origin", "*");
+  options.always = every;
+  Serving serving(conditional(source), options);
+  Client client(serving);
+  const auto got = client.ask("GET", range("bytes=10000-"));
+  ASSERT_FALSE(got.error) << got.error.message();
+  EXPECT_EQ(got.response.result(), Status::range_not_satisfiable);
+  EXPECT_EQ(got.response["Content-Range"], "bytes */10000");
+  EXPECT_EQ(got.response["Vary"], "Accept-Encoding, Accept");
+  EXPECT_EQ(got.response["Access-Control-Allow-Origin"], "*");
+  for (const std::string none : {"Content-Encoding", "Cache-Control", "ETag", "Last-Modified"}) EXPECT_EQ(got.response.count(none), 0u) << none;
+  EXPECT_EQ(source->reads(), 0u);
+  EXPECT_EQ(client.ask("GET").response.result(), Status::ok);
+  Serving empty(of(std::make_shared<ScriptedSource>("")));
+  EXPECT_EQ(ask(empty, "GET", range("bytes=0-0")).response["Content-Range"], "bytes */0");
+  const auto suffix = ask(empty, "GET", range("bytes=-5"));
+  EXPECT_EQ(suffix.response.result(), Status::ok);
+  EXPECT_EQ(suffix.response["Content-Length"], "0");
+}
+
+TEST(HttpRepresentation, ARangeIsOnlyForAGetThatWouldBe200) {
+  for (const std::string asked : {"bytes=0-0", "bytes=20000-"}) {
+    SCOPED_TRACE(asked);
+    Serving serving(of(std::make_shared<ScriptedSource>("abc")));
+    const auto head = ask(serving, "HEAD", range(asked));
+    EXPECT_EQ(head.response.result(), Status::ok);
+    EXPECT_EQ(head.response["Content-Length"], "3");
+    EXPECT_EQ(head.response.count("Content-Range"), 0u);
+    EXPECT_EQ(ask(serving, "POST", range(asked)).response.result(), Status::method_not_allowed);
+    auto what = of(std::make_shared<ScriptedSource>("gone"));
+    what.status = Status::not_found;
+    const auto missing = ask(Serving(what), "GET", range(asked));
+    EXPECT_EQ(missing.response.result(), Status::not_found);
+    EXPECT_EQ(missing.response.body(), "gone");
+  }
+}
+
+TEST(HttpRepresentation, ARangeThatIsSentTwiceOrIsNotOneIsAnsweredWhole) {
+  Serving serving(of(std::make_shared<ScriptedSource>("abc")));
+  for (const auto& fields : {range("bytes=0-0") + range("bytes=1-1"), range("bytes=x"), range("items=0-0")}) {
+    const auto got = ask(serving, "GET", fields);
+    EXPECT_EQ(got.response.result(), Status::ok) << fields;
+    EXPECT_EQ(got.response.body(), "abc") << fields;
+  }
+}
+
+TEST(HttpRepresentation, PreconditionsAreJudgedBeforeTheRange) {
+  Serving serving(conditional(std::make_shared<ScriptedSource>("abc")));
+  for (const std::string asked : {"bytes=0-0", "bytes=20000-"}) {
+    EXPECT_EQ(ask(serving, "GET", range(asked) + "If-None-Match: \"v1\"\r\n").response.result(), Status::not_modified) << asked;
+    EXPECT_EQ(ask(serving, "GET", range(asked) + "If-Match: \"v0\"\r\n").response.result(), Status::precondition_failed) << asked;
+  }
+  EXPECT_EQ(ask(serving, "GET", range("bytes=0-0") + "If-Match: \"v1\"\r\n").response.result(), Status::partial_content);
+}
+
+TEST(HttpRepresentation, IfRangeAllowsTheRangeOnlyForTheVeryVersionTheClientHas) {
+  const auto strong = conditional(std::make_shared<ScriptedSource>("abc"));
+  auto weak = strong;
+  weak.validators.weak = true;
+  auto bare = strong;
+  bare.validators = {};
+  const std::string time = "Sun, 06 Dec 2026 12:00:00 GMT";
+  struct Case {
+    const Representation& what;
+    std::vector<std::string> values;
+    bool partial;
+  };
+  for (const auto& each :
+       {Case{strong, {"\"v1\""}, true}, Case{strong, {"\"v0\""}, false}, Case{strong, {"W/\"v1\""}, false}, Case{strong, {"\"v1\", \"v0\""}, false},
+        Case{strong, {"*"}, false}, Case{strong, {"v1"}, false}, Case{strong, {"\"v1\"", "\"v1\""}, false}, Case{strong, {time}, true},
+        Case{strong, {time, time}, false}, Case{strong, {"Sun, 06 Dec 2026 11:59:59 GMT"}, false}, Case{strong, {"Sun, 06 Dec 2026 12:00:01 GMT"}, false},
+        Case{weak, {"\"v1\""}, false}, Case{weak, {"W/\"v1\""}, false}, Case{weak, {time}, true}, Case{bare, {"\"v1\""}, false}, Case{bare, {time}, false}}) {
+    std::string fields;
+    for (const auto& value : each.values) fields += "If-Range: " + value + "\r\n";
+    SCOPED_TRACE(fields);
+    Serving serving(each.what);
+    const auto got = ask(serving, "GET", range("bytes=1-1") + fields);
+    EXPECT_EQ(got.response.result(), each.partial ? Status::partial_content : Status::ok);
+    EXPECT_EQ(got.response.body(), each.partial ? "b" : "abc");
+    // A range that cannot be satisfied is not a 416 of a version the client does not have.
+    EXPECT_EQ(ask(serving, "GET", range("bytes=20000-") + fields).response.result(), each.partial ? Status::range_not_satisfiable : Status::ok);
+    EXPECT_EQ(ask(serving, "GET", fields).response.result(), Status::ok);
+  }
+  const std::string old = range("bytes=1-1") + "If-Range: Sunday, 06-Dec-26 12:00:00 GMT\r\n";
+  EXPECT_EQ(ask(Serving(strong), "GET", old).response.result(), Status::partial_content);
+  EXPECT_EQ(ask(Serving(strong, {}, {}, false), "GET", old).response.result(), Status::ok);
+}
+
+TEST(HttpRepresentation, EachAnswerInPartsHasABoundaryOfItsOwn) {
+  // The stored bytes hold the first answer's boundary, as of one who saw it and wrote it there.
+  const std::string stored = "a\r\n--" + first_boundary + "\r\nb";
+  RisingEntropy entropy;
+  Serving serving(of(std::make_shared<ScriptedSource>(stored)), {}, {}, true, &entropy);
+  const auto asked = range("bytes=0-" + std::to_string(stored.size() - 3) + ",-1");
+  EXPECT_EQ(ask(serving, "GET", asked).response["Content-Type"], "multipart/byteranges; boundary=" + first_boundary);
+  const auto got = ask(serving, "GET", asked);
+  EXPECT_EQ(got.response["Content-Type"], "multipart/byteranges; boundary=" + second_boundary);
+  const auto size = std::to_string(stored.size());
+  EXPECT_EQ(got.response.body(), "--" + second_boundary + "\r\nContent-Type: text/plain\r\nContent-Range: bytes 0-" + std::to_string(stored.size() - 3) + "/" +
+                                     size + "\r\n\r\n" + stored.substr(0, stored.size() - 2) + "\r\n--" + second_boundary +
+                                     "\r\nContent-Type: text/plain\r\nContent-Range: bytes " + std::to_string(stored.size() - 1) + "-" +
+                                     std::to_string(stored.size() - 1) + "/" + size + "\r\n\r\nb\r\n--" + second_boundary + "--\r\n");
+}
+
+TEST(HttpRepresentation, SeveralRangesAreAnsweredWholeWhereNoPartsCanBe) {
+  const auto several = range("bytes=0-0,2-2");
+  const auto plain = of(std::make_shared<ScriptedSource>("abc"));
+  auto encoded = plain;
+  encoded.headers.set("Content-Encoding", "gzip");
+  RisingEntropy entropy;
+  NoEntropy broken;
+  Serving none(plain);
+  Serving gzip(encoded, {}, {}, true, &entropy);
+  Serving failing(plain, {}, {}, true, &broken);
+  for (const auto* serving : {&none, &gzip, &failing}) {
+    const auto whole = ask(*serving, "GET", several);
+    ASSERT_FALSE(whole.error) << whole.error.message();
+    EXPECT_EQ(whole.response.result(), Status::ok);
+    EXPECT_EQ(whole.response.body(), "abc");
+    EXPECT_EQ(whole.response["Content-Type"], "text/plain");
+    EXPECT_EQ(ask(*serving, "GET", range("bytes=2-2")).response.body(), "c");
+    // Two that join are one.
+    EXPECT_EQ(ask(*serving, "GET", range("bytes=1-1,2-2")).response.body(), "bc");
+  }
+  EXPECT_EQ(failing.warned("no boundary could be drawn"), 1u) << failing.sink->text();
+}
+
+TEST(HttpRepresentation, ARequestForTooManyRangesOrTooManyBytesIsAnsweredWhole) {
+  RisingEntropy entropy;
+  ServeOptions options;
+  options.most_ranges = 2;
+  Serving two(of(std::make_shared<ScriptedSource>(pattern(10))), options, {}, true, &entropy);
+  EXPECT_EQ(ask(two, "GET", range("bytes=0-0,2-2")).response.result(), Status::partial_content);
+  EXPECT_EQ(ask(two, "GET", range("bytes=0-0,2-2,4-4")).response.result(), Status::ok);
+  EXPECT_EQ(ask(two, "GET", range("bytes=0-4,0-4")).response.result(), Status::partial_content);
+  EXPECT_EQ(ask(two, "GET", range("bytes=0-4,0-5")).response.body(), pattern(10));
+  options.most_ranges = 0;
+  Serving off(of(std::make_shared<ScriptedSource>("abc")), options, {}, true, &entropy);
+  for (const std::string asked : {"bytes=0-0", "bytes=20000-"}) {
+    const auto got = ask(off, "GET", range(asked));
+    EXPECT_EQ(got.response.result(), Status::ok) << asked;
+    EXPECT_EQ(got.response.count("Accept-Ranges"), 0u);
+  }
+}
+
+TEST(HttpRepresentation, AFaultInARangeIsAnsweredBeforeTheHeadAndClosesAfterIt) {
+  RisingEntropy entropy;
+  const auto asked = range("bytes=5-6,0-1");
+  Serving first(of(std::make_shared<ScriptedSource>(pattern(10), answering(5, Read::failure(Fault::failed, "broken")))), {}, {}, true, &entropy);
+  const auto refused = ask(first, "GET", asked);
+  ASSERT_FALSE(refused.error) << refused.error.message();
+  EXPECT_EQ(refused.response.result(), Status::internal_server_error);
+  EXPECT_EQ(refused.response.count("Content-Range"), 0u);
+  Serving second(of(std::make_shared<ScriptedSource>(pattern(10), answering(0, Read::failure(Fault::failed, "broken")))), {}, {}, true, &entropy);
+  const auto cut = ask(second, "GET", asked);
+  EXPECT_TRUE(cut.error);
+  EXPECT_EQ(cut.response.result(), Status::partial_content);
+  EXPECT_EQ(second.warned("the connection is closed"), 1u) << second.sink->text();
 }
 
 // RFC 9110 8.6: a handler's own 204 or 304 has no body and no length either, and the connection goes on.
