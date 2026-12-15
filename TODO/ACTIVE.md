@@ -53,7 +53,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. C: transact's fn is never called after done or the facade's destruction.
+  1. **C, in progress on `feature/fn-lifetime`** (from develop 8926159a): transact's fn is never called after done
+     or the facade's destruction. Found: the "after done" half already holds by construction (agreement.cpp
+     `compute()` runs once, only once every part answered, and give_up tells done without it); the gap is the
+     facade: a Together holds the Shared, so its fn ran after ~Registers. Written, unbuilt: `Registers::Life`
+     (a SharedMutex and `ended`), one per facade object; Together's `make()` runs fn under it held shared and,
+     where ended, throws so the transaction aborts, `told()` saying "the facade that began it was destroyed
+     before its function ran"; ~Registers, copy and move assignment end it, taking it whole (so a running fn
+     is waited for); a copy gets a fresh Life. Docs in registers.h (transact, the special members) and
+     agreement.h (fn at most once, never after done). **Next:** three tests at the end of
+     agree_registers_transaction_test.cpp (seeds 333-335), each seen red: (1) facade destroyed while its
+     transaction waits on a live LeftOver's lock, then the LeftOver aborted: fn never run, not committed, why
+     names the facade, a and b keep "old a"/"old b"; (2) a copy's transaction commits after the original is
+     destroyed; (3) fn never run after done: only b held (put(0, a, "old a") after the LeftOver), a 500 ms
+     deadline, through Agreement::transact directly (TxnPart at agreement.h:356), since a Registers make()
+     would index an empty part under the break; the break is agreement.cpp:3455 `if (failing) return
+     give_up();` losing its `return`. Then the suite, the guide line, CHANGELOG, gate, squash.
   2. The orphan notice and transaction notice fields, in one squash.
   3. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
   4. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
