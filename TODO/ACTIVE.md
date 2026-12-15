@@ -56,8 +56,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        carried `Content-Length: 0`.
      - D1, `feature/ranges` at ce764476 (build/wt-ranges; build/gate-ranges.log, the other claim `cond`): 226 tests, all 43 red.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
-     transaction, not a list of operations, since sets may share no node. Begun: `feature/forwarded-transact` (build/wt-progress), the code read, nothing
-     written. Next: its tests from the design, seen red, then the code. From the reading:
+     transaction, not a list of operations, since sets may share no node. Going, on `feature/forwarded-transact` (build/wt-progress): the steps as
+     data, `TxnStep` and the change each makes (`agree/txn_step.h`), with their tests; first build going (build/steps.log, claim `steps`). Next:
+     `Transacting` made to use them, then the message, the serving member, forwarding, `names()`. From the reading:
      - The closures that become steps are all in `Agreement::Transacting`: the lock's `lay`, `begin`'s, `decide`'s and `commit_at`'s commits,
        `abort_record`, `give_back`, `clear_record`, and the plain read in `read_passed`; beside them `check_part`'s guarded check and `forget_cleared`.
      - Four of them tell the owner something beside the outcome (`theirs`, `record_seen`, `proposed`, `raised`): a forwarded step's answer has to carry it.
