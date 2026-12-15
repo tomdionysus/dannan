@@ -180,9 +180,7 @@ std::vector<Name> get_guards(Reader& in, bool unguarded) {
   auto guards = get_names(in);
   if (guards.empty()) throw DecodeError("no guards written as a list of none");
   if (unguarded) throw DecodeError("a transfer or a fast accept is never guarded");
-  // A scan, not a set: a few names, and GCC 14 at -O3 warns falsely on ordering byte vectors in one.
-  for (auto each = guards.begin(); each != guards.end(); ++each)
-    if (std::find(guards.begin(), each, *each) != each) throw DecodeError("a guard named twice");
+  if (std::set<Name, NameBefore>(guards.begin(), guards.end()).size() != guards.size()) throw DecodeError("a guard named twice");
   return guards;
 }
 
