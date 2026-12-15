@@ -50,7 +50,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. B on this branch, committed but not built: the window code (release, retire, retire_departed, note_all,
+  1. B on this branch (develop 2480f1dd merged, f92d3033). First build 2026-12-15 on a build machine (two are down;
+     build/gate-c.sh syncs ./ to the third's guard tree): one compile error, a Refusal missing its last two fields in
+     agree_registers_test.cpp:2745, fixed (uncommitted); the rebuild and whole suite are running (claim "gate-c").
+     Committed before then, not built: the window code (release, retire, retire_departed, note_all,
      issuers, format 3, decode_count, released), the proposer reds (CallDeadline.NothingOfAChangeIsSentAfterItsDone,
      AReservationUsedByAChangeToldUnknownIsNotUsedAgain), the DoneGuarantee tests, the docs (change()/transact()
      guarantee, Context::retire, upgrading.md, CHANGELOG). Next: build on the cluster, fix, see each red against its
