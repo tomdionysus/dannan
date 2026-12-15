@@ -4,6 +4,24 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Guards across several slots, the stamp floor and the forget floor, in 0.16.0 (2026-12-15)
+
+One squash onto develop, df8e2ae1, from feature/multi-slot-guards. A transaction may guard names in any slots. With every guard in the
+first part, the commit keeps its one round; otherwise every guard is checked in a round before it. Each acceptor keeps two floors
+in a slot's record, which only rise: `SlotState::stamp_floor`, above which a later commit in the slot is stamped, and
+`SlotState::forget_floor`, the highest `changed_at` of a name forgotten there, so a name written and forgotten is told from one never written.
+A store says it keeps both by `AcceptorStore::keeps_stamp_floor()` (default: no), and `Agreement::stamps_advert()` is published only then.
+An intent records the version it was laid over (format 2), so of two transactions that guard each other's writes one commits. The
+adverts are read through `Core::published` and `Core::capable` alone, which read nothing once the Agreement has gone. Docs:
+CHANGELOG, LLMS.yaml, guide/transactions.md, upgrading.md.
+
+Red checks: the stamp floor's ten broken copies and the 24 of the guards and the forget floor, each failing a test. Tests rewritten for the new
+rules, none deleted: AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused, now AGuardNamingOneOfItsPartsNamesOrAnotherGuardsIsRefused;
+AGuardInAnotherSlotOrOnTheNameIsRefused, now AChangesGuardInAnotherSlotOrAnyOnItsNameIsRefused; and Snapshots.ACommitIsAboveWhatItsFunctionReadAfter,
+which keeps every assertion and gains one. The first gate failed (dannan_tests 139), at a retry that read its node's roster after the node
+had gone: Agreement.ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts fails without the mend. Gate on a build machine, at 2e7c2753:
+build 0, dannan_tests 2448/2448, docs 0; ci.sh check 0. What landed differs from that only by 87bf0870, one node test and a comment.
+
 ## The whole-bounds hook told before the client sees the end, in 0.16.0 (2026-12-15)
 
 One squash onto develop, 7ff06678, from feature/cut-counted. `RouteOptions::total_passed` was told after the connection was cut, so a

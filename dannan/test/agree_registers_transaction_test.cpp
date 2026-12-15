@@ -343,7 +343,7 @@ TEST(RegistersTxn, WhatCannotBeReadIsToldAtOnceAndLeft) {
   Bench t(310);
   LeftOver left(t, TxnState::gone);
   auto later = left.lock("old a");
-  later.at(5) = 2;
+  later.at(5) = 3;
   t.put(0, a, later);
   t.put(home, record_name(left.id), Bytes{99, 1, 2});
   auto registers = t.on(2);
@@ -603,7 +603,7 @@ TEST(RegistersTxn, AChangeUnderALockLaidSinceIsNotAppliedAgain) {
     ASSERT_TRUE(taken(1));
     ASSERT_FALSE(out) << "its answers were not lost";
     auto lock = encode_intent(Intent{id, home, bytes("+")});
-    if (!readable) lock.at(5) = 2;
+    if (!readable) lock.at(5) = 3;
     t.put(0, a, lock, 1);
     ASSERT_FALSE(out);
     t.cluster.unblock_all();

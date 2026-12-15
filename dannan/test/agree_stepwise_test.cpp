@@ -17,6 +17,7 @@
 
 #include "dannan/agree/agreement.h"
 #include "dannan/agree/transaction.h"
+#include "dannan/agree/wire.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 
 namespace dannan::agree {
@@ -128,6 +129,17 @@ struct Step {
     EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
     return to;
   }
+  // The hosted system's own change of its row in `slot`, by node `at`, asking for the slot's stamp floor or raising it.
+  Outcome row(size_t at, Slot slot, uint8_t value, std::optional<uint64_t> raise) {
+    std::optional<Outcome> out;
+    cluster.agreement(at).change(
+        Cluster::space, slot, {Name{'r', 'o', 'w'}}, cluster.genesis().nodes, Cluster::genesis_version,
+        [value](std::span<const std::optional<Bytes>>) { return Changed{{Bytes{value}}, {}, {}, false}; }, {}, 5000ms, world.io.get_executor(),
+        [&](Outcome o) { out = std::move(o); }, raise);
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? *out : Outcome{};
+  }
   struct Finished {
     std::optional<TxnState> state;
     Outcome out;
@@ -179,6 +191,219 @@ TEST(Stepwise, ACommitResolvesEverySlotByItsStampAndClearsTheRecord) {
   EXPECT_EQ(resolved, "");
   EXPECT_EQ(t.slots(txn->id(), TxnState::committed, out.commit_stamp), (std::vector<Slot>{0, 1, 3}));
   EXPECT_FALSE(t.record(txn->id()));
+}
+
+// A system that lays its own intents: its lock's change is told the floor, and its resolving change raises it, so
+// the second to write a row commits above the first, though its node's clock and `after` know nothing of it.
+TEST(Stepwise, ALockIsToldTheStampOfTheTransactionThatResolvedTheRowBefore) {
+  Step t(512);
+  const auto first = t.begin().first;
+  ASSERT_TRUE(first);
+  const auto locked = t.row(0, 0, 1, 0);
+  ASSERT_TRUE(locked.stamp_floor);
+  EXPECT_EQ(*locked.stamp_floor, 0u);
+  const auto committed = t.commit(*first, {0}, t.resolver(), 5'000'000).first;
+  ASSERT_TRUE(committed.committed) << committed.why;
+  t.row(0, 0, 2, committed.commit_stamp);
+
+  t.asked.clear();
+  const auto second = t.begin().first;
+  ASSERT_TRUE(second);
+  const auto told = t.row(1, 0, 3, 0);
+  ASSERT_TRUE(told.stamp_floor);
+  EXPECT_GE(*told.stamp_floor, committed.commit_stamp);
+  const auto later = t.commit(*second, {0}, t.resolver(), *told.stamp_floor).first;
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, committed.commit_stamp);
+}
+
+// The same on one round, the fast path's, for both the raise and the question; and nothing told where nothing was asked.
+TEST(Stepwise, TheFastPathRaisesAndTellsTheFloorToo) {
+  Step t(513);
+  EXPECT_FALSE(t.row(0, 0, 1, std::nullopt).stamp_floor);
+  const auto raised = t.row(0, 0, 2, 7'000'000);
+  EXPECT_TRUE(raised.fast);
+  const auto told = t.row(0, 0, 3, 0);
+  EXPECT_TRUE(told.fast);
+  ASSERT_TRUE(told.stamp_floor);
+  EXPECT_EQ(*told.stamp_floor, 7'000'000u);
+  EXPECT_EQ(t.row(1, 0, 4, 0).stamp_floor, 7'000'000u);
+}
+
+// And of a row changed by a delta, with no value sent.
+TEST(Stepwise, ADeltaChangeRaisesTheFloorAndIsToldIt) {
+  Step t(515);
+  t.row(0, 0, 1, std::nullopt);
+  const auto delta = [&](uint8_t value, uint64_t raise) {
+    std::optional<Outcome> out;
+    t.cluster.agreement(1).change_deltas(
+        Cluster::space, 0, {Name{'r', 'o', 'w'}}, t.cluster.genesis().nodes, Cluster::genesis_version,
+        [value](std::span<const Base>) { return Deltas{{Bytes{value}}, {}, false}; }, 5000ms, t.world.io.get_executor(), [&](Outcome o) { out = std::move(o); },
+        raise);
+    t.world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? out->stamp_floor : std::nullopt;
+  };
+  EXPECT_EQ(delta(2, 7'000'000), 7'000'000u);
+  EXPECT_EQ(delta(3, 0), 7'000'000u);
+}
+
+TEST(Stepwise, NoFloorIsToldWhileAReplicasStoreKeepsNone) {
+  Step t(514);
+  t.cluster.withdraw_advert(2, Agreement::stamps_advert(Cluster::space));
+  EXPECT_FALSE(t.row(0, 0, 1, 7'000'000).stamp_floor);
+}
+
+// A floor goes with its slot. Four nodes, the first three the genesis set; slot 0's floor is `floor`, if not zero.
+struct FloorMove {
+  static constexpr uint64_t floor = 7'000'000;
+  World world{516};
+  Cluster cluster{world, 4, NetworkFaults{}, true, 3};
+  ReplicaSet to = ReplicaSet::of(cluster.ids({0, 1, 3}), Cluster::genesis_version + 1);
+  std::string advert = Agreement::stamps_advert(Cluster::space);
+
+  std::optional<Outcome> out;
+  size_t asked = 0;
+  // The last call's answer alone: one of a call whose node died says nothing of it.
+  std::function<void(Outcome)> done() {
+    out.reset();
+    return [this, mine = ++asked](Outcome o) {
+      if (mine == asked) out = std::move(o);
+    };
+  }
+  Outcome ended() {
+    world.run_until([&] { return out.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out);
+    return out ? *out : Outcome{};
+  }
+  Outcome write(size_t at, std::optional<uint64_t> raise) { return write(at, raise, cluster.genesis()); }
+  Outcome write(size_t at, std::optional<uint64_t> raise, const ReplicaSet& set) {
+    cluster.agreement(at).change(
+        Cluster::space, 0, {Name{'r', 'o', 'w'}}, set.nodes, set.version,
+        [](std::span<const std::optional<Bytes>>) { return Changed{{Bytes{1}}, {}, {}, false}; }, {}, 5000ms, world.io.get_executor(), done(), raise);
+    return ended();
+  }
+  void begin_move(size_t at) {
+    cluster.agreement(at).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, to.nodes, to.version, 5000ms, world.io.get_executor(),
+                                   done());
+  }
+  Outcome move(size_t at) {
+    begin_move(at);
+    return ended();
+  }
+  uint64_t floor_at(size_t i) { return cluster.store(i).slot(0).value_or(SlotState{}).stamp_floor; }
+  bool answered(size_t by, net::MessageType type) const {
+    return std::any_of(cluster.crossed.begin(), cluster.crossed.end(), [&](const auto& each) { return each.to == by && each.type == type; });
+  }
+  // Whether `by` has answered an accept that it took.
+  bool accept_taken(size_t by) const {
+    return std::any_of(cluster.crossed.begin(), cluster.crossed.end(), [&](const auto& each) {
+      if (each.to != by || each.type != net::message::agree_accept) return false;
+      const auto answer = decode_accept_answer(each.answer);
+      return !answer.refused && answer.need_whole.empty();
+    });
+  }
+};
+
+TEST(StampFloorMove, RefusedToAJoiningNodeWhoseStoreKeepsNoneWhileTheFloorIsInUse) {
+  FloorMove m;
+  ASSERT_TRUE(m.write(0, FloorMove::floor).committed);
+  m.cluster.withdraw_advert(3, m.advert);
+  const auto refused = m.move(0);
+  EXPECT_FALSE(refused.committed);
+  EXPECT_NE(refused.why.find(to_string(m.cluster.id(3))), std::string::npos) << refused.why;
+  // Nothing of it was sent on: the old set goes on, its floor with it.
+  const auto after = m.write(1, 0);
+  EXPECT_TRUE(after.committed) << after.why;
+  EXPECT_EQ(after.stamp_floor, FloorMove::floor);
+}
+
+TEST(StampFloorMove, MadeToAnyNodeWhileNoTransactionHasUsedTheSlot) {
+  FloorMove m;
+  ASSERT_TRUE(m.write(0, std::nullopt).committed);
+  m.cluster.withdraw_advert(3, m.advert);
+  m.cluster.recording = true;
+  const auto moved = m.move(0);
+  EXPECT_TRUE(moved.committed) << moved.why;
+  // And that node, which may be of a build that refuses the field, is not sent it: an acceptor asked tells its floor.
+  // The move is committed without its answer, which is waited for: the one that took it, as no other tells a floor.
+  m.world.run_until([&] { return m.accept_taken(3); }, 2'000'000);
+  ASSERT_TRUE(m.accept_taken(3));
+  size_t told = 0;
+  for (const auto& crossed : m.cluster.crossed) {
+    if (crossed.type != net::message::agree_accept) continue;
+    const auto floor = decode_accept_answer(crossed.answer).stamp_floor;
+    if (crossed.to == 3) {
+      EXPECT_FALSE(floor);
+    }
+    if (floor) ++told;
+  }
+  EXPECT_GT(told, 0u);
+}
+
+// The node replaced is the one that cannot keep it: the floor still reaches the node that joins.
+TEST(StampFloorMove, CarriedThoughANodeOfTheOldSetKeepsNone) {
+  FloorMove m;
+  ASSERT_TRUE(m.write(0, FloorMove::floor).committed);
+  m.cluster.withdraw_advert(2, m.advert);
+  m.cluster.recording = true;
+  const auto moved = m.move(0);
+  ASSERT_TRUE(moved.committed) << moved.why;
+  // Nor is it sent the field in the prepare.
+  m.world.run_until([&] { return m.answered(2, net::message::agree_prepare); }, 2'000'000);
+  ASSERT_TRUE(m.answered(2, net::message::agree_prepare));
+  for (const auto& crossed : m.cluster.crossed)
+    if (crossed.to == 2 && crossed.type == net::message::agree_prepare) {
+      EXPECT_FALSE(decode_prepare_answer(crossed.answer).stamp_floor);
+    }
+  m.world.run_until([&] { return m.floor_at(3) == FloorMove::floor; }, 2'000'000);
+  EXPECT_EQ(m.floor_at(3), FloorMove::floor);
+}
+
+// Every forget raises a forget floor with nobody asking for one, so it refuses no move; it goes along where the node keeps it.
+TEST(StampFloorMove, AForgetFloorIsCarriedAndRefusesNoMove) {
+  for (const bool keeps : {true, false}) {
+    SCOPED_TRACE(keeps ? "the joining node keeps floors" : "it keeps none");
+    FloorMove m;
+    const Name name{'r', 'o', 'w'};
+    ASSERT_TRUE(m.write(0, std::nullopt).committed);
+    m.cluster.agreement(0).change(
+        Cluster::space, 0, {name}, m.cluster.genesis().nodes, Cluster::genesis_version,
+        [](std::span<const std::optional<Bytes>>) { return Changed{{std::nullopt}, {}, {}, false}; }, {}, 5000ms, m.world.io.get_executor(), m.done());
+    const auto cleared = m.ended();
+    ASSERT_TRUE(cleared.committed) << cleared.why;
+    m.cluster.agreement(0).forget(Cluster::space, 0, {name}, m.cluster.genesis().nodes, Cluster::genesis_version, 5000ms, m.world.io.get_executor(), m.done());
+    ASSERT_TRUE(m.ended().forgotten);
+    if (!keeps) m.cluster.withdraw_advert(3, m.advert);
+    m.cluster.recording = true;
+    const auto moved = m.move(0);
+    ASSERT_TRUE(moved.committed) << moved.why;
+    // The move commits without the joining node, whose settle may come before its accept and carries no floor: the accept is waited for.
+    m.world.run_until([&] { return m.accept_taken(3); }, 2'000'000);
+    ASSERT_TRUE(m.accept_taken(3));
+    const auto joined = [&] { return m.cluster.store(3).slot(0).value_or(SlotState{}); };
+    ASSERT_EQ(joined().served, m.to);
+    EXPECT_EQ(joined().forget_floor, keeps ? cleared.changed_at.at(0) : Ballot{});
+  }
+}
+
+// Taken by one node of the old set before its mover died, and the joining node taken back to an older build since:
+// finished all the same by the new set's first change, as nothing can use the slot until it is.
+TEST(StampFloorMove, OneAlreadyBegunIsFinishedWhateverTheJoiningNodeKeeps) {
+  FloorMove m;
+  ASSERT_TRUE(m.write(0, FloorMove::floor).committed);
+  m.cluster.holding = [](size_t from, size_t to, net::MessageType type) { return from == 1 && to != 1 && type == net::message::agree_accept; };
+  m.begin_move(1);
+  m.world.run_until([&] { return m.cluster.store(1).slot(0).value_or(SlotState{}).pending_from.has_value(); }, 4'000'000);
+  ASSERT_TRUE(m.cluster.store(1).slot(0)->pending_from);
+  m.cluster.crash(1);
+  m.cluster.holding = {};
+  m.cluster.restart(1);
+  m.cluster.crash(2);
+  m.cluster.withdraw_advert(3, m.advert);
+  const auto after = m.write(0, std::nullopt, m.to);
+  EXPECT_TRUE(after.committed) << after.why;
+  EXPECT_GE(after.finished, 1u);
 }
 
 TEST(Stepwise, AnAbortGivesEverySlotBack) {

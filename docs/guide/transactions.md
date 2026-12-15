@@ -87,9 +87,9 @@ dannan::agree::max_txn_parts slots.
 
 `Registers::change(name, guards, fn, ...)` and `Registers::transact(names, guards, fn, ...)` (0.16.0) commit
 only if every dannan::agree::Guard's name was last altered at the `changed_at` the guard names: a write that
-depends on what was read of other names, without writing them. A guard of zero is a name never written, so a
-phantom fails it; a clear is a change, and so is an abort that puts a name's kept value back, which gets a new
-`changed_at`.
+depends on what was read of other names, without writing them. A name that reads absent has a `changed_at` too, so
+a phantom fails its guard; a clear is a change, and so is an abort that puts a name's kept value back, which gets a
+new `changed_at`.
 
 The guarantee: **a guarded change is linearized before any change of a guard name that does not refuse it.**
 A guard is promised at the prepare, checked by the proposer at the majority, and checked again by every
@@ -97,18 +97,56 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
 
 - A failed guard is told `guard_failed`, with every guard's value and `changed_at` in `guard_values` and
   `guard_changed_at`, read strictly after the refusal (empty if that read failed): what to try again with.
+- Guard an absent name at the `changed_at` a strict read told for it, never at a zero of your own. A name cleared
+  long enough is forgotten, its `changed_at` with it; each slot keeps the highest it has forgotten, its **forget
+  floor**, and every absent name of the slot without a `changed_at` of its own reads as that (zero until one is
+  forgotten). So a name written, cleared and forgotten since it was read fails its guard. Forgetting another name of
+  the slot fails it too, once, with nothing of the guarded name altered: try again with what `guard_changed_at`
+  tells.
 - A guard's name locked by a live transaction fails at once, told `guard_held`: a name being written is not
   unchanged, as WATCH has it, and waiting could go round in a circle between two transactions. A holder already
-  decided is finished, and the guard judged on what it resolved to. Through the facade a holder past its lifetime
-  is aborted, as a lock on the changed name is, so an orphan fails a guard once (its abort is a change) and never
-  holds it; `Agreement::change` judges no holder expired.
-- Every guard is in the changed name's slot. In a transaction every guard is in one slot that holds one of its
-  names; that part goes first, since the commit round is the change of the record beside the first part. A
-  failing guard aborts the transaction, and every name keeps its value. A guard elsewhere, or naming a name of
-  the call, is refused with `std::invalid_argument`.
+  committed is finished, and the guard judged on what it wrote.
+- A lock says which version of the name it was laid over. Where that is the guarded one, and its transaction is
+  aborted, the name was never altered and the guard holds: an orphan, past its lifetime, is aborted and fails no guard.
+  `Agreement::change` judges no holder expired; the facade and a transaction do. A lock laid by 0.15, or while a
+  replica's store keeps no floors, does not say, and aborted it fails the guard once, as its abort is a change.
+- Of two transactions that each guard what the other writes, one commits: the older aborts the younger, whatever its
+  lifetime, and only once every guard of its own has been checked.
+- `change` takes guards in the changed name's slot. `transact` takes them in any slots, whether or not it writes
+  there, and with no names at all: it then commits if every guard held together, and writes nothing. A failing
+  guard aborts the transaction, and every name keeps its value. A guard naming a name of the call is refused with
+  `std::invalid_argument`.
+- Guards all in the slot of the transaction's record cost it no round: they are checked in its commit. In more slots, or
+  where a lock on one has to be aborted first, they are checked in one round before it, at the stamp it will commit at. Whoever changes a guard's name after that check
+  commits above the transaction; a snapshot that reads past the stamp in between has the checks made again at a
+  higher one, within the deadline.
 - A guarded change takes no fast path, and reserves none.
-- Every replica of the slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
+- One slot takes at most 4096 guards in a call, and a transaction may have that many in each of its slots. More are
+  refused with `std::invalid_argument`, naming the slot and both counts, before anything is sent.
+- Every replica of each guarded slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
   space does; otherwise the call is refused before anything is sent, so an older replica never ignores a guard.
+
+## The order of commit stamps
+
+A transaction commits above every transaction it follows (0.16.0): one whose name it overwrites or reads under
+its lock, and one that was guarded by a name it changes. So no snapshot holds the second without the first,
+whatever the two nodes' clocks say. Each slot keeps a **stamp floor**, one number that only rises: resolving a
+committed transaction raises it to that transaction's commit stamp in the same accept that writes the new
+values, a guarded transaction raises that of every slot it has a guard in, and every lock is told it.
+
+- A commit stamp may be higher than it need be, as a slot has one floor for all its names. It is never lower.
+- It needs every replica's store to keep the floor (`AcceptorStore::keeps_stamp_floor()`, published as
+  `Agreement::stamps_advert(space)`). While one does not, a guarded transaction is refused before anything is
+  sent, and any other commits without the floor, as in 0.15: pass `TxnChanged::after` there to commit above a
+  stamp you know of.
+- It moves with the slot. A slot whose floor is in use is not moved to a joining node whose store keeps none: the
+  transfer fails, naming the node, and is made once that node is upgraded. A slot no transaction has used moves
+  anywhere.
+- It orders transactions. A plain change has no stamp.
+- The forget floor (guards, above) is kept, told and moved with it, under the same advert. While a replica's store
+  keeps neither, an absent name with no `changed_at` of its own reads as zero, and a guard on it cannot tell that it
+  was written and forgotten. A move is never refused for a forget floor: one to a node whose store keeps none can
+  lose it.
 
 ## Told unknown, and applying once
 
@@ -151,7 +189,10 @@ A system that keeps its own rows takes the steps itself. `Agreement::txn_begin` 
 a dannan::agree::Agreement::Transaction. The system lays its intents where it stores its rows, each naming
 the transaction and its record's slot, and then calls `commit` or `abort` with every slot it laid one in. Its
 **resolver** is called for each slot, with the outcome and the commit stamp, and may be called again for a
-slot it has resolved. A row met with an intent in it is finished by `Agreement::txn_finish`, with the same
+slot it has resolved. For its commits to follow one another as a register's do (The order of commit stamps,
+above), the change that lays an intent passes `raise_stamp` 0 to `Agreement::change` or `change_deltas`, the
+highest `Outcome::stamp_floor` told goes to `commit` as `after`, and the change that resolves a committed intent
+passes the commit stamp. A row met with an intent in it is finished by `Agreement::txn_finish`, with the same
 resolver, on any node.
 
 A snapshot read at a stamp that meets an intent asks `Agreement::txn_state` with that stamp: a transaction
