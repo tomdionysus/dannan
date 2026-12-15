@@ -128,6 +128,17 @@ struct Step {
     EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
     return to;
   }
+  // The hosted system's own change of its row in `slot`, by node `at`, asking for the slot's stamp floor or raising it.
+  Outcome row(size_t at, Slot slot, uint8_t value, std::optional<uint64_t> raise) {
+    std::optional<Outcome> out;
+    cluster.agreement(at).change(
+        Cluster::space, slot, {Name{'r', 'o', 'w'}}, cluster.genesis().nodes, Cluster::genesis_version,
+        [value](std::span<const std::optional<Bytes>>) { return Changed{{Bytes{value}}, {}, {}, false}; }, {}, 5000ms, world.io.get_executor(),
+        [&](Outcome o) { out = std::move(o); }, raise);
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? *out : Outcome{};
+  }
   struct Finished {
     std::optional<TxnState> state;
     Outcome out;
@@ -179,6 +190,67 @@ TEST(Stepwise, ACommitResolvesEverySlotByItsStampAndClearsTheRecord) {
   EXPECT_EQ(resolved, "");
   EXPECT_EQ(t.slots(txn->id(), TxnState::committed, out.commit_stamp), (std::vector<Slot>{0, 1, 3}));
   EXPECT_FALSE(t.record(txn->id()));
+}
+
+// A system that lays its own intents: its lock's change is told the floor, and its resolving change raises it, so
+// the second to write a row commits above the first, though its node's clock and `after` know nothing of it.
+TEST(Stepwise, ALockIsToldTheStampOfTheTransactionThatResolvedTheRowBefore) {
+  Step t(512);
+  const auto first = t.begin().first;
+  ASSERT_TRUE(first);
+  const auto locked = t.row(0, 0, 1, 0);
+  ASSERT_TRUE(locked.stamp_floor);
+  EXPECT_EQ(*locked.stamp_floor, 0u);
+  const auto committed = t.commit(*first, {0}, t.resolver(), 5'000'000).first;
+  ASSERT_TRUE(committed.committed) << committed.why;
+  t.row(0, 0, 2, committed.commit_stamp);
+
+  t.asked.clear();
+  const auto second = t.begin().first;
+  ASSERT_TRUE(second);
+  const auto told = t.row(1, 0, 3, 0);
+  ASSERT_TRUE(told.stamp_floor);
+  EXPECT_GE(*told.stamp_floor, committed.commit_stamp);
+  const auto later = t.commit(*second, {0}, t.resolver(), *told.stamp_floor).first;
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, committed.commit_stamp);
+}
+
+// The same on one round, the fast path's, for both the raise and the question; and nothing told where nothing was asked.
+TEST(Stepwise, TheFastPathRaisesAndTellsTheFloorToo) {
+  Step t(513);
+  EXPECT_FALSE(t.row(0, 0, 1, std::nullopt).stamp_floor);
+  const auto raised = t.row(0, 0, 2, 7'000'000);
+  EXPECT_TRUE(raised.fast);
+  const auto told = t.row(0, 0, 3, 0);
+  EXPECT_TRUE(told.fast);
+  ASSERT_TRUE(told.stamp_floor);
+  EXPECT_EQ(*told.stamp_floor, 7'000'000u);
+  EXPECT_EQ(t.row(1, 0, 4, 0).stamp_floor, 7'000'000u);
+}
+
+// And of a row changed by a delta, with no value sent.
+TEST(Stepwise, ADeltaChangeRaisesTheFloorAndIsToldIt) {
+  Step t(515);
+  t.row(0, 0, 1, std::nullopt);
+  const auto delta = [&](uint8_t value, uint64_t raise) {
+    std::optional<Outcome> out;
+    t.cluster.agreement(1).change_deltas(
+        Cluster::space, 0, {Name{'r', 'o', 'w'}}, t.cluster.genesis().nodes, Cluster::genesis_version,
+        [value](std::span<const Base>) { return Deltas{{Bytes{value}}, {}, false}; }, 5000ms, t.world.io.get_executor(), [&](Outcome o) { out = std::move(o); },
+        raise);
+    t.world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? out->stamp_floor : std::nullopt;
+  };
+  EXPECT_EQ(delta(2, 7'000'000), 7'000'000u);
+  EXPECT_EQ(delta(3, 0), 7'000'000u);
+}
+
+TEST(Stepwise, NoFloorIsToldWhileAReplicasStoreKeepsNone) {
+  Step t(514);
+  t.cluster.withdraw_advert(2, Agreement::stamps_advert(Cluster::space));
+  EXPECT_FALSE(t.row(0, 0, 1, 7'000'000).stamp_floor);
 }
 
 TEST(Stepwise, AnAbortGivesEverySlotBack) {

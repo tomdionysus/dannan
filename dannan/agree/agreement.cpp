@@ -2070,16 +2070,11 @@ void check_slot(Slot slot, const Agreement::Table& table) {
 }  // namespace
 
 void Agreement::change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change,
-                       Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+                       Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done,
+                       std::optional<uint64_t> raise_stamp) {
   if (names.size() > 1) throw std::invalid_argument("a change names one register, and transact() changes several; a read may name several");
-  any_change(std::move(space), slot, std::move(names), std::move(replicas), version, std::move(change), std::move(reduce), deadline, std::move(executor),
-             std::move(done));
-}
-
-void Agreement::any_change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change,
-                           Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
   any_change_on(_core, std::move(space), slot, std::move(names), std::move(replicas), version, std::move(change), std::move(reduce), deadline,
-                std::move(executor), std::move(done));
+                std::move(executor), std::move(done), false, {}, raise_stamp);
 }
 
 void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
@@ -2247,20 +2242,20 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
 
 void Agreement::change(std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards, std::vector<identity::NodeId> replicas,
                        uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                       std::function<void(Outcome)> done) {
+                       std::function<void(Outcome)> done, std::optional<uint64_t> raise_stamp) {
   if (guards.empty())
     return this->change(std::move(space), slot, std::move(names), std::move(replicas), version, std::move(change), std::move(reduce), deadline,
-                        std::move(executor), std::move(done));
+                        std::move(executor), std::move(done), raise_stamp);
   if (names.size() > 1) throw std::invalid_argument("a change names one register, and transact() changes several; a read may name several");
   check_slot(slot, _core->table);
   guarded_on(_core, std::move(space), slot, std::move(names), std::move(guards), std::move(replicas), version, std::move(change), std::move(reduce), deadline,
-             std::move(executor), std::move(done));
+             std::move(executor), std::move(done), {}, {}, raise_stamp);
 }
 
 void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
                            std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                            asio::any_io_executor executor, std::function<void(Outcome)> done, std::function<std::optional<uint64_t>(const Intent&)> judge,
-                           net::Progress moving) {
+                           net::Progress moving, std::optional<uint64_t> raise) {
   std::set<Name, NameBefore> seen(names.begin(), names.end());
   for (const auto& guard : guards)
     if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names the change's name, or another guard's");
@@ -2278,11 +2273,13 @@ void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space,
   guarded->done = std::move(done);
   guarded->judge = std::move(judge);
   guarded->moving = std::move(moving);
+  guarded->raise = raise;
   asio::post(core->executor, [guarded] { guarded->start(); });
 }
 
 void Agreement::change_deltas(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version,
-                              DeltaChange change, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+                              DeltaChange change, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done,
+                              std::optional<uint64_t> raise_stamp) {
   check_slot(slot, _core->table);
   if (!change) throw std::invalid_argument("a value-less change needs its change");
   if (names.size() > 1) throw std::invalid_argument("a value-less change names one register");
@@ -2293,6 +2290,7 @@ void Agreement::change_deltas(std::string space, Slot slot, std::vector<Name> na
     return Attempt::deltas(set, slot, ballot, names, change, genesis, self);
   };
   auto run = std::make_shared<Run>(_core, std::move(space), slot, std::move(make), _core->time->now() + deadline, std::move(executor), std::move(done));
+  run->raise = raise_stamp;
   run->make_fast = [core = _core, key, set, slot, names, change]() -> std::optional<Attempt> {
     auto last = core->take_last(key);
     if (!last) return std::nullopt;

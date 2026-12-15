@@ -623,10 +623,16 @@ class DANNAN_API Agreement {
   /// which raises no acceptor's promise past an earlier change's.
   /// @param reduce how a majority's answers become each name's current value; empty: the
   ///   highest-ballot answer's.
+  /// @param raise_stamp for a system that lays a transaction's intents itself (txn_begin(), 0.16.0): the stamp the
+  ///   slot's floor is raised to as this commits, or 0 to be told it alone. The change that lays an intent passes 0,
+  ///   and the highest Outcome::stamp_floor told of any is passed to Transaction::commit() as `after`; the
+  ///   change that resolves one of a committed transaction passes its commit stamp. So a transaction commits above
+  ///   every one it follows. Nothing is raised or told unless every node of the set publishes stamps_advert().
   /// @throws std::invalid_argument for more than one name, as a change of several could be half taken:
   ///   transact() changes several together. A read may name several.
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,
-              std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+              std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+              std::optional<uint64_t> raise_stamp = std::nullopt);
   /// change(), guarded (0.16.0): it commits only if every guard's name was last altered at the guard's
   /// ballot (Guard; a zero ballot: never written, so a write fails it, and a clear is a change). The
   /// guards are promised in the prepare and checked at its majority, and each acceptor refuses the
@@ -647,7 +653,8 @@ class DANNAN_API Agreement {
   ///   guard's name. Refused, before any prepare is sent, unless every node of the set publishes
   ///   guards_advert().
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards, std::vector<identity::NodeId> replicas, uint64_t version,
-              Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+              Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+              std::optional<uint64_t> raise_stamp = std::nullopt);
   /// A value-less change: `change` is given each name's base (ballot, summary, whether it holds a
   /// value, whether this node's own acceptor holds exactly it) and returns a delta per name, or
   /// declines. No value is fetched, built or sent: holders take the delta. It commits on a majority
@@ -657,8 +664,10 @@ class DANNAN_API Agreement {
   /// `change` is not shown values, so it cannot see a transaction's intent as one, and its delta would be
   /// applied to it. A hosted system that also transacts on such names must tell a lock by its summary, and
   /// decline.
+  /// @param raise_stamp as change()'s.
   void change_deltas(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, DeltaChange change,
-                     std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+                     std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+                     std::optional<uint64_t> raise_stamp = std::nullopt);
   /// A strict read: an identity change, so it returns only what a majority holds; a minority side is
   /// refused. Values in Outcome::values, one per name.
   void read(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Reduce reduce,
@@ -980,7 +989,7 @@ class DANNAN_API Agreement {
                         std::optional<uint64_t> now, bool early, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                         std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done, Resolver resolver = {});
 
-  // The core's own forms of the calls above, for work that must not hold the Agreement
+  // The core's own forms of the calls above, without change()'s one-name rule, for work that must not hold the Agreement
   // (recover()); and a read's identity change. `finish_moves`: an unfinished transfer from the
   // change's own set is finished too, as one to it always is. `moving`, here and below: noted as its calls
   // move, for an operation made for a forwarder. `raise`, here and below: the stamp the slot's floor is raised to,
@@ -994,7 +1003,8 @@ class DANNAN_API Agreement {
   static void guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
                          std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                          boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
-                         std::function<std::optional<uint64_t>(const Intent&)> judge = {}, net::Progress moving = {});
+                         std::function<std::optional<uint64_t>(const Intent&)> judge = {}, net::Progress moving = {},
+                         std::optional<uint64_t> raise = std::nullopt);
   // forget()'s and transact()'s. `only_absent`: declined where any name holds a value, for records, of which a
   // committed one must outlive its intents. transact_on() throws what its clock does at begin.
   static void forget_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
@@ -1032,10 +1042,6 @@ class DANNAN_API Agreement {
                       std::function<void(std::optional<Held>)> done);
   // Starts anti-entropy's rounds for a space just served.
   static void start_repair(const std::shared_ptr<Core>& core, const std::string& space, std::chrono::milliseconds interval);
-
-  // change() without its one-name rule: a read's identity change may name several.
-  void any_change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,
-                  std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
 
   // Shared with every change in flight, so none outlives what it uses.
   std::shared_ptr<Core> _core;
