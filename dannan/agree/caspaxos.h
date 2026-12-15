@@ -562,6 +562,12 @@ class DANNAN_API Attempt {
   /// laid over the guarded ballot, and that sees to it that its transaction never commits. Throws
   /// std::invalid_argument once answered, or for a name that is no guard's.
   void take_held(std::vector<Guard> held);
+  /// What last altered each name a change is given, in their order, as a guard on it would give it (Guard): the forget floor
+  /// for an absent name without a changed_at of its own, and none where no floor was asked for.
+  using Bases = std::vector<std::optional<Ballot>>;
+  /// Fills `bases` each time before this attempt runs its change, for a change that writes down what it was made on. Not for the
+  /// fast path, which has run its change already.
+  void tell_bases(std::shared_ptr<Bases> bases) { _told_bases = std::move(bases); }
   /// Raises the slot's stamp floor to `stamp` with the prepare and the accept, and asks for it and the forget
   /// floor (zero: asks alone); a transfer carries the highest its promisers hold to every node. Throws std::invalid_argument
   /// once answered.
@@ -681,6 +687,7 @@ class DANNAN_API Attempt {
   std::vector<Guard> _guards;
   std::vector<GuardState> _guard_states;
   std::vector<Guard> _held_guards;
+  std::shared_ptr<Bases> _told_bases;
   bool _guard_failed = false;
   bool _guard_intent = false;
   // Changed::stamp, of the change as this attempt made it.

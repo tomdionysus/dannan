@@ -992,21 +992,22 @@ class DANNAN_API Agreement {
   static std::shared_ptr<Core> open_core(const std::weak_ptr<Core>& held);
   // txn_finish() for a transaction too, which holds only the core; without `now`, whatever the expiry.
   // `early`: told once the names met are resolved, the rest going on within the deadline. No `met`: a
-  // sweep's, which found the record itself.
+  // sweep's, which found the record itself. `record_only`: the record is aborted if it may be, and nothing resolved.
   static void finish_on(const std::shared_ptr<Core>& core, std::string space, const Intent& intent, std::optional<TxnPart> met, Serving serving,
                         std::optional<uint64_t> now, bool early, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                        std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done, Resolver resolver = {});
+                        std::function<void(std::optional<TxnState>, TxnRecord, Outcome)> done, Resolver resolver = {}, bool record_only = false);
 
   // The core's own forms of the calls above, without change()'s one-name rule, for work that must not hold the Agreement
   // (recover()); and a read's identity change. `finish_moves`: an unfinished transfer from the
   // change's own set is finished too, as one to it always is. `moving`, here and below: noted as its calls
   // move, for an operation made for a forwarder. `raise`, here and below: the stamp the slot's floor is raised to,
   // zero to ask for it alone, where every replica's store keeps one; told in Outcome::stamp_floor. Empty: the
-  // floors are asked for all the same, for an absent name's changed_at, and the stamp's is not told.
+  // floors are asked for all the same, for an absent name's changed_at, and the stamp's is not told. `bases`, here
+  // and below: filled before each run of the change with what last altered each name; empty where a replica's store keeps no floors.
   static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                             std::function<void(Outcome)> done, bool finish_moves = false, net::Progress moving = {},
-                            std::optional<uint64_t> raise = std::nullopt);
+                            std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {});
   // change() with guards, which must be some, holding only the core: the facade's. `judge`: the stamp a guard
   // holder's expiry is judged at; none judges no holder expired.
   static void guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
@@ -1038,7 +1039,7 @@ class DANNAN_API Agreement {
   // may have been taken where it was; else it then ends there, its outcome unknown.
   static void change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
                               contract::TimePoint until, boost::asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done,
-                              uint32_t moves = 0, bool again = true, std::optional<uint64_t> raise = std::nullopt);
+                              uint32_t moves = 0, bool again = true, std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {});
   static Change identity_change();
   // A register operation forwarded here by a node outside its slot's set (0.16.0): the one call through
   // the peer-call port that is not a round's, and the table it names.
