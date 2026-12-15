@@ -431,6 +431,15 @@ TEST(TxnSteps, AStepAndItsAnswerArePassedOrRefusedAsTheForwardsAre) {
   ASSERT_NE(at, past.end());
   *at = 0x80;
   EXPECT_THROW(decode_step(past), net::DecodeError);
+  // Nor one that fits its field, and not a clock that counts nanoseconds.
+  EXPECT_THROW(decode_step(encode(late)), net::DecodeError);
+  ForwardMessage forward;
+  forward.space = "sim";
+  forward.set = late.set;
+  forward.op = RegisterOp::clear(bytes("a"));
+  EXPECT_NO_THROW(decode_forward(encode(forward)));
+  forward.deadline = std::chrono::milliseconds::max();
+  EXPECT_THROW(decode_forward(encode(forward)), net::DecodeError);
   auto unread = full_message(Kind::commit);
   auto broken = encode(unread);
   const auto record_bytes = encode_record(unread.step.decision);
