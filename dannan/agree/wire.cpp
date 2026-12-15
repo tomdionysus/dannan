@@ -7,6 +7,8 @@
 
 #include "dannan/agree/wire.h"
 
+#include <algorithm>
+#include <set>
 #include <stdexcept>
 
 namespace dannan::agree {
@@ -171,6 +173,17 @@ std::optional<Refusal> get_refusal(Reader& in) {
   return out;
 }
 
+// A plain prepare's or accept's trailing guard names: absent when unguarded, never written empty, never a
+// transfer's or a fast accept's, each distinct from the others.
+std::vector<Name> get_guards(Reader& in, bool unguarded) {
+  if (in.remaining() == 0) return {};
+  auto guards = get_names(in);
+  if (guards.empty()) throw DecodeError("no guards written as a list of none");
+  if (unguarded) throw DecodeError("a transfer or a fast accept is never guarded");
+  if (std::set<Name>(guards.begin(), guards.end()).size() != guards.size()) throw DecodeError("a guard named twice");
+  return guards;
+}
+
 void open(Reader& in) {
   const auto version = in.u8();
   if (version != message_version) throw DecodeError("an agreement message of version " + std::to_string(version));
@@ -189,6 +202,9 @@ net::Bytes encode(const PrepareMessage& message) {
   put(out, message.prepare.ballot);
   put_names(out, message.prepare.names);
   out.u8(message.prepare.values ? 1 : 0);
+  // Trailing, and only when guarded: an unguarded prepare is the bytes 0.15.0 wrote, and a 0.15.0 node refuses a
+  // guarded one as undecodable rather than take it unguarded.
+  if (!message.prepare.guards.empty()) put_names(out, message.prepare.guards);
   return out.take();
 }
 
@@ -233,6 +249,8 @@ net::Bytes encode(const AcceptMessage& message) {
   if (!accept.ancestry.empty() && accept.ancestry.size() != count) throw std::invalid_argument("an accept's ancestry names a different count");
   out.u8(accept.ancestry.empty() ? 0 : 1);
   for (const auto& each : accept.ancestry) put_ancestry(out, each);
+  // Trailing, and only when guarded, as the prepare's.
+  if (!accept.guards.empty()) put_names(out, accept.guards);
   return out.take();
 }
 
@@ -353,6 +371,15 @@ net::Bytes encode(const PrepareAnswer& answer) {
   put(out, answer.pending_from);
   put_names(out, answer.names);
   put_states(out, answer.states);
+  // Trailing, and only for a guarded prepare's: each guard's state, never its value.
+  if (!answer.guards.empty()) {
+    out.u32(static_cast<uint32_t>(answer.guards.size()));
+    for (const auto& guard : answer.guards) {
+      put(out, guard.accepted);
+      put(out, guard.changed_at);
+      out.u8(static_cast<uint8_t>((guard.has_value ? 1 : 0) | (guard.intent ? 2 : 0)));
+    }
+  }
   return out.take();
 }
 
@@ -381,6 +408,7 @@ PrepareMessage decode_prepare(std::span<const uint8_t> bytes) {
   const auto values = in.u8();
   if (values > 1) throw DecodeError("a prepare's values wanted is 0 or 1");
   out.prepare.values = values == 1;
+  out.prepare.guards = get_guards(in, out.prepare.to.has_value());
   in.finish();
   return out;
 }
@@ -431,6 +459,7 @@ AcceptMessage decode_accept(std::span<const uint8_t> bytes) {
   if (ancestry > 1) throw DecodeError("an accept's ancestry's presence is 0 or 1");
   if (ancestry)
     for (size_t i = 0; i < out.accept.names.size(); ++i) out.accept.ancestry.push_back(get_ancestry(in));
+  out.accept.guards = get_guards(in, out.accept.to || out.accept.fast_from);
   in.finish();
   return out;
 }
@@ -444,6 +473,21 @@ PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes) {
   out.pending_from = get_optional_set(in, "a pending set");
   out.names = get_names(in);
   out.states = get_states(in);
+  if (in.remaining() > 0) {
+    const auto count = in.u32();
+    if (count == 0 || count > max_names) throw DecodeError("the states of " + std::to_string(count) + " guards");
+    for (uint32_t i = 0; i < count; ++i) {
+      GuardState guard;
+      guard.accepted = get_ballot(in);
+      guard.changed_at = get_ballot(in);
+      const auto flags = in.u8();
+      if (flags > 3) throw DecodeError("a guard's flags are has-value and intent");
+      guard.has_value = (flags & 1) != 0;
+      guard.intent = (flags & 2) != 0;
+      if (guard.intent && !guard.has_value) throw DecodeError("an intent on a guard that holds no value");
+      out.guards.push_back(guard);
+    }
+  }
   in.finish();
   return out;
 }

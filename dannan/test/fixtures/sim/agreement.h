@@ -338,6 +338,9 @@ class Cluster {
          [done = std::move(done)](std::optional<net::Bytes> reply, agree::Unanswered why) { done(std::move(reply), why.why); });
   }
 
+  // Node `i`'s advert `key` withdrawn, as though it never published it: an older node's.
+  void withdraw_advert(size_t i, const std::string& key) { _adverts.erase({i, key}); }
+
   // Messages from `from` to `to` are lost until unblocked: a one-way partition.
   void block(size_t from, size_t to) { _blocked.insert({from, to}); }
   void unblock_all() { _blocked.clear(); }

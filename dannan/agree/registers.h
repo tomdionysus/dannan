@@ -151,6 +151,12 @@ class DANNAN_API Registers {
 
   /// Changes `name` by `fn` (Agreement::change), on the set that serves its slot.
   void change(Name name, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+  /// change() under `guards` (0.16.0), as Agreement::change() with guards: committed only if every guard's
+  /// name was last altered at its changed_at, and linearized before any change of a guard name that does not
+  /// refuse it. Every guard must be in the name's slot. None: change().
+  /// @throws std::invalid_argument for a guard in another slot, or naming `name` or another guard's name.
+  void change(Name name, std::vector<Guard> guards, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+              std::function<void(Outcome)> done);
   /// A strict read of `name`: only what a majority holds; a minority side is refused.
   void read(Name name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// Deletes `name` (Agreement::forget).
@@ -175,6 +181,13 @@ class DANNAN_API Registers {
   ///   A read through a facade is right before then too.
   /// @throws std::invalid_argument without a clock or a function.
   void transact(std::vector<Name> names, Change fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                std::function<void(Outcome)> done, std::function<void(std::string)> resolved = {});
+  /// transact() under `guards` (0.16.0), checked in the commit round: all in one slot, which must hold one of
+  /// `names` (its part goes first). A failing guard aborts the transaction, every name keeping its value, and
+  /// Outcome::guard_failed carries the guards' values. None: transact().
+  /// @throws std::invalid_argument as transact(), and for guards in two slots, in a slot none of `names` is in,
+  ///   or naming one of `names` or another guard's name.
+  void transact(std::vector<Name> names, std::vector<Guard> guards, Change fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                 std::function<void(Outcome)> done, std::function<void(std::string)> resolved = {});
 
   /// Founds the space (Agreement::found) and moves every slot onto `set`, under one deadline, so

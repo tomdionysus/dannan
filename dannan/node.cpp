@@ -1262,6 +1262,7 @@ status::TrafficTotals Node::traffic() const {
     out.in_bytes[i] = _traffic->in_bytes[i].load(std::memory_order_relaxed);
     out.out_bytes[i] = _traffic->out_bytes[i].load(std::memory_order_relaxed);
   }
+  out.retire_lingers_cut = _traffic->retire_lingers_cut.load(std::memory_order_relaxed);
   return out;
 }
 

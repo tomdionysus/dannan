@@ -4,6 +4,44 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The guarded change: a change that commits only while its guards are unchanged, in 0.16.0 (2026-12-15, squashed from feature/guarded-change)
+
+- Mimir's ask A, as accepted (design TODO/2026-12-13-0.16.0-design.md section 5). The core (caspaxos.h/.cpp,
+  wire.cpp): Guard, trailing `guards` on Prepare, Accept and PrepareAnswer, the acceptor's rules, guards_broken() at
+  the majority. Agreement: the guarded change() and guarded_on(), Outcome's four guard fields, guards_advert(space)
+  published in serve(), the gate before any prepare and again before the accept; struct Guarded, where a live intent
+  on a guard fails the call at once as guard_held, a decided one is finished first, and an expired one aborted
+  (guarded_on's `judge`; Registers passes its clock's judged_at()). transact with guards (TxnPart::guards, first part
+  only, decided in the commit round, TxnOutcome's guard fields). Registers change and transact with guards.
+- Also in the squash: 0ec28356 (the retire linger count through Node::traffic; upgrade notes).
+- Tests: AgreementGuard.* (12) and 2 AgreementWire; GuardedChange.* (10), GuardedTransaction.* (5),
+  GuardedRegisters.* (3). Docs: guide transactions.md ("Unchanged since it was read: guards"), CHANGELOG,
+  upgrading.md, the API reference in the headers.
+- Reds, each seen failing against its named break then green: ALiveIntentHoldsTheGuardToTheDeadline (Guarded passing
+  finish_on no stamp aborted a live holder), then renamed ALiveIntentFailsTheGuardAtOnceToldAsHeld against the old
+  wait (more than one attempt); AnExpiredIntentOnAGuardIsAbortedAsALockIs with the judge returning 0, now also
+  covering the orphan retry committing with the returned changed_at; InterleavingWithNoReaderCommitsBothTFirst
+  against an accept ignoring the guard's promise; InterleavingReadAtXAndYSeesTNew against the reader taking the
+  lowest ballot (that break fails all three); InterleavingReadAtYAndZSeesTOldAndTNeverCommits against the prepare not
+  raising the name's promise. Stepwise.OneIsEndedOnce segfaulted every time in the first full run (the commit round
+  read `parts[0]` of a stepwise Transaction, which has none): fixed by Transacting::guarded().
+- Gate on the cluster (Release, arm64): `Agreement*:Guarded*:AdminApi.*:Registers*:Txn*:Transaction*` 164 of 164;
+  full suite 2260 of 2260; docs gate clean; exports 1586, nothing outside the interface; check (header block 431
+  files, format 430). Accepted by the coordinating session before the full gate.
+
+## A stream's idle bound tested from its write's last progress (2026-12-15, develop 4b22a6f9)
+
+- Hosted run 49396580039 (TSan) hung in AdminApi.AStreamWhoseClientTakesNothingEndsAtItsIdle: the loopback buffers
+  took part of the write after the clock moved, so the idle bound ran from that progress (http/server.cpp:348, 378)
+  and one move of a bound told nothing. The code was right; the test assumed the bound ran from the write's start.
+- `move_until_told` moves a bound at a time and waits for the write to be told or its bound armed again
+  (SteppedTime::await_watched_or and nudge(), test fixture); `after` declared before the server.
+- Forced test AdminApi.AStreamsIdleRunsFromItsWritesLastProgress: red on the cluster under the old assumption (line 843,
+  told still -1 after one bound), green in `Agreement*:Guarded*:AdminApi.*:Registers*:Txn*:Transaction*` 164 of 164.
+- docs/guide/admin.md: what bounds a stream (the idle bound from the last progress, the credential's expiry, nothing
+  else; a writer bounds what a slow client holds by waiting for each write's ready).
+- Accepted by the coordinating session. Hosted run 49432650682, tsan included.
+
 ## Nothing is written after this end's retire notice; a retirement half-closes, in 0.16.0 (2026-12-14, squashed from feature/notify-after-retire)
 
 - Why: the audit after the retiring race (every writer once this end has retired). Real: notify after the notice;

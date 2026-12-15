@@ -163,6 +163,27 @@ struct DANNAN_API NameState {
   bool operator==(const NameState&) const = default;
 };
 
+/// A guard (0.16.0, Mimir's ask A): a name of the change's slot that must still have been last
+/// altered at `changed_at` when the change commits (zero: never written). A clear is a change. It holds
+/// no lock and is never written: the acceptors promise its name in the prepare and check that promise at
+/// the accept. A guarded change is linearized before any change of a guard name that does not refuse it.
+/// It may still reach a majority after such a change has committed, which only an observer that is not a
+/// linearizable read can see (names(), a commit notice, a store's own view).
+struct DANNAN_API Guard {
+  Name name;          ///< The guarded name.
+  Ballot changed_at;  ///< The ballot that last altered it, as the caller read it.
+  bool operator==(const Guard&) const = default;
+};
+
+/// What one acceptor holds of a guard name, as a guarded prepare's answer carries it: never its value.
+struct DANNAN_API GuardState {
+  Ballot accepted;         ///< The ballot its state was accepted at.
+  Ballot changed_at;       ///< The ballot that last altered it.
+  bool has_value = false;  ///< Whether a value is held.
+  bool intent = false;     ///< Whether that value is a transaction's intent (transaction.h).
+  bool operator==(const GuardState&) const = default;
+};
+
 // A plain change names `set`; a transfer names the set it moves from as `set`, and `to`.
 struct DANNAN_API Prepare {
   ReplicaSet set;
@@ -174,6 +195,9 @@ struct DANNAN_API Prepare {
   // Whether the answers carry values. Without, each carries whether it holds one and its
   // summary, and the proposer fetches what it needs.
   bool values = true;
+  /// A plain change's guard names (Guard), promised as `names` are and answered in
+  /// PrepareAnswer::guards. Distinct from `names` and from each other.
+  std::vector<Name> guards{};
 };
 
 // A refusal names why: a higher ballot to pass, or the set this acceptor serves the slot by
@@ -194,6 +218,8 @@ struct DANNAN_API PrepareAnswer {
   std::vector<Name> names;
   // One per name, in the request's order (a transfer's: in `names`' order), when promised.
   std::vector<NameState> states;
+  /// One per guard name of the prepare, in its order, when promised.
+  std::vector<GuardState> guards{};
 };
 
 struct DANNAN_API Accept {
@@ -228,6 +254,8 @@ struct DANNAN_API Accept {
   std::vector<Bytes> summaries{};
   // One per name, or none: each new value's ancestry, kept with it.
   std::vector<std::vector<Ballot>> ancestry{};
+  /// The prepare's guard names: refused where any is promised above the ballot. Nothing is kept for them.
+  std::vector<Name> guards{};
 };
 
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
@@ -257,6 +285,10 @@ struct DANNAN_API Settle {
 //
 // Every request must be above the floor, so a forgotten name behaves as though still
 // promised at the floor and no stale proposer brings a forgotten value back.
+//
+// A plain request with guards is given `held` for its names and then its guards, in order: a
+// prepare promises the guards as it does the names, and an accept is refused where a guard is
+// promised above its ballot, and keeps only its names.
 struct DANNAN_API Step {
   // None: refused, and nothing is to be kept.
   std::optional<Held> keep;
@@ -479,6 +511,18 @@ class DANNAN_API Attempt {
   void own(std::vector<std::pair<Ballot, Bytes>> earlier) { _own = std::move(earlier); }
   // Refused because an earlier accept of this change may be in the value found (own()).
   bool unknown() const noexcept { return _unknown; }
+  /// Guards the change (Guard): set before the prepare is sent, on a plain change of names. The
+  /// prepare and the accept carry their names; once a majority has promised, each guard's state is
+  /// its highest-ballot answer's, and the attempt is refused unless every one was last altered at the
+  /// guard's ballot and holds no intent. Throws std::invalid_argument for a transfer, for an
+  /// attempt already answered, or for a guard naming one of the names or another guard's name.
+  void guard(std::vector<Guard> guards);
+  /// Each guard's state as the majority that promised said it, once it has; in the guards' order.
+  const std::vector<GuardState>& guard_states() const noexcept { return _guard_states; }
+  /// Refused because a guard's name was altered since its ballot.
+  bool guard_failed() const noexcept { return _guard_failed; }
+  /// Refused because a guard's name holds a transaction's intent: finish it, then try again.
+  bool guard_intent() const noexcept { return _guard_intent; }
   // Asks for no values where it can: a change or a transfer, not yet prepared. Its answers then
   // say what is held, and once enough have promised the attempt is fetching until every base
   // that holds a value, and every answer the reduction asks for, is in. Returns whether it
@@ -579,6 +623,12 @@ class DANNAN_API Attempt {
   Reduce _reduce;
   ReplicaSet _genesis;
   std::vector<std::pair<Ballot, Bytes>> _own;
+  std::vector<Guard> _guards;
+  std::vector<GuardState> _guard_states;
+  bool _guard_failed = false;
+  bool _guard_intent = false;
+  // Once a majority has promised: refused, and true, where a guard does not hold.
+  bool guards_broken();
   Phase _phase = Phase::preparing;
   std::vector<identity::NodeId> _heard;
   std::vector<PrepareAnswer> _answers;  // per promise

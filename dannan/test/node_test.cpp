@@ -2860,6 +2860,9 @@ TEST(Node, ItsDialledAndAcceptedSessionsCountInOneInstance) {
   EXPECT_GT(a.traffic().in_bytes[control_class], 0u);
   b.stop();
   a.stop();
+  // Both ends retired and closed on each other's close: no linger was cut.
+  EXPECT_EQ(a.traffic().retire_lingers_cut, 0u);
+  EXPECT_EQ(b.traffic().retire_lingers_cut, 0u);
 }
 
 TEST(StateLock, ASecondNodeOnOneStatePathIsRefused) {

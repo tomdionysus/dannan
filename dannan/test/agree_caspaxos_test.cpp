@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "dannan/agree/caspaxos.h"
+#include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
 
 namespace dannan::agree {
@@ -49,6 +50,11 @@ struct Acceptors {
   ReplicaSet founders = genesis;
 
   static std::string key(const Name& name) { return std::string(name.begin(), name.end()); }
+  // A plain request's names, then its guards'.
+  static std::vector<Name> with_guards(std::vector<Name> names, const std::vector<Name>& guards) {
+    names.insert(names.end(), guards.begin(), guards.end());
+    return names;
+  }
   // The request's names, then, for a transfer, every other name held.
   Held load(const identity::NodeId& at, const std::vector<Name>& names, bool every) {
     Held out{slots[at], floor[at], {}, {}};
@@ -84,12 +90,12 @@ struct Acceptors {
     }
   }
   PrepareAnswer prepare(const identity::NodeId& at, const identity::NodeId& from, const Prepare& request) {
-    auto step = on_prepare(at, from, request, load(at, request.names, request.to.has_value()), founders);
+    auto step = on_prepare(at, from, request, load(at, with_guards(request.names, request.guards), request.to.has_value()), founders);
     if (step.keep) keep(at, *step.keep);
     return step.answer;
   }
   AcceptAnswer accept(const identity::NodeId& at, const identity::NodeId& from, const Accept& request) {
-    auto step = on_accept(at, from, request, load(at, request.names, request.to.has_value()), founders);
+    auto step = on_accept(at, from, request, load(at, with_guards(request.names, request.guards), request.to.has_value()), founders);
     if (step.keep) keep(at, *step.keep);
     return step.answer;
   }
@@ -2134,6 +2140,306 @@ TEST(AgreementWire, RefusesWhatItCannotTrust) {
   EXPECT_THROW(decode_seed_answer(many), net::DecodeError) << "more names lacked than a seed carries";
   // A fetch offset past the largest value.
   EXPECT_THROW(decode_fetch(encode(FetchMessage{"mimir", three, slot, bytes("k"), ballot(1, 1), max_value + 1, 0})), net::DecodeError);
+}
+
+// The guarded change (0.16.0, Mimir's ask A; TODO/2026-12-13-0.16.0-design.md section 5): a change that commits only
+// while each guard name is still last altered where the caller read it. The guards are promised at the prepare,
+// checked by the proposer at its majority and by each acceptor at the accept, and never kept.
+
+// An attempt of `names` at `b`, guarded, not yet driven.
+Attempt guarded(const ReplicaSet& set, Ballot b, std::vector<Name> names, Change change, std::vector<Guard> guards) {
+  Attempt attempt(set, slot, b, std::move(names), std::move(change), {}, genesis);
+  attempt.guard(std::move(guards));
+  return attempt;
+}
+
+const AcceptorState& state_of(Acceptors& acceptors, uint8_t at, const std::string& name) { return acceptors.held[node(at)][name]; }
+
+TEST(AgreementGuard, AnUnchangedGuardLetsTheChangeCommitAndIsNeverKept) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  auto attempt = guarded(three, ballot(2, 2), {bytes("k")}, put("x"), {Guard{bytes("g"), ballot(1, 1)}});
+  ASSERT_EQ(attempt.prepare().guards, std::vector<Name>{bytes("g")});
+  drive(acceptors, attempt, node(2));
+  ASSERT_EQ(attempt.phase(), Attempt::Phase::committed) << attempt.why();
+  EXPECT_FALSE(attempt.guard_failed());
+  ASSERT_EQ(attempt.guard_states().size(), 1u);
+  EXPECT_EQ(attempt.guard_states()[0], (GuardState{ballot(1, 1), ballot(1, 1), true, false}));
+  ASSERT_TRUE(attempt.accept());
+  EXPECT_EQ(attempt.accept()->guards, std::vector<Name>{bytes("g")});
+  // The guard name is promised at the guarded ballot and otherwise untouched: its value and ballots stay.
+  for (uint8_t at = 1; at <= 3; ++at) {
+    const auto g = state_of(acceptors, at, "g");
+    EXPECT_EQ(g.promised, ballot(2, 2));
+    EXPECT_EQ(g.accepted, ballot(1, 1));
+    EXPECT_EQ(g.changed_at, ballot(1, 1));
+    EXPECT_EQ(text(*g.value), "v");
+    EXPECT_EQ(text(*state_of(acceptors, at, "k").value), "x");
+  }
+}
+
+TEST(AgreementGuard, AStaleGuardIsRefusedWithItsStateAndNothingIsAccepted) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(run(acceptors, three, node(3), ballot(3, 3), {bytes("g")}, put("w")).phase(), Attempt::Phase::committed);
+  auto attempt = guarded(three, ballot(4, 2), {bytes("k")}, put("x"), {Guard{bytes("g"), ballot(1, 1)}});
+  drive(acceptors, attempt, node(2));
+  ASSERT_EQ(attempt.phase(), Attempt::Phase::refused);
+  EXPECT_TRUE(attempt.guard_failed());
+  EXPECT_FALSE(attempt.guard_intent());
+  EXPECT_FALSE(attempt.accept());
+  ASSERT_EQ(attempt.guard_states().size(), 1u);
+  EXPECT_EQ(attempt.guard_states()[0].changed_at, ballot(3, 3));
+  for (uint8_t at = 1; at <= 3; ++at) EXPECT_EQ(state_of(acceptors, at, "k").accepted, Ballot{});
+}
+
+// Zero: never written. A phantom fails it, as does a clear.
+TEST(AgreementGuard, AGuardOfNothingFailsOnceTheNameIsWrittenAndAgainOnceCleared) {
+  Acceptors acceptors;
+  auto absent = guarded(three, ballot(1, 1), {bytes("k")}, put("x"), {Guard{bytes("g"), Ballot{}}});
+  drive(acceptors, absent, node(1));
+  ASSERT_EQ(absent.phase(), Attempt::Phase::committed) << absent.why();
+  EXPECT_EQ(absent.guard_states()[0], GuardState{});
+  ASSERT_EQ(run(acceptors, three, node(2), ballot(2, 2), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  auto phantom = guarded(three, ballot(3, 1), {bytes("k")}, put("y"), {Guard{bytes("g"), Ballot{}}});
+  drive(acceptors, phantom, node(1));
+  EXPECT_TRUE(phantom.guard_failed());
+  const Change clear = [](std::span<const std::optional<Bytes>> current) { return Changed{std::vector<std::optional<Bytes>>(current.size()), {}}; };
+  ASSERT_EQ(run(acceptors, three, node(2), ballot(4, 2), {bytes("g")}, clear).phase(), Attempt::Phase::committed);
+  auto cleared = guarded(three, ballot(5, 1), {bytes("k")}, put("y"), {Guard{bytes("g"), ballot(2, 2)}});
+  drive(acceptors, cleared, node(1));
+  EXPECT_TRUE(cleared.guard_failed());
+  EXPECT_EQ(cleared.guard_states()[0].changed_at, ballot(4, 2));
+  EXPECT_FALSE(cleared.guard_states()[0].has_value);
+}
+
+// An accepted change of the guard name not yet known committed fails the guard: it may yet take effect.
+TEST(AgreementGuard, AHigherAcceptOfTheGuardNameFailsItThoughUncommitted) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  Attempt change(three, slot, ballot(2, 2), {bytes("g")}, put("w"), {}, genesis);
+  drive(acceptors, change, node(2), {}, {node(1)});
+  ASSERT_NE(change.phase(), Attempt::Phase::committed);
+  auto attempt = guarded(three, ballot(3, 3), {bytes("k")}, put("x"), {Guard{bytes("g"), ballot(1, 1)}});
+  drive(acceptors, attempt, node(3));
+  EXPECT_TRUE(attempt.guard_failed());
+  EXPECT_EQ(attempt.guard_states()[0].changed_at, ballot(2, 2));
+}
+
+// An intent on the guard name never counts as unchanged: the attempt is refused as held, for its caller to finish
+// the holder and look again.
+TEST(AgreementGuard, AnIntentOnTheGuardNameRefusesAsHeldNotAsFailed) {
+  Acceptors acceptors;
+  const auto intent = encode_intent(Intent{TxnId::of(7, node(1), node(101)), slot, bytes("v")});
+  const Change lock = [intent](std::span<const std::optional<Bytes>> current) {
+    return Changed{std::vector<std::optional<Bytes>>(current.size(), intent), {}};
+  };
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, lock).phase(), Attempt::Phase::committed);
+  auto attempt = guarded(three, ballot(2, 2), {bytes("k")}, put("x"), {Guard{bytes("g"), ballot(1, 1)}});
+  drive(acceptors, attempt, node(2));
+  ASSERT_EQ(attempt.phase(), Attempt::Phase::refused);
+  EXPECT_TRUE(attempt.guard_intent());
+  EXPECT_FALSE(attempt.guard_failed());
+  EXPECT_TRUE(attempt.guard_states()[0].intent);
+  EXPECT_FALSE(attempt.accept());
+}
+
+// The guard name's change prepared after this prepare and before its accept: every acceptor that promised it refuses
+// the accept, naming that promise, so the guarded change never commits after it.
+TEST(AgreementGuard, AGuardNamesChangePreparedBeforeTheAcceptRefusesIt) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  auto attempt = guarded(three, ballot(2, 2), {bytes("k")}, put("x"), {Guard{bytes("g"), ballot(1, 1)}});
+  std::optional<Accept> accept;
+  for (const auto& at : attempt.recipients())
+    if (auto next = attempt.on_prepare(at, acceptors.prepare(at, node(2), attempt.prepare()))) accept = next;
+  ASSERT_TRUE(accept);
+  ASSERT_EQ(run(acceptors, three, node(3), ballot(3, 3), {bytes("g")}, put("w")).phase(), Attempt::Phase::committed);
+  for (const auto& at : attempt.recipients()) {
+    const auto answer = acceptors.accept(at, node(2), *accept);
+    ASSERT_TRUE(answer.refused);
+    EXPECT_EQ(answer.refused->why, "a guard's name is promised above the ballot");
+    EXPECT_EQ(answer.refused->higher, ballot(3, 3));
+    attempt.on_accept(at, answer);
+  }
+  EXPECT_EQ(attempt.phase(), Attempt::Phase::refused);
+  const auto read = run(acceptors, three, node(1), ballot(4, 1), {bytes("k")}, identity_change());
+  EXPECT_FALSE(read.values()[0]);
+}
+
+// This accept first, then the guard name's change: both commit, the guarded change ordered first.
+TEST(AgreementGuard, AnAcceptBeforeTheGuardNamesChangeCommitsFirst) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  auto attempt = guarded(three, ballot(2, 2), {bytes("k")}, put("x"), {Guard{bytes("g"), ballot(1, 1)}});
+  drive(acceptors, attempt, node(2));
+  ASSERT_EQ(attempt.phase(), Attempt::Phase::committed);
+  ASSERT_EQ(run(acceptors, three, node(3), ballot(3, 3), {bytes("g")}, put("w")).phase(), Attempt::Phase::committed);
+  const auto read = run(acceptors, three, node(1), ballot(4, 1), {bytes("k"), bytes("g")}, identity_change());
+  EXPECT_EQ(text(*read.values()[0]), "x");
+  EXPECT_EQ(text(*read.values()[1]), "w");
+}
+
+// The coordinating session's interleaving, forced on held messages: T guarded on G, prepared at {x, y}, accepted at
+// x; G changed and committed at {x, y}; then T's accept reaches z, which never promised for G. Each variant was
+// shown red once against its named break (TODO/COMPLETED.md).
+struct Interleaving {
+  Acceptors acceptors;
+  Attempt t = guarded(three, ballot(5, 1), {bytes("t")}, put("new"), {Guard{bytes("g"), ballot(1, 1)}});
+  Accept accept;
+
+  Interleaving() {
+    EXPECT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, put("old")).phase(), Attempt::Phase::committed);
+    std::optional<Accept> made;
+    for (const uint8_t at : {uint8_t{1}, uint8_t{2}})
+      if (auto next = t.on_prepare(node(at), acceptors.prepare(node(at), node(1), t.prepare()))) made = next;
+    EXPECT_TRUE(made);
+    accept = *made;
+    t.on_accept(node(1), acceptors.accept(node(1), node(1), accept));
+    Attempt g(three, slot, ballot(6, 2), {bytes("g")}, put("new"), {}, genesis);
+    drive(acceptors, g, node(2), {node(1), node(2)}, {node(1), node(2)});
+    EXPECT_EQ(g.phase(), Attempt::Phase::committed);
+  }
+};
+
+// No reader: z takes T's accept, y refuses it for G's promise; both commit, T first. Break: an accept that ignores
+// the guard's promise.
+TEST(AgreementGuard, InterleavingWithNoReaderCommitsBothTFirst) {
+  Interleaving run_of;
+  const auto at_y = run_of.acceptors.accept(node(2), node(1), run_of.accept);
+  ASSERT_TRUE(at_y.refused);
+  EXPECT_EQ(at_y.refused->why, "a guard's name is promised above the ballot");
+  run_of.t.on_accept(node(2), at_y);
+  run_of.t.on_accept(node(3), run_of.acceptors.accept(node(3), node(1), run_of.accept));
+  EXPECT_EQ(run_of.t.phase(), Attempt::Phase::committed);
+  const auto read = run(run_of.acceptors, three, node(3), ballot(9, 3), {bytes("t"), bytes("g")}, identity_change());
+  EXPECT_EQ(text(*read.values()[0]), "new");
+  EXPECT_EQ(text(*read.values()[1]), "new");
+}
+
+// A reader of T at {x, y}, after G's change and before T's accept reaches z, adopts T@b: it sees T-new. Break: the
+// reader not adopting T@b.
+TEST(AgreementGuard, InterleavingReadAtXAndYSeesTNew) {
+  Interleaving run_of;
+  Attempt reader(three, slot, ballot(7, 3), {bytes("t")}, identity_change(), {}, genesis);
+  drive(run_of.acceptors, reader, node(3), {node(1), node(2)}, {node(1), node(2)});
+  ASSERT_EQ(reader.phase(), Attempt::Phase::committed);
+  ASSERT_TRUE(reader.values()[0]);
+  EXPECT_EQ(text(*reader.values()[0]), "new");
+}
+
+// A reader of T at {y, z} promises z above b before T's accept reaches it: it sees T-old, z refuses T@b, and T@b
+// never commits, not through a later proposer either. Break: the reader's prepare not raising z's promise.
+TEST(AgreementGuard, InterleavingReadAtYAndZSeesTOldAndTNeverCommits) {
+  Interleaving run_of;
+  Attempt reader(three, slot, ballot(7, 3), {bytes("t")}, identity_change(), {}, genesis);
+  std::optional<Accept> read_accept;
+  for (const uint8_t at : {uint8_t{2}, uint8_t{3}})
+    if (auto next = reader.on_prepare(node(at), run_of.acceptors.prepare(node(at), node(3), reader.prepare()))) read_accept = next;
+  ASSERT_TRUE(read_accept);
+  const auto at_z = run_of.acceptors.accept(node(3), node(1), run_of.accept);
+  EXPECT_TRUE(at_z.refused) << "z took T@b after promising the reader";
+  run_of.t.on_accept(node(3), at_z);
+  run_of.t.on_accept(node(2), run_of.acceptors.accept(node(2), node(1), run_of.accept));
+  EXPECT_NE(run_of.t.phase(), Attempt::Phase::committed);
+  for (const uint8_t at : {uint8_t{2}, uint8_t{3}}) reader.on_accept(node(at), run_of.acceptors.accept(node(at), node(3), *read_accept));
+  ASSERT_EQ(reader.phase(), Attempt::Phase::committed);
+  EXPECT_FALSE(reader.values()[0]);
+  for (const auto& majority : {std::vector<identity::NodeId>{node(1), node(2)}, {node(1), node(3)}, {node(2), node(3)}}) {
+    Attempt later(three, slot, ballot(20 + majority[0].bytes[15] + majority[1].bytes[15], 1), {bytes("t")}, identity_change(), {}, genesis);
+    drive(run_of.acceptors, later, node(1), majority, majority);
+    ASSERT_EQ(later.phase(), Attempt::Phase::committed);
+    EXPECT_FALSE(later.values()[0]);
+  }
+}
+
+TEST(AgreementGuard, GuardsAreAPlainChangesNamedOnceAndSetBeforeAnyAnswer) {
+  auto overlapping = Attempt(three, slot, ballot(1, 1), {bytes("k")}, put("x"), {}, genesis);
+  EXPECT_THROW(overlapping.guard({Guard{bytes("k"), Ballot{}}}), std::invalid_argument);
+  EXPECT_THROW(overlapping.guard({Guard{bytes("g"), Ballot{}}, Guard{bytes("g"), ballot(1, 1)}}), std::invalid_argument);
+  auto transfer = Attempt::transfer(three, ReplicaSet::of({node(1), node(2), node(3)}, 2), slot, ballot(1, 1));
+  EXPECT_THROW(transfer.guard({Guard{bytes("g"), Ballot{}}}), std::invalid_argument);
+  Acceptors acceptors;
+  auto answered = Attempt(three, slot, ballot(1, 1), {bytes("k")}, put("x"), {}, genesis);
+  answered.on_prepare(node(1), acceptors.prepare(node(1), node(1), answered.prepare()));
+  EXPECT_THROW(answered.guard({Guard{bytes("g"), Ballot{}}}), std::invalid_argument);
+  // An answer without one state per guard is not counted.
+  auto shaped = guarded(three, ballot(2, 1), {bytes("k")}, put("x"), {Guard{bytes("g"), Ballot{}}});
+  auto short_answer = acceptors.prepare(node(2), node(1), shaped.prepare());
+  short_answer.guards.clear();
+  shaped.on_prepare(node(2), short_answer);
+  shaped.on_prepare(node(3), acceptors.prepare(node(3), node(1), shaped.prepare()));
+  EXPECT_FALSE(shaped.accept());
+}
+
+TEST(AgreementGuard, AnAcceptorRefusesAGuardedTransferOrFastAccept) {
+  const Held none{{}, {}, {bytes("g")}, {AcceptorState{}}};
+  Prepare transfer{three, ReplicaSet::of({node(1), node(2), node(3)}, 2), slot, ballot(1, 1), {}, true, {bytes("g")}};
+  EXPECT_TRUE(on_prepare(node(1), node(1), transfer, Held{{}, {}, {}, {}}, genesis).answer.refused);
+  Accept fast{three, std::nullopt, slot, ballot(2, 1), {}, {}, {}, ballot(1, 1), std::nullopt};
+  fast.guards = {bytes("g")};
+  const auto refused = on_accept(node(1), node(1), fast, none, genesis);
+  ASSERT_TRUE(refused.answer.refused);
+  EXPECT_EQ(refused.answer.refused->why, "only a plain change's prepared accept is guarded");
+}
+
+// An unguarded prepare, accept and answer are the bytes 0.15.0 wrote; the guards trail them, and a 0.15.0 node,
+// which reads to the end (net/codec.h's finish()), refuses a guarded one rather than take it unguarded.
+TEST(AgreementWire, GuardsTrailAndAnUnguardedMessageIsUnchanged) {
+  Prepare prepare{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}};
+  const auto plain = encode(PrepareMessage{"mimir", prepare});
+  prepare.guards = {bytes("g"), bytes("h")};
+  const auto carried = encode(PrepareMessage{"mimir", prepare});
+  ASSERT_LT(plain.size(), carried.size());
+  EXPECT_TRUE(std::equal(plain.begin(), plain.end(), carried.begin()));
+  EXPECT_TRUE(decode_prepare(plain).prepare.guards.empty());
+  EXPECT_EQ(decode_prepare(carried).prepare.guards, prepare.guards);
+
+  Accept accept{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, std::nullopt, std::nullopt};
+  const auto plain_accept = encode(AcceptMessage{"mimir", accept});
+  accept.guards = {bytes("g")};
+  const auto carried_accept = encode(AcceptMessage{"mimir", accept});
+  EXPECT_TRUE(std::equal(plain_accept.begin(), plain_accept.end(), carried_accept.begin()));
+  EXPECT_TRUE(decode_accept(plain_accept).accept.guards.empty());
+  EXPECT_EQ(decode_accept(carried_accept).accept.guards, accept.guards);
+
+  PrepareAnswer answer{std::nullopt, three, std::nullopt, {}, {NameState{}}};
+  const auto plain_answer = encode(answer);
+  answer.guards = {GuardState{ballot(2, 2), ballot(1, 1), true, true}, GuardState{}};
+  const auto carried_answer = encode(answer);
+  EXPECT_TRUE(std::equal(plain_answer.begin(), plain_answer.end(), carried_answer.begin()));
+  EXPECT_TRUE(decode_prepare_answer(plain_answer).guards.empty());
+  EXPECT_EQ(decode_prepare_answer(carried_answer).guards, answer.guards);
+}
+
+TEST(AgreementWire, RefusesGuardsItCannotTrust) {
+  const auto trailed = [](const std::vector<Name>& guards) {
+    Prepare with{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}};
+    with.guards = guards;
+    auto out = encode(PrepareMessage{"mimir", with});
+    if (guards.empty()) {
+      // A list of none, written as one would be.
+      out.insert(out.end(), {0, 0, 0, 0});
+    }
+    return out;
+  };
+  EXPECT_THROW(decode_prepare(trailed({})), net::DecodeError);
+  EXPECT_THROW(decode_prepare(trailed({bytes("g"), bytes("g")})), net::DecodeError);
+  // A transfer's prepare with guards.
+  Prepare transfer{three, ReplicaSet::of({node(1), node(2), node(3)}, 2), slot, ballot(4, 1), {}, true, {bytes("g")}};
+  EXPECT_THROW(decode_prepare(encode(PrepareMessage{"mimir", transfer})), net::DecodeError);
+  // A fast accept with guards.
+  Accept fast{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, ballot(3, 1), std::nullopt};
+  fast.guards = {bytes("g")};
+  EXPECT_THROW(decode_accept(encode(AcceptMessage{"mimir", fast})), net::DecodeError);
+  // An answer's guard flags past has-value and intent, or an intent on no value.
+  PrepareAnswer answer{std::nullopt, three, std::nullopt, {}, {}};
+  answer.guards = {GuardState{ballot(2, 2), ballot(1, 1), true, true}};
+  auto flags = encode(answer);
+  flags.back() = 4;
+  EXPECT_THROW(decode_prepare_answer(flags), net::DecodeError);
+  flags.back() = 2;
+  EXPECT_THROW(decode_prepare_answer(flags), net::DecodeError);
 }
 
 // The fencing token's bytes order as the ballots do.

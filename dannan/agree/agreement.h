@@ -178,6 +178,17 @@ struct DANNAN_API Outcome {
   /// change_deltas(): the acceptors that needed a name whole, which it does not carry; the owner
   /// catches them up by its own copy, or by an identity change().
   std::vector<identity::NodeId> need_whole;
+  /// A guarded change (0.16.0) refused because a guard's name was altered since the guard's ballot:
+  /// not committed, and this attempt wrote nothing.
+  bool guard_failed = false;
+  /// A guarded change refused because a guard's name is held by a live transaction's intent: told at once,
+  /// not waited out (a name being written is not unchanged). Not committed; this attempt wrote nothing.
+  bool guard_held = false;
+  /// guard_failed: each guard's value as a strict read after the refusal found it (none: absent), in
+  /// the guards' order; empty when that read did not commit within the deadline.
+  std::vector<std::optional<Bytes>> guard_values;
+  /// guard_failed: the ballot that last altered each guard's name, as `guard_values` was read.
+  std::vector<Ballot> guard_changed_at;
 };
 
 /// What Agreement::seed() did.
@@ -326,6 +337,10 @@ struct DANNAN_API TxnPart {
   uint64_t version = 0;
   /// Its names, none reserved.
   std::vector<Name> names;
+  /// The first part only (0.16.0): names of its slot that must be unchanged, as for change() with guards,
+  /// checked in the commit round. A failing guard aborts the transaction. A guard on any other part is refused
+  /// with invalid_argument: put the guarded names' slot first.
+  std::vector<Guard> guards{};
 };
 
 /// What a transaction's function makes of every part's current values (part by part, name by
@@ -363,6 +378,15 @@ struct DANNAN_API TxnOutcome {
   std::string why;
   /// Not committed, and the decide may have been taken: settled by reading the record.
   bool unknown = false;
+  /// Aborted because a guard of the first part had changed: guard_values and guard_changed_at say how
+  /// each guard stands, as read strictly after the refusal (empty if that read failed).
+  bool guard_failed = false;
+  /// Aborted because a guard's name was still held by another transaction at the deadline.
+  bool guard_held = false;
+  /// With guard_failed: every guard's value, in order (none: absent).
+  std::vector<std::optional<Bytes>> guard_values{};
+  /// With guard_failed: every guard's changed_at, in order.
+  std::vector<Ballot> guard_changed_at{};
   /// The slots found on a newer set than the caller named, and that set: where to begin next time.
   std::vector<std::pair<Slot, ReplicaSet>> moved{};
 };
@@ -421,6 +445,9 @@ class DANNAN_API Agreement {
   /// The advert a node publishes while it asks for `space`'s notices: a proposer sends a commit's
   /// notice only to the replicas that publish it.
   static std::string notice_advert(const std::string& space) { return "agree.notices/" + space; }
+  /// The advert a node publishes while it serves `space`, saying its acceptors check guards (0.16.0): a
+  /// guarded change is made only on a set every node of which publishes it.
+  static std::string guards_advert(const std::string& space) { return "agree.guards/" + space; }
 
   /// The runtime's pacing and bounds (AgreementTuning).
   using Tuning = AgreementTuning;
@@ -519,6 +546,27 @@ class DANNAN_API Agreement {
   ///   transact() changes several together. A read may name several.
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce,
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
+  /// change(), guarded (0.16.0): it commits only if every guard's name was last altered at the guard's
+  /// ballot (Guard; a zero ballot: never written, so a write fails it, and a clear is a change). The
+  /// guards are promised in the prepare and checked at its majority, and each acceptor refuses the
+  /// accept should a guard's name have been promised above its ballot since. Nothing is written to a
+  /// guard's name, and its value is not sent unless the guard fails.
+  ///
+  /// The guarantee: a guarded change is linearized before any change of a guard name that does not
+  /// refuse it. Its accept may still reach a majority after such a change has committed; only an
+  /// observer that is not a linearizable read can see that (names(), a commit notice, a store's own
+  /// view). A strict read, a change, or a transaction sees the two in that order.
+  ///
+  /// A guard whose name holds a transaction's intent: the transaction is finished if decided (txn_finish(),
+  /// judging no expiry) and the guards checked again; one still live fails the call at once with
+  /// `guard_held`, since a name being written is not unchanged. A failed guard ends the call with
+  /// `guard_failed` and every guard's value read strictly. Never on the fast path, and it reserves
+  /// nothing for one. No guards: change() as above.
+  /// @throws std::invalid_argument as change() does, and for a guard naming one of `names` or another
+  ///   guard's name. Refused, before any prepare is sent, unless every node of the set publishes
+  ///   guards_advert().
+  void change(std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards, std::vector<identity::NodeId> replicas, uint64_t version,
+              Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// A value-less change: `change` is given each name's base (ballot, summary, whether it holds a
   /// value, whether this node's own acceptor holds exactly it) and returns a delta per name, or
   /// declines. No value is fetched, built or sent: holders take the delta. It commits on a majority
@@ -828,6 +876,7 @@ class DANNAN_API Agreement {
  private:
   struct Core;
   struct Run;
+  struct Guarded;
   struct Recovery;
   struct Seeding;
   struct Repair;
@@ -850,6 +899,12 @@ class DANNAN_API Agreement {
   static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                             std::function<void(Outcome)> done, bool finish_moves = false);
+  // change() with guards, which must be some, holding only the core: the facade's. `judge`: the stamp a guard
+  // holder's expiry is judged at; none judges no holder expired.
+  static void guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
+                         std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
+                         boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+                         std::function<std::optional<uint64_t>(const Intent&)> judge = {});
   // forget()'s and transact()'s. `only_absent`: declined where any name holds a value, for records, of which a
   // committed one must outlive its intents. transact_on() throws what its clock does at begin.
   static void forget_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,

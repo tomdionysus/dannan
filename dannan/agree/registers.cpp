@@ -120,9 +120,7 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
     return "this node is not in the replica set that serves slot " + std::to_string(slot) + ", which alone may change its names";
   }
   // A transaction's: apply() is forwarded, a transaction not yet (0.16.0).
-  static std::string not_served_together(Slot slot) {
-    return not_served(slot) + "; a transaction is not forwarded to a member until 0.17.0, though apply() is";
-  }
+  static std::string not_served_together(Slot slot) { return not_served(slot) + "; a transaction is not yet forwarded to a member, though apply() is"; }
 
   // Runs `attempt` on the slot's set, and again on a newer set a refusal names, within `until`.
   void run(Slot slot, Try attempt, contract::TimePoint until, uint32_t moves, std::function<void(Outcome)> done) {
@@ -198,8 +196,9 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
   }
 
-  // change()'s attempt, by `fn`; false, `done` told why, for a name under the reserved prefix.
-  bool changing(Fn fn) {
+  // change()'s attempt, by `fn`, under `guards` (none: unguarded); false, `done` told why, for a name under
+  // the reserved prefix.
+  bool changing(Fn fn, std::vector<Guard> guards = {}) {
     if (is_reserved(name)) {
       refuse("the name is under the reserved prefix");
       return false;
@@ -216,9 +215,12 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
         throw std::runtime_error("the new value is itself an intent, and would be taken for a transaction's");
       return made;
     };
-    attempt = [core = core, space = shared->space, slot = slot, name = name, change = std::move(change), executor = executor](
-                  const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-      Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, change, {}, remaining, executor, std::move(next));
+    attempt = [core = core, space = shared->space, slot = slot, name = name, change = std::move(change), executor = executor, guards = std::move(guards),
+               shared = shared](const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
+      if (guards.empty()) return Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, change, {}, remaining, executor, std::move(next));
+      // A guard's holder judged as a lock on the name is (look_again()).
+      Agreement::guarded_on(core, space, slot, {name}, guards, set.nodes, set.version, change, {}, remaining, executor, std::move(next),
+                            [shared](const Intent&) -> std::optional<uint64_t> { return shared->judged_at(); });
     };
     return true;
   }
@@ -416,7 +418,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     refuse(std::move(out));
   }
 
-  void start(std::vector<Name> names) {
+  void start(std::vector<Name> names, std::vector<Guard> guards) {
     if (!core) return refuse("this node's agreement has ended");
     if (names.empty()) return refuse("a transaction of no name");
     if (std::set<Name, NameBefore>(names.begin(), names.end()).size() != names.size()) return refuse("a transaction names a register twice");
@@ -430,6 +432,17 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
       auto& part = parts[found->second];
       places.emplace_back(found->second, part.names.size());
       part.names.push_back(std::move(name));
+    }
+    // The guards' slot first, where the record and the commit round are (checked by the caller to hold a name).
+    if (!guards.empty()) {
+      const auto first = static_cast<size_t>(at.at(std::get<Slot>(shared->place(guards[0].name))));
+      std::swap(parts[0], parts[first]);
+      for (auto& [part, place] : places)
+        if (part == 0)
+          part = first;
+        else if (part == first)
+          part = 0;
+      parts[0].guards = std::move(guards);
     }
     find(0);
   }
@@ -498,6 +511,10 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     out.committed = txn.committed;
     out.declined = txn.declined;
     out.unknown = txn.unknown;
+    out.guard_failed = txn.guard_failed;
+    out.guard_held = txn.guard_held;
+    out.guard_values = std::move(txn.guard_values);
+    out.guard_changed_at = std::move(txn.guard_changed_at);
     out.why = std::move(txn.why);
     if (txn.committed) {
       out.result = std::move(txn.result);
@@ -561,7 +578,7 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
     set = shared->serving(slot);
     if (!set.contains(shared->self)) {
       out.serving = set;
-      return finish(false, Shared::not_served(slot) + ", which alone pages its names; names() is not forwarded to a member until 0.17.0");
+      return finish(false, Shared::not_served(slot) + ", which alone pages its names; names() is not yet forwarded to a member");
     }
     ++round_no;
     got.clear();
@@ -767,6 +784,37 @@ void Registers::change(Name name, Fn fn, std::chrono::milliseconds deadline, asi
   if (call && call->changing(std::move(fn))) call->start();
 }
 
+namespace {
+
+// Guards in one slot, as the facade places names, named once and apart from `names`: that slot, or none for no
+// guards. @throws std::invalid_argument otherwise.
+std::optional<Slot> guards_slot(const std::function<std::variant<Slot, std::string>(const Name&)>& place, const std::vector<Name>& names,
+                                const std::vector<Guard>& guards) {
+  std::set<Name, NameBefore> seen(names.begin(), names.end());
+  std::optional<Slot> slot;
+  for (const auto& guard : guards) {
+    if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names one of the call's names, or another guard's");
+    const auto placed = place(guard.name);
+    if (const auto* why = std::get_if<std::string>(&placed)) throw std::invalid_argument("a guard's name has no slot: " + *why);
+    if (slot && *slot != std::get<Slot>(placed)) throw std::invalid_argument("guards in two slots: every guard is checked in one slot's round");
+    slot = std::get<Slot>(placed);
+  }
+  return slot;
+}
+
+}  // namespace
+
+void Registers::change(Name name, std::vector<Guard> guards, Fn fn, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                       std::function<void(Outcome)> done) {
+  if (guards.empty()) return change(std::move(name), std::move(fn), deadline, std::move(executor), std::move(done));
+  const auto slot = guards_slot([this](const Name& n) { return _shared->place(n); }, {name}, guards);
+  const auto placed = _shared->place(name);
+  if (std::holds_alternative<Slot>(placed) && std::get<Slot>(placed) != *slot)
+    throw std::invalid_argument("a guard's name is in another slot than the name's: a guard is checked by the name's own slot's replicas");
+  const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
+  if (call && call->changing(std::move(fn), std::move(guards))) call->start();
+}
+
 void Registers::apply(RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
   Call::make(_shared, std::move(op), true, deadline, std::move(executor), std::move(done));
 }
@@ -795,7 +843,18 @@ void Registers::forget(Name name, std::chrono::milliseconds deadline, asio::any_
 
 void Registers::transact(std::vector<Name> names, Change fn, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                          std::function<void(Outcome)> done, std::function<void(std::string)> resolved) {
+  transact(std::move(names), {}, std::move(fn), deadline, std::move(executor), std::move(done), std::move(resolved));
+}
+
+void Registers::transact(std::vector<Name> names, std::vector<Guard> guards, Change fn, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                         std::function<void(Outcome)> done, std::function<void(std::string)> resolved) {
   if (!_shared->clock.now || !fn) throw std::invalid_argument("a transaction needs a clock and a function");
+  if (const auto slot = guards_slot([this](const Name& n) { return _shared->place(n); }, names, guards))
+    if (std::none_of(names.begin(), names.end(), [&](const Name& name) {
+          const auto placed = _shared->place(name);
+          return std::holds_alternative<Slot>(placed) && std::get<Slot>(placed) == *slot;
+        }))
+      throw std::invalid_argument("the guards' slot holds none of the transaction's names: they are checked in its commit round, in a slot it writes");
   const auto together = std::make_shared<Together>();
   together->shared = _shared;
   together->core = Agreement::open_core(_shared->core);
@@ -804,7 +863,7 @@ void Registers::transact(std::vector<Name> names, Change fn, std::chrono::millis
   together->executor = std::move(executor);
   together->done = std::move(done);
   together->resolved = std::move(resolved);
-  together->start(std::move(names));
+  together->start(std::move(names), std::move(guards));
 }
 
 // One founding onto a set: the slots moved in turn, one deadline for all. Holds itself alive
