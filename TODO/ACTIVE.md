@@ -64,8 +64,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (`python3 build/breaks.py <n>` makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red), and
        copies for the forget floor, the bound and the mutual guard, not yet written; merge develop; the gate.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
-     conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node.
-     Its second condition is asked back; that holds up nothing until this is begun, after the guards land.
+     conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: its ruling is under Decisions; no design written yet.
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
