@@ -115,6 +115,10 @@ class DANNAN_API AcceptorStore {
     uint64_t offset = 0;
     /// The size of what `bytes` is part of; none: `bytes` runs to its end (0.16.0).
     std::optional<uint64_t> total{};
+    /// The store's summary of the version of the value `bytes` is from (0.16.0); empty: none. Each piece
+    /// of a fetch carries it, so a fetcher that finds it changed mid-fetch (a merge write outside agreement)
+    /// starts again rather than join pieces of two versions.
+    Bytes summary{};
   };
   /// The value of `name` held at exactly `ballot`, for a proposer's fetch; nothing if the name holds
   /// another ballot or no value. With `since` (a summary this store gave, asked for by the owner's
@@ -132,7 +136,8 @@ class DANNAN_API AcceptorStore {
     (void)offset;
     (void)length;
     load(slot, std::vector<Name>{name}, false, true, [ballot, done = std::move(done)](Held held) {
-      if (held.states.size() == 1 && held.states[0].accepted == ballot && held.states[0].value) return done(Fetched{std::move(*held.states[0].value), false});
+      if (held.states.size() == 1 && held.states[0].accepted == ballot && held.states[0].value)
+        return done(Fetched{std::move(*held.states[0].value), false, 0, std::nullopt, std::move(held.states[0].summary)});
       done(std::nullopt);
     });
   }
@@ -303,6 +308,9 @@ struct DANNAN_API AgreementTuning {
   /// How long a value a store answered whole is kept for its fetch's next pieces once the fetch stops
   /// asking (0.16.0): a proposer that moved to another holder, or gave up. The last piece lets it go at once.
   /// Zero: nothing is kept, and each piece asks the store. Throws std::invalid_argument below zero.
+  /// The most bytes a space keeps for fetches at once (0.16.0). A fetch whose part would pass it keeps
+  /// nothing, and its next piece asks the store again. Zero: nothing is kept.
+  uint64_t fetch_keep_bytes = max_value;
   std::chrono::milliseconds fetch_keep{1000};
   /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
   /// pauses 1 ms, unjittered.
@@ -464,6 +472,10 @@ class DANNAN_API Agreement {
   /// The advert a node publishes while it serves `space`, saying its acceptors check guards (0.16.0): a
   /// guarded change is made only on a set every node of which publishes it.
   static std::string guards_advert(const std::string& space) { return "agree.guards/" + space; }
+  /// The advert a node publishes while it serves `space`, saying its acceptors tag each fetched piece with the
+  /// value's summary (0.16.0): a fetcher asks for the tag only from a node that publishes it, as a 0.15 node
+  /// refuses the request that asks.
+  static std::string summaries_advert(const std::string& space) { return "agree.summaries/" + space; }
 
   /// The runtime's pacing and bounds (AgreementTuning).
   using Tuning = AgreementTuning;

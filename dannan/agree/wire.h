@@ -76,6 +76,10 @@ struct DANNAN_API FetchMessage {
   std::optional<Bytes> since{};
   // A transfer's new set: the sender and the acceptor may be in either.
   std::optional<ReplicaSet> to{};
+  // Each piece answered with the summary of the version it is from (0.16.0), asked only of an acceptor
+  // that publishes summaries_advert: trailing, and written only when true, so a 0.15 acceptor reads every
+  // fetch that does not ask.
+  bool summaries = false;
 };
 // Refused; or not held (the acceptor has moved on from that ballot, or never held it); or
 // held, with the answer's whole size and the piece at `offset`. `past`: the answer is only
@@ -87,6 +91,9 @@ struct DANNAN_API FetchAnswer {
   uint64_t offset = 0;
   Bytes piece{};
   bool past = false;
+  // The store's summary of the version the piece is from (0.16.0), when the fetch asked for it: trailing,
+  // and written only then.
+  std::optional<Bytes> summary{};
 };
 
 // A page of the names one replica holds in a slot (the register layer, 0.13.0): for recovery and

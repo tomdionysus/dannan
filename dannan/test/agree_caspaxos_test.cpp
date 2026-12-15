@@ -2054,6 +2054,44 @@ TEST(AgreementWire, ANamesPageCarriesTheSetAPendingMoveLeaves) {
   EXPECT_THROW(decode_names_answer(short_set), net::DecodeError);
 }
 
+// A fetch asks for each piece's summary only when it says so, and the answer carries it only then: a fetch or
+// an answer that does not is the bytes a 0.15 node reads (snapshot, 2026-12-15).
+TEST(AgreementWire, AFetchsSummariesAreTrailingAndWrittenOnlyWhenAsked) {
+  const auto table = table_fingerprint(256, three);
+  const FetchMessage plain{"mimir", three, slot, bytes("n"), ballot(3, 2), 1024, table};
+  auto asking = plain;
+  asking.summaries = true;
+  const auto plain_bytes = encode(plain);
+  const auto asking_bytes = encode(asking);
+  ASSERT_EQ(asking_bytes.size(), plain_bytes.size() + 1);
+  EXPECT_TRUE(std::equal(plain_bytes.begin(), plain_bytes.end(), asking_bytes.begin())) << "the flag is trailing";
+  EXPECT_FALSE(decode_fetch(plain_bytes).summaries);
+  EXPECT_TRUE(decode_fetch(asking_bytes).summaries);
+  auto zero = asking_bytes;
+  zero.back() = 0;
+  EXPECT_THROW(decode_fetch(zero), DecodeError) << "the flag is written only when set";
+
+  const FetchAnswer untagged{std::nullopt, true, 3000, 1000, Bytes(1000, 7)};
+  auto tagged = untagged;
+  tagged.summary = bytes("v2");
+  const auto untagged_bytes = encode(untagged);
+  const auto tagged_bytes = encode(tagged);
+  ASSERT_GT(tagged_bytes.size(), untagged_bytes.size());
+  EXPECT_TRUE(std::equal(untagged_bytes.begin(), untagged_bytes.end(), tagged_bytes.begin())) << "the summary is trailing";
+  EXPECT_FALSE(decode_fetch_answer(untagged_bytes).summary);
+  EXPECT_EQ(decode_fetch_answer(tagged_bytes).summary, bytes("v2"));
+  auto empty = untagged;
+  empty.summary = Bytes{};
+  EXPECT_EQ(decode_fetch_answer(encode(empty)).summary, Bytes{}) << "an empty summary is told apart from none";
+  auto long_summary = untagged;
+  long_summary.summary = Bytes(max_summary + 1, 1);
+  EXPECT_THROW(encode(long_summary), std::invalid_argument);
+  FetchAnswer not_held;
+  not_held.held = false;
+  not_held.summary = bytes("v2");
+  EXPECT_THROW(decode_fetch_answer(encode(not_held)), DecodeError) << "a fetch not held carries no summary";
+}
+
 TEST(AgreementWire, RefusesWhatItCannotTrust) {
   auto bytes_of = encode(PrepareMessage{"mimir", {three, std::nullopt, slot, ballot(4, 1), {bytes("k")}}});
   bytes_of[0] = 2;  // a version it does not speak
