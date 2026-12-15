@@ -46,9 +46,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b).
   2. **The whole-bounds hook told before the client sees the end**, `feature/cut-counted` (worktree build/wt-progress): mends the
-     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. Its green run
-     (build/cut-green.log, claim `cut`) and its red run (build/cut-red.log, claim `cut-red`, on another machine) are going; `ci.sh check`
-     is 0. Then merge develop, the gate, the squash. Develop's hosted CI must then be green.
+     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. Its first green run failed, by the test's
+     own fault: `read_body` ends only with the whole body, so "a body still coming" was never reported as arrived. Mended in the test alone
+     (pushed); the other 109 tests of that run passed. Going: the run without the mend (must be red), then with it, one after the
+     other on one machine (build/cut-red.log, build/cut-green.log, claim `cut`). Then merge develop, the gate, the squash, and a COMPLETED.md entry.
+     Develop's hosted CI must then be green.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
@@ -73,6 +75,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      digest; the cost stated and to be measured). Lir reviews it, and answers its three questions, before any code. **Lir is stopped at the
      maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
      asked when the rest of the scope is near its end.** Meanwhile the cost can be measured.
+     While builds run, the next piece of work not waiting on one is **Aonbharr's D3** (`2026-12-13-d3-body-source.md`, accepted), on a branch off
+     develop, then D2, D1, D5, D7. Not begun.
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
