@@ -80,8 +80,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `http/range.h`, `serve()`'s 206, 416 and multipart, If-Range (`detail::range_stands`), `most_ranges`, `ServerOptions::entropy`, the note's tests 1 to 10,
        StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Left: a build and run,
        then its 43 broken copies (`build/red-all.sh <ip> ranges breaks-d1.py wt-ranges red/f/wt-ranges '<filter>'`; all fit, none run), and the gate.
-     - Then D5 and D7, each with a design note first. Read for them, nothing written: `serve()` needs the length before the head, so a
-       gzip body has to be made whole, within a bound, before it is served, and then has its own ETag and ranges.
+     - **D5 and D7**: their notes are written and proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`), with the coordinating session.
+       D5 has one question, If-Match on a write by a client that read the gzip form. Not built.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
