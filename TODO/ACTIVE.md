@@ -46,16 +46,39 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678).
-  2. **Develop's hosted CI must be green** with 7ff06678, which mends its one coverage failure.
+  2. **Develop's hosted CI must be green.** With 7ff06678 (run 49649848235) coverage passed, and one job failed, `deb (arm64)`, at
+     `Node.ACleanStopGivesUpTheVoteBeforeItCloses`. The test waited for A to count B and then stopped B; A counts B from B's first message, B tells only
+     the peers it knows, and knows A from the answer. Read from the code and the log's order, not reproduced. The contract is "the active peers", and an
+     untold peer safely goes on counting; so the test now waits for both views, and `Node::stop`'s contract states the window. Going: the node
+     suite (build/leave.log, claim `leave`), then commit and push.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
        the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - Run whole: 250 passed, none failed. Of the 24 broken copies 21 are red, each in the tests meant for it. One (15) stayed green: the
-       fast path's own look at the forget floor could never decide anything, as the check every accept has follows it. It is removed, and the copy now
-       breaks that one check. Two (9, 18) did not compile and are mended.
-     - Going: copies 9, 15 and 18, then the guards tests again on the tree with that removal (build/guards-left.log, build/intent3.log, claim `intent`).
-     - Then `ci.sh check`; merge develop; the gate; the squash, with the record below and Dagda told the exact names and the store's duties.
+     - 250 tests pass; all 24 broken copies red, each in the tests meant for it. Copy 15 had shown the fast path's own look at the forget floor
+       to be redundant: removed, and the copy now breaks the check every accept has.
+     - Develop is merged in (66aa0640). One conflict, in `send_accept`: both kept, so an accept is made for each node, its floor taken out where that node's
+       store cannot keep one, before the size check and before any is sent. `ci.sh check` 0.
+     - **The first gate failed** (build/gate-guards.log): build 0, docs 0, `dannan_tests` 139. The 250 tests run before it had left out `Snapshots*` and
+       `Node*`. Two faults, both reproduced and understood, neither mended yet:
+       1. `Node.AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt` crashes every time (seen under gdb). A run's retry that comes after its node is
+          destroyed reads the node's freed roster: `Run::begin`, `stamps_served`, `Core::all_publish`, `adverts`. When an `Agreement` goes it shuts off
+          `call`, `publish` and the answers, but not `adverts`, nor `advertises`. Develop has the same hole, less often reached: `notify`,
+          `guards_served`, `summaries_served`, `SlotPager::run`, a recovery's `alone()`. The mend: one `Core::published(advert)`, which takes `lifetime`
+          shared (so it must be `mutable`), reads nothing once `closed`, and is the only reader of `adverts`; `advertises` behind the same. `alone()` must not
+          take a closed agreement for a node alone. `send` holds `lifetime` too, so no caller may hold it already. The test, to be seen red first: in
+          sim_agreement_test.cpp beside AKeepCompletedAfterItsAgreementHasGoneReachesNothingOfTheOwners, a change whose retry comes after the
+          Agreement has gone, counting the reads of adverts.
+       2. `Snapshots.ACommitIsAboveWhatItsFunctionReadAfter` (agree_transaction_test.cpp 1632) expects a commit at the clock on names last committed at
+          5,000,001, so below an older commit on the same names. The stamp floor is there to stop that, and gives 5,000,002. To be confirmed in the code that the
+          floor is what raises it; then the test's part for "one already behind its clock costs nothing" goes before the high commit, and what
+          it asserted after it becomes "above the older commit".
+     - Both mended on the branch: `Core::published` and `Core::capable` are the only readers of `adverts` and `advertises`, and read nothing once the
+       owner has gone (test Agreement.ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts, broken copy 24); the snapshot test keeps every
+       assertion and gains "the next commit on the same names is above the last". Going: build/mend-then-gate.sh, the broken copy
+       (mend-red.log), the suites (mend.log), then the gate (gate-guards.log); claim `intent`.
+     - Then: the whole of `dannan_tests`, not a filter; a broken copy for the mend; `ci.sh check`; the gate again; the squash, with the record and Dagda told
+       the exact names and the store's duties.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
@@ -66,19 +89,26 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      develop, then D2, D1, D5, D7. D3 is in hand: `feature/body-source` (worktree build/wt-body), work in
      progress commits.
      - All written: `http/fields.h`, `http/representation.h` (`FileSource`, `AnswerFields`), `Exchange::serve()`, StaticSite onto it, the handler bound
-       kept off from a timed read, the tests and the docs. `ci.sh check` passed. The first build found one shadowed name in a test, mended.
-     - Going: the second build, and the first run (build/body.log, claim `body`).
-     - Then: the 35 broken copies (build/breaks-d3.py, none run); `ci.sh check`; merge develop; the gate; the squash.
+       kept off from a timed read, the tests and the docs. `ci.sh check` passed. Two faults found by the first runs, both in tests: a
+       shadowed name, and a head made of one field longer than the 64 KiB Beast holds.
+     - Develop merged in. Its 166 tests pass and 33 of the 35 broken copies failed as they should. One did not compile (`503-for-all`, mended). One lived:
+       `late-answer-taken`, so nothing proved that `Serving::reading` was needed. It is: a deadline that has fired is already posted and cannot be called
+       off, and would abort an answer that came just before it. New test HttpRepresentation.AnAnswerAheadOfADeadlineAlreadyPassedStands. Going:
+       the tests again, then those two copies (build/body2.log, build/body2-red.log, claim `body`).
+     - Then: `ci.sh check`; the gate; the squash.
      - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, on
        `feature/body-source`). All written, with its tests, a fuzz target
        (`fuzz/http_condition_fuzz.cpp`) and its docs; `ci.sh check` passes. Found on the way and mended there: a 204 or 304 carried `Content-Length: 0`.
-       Going: the first build (build/cond.log, claim `cond`), of an older tree; it will stop at the shadowed name at least. Left: a build and run of the branch
-       as it is (add `StaticSite*` and `Fuzz*` to the filter); the 41 broken copies (`build/breaks-d2.py <n>`, none run); then, after D3 has
-       landed, develop merged in, the gate and the squash.
+       Its 201 tests pass on arm64 and all 41 broken copies fail as they should (one, `unmodified-ignored`, did not compile at first and was
+       run again mended). Next, after D3 has landed: develop merged in, the gate and the squash.
      - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). Written, none of it compiled:
        `http/range.h`, `serve()`'s 206, 416 and multipart, If-Range (`detail::range_stands`), `most_ranges`, `ServerOptions::entropy`, the note's tests 1 to 10,
-       StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Left: broken copies (build/breaks-d1.py), a build and run, the gate.
-     - Then D5 and D7, each with a design note first.
+       StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Its first run passes, 225 tests.
+       Going: its 43 broken copies (build/ranges-red.log, claim `ranges`; build/wt-ranges must not change meanwhile). Then the body and
+       conditionals branches merged in again, and the gate, after D2.
+     - **D5 and D7**: their notes are written and proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`), with the coordinating session.
+       D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (worktree
+       build/wt-compress, on the ranges branch) has `choose_encoding` with its tests and fuzz target, not compiled; the rest waits for the review.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
