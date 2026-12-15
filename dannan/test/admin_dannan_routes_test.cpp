@@ -339,7 +339,8 @@ std::pair<std::vector<std::string>, std::string> schema_of(const ListSchema& sch
   return out;
 }
 
-const std::vector<std::string> routes = {"/api/v1/dannan/members", "/api/v1/dannan/peers", "/api/v1/dannan/partition", "/api/v1/dannan/clock"};
+const std::vector<std::string> routes = {"/api/v1/dannan/members", "/api/v1/dannan/peers", "/api/v1/dannan/partition", "/api/v1/dannan/clock",
+                                         "/api/v1/dannan/bounds"};
 
 TEST(AdminDannanRoutes, EachNeedsTheServicesReadScopeAndAgreementIsNotServed) {
   Served served;
@@ -360,6 +361,25 @@ TEST(AdminDannanRoutes, EachIsInTheOpenApiDocumentEachListWithItsFields) {
   for (const auto& path : routes) EXPECT_NE(document.at("paths").as_object().if_contains(path), nullptr) << path;
   EXPECT_EQ(listed(document, "/api/v1/dannan/members"), schema_of(members_spec().schema()));
   EXPECT_EQ(listed(document, "/api/v1/dannan/peers"), schema_of(peers_spec().schema()));
+}
+
+// Each admin route by method and pattern, with what its bounds ended (0.16.0; the coordinating session,
+// 2026-12-15): nothing yet on a node just started. The counts themselves are the kit's tests'.
+TEST(AdminDannanRoutes, BoundsSayWhatEachAdminRoutesBoundsEnded) {
+  Served served;
+  const auto answer = served.get("/api/v1/dannan/bounds", "reader");
+  ASSERT_EQ(answer.result(), http::Status::ok);
+  const auto body = body_of(answer);
+  ASSERT_TRUE(body.is_object()) << body;
+  std::vector<std::string> seen;
+  for (const auto& route : body.at("routes").as_array()) {
+    const auto& entry = route.as_object();
+    seen.push_back(std::string(entry.at("method").as_string()) + " " + std::string(entry.at("pattern").as_string()));
+    for (const auto* count : {"stream_overflows", "events_refused", "bodies_timed_out", "answers_cut"}) EXPECT_EQ(entry.at(count), json::value(0)) << count;
+  }
+  const std::vector<std::string> expected_routes = {"GET /api/v1/openapi.json",     "GET /api/v1/dannan/members", "GET /api/v1/dannan/peers",
+                                                    "GET /api/v1/dannan/partition", "GET /api/v1/dannan/clock",   "GET /api/v1/dannan/bounds"};
+  EXPECT_EQ(seen, expected_routes);
 }
 
 // Every member of the agreed roster, by state (silent, draining, departed, present) then id: its vote,
