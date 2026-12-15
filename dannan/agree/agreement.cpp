@@ -2088,6 +2088,13 @@ void check_slot(Slot slot, const Agreement::Table& table) {
   if (slot >= table.slots) throw std::invalid_argument("slot " + std::to_string(slot) + " is past this cluster's table of " + std::to_string(table.slots));
 }
 
+// Past it, every replica would drop the message as one it cannot read.
+void check_guards(Slot slot, const std::vector<Guard>& guards) {
+  if (guards.size() > max_names)
+    throw std::invalid_argument("Dannan checks at most " + std::to_string(max_names) + " guards in one slot: " + std::to_string(guards.size()) +
+                                " were given in slot " + std::to_string(slot));
+}
+
 }  // namespace
 
 void Agreement::change(std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas, uint64_t version, Change change,
@@ -2277,6 +2284,7 @@ void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space,
                            std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                            asio::any_io_executor executor, std::function<void(Outcome)> done, std::function<std::optional<uint64_t>(const Intent&)> judge,
                            net::Progress moving, std::optional<uint64_t> raise) {
+  check_guards(slot, guards);
   std::set<Name, NameBefore> seen(names.begin(), names.end());
   for (const auto& guard : guards)
     if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names the change's name, or another guard's");
@@ -4317,6 +4325,7 @@ void Agreement::transact_on(const std::shared_ptr<Core>& core, std::string space
   if (parts.empty()) throw std::invalid_argument("a transaction has at least one part");
   if (!options.now || !fn) throw std::invalid_argument("a transaction needs its clock and its function");
   for (size_t i = 0; i < parts.size(); ++i) {
+    check_guards(parts[i].slot, parts[i].guards);
     std::set<Name, NameBefore> seen(parts[i].names.begin(), parts[i].names.end());
     for (const auto& guard : parts[i].guards)
       if (!seen.insert(guard.name).second)
