@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <boost/asio/io_context.hpp>
+#include <map>
 #include <set>
 
 #include "dannan/agree/agreement.h"
@@ -119,9 +120,10 @@ struct Guarding {
     return out ? *out : Outcome{};
   }
   // An intent of a transaction whose record, in record_slot, is in `state`, laid on `name` over `kept`; a
-  // pending one expires at `expiry`, and a committed one was committed at `commit_stamp`.
+  // pending one expires at `expiry`, and a committed one was committed at `commit_stamp`; gone: no record is
+  // laid. `base`: the changed_at it says it was laid over.
   void intend(const Name& name, std::optional<Bytes> kept, TxnState state, std::optional<Bytes> committed_value = std::nullopt, uint64_t expiry = UINT64_MAX,
-              uint64_t commit_stamp = 50) {
+              uint64_t commit_stamp = 50, std::optional<Ballot> base = std::nullopt) {
     const auto id = TxnId::of(100, node(7), node(7));
     TxnRecord record;
     record.state = state;
@@ -132,8 +134,8 @@ struct Guarding {
       record.names = {{name}};
       record.values = {{committed_value}};
     }
-    set(record_slot, record_name(id), encode_record(record));
-    set(slot, name, encode_intent(Intent{id, record_slot, std::move(kept)}));
+    if (state != TxnState::gone) set(record_slot, record_name(id), encode_record(record));
+    set(slot, name, encode_intent(Intent{id, record_slot, std::move(kept), base}));
   }
 };
 
@@ -271,6 +273,33 @@ TEST(GuardedChange, ALiveIntentFailsTheGuardAtOnceToldAsHeld) {
   EXPECT_FALSE(out.guard_failed);
   EXPECT_EQ(out.attempts, 1u);
   EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+// Laid over the guarded version by a transaction since aborted: the name was never altered, so the guard holds.
+TEST(GuardedChange, AnAbortedIntentLaidOverTheGuardedVersionFailsNoGuard) {
+  Guarding g;
+  const auto read = g.set(slot, bytes("g"), bytes("one"));
+  g.intend(bytes("g"), bytes("one"), TxnState::aborted, std::nullopt, UINT64_MAX, 50, read.changed_at.at(0));
+  const auto out = g.guarded({Guard{bytes("g"), read.changed_at.at(0)}});
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("v"));
+}
+
+// Laid over the guarded version all the same: live, the guard is held; committed, or with no record, it has failed.
+TEST(GuardedChange, AnyOtherIntentLaidOverTheGuardedVersionIsJudgedByItsRecord) {
+  for (const auto state : {TxnState::pending, TxnState::committed, TxnState::gone}) {
+    Guarding g;
+    const auto read = g.set(slot, bytes("g"), bytes("one"));
+    g.intend(bytes("g"), bytes("one"), state, bytes("theirs"), UINT64_MAX, 50, read.changed_at.at(0));
+    const auto out = g.guarded({Guard{bytes("g"), read.changed_at.at(0)}});
+    EXPECT_FALSE(out.committed);
+    EXPECT_EQ(out.guard_held, state == TxnState::pending) << out.why;
+    EXPECT_EQ(out.guard_failed, state != TxnState::pending) << out.why;
+    if (state != TxnState::pending) {
+      EXPECT_EQ(out.guard_values, (std::vector<std::optional<Bytes>>{bytes(state == TxnState::committed ? "theirs" : "one")}));
+    }
+    EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+  }
 }
 
 TEST(GuardedTransaction, CommitsWhileTheFirstPartsGuardIsUnchanged) {
@@ -515,15 +544,18 @@ struct GuardedSlots : Guarding {
       for (const size_t to : {0, 1, 2})
         if (from != to) cluster.release(from, to);
   }
-  std::set<size_t> checked, waiting;
+  std::map<size_t, size_t> accepted;
+  std::set<size_t> waiting;
   std::optional<TxnOutcome> held;
   std::optional<std::string> held_resolved;
-  void hold_commit(Guard guard) {
+  // `rounds`: the accepts let through to each first, the checks' being the first of them.
+  void hold_commit(Guard guard, size_t rounds = 1) {
     computed = false;
-    cluster.holding = [this](size_t from, size_t to, net::MessageType type) {
+    cluster.holding = [this, rounds](size_t from, size_t to, net::MessageType type) {
+      if (from == 1 && younger_waits) return true;
       if (from != 0 || !computed) return false;
-      if (checked.contains(to)) return waiting.insert(to), true;
-      if (type == net::message::agree_accept) checked.insert(to);
+      if (accepted[to] == rounds) return waiting.insert(to), true;
+      if (type == net::message::agree_accept) ++accepted[to];
       return false;
     };
     begin(
@@ -540,6 +572,28 @@ struct GuardedSlots : Guarding {
     world.run_until([this] { return held && held_resolved; }, 20'000'000);
     EXPECT_TRUE(held && held_resolved);
     return held ? *held : TxnOutcome{};
+  }
+  // Node 1's transaction writing `h` in slot 1, younger than any at the clock it is begun with, run until it holds its
+  // lock; what it sends next waits until let_younger_go().
+  bool younger_waits = false;
+  std::optional<TxnOutcome> younger;
+  std::optional<std::string> younger_resolved;
+  void younger_locks(const Name& name) {
+    const auto now = std::exchange(clock, clock + 5000);
+    locked.clear();
+    cluster.holding = [this](size_t from, size_t, net::MessageType) { return from == 1 && locked.contains(1); };
+    begin(1, {part(1, {name})}, "younger", [this](TxnOutcome o) { younger = std::move(o); }, [this](std::string why) { younger_resolved = std::move(why); });
+    world.run_until([this] { return locked.contains(1); }, 200'000);
+    ASSERT_TRUE(locked.contains(1));
+    younger_waits = true;
+    clock = now;
+  }
+  void let_younger_go() {
+    younger_waits = false;
+    cluster.release(1, 0);
+    cluster.release(1, 2);
+    world.run_until([this] { return younger && younger_resolved; }, 20'000'000);
+    ASSERT_TRUE(younger && younger_resolved);
   }
   // Slot 1's floor raised to `stamp`, as a hosted system raises it.
   void raise(uint64_t stamp) {
@@ -982,6 +1036,140 @@ TEST(GuardedSlots, AnOrphansIntentOnAGuardIsAbortedAndTheGuardJudgedAgain) {
   EXPECT_TRUE(g.run({g.part(1, {bytes("m")}), g.part(0, {}, {Guard{bytes("g"), now.changed_at.at(0)}})}).committed);
 }
 
+// The same orphan, saying that it was laid over the guarded version: it never commits, so the guard holds at once.
+TEST(GuardedSlots, AnOrphansIntentLaidOverTheGuardedVersionFailsNoGuard) {
+  GuardedSlots g;
+  const auto read = g.set(0, bytes("g"), bytes("one"));
+  g.intend(bytes("g"), bytes("one"), TxnState::pending, std::nullopt, 500, 50, read.changed_at.at(0));
+  const auto out = g.run({g.part(1, {bytes("m")}), g.part(0, {}, {Guard{bytes("g"), read.changed_at.at(0)}})});
+  EXPECT_TRUE(out.committed) << out.why;
+  // Its name is given back behind the answer, by this transaction or by whoever reads it next.
+  g.world.run_until([] { return false; }, 2'000);
+  const auto left = g.get(bytes("g")).values.at(0);
+  ASSERT_TRUE(left);
+  EXPECT_FALSE(decode_intent(*left).has_value());
+  EXPECT_EQ(*left, bytes("one"));
+}
+
+// With the guard in the record's own slot, where it is otherwise checked in the commit's accept.
+TEST(GuardedSlots, AnOrphansIntentInTheRecordsSlotLaidOverTheGuardedVersionFailsNoGuard) {
+  GuardedSlots g;
+  const auto read = g.set(0, bytes("g"), bytes("one"));
+  g.intend(bytes("g"), bytes("one"), TxnState::pending, std::nullopt, 500, 50, read.changed_at.at(0));
+  const auto out = g.run({g.part(0, {bytes("k")}, {Guard{bytes("g"), read.changed_at.at(0)}})});
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("new"));
+}
+
+// An older one not past its expiry may still commit: the guard is held, and nothing is written.
+TEST(GuardedSlots, AnOlderLiveHolderLaidOverTheGuardedVersionStillFailsTheGuard) {
+  for (const bool one_slot : {false, true}) {
+    GuardedSlots g;
+    const auto read = g.set(0, bytes("g"), bytes("one"));
+    g.intend(bytes("g"), bytes("one"), TxnState::pending, std::nullopt, UINT64_MAX, 50, read.changed_at.at(0));
+    const std::vector guards{Guard{bytes("g"), read.changed_at.at(0)}};
+    const auto out = g.run(one_slot ? std::vector{g.part(0, {bytes("k")}, guards)} : std::vector{g.part(1, {bytes("m")}), g.part(0, {}, guards)});
+    EXPECT_FALSE(out.committed);
+    EXPECT_TRUE(out.guard_held) << out.why;
+    EXPECT_FALSE(out.unknown);
+    EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+    EXPECT_FALSE(g.get_at(1, bytes("m")).values.at(0).has_value());
+  }
+}
+
+// Laid over the guarded version and committed, or with no record to say: the guard is judged on what is left of it.
+TEST(GuardedSlots, AHolderThatCommittedOrWhoseRecordIsGoneIsFinishedAndFailsTheGuard) {
+  for (const bool one_slot : {false, true})
+    for (const auto state : {TxnState::committed, TxnState::gone}) {
+      GuardedSlots g;
+      const auto read = g.set(0, bytes("g"), bytes("one"));
+      g.intend(bytes("g"), bytes("one"), state, bytes("theirs"), UINT64_MAX, 50, read.changed_at.at(0));
+      const std::vector guards{Guard{bytes("g"), read.changed_at.at(0)}};
+      const auto out = g.run(one_slot ? std::vector{g.part(0, {bytes("k")}, guards)} : std::vector{g.part(1, {bytes("m")}), g.part(0, {}, guards)});
+      EXPECT_FALSE(out.committed);
+      EXPECT_TRUE(out.guard_failed) << out.why;
+      EXPECT_EQ(out.guard_values, (std::vector<std::optional<Bytes>>{bytes(state == TxnState::committed ? "theirs" : "one")}));
+    }
+}
+
+// An intent laid over a later version than the guarded one: the guard had failed before it was laid.
+TEST(GuardedSlots, AnOrphansIntentLaidOverAnotherVersionFailsTheGuard) {
+  for (const bool one_slot : {false, true}) {
+    GuardedSlots g;
+    const auto read = g.set(0, bytes("g"), bytes("one"));
+    const auto since = g.set(0, bytes("g"), bytes("two"));
+    g.intend(bytes("g"), bytes("two"), TxnState::pending, std::nullopt, 500, 50, since.changed_at.at(0));
+    const std::vector guards{Guard{bytes("g"), read.changed_at.at(0)}};
+    const auto out = g.run(one_slot ? std::vector{g.part(0, {bytes("k")}, guards)} : std::vector{g.part(1, {bytes("m")}), g.part(0, {}, guards)});
+    EXPECT_FALSE(out.committed);
+    EXPECT_TRUE(out.guard_failed) << out.why;
+    EXPECT_EQ(out.guard_values, (std::vector<std::optional<Bytes>>{bytes("two")}));
+  }
+}
+
+// The younger is aborted after the older's check, and gives its name back under a new changed_at before the older
+// commits: the guard held at the check, and nobody has altered the name but to undo.
+TEST(GuardedSlots, AYoungerHolderGivingItsNameBackBeforeTheCommitFailsNoGuard) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.younger_locks(bytes("h"));
+  g.hold_commit(Guard{bytes("h"), written.changed_at.at(0)}, 2);  // The check, and the abort of the younger's record.
+  g.let_younger_go();
+  EXPECT_FALSE(g.younger->committed);
+  const auto back = g.get_at(1, bytes("h"));
+  EXPECT_EQ(back.values.at(0), bytes("one"));
+  EXPECT_NE(back.changed_at.at(0), written.changed_at.at(0));
+  const auto first = g.let_go();
+  EXPECT_TRUE(first.committed) << first.why;
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("new"));
+}
+
+// The younger commits after the older's check took its intent as held, and before the older could abort it.
+TEST(GuardedSlots, AYoungerHolderThatCommitsBeforeItIsAbortedFailsTheGuard) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.younger_locks(bytes("h"));
+  g.hold_commit(Guard{bytes("h"), written.changed_at.at(0)});
+  g.let_younger_go();
+  ASSERT_TRUE(g.younger->committed) << g.younger->why;
+  const auto first = g.let_go();
+  EXPECT_FALSE(first.committed);
+  EXPECT_FALSE(first.unknown);
+  EXPECT_TRUE(first.guard_failed) << first.why;
+  EXPECT_EQ(first.guard_values, (std::vector<std::optional<Bytes>>{bytes("younger")}));
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+// What a lock says it was laid over is what a guard on the name would give: its changed_at, or the forget floor of a
+// name forgotten. While a replica's store keeps no floors, it is written in the form every build reads.
+TEST(GuardedSlots, ALockSaysWhatItWasLaidOverWhereEveryReplicaKeepsTheFloors) {
+  for (const bool kept : {true, false}) {
+    GuardedSlots g;
+    const auto written = g.set(1, bytes("h"), bytes("one"));
+    if (!kept) g.cluster.withdraw_advert(2, Agreement::stamps_advert(Cluster::space));
+    g.younger_locks(bytes("h"));
+    const auto intent = decode_intent(g.get_at(1, bytes("h")).values.at(0).value_or(Bytes{}));
+    ASSERT_TRUE(intent);
+    EXPECT_EQ(intent->base, kept ? std::optional(written.changed_at.at(0)) : std::nullopt);
+    g.let_younger_go();
+    EXPECT_TRUE(g.younger->committed) << g.younger->why;
+  }
+}
+
+TEST(GuardedSlots, ALockOnAForgottenNameSaysTheForgetFloor) {
+  GuardedSlots g;
+  g.written_and_forgotten(bytes("h"));
+  const auto floor = g.get(bytes("h")).changed_at.at(0);
+  ASSERT_NE(floor, Ballot{});
+  g.locked.clear();
+  g.cluster.holding = [&](size_t from, size_t, net::MessageType) { return from == 1 && g.locked.contains(1); };
+  g.begin(1, {g.part(0, {bytes("h")})}, "new", [](TxnOutcome) {}, [](std::string) {});
+  g.world.run_until([&] { return g.locked.contains(1); }, 200'000);
+  const auto intent = decode_intent(g.get(bytes("h")).values.at(0).value_or(Bytes{}));
+  ASSERT_TRUE(intent);
+  EXPECT_EQ(intent->base, std::optional(floor));
+}
+
 TEST(GuardedSlots, RefusedBeforeAnythingIsSentUnlessEveryGuardedSetChecksGuardsAndKeepsTheFloor) {
   for (const auto& advert : {Agreement::guards_advert(Cluster::space), Agreement::stamps_advert(Cluster::space)}) {
     GuardedSlots g;
@@ -1069,6 +1257,16 @@ TEST(GuardedRegisters, AnExpiredIntentOnAGuardIsAbortedAsALockIs) {
   ASSERT_EQ(out.guard_changed_at.size(), 1u);
   const auto again = f.change(bytes("ak"), {Guard{bytes("ag"), out.guard_changed_at[0]}}, "v");
   EXPECT_TRUE(again.committed) << again.why;
+  EXPECT_EQ(f.get(bytes("ak")).values.at(0), bytes("v"));
+}
+
+// The same, saying it was laid over the guarded version: the change goes through the first time.
+TEST(GuardedRegisters, AnExpiredIntentLaidOverTheGuardedVersionFailsNoGuard) {
+  Facade f;
+  const auto read = f.set(slot, bytes("ag"), bytes("one"));
+  f.intend(bytes("ag"), bytes("one"), TxnState::pending, std::nullopt, 100, 50, read.changed_at.at(0));
+  const auto out = f.change(bytes("ak"), {Guard{bytes("ag"), read.changed_at.at(0)}}, "v");
+  EXPECT_TRUE(out.committed) << out.why;
   EXPECT_EQ(f.get(bytes("ak")).values.at(0), bytes("v"));
 }
 
