@@ -60,8 +60,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      **Option A progress frames**, `feature/progress-frames` (worktree build/wt-progress, 1a4e9f50): all the code, docs and
      tests are written, `answer_work` gone; `net::Progress` is in net/progress.h, so a store includes no session.
      First compile clean; filter run 165 passed, 1 failed: `NodeSettings.EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable`
-     counts 92 settings, the test says 93 (config_node_settings_test.cpp:132); `answer_work` went, so confirm that is the
-     one and set 92. (`build/progress-run.sh <ip> <label> '<filter>'`; its line 10 quoting is broken, so read <label>.log.)
+     counted 92 settings for 93: the `answer_work` key went and no other, so the test now says 92 (6ed2f49d). (`build/progress-run.sh <ip> <label> '<filter>'`; never edit it while it runs.)
      The run predates sim_nodes_test.cpp's AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked. Left, in order:
      - green on the filter, the new test included;
      - red, each in a tree of its own: (a) session.cpp's progress_tick telling every held request (drop its `continue` on
