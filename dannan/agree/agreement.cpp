@@ -32,20 +32,6 @@ namespace dannan::agree {
 namespace asio = boost::asio;
 using Reply = std::function<void(std::optional<net::Bytes>, Unanswered)>;
 
-namespace {
-
-// Whether a guard names one of `names` or an earlier guard's. A scan, not a set: a few names, and GCC 14 at
-// -O3 warns falsely on ordering byte vectors in one.
-bool guard_repeats(const std::vector<Name>& names, const std::vector<Guard>& guards) {
-  for (size_t i = 0; i < guards.size(); ++i)
-    if (std::find(names.begin(), names.end(), guards[i].name) != names.end() ||
-        std::any_of(guards.begin(), guards.begin() + static_cast<std::ptrdiff_t>(i), [&](const Guard& earlier) { return earlier.name == guards[i].name; }))
-      return true;
-  return false;
-}
-
-}  // namespace
-
 // Anti-entropy's state for one space (the register layer, 0.13.0): per slot, the XOR over its
 // names of SHA-256(name, version) as notices have told this node, so a notice delivered costs
 // O(1) and no per-name state; whether it is known yet (a start knows nothing until recovery or a
@@ -1882,7 +1868,9 @@ void Agreement::change(std::string space, Slot slot, std::vector<Name> names, st
 void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
                            std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                            asio::any_io_executor executor, std::function<void(Outcome)> done, std::function<std::optional<uint64_t>(const Intent&)> judge) {
-  if (guard_repeats(names, guards)) throw std::invalid_argument("a guard names the change's name, or another guard's");
+  std::set<Name, NameBefore> seen(names.begin(), names.end());
+  for (const auto& guard : guards)
+    if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names the change's name, or another guard's");
   auto guarded = std::make_shared<Guarded>();
   guarded->core = core;
   guarded->space = std::move(space);
@@ -3713,7 +3701,9 @@ void Agreement::transact_on(const std::shared_ptr<Core>& core, std::string space
     if (!parts[i].guards.empty())
       throw std::invalid_argument("part " + std::to_string(i) +
                                   " has guards: they are checked in the commit round, in the first part's slot; put the guarded names' slot first");
-  if (guard_repeats(parts[0].names, parts[0].guards)) throw std::invalid_argument("a guard names one of the first part's names, or another guard's");
+  std::set<Name, NameBefore> seen(parts[0].names.begin(), parts[0].names.end());
+  for (const auto& guard : parts[0].guards)
+    if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names one of the first part's names, or another guard's");
   auto txn = std::make_shared<Transacting>();
   txn->core = core;
   txn->space = std::move(space);

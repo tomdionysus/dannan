@@ -13,6 +13,7 @@
 #include <stdexcept>
 
 #include "dannan/agree/transaction.h"
+#include "dannan/agree/wire.h"
 
 namespace dannan::agree {
 
@@ -698,11 +699,9 @@ std::optional<Accept> Attempt::on_prepare(const identity::NodeId& from, const Pr
 void Attempt::guard(std::vector<Guard> guards) {
   if (_prepare.to) throw std::invalid_argument("a transfer is never guarded");
   if (_phase != Phase::preparing || !_heard.empty() || _accept) throw std::invalid_argument("guards are set before the prepare is answered");
-  // A scan, not a set: a few names, and GCC 14 at -O3 warns falsely on ordering byte vectors in one.
-  for (size_t i = 0; i < guards.size(); ++i)
-    if (std::find(_prepare.names.begin(), _prepare.names.end(), guards[i].name) != _prepare.names.end() ||
-        std::any_of(guards.begin(), guards.begin() + static_cast<std::ptrdiff_t>(i), [&](const Guard& earlier) { return earlier.name == guards[i].name; }))
-      throw std::invalid_argument("a guard names one of the change's names, or another guard's");
+  std::set<Name, NameBefore> seen(_prepare.names.begin(), _prepare.names.end());
+  for (const auto& each : guards)
+    if (!seen.insert(each.name).second) throw std::invalid_argument("a guard names one of the change's names, or another guard's");
   _prepare.guards.clear();
   for (const auto& each : guards) _prepare.guards.push_back(each.name);
   _guards = std::move(guards);
