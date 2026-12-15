@@ -1,5 +1,12 @@
 # Unreleased
 
+- Changed, wire: version 4. The first fragment of a message of more than one tells its total (a u64 at the head of
+  its payload, counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in
+  and gives it back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match.
+  A 64 MiB message no longer waits for its last fragment and then copies 64 MiB in one turn of the session's strand.
+  Wire 3 is still spoken: with a 0.15 peer nothing is told, and the message is joined one fragment per turn once
+  its last fragment is in, so the session's other requests and reads go on between them and each fragment is
+  progress for the call it answers.
 - Added, the admin server kit (`dannan::admin`; docs/guide/admin.md): a Tir service's admin API on
   `dannan::http`, as Tir Admin's contract states it. `admin::Api` adds routes, each with its scope, behind one
   `admin::Verifier`, and before each handler answers the preflight, resolves the bearer credential (401
@@ -19,6 +26,24 @@
   `dannan-admin token` (dannan-tools) makes one and prints its config line. A token is for programs, never
   typed into a page. Added on the way: `http::StaticSite::answer(exchange, path, extra)`, whose fields replace
   same-named ones on every answer, and `Node::votes()`, for the members route.
+- Fixed, agreement: a value fetched in pieces loaded the whole value from the store once per piece, so an n-piece
+  fetch copied it n times (64 MiB: 4 GiB; 256 MiB: 64 GiB), and a large accept whose round was cut could not finish
+  its retry's fetch before its deadline. `AcceptorStore::value` takes the piece asked for (`offset`, `length`) and
+  may answer just that range, any part holding it, or the whole; `Fetched` gains `offset`, `total` and `summary`.
+  What a store answers beyond the piece is kept for that fetch's next pieces, let go at its last piece, after
+  `AgreementTuning::fetch_keep` (1 s) idle, or as the space closes, and never past `fetch_keep_bytes` per space
+  (default `max_value`); past it, the next piece asks the store again. Each piece carries the summary of the
+  version it is from, as a trailing field of the fetch's answer written only when the fetch asks for it; a
+  fetcher asks only of a node that publishes `Agreement::summaries_advert(space)`, and starts again from the
+  first piece when a summary changes mid-fetch (a merge write outside agreement), never joining two versions.
+  The fetch begun again asks its holder, in a trailing field after the summaries flag, to load the value once,
+  whole, and keep it for the rest of the fetch past `fetch_keep_bytes`, charging what is past it to the node's
+  retained-memory ledger (new owner `sched::MemoryOwner::fetch_kept`) before the load: a wait for room ends at the
+  fetch's deadline, a value the ledger could never hold is refused at once, both saying so, and the fetch's
+  reason names the last refusal. So a store written between every piece commits at the fetch's second beginning.
+  Changed, ABI: `Agreement`'s constructor takes the ledger as a trailing optional parameter.
+  `MemoryStore` answers the range. Changed, API: the `value` override takes the two new parameters; the
+  default still loads the name and answers the whole value. `agree::max_value` moved to `caspaxos.h`.
 - Added, `encoding::fold_case` (`dannan/encoding/case_fold.h`): Unicode 17.0.0 simple case folding (statuses C
   and S) of a code point or a UTF-8 string, ill-formed bytes passed through. Its table is made at build time
   by `tools/case_fold_table.cpp` from Unicode's `CaseFolding.txt`, vendored in `third_party/unicode` under the

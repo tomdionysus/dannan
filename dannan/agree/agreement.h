@@ -29,6 +29,7 @@
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
+#include "dannan/sched/retained_memory.h"
 
 /// Leaderless per-key agreement (TODO/2026-11-15-agreement-design.md, and docs/guide/founding.md):
 /// a hosted system serves its space's acceptors with a store of its own, and changes registers from
@@ -107,20 +108,37 @@ class DANNAN_API AcceptorStore {
   virtual void keep(Slot slot, const Held& held, std::function<void(Kept)> done) = 0;
   /// What value() answers.
   struct Fetched {
-    /// The value, or only what lies past the `since` asked with.
+    /// The value, or only what lies past the `since` asked with: all of it, or a part of it.
     Bytes bytes;
     /// Whether `bytes` is only what lies past `since` (false: the whole value).
     bool past = false;
+    /// Where `bytes` begins in what it is part of (0.16.0).
+    uint64_t offset = 0;
+    /// The size of what `bytes` is part of; none: `bytes` runs to its end (0.16.0).
+    std::optional<uint64_t> total{};
+    /// The store's summary of the version of the value `bytes` is from (0.16.0); empty: none. Each piece
+    /// of a fetch carries it, so a fetcher that finds it changed mid-fetch (a merge write outside agreement)
+    /// starts again rather than join pieces of two versions.
+    Bytes summary{};
   };
   /// The value of `name` held at exactly `ballot`, for a proposer's fetch; nothing if the name holds
   /// another ballot or no value. With `since` (a summary this store gave, asked for by the owner's
   /// reduction), it may answer only what it keeps past that summary, in the owner's form, saying so
-  /// with `past`; it may always answer whole instead. The default loads the name and answers the
-  /// whole value; a store holding large values may answer from where it keeps them.
-  virtual void value(Slot slot, const Name& name, const Ballot& ballot, const std::optional<Bytes>& since, std::function<void(std::optional<Fetched>)> done) {
+  /// with `past`; it may always answer whole instead.
+  ///
+  /// A fetch is answered in pieces: `offset` and `length` (0.16.0) are the piece asked for now. A store
+  /// may answer just that range, copying nothing else, or any part that holds it, or the whole; a part
+  /// that ends before the piece does must reach the value's end. What it answers beyond the piece is
+  /// kept by the Agreement for the same fetch's next pieces, so the store is asked once per fetch. The
+  /// default loads the name and answers the whole value; a store holding large values answers the range.
+  virtual void value(Slot slot, const Name& name, const Ballot& ballot, const std::optional<Bytes>& since, uint64_t offset, uint64_t length,
+                     std::function<void(std::optional<Fetched>)> done) {
     (void)since;
+    (void)offset;
+    (void)length;
     load(slot, std::vector<Name>{name}, false, true, [ballot, done = std::move(done)](Held held) {
-      if (held.states.size() == 1 && held.states[0].accepted == ballot && held.states[0].value) return done(Fetched{std::move(*held.states[0].value), false});
+      if (held.states.size() == 1 && held.states[0].accepted == ballot && held.states[0].value)
+        return done(Fetched{std::move(*held.states[0].value), false, 0, std::nullopt, std::move(held.states[0].summary)});
       done(std::nullopt);
     });
   }
@@ -288,6 +306,13 @@ struct DANNAN_API AgreementTuning {
   std::chrono::milliseconds first_round = agree::first_round;
   /// How many times the round's wait doubles, attempt by attempt; at most 30.
   uint32_t round_doublings = 16;
+  /// How long a value a store answered whole is kept for its fetch's next pieces once the fetch stops
+  /// asking (0.16.0): a proposer that moved to another holder, or gave up. The last piece lets it go at once.
+  /// Zero: nothing is kept, and each piece asks the store. Throws std::invalid_argument below zero.
+  std::chrono::milliseconds fetch_keep{1000};
+  /// The most bytes a space keeps for fetches at once (0.16.0). A fetch whose part would pass it keeps
+  /// nothing, and its next piece asks the store again. Zero: nothing is kept.
+  uint64_t fetch_keep_bytes = max_value;
   /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
   /// pauses 1 ms, unjittered.
   std::chrono::milliseconds retry_jitter{50};
@@ -448,6 +473,10 @@ class DANNAN_API Agreement {
   /// The advert a node publishes while it serves `space`, saying its acceptors check guards (0.16.0): a
   /// guarded change is made only on a set every node of which publishes it.
   static std::string guards_advert(const std::string& space) { return "agree.guards/" + space; }
+  /// The advert a node publishes while it serves `space`, saying its acceptors tag each fetched piece with the
+  /// value's summary (0.16.0): a fetcher asks for the tag only from a node that publishes it, as a 0.15 node
+  /// refuses the request that asks.
+  static std::string summaries_advert(const std::string& space) { return "agree.summaries/" + space; }
 
   /// The runtime's pacing and bounds (AgreementTuning).
   using Tuning = AgreementTuning;
@@ -468,11 +497,15 @@ class DANNAN_API Agreement {
   /// @param tuning the runtime's pacing and bounds.
   /// @param unknown looks up a table this node does not have while it has no genesis set; without
   ///   it, such a request is refused.
+  /// @param memory the node's ledger, charged with what a holder keeps for a fetch begun again past
+  ///   fetch_keep_bytes (sched::MemoryOwner::fetch_kept); outlives the agreement. Without it nothing is
+  ///   charged and that copy is kept all the same.
   /// @throws std::invalid_argument for a table of no slots or more than max_slots, or a tuning with
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
-            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {});
+            const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {},
+            sched::RetainedMemoryLedger* memory = nullptr);
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.

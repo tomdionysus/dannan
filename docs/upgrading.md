@@ -22,6 +22,21 @@ that.
   - `agree::Agreement::table()` returns by value; `adopt(set, fingerprint)` and `fingerprint()` are new.
   - `net::TransportHooks` gains `admit`. A transport of a program's own with no handshake asks it on both sides
     where a handshake would run, and serves nothing that either side refuses.
+- `agree::AcceptorStore::value` takes `offset` and `length`, the piece a fetch asks for now, after `since`. A
+  store that overrides it adds them; it may still answer the whole value, and the node keeps what lies beyond
+  the piece for the fetch's next pieces, so a store holding large values does best to answer the range.
+  `Fetched` gains `offset`, `total` and `summary`; fill `summary` with the summary of the version answered,
+  or a fetch that sees a merge write mid-way cannot tell. A rolling upgrade needs nothing: a fetcher asks a
+  piece's summary only of a node that publishes `Agreement::summaries_advert(space)`, and a 0.16.0 node answers
+  a 0.15 fetch with 0.15's bytes.
+- A fetch that sees a summary change starts again and asks its holder to load the value once, whole, and keep it
+  for the rest of the fetch, even past `AgreementTuning::fetch_keep_bytes`, so a store written outside agreement
+  between every piece does not restart the fetch until its deadline. A holder can therefore hold one whole value
+  per fetch begun again beyond `fetch_keep_bytes`; what is past it is charged to the node's retained-memory
+  ledger as `sched::MemoryOwner::fetch_kept`, waited for no longer than the fetch's deadline, and refused at once,
+  saying so, when the ledger could never hold it. `agree::Agreement`'s constructor takes the ledger as a trailing
+  optional parameter: a program that builds its own Agreement and passes none has nothing charged, and the copy
+  is kept all the same.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
   at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
   which does not know the act, holds it back until it is upgraded, and the act names it.
@@ -72,6 +87,12 @@ that.
   anything releases. `AppliedWindowBounds::decode_count` (1 << 20, 0.15.0's ceiling) caps the ids a decode takes.
   `OperationId` gains `issuer()` and `counter()`. An operation is retried only by the process that issued its
   id, which is what lets a restarted node's old groups go.
+- Wire version 4: the first fragment of a message of more than one tells the message's total, so the reader takes
+  one buffer for it at once and copies each fragment in as it arrives, rather than joining the whole at the last
+  fragment. Nothing changes for a program on the node. A rolling upgrade needs nothing: a 0.16 node and a 0.15
+  node settle on wire 3, where nothing is told, and the 0.16 end joins such a message one fragment per turn of the
+  session's strand, so the session serves its other requests and reads meanwhile, and each fragment counts as
+  progress for the call it answers.
 
 ## To 0.15.0: every node restarts together
 
