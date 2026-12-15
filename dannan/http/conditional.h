@@ -52,6 +52,9 @@ DANNAN_API std::optional<std::chrono::system_clock::time_point> parse_http_date(
 namespace detail {
 // evaluate() for a caller that may have no wall clock: without `now`, a date whose year has two digits is ignored.
 Precondition evaluate(const Request& request, const std::optional<Validators>& current, std::optional<std::chrono::system_clock::time_point> now);
+// Whether If-Range lets `request`'s Range be answered (RFC 9110 13.1.5): there is none, or it is `current`'s strong tag or its
+// very time, to the second. Sent twice, or anything else, it does not, and the answer is whole.
+bool range_stands(const Request& request, const Validators& current, std::optional<std::chrono::system_clock::time_point> now);
 }  // namespace detail
 /// @endcond
 

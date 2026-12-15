@@ -90,6 +90,11 @@ that.
   answers otherwise, or changes a resource (a PUT, a DELETE), calls `http::evaluate()` with the resource's validators as they are now; the check and
   the change must be one step in the store, or another writer may come between them.
 - `http::ServerOptions::wall` is optional. Give the root's `contract::SystemWallClock` to have dates in the old two-digit form judged.
+- `http::Exchange::serve()` and `http::StaticSite` answer a Range with 206, where they sent the whole. Give `http::ServerOptions::entropy` the
+  root's `crypto::Entropy` to have several ranges answered in one `multipart/byteranges`; without it such a request is answered whole,
+  since a boundary that could be foretold would let whoever wrote a stored file forge parts of the answer. One range needs nothing.
+  A representation with a Content-Encoding is answered whole for several ranges, and one range of it is of the encoded
+  bytes. `ServeOptions::most_ranges` set to 0 turns ranges off.
 - A 204 or a 304 no longer carries `Content-Length: 0`.
 - `http::StaticSiteOptions` gains `blocking`, the executor a streamed file's pieces are read on; unset, they are read on
   the server's own, as before. Its answers now carry `Accept-Ranges: bytes`. The extra fields given to `answer()` are

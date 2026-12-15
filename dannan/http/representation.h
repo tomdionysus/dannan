@@ -94,6 +94,9 @@ struct DANNAN_API ServeOptions {
   /// Fields on every answer serve() gives, its 405, 500 and 503 included: for a host's CORS and Vary, not for what
   /// describes the body. Representation::headers goes only with the representation.
   AnswerFields always;
+  /// The most ranges one request may ask for: past it the answer is whole, as it is when the ranges as asked come to more
+  /// bytes than there are. 0: every answer is whole, and no Accept-Ranges is sent.
+  size_t most_ranges = 64;
 };
 
 /// The bytes of one open file, read on an executor whose threads may block. A busy file is Fault::unavailable, an
