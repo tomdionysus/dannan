@@ -423,6 +423,151 @@ TEST(GuardedTransaction, AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused) {
   EXPECT_THROW(call({first}), std::invalid_argument);
 }
 
+// Guards in any slot (the 0.16.0 design, section 5a). `k` is in slot 0, `m` in slot 1 and the guards anywhere.
+struct GuardedSlots : Guarding {
+  TxnPart part(Slot at, std::vector<Name> names, std::vector<Guard> guards = {}) {
+    TxnPart out{at, cluster.genesis().nodes, Cluster::genesis_version, std::move(names)};
+    out.guards = std::move(guards);
+    return out;
+  }
+  // Every name written becomes `value`.
+  void begin(size_t at, std::vector<TxnPart> parts, std::string_view value, std::function<void(TxnOutcome)> done, std::function<void(std::string)> settled) {
+    std::vector<size_t> counts;
+    for (const auto& one : parts) counts.push_back(one.names.size());
+    cluster.agreement(at).transact(
+        Cluster::space, std::move(parts), {[this] { return ++clock; }, 60'000},
+        [counts, next = bytes(value)](const auto&) {
+          TxnChanged made;
+          for (const auto count : counts) made.values.emplace_back(count, next);
+          return made;
+        },
+        10000ms, world.io.get_executor(), std::move(done), std::move(settled));
+  }
+  TxnOutcome run(std::vector<TxnPart> parts, std::string_view value = "new", size_t at = 0) {
+    std::optional<TxnOutcome> out;
+    resolved.reset();
+    begin(at, std::move(parts), value, [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return out.has_value() && resolved.has_value(); }, 20'000'000);
+    EXPECT_TRUE(out.has_value());
+    return out ? *out : TxnOutcome{};
+  }
+};
+
+TEST(GuardedSlots, AGuardInASlotItDoesNotWriteHoldsAndIsNotWritten) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  const auto out = g.run({g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})});
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(g.resolved, "");
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("new"));
+  const auto guard = g.get_at(1, bytes("h"));
+  EXPECT_EQ(guard.values.at(0), bytes("one"));
+  EXPECT_EQ(guard.changed_at.at(0), written.changed_at.at(0));
+}
+
+// Mimir's case c: a plain set of a watched key in a third slot goes through, and the transaction fails on it.
+TEST(GuardedSlots, AStaleGuardInAThirdSlotAbortsItWithEveryGuardInOrder) {
+  GuardedSlots g;
+  const auto held = g.set(0, bytes("g"), bytes("g0"));
+  const auto watched = g.set(2, bytes("w"), bytes("one"));
+  const auto since = g.set(2, bytes("w"), bytes("two"));
+  const auto out = g.run({g.part(0, {bytes("k")}, {Guard{bytes("g"), held.changed_at.at(0)}}), g.part(1, {bytes("m")}),
+                          g.part(2, {}, {Guard{bytes("w"), watched.changed_at.at(0)}})});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  EXPECT_EQ(out.guard_values, (std::vector<std::optional<Bytes>>{bytes("g0"), bytes("two")}));
+  EXPECT_EQ(out.guard_changed_at, (std::vector<Ballot>{held.changed_at.at(0), since.changed_at.at(0)}));
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+  EXPECT_FALSE(g.get_at(1, bytes("m")).values.at(0).has_value());
+}
+
+TEST(GuardedSlots, ANameNeverWrittenIsGuardedInAnotherSlot) {
+  GuardedSlots g;
+  ASSERT_TRUE(g.run({g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), Ballot{}}})}).committed);
+  g.set(1, bytes("h"), bytes("one"));
+  EXPECT_TRUE(g.run({g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), Ballot{}}})}, "later").guard_failed);
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("new"));
+}
+
+// Mimir's case e.
+TEST(GuardedSlots, GuardsAloneInTwoSlotsCommitWithNothingWritten) {
+  GuardedSlots g;
+  const auto one = g.set(0, bytes("g"), bytes("one"));
+  const auto two = g.set(1, bytes("h"), bytes("two"));
+  const auto parts = [&] {
+    return std::vector{g.part(0, {}, {Guard{bytes("g"), one.changed_at.at(0)}}), g.part(1, {}, {Guard{bytes("h"), two.changed_at.at(0)}})};
+  };
+  g.cluster.recording = true;
+  const auto out = g.run(parts());
+  g.cluster.recording = false;
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(g.resolved, "");
+  // Nothing is put in either slot: no record, no intent.
+  EXPECT_EQ(g.get(bytes("g")).changed_at.at(0), one.changed_at.at(0));
+  g.set(1, bytes("h"), bytes("three"));
+  EXPECT_TRUE(g.run(parts()).guard_failed);
+}
+
+TEST(GuardedSlots, AChangeOfAGuardInAnotherSlotCommitsAboveTheTransactionItGuarded) {
+  GuardedSlots g;
+  const auto written = g.set(1, bytes("h"), bytes("one"));
+  g.clock = 2000;
+  const auto guarded = g.run({g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})});
+  ASSERT_TRUE(guarded.committed) << guarded.why;
+  g.clock = 1000;
+  const auto later = g.run({g.part(1, {bytes("h")})}, "later", 1);
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, guarded.commit_stamp);
+}
+
+// Each guards what the other writes: never both, as each read the other's name as it was; and one of them does
+// commit, or the two could fail each other for ever.
+TEST(GuardedSlots, OfTwoThatGuardEachOthersWritesExactlyOneCommits) {
+  GuardedSlots g;
+  const auto a = g.set(0, bytes("a"), bytes("a0"));
+  const auto b = g.set(1, bytes("b"), bytes("b0"));
+  std::optional<TxnOutcome> first, second;
+  size_t settled = 0;
+  g.begin(
+      0, {g.part(0, {bytes("a")}), g.part(1, {}, {Guard{bytes("b"), b.changed_at.at(0)}})}, "a1", [&](TxnOutcome o) { first = std::move(o); },
+      [&](std::string) { ++settled; });
+  g.begin(
+      1, {g.part(1, {bytes("b")}), g.part(0, {}, {Guard{bytes("a"), a.changed_at.at(0)}})}, "b1", [&](TxnOutcome o) { second = std::move(o); },
+      [&](std::string) { ++settled; });
+  g.world.run_until([&] { return first && second && settled == 2; }, 20'000'000);
+  ASSERT_TRUE(first && second);
+  EXPECT_NE(first->committed, second->committed) << first->why << " / " << second->why;
+  EXPECT_EQ(g.get(bytes("a")).values.at(0), bytes(first->committed ? "a1" : "a0"));
+  EXPECT_EQ(g.get_at(1, bytes("b")).values.at(0), bytes(second->committed ? "b1" : "b0"));
+}
+
+// A dead coordinator's intent fails no guard for ever: past its expiry it is aborted, and the guard judged on what is left.
+TEST(GuardedSlots, AnOrphansIntentOnAGuardIsAbortedAndTheGuardJudgedAgain) {
+  GuardedSlots g;
+  const auto read = g.set(0, bytes("g"), bytes("one"));
+  g.intend(bytes("g"), bytes("one"), TxnState::pending, std::nullopt, 500);
+  const auto out = g.run({g.part(1, {bytes("m")}), g.part(0, {}, {Guard{bytes("g"), read.changed_at.at(0)}})});
+  EXPECT_FALSE(out.guard_held) << out.why;
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  const auto now = g.get(bytes("g"));
+  EXPECT_EQ(now.values.at(0), bytes("one"));
+  EXPECT_TRUE(g.run({g.part(1, {bytes("m")}), g.part(0, {}, {Guard{bytes("g"), now.changed_at.at(0)}})}).committed);
+}
+
+TEST(GuardedSlots, RefusedBeforeAnythingIsSentUnlessEveryGuardedSetChecksGuardsAndKeepsTheFloor) {
+  for (const auto& advert : {Agreement::guards_advert(Cluster::space), Agreement::stamps_advert(Cluster::space)}) {
+    GuardedSlots g;
+    const auto written = g.set(1, bytes("h"), bytes("one"));
+    g.cluster.withdraw_advert(2, advert);
+    g.cluster.recording = true;
+    const auto out = g.run({g.part(0, {bytes("k")}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}})});
+    EXPECT_FALSE(out.committed);
+    EXPECT_EQ(out.refused_part, 1u) << out.why;
+    EXPECT_TRUE(g.cluster.crossed.empty());
+  }
+}
+
 // Through the facade: names beginning 'a' in slot 0, any other in slot 1.
 struct Facade : Guarding {
   uint64_t stamps = 1000;
