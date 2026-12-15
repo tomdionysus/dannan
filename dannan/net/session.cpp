@@ -101,8 +101,7 @@ void Session::read_header() {
                      const auto request_id = peek.u64();
                      if (request_id && self->ours(request_id)) {
                        contract::Lock lock(self->_mutex);
-                       if (const auto found = self->_pending.find(request_id); found != self->_pending.end())
-                         found->second.last_progress = self->_options.time->now();
+                       if (const auto found = self->_pending.find(request_id); found != self->_pending.end()) found->second.moved(self->_options.time->now());
                      }
                      self->read_body(rest);
                    }));
@@ -158,7 +157,7 @@ void Session::join_step() {
     deliver(std::move(*frame));
   } else if (const auto id = _assembler.joining_id(); id && ours(*id)) {
     contract::Lock lock(_mutex);
-    if (const auto found = _pending.find(*id); found != _pending.end()) found->second.last_progress = _options.time->now();
+    if (const auto found = _pending.find(*id); found != _pending.end()) found->second.moved(_options.time->now());
   }
   if (_assembler.joining() && !_join_posted && !is_closed()) {
     _join_posted = true;
@@ -359,11 +358,12 @@ void Session::progress_reported(const Bytes& payload) {
   contract::Lock lock(_mutex);
   for (const auto id : ids) {
     if (!id || !ours(id)) continue;
-    if (const auto found = _pending.find(id); found != _pending.end()) found->second.last_progress = now;
+    if (const auto found = _pending.find(id); found != _pending.end()) found->second.moved(now);
   }
 }
 
-Admission Session::call(MessageType type, Bytes&& payload, sched::FrameType frame, asio::any_io_executor executor, std::function<void(CallOutcome)> done) {
+Admission Session::call(MessageType type, Bytes&& payload, sched::FrameType frame, asio::any_io_executor executor, std::function<void(CallOutcome)> done,
+                        Progress moving) {
   Admission out;
   {
     contract::Lock lock(_mutex);
@@ -380,7 +380,7 @@ Admission Session::call(MessageType type, Bytes&& payload, sched::FrameType fram
       return {0, refused.what()};
     }
     _next_request += 2;
-    _pending.emplace(id, Pending{std::move(done), std::move(executor), _options.time->now()});
+    _pending.emplace(id, Pending{std::move(done), std::move(executor), _options.time->now(), std::move(moving)});
     out.request_id = id;
   }
   kick_writer();
@@ -502,7 +502,7 @@ void Session::write_next() {
                           if (request_id) ++self->_wrote;
                           if (request_id && self->ours(request_id)) {
                             if (const auto found = self->_pending.find(request_id); found != self->_pending.end())
-                              found->second.last_progress = self->_options.time->now();
+                              found->second.moved(self->_options.time->now());
                           }
                         }
                         // After the progress, released: one who sees the count rise may rely

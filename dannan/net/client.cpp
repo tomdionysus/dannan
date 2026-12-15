@@ -809,14 +809,16 @@ void Client::place(const std::shared_ptr<Session>& session, Call call, const Tar
   // to be routed again.
   if (_options.place_hook) _options.place_hook(*session);
   const auto watching = std::make_shared<WatchdogSlot>();
-  const auto admitted =
-      session->call(call.type, std::move(call.payload), call.frame, call.executor, [stall, finished, done, handle, watching](CallOutcome outcome) {
+  const auto admitted = session->call(
+      call.type, std::move(call.payload), call.frame, call.executor,
+      [stall, finished, done, handle, watching](CallOutcome outcome) {
         finished->store(true);
         watching->stop();
         if (handle) handle->finished();
         if (!outcome.reply && stall->stalled.load()) outcome.failure = stall->why;
         (*done)(std::move(outcome));
-      });
+      },
+      call.watch.moving);
   if (!admitted.refused.empty()) {
     const bool gone = admitted.refused == "peer channel is retiring" || admitted.refused == "peer channel is closed";
     if (gone && call.reroutes < _options.max_reroutes) {

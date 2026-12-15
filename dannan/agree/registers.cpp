@@ -169,6 +169,8 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
   // A member went silent on a compare-and-set, so it may have made it; and the last member's refusal.
   bool maybe = false;
   std::string refused;
+  // A member's, on a forwarder's behalf: noted as the operation's calls move.
+  net::Progress moving;
 
   // A call of `name`, or none, `done` told why, for a name that is Dannan's own or an Agreement gone.
   static std::shared_ptr<Call> of(const std::shared_ptr<Shared>& shared, Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor,
@@ -217,11 +219,13 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
       return made;
     };
     attempt = [core = core, space = shared->space, slot = slot, name = name, change = std::move(change), executor = executor, guards = std::move(guards),
-               shared = shared](const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-      if (guards.empty()) return Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, change, {}, remaining, executor, std::move(next));
+               shared = shared, moving = moving](const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
+      if (guards.empty())
+        return Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, change, {}, remaining, executor, std::move(next), false, moving);
       // A guard's holder judged as a lock on the name is (look_again()).
-      Agreement::guarded_on(core, space, slot, {name}, guards, set.nodes, set.version, change, {}, remaining, executor, std::move(next),
-                            [shared](const Intent&) -> std::optional<uint64_t> { return shared->judged_at(); });
+      Agreement::guarded_on(
+          core, space, slot, {name}, guards, set.nodes, set.version, change, {}, remaining, executor, std::move(next),
+          [shared](const Intent&) -> std::optional<uint64_t> { return shared->judged_at(); }, moving);
     };
     return true;
   }
@@ -232,18 +236,19 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
       refuse("the name is under the reserved prefix");
       return false;
     }
-    attempt = [core = core, space = shared->space, slot = slot, name = name, executor = executor](const ReplicaSet& set, std::chrono::milliseconds remaining,
-                                                                                                  std::function<void(Outcome)> next) {
-      Agreement::forget_on(core, space, slot, {name}, set.nodes, set.version, remaining, executor, std::move(next));
+    attempt = [core = core, space = shared->space, slot = slot, name = name, executor = executor, moving = moving](
+                  const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
+      Agreement::forget_on(core, space, slot, {name}, set.nodes, set.version, remaining, executor, std::move(next), false, moving);
     };
     return true;
   }
 
   // apply()'s and a member's: `op` made, and when `forwards`, forwarded from outside the slot's set.
   static void make(const std::shared_ptr<Shared>& shared, RegisterOp op, bool forwards, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                   std::function<void(Outcome)> done) {
+                   std::function<void(Outcome)> done, net::Progress moving = {}) {
     const auto call = of(shared, op.name, deadline, std::move(executor), std::move(done));
     if (!call) return;
+    call->moving = std::move(moving);
     if (!(op.kind == RegisterOp::Kind::forget ? call->forgetting() : call->changing(fn_of(op)))) return;
     if (forwards) call->op = std::move(op);
     call->start();
@@ -866,10 +871,10 @@ void Registers::apply(RegisterOp op, std::chrono::milliseconds deadline, asio::a
   Call::make(_shared, std::move(op), true, deadline, std::move(executor), std::move(done));
 }
 
-void Registers::served(const ReplicaSet& set, RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+void Registers::served(const ReplicaSet& set, RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor, net::Progress moving,
                        std::function<void(Outcome)> done) {
   if (const auto placed = _shared->place(op.name); std::holds_alternative<Slot>(placed)) _shared->learn(std::get<Slot>(placed), set);
-  Call::make(_shared, std::move(op), false, deadline, std::move(executor), std::move(done));
+  Call::make(_shared, std::move(op), false, deadline, std::move(executor), std::move(done), std::move(moving));
 }
 
 void Registers::read(Name name, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {

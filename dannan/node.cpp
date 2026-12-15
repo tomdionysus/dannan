@@ -801,7 +801,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   // Agreement calls peers as the channels do, by their roster records; a peer not in
   // the active roster is silent for the round.
   const agree::Agreement::Call agreement_call = [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload,
-                                                       std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
+                                                       std::chrono::milliseconds deadline, std::chrono::milliseconds silence, net::Progress moving,
                                                        std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
     std::optional<NodeRecord> peer;
     for (auto& node : _members.active())
@@ -811,6 +811,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     // The round's silence is the client's no-progress watch: idle since the last byte moved, not since the call began.
     net::CallWatch watch;
     if (silence.count() > 0) watch.no_progress = silence;
+    watch.moving = std::move(moving);
     (void)place_call(
         *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
         [done](net::CallOutcome outcome) {
