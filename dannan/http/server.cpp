@@ -34,6 +34,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/http/carried_stream.h"
+#include "dannan/http/conditional.h"
 #include "dannan/http/head.h"
 #include "dannan/listen/beast.h"
 
@@ -478,7 +479,10 @@ struct Connection : std::enable_shared_from_this<Connection> {
     for (const auto& field : response.headers) message->insert(field.name_string(), field.value());
     add_defaults(message->base());
     message->keep_alive(keep);
-    if (head_only) {
+    if (response.status == Status::not_modified || response.status == Status::no_content) {
+      // Neither has a body, and the length of an empty one would be false of a 304 and is forbidden on a 204 (RFC 9110 8.6).
+      message->content_length(boost::none);
+    } else if (head_only) {
       message->content_length(response.body.size());
     } else {
       message->body() = std::move(response.body);
@@ -778,9 +782,43 @@ struct Serving : std::enable_shared_from_this<Serving> {
       return refuse(Status::method_not_allowed, "the method is not allowed here", allow);
     }
     if (!what.source) return fail(contract::Fault::invalid, "the representation has no source");
+    if (what.status == Status::ok && !proceeds()) return;
     length = what.source->length();
     if (method == Verb::head || length == 0) return begin({});
     read();
+  }
+
+  // Whether the request's preconditions let it be answered whole; else they have answered it.
+  bool proceeds() {
+    std::optional<std::chrono::system_clock::time_point> now;
+    if (const auto* wall = connection->shared->options.wall) now = std::chrono::system_clock::time_point(std::chrono::milliseconds(wall->unix_ms()));
+    switch (evaluate(exchange->head(), what.validators, now)) {
+      case Precondition::proceed:
+        return true;
+      case Precondition::not_modified:
+        not_modified();
+        return false;
+      case Precondition::failed:
+        Headers vary;
+        for (auto [field, end] = what.headers.equal_range(bhttp::field::vary); field != end; ++field) vary.insert(bhttp::field::vary, field->value());
+        refuse(Status::precondition_failed, "the resource is not as the request requires", vary);
+        return false;
+    }
+    return true;
+  }
+
+  void not_modified() {
+    Response response;
+    response.status = Status::not_modified;
+    response.headers = std::move(what.headers);
+    response.headers.erase(bhttp::field::content_type);
+    response.headers.erase(bhttp::field::content_length);
+    if (what.validators.etag)
+      response.headers.set(bhttp::field::etag, (what.validators.weak ? "W/" : "") + *what.validators.etag);
+    else if (what.validators.last_modified)
+      response.headers.set(bhttp::field::last_modified, http_date(*what.validators.last_modified));
+    options.always.put(response.headers);
+    connection->respond(of, std::move(response));
   }
 
   void read() {
@@ -821,7 +859,7 @@ struct Serving : std::enable_shared_from_this<Serving> {
     auto headers = std::move(what.headers);
     if (!what.media_type.empty()) headers.set(bhttp::field::content_type, what.media_type);
     if (what.validators.etag) headers.set(bhttp::field::etag, (what.validators.weak ? "W/" : "") + *what.validators.etag);
-    if (what.validators.last_modified) headers.set(bhttp::field::last_modified, imf_fixdate(*what.validators.last_modified));
+    if (what.validators.last_modified) headers.set(bhttp::field::last_modified, http_date(*what.validators.last_modified));
     if (what.status == Status::ok) headers.set(bhttp::field::accept_ranges, "bytes");
     options.always.put(headers);
     connection->begin(of, what.status, std::move(headers), length, [self = shared_from_this(), first = std::move(first)](bool ok) mutable {
