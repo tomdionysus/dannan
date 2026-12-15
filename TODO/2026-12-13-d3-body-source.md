@@ -118,3 +118,20 @@ a file. The root supplies `blocking`, so no thread is made here.
 1. The piece is a std::string, not Bytes, for the reason above.
 2. Another method is answered 405 with Allow, since a route registered for GET may be reached by HEAD's fallback.
 3. Aonbharr's four additions: the status, Content-Encoding and Vary, Retry-After, the read deadline.
+
+## Settled while building (2026-12-15)
+
+Dannan's own choices, where the note was silent or two of its rules met; none changes a signature Aonbharr binds to.
+
+1. **The read deadline holds the handler bound off.** A read under `read_deadline` has nothing pending on the wire, so the route's
+   handler bound (30 s unless set) would close the connection first and a longer deadline would never give its 503. The handler
+   bound does not run during such a read; the route's total still does.
+2. **`ServeOptions::always`**: fields on every answer `serve()` gives, its 405, 500 and 503 included, in place of any of the same name.
+   `StaticSite::answer(exchange, path, extra)` promises its extra fields whatever the status, and `Representation::headers` goes only with the
+   representation, so a host's CORS fields would be missing from a refusal.
+3. **A source that ends early, or gives more than was asked, on its first read** is answered 500: nothing has been promised yet. After the
+   head it closes the connection, as the note says.
+4. **An empty `blocking` executor** in `FileSource` reads on the executor the answer is wanted on, as StaticSite does today, so StaticSite needs no new
+   argument to move onto `serve()`.
+5. **Accept-Ranges goes out on 200 alone**, since ranges do not apply to another status.
+   `FileSource` tells a busy file as `unavailable` (503), an absent one `not_found`, a denied one `refused` and any other error `failed` (each 500).

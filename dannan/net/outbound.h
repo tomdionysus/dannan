@@ -16,6 +16,7 @@
 #include <set>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "dannan/export.h"
@@ -65,10 +66,15 @@ struct DANNAN_API OutboundLimits {
 // messages of `queued_bytes`; null when it may.
 DANNAN_API const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload, const OutboundLimits& limits = {}) noexcept;
 
+// The largest payload a session of these limits ever queues, its queue empty (0.16.0).
+DANNAN_API size_t largest_outbound(const OutboundLimits& limits) noexcept;
+
 // A request or notification the queue would not take, and why.
 class DANNAN_API OutboundRefused : public std::runtime_error {
  public:
-  using std::runtime_error::runtime_error;
+  explicit OutboundRefused(const std::string& why, bool for_good = false) : std::runtime_error(why), too_large(for_good) {}
+  // Larger than largest_outbound(): refused again however often it is sent (0.16.0).
+  bool too_large = false;
 };
 
 // One session's outbound messages, chosen frame by frame: the most urgent
