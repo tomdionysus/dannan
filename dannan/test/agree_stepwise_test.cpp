@@ -295,6 +295,14 @@ struct FloorMove {
   bool answered(size_t by, net::MessageType type) const {
     return std::any_of(cluster.crossed.begin(), cluster.crossed.end(), [&](const auto& each) { return each.to == by && each.type == type; });
   }
+  // Whether `by` has answered an accept that it took.
+  bool accept_taken(size_t by) const {
+    return std::any_of(cluster.crossed.begin(), cluster.crossed.end(), [&](const auto& each) {
+      if (each.to != by || each.type != net::message::agree_accept) return false;
+      const auto answer = decode_accept_answer(each.answer);
+      return !answer.refused && answer.need_whole.empty();
+    });
+  }
 };
 
 TEST(StampFloorMove, RefusedToAJoiningNodeWhoseStoreKeepsNoneWhileTheFloorIsInUse) {
@@ -319,15 +327,8 @@ TEST(StampFloorMove, MadeToAnyNodeWhileNoTransactionHasUsedTheSlot) {
   EXPECT_TRUE(moved.committed) << moved.why;
   // And that node, which may be of a build that refuses the field, is not sent it: an acceptor asked tells its floor.
   // The move is committed without its answer, which is waited for: the one that took it, as no other tells a floor.
-  const auto took = [&] {
-    return std::any_of(m.cluster.crossed.begin(), m.cluster.crossed.end(), [](const auto& each) {
-      if (each.to != 3 || each.type != net::message::agree_accept) return false;
-      const auto answer = decode_accept_answer(each.answer);
-      return !answer.refused && answer.need_whole.empty();
-    });
-  };
-  m.world.run_until(took, 2'000'000);
-  ASSERT_TRUE(took());
+  m.world.run_until([&] { return m.accept_taken(3); }, 2'000'000);
+  ASSERT_TRUE(m.accept_taken(3));
   size_t told = 0;
   for (const auto& crossed : m.cluster.crossed) {
     if (crossed.type != net::message::agree_accept) continue;
@@ -374,10 +375,13 @@ TEST(StampFloorMove, AForgetFloorIsCarriedAndRefusesNoMove) {
     m.cluster.agreement(0).forget(Cluster::space, 0, {name}, m.cluster.genesis().nodes, Cluster::genesis_version, 5000ms, m.world.io.get_executor(), m.done());
     ASSERT_TRUE(m.ended().forgotten);
     if (!keeps) m.cluster.withdraw_advert(3, m.advert);
+    m.cluster.recording = true;
     const auto moved = m.move(0);
     ASSERT_TRUE(moved.committed) << moved.why;
+    // The move commits without the joining node, whose settle may come before its accept and carries no floor: the accept is waited for.
+    m.world.run_until([&] { return m.accept_taken(3); }, 2'000'000);
+    ASSERT_TRUE(m.accept_taken(3));
     const auto joined = [&] { return m.cluster.store(3).slot(0).value_or(SlotState{}); };
-    m.world.run_until([&] { return joined().served == m.to; }, 2'000'000);
     ASSERT_EQ(joined().served, m.to);
     EXPECT_EQ(joined().forget_floor, keeps ? cleared.changed_at.at(0) : Ballot{});
   }

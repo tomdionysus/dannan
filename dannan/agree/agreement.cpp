@@ -3829,10 +3829,11 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     on_record(std::move(commit), until, [self = shared_from_this(), proposed](Outcome result) { self->decided(*proposed, std::move(result)); });
   }
 
-  // Whether any name is written. A stepwise transaction's owner writes its own.
-  bool writes() const {
-    return std::any_of(parts.begin(), parts.end(), [](const TxnPart& part) { return !part.names.empty(); });
-  }
+  // A part of guards alone writes nothing. One with neither names nor guards is a slot of a stepwise
+  // transaction, whose owner wrote the names there itself.
+  static bool unwritten(const TxnPart& part) { return part.names.empty() && !part.guards.empty(); }
+  // Whether any part is written, and so whether there is a record.
+  bool writes() const { return !std::all_of(parts.begin(), parts.end(), unwritten); }
   bool guarded() const { return !parts.empty() && !parts[0].guards.empty() && !checks_first(); }
   // Guards in the record's slot alone are checked in the commit's own round. With any elsewhere, with no record to
   // write, or once a holder of one has to be aborted first, every guard is checked in a round before it.
@@ -4142,8 +4143,6 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   std::string unresolved;
   void resolve(TxnState state, const TxnRecord& held) {
     const bool committed = state == TxnState::committed;
-    // A part of guards alone was not written; one with neither is a hosted system's own.
-    const auto unwritten = [](const TxnPart& part) { return part.names.empty() && !part.guards.empty(); };
     resolving = parts.size() - static_cast<size_t>(std::count_if(parts.begin(), parts.end(), unwritten));
     if (resolving == 0) return clear(committed);
     // Where the part is in the record, which names only those written.
