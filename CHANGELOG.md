@@ -4,6 +4,11 @@
   `invalid_request`) was asked again until its deadline, hiding the reason. It now ends once the attempt's answers are
   in, as a 413 does, with the peer's words. A minority's refusal ends nothing, and a transport fault is still retried.
   `agree::refused_by(refusal)` is the rule, for a caller's own transport to use.
+- Fixed, agreement: a change whose accept is larger than this node's sessions ever queue (`session_limits.outbound`, 120 MiB
+  by default) was retried until its deadline without its reason. It now ends before any replica is sent it, committed
+  nowhere, its reason naming the size and the bound; a transfer looks at its joining nodes too. New:
+  `AgreementTuning::max_send_bytes`, `net::largest_outbound()`, and `too_large` in `net::CallOutcome`, `net::Admission`
+  and `net::OutboundRefused`.
 - Changed: `sched::ClassWaits` serves waiters by class, highest first, then in the order they arrived. A waiter
   that does not fit the figures it shares holds back those behind it, so small work that comes and goes can no
   longer starve a large waiter in its class; one waiting on its own owner's share or its class's ceiling holds back

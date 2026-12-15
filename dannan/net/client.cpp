@@ -831,7 +831,7 @@ void Client::place(const std::shared_ptr<Session>& session, Call call, const Tar
       return await_peers_session(std::move(known), lane, std::move(call));
     }
     if (handle) handle->finished();
-    asio::post(call.executor, [done, why = admitted.refused] { (*done)(CallOutcome{std::nullopt, why, {}}); });
+    asio::post(call.executor, [done, why = admitted.refused, large = admitted.too_large] { (*done)(CallOutcome{std::nullopt, why, {}, large}); });
     return;
   }
   if (handle) handle->placed(session, admitted.request_id);

@@ -811,7 +811,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     (void)place_call(
         *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
         [done](net::CallOutcome outcome) {
-          if (!outcome.reply) return done(std::nullopt, outcome.failure);
+          if (!outcome.reply) return done(std::nullopt, agree::Unanswered{outcome.failure, outcome.too_large});
           if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::refused_by(*refusal));
           done(std::move(outcome.reply->payload), {});
         },
@@ -830,6 +830,9 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
       if (const auto value = record.advert(key)) out.emplace_back(record.id, net::Bytes(value->begin(), value->end()));
     return out;
   };
+  // What this node's sessions will not queue, the agreement does not begin to send.
+  auto agreement_tuning = _config.agreement_tuning;
+  agreement_tuning.max_send_bytes = std::min(agreement_tuning.max_send_bytes, net::largest_outbound(_config.session_limits.outbound));
   _agreement = std::make_unique<agree::Agreement>(
       _io.get_executor(), _identity.id, _identity.durability_epoch,
       agree::Agreement::Table{_config.agreement_slots,
@@ -840,7 +843,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
           if (record.id == node) return record.adverts.contains(capability);
         return false;
       },
-      _steady, agree::Agreement::Schedule{_config.schedule}, advertise, adverts_of, _config.agreement_tuning,
+      _steady, agree::Agreement::Schedule{_config.schedule}, advertise, adverts_of, agreement_tuning,
       // A request naming a table this node does not have, while it has no genesis set: the asker's
       // founding record, fetched and adopted.
       [this](const identity::NodeId& from, uint64_t, std::function<void()> then) {

@@ -590,7 +590,8 @@ void slow_keep_noting(World& world, std::function<void()> keep, net::Progress pr
 
 // A change of one small value on three nodes whose stores are slow; the answerers report what moved every
 // `answer_progress`, zero for never, as a 0.15 node.
-agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, Keeps keeps) {
+// Each session queues at most `outbound` bytes, if it is not zero.
+agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, Keeps keeps, const agree::Bytes& value = {'v'}, size_t outbound = 0) {
   World world(963);
   SimNodes nodes(world, 3, {}, 0, 0, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
@@ -609,6 +610,8 @@ agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, 
     config.agreement_genesis = nodes.ids();
     config.agreement_slots = 1;
     config.session_limits.answer_progress = answer_progress;
+    if (outbound > 0) config.session_limits.outbound.max_bytes = outbound;
+    if (outbound > 0) config.session_limits.outbound.small_reserve_bytes = outbound / 16;
   };
   const std::string space = "slow";
   nodes.host = [&](size_t i, Node& node, bool) {
@@ -629,8 +632,8 @@ agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, 
       2'000'000));
   std::optional<agree::Outcome> out;
   nodes.node(0).context().agreement().change(
-      space, 0, {agree::Name{'k'}}, nodes.ids(), 0, [&](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{agree::Bytes{'v'}}, {}}; }, {},
-      20000ms, world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
+      space, 0, {agree::Name{'k'}}, nodes.ids(), 0, [&](std::span<const std::optional<agree::Bytes>>) { return agree::Changed{{value}, {}}; }, {}, 20000ms,
+      world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
   EXPECT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
   return out.value_or(agree::Outcome{});
 }
@@ -641,6 +644,15 @@ TEST(SimNodes, AnAcceptorStillKeepingIsNotCountedSilent) {
   const auto out = change_on_slow_stores(100ms, Keeps::noting);
   EXPECT_TRUE(out.committed) << out.why;
   EXPECT_EQ(out.attempts, 1u);
+}
+
+// A value larger than the node's sessions will ever queue ends its change at once, committed nowhere, saying why.
+TEST(SimNodes, AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce) {
+  const auto out = change_on_slow_stores(100ms, Keeps::noting, agree::Bytes(2 << 20, 1), 1 << 20);
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_EQ(out.attempts, 1u);
+  EXPECT_NE(out.why.find("may take " + std::to_string((1 << 20) - (1 << 16))), std::string::npos) << out.why;
 }
 
 // Mixed versions: answerers that report nothing (a 0.15 node) are counted silent at each round, as before, and the change

@@ -39,3 +39,10 @@ queue could ever hold is refused for good (413, `too_large`), with a WARN naming
 its bound, and counted in `WorkStats::too_large`: the sender's agreement ends the change at once
 with that reason. Between nodes set alike this cannot happen, because the node refuses at startup
 a queue set below the message it must hold, naming the setting.
+
+The sending side has a bound of its own: a session queues at most `SessionLimits::outbound.max_bytes` (128 MiB) less the
+reserve for small messages (8 MiB), so a message over 120 MiB is never sent at the defaults. `net::largest_outbound()`
+gives the figure. A call with a larger request fails at once with `CallOutcome::too_large`. The agreement looks before it
+sends: a change whose accept is too large for a majority of its replicas, or a move whose joining nodes could not be sent
+what the slot holds, ends with nothing sent and nothing committed, naming the size and the bound. A program's
+`AgreementTuning::max_send_bytes` may set it lower.

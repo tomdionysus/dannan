@@ -18,7 +18,7 @@ namespace {
 
 constexpr const char* memory_refusal = "process retained-memory RPC admission saturated";
 
-Message reply_not_sent(const char* why) { return error_reply(503, "transport_busy", std::string("reply not sent: ") + why); }
+Message reply_not_sent(const std::string& why) { return error_reply(503, "transport_busy", "reply not sent: " + why); }
 
 // A payload the queue drops goes back to the node's pool, as a written one does: freed instead,
 // a 16 MiB reply went straight to glibc and stayed in its arena (Dagda's trace of 0.11.0).
@@ -38,6 +38,13 @@ const char* outbound_refusal(size_t queued, size_t queued_bytes, size_t payload,
   return nullptr;
 }
 
+size_t largest_outbound(const OutboundLimits& limits) noexcept {
+  if (limits.max_messages == 0) return 0;
+  const size_t small = std::min(limits.small_message, limits.max_bytes);
+  if (limits.small_reserve_messages >= limits.max_messages) return small;
+  return std::max(small, limits.max_bytes - std::min(limits.small_reserve_bytes, limits.max_bytes));
+}
+
 void OutboundQueue::push_report(Message message, std::vector<uint64_t> names) {
   (void)push(0, sched::FrameType::control, std::move(message), false);
   _queue.back().reports = std::move(names);
@@ -53,15 +60,22 @@ bool OutboundQueue::push(uint64_t request_id, sched::FrameType frame, Message me
     if (const auto found = _inbound.find(request_id); found != _inbound.end()) frame = more_urgent(found->second, frame);
   }
   std::optional<sched::RetainedMemoryLedger::Lease> lease;
-  const char* refused = nullptr;
-  if (_memory) {
+  // Looked at first: a full ledger or queue is of the moment, and this is not.
+  const size_t bytes = message.payload.size();
+  const bool too_large = bytes > largest_outbound(_limits);
+  std::string refused;
+  if (too_large) {
+    refused = "message of " + std::to_string(bytes) + " bytes is larger than the " + std::to_string(largest_outbound(_limits)) +
+              " a session will ever queue (session_limits.outbound)";
+  } else if (_memory) {
     lease = _memory->try_acquire(sched::work_class(frame), _owner, sizeof(Item) + message.payload.size());
     if (!lease) refused = memory_refusal;
   }
-  if (!refused) refused = outbound_refusal(size(), _bytes, message.payload.size(), _limits);
-  if (refused) {
+  if (refused.empty())
+    if (const char* why = outbound_refusal(size(), _bytes, bytes, _limits)) refused = why;
+  if (!refused.empty()) {
     give_back(_buffers, message.payload);
-    if (!reply) throw OutboundRefused(refused);
+    if (!reply) throw OutboundRefused(refused, too_large);
     if (size() >= _limits.with_refusals()) throw OutboundRefused("peer outbound queue full of refusals");
     message = reply_not_sent(refused);
     lease.reset();
