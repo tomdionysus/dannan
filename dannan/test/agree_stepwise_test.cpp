@@ -17,6 +17,7 @@
 
 #include "dannan/agree/agreement.h"
 #include "dannan/agree/transaction.h"
+#include "dannan/agree/wire.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 
 namespace dannan::agree {
@@ -309,8 +310,18 @@ TEST(StampFloorMove, MadeToAnyNodeWhileNoTransactionHasUsedTheSlot) {
   FloorMove m;
   ASSERT_TRUE(m.write(0, std::nullopt).committed);
   m.cluster.withdraw_advert(3, m.advert);
+  m.cluster.recording = true;
   const auto moved = m.move(0);
   EXPECT_TRUE(moved.committed) << moved.why;
+  // And that node, which may be of a build that refuses the field, is not sent it: an acceptor asked tells its floor.
+  size_t told = 0;
+  for (const auto& crossed : m.cluster.crossed) {
+    if (crossed.type != net::message::agree_accept) continue;
+    const auto floor = decode_accept_answer(crossed.answer).stamp_floor;
+    if (crossed.to == 3) EXPECT_FALSE(floor);
+    if (floor) ++told;
+  }
+  EXPECT_GT(told, 0u);
 }
 
 // The node replaced is the one that cannot keep it: the floor still reaches the node that joins.
