@@ -59,19 +59,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   became 1). The node test now runs the same cut with a value of one piece and of eight and requires equal loads. Their
   earlier red proved nothing, so a run is in flight on a build machine (build/fetch-run.sh: the real tree green, then
   build/red-src red, then build/red-node-src, develop plus the test, red). Then: the gate, the squash, COMPLETED.md.
-- **Defect 2 owes option A before its squash** (decision below): the restart's whole-version keep under the ledger
-  and its five stepped tests, red first, and the doc line; then merge develop, the gate, the counts to the coordinating
-  session, the squash. State: 9d313773 holds the surface and the tests, unbuilt: FetchMessage::Restart {total, wait_ms}
-  trailing after summaries (wire.h, encoded and decoded), the Agreement's optional ledger (wired by the node as
-  &_memory), MemoryOwner::fetch_kept = 5, AgreementWire.AFetchBegunAgainTellsItsTotalAndWaitAfterItsSummariesFlag and
-  seven FetchRestart tests in agree_registers_test.cpp (Holder fixture: node 2 holding "alone", carry() bridges
-  Proposing's fetches to it with a merge write before each). The holder and fetcher code, the upgrading.md line
-  and the CHANGELOG are written in the main checkout, uncommitted. Next: the red run (the FetchRestart tests must fail; the
-  stale-binary run before it is void, as 420d664e did not compile: fixed in 9d313773), then the code: the holder
-  charges the excess over fetch_keep_bytes before loading (try_acquire_or_notify, foreground, a timer at wait_ms
-  refusing "waited for retained memory ..."; refused at once naming the "retained-memory ledger"), loads whole
-  (offset 0, length max_value), keeps the copy with its lease past the budget, tops up if the value grew; the fetcher
-  sends Restart {last total, left()} on a summary-change restart and keeps a refusal's why in its unfetched reason.
+- **Defect 2 owes option A before its squash** (decision below). Done on feature/accept-cut-retry: the surface and
+  tests (9d313773), red on a build machine (the seven FetchRestart tests failed, the wire test passed, the 57 other
+  fetch tests passed), then the code (the holder charges what is past fetch_keep_bytes before loading whole, waits
+  for the ledger until the fetch's deadline, refuses at once what it can never hold; the fetcher asks the restart and
+  names the last refusal), green (64 of 64), the upgrading.md line and the CHANGELOG; develop (ad15bafe) merged.
+  Next: the branch gate (running), the counts to the coordinating session, the squash onto develop, COMPLETED.md.
 - **Finding (c), 2026-12-15, hosted run 49452680935's asan x86-64:** HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle
   (http_server_test.cpp:1282) is a test defect. It waits only until the write's bound is armed, but every write_some
   completion is progress (http/server.cpp:378), so a completion after `time.advance` (the kernel still taking the large
