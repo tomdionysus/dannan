@@ -53,7 +53,34 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  1. **In progress on `feature/admin-stream-bounds` (from develop fc21c276): the admin stream and route bounds**
+     (Decisions, 2026-12-14). Nothing written yet; the design, read from admin/api.{h,cpp} and http/server.{h,cpp}:
+     - Core (http): when `RouteOptions::total` passes with nothing answered and the body not read to its end
+       (`body_over()` false), answer 408 through `made()` and close; otherwise abort as now (server.cpp:304-307).
+       New `RouteOptions::total_passed` (a function told on the strand, true when answered 408, false when the
+       connection was closed), so the kit can count. Tests in http_server_test.cpp.
+     - Kit: `ApiOptions::transfer{30000}` and `RouteOptions::transfer` (per route); non-stream core total =
+       deadline + transfer + 1 s (the margin the core idle has for verification, api.cpp:467). Stream routes:
+       `ApiOptions::stream_total` (none by default) is the core total. `ApiOptions::stream_queue_bytes`, default
+       4 MiB = 4 x body_bytes (no contract states an event size, so the stated quantity is the largest JSON
+       document a route takes); a write is refused only when something is queued and the queued bytes plus it
+       pass the bound (memory is the bound plus one piece); on overflow the piece is told false, the queued
+       pieces are told false and dropped, an end is queued behind the write in flight, the stream refuses more,
+       and the overflow is counted.
+     - Body off the handler's clock: read_json pauses the Call's deadline (remaining kept) and re-arms it when
+       the body is read, at min(now + remaining, the total's point), so the kit's 503 comes before the core's.
+     - Counts with the route named: `Api::counts()` (method, pattern, stream_overflows, bodies_timed_out (408),
+       answers_cut), atomics per route; the core hook feeds the last two. The Call's constructor takes the route's
+       counts (the kit is unreleased: API change allowed). Logged at debug, never WARN (a trickling client must
+       not flood the log).
+     - Tests, red first, stepped clock, in admin_api_test.cpp: a reader taking nothing against a faster writer
+       ends at the bound with the queue flat and the overflow counted; a body one byte per step is 408 at the
+       total, counted; an answer taken one byte per step is cut at the total, counted; a body slower than the
+       deadline but within the transfer reaches the handler, which answers; defaults (transfer 30 s, stream_total
+       none, queue 4 MiB) and per-route raises.
+     - Docs: admin.md (the floor: 1 MiB in 30 s, about 35 KB/s, and the knob), settings.md (admin.transfer,
+       admin.stream_queue_bytes, admin.stream_total), CHANGELOG, upgrading.md (Call's constructor).
+     Then ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
   2. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
