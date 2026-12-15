@@ -59,7 +59,7 @@ class DANNAN_API MessageAssembler {
   // Copies one fragment of the oldest message waiting into its whole, letting the fragment go: the
   // message once whole, else empty. Empty when none waits.
   std::optional<Frame> join_some();
-  // A promotion of an incomplete message to a more urgent class.
+  // A promotion of an incomplete message, or one waiting to be joined, to a more urgent class.
   void promote(uint64_t request_id, sched::FrameType frame);
   // Drops an incomplete message, or one waiting to be joined (its sender cancelled it).
   void discard(uint64_t request_id);

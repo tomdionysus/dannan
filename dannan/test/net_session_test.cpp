@@ -276,7 +276,7 @@ TEST(Session, ALargeMessageCrossesInFragmentsAtWireThree) {
   Bytes big(1 << 20);
   for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<uint8_t>(i * 31);
   const auto result = call_and_wait(*pair.dialler, MessageType{1029}, big, FrameType::loader, io.context.get_executor());
-  ASSERT_TRUE(result.reply) << result.refused;
+  ASSERT_TRUE(result.reply) << result.failure;
   EXPECT_EQ(result.reply->payload, big);
 }
 

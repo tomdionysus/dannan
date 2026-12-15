@@ -106,7 +106,7 @@ TEST(Assembler, WithAPoolTheJoinedBufferComesFromItAndTheFragmentsGoBack) {
 // one step copy the whole of it on the session's strand (the 64 MiB stall, 2026-12-15). It waits, counted in
 // the incomplete budget, and each join_some() copies one fragment and gives it back, the message once whole.
 TEST(Assembler, AnUntoldMessageIsJoinedAFragmentACall) {
-  auto pool = std::make_shared<sched::BufferPool>(1024 * 1024, 1024);
+  auto pool = std::make_shared<sched::BufferPool>(1024 * 1024, 1);
   MessageAssembler assembler(4, 1024, 1024, nullptr, pool);
   EXPECT_FALSE(assembler.join_some()) << "nothing waits";
   const auto piece = [](uint8_t value) { return Bytes(4, value); };
@@ -135,7 +135,7 @@ TEST(Assembler, AnUntoldMessageIsJoinedAFragmentACall) {
 // A message waiting to be joined that its sender cancels is dropped, with what it holds of the budget and its
 // part-joined buffer; clear() drops one too.
 TEST(Assembler, AMessageWaitingToBeJoinedCanBeDiscardedOrCleared) {
-  auto pool = std::make_shared<sched::BufferPool>(1024 * 1024, 1024);
+  auto pool = std::make_shared<sched::BufferPool>(1024 * 1024, 1);
   MessageAssembler assembler(4, 1024, 1024, nullptr, pool);
   for (const uint64_t id : {4, 5}) {
     EXPECT_FALSE(assembler.push(WireFragment{id, FrameType::loader, MessageType{1029}, true, false, Bytes(64, 1)}));
@@ -243,9 +243,23 @@ TEST(Assembler, AClassMayRiseDuringATransferButNeverFall) {
   EXPECT_THROW(assembler.push(fragment(1, false, true, 1, FrameType::loader)), FrameRefused);
   EXPECT_FALSE(assembler.push(fragment(2, true, false, 1, FrameType::speculative)));
   assembler.promote(2, FrameType::read_ahead);
-  const auto done = assembler.push(fragment(2, false, true, 1, FrameType::read_ahead));
+  const auto done = whole(assembler, assembler.push(fragment(2, false, true, 1, FrameType::read_ahead)));
   ASSERT_TRUE(done);
   EXPECT_EQ(done->frame, FrameType::read_ahead);
+}
+
+// A message whole on the wire but still waiting to be joined (wire 3) may still be promoted: its sender's
+// promotion can come after its last fragment.
+TEST(Assembler, AMessageWaitingToBeJoinedMayStillBePromoted) {
+  MessageAssembler assembler(4, 1024, 1024);
+  EXPECT_FALSE(assembler.push(fragment(3, true, false, 1, FrameType::speculative)));
+  EXPECT_FALSE(assembler.push(fragment(3, false, true, 1, FrameType::speculative)));
+  ASSERT_EQ(assembler.joining_id(), std::optional<uint64_t>(3));
+  assembler.promote(3, FrameType::foreground);
+  assembler.promote(3, FrameType::loader);
+  const auto done = whole(assembler, std::nullopt);
+  ASSERT_TRUE(done);
+  EXPECT_EQ(done->frame, FrameType::foreground) << "promoted while it waited, and never demoted";
 }
 
 TEST(Assembler, ANotificationMustFitOneFrame) {
