@@ -243,6 +243,16 @@
   `http::FileSource` is a source over an open `storage::File`, read on an executor whose threads may block.
   `http::StaticSite` answers through it, and `StaticSiteOptions::blocking` names that executor. A streamed file whose first
   read fails now answers 500, or 503 when it is busy, where it closed the connection.
+- Added: preconditions, evaluated in full (RFC 9110 13, [http/conditional.h](dannan/http/conditional.h)). `http::evaluate()` takes a
+  request, the resource's validators (none when it does not exist) and the time, and says whether to proceed, or answer 304
+  or 412, in the RFC's order over If-Match, If-Unmodified-Since, If-None-Match and If-Modified-Since. `Exchange::serve()` evaluates
+  them before it reads anything, when its status is 200: a 304 has the ETag and the representation's headers, with Last-Modified only
+  when there is no ETag, and a 412 its Vary. `http::StaticSite` answers through it, so lists of tags, weak tags and If-Match count there too.
+- Added: `http::http_date()` and `http::parse_http_date()`, which reads all three forms RFC 9110 names. A year of two digits is judged
+  against the time of day, so `http::ServerOptions` gains `wall`, a `contract::WallClock`; without one such a date is ignored.
+- Added: `http::CacheControl`, `http::add_vary()` and `http::set_age()` ([http/caching.h](dannan/http/caching.h)), which write those fields.
+- Mended: a 204 or a 304 is sent with no Content-Length, where a GET's said 0, and a body given to either is not sent, where the answer
+  failed (RFC 9110 8.6).
 - Breaking, `http::StaticSite(options, files)`: the site reads through the `storage::FileSystem` its root hands it
   (each root passes its `PosixFileSystem`), as each request asks, where it loaded every file into memory once. No bound
   of its own limits a site: `max_files` and `max_bytes` default to no limit. A file of at most `cache_file_bytes` (1 MiB)

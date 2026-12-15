@@ -91,8 +91,8 @@ class DANNAN_API StaticSite {
   /// GET and HEAD routes for `mount` ("/" or "/ui") and everything under it.
   void add_routes(Router& router, const std::string& mount = "/") const;
   /// Answers `exchange` with the file at `path` (relative to the site, "/" its index): 200 with a
-  /// strong ETag, 304 when If-None-Match names it, 404 for none, 405 for a method other than GET or
-  /// HEAD.
+  /// strong ETag, 304 or 412 as the request's preconditions say (dannan/http/conditional.h; there is no Last-Modified,
+  /// so its dates are ignored), 404 for none, 405 for a method other than GET or HEAD.
   void answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const;
   /// As above, with `extra` added to every answer given, whatever its status (a host's CORS and Vary;
   /// what describes the body is refused, see AnswerFields).

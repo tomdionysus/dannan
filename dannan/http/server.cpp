@@ -33,6 +33,7 @@
 #include "dannan/contract/exception.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_wait.h"
+#include "dannan/http/caching.h"
 #include "dannan/http/carried_stream.h"
 #include "dannan/http/conditional.h"
 #include "dannan/http/head.h"
@@ -800,7 +801,7 @@ struct Serving : std::enable_shared_from_this<Serving> {
         return false;
       case Precondition::failed:
         Headers vary;
-        for (auto [field, end] = what.headers.equal_range(bhttp::field::vary); field != end; ++field) vary.insert(bhttp::field::vary, field->value());
+        for (auto [field, end] = what.headers.equal_range(bhttp::field::vary); field != end; ++field) add_vary(vary, field->value());
         refuse(Status::precondition_failed, "the resource is not as the request requires", vary);
         return false;
     }
