@@ -46,10 +46,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b).
   2. **The whole-bounds hook told before the client sees the end**, `feature/cut-counted` (worktree build/wt-progress): mends the
-     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. Its first green run failed, by the test's
-     own fault: `read_body` ends only with the whole body, so "a body still coming" was never reported as arrived. Mended in the test alone
-     (pushed); the other 109 tests of that run passed. Going: the run without the mend (must be red), then with it, one after the
-     other on one machine (build/cut-red.log, build/cut-green.log, claim `cut`). Then merge develop, the gate, the squash, and a COMPLETED.md entry.
+     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. The test is proven: it
+     fails without the mend (0 ms, the other 109 passing) and all 110 pass with it. Develop is merged in (f9225ea6) and `ci.sh check` passes. Going: the gate on
+     f9225ea6 (build/gate-cut.log, claim `cut`). Then the squash, and a COMPLETED.md entry.
      Develop's hosted CI must then be green.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
@@ -80,7 +79,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      progress commit that has never been compiled.
      - Written: `http/fields.h` (the aliases, so `server.h` and `representation.h` do not include each other), `http/representation.h` and `.cpp`
        (`FileSource`), `Exchange::serve()` with `detail::Serving` in server.cpp, and the CMake and docs lists.
-     - Not written: `detail::imf_fixdate()` in head.cpp (declared in head.h, used by `serve()`, so it does not link yet); the tests
+     - `detail::imf_fixdate()` is written in head.cpp too. Not written: the tests
        (`test/http_representation_test.cpp`, the note's 14 and the five points below; broken copies show them red, as the code was written first);
        StaticSite onto `serve()` (a small file from an in-memory source of its own, a large one from `FileSource`; a `blocking` executor in its options,
        empty by default; its `extra` passed as `ServeOptions::always`; its own If-None-Match kept until D2); docs (the HTTP guide text, CHANGELOG, upgrading, LLMS.yaml).
