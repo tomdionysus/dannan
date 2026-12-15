@@ -445,6 +445,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   using Forwarded = std::function<void(std::string, ReplicaSet, Slot, RegisterOp, std::chrono::milliseconds, net::Progress, std::function<void(Outcome)>)>;
   contract::SharedMutex forwarding;
   Forwarded forwarded DANNAN_GUARDED_BY(forwarding);
+  // A page of a slot's names for such a node, the same way: the space, the set, the slot, the cursor, the limit, the deadline left.
+  using Listed = std::function<void(std::string, ReplicaSet, Slot, std::optional<Name>, uint64_t, std::chrono::milliseconds, net::Progress,
+                                    std::function<void(NamesPage)>)>;
+  Listed listed DANNAN_GUARDED_BY(forwarding);
 
   // `answer`, given only while the owner is there, and nothing after: a store may complete a
   // request at any time, and the core outlive the node.
@@ -622,6 +626,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (message.type == net::message::agree_names) return serve_names(from, message, std::move(answer), again);
     if (message.type == net::message::agree_forward) return serve_forward(from, message, std::move(answer), std::move(progress), again);
     if (message.type == net::message::agree_step) return serve_step(from, message, std::move(answer), std::move(progress), again);
+    if (message.type == net::message::agree_list) return serve_list(from, message, std::move(answer), std::move(progress), again);
     Request request;
     try {
       request = decode_request(message);
@@ -789,6 +794,42 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     return std::nullopt;
   }
 
+  // A strict page of a slot's names, for a node outside its set. Refused as serve_forward() refuses.
+  std::optional<net::Message> serve_list(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer,
+                                         net::Progress progress, bool again) {
+    ListMessage asked;
+    try {
+      asked = decode_list(message.payload);
+    } catch (const net::DecodeError& error) {
+      return net::error_reply(400, "invalid_request", error.what());
+    }
+    progress.note();  // decoded
+    const auto space = find(asked.space);
+    if (!space) return net::error_reply(404, "no_space", "this node serves no space " + asked.space);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (asked.table != current_fingerprint()) {
+      if (defer_unknown(from, asked.table, message, answer, again, progress)) return std::nullopt;
+      return net::error_reply(409, "table_differs", "the sender's slot table (count or genesis set) differs from this node's");
+    }
+    if (asked.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(asked.slot) + " is past this cluster's table");
+    contract::ReadLock lock(forwarding);
+    if (!listed) return net::error_reply(503, "stopping", "this node no longer serves the space");
+    listed(std::move(asked.space), std::move(asked.set), asked.slot, std::move(asked.after), asked.limit, asked.deadline, std::move(progress),
+           [answer = std::move(answer)](NamesPage page) {
+             // Bounded by bytes as a replica's page is, so a page of long names stays one message.
+             size_t bytes = 0;
+             size_t kept = 0;
+             while (kept < page.names.size() && (kept == 0 || bytes + page.names[kept].size() <= max_piece)) bytes += page.names[kept++].size();
+             if (kept < page.names.size()) {
+               page.names.resize(kept);
+               page.last = page.names.back();
+               page.more = true;
+             }
+             answer(net::Message{net::message::agree_list_reply, encode_names_page(page), {}});
+           });
+    return std::nullopt;
+  }
+
   // A transaction's step, made here for a coordinator outside the slot's set, whom only the slot's members can make it
   // for. Refused as serve_forward() refuses, and where the step is not one a coordinator sends: a commit comes from the
   // node that its transaction's id names, for only the owner may decide it committed.
@@ -814,14 +855,14 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       return net::error_reply(403, "not_permitted", "only the node that began a transaction commits it");
     if (!sent.set.contains(self)) return net::error_reply(409, "not_a_member", "this node is not in the set the step was sent to");
     // A record this leaves without a value is forgotten from here, as its coordinator may not change the slot.
-    Name cleared;
-    if (sent.step.kind == TxnStep::Kind::clear || sent.step.kind == TxnStep::Kind::abort) cleared = sent.step.names[0];
+    Name emptied;
+    if (sent.step.kind == TxnStep::Kind::clear || sent.step.kind == TxnStep::Kind::abort) emptied = sent.step.names[0];
     try {
       Agreement::step_here(
           shared_from_this(), sent.space, sent.slot, std::move(sent.set), std::move(sent.step), time->now() + sent.deadline, executor,
-          [core = shared_from_this(), space = sent.space, slot = sent.slot, cleared = std::move(cleared), answer = std::move(answer)](
+          [core = shared_from_this(), space = sent.space, slot = sent.slot, emptied = std::move(emptied), answer = std::move(answer)](
               Outcome out, const TxnTold& told, const ReplicaSet& on) {
-            if (!cleared.empty() && out.committed && out.values.size() == 1 && !out.values[0]) Agreement::forget_cleared(core, space, slot, on, cleared);
+            if (!emptied.empty() && out.committed && out.values.size() == 1 && !out.values[0]) Agreement::forget_cleared(core, space, slot, on, emptied);
             answer(net::Message{net::message::agree_step_reply, encode(StepAnswer{std::move(out), told}), {}});
           },
           std::move(progress));
@@ -2044,6 +2085,12 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
       return slot;
     }).served(set, std::move(op), deadline, _core->executor, std::move(moving), std::move(done));
   };
+  _core->listed = [this](std::string space, ReplicaSet set, Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline,
+                         net::Progress moving, std::function<void(NamesPage)> done) {
+    Registers(*this, std::move(space), _core->time, {}, [slot](std::span<const uint8_t>, uint32_t) {
+      return slot;
+    }).listed(set, slot, std::move(after), limit, deadline, _core->executor, std::move(moving), std::move(done));
+  };
 }
 
 Agreement::~Agreement() {
@@ -2051,6 +2098,7 @@ Agreement::~Agreement() {
   {
     contract::WriteLock lock(_core->forwarding);
     _core->forwarded = nullptr;
+    _core->listed = nullptr;
   }
   // The core goes on while a change still retries: it lets go of every space, so what a space
   // or its store still holds of the core (Mimir's report on 0.9.2) holds nothing back. Each

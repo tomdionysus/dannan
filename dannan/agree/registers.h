@@ -83,11 +83,11 @@ struct DANNAN_API NamesPage {
   /// Where the page ends, the cursor for the next: the last name it covered, listed or not. None when it
   /// covered none (an empty slot, or one with nothing past the cursor).
   std::optional<Name> last;
-  /// The replicas whose pages were merged, this node among them.
+  /// The replicas whose pages were merged, this node among them when it is in the slot's set.
   std::vector<identity::NodeId> answered;
   /// Not listed: why.
   std::string why;
-  /// Not listed from outside the slot's set: the set that serves it, as Outcome::serving.
+  /// Not listed from outside the slot's set, as no member answered: the set that serves it, as Outcome::serving.
   std::optional<ReplicaSet> serving;
 };
 
@@ -219,9 +219,10 @@ class DANNAN_API Registers {
   /// as `limit` asks, however many wire pages that takes: every name committed with a value, and no other.
   /// The pages of enough of the set's replicas that one holds every committed name are merged; a name they
   /// do not agree on (held by too few, locked by a transaction, cleared on some) is decided by a strict
-  /// read, which finishes what it can, as read() does. A transaction's record is never listed. Answered
-  /// from a node in the slot's set; one outside it is refused with NamesPage::serving. Past the deadline,
-  /// what was proven is answered with `more`, or the failure if nothing was. The slot is the caller's
+  /// read, which finishes what it can, as read() does. A transaction's record is never listed. A node
+  /// outside the slot's set asks a member for it, and the next if that one refuses or goes silent, since a
+  /// page changes nothing. Past the deadline, or with no member answering, what was proven is answered
+  /// with `more`, or the failure if nothing was, with NamesPage::serving. The slot is the caller's
   /// own number, as its slot function places names; one past the table is refused.
   /// @throws std::invalid_argument for a limit of zero.
   void names(Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
@@ -237,12 +238,17 @@ class DANNAN_API Registers {
   // `moving`: noted as the calls it makes move.
   void served(const ReplicaSet& set, RegisterOp op, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, net::Progress moving,
               std::function<void(Outcome)> done);
+  // A member's side of a forwarded names(), the same.
+  void listed(const ReplicaSet& set, Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline,
+              boost::asio::any_io_executor executor, net::Progress moving, std::function<void(NamesPage)> done);
 
   struct Shared;
   struct Call;
   struct Together;
   struct FoundingOn;
   struct Names;
+  std::shared_ptr<Names> paging(Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                                std::function<void(NamesPage)> done) const;
   struct Life;
   // Ends with this facade, not with what it shares: what its transactions' functions run under.
   void end() noexcept;
