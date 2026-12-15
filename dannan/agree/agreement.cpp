@@ -813,12 +813,16 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (sent.step.kind == TxnStep::Kind::commit && !std::equal(from.bytes.begin(), from.bytes.end(), sent.step.id.bytes.begin() + 8))
       return net::error_reply(403, "not_permitted", "only the node that began a transaction commits it");
     if (!sent.set.contains(self)) return net::error_reply(409, "not_a_member", "this node is not in the set the step was sent to");
-    Agreement::step_here(
-        shared_from_this(), sent.space, sent.slot, std::move(sent.set), std::move(sent.step), time->now() + sent.deadline, executor,
-        [answer = std::move(answer)](Outcome out, const TxnTold& told, const ReplicaSet&) {
-          answer(net::Message{net::message::agree_step_reply, encode(StepAnswer{std::move(out), told}), {}});
-        },
-        std::move(progress));
+    try {
+      Agreement::step_here(
+          shared_from_this(), sent.space, sent.slot, std::move(sent.set), std::move(sent.step), time->now() + sent.deadline, executor,
+          [answer = std::move(answer)](Outcome out, const TxnTold& told, const ReplicaSet&) {
+            answer(net::Message{net::message::agree_step_reply, encode(StepAnswer{std::move(out), told}), {}});
+          },
+          std::move(progress));
+    } catch (const std::invalid_argument& error) {
+      return net::error_reply(400, "invalid_request", error.what());
+    }
     return std::nullopt;
   }
 
@@ -2293,6 +2297,57 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
   // The last run's outcome, told should the deadline pass while a holder is finished.
   Outcome last;
 
+  // What `theirs` has its expiry judged at where `own` meets it: nothing for a younger one, which is aborted whatever
+  // its expiry.
+  static std::optional<uint64_t> judged(const TxnId& own, const Intent& theirs, uint64_t now) {
+    return theirs.id < own ? std::optional<uint64_t>{now} : std::nullopt;
+  }
+
+  // A transaction's step with guards, in `on` and the sets it moves to while this node is in them.
+  static void make_step(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet on, TxnStep step, contract::TimePoint until,
+                        asio::any_io_executor executor, StepDone done, net::Progress moving, Serving serving, uint32_t moves = 0) {
+    auto told = std::make_shared<TxnTold>();
+    auto one = std::make_shared<Guarded>();
+    one->core = core;
+    one->space = space;
+    one->slot = slot;
+    one->set = on;
+    one->names = step.names;
+    one->guards = step.guards;
+    one->change = change_of(step, told);
+    one->raise = raise_of(step);
+    one->until = until;
+    one->executor = executor;
+    one->moving = moving;
+    one->serving = serving;
+    one->ended.insert(step.ended.begin(), step.ended.end());
+    one->judge = [own = step.id, now = step.now.value_or(0)](const Intent& theirs) { return judged(own, theirs, now); };
+    if (step.kind == TxnStep::Kind::check)
+      one->report = std::make_shared<std::vector<Holder>>();
+    else
+      one->to_checks = [told, done, on] {
+        told->own_round = true;
+        Outcome out;
+        out.why = "a transaction that holds a guard's name has to be aborted before the commit is sent";
+        done(std::move(out), *told, on);
+      };
+    one->done = [core, space, slot, on, step = std::move(step), until, executor, done = std::move(done), moving = std::move(moving),
+                 serving = std::move(serving), moves, told, report = one->report](Outcome out) mutable {
+      const bool settled = out.committed || out.declined || out.guard_failed || out.guard_held;
+      // An earlier try that may have been taken is the coordinator's to weigh, not this one's.
+      if (!settled && !out.unknown && out.serving && out.serving->version > on.version && out.serving->contains(core->self) &&
+          moves < core->tuning.registers_moves && core->time->now() < until) {
+        auto next = *out.serving;
+        return Guarded::make_step(core, space, slot, std::move(next), std::move(step), until, executor, std::move(done), std::move(moving), std::move(serving),
+                                  moves + 1);
+      }
+      if (report && out.committed)
+        for (auto& holder : *report) told->held.push_back(TxnHolder{holder.intent.id, holder.intent.record_slot, std::move(holder.met.names)});
+      done(std::move(out), *told, on);
+    };
+    one->start();
+  }
+
   std::chrono::milliseconds left() const {
     return std::max(std::chrono::ceil<std::chrono::milliseconds>(until - core->time->now()), std::chrono::milliseconds(1));
   }
@@ -3547,12 +3602,14 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   // One step where `slot` is now served, which every later step of this transaction begins at.
   void take(Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint by, std::function<void(Outcome, const TxnTold&)> then) {
     const auto known = set.version;
-    Agreement::step_on(core, space, slot, std::move(set), std::move(step), by, steps,
-                       [self = shared_from_this(), slot, known, then = std::move(then)](Outcome result, const TxnTold& told, const ReplicaSet& on) {
-                         const auto& served = !result.committed && result.serving && result.serving->version > on.version ? *result.serving : on;
-                         if (served.version > known) self->moved(slot, served);
-                         then(std::move(result), told);
-                       });
+    Agreement::step_on(
+        core, space, slot, std::move(set), std::move(step), by, steps,
+        [self = shared_from_this(), slot, known, then = std::move(then)](Outcome result, const TxnTold& told, const ReplicaSet& on) {
+          const auto& served = !result.committed && result.serving && result.serving->version > on.version ? *result.serving : on;
+          if (served.version > known) self->moved(slot, served);
+          then(std::move(result), told);
+        },
+        options.serving);
   }
   void take(size_t i, TxnStep step, contract::TimePoint by, std::function<void(Outcome, const TxnTold&)> then) {
     take(parts[i].slot, ReplicaSet::of(parts[i].replicas, parts[i].version), std::move(step), by, std::move(then));
@@ -3829,7 +3886,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     size_t pending = 0;
     std::vector<Outcome> told;
     // Part by part, whose intents its check took as held.
-    std::vector<std::shared_ptr<std::vector<Guarded::Holder>>> holders;
+    std::vector<std::vector<Guarded::Holder>> holders;
   };
 
   void check(uint64_t stamp) {
@@ -3844,24 +3901,19 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   }
 
   void check_part(const std::shared_ptr<Checks>& round, size_t i) {
-    const auto set = ReplicaSet::of(parts[i].replicas, parts[i].version);
-    Change nothing = [](std::span<const std::optional<Bytes>>) {
-      Changed made;
-      made.repeatable = true;
-      return made;
-    };
-    auto one = guards_of(i, set, {}, std::move(nothing), round->stamp);
-    one->report = round->holders[i] = std::make_shared<std::vector<Guarded::Holder>>();
-    one->done = [self = shared_from_this(), round, i, known = set.version](Outcome result) {
-      const bool judged = result.committed || result.guard_failed || result.guard_held;
-      if (!judged && result.serving && result.serving->version > known && self->left().count() > 0) {
-        self->moved(self->parts[i].slot, *result.serving);
-        return self->check_part(round, i);
+    auto check = with_guards(step_of(TxnStep::Kind::check, {}), i);
+    check.stamp = round->stamp;
+    take(i, std::move(check), until, [self = shared_from_this(), round, i](Outcome result, const TxnTold& told) {
+      const auto& part = self->parts[i];
+      for (const auto& held : told.held) {
+        Intent theirs;
+        theirs.id = held.id;
+        theirs.record_slot = held.record_slot;
+        round->holders[i].push_back(Guarded::Holder{std::move(theirs), TxnPart{part.slot, part.replicas, part.version, held.names}});
       }
       round->told[i] = std::move(result);
       if (--round->pending == 0) self->checked(*round);
-    };
-    one->start();
+    });
   }
 
   void checked(Checks& round) {
@@ -3893,8 +3945,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     // A floor above the stamp may be an earlier writer's of a guard's name, which this is to commit above.
     if (told > round.stamp) return check_again(told);
     std::vector<Guarded::Holder> holders;
-    for (const auto& part : round.holders)
-      if (part) holders.insert(holders.end(), part->begin(), part->end());
+    for (const auto& part : round.holders) holders.insert(holders.end(), part.begin(), part.end());
     if (holders.empty()) return passed(round.stamp);
     abort_holders(std::move(holders), round.stamp);
   }
@@ -3921,10 +3972,10 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     auto pending = std::make_shared<size_t>(each.size());
     auto live = std::make_shared<bool>(false);
     auto over = std::make_shared<bool>(false);
-    const auto judge = judge_holder();
+    const auto now = judged_at();
     for (const auto& holder : each)
       Agreement::finish_on(
-          core, space, holder.intent, holder.met, options.serving, judge(holder.intent), false, left(), steps,
+          core, space, holder.intent, holder.met, options.serving, Guarded::judged(id, holder.intent, now), false, left(), steps,
           [self = shared_from_this(), pending, live, over, stamp, id = holder.intent.id](std::optional<TxnState> state, TxnRecord, Outcome) {
             if (!state || *state == TxnState::pending) {
               *live = true;
@@ -3999,49 +4050,32 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     });
   }
 
-  // What a holder's expiry is judged at: nothing for a younger one, which is aborted whatever its expiry.
-  std::function<std::optional<uint64_t>(const Intent&)> judge_holder() const {
-    return [id = id, now = options.now](const Intent& theirs) -> std::optional<uint64_t> {
-      if (!(theirs.id < id)) return std::nullopt;
-      try {
-        return now();
-      } catch (const std::exception&) {
-        return 0;
-      }
-    };
+  // What an older holder's expiry is judged at: 0 where there is no stamp to be had, so none is judged expired.
+  uint64_t judged_at() const {
+    try {
+      return options.now();
+    } catch (const std::exception&) {
+      return 0;
+    }
   }
 
-  // A guarded change in part `i`'s slot. A live intent on a guard fails it at once; a decided one is finished
-  // first, and an expired one aborted, the older judging its expiry.
-  std::shared_ptr<Guarded> guards_of(size_t i, const ReplicaSet& set, std::vector<Name> names, Change make, uint64_t raise) {
-    auto guarded = std::make_shared<Guarded>();
-    guarded->core = core;
-    guarded->space = space;
-    guarded->slot = parts[i].slot;
-    guarded->set = set;
-    guarded->names = std::move(names);
-    guarded->guards = parts[i].guards;
-    guarded->change = std::move(make);
-    guarded->raise = raise;
-    guarded->until = until;
-    guarded->executor = steps;
-    guarded->judge = judge_holder();
-    guarded->serving = options.serving;
-    guarded->ended = ended;
-    return guarded;
+  // Part `i`'s guards on a step. A live intent on one fails it at once; a decided one is finished first, and an
+  // expired one aborted, the older judging its expiry.
+  TxnStep with_guards(TxnStep step, size_t i) const {
+    step.guards = parts[i].guards;
+    step.ended.assign(ended.begin(), ended.end());
+    step.now = judged_at();
+    return step;
   }
 
   // The commit round with the first part's guards: one guarded change of the record. It raises the floor to
   // the commit's own stamp, so that whoever alters a guard's name later commits above it.
   void decide_guarded(TxnStep commit) {
-    auto told = std::make_shared<TxnTold>();
-    auto guarded = guards_of(0, home_set, {record}, change_of(std::move(commit), told), 0);
-    guarded->to_checks = [self = shared_from_this()] {
+    on_record(with_guards(std::move(commit), 0), until, [self = shared_from_this()](Outcome result, const TxnTold& told) {
+      if (!told.own_round) return self->decided(told.proposed, std::move(result));
       self->own_round = true;
       self->decide();
-    };
-    guarded->done = [self = shared_from_this(), told](Outcome result) { self->decided(told->proposed, std::move(result)); };
-    guarded->start();
+    });
   }
 
   void on_record(TxnStep step, contract::TimePoint by, std::function<void(Outcome, const TxnTold&)> then) {
@@ -4460,6 +4494,7 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
   contract::TimePoint until;
   asio::any_io_executor executor;
   StepDone done;
+  Serving serving;
   size_t member = 0;
   uint32_t reroutes = 0;
   // A member went silent, so it may have made the step; and why each member asked did not answer it.
@@ -4472,10 +4507,13 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
     member = 0;
     // Moved to a set with this node in it: made here.
     if (!set.contains(core->self)) return ask();
-    step_here(core, space, slot, set, step, until, executor, [self = shared_from_this()](Outcome out, const TxnTold& here, const ReplicaSet& on) {
-      self->set = on;
-      self->answered(std::move(out), here);
-    });
+    step_here(
+        core, space, slot, set, step, until, executor,
+        [self = shared_from_this()](Outcome out, const TxnTold& here, const ReplicaSet& on) {
+          self->set = on;
+          self->answered(std::move(out), here);
+        },
+        {}, serving);
   }
 
   void ask() {
@@ -4518,13 +4556,23 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
     told.proposed = proposed;
     told.record_seen = step.record_seen = step.record_seen || now.record_seen;
     // Not in the set any more, by the member's own account or its acceptors': where the slot went is followed.
-    const bool elsewhere = !out.committed && !out.declined && (repeats(step) || !out.unknown) && out.serving;
+    const bool judged = out.committed || out.declined || out.guard_failed || out.guard_held || told.own_round;
+    const bool elsewhere = !judged && (repeats(step) || !out.unknown) && out.serving;
+    const bool before = maybe;
+    maybe = maybe || out.unknown;
     if (elsewhere && out.serving->version > set.version && reroutes++ < core->tuning.registers_moves) return start(*out.serving);
     if (elsewhere && !set.contains(core->self) && member < set.nodes.size()) {
-      maybe = maybe || out.unknown;
       pass_over(set.nodes[member].to_string() + " did not make it: " + out.why);
       ++member;
       return ask();
+    }
+    // The guards refused this try of a commit, but an earlier one may have been taken while they still held.
+    if (before && step.kind == TxnStep::Kind::commit && !step.guards.empty() && !out.committed && !out.declined) {
+      out.unknown = true;
+      out.guard_failed = out.guard_held = told.own_round = false;
+      out.guard_values.clear();
+      out.guard_changed_at.clear();
+      out.why = "an earlier try may have been taken (" + passed + "), and a later one was not: " + out.why;
     }
     done(std::move(out), told, set);
   }
@@ -4539,7 +4587,7 @@ struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
 };
 
 void Agreement::step_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
-                        asio::any_io_executor executor, StepDone done) {
+                        asio::any_io_executor executor, StepDone done, Serving serving) {
   // Refused before anything is sent, as a member would refuse it.
   if (slot >= core->table.slots || !unusable(step).empty())
     return step_here(core, space, slot, std::move(set), std::move(step), until, std::move(executor), std::move(done));
@@ -4551,17 +4599,20 @@ void Agreement::step_on(const std::shared_ptr<Core>& core, const std::string& sp
   stepping->until = until;
   stepping->executor = std::move(executor);
   stepping->done = std::move(done);
+  stepping->serving = std::move(serving);
   stepping->start(std::move(set));
 }
 
 void Agreement::step_here(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
-                          asio::any_io_executor executor, StepDone done, net::Progress moving) {
+                          asio::any_io_executor executor, StepDone done, net::Progress moving, Serving serving) {
   auto told = std::make_shared<TxnTold>();
   Outcome refused;
   refused.why = unusable(step);
-  if (refused.why.empty() && !step.guards.empty()) refused.why = "a step with guards is not made yet";
   if (!refused.why.empty())
     return asio::post(executor, [done = std::move(done), refused = std::move(refused), told, set = std::move(set)] { done(refused, *told, set); });
+  if (!step.guards.empty())
+    return Guarded::make_step(core, space, slot, std::move(set), std::move(step), until, std::move(executor), std::move(done), std::move(moving),
+                              std::move(serving));
   // What each name was when an intent is laid, for a guard on it. An intent of its own already there keeps what it says.
   auto bases = step.kind == TxnStep::Kind::lock ? std::make_shared<Attempt::Bases>() : nullptr;
   auto names = step.names;

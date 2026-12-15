@@ -1053,11 +1053,11 @@ class DANNAN_API Agreement {
   struct Stepping;
   // A step made by this node, in `set` and the sets it moves to while this node is in them.
   static void step_here(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
-                        boost::asio::any_io_executor executor, StepDone done, net::Progress moving = {});
+                        boost::asio::any_io_executor executor, StepDone done, net::Progress moving = {}, Serving serving = {});
   // A transaction's step, on `set` and the sets it moves to; told what the step tells its coordinator too, and the set it
   // ended on. Where this node is not in the set, a member of it makes the step (Stepping).
   static void step_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
-                      boost::asio::any_io_executor executor, StepDone done);
+                      boost::asio::any_io_executor executor, StepDone done, Serving serving = {});
   static Change abort_change(const TxnId& id, std::optional<uint64_t> now);
   // A register operation forwarded here by a node outside its slot's set (0.16.0): the one call through
   // the peer-call port that is not a round's, and the table it names.
