@@ -2009,7 +2009,7 @@ void Agreement::change(std::string space, Slot slot, std::vector<Name> names, st
 void Agreement::guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
                            std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                            asio::any_io_executor executor, std::function<void(Outcome)> done, std::function<std::optional<uint64_t>(const Intent&)> judge) {
-  std::set<Name> seen(names.begin(), names.end());
+  std::set<Name, NameBefore> seen(names.begin(), names.end());
   for (const auto& guard : guards)
     if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names the change's name, or another guard's");
   auto guarded = std::make_shared<Guarded>();
@@ -3842,7 +3842,7 @@ void Agreement::transact_on(const std::shared_ptr<Core>& core, std::string space
     if (!parts[i].guards.empty())
       throw std::invalid_argument("part " + std::to_string(i) +
                                   " has guards: they are checked in the commit round, in the first part's slot; put the guarded names' slot first");
-  std::set<Name> seen(parts[0].names.begin(), parts[0].names.end());
+  std::set<Name, NameBefore> seen(parts[0].names.begin(), parts[0].names.end());
   for (const auto& guard : parts[0].guards)
     if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names one of the first part's names, or another guard's");
   auto txn = std::make_shared<Transacting>();

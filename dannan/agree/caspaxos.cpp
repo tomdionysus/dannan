@@ -13,6 +13,7 @@
 #include <stdexcept>
 
 #include "dannan/agree/transaction.h"
+#include "dannan/agree/wire.h"
 
 namespace dannan::agree {
 
@@ -698,7 +699,7 @@ std::optional<Accept> Attempt::on_prepare(const identity::NodeId& from, const Pr
 void Attempt::guard(std::vector<Guard> guards) {
   if (_prepare.to) throw std::invalid_argument("a transfer is never guarded");
   if (_phase != Phase::preparing || !_heard.empty() || _accept) throw std::invalid_argument("guards are set before the prepare is answered");
-  std::set<Name> seen(_prepare.names.begin(), _prepare.names.end());
+  std::set<Name, NameBefore> seen(_prepare.names.begin(), _prepare.names.end());
   for (const auto& each : guards)
     if (!seen.insert(each.name).second) throw std::invalid_argument("a guard names one of the change's names, or another guard's");
   _prepare.guards.clear();
