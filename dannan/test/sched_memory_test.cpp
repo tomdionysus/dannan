@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <future>
 #include <stdexcept>
 #include <thread>
 
@@ -404,6 +405,85 @@ TEST(RetainedMemory, WhatCouldNeverBeHeldIsRefusedAndAStopTellsTheWaiters) {
   const auto after = ledger.try_acquire_or_notify(WorkClass::foreground, MemoryOwner::bulk_frame, 1, [&] { called = true; });
   EXPECT_TRUE(after.refused);
   EXPECT_FALSE(called);
+}
+
+// --- The order waiters are served in (Decisions 2026-12-15): by class, highest first, then by arrival.
+
+uint64_t waits(const RetainedMemoryLedger& memory, WorkClass work) { return memory.stats().waits[static_cast<size_t>(work)]; }
+
+// Class comes first: control that arrives behind a data lane's head is admitted at the release that has room for
+// it and not for the head.
+TEST(RetainedMemory, AControlWaiterBehindABulkHeadIsAdmittedFirst) {
+  auto memory = ledger();
+  auto most = memory.try_acquire(WorkClass::foreground, hosted, 800);
+  auto rest = memory.try_acquire(WorkClass::foreground, hosted, 100);
+  ASSERT_TRUE(most && rest);
+  std::atomic_bool cancel_bulk{false};
+  std::thread bulk([&] { EXPECT_FALSE(memory.acquire(WorkClass::foreground, MemoryOwner::bulk_frame, 850, {}, &cancel_bulk)); });
+  while (waits(memory, WorkClass::foreground) == 0) std::this_thread::yield();
+  std::promise<bool> admitted;
+  std::thread control([&] { admitted.set_value(memory.acquire(WorkClass::control, hosted, 150, {}).has_value()); });
+  while (waits(memory, WorkClass::control) == 0) std::this_thread::yield();
+  // 800 held: room for control's 150, not for the head's 850.
+  rest.reset();
+  auto told = admitted.get_future();
+  EXPECT_EQ(told.wait_for(10s), std::future_status::ready) << "control waited behind the head";
+  memory.stop();
+  control.join();
+  bulk.join();
+  EXPECT_TRUE(told.get());
+}
+
+// A head waiting on its own owner's share holds back no other owner: a data lane at its share waits, and other
+// work, from the shared room, goes past it.
+TEST(RetainedMemory, AHeadWaitingOnItsOwnOwnersShareHoldsBackNoOtherOwner) {
+  RetainedMemoryLedger memory(100, 10, 0, 0, 20, &ledger_clock);
+  auto data = memory.try_acquire(WorkClass::foreground, MemoryOwner::bulk_frame, 70);
+  ASSERT_TRUE(data.has_value());
+  std::atomic_bool cancel{false};
+  std::thread waiter([&] { (void)memory.acquire(WorkClass::foreground, MemoryOwner::bulk_frame, 10, {}, &cancel); });
+  while (waits(memory, WorkClass::foreground) == 0) std::this_thread::yield();
+  EXPECT_TRUE(memory.try_acquire(WorkClass::foreground, hosted, 10).has_value());
+  cancel = true;
+  memory.wake();
+  waiter.join();
+}
+
+// A try-once never goes ahead of a waiter that holds back: try_acquire is refused while it waits, and
+// try_acquire_or_notify keeps its retry, called at the next release.
+TEST(RetainedMemory, ATryIsRefusedWhileALargerWaiterHoldsBack) {
+  auto memory = ledger();
+  auto foreground = memory.try_acquire(WorkClass::foreground, hosted, 850);
+  ASSERT_TRUE(foreground);
+  std::thread waiter([&] { EXPECT_TRUE(memory.acquire(WorkClass::foreground, hosted, 100, {})); });
+  while (waits(memory, WorkClass::foreground) == 0) std::this_thread::yield();
+  // 50 free: room for 10, but the waiter came first.
+  EXPECT_FALSE(memory.try_acquire(WorkClass::foreground, hosted, 10));
+  std::atomic<int> retries{0};
+  auto attempt = memory.try_acquire_or_notify(WorkClass::foreground, hosted, 10, [&] { ++retries; });
+  EXPECT_FALSE(attempt.lease.has_value());
+  EXPECT_FALSE(attempt.refused);
+  foreground.reset();
+  waiter.join();
+  EXPECT_EQ(retries.load(), 1);
+}
+
+// A retry held back by a waiter is called when that waiter leaves, with nothing released: here the waiter is
+// cancelled.
+TEST(RetainedMemory, ARetryHeldBackByAWaiterIsCalledWhenTheWaiterLeaves) {
+  auto memory = ledger();
+  auto foreground = memory.try_acquire(WorkClass::foreground, hosted, 850);
+  ASSERT_TRUE(foreground);
+  std::atomic_bool cancel{false};
+  std::thread waiter([&] { EXPECT_FALSE(memory.acquire(WorkClass::foreground, hosted, 100, {}, &cancel)); });
+  while (waits(memory, WorkClass::foreground) == 0) std::this_thread::yield();
+  std::promise<void> retried;
+  auto attempt = memory.try_acquire_or_notify(WorkClass::foreground, hosted, 10, [&] { retried.set_value(); });
+  EXPECT_FALSE(attempt.lease.has_value());
+  cancel = true;
+  memory.wake();
+  EXPECT_EQ(retried.get_future().wait_for(10s), std::future_status::ready) << "the retry was not called when the waiter left";
+  waiter.join();
 }
 
 }  // namespace
