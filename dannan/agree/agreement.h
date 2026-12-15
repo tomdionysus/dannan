@@ -229,6 +229,9 @@ struct DANNAN_API Seeded {
 /// to the slot's replicas that asked for notices. Best effort and at most once: never retried and
 /// never waited for. Gaps are seen by chaining: `previous` is the version the change replaced, so
 /// a receiver whose view holds another version, or none for a name with a `previous`, missed one.
+/// A commit that adopted what no notice told of (an accept that reached too few acceptors to be known
+/// committed, chosen by this commit, a strict read's included) is told with `previous` empty (0.16.0):
+/// a receiver that holds the name applies it if it is newer, as a repair.
 struct DANNAN_API Notice {
   /// The space and slot.
   std::string space;
@@ -249,6 +252,14 @@ struct DANNAN_API Notice {
   /// Delivered by repair, not by a commit: `previous` is empty, and a receiver applies it only if
   /// it is newer than what it holds.
   bool repair = false;
+  /// The commit resolved this transaction's intent on the name, committed or aborted (0.16.0): the
+  /// transaction. Best effort like every notice: a receiver that holds some of a transaction's names
+  /// and waits for the rest asks txn_state() under a deadline rather than waiting on notices. Never
+  /// sent to a node whose notice advert is 0.15's, which cannot read it.
+  std::optional<TxnId> resolved_txn;
+  /// With resolved_txn: how many of the commit's names it resolved, which are all that transaction's
+  /// names in this slot, each told by its own notice.
+  uint32_t resolved_count = 0;
 };
 
 /// The inline bound's default (the maintainer, 2026-11-29): the node setting agree.notice_inline.

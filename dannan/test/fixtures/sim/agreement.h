@@ -344,6 +344,8 @@ class Cluster {
 
   // Node `i`'s advert `key` withdrawn, as though it never published it: an older node's.
   void withdraw_advert(size_t i, const std::string& key) { _adverts.erase({i, key}); }
+  // Node `i`'s advert `key` published as `value`, as an older node publishes it.
+  void set_advert(size_t i, const std::string& key, net::Bytes value) { _adverts[{i, key}] = std::move(value); }
 
   // Messages from `from` to `to` are lost until unblocked: a one-way partition.
   void block(size_t from, size_t to) { _blocked.insert({from, to}); }
