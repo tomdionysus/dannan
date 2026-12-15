@@ -11,6 +11,7 @@
 #include <string>
 
 #include "dannan/net/assembler.h"
+#include "dannan/net/channel.h"
 
 namespace dannan::net {
 namespace {
@@ -120,7 +121,7 @@ void OutboundQueue::cancel_outgoing(uint64_t request_id) {
   if (_in_flight && !_in_flight->reply && _in_flight->request_id == request_id) _cancelled_outgoing.insert(request_id);
 }
 
-std::optional<OutboundQueue::Fragment> OutboundQueue::next(size_t max_frame) {
+std::optional<OutboundQueue::Fragment> OutboundQueue::next(size_t max_frame, bool told_totals) {
   if (_in_flight) return std::nullopt;
   for (;;) {
     if (_queue.empty()) return std::nullopt;
@@ -143,13 +144,17 @@ std::optional<OutboundQueue::Fragment> OutboundQueue::next(size_t max_frame) {
     if (const auto found = _inbound.find(item.request_id); found != _inbound.end()) item.frame = more_urgent(found->second, item.frame);
   const auto& payload = item.message.payload;
   const size_t remaining = payload.size() - item.offset;
-  item.written_now = std::min(remaining, max_frame);
   Fragment out;
+  out.first = item.offset == 0;
+  out.last = remaining <= max_frame;
+  if (told_totals && out.first && !out.last) {
+    out.total = payload.size();
+    max_frame -= told_total_size;
+  }
+  item.written_now = std::min(remaining, max_frame);
   out.request_id = item.request_id;
   out.frame = item.frame;
   out.type = item.message.type;
-  out.first = item.offset == 0;
-  out.last = remaining <= max_frame;
   out.payload = std::span<const uint8_t>(payload).subspan(item.offset, item.written_now);
   return out;
 }

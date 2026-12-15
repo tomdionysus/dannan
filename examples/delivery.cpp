@@ -12,6 +12,7 @@
 //
 //   delivery [STATE_DIR]
 
+#include <algorithm>
 #include <atomic>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
@@ -102,12 +103,16 @@ int main(int argc, char** argv) {
     for (const auto& [channel, kind] : kinds) node->context().channels().open(channel, kind, kind == dannan::net::Delivery::stream ? 1 << 20 : 0);
 
   int status = 1;
+  const auto publisher_id = publisher.context().identity().id();
   const auto subscriber_id = subscriber.context().identity().id();
-  if (!wait_until([&] {
-        for (const auto& record : publisher.context().nodes().active())
-          if (record.id == subscriber_id) return true;
-        return false;
-      })) {
+  // Each side must see the other: a subscriber's interest is pushed to the peers it holds active, not
+  // to those that hold it.
+  const auto sees = [](dannan::Node& node, const dannan::identity::NodeId& peer) {
+    for (const auto& record : node.context().nodes().active())
+      if (record.id == peer) return true;
+    return false;
+  };
+  if (!wait_until([&] { return sees(publisher, subscriber_id) && sees(subscriber, publisher_id); })) {
     std::fprintf(stderr, "the nodes did not find each other\n");
   } else {
     // Subscribe by topic prefix, on a strand so each channel's deliveries arrive in order. Subscribing
@@ -116,6 +121,7 @@ int main(int argc, char** argv) {
     std::mutex mutex;
     std::map<std::string, std::vector<std::string>> got;
     auto strand = boost::asio::make_strand(io);
+    bool held = true;
     for (const auto& [channel, kind] : kinds) {
       std::promise<dannan::membership::Pushed> pushed;
       subscriber.context().channels().subscribe(
@@ -127,7 +133,9 @@ int main(int argc, char** argv) {
           5s, io.get_executor(), [&](dannan::membership::Pushed out) { pushed.set_value(std::move(out)); });
       const auto holds = pushed.get_future().get();
       std::printf("%s: interest held by %zu peer(s)\n", channel.c_str(), holds.held.size());
+      if (std::find(holds.held.begin(), holds.held.end(), publisher_id) == holds.held.end()) held = false;
     }
+    if (!held) std::fprintf(stderr, "the publisher does not hold the interest\n");
 
     // notify, ordered and stream: sent now; where each went is the evidence.
     for (const auto* channel : {"gauges", "telemetry", "orders"}) {
@@ -157,7 +165,7 @@ int main(int argc, char** argv) {
         std::printf("\n");
       }
     }
-    status = all && !bulk.to.empty() ? 0 : 1;
+    status = held && all && !bulk.to.empty() ? 0 : 1;
   }
 
   subscriber.stop();
