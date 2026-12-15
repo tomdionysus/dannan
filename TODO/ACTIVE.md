@@ -36,30 +36,37 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-14 (the maintainer, 2026-12-13 and again 2026-12-14: "Continue autonomously, until you need me. Ask
-interactive questions when you need to. Commit and push as required.").** Landed and recorded in COMPLETED.md: order 78 and
-its blocked-recovery test, order 114's follow-ups, the size-blind round, founding without a founder (develop 15f0cbb5, 2068),
-and before them 0.16.0's hold, SteppedTime waits, peer-learned address, dannan-ca listener certificates, two-certificate
-listener, capacity's first part and Mimir's 64 MiB failure.
+**In progress, 2026-12-15 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
+rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
-- **History rewritten, 2026-12-14** (COMPLETED.md): every commit and tag now Tom Cully <mail@tomcully.com>. Ids in
-  these notes from before 2026-12-14 are the old ones; build/before-author-fix.bundle keeps them, and
-  build/author-rewrite-commit-map.txt maps old to new. Manannan's four detached worktrees of this repository still sit on
-  old commits: theirs to move.
-- **The admin kit landed on develop** (5e1fd69e; COMPLETED.md, 2026-12-14), accepted by the coordinating session. Hosted
-  CI run 49352428566 on it failed as expected (the mends below). Unplaced until a service needs them (agreed):
-  the node root's own admin server and a config-backed TokenStore.
-- **The kit's two mends (48e029e0) and the hosted CI mends (24f7ec48) landed** (COMPLETED.md), accepted by the
-  coordinating session. Hosted run 49358464485 on 48e029e0 failed only in release and clang x86-64 and deb on both
-  arches, which 24f7ec48 mends; run 49362524056 on it told to them (below).
-- **Landed: Registers takes a caller's slot function** (f741e7bc; COMPLETED.md, 2026-12-14). Develop commit sent
-  to the coordinating session for Mimir.
-- **Landed: Registers::names** (COMPLETED.md, 2026-12-14), suite 2216. Develop commit sent to the coordinating
-  session for Mimir.
-- **Landed: a progress report is told as of its writing, and the names deadline test forced** (COMPLETED.md,
-  2026-12-14), suite 2220. Told to the coordinating session with both runs.
-- **Landed: nothing is written after this end's retire notice, and a retirement half-closes** (COMPLETED.md,
-  2026-12-14), suite 2226. Told to the coordinating session with the audit list.
+- **Landed 2026-12-15: A, the guarded change** (squashed onto develop from feature/guarded-change, COMPLETED.md).
+- **Landed 2026-12-15: the idle-stream test fix** (develop 4b22a6f9, COMPLETED.md). Hosted CI run 49432650682 on it,
+  tsan included, was running when this was written: check it, and tell the coordinating session its result.
+- **Next, in order:**
+  1. Watch develop's hosted CI on A's squash (COMPLETED.md); tell the coordinating session.
+  2. B: AppliedWindow release and note_all; the caller's encoding; the done-then-later-commit guarantee, forced test.
+  3. C: transact's fn is never called after done or the facade's destruction.
+  4. The orphan notice and transaction notice fields, in one squash.
+  5. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  6. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
+     prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
+     of capacity, and D3.
+- **Waiting on the maintainer:** the "message too large told as silence" proposal, and D12. Tir Admin is paused.
+- **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, and LLMS.yaml.
+- **Build cluster:** one build machine was down from 22:53Z on 2026-12-14; the work moved to another, where its tree
+  has the incremental build (build dir build/ci/release). Claim per step; queue with `claim-board wait`.
+- **Mimir's Q1 and Q2 answered (2026-12-14, with code evidence).** Q1: every chosen value is listed by
+  Registers::names (n - majority + 1 pages meet any accepting majority; others decided by a strict read); notices do
+  not surface an adopted orphan (offered: a notice when a commit adopts a base not known committed, on request).
+  Q2: notices carry no transaction id or count. **Ruled for 0.16.0, after A, B, C, the two in one squash
+  (the coordinating session):** (1) the orphan notice: a commit adopting a base whose changed_at this proposer did
+  not know committed sends its notice with previous empty; forcing test, red first: a late accept adopted by a strict
+  read reaches every subscriber. (2) each resolution notice carries the transaction id and the count of names it resolves, as trailing optional
+  fields; the API reference says a receiver holding parts falls back to txn_state() under a deadline, notices being
+  best effort. Next: the acceptor's rules (caspaxos.cpp, the Step functions after caspaxos.h:249) and the
+  proposer's Attempt (caspaxos.h:460-628), the wire (wire.cpp), Agreement's change/transact plumbing, Registers;
+  tests first, red, then the code. Tell the coordinating session each landing commit for Mimir.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
   in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
@@ -67,42 +74,10 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   note_all(batch, now) all or none, an encoding grouped by node and epoch, a decode ceiling apart from
   Bounds::count, and the guarantee stated in agreement.h and proved by forced interleaving: once a change's done is
   posted, no accept of it reaches a majority after a later change of the same name from the same node has committed.
-  C, transact's fn is never called after done is posted or the facade is destroyed. 0.17.0: D, widen in place
-  (TxnChanged::more); E, grouping the acceptor queue (wait for Mimir's M4 measurement). Told whether A or B moves
+  C, transact's fn is never called after done is posted or the facade is destroyed. D (widen in place,
+  TxnChanged::more) and E (grouping the acceptor queue, with Dagda's group-commit, wait for Mimir's M4 measurement)
+  are now 0.16.0's too (see the six below). Told whether A or B moves
   the compatibility notes; ruled (Decisions, 2026-12-14).
-- **Hosted CI on 24f7ec48 (run 49362524056) failed only in deb**, told: x86-64 lintian mended on develop
-  (e71eb207, accepted). Next after names() (Decisions, 2026-12-14): arm64's
-  Session.RetiringAdmitsNothingNewAndClosesOnceDrained (net_session_test.cpp:478) closed the acceptor "Broken pipe"
-  rather than "retired"; its cause, and the next test's, found and forced in deterministic tests, then fixed, before
-  0.16.0 is tagged.
-  **Cause (2026-12-14, proved red by the test above):** the pair runs over AF_UNIX stream sockets. The test answers
-  at about 100 ms, as the 100 ms progress tick falls. A tick between the reply being queued and its write completing
-  finds the id still owed its reply, so a call_progress is queued behind the reply. The dialler reads the reply, has
-  both notices, and closes. The acceptor's next write sends the report, and the send fails EPIPE before the reactor
-  delivers the EOF read that read_ended maps to "retired".
-- **names(), the design:**
-  - `struct NamesPage { bool listed; std::vector<Name> names; bool more; std::optional<Name> last; answered nodes;
-    why; std::optional<ReplicaSet> serving; }` and `Registers::names(Slot, std::optional<Name> after, uint64_t limit,
-    deadline, executor, done)`; a limit of 0 throws invalid_argument; a slot past the table refused.
-  - Each round: this node's own page from its store (`load(slot, {}, true, false)`, counts_for, after the cursor,
-    byte order) plus n-q+1 minus one others' over agree.names (SlotPager, agreement.cpp:2016, shows the paging; it
-    excludes self, so names() needs its own, in Agreement, Registers being its friend). Bound: the lowest last name of
-    any page with more. A name is listed unread when a majority of the set holds it with a value at one changed_at
-    and this node's own value at it is no intent (is_intent; load with values); dropped unread when a majority holds
-    it valueless at one changed_at; otherwise a strict Registers read decides (it finishes intents). Reserved names
-    (is_reserved) never listed. Rounds repeat until `limit` names or no more; past the deadline, what whole rounds
-    proved is answered with more, or failure if none.
-  - CASPaxos has no commit notice to lose for this: a value accepted by a majority is chosen (caspaxos.h:82-122),
-    so "every notice lost" is tested with agree_notice refused through `Cluster::refused`. A minority-only name: the
-    accept refused to all but the proposer, and agree_prepare refused to it for the read, so the read cannot adopt it.
-  Earlier summary of the ask: , a strict page of a slot's names** (Mimir's second 0.16.0 ask,
-  2026-12-14, for KEYS, SCAN, DBSIZE and RANDOMKEY on a strict connection). Proposed to the coordinating session: a
-  caller's slot, cursor, limit and deadline; pages n-q+1 replicas through agree.names (no wire change), stops at the
-  lowest last name of a replica with more, lists names a majority holds with a value at one ballot and settles the
-  rest by strict read. Accepted by the coordinating session 2026-12-14, with: the caller's limit honoured whatever
-  its size, paged internally in 1024s (test a limit above 1024); outside the set refused with Outcome::serving,
-  Mimir calling a member. Tests: byte order and resume, committed with every notice lost, the deadline, an empty slot,
-  a minority-only name unlisted, a cleared name unlisted, past the table refused, a move between pages followed.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
   written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
@@ -112,15 +87,20 @@ listener, capacity's first part and Mimir's 64 MiB failure.
   must_hold checks; Fanout's interest coarsening at 1 KiB (net/fanout.h:92, `encode_interest`) becomes a setting matching
   (iv). Tests first, from the ruling: a record of 65 adverts and one of a 1 KiB+1 value decode and set; the sum past the
   bound refused at both; the startup refusal names both settings.
-- **0.17.0, with Anghammarad (the mail server on Dannan and Dagda) as the user** (placed by the coordinating session,
-  2026-12-14: new features go in the minor after 0.16.0, whose list is approved): SNI certificate choice on the
+- **0.16.0's last six (the maintainer, 2026-12-15: there is no 0.17.0 in the plan)**, after A, B, C, the notice asks,
+  the stream and route bounds and ClassWaits FIFO, each red first. 0.16.0 ships when all of it passes its gate. The order
+  sent to the coordinating session: (1) the forwarded data transact; (2) widen in place; (3) Message carrying the caller's
+  remaining deadline, seen by the handler and session_closed; (4) SNI certificate choice; (5) DNSSEC validation;
+  (6) acceptor-queue grouping (M4 being asked for). Also 0.16.0: forwarded names() (with 1), Lir's prefix guard, and guards
+  across several slots (Mimir's WATCH answer being asked for).
+- **With Anghammarad (the mail server on Dannan and Dagda) as the user:** SNI certificate choice on the
   listener (one node serving several mail domains on SMTP, IMAP, POP3 and HTTPS), and DNSSEC validation in the
   resolver, for DANE on outbound SMTP. Each gets a design note when reached; its design is
   `../anghammarad/TODO/2026-12-14-design.md`, sections 2, 3, 10. Its third ask, 0.16.0 released, is already planned;
   its store step also needs a Dagda on 0.16, after Dagda 0.9.0.
-- **0.17.0: the forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
+- **The forwarded data transact** (required work, a listed gap; see Decisions 2026-12-14). Cause:
   `Registers::Together` needs its coordinating node in every part's set. Coordinate from outside the sets in
-  `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift 0.16.0's refusal.
+  `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift the refusal that landed first.
 - **Then, in order:** the adverts (`max_advert_bytes`, as the coordinating session settled under Decisions, 2026-12-14:
   1 MiB replacing `max_adverts` and `max_advert_value`, keys 256 B, Fanout's interest bound a matching setting); capacity's rest, (iii) digest
   names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
@@ -603,7 +583,7 @@ once they are on apt.
 
 ## State
 
-- **Releases:** 0.14.2 is the last release and the newest on apt, for both architectures. 0.13.x stays on Debian's Boost
+- **Releases:** 0.15.0 is the last release and the newest on apt, for both architectures (served 2026-12-13). 0.13.x stays on Debian's Boost
   1.83, and a patch to it would be cut from the `0.13.1` tag.
 - **Worktrees,** under `build/`: `wt-land` (`feature/exports`, landed; its `build/` holds the scripts); `wt-http` (`fix/http-places`); `wt-crypto` (`feature/crypto-ports`); `wt-0142` (the held
   recovery patch); `wt-main` (main, merged for 0.15.0 and not pushed). The main checkout is on develop.
@@ -613,6 +593,131 @@ once they are on apt.
 
 ## Decisions
 
+- **2026-12-15, the guard bound and forgotten names (the coordinating session, in the multi-slot guard item).**
+  - A guard list over the bound is refused at the call with an invalid_argument naming Dannan, the bound and the
+    count, before any prepare; red test first. Reason: today only a peer's decode refuses it, by dropping the
+    message, so the caller waits out its deadline with no reason.
+  - A forgotten name's guard is judged against the slot's floor, not 0, and forget raises the slot's floor to at
+    least the erased name's last changed_at, shown by test. A read of an erased or never-written name returns that
+    same floor as its changed_at. Red tests: create, clear, forget, then a 0-guard fails; and two cycles, a guard
+    taken at the floor after the first forget fails after a second create, clear and forget. Docs: a guard's value
+    comes from a read, never a constant. Reason: forget resets changed_at to 0, so a guard on "never written"
+    passed across a create, clear and forget.
+  - A peer's decode refusal already answers (400 invalid_request with the text, agreement.cpp:572); it was
+    retried as try-later to the deadline. Ruled: a 400 invalid_request of the request's content counts as standing,
+    as 413 does, when a majority refuses, and the call ends at once with the peer's text. Conditions: a transport
+    fault (short read, bad frame, cut connection) stays a retryable miss, split from the content 400 first if the
+    code answers 400 for both; a minority of 400s ends nothing. Red tests: a majority of content 400s ends the call
+    at once with the text; a minority does not; a framing fault is retried and the call succeeds. upgrading.md
+    states that a 0.16.0 node sends no field 0.15.0 peers cannot decode while any roster member is on 0.15.0, or
+    names the calls unusable until the roll completes. Reason: retrying a deterministic refusal only hides the
+    reason until the deadline; the roll itself must not trip the fail-fast.
+  - Registers have no TTL; an intent's abort stamps a new changed_at (accepted as checked).
+
+- **2026-12-15, guards across several slots: Mimir's requirements, in 0.16.0 (relayed by the coordinating session).**
+  - Guards in any number of slots, checked atomically with the writes at the commit point.
+  - A guard-only transaction, with no write.
+  - Guarded names are never rewritten into the record.
+  - A guard compares a version (changed_at), never bytes, and sees creation and expiry.
+  - The count is bounded in the thousands, and the bound's error names Dannan.
+  - Red tests from Mimir's cases:
+    - c: a plain set of a watched key in a third slot goes through, and the transaction fails its guard;
+    - d: thousands of guards across many shards commit within the record bound;
+    - e: a guard-only transaction across two slots.
+  - Ruled, one rule everywhere (the coordinating session, as recommended): a live intent on a guarded name fails the
+    guard at once, reported as held (guard_held). A changes before it lands: ALiveIntentHoldsTheGuardToTheDeadline
+    becomes the fail-at-once test, red against today's wait. Reason: waiting can go circular across slots, and
+    WATCH's meaning is that a key being written is not unchanged.
+    - Condition: an orphan never fails a guard indefinitely. An expired holder is aborted by the judge (kept for
+      this), and the guard is checked again within the call's deadline. Red test: a guard on a name held by a dead
+      coordinator's intent succeeds once the orphan is resolved.
+    - To check and report: that an expiry reads as a change of changed_at, and the guard bound's error text.
+  - Item 6 (acceptor-queue grouping): design against Mimir's MemoryStore baseline and the durable figure from Dagda
+    0.9.0. If item 6 is reached before both exist, tell the coordinating session; no guessing.
+- **2026-12-15, the TSan 64 MiB finding: option A (the coordinating session).** The answering side sends a progress
+  frame while the handler works, in 0.16.0. Reason: it mends the cause (the watch cannot tell work from wedging)
+  rather than loosening the bound; B and C are refused.
+  - A frame must mean the handler advanced. Decode and keep report progress (bytes decoded, store writes done)
+    through the handler's context, and a frame goes only when that count moved since the last one. Never from a bare
+    timer: that would make a wedged acceptor look alive.
+  - Tests, red first:
+    1. a slow-keep acceptor commits in one attempt;
+    2. an acceptor whose keep blocks with no progress still ends the round at the no-progress bound, although its
+       connection and process are alive;
+    3. the frame's size and rate are bounded, and stated in the docs.
+  - Then the 64 MiB test on hosted TSan, once.
+- **2026-12-15, no 0.17.0 (the maintainer, relayed by the coordinating session):** placing work in a 0.17.0 while 0.16.0
+  is unreleased was against his rule on version churn. Every planned item goes in the open minor. Six items move into 0.16.0, after all already ordered: the
+  forwarded data transact, widen in place, acceptor-queue grouping, SNI certificate choice, DNSSEC validation, and
+  Message carrying the caller's remaining deadline. Earlier Decisions that name 0.17.0 are superseded by this one.
+  Descopes go to the maintainer through the coordinating session, never decided here.
+  - Order accepted as sent (see "0.16.0's last six").
+  - Item 5, the maintainer's ruling on DNSSEC scope: TLSA, MX, A and AAAA, with NSEC and NSEC3 denial, and algorithms
+    8, 13 and 15. Anything else is insecure, never passed. Verifying algorithm 8 (RSA) is the RSA rule's
+    external-system exception, forced by the root's signing: it is used for validation only, and the code says so
+    where it is done. The design note is written when the item is reached.
+  - Item 6 stays in 0.16.0 unconditionally. The coordinating session is asking Mimir for M4; if it is not in hand
+    when 6 is reached, tell the coordinating session, who will chase it. It is not a reason to ship without 6.
+  - Forwarded names() folds into item 1. Lir's prefix guard and guards across several slots are in 0.16.0; the
+    coordinating session is asking Mimir for its WATCH answer.
+- **2026-12-15, ClassWaits serves in arrival order (the coordinating session, for the maintainer, after Dagda's
+  finding):** in 0.16.0, after A, B and C and alongside the admin stream bounds. Reason: notify_all with whichever
+  waiter looks first winning starves a large waiter behind cycling small acquire-release work, and each release
+  restarts its no-progress window.
+  - The rule: FIFO by arrival. A head that does not fit holds back later, smaller waiters until it fits or its deadline
+    or no-progress bound passes. An expired head passes to the next at once. Only the head is woken.
+  - Tests, red first: a large waiter against small acquire-release beats is served before it times out; an expired
+    head passes on; arrival order is kept.
+  - The docs state the order. Dagda carries its own ordered DATA wait in 0.8.6 and moves to this one at its 0.16 repin.
+  - Refined the same day (the coordinating session, as this session recommended):
+    - Order: by class, highest first, then FIFO within a class.
+    - available() answers one of: fits, wait (shared), or wait (own). Only a head waiting on shared figures holds
+      back those behind it; one waiting on its own owner's share or class ceiling stays queued and is passed over.
+    - blocked(work) is true while a waiter of that class or higher is queued and holding back. A try-once path refuses
+      while blocked; try_acquire_or_notify queues its retry instead.
+    - Each waiter gets a queue node with its own condition variable. released() wakes the head, and a head that leaves
+      wakes the next. wait() loses its `changed` parameter. This is an API and ABI change, named in upgrading.md.
+    - Tests, red first, beyond the three above:
+      - a CONTROL waiter that arrives behind a bulk head is admitted first;
+      - a head waiting on its own owner's share holds back no other owner;
+      - try_acquire is refused while a larger waiter holds back.
+    - The docs say that a sustained higher class can still hold a lower one, bounded only by the lower waiter's
+      deadline: that is today's rule, and it stays.
+- **2026-12-14, admin stream bounds (the coordinating session's rulings):** both options go in 0.16.0, landing after A,
+  B and C with the notice asks. The admin kit has not been released, so this completes it rather than changing a
+  shipped API.
+  - `stream_queue_bytes` has a finite default, which can be raised but not set to "none". Reason: an unbounded queue
+    behind a slow reader is a memory fault, and everything that takes outside input is bounded. The default is derived
+    from a stated quantity (the largest single event write, times a small stated factor) and named in the docs.
+  - `stream_total` defaults to none, because long-lived streams are legitimate. It is plumbed to RouteOptions::total.
+  - On overflow the stream ends, the write is told false, and the overflow is counted in the admin metrics with the
+    route named. The test is seen red first: a reader that takes nothing, against a faster writer, ends at the bound
+    with memory flat.
+  - Non-stream routes: total = the route's deadline + ApiOptions::transfer (30 s by default, so 60 s in all), and
+    either can be raised per route. The body read is kept off the handler's clock. Reason: the idle bound counts
+    progress per byte, so a client sending or taking one byte per bound was never cut off.
+  - When the total passes mid-body, the answer is 408; when it passes mid-answer, the connection closes. Each case is
+    counted with the route named. Both are tested red first on the stepped clock: a body sent one byte per step, and a
+    reader that takes one byte per step.
+  - admin.md states the floor the default implies, 1 MiB in 30 s (about 35 KB/s), and names the knob an operator on a
+    slow link raises.
+- **2026-12-14, the guards advert is per space:** `Agreement::guards_advert(space)` is "agree.guards/<space>",
+  published by serve() and withdrawn by unserve(). The design names it "as notice_advert", and that one is per space;
+  a node checks guards for the spaces it serves, so the gate asks exactly the question it needs.
+- **2026-12-14, notices for 0.16.0 (the coordinating session, after Mimir's Q1 and Q2):** an orphan adopted by a
+  commit is notified (previous empty), because a gap in the previous chain on every adoption is a fault; resolution
+  notices carry the transaction id and resolved-name count, with the at-most-once caveat and the txn_state()
+  fallback documented. Both land after A, B and C, in one squash.
+- **2026-12-14, the guarded change (A):** accepted by the coordinating session as designed: guards promised at the
+  prepare, checked at the accept, never kept; no marks (built only if a consumer needs "no guarded write lands
+  after the guard's change commits"). transact() guards only in the first part's slot, checked in the commit round;
+  a failing guard aborts the whole transaction. An intent on a guard waits (finish it) under the deadline, since a
+  refusal would hand back an unusable intent. An abort keeps stamping a new changed_at: restoring the old one is an
+  ABA on a fencing token and breaks notice chaining; a guard taken before the lock is refused once.
+
+- **The retire linger count is reported by `Node::traffic()` (2026-12-14, Dannan's own).** The coordinating session asked
+  for it in the metrics list; `TransportTraffic` was reachable only by a program building its own sessions, so
+  `status::TrafficTotals` gained `retire_lingers_cut`, filled where the byte counts are.
 - **Nothing is written after this end's retire notice (2026-12-14, the coordinating session's ruling).** A far end
   holding both notices closes without waiting, so any write after this end's notice meets the close ("Broken pipe")
   and is lost anyway. notify refuses with sent(false) once the notice is queued, the reason named; cancel_transfer

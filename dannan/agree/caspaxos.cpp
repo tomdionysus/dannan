@@ -9,7 +9,10 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <stdexcept>
+
+#include "dannan/agree/transaction.h"
 
 namespace dannan::agree {
 
@@ -107,13 +110,18 @@ Ballot highest_of(const Held& held, size_t names) {
 PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& from, const Prepare& request, const Held& held, const ReplicaSet& genesis) {
   PrepareStep out;
   const size_t names = request.to ? 0 : request.names.size();
-  if (auto refused = admitted(self, from, request.set, request.to, held, names, genesis)) {
+  const size_t guards = request.to ? 0 : request.guards.size();
+  if (auto refused = admitted(self, from, request.set, request.to, held, names + guards, genesis)) {
     out.answer.refused = std::move(refused);
     return out;
   }
-  // A plain change passes its names' promises, the slot's transfer promise and the floor; a
-  // transfer passes everything held in the slot.
-  const Ballot highest = request.to ? highest_in_slot(held) : std::max({highest_of(held, names), held.slot.promised, held.floor});
+  if (request.to && !request.guards.empty()) {
+    out.answer.refused = refusal("a transfer is never guarded");
+    return out;
+  }
+  // A plain change passes its names' and its guards' promises, the slot's transfer promise and the
+  // floor; a transfer passes everything held in the slot.
+  const Ballot highest = request.to ? highest_in_slot(held) : std::max({highest_of(held, names + guards), held.slot.promised, held.floor});
   if (!(request.ballot > highest)) {
     out.answer.refused = Refusal{"a higher ballot is promised", highest, std::nullopt, std::nullopt};
     return out;
@@ -146,6 +154,19 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
       keep.states[i].promised = request.ballot;
       out.answer.states.push_back(answer_of(held.states[i]));
     }
+    // A guard is promised as a name is, and answered with its state, never its value.
+    for (size_t i = names; i < names + guards; ++i) {
+      const auto& state = held.states[i];
+      keep.states[i].promised = request.ballot;
+      // Loaded with its value to tell an intent; kept with the store's value as it is.
+      keep.states[i].has_value = holds_value(state);
+      keep.states[i].value.reset();
+      if (!counts_for(state, version)) {
+        out.answer.guards.emplace_back();
+        continue;
+      }
+      out.answer.guards.push_back(GuardState{state.accepted, state.changed_at, holds_value(state), state.value && is_intent(*state.value)});
+    }
   }
   out.keep = std::move(keep);
   return out;
@@ -154,10 +175,16 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
 AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from, const Accept& request, const Held& held, const ReplicaSet& genesis) {
   AcceptStep out;
   const size_t names = request.names.size();
-  if (auto refused = admitted(self, from, request.set, request.to, held, names, genesis)) {
+  const size_t guards = request.guards.size();
+  if (auto refused = admitted(self, from, request.set, request.to, held, names + guards, genesis)) {
     out.answer.refused = std::move(refused);
     return out;
   }
+  if (guards > 0 && (request.to || request.fast_from)) {
+    out.answer.refused = refusal("only a plain change's prepared accept is guarded");
+    return out;
+  }
+
   const bool compact = !request.deltas.empty() || !request.held.empty();
   if (request.values.size() != names || request.changed_at.size() != names || (!request.deltas.empty() && request.deltas.size() != names) ||
       (!request.held.empty() && request.held.size() != names) || (compact && request.bases.size() != names) ||
@@ -174,6 +201,17 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
       std::all_of(held.states.begin(), held.states.begin() + static_cast<std::ptrdiff_t>(names),
                   [&request](const AcceptorState& state) { return state.accepted == request.ballot; }))
     return out;
+  // After the resend above: a promise given since refuses no accept already taken.
+  // A guard promised above the ballot: a change of its name has been prepared since this change's
+  // prepare read it, and may commit first.
+  if (guards > 0) {
+    Ballot higher;
+    for (size_t i = names; i < names + guards; ++i) higher = std::max(higher, held.states[i].promised);
+    if (higher > request.ballot) {
+      out.answer.refused = Refusal{"a guard's name is promised above the ballot", higher, std::nullopt, std::nullopt};
+      return out;
+    }
+  }
   const auto delta_at = [&request](size_t i) { return !request.deltas.empty() && request.deltas[i].has_value(); };
   const auto held_at = [&request](size_t i) { return !request.held.empty() && request.held[i] != 0; };
   for (size_t i = 0; i < names; ++i)
@@ -223,6 +261,9 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
   const bool joins = request.to && request.to->contains(self);
   const auto version = recorded && joins ? request.to->version : request.set.version;
   Held keep = held;
+  // Nothing is kept for a guard.
+  keep.names.erase(keep.names.begin() + static_cast<std::ptrdiff_t>(names), keep.names.begin() + static_cast<std::ptrdiff_t>(names + guards));
+  keep.states.erase(keep.states.begin() + static_cast<std::ptrdiff_t>(names), keep.states.begin() + static_cast<std::ptrdiff_t>(names + guards));
   for (size_t i = 0; i < names; ++i) {
     auto& state = keep.states[i];
     state.promised = request.reserve.value_or(request.ballot);
@@ -639,7 +680,8 @@ std::optional<Accept> Attempt::on_prepare(const identity::NodeId& from, const Pr
     refuse(from, *answer.refused);
     return std::nullopt;
   }
-  const bool shaped = _prepare.to ? answer.states.size() == answer.names.size() : answer.states.size() == _prepare.names.size();
+  const bool shaped = _prepare.to ? answer.states.size() == answer.names.size()
+                                  : answer.states.size() == _prepare.names.size() && answer.guards.size() == _prepare.guards.size();
   if (!shaped) {
     refuse(from, Refusal{"a prepare answer named a different count", std::nullopt, std::nullopt, std::nullopt});
     return std::nullopt;
@@ -647,12 +689,53 @@ std::optional<Accept> Attempt::on_prepare(const identity::NodeId& from, const Pr
   _promised.push_back(from);
   _answers.push_back(answer);
   if (!enough(_promised)) return std::nullopt;
+  if (!_guards.empty() && guards_broken()) return std::nullopt;
   auto accept = _prepare.to ? transfer_accept() : plain_accept();
   if (!accept) return std::nullopt;
   return accepting(std::move(*accept));
 }
 
+void Attempt::guard(std::vector<Guard> guards) {
+  if (_prepare.to) throw std::invalid_argument("a transfer is never guarded");
+  if (_phase != Phase::preparing || !_heard.empty() || _accept) throw std::invalid_argument("guards are set before the prepare is answered");
+  std::set<Name> seen(_prepare.names.begin(), _prepare.names.end());
+  for (const auto& each : guards)
+    if (!seen.insert(each.name).second) throw std::invalid_argument("a guard names one of the change's names, or another guard's");
+  _prepare.guards.clear();
+  for (const auto& each : guards) _prepare.guards.push_back(each.name);
+  _guards = std::move(guards);
+}
+
+bool Attempt::guards_broken() {
+  // Each guard's state is its highest-ballot answer's, as a name's base is: a majority promised, so no
+  // change of the name is chosen that is not there or below it.
+  _guard_states.clear();
+  for (size_t i = 0; i < _guards.size(); ++i) {
+    const GuardState* best = nullptr;
+    for (const auto& answer : _answers)
+      if (!best || answer.guards[i].accepted > best->accepted) best = &answer.guards[i];
+    _guard_states.push_back(*best);
+  }
+  for (size_t i = 0; i < _guards.size(); ++i)
+    if (_guard_states[i].intent) {
+      _guard_intent = true;
+      _why = "a guard's name is held by a transaction's intent";
+      _phase = Phase::refused;
+      return true;
+    }
+  for (size_t i = 0; i < _guards.size(); ++i)
+    if (_guard_states[i].changed_at != _guards[i].changed_at) {
+      _guard_failed = true;
+      _why = "a guard's name was altered since its ballot";
+      _phase = Phase::refused;
+      return true;
+    }
+  return false;
+}
+
 Accept Attempt::accepting(Accept accept) {
+  // A plain change's accept carries its guards' names, for each acceptor to check their promises.
+  if (!_prepare.to) accept.guards = _prepare.guards;
   _accept = accept;
   _phase = Phase::accepting;
   _heard.clear();

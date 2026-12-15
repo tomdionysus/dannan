@@ -1,0 +1,426 @@
+//
+// Dannan - The Distributed Substrate
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// The guarded change through Agreement (TODO/2026-12-13-0.16.0-design.md section 5): the gate on the
+// guards advert, a failed guard's values read strictly, and an intent on a guard's name finished before
+// the guards are judged. The protocol's own rules are agree_caspaxos_test.cpp's.
+
+#include <gtest/gtest.h>
+
+#include <boost/asio/io_context.hpp>
+
+#include "dannan/agree/agreement.h"
+#include "dannan/agree/registers.h"
+#include "dannan/agree/transaction.h"
+#include "dannan/test/fixtures/sim/agreement.h"
+
+namespace dannan::agree {
+namespace {
+
+using namespace std::chrono_literals;
+using test::sim::Cluster;
+using test::sim::NetworkFaults;
+using test::sim::World;
+
+Bytes bytes(std::string_view text) { return Bytes(text.begin(), text.end()); }
+
+identity::NodeId node(uint8_t b) {
+  identity::NodeId out;
+  out.bytes.fill(b);
+  return out;
+}
+
+constexpr Slot slot = 0;
+constexpr Slot record_slot = 2;
+
+struct Guarding {
+  World world{11};
+  Cluster cluster{world, 3, NetworkFaults{}};
+
+  Outcome set(Slot at, const Name& name, std::optional<Bytes> value) {
+    std::optional<Outcome> out;
+    cluster.agreement(0).change(
+        Cluster::space, at, {name}, cluster.genesis().nodes, Cluster::genesis_version,
+        [value](std::span<const std::optional<Bytes>>) { return Changed{{value}, {}, {}, false}; }, {}, 5000ms, world.io.get_executor(),
+        [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? *out : Outcome{};
+  }
+  Outcome get(const Name& name) {
+    std::optional<Outcome> out;
+    cluster.agreement(1).read(Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version, {}, 5000ms, world.io.get_executor(),
+                              [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? *out : Outcome{};
+  }
+  // `k` set to `value` by node 0, guarded by `guards`.
+  Outcome guarded(std::vector<Guard> guards, std::string_view value = "v", std::chrono::milliseconds deadline = 5000ms) {
+    std::optional<Outcome> out;
+    cluster.agreement(0).change(
+        Cluster::space, slot, {bytes("k")}, std::move(guards), cluster.genesis().nodes, Cluster::genesis_version,
+        [next = bytes(value)](std::span<const std::optional<Bytes>>) { return Changed{{next}, {}, {}, false}; }, {}, deadline, world.io.get_executor(),
+        [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out.has_value());
+    return out ? *out : Outcome{};
+  }
+  // Node 0's transaction writing `k` in slot 0 and `m` in slot 1, the first part guarded by `guards`.
+  uint64_t clock = 1000;
+  std::optional<std::string> resolved;
+  TxnOutcome transact(std::vector<Guard> guards, std::chrono::milliseconds deadline = 10000ms) {
+    std::optional<TxnOutcome> out;
+    resolved.reset();
+    TxnPart first{slot, cluster.genesis().nodes, Cluster::genesis_version, {bytes("k")}};
+    first.guards = std::move(guards);
+    cluster.agreement(0).transact(
+        Cluster::space, {first, TxnPart{1, cluster.genesis().nodes, Cluster::genesis_version, {bytes("m")}}}, {[this] { return ++clock; }, 60'000},
+        [](const auto&) { return TxnChanged{{{bytes("tk")}, {bytes("tm")}}, bytes("r"), false}; }, deadline, world.io.get_executor(),
+        [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out.has_value());
+    return out ? *out : TxnOutcome{};
+  }
+  Outcome get_at(Slot at, const Name& name) {
+    std::optional<Outcome> out;
+    cluster.agreement(1).read(Cluster::space, at, {name}, cluster.genesis().nodes, Cluster::genesis_version, {}, 5000ms, world.io.get_executor(),
+                              [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+    return out ? *out : Outcome{};
+  }
+  // An intent of a transaction whose record, in record_slot, is in `state`, laid on `name` over `kept`; a
+  // pending one expires at `expiry`.
+  void intend(const Name& name, std::optional<Bytes> kept, TxnState state, std::optional<Bytes> committed_value = std::nullopt, uint64_t expiry = UINT64_MAX) {
+    const auto id = TxnId::of(100, node(7), node(7));
+    TxnRecord record;
+    record.state = state;
+    record.expiry_stamp = state == TxnState::pending ? expiry : 100;
+    if (state == TxnState::committed) {
+      record.commit_stamp = 50;
+      record.slots = {slot};
+      record.names = {{name}};
+      record.values = {{committed_value}};
+    }
+    set(record_slot, record_name(id), encode_record(record));
+    set(slot, name, encode_intent(Intent{id, record_slot, std::move(kept)}));
+  }
+};
+
+TEST(GuardedChange, CommitsWhileTheGuardIsUnchangedAndWritesNothingToIt) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  const auto out = g.guarded({Guard{bytes("g"), written.changed_at.at(0)}});
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_FALSE(out.guard_failed);
+  EXPECT_FALSE(out.fast);
+  const auto read = g.get(bytes("g"));
+  EXPECT_EQ(read.values.at(0), bytes("one"));
+  EXPECT_EQ(read.changed_at.at(0), written.changed_at.at(0));
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("v"));
+}
+
+TEST(GuardedChange, AStaleGuardFailsWithEveryGuardsValueReadStrictly) {
+  Guarding g;
+  const auto first = g.set(slot, bytes("g"), bytes("one"));
+  const auto second = g.set(slot, bytes("g"), bytes("two"));
+  const auto other = g.set(slot, bytes("h"), bytes("h1"));
+  const auto out = g.guarded({Guard{bytes("h"), other.changed_at.at(0)}, Guard{bytes("g"), first.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.guard_failed);
+  EXPECT_FALSE(out.guard_held);
+  EXPECT_FALSE(out.unknown);
+  ASSERT_EQ(out.guard_values.size(), 2u);
+  EXPECT_EQ(out.guard_values[0], bytes("h1"));
+  EXPECT_EQ(out.guard_values[1], bytes("two"));
+  ASSERT_EQ(out.guard_changed_at.size(), 2u);
+  EXPECT_EQ(out.guard_changed_at[0], other.changed_at.at(0));
+  EXPECT_EQ(out.guard_changed_at[1], second.changed_at.at(0));
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+TEST(GuardedChange, APhantomGuardFailsOnceTheNameIsWritten) {
+  Guarding g;
+  ASSERT_TRUE(g.guarded({Guard{bytes("g"), Ballot{}}}).committed);
+  g.set(slot, bytes("g"), bytes("one"));
+  const auto out = g.guarded({Guard{bytes("g"), Ballot{}}}, "w");
+  EXPECT_TRUE(out.guard_failed);
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("v"));
+}
+
+TEST(GuardedChange, RefusedBeforeAnyPrepareUnlessEveryNodeOfTheSetChecksGuards) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  g.cluster.withdraw_advert(2, Agreement::guards_advert(Cluster::space));
+  g.cluster.recording = true;
+  const auto out = g.guarded({Guard{bytes("g"), written.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.guard_failed);
+  EXPECT_NE(out.why.find("checks guards"), std::string::npos) << out.why;
+  EXPECT_EQ(out.attempts, 0u);
+  EXPECT_TRUE(g.cluster.crossed.empty());
+  g.cluster.recording = false;
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+// The advert is looked at again before the accept: a replica that stopped publishing it after its promise is
+// sent no guarded accept, and nothing is written.
+TEST(GuardedChange, NoAcceptIsSentOnceAReplicaStopsPublishingAfterThePrepare) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  g.cluster.altered = [&](size_t, net::MessageType type, net::Bytes answer) {
+    if (type == net::message::agree_prepare) g.cluster.withdraw_advert(2, Agreement::guards_advert(Cluster::space));
+    return answer;
+  };
+  g.cluster.recording = true;
+  const auto out = g.guarded({Guard{bytes("g"), written.changed_at.at(0)}});
+  g.cluster.recording = false;
+  g.cluster.altered = nullptr;
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_NE(out.why.find("no longer publishes"), std::string::npos) << out.why;
+  bool prepared = false;
+  for (const auto& crossed : g.cluster.crossed) {
+    EXPECT_NE(crossed.type, net::message::agree_accept);
+    prepared = prepared || crossed.type == net::message::agree_prepare;
+  }
+  EXPECT_TRUE(prepared);
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+TEST(GuardedChange, NoGuardsIsAPlainChange) {
+  Guarding g;
+  EXPECT_TRUE(g.guarded({}).committed);
+  g.cluster.withdraw_advert(2, Agreement::guards_advert(Cluster::space));
+  EXPECT_TRUE(g.guarded({}, "w").committed);
+}
+
+TEST(GuardedChange, AGuardNamingTheChangesNameOrAnotherGuardsIsRefused) {
+  Guarding g;
+  EXPECT_THROW(g.guarded({Guard{bytes("k"), Ballot{}}}), std::invalid_argument);
+  EXPECT_THROW(g.guarded({Guard{bytes("g"), Ballot{}}, Guard{bytes("g"), Ballot{}}}), std::invalid_argument);
+}
+
+// An intent on a guard's name was laid after the caller read it: once its transaction is finished, the
+// guard has failed, and the outcome carries the finished value, never the intent.
+TEST(GuardedChange, AnIntentOfACommittedTransactionIsFinishedAndTheGuardFailsOnItsNewValue) {
+  Guarding g;
+  const auto read = g.set(slot, bytes("g"), bytes("one"));
+  g.intend(bytes("g"), bytes("one"), TxnState::committed, bytes("new"));
+  const auto out = g.guarded({Guard{bytes("g"), read.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.guard_held);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  ASSERT_EQ(out.guard_values.size(), 1u);
+  EXPECT_EQ(out.guard_values[0], bytes("new"));
+}
+
+// An abort puts the kept value back under a new changed_at: the guard read before fails though the value
+// is as it was (the design note's revisions, kept to avoid an ABA on a fencing token).
+TEST(GuardedChange, AnAbortedIntentRestoresTheValueUnderANewChangedAtSoTheGuardFails) {
+  Guarding g;
+  const auto read = g.set(slot, bytes("g"), bytes("one"));
+  g.intend(bytes("g"), bytes("one"), TxnState::aborted);
+  const auto out = g.guarded({Guard{bytes("g"), read.changed_at.at(0)}});
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  ASSERT_EQ(out.guard_values.size(), 1u);
+  EXPECT_EQ(out.guard_values[0], bytes("one"));
+  ASSERT_EQ(out.guard_changed_at.size(), 1u);
+  EXPECT_NE(out.guard_changed_at[0], read.changed_at.at(0));
+}
+
+// A name a live transaction is writing is not unchanged: the guard fails at once, told as held, in the one
+// attempt that found it, never waited out to the deadline (waiting could go round in a circle).
+TEST(GuardedChange, ALiveIntentFailsTheGuardAtOnceToldAsHeld) {
+  Guarding g;
+  const auto read = g.set(slot, bytes("g"), bytes("one"));
+  g.intend(bytes("g"), bytes("one"), TxnState::pending);
+  const auto out = g.guarded({Guard{bytes("g"), read.changed_at.at(0)}}, "v", 2000ms);
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.guard_held) << out.why;
+  EXPECT_FALSE(out.guard_failed);
+  EXPECT_EQ(out.attempts, 1u);
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+TEST(GuardedTransaction, CommitsWhileTheFirstPartsGuardIsUnchanged) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  const auto out = g.transact({Guard{bytes("g"), written.changed_at.at(0)}});
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_FALSE(out.guard_failed);
+  EXPECT_EQ(g.resolved, "");
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("tk"));
+  EXPECT_EQ(g.get_at(1, bytes("m")).values.at(0), bytes("tm"));
+  const auto guard = g.get(bytes("g"));
+  EXPECT_EQ(guard.values.at(0), bytes("one"));
+  EXPECT_EQ(guard.changed_at.at(0), written.changed_at.at(0));
+}
+
+TEST(GuardedTransaction, AStaleGuardAbortsItAndEveryNameKeepsItsValue) {
+  Guarding g;
+  const auto first = g.set(slot, bytes("g"), bytes("one"));
+  const auto second = g.set(slot, bytes("g"), bytes("two"));
+  g.set(1, bytes("m"), bytes("m0"));
+  const auto out = g.transact({Guard{bytes("g"), first.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  EXPECT_TRUE(out.values.empty());
+  ASSERT_EQ(out.guard_values.size(), 1u);
+  EXPECT_EQ(out.guard_values[0], bytes("two"));
+  ASSERT_EQ(out.guard_changed_at.size(), 1u);
+  EXPECT_EQ(out.guard_changed_at[0], second.changed_at.at(0));
+  EXPECT_EQ(g.resolved, "");
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+  EXPECT_EQ(g.get_at(1, bytes("m")).values.at(0), bytes("m0"));
+}
+
+TEST(GuardedTransaction, AnIntentOnAGuardIsFinishedAndTheGuardJudgedOnTheResolvedValue) {
+  Guarding g;
+  const auto read = g.set(slot, bytes("g"), bytes("one"));
+  g.intend(bytes("g"), bytes("one"), TxnState::committed, bytes("new"));
+  const auto out = g.transact({Guard{bytes("g"), read.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  ASSERT_EQ(out.guard_values.size(), 1u);
+  EXPECT_EQ(out.guard_values[0], bytes("new"));
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+TEST(GuardedTransaction, RefusedBeforeAnythingIsWrittenUnlessTheFirstSetChecksGuards) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  g.cluster.withdraw_advert(1, Agreement::guards_advert(Cluster::space));
+  g.cluster.recording = true;
+  const auto out = g.transact({Guard{bytes("g"), written.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_EQ(out.refused_part, 0u);
+  EXPECT_NE(out.why.find("checks guards"), std::string::npos) << out.why;
+  EXPECT_TRUE(g.cluster.crossed.empty());
+}
+
+TEST(GuardedTransaction, AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused) {
+  Guarding g;
+  TxnPart second{1, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("m")}};
+  second.guards = {Guard{bytes("h"), Ballot{}}};
+  const auto call = [&](std::vector<TxnPart> parts) {
+    g.cluster.agreement(0).transact(
+        Cluster::space, std::move(parts), {[&] { return ++g.clock; }, 60'000}, [](const auto&) { return TxnChanged{}; }, 1000ms, g.world.io.get_executor(),
+        [](TxnOutcome) {}, {});
+  };
+  try {
+    call({TxnPart{slot, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("k")}}, second});
+    ADD_FAILURE() << "not refused";
+  } catch (const std::invalid_argument& error) {
+    EXPECT_NE(std::string(error.what()).find("first"), std::string::npos) << error.what();
+  }
+  TxnPart first{slot, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("k")}};
+  first.guards = {Guard{bytes("k"), Ballot{}}};
+  EXPECT_THROW(call({first}), std::invalid_argument);
+}
+
+// Through the facade: names beginning 'a' in slot 0, any other in slot 1.
+struct Facade : Guarding {
+  uint64_t stamps = 1000;
+  Registers registers{cluster.agreement(0), Cluster::space, cluster.time(), TxnClock{[this] { return ++stamps; }, 60'000},
+                      [](std::span<const uint8_t> name, uint32_t) -> Slot { return name[0] == 'a' ? 0 : 1; }};
+  Outcome change(const Name& name, std::vector<Guard> guards, std::string_view value) {
+    std::optional<Outcome> out;
+    registers.change(
+        name, std::move(guards),
+        [next = bytes(value)](std::optional<Bytes>) {
+          Changed made;
+          made.values = {next};
+          return made;
+        },
+        5000ms, world.io.get_executor(), [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out.has_value());
+    return out ? *out : Outcome{};
+  }
+  Outcome together(std::vector<Name> names, std::vector<Guard> guards) {
+    std::optional<Outcome> out;
+    std::optional<std::string> told;
+    registers.transact(
+        std::move(names), std::move(guards),
+        [](std::span<const std::optional<Bytes>> current) {
+          Changed made;
+          for (size_t i = 0; i < current.size(); ++i) made.values.push_back(bytes("t" + std::to_string(i)));
+          return made;
+        },
+        10000ms, world.io.get_executor(), [&](Outcome o) { out = std::move(o); }, [&](std::string why) { told = std::move(why); });
+    world.run_until([&] { return out.has_value() && told.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out.has_value());
+    return out ? *out : Outcome{};
+  }
+};
+
+TEST(GuardedRegisters, ChangeHoldsOrFailsOnItsGuardWithTheValue) {
+  Facade f;
+  const auto first = f.change(bytes("ag"), {}, "one");
+  ASSERT_TRUE(first.committed) << first.why;
+  ASSERT_TRUE(f.change(bytes("ak"), {Guard{bytes("ag"), first.changed_at.at(0)}}, "v").committed);
+  const auto second = f.change(bytes("ag"), {}, "two");
+  const auto out = f.change(bytes("ak"), {Guard{bytes("ag"), first.changed_at.at(0)}}, "w");
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  ASSERT_EQ(out.guard_values.size(), 1u);
+  EXPECT_EQ(out.guard_values[0], bytes("two"));
+  EXPECT_EQ(out.guard_changed_at.at(0), second.changed_at.at(0));
+  EXPECT_EQ(f.get(bytes("ak")).values.at(0), bytes("v"));
+}
+
+TEST(GuardedRegisters, AGuardInAnotherSlotOrOnTheNameIsRefused) {
+  Facade f;
+  EXPECT_THROW(f.change(bytes("ak"), {Guard{bytes("bg"), Ballot{}}}, "v"), std::invalid_argument);
+  EXPECT_THROW(f.change(bytes("ak"), {Guard{bytes("ak"), Ballot{}}}, "v"), std::invalid_argument);
+  EXPECT_THROW(f.together({bytes("ak"), bytes("bk")}, {Guard{bytes("ag"), Ballot{}}, Guard{bytes("bg"), Ballot{}}}), std::invalid_argument);
+  EXPECT_THROW(f.together({bytes("bk")}, {Guard{bytes("ag"), Ballot{}}}), std::invalid_argument);
+  EXPECT_THROW(f.together({bytes("ak")}, {Guard{bytes("ak"), Ballot{}}}), std::invalid_argument);
+}
+
+// An abandoned intent on a guard's name, past its lifetime by the facade's clock, is aborted as a lock on the
+// changed name is, so the guard fails on the abort's new changed_at rather than being held to the deadline.
+TEST(GuardedRegisters, AnExpiredIntentOnAGuardIsAbortedAsALockIs) {
+  Facade f;
+  const auto read = f.set(slot, bytes("ag"), bytes("one"));
+  f.intend(bytes("ag"), bytes("one"), TxnState::pending, std::nullopt, 100);
+  const auto out = f.change(bytes("ak"), {Guard{bytes("ag"), read.changed_at.at(0)}}, "v");
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.guard_held) << out.why;
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  ASSERT_EQ(out.guard_values.size(), 1u);
+  EXPECT_EQ(out.guard_values[0], bytes("one"));  // An orphan never holds a guard: told the abort's changed_at, the retry commits.
+  ASSERT_EQ(out.guard_changed_at.size(), 1u);
+  const auto again = f.change(bytes("ak"), {Guard{bytes("ag"), out.guard_changed_at[0]}}, "v");
+  EXPECT_TRUE(again.committed) << again.why;
+  EXPECT_EQ(f.get(bytes("ak")).values.at(0), bytes("v"));
+}
+
+// The guards' slot is given second: its part goes first, and every value still lands on its own name.
+TEST(GuardedRegisters, TransactPutsTheGuardsSlotFirstAndKeepsTheOrder) {
+  Facade f;
+  const auto written = f.change(bytes("ag"), {}, "one");
+  const auto out = f.together({bytes("bk"), bytes("ak")}, {Guard{bytes("ag"), written.changed_at.at(0)}});
+  ASSERT_TRUE(out.committed) << out.why;
+  ASSERT_EQ(out.values.size(), 2u);
+  EXPECT_EQ(out.values[0], bytes("t0"));
+  EXPECT_EQ(out.values[1], bytes("t1"));
+  EXPECT_EQ(f.get_at(1, bytes("bk")).values.at(0), bytes("t0"));
+  EXPECT_EQ(f.get(bytes("ak")).values.at(0), bytes("t1"));
+  f.change(bytes("ag"), {}, "two");
+  const auto stale = f.together({bytes("bk"), bytes("ak")}, {Guard{bytes("ag"), written.changed_at.at(0)}});
+  EXPECT_FALSE(stale.committed);
+  EXPECT_TRUE(stale.guard_failed) << stale.why;
+  EXPECT_EQ(stale.guard_values.at(0), bytes("two"));
+  EXPECT_EQ(f.get_at(1, bytes("bk")).values.at(0), bytes("t0"));
+}
+
+}  // namespace
+}  // namespace dannan::agree
