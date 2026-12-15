@@ -241,21 +241,26 @@ TEST_F(Channel, AlteredHandshakeBytesAreRefused) {
   EXPECT_THROW(client.finish(body(reply.response_blob)), HandshakeRefused);
 }
 
-// The wire is version 3 only: every cluster restarts onto it together, and a cluster key and a
-// certificate prove the same version (TODO/2026-12-06-crypto-ports.md). A range without 3 is
+// The wire is versions 3 and 4 (0.16.0: wire 4's first fragment tells its message's total, the join fix ruled
+// 2026-12-15): two nodes of this build agree on 4, and one that speaks only 3 (0.15.x) is met on 3. A cluster key
+// and a certificate prove the same version (TODO/2026-12-06-crypto-ports.md). A range this build does not speak is
 // refused as it is built.
-TEST_F(Channel, TheWireIsVersionThreeOnly) {
+TEST_F(Channel, TheWireIsVersionsThreeAndFour) {
   EXPECT_EQ(min_wire_version, 3);
-  EXPECT_EQ(max_wire_version, 3);
+  EXPECT_EQ(max_wire_version, 4);
   const auto k = key("cluster");
   const auto pair = handshake(k, 65536, k, 65536);
-  EXPECT_EQ(pair.client.version, 3);
-  EXPECT_EQ(pair.server.version, 3);
+  EXPECT_EQ(pair.client.version, 4);
+  EXPECT_EQ(pair.server.version, 4);
+  ClientHandshake old(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{3, 3});
+  const auto met = server_handshake(k, node("b"), 65536, body(old.hello_blob()), {"h", 1});
+  EXPECT_EQ(met.session.version, 3);
+  EXPECT_EQ(old.finish(body(met.response_blob)).version, 3);
   EXPECT_FALSE(pair.client.peer_certificate);
   EXPECT_EQ(pair.client.suite, &suite());
   EXPECT_EQ(pair.server.suite, &suite());
   EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 2}), std::invalid_argument);
-  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{4, 9}), std::invalid_argument);
+  EXPECT_THROW(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{5, 9}), std::invalid_argument);
   EXPECT_FALSE(ClientHandshake(k, node("a"), 65536, Lane::control, Purpose::ordinary, {}, WireVersions{1, 9}).hello_blob().empty());
 }
 
@@ -471,8 +476,8 @@ TEST_F(Channel, CertificatesProveTheHandshake) {
   const auto a = node("10.0.0.1");
   const auto b = node("10.0.0.2");
   const auto pair = handshake(Credentials(suite(), cluster.credential(a)), a, Credentials(suite(), cluster.credential(b)), b);
-  EXPECT_EQ(pair.client.version, 3);
-  EXPECT_EQ(pair.server.version, 3);
+  EXPECT_EQ(pair.client.version, 4);
+  EXPECT_EQ(pair.server.version, 4);
   ASSERT_TRUE(pair.client.peer_certificate && pair.server.peer_certificate);
   EXPECT_EQ(pair.client.peer_certificate->node_id(), b.id);
   EXPECT_EQ(pair.server.peer_certificate->node_id(), a.id);
@@ -650,6 +655,62 @@ WireFragment roundtrip(FrameSealer& sealer, FrameOpener& opener, uint64_t id, Fr
   const auto rest = opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
   EXPECT_EQ(rest + frame_header_size, wire.size());
   return opener.open(std::span(wire).subspan(frame_header_size));
+}
+
+// At wire 4 the first fragment of a message of more than one tells the message's total, sealed ahead of its
+// payload and counted in the frame's limit; the opener lifts it off. No other fragment carries one.
+TEST_F(Frames, AtWireFourAFirstFragmentTellsItsMessagesTotal) {
+  const auto pair = established();
+  ASSERT_EQ(pair.client.version, 4);
+  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
+  FrameSealer sealer(pair.client, routes);
+  FrameOpener opener(pair.server, routes);
+  const auto open = [&](const Bytes& wire) {
+    (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
+    return opener.open(std::span(wire).subspan(frame_header_size));
+  };
+  const auto first = sealer.seal(7, FrameType::control, message::members, true, false, Bytes{1, 2, 3}, 1000);
+  EXPECT_EQ(first.size(), frame_overhead + 3 + 8);
+  const auto opened = open(first);
+  EXPECT_EQ(opened.total, std::optional<uint64_t>(1000));
+  EXPECT_EQ(opened.payload, Bytes({1, 2, 3}));
+  const auto rest = open(sealer.seal(7, FrameType::control, message::members, false, true, Bytes{4}));
+  EXPECT_FALSE(rest.total);
+  EXPECT_EQ(rest.payload, Bytes({4}));
+  EXPECT_FALSE(open(sealer.seal(8, FrameType::control, message::members, true, true, Bytes{5})).total);
+  EXPECT_THROW(sealer.seal(9, FrameType::control, message::members, true, true, Bytes{5}, 1), std::invalid_argument);
+  EXPECT_THROW(sealer.seal(9, FrameType::control, message::members, false, false, Bytes{5}, 9), std::invalid_argument);
+  EXPECT_THROW(sealer.seal(9, FrameType::control, message::members, true, false, Bytes{5}), std::invalid_argument);
+  EXPECT_NO_THROW(sealer.seal(9, FrameType::control, message::members, true, false, Bytes(pair.client.max_frame - 8, 0), 1 << 20));
+  EXPECT_THROW(sealer.seal(9, FrameType::control, message::members, true, false, Bytes(pair.client.max_frame - 7, 0), 1 << 20), std::invalid_argument);
+}
+
+// At wire 3 (a 0.15.x peer) no fragment tells a total, and a first fragment's payload is all message.
+TEST_F(Frames, AtWireThreeNoFragmentTellsATotal) {
+  auto pair = established();
+  pair.client.version = pair.server.version = 3;
+  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
+  FrameSealer sealer(pair.client, routes);
+  FrameOpener opener(pair.server, routes);
+  EXPECT_THROW(sealer.seal(7, FrameType::control, message::members, true, false, Bytes{1, 2, 3}, 1000), std::invalid_argument);
+  const auto wire = sealer.seal(7, FrameType::control, message::members, true, false, Bytes{1, 2, 3});
+  (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
+  const auto opened = opener.open(std::span(wire).subspan(frame_header_size));
+  EXPECT_FALSE(opened.total);
+  EXPECT_EQ(opened.payload, Bytes({1, 2, 3}));
+}
+
+// At wire 4 a first fragment too short to hold its total ends the session.
+TEST_F(Frames, AtWireFourAFirstFragmentWithoutRoomForItsTotalIsRefused) {
+  auto pair = established();
+  auto three = pair.client;
+  three.version = 3;
+  const auto routes = std::make_shared<const RouteTable>(RouteTable::with_dannan_types());
+  FrameSealer sealer(three, routes);
+  FrameOpener opener(pair.server, routes);
+  const auto wire = sealer.seal(7, FrameType::control, message::members, true, false, Bytes(7, 1));
+  (void)opener.header(std::span<const uint8_t, frame_header_size>(wire.data(), frame_header_size));
+  EXPECT_THROW(opener.open(std::span(wire).subspan(frame_header_size)), FrameRefused);
 }
 
 TEST_F(Frames, CarryTheirHeaderAndPayloadAcross) {
