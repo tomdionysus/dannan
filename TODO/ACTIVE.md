@@ -48,15 +48,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   `feature/applied-window`, gate 2322/2322 and the docs); **C, a transaction's function never run after done or its facade's end**
   (squashed from `feature/fn-lifetime`, gate 2325/2325 and the docs); **the notice fields and the orphan notice**
   (squashed from `feature/notice-fields`, gate 2329/2329 and the docs). Counts sent to the coordinating session.
-- **Waiting on the coordinating session:** its word on the notice fields' readings (the count per resolving commit;
-  the fields only to a node advertising 2), built on as sent; its answer on the red-form finding (two of B's named breaks are covered by
-  a second guard; shown by removing both, or at the level where one stands alone).
 - **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
   finish before its deadline on a Pi without tsan, and the times; which live systems reach it). Found so far: Mimir's
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. **A finding to work (2026-12-15, seen once in the notice fields' first gate run, not since):**
+  1. **In progress on `feature/session-linger-race` (from develop 6af45fb7; the coordinating session: next, as its
+     own step, forced red, never rerun to green; a missed linger arm may be a liveness fault). The finding (2026-12-15,
+     seen once in the notice fields' first gate run, not since):**
      `Session.ACancelCrossingTheLastReplyMeetsNoClosedReader` (net_session_test.cpp:694) timed out at 10 s with the
      acceptor still open and its linger never armed. Read so far: the held notice write's completion settles, writes
      the queued cancel and settles again, which arms the linger; no gap found by reading. To find the mechanism and
@@ -607,7 +606,7 @@ once they are on apt.
 ## Decisions
 
 - **A value adopted unseen is told as a repair; the transaction fields go only to nodes advertising notices as 2**
-  (2026-12-15, the notice fields; readings sent to the coordinating session, built on as sent). A quorum cannot tell an
+  (2026-12-15, the notice fields; accepted by the coordinating session). A quorum cannot tell an
   orphan from a committed value it met once, so the notice must be harmless when the receiver holds it: a repair is
   applied only if newer, and a 0.15 receiver already handles one. `resolved_count` is per resolving commit, which is
   one slot's part. Gating by advert keeps a rolling upgrade safe, as the decoder refuses unknown flags.
