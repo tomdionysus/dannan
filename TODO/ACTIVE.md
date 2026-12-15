@@ -44,34 +44,19 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (4b22a6f9); the guard-name fix (bd31360c); findings (a) and (b) (18cc17a5, ad15bafe); defect 2 with option A
   (d2f76d5f, gate 2285/2285); **the join fix, wire 4** (468c7419, squashed from `feature/fragment-total`, gate
   2297/2297), which ends the 64 MiB stall; finding (c), the write-idle test over a memory link (2480f1dd, gate
-  2297/2297). Counts sent to the coordinating session.
+  2297/2297); **B, the applied window's release, batch and grouped format and the done guarantee** (squashed from
+  `feature/applied-window`, gate 2322/2322 and the docs). Counts sent to the coordinating session.
+- **Waiting on the coordinating session:** its answer on the red-form finding (two of B's named breaks are covered by
+  a second guard; shown by removing both, or at the level where one stands alone).
 - **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
   finish before its deadline on a Pi without tsan, and the times; which live systems reach it). Found so far: Mimir's
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. B on this branch (develop 2480f1dd merged, f92d3033). Built 2026-12-15 (one compile fix, a Refusal's last two
-     fields in agree_registers_test.cpp): whole suite 2321/2321. Reds, each a tree copy with one break, filter
-     `DoneGuarantee.*:CallDeadline.*`: the acceptor taking an accept below its promise (caspaxos.cpp:242) failed the
-     four DoneGuarantee tests; take_last keeping the reservation (agreement.cpp:475) failed
-     AReservationUsedByAChangeToldUnknownIsNotUsedAgain; green 12/12. **Finding:** two named breaks are each covered
-     by a second guard, so no whole-run test can see them alone. The fast accept's promise check (caspaxos.cpp:230):
-     wherever a run reaches it, the accepted state or the `below` check refuses too; a new acceptor-level test,
-     FastPath.IsRefusedWhereItsReservationIsNotThePromise (the last commit taken unreserved, then a promise between),
-     reaches it alone. The proposer's after-done stop (`finished ||`, agreement.cpp:1617): every done with answers
-     still due is at the deadline, so the `late()` stop beside it (1628) also holds; the red removes both, the
-     need-whole answer first. Both reworked reds seen: the new FastPath test failed alone; the after-done break failed
-     NothingOfAChangeIsSentAfterItsDone and AnAcceptAskedForWholePastItIsNotSentAgain; green 17/17. Told the coordinating session (rulings 4 and 7c named
-     single breaks; no answer yet). Mimir's pinning test (AValueLessChangeCommittedWithNoAcceptSettlesNothing) red
-     against the acceptor break, green on B: sent. **Next:** the guide (docs/guide/transactions.md has nothing of the
-     applied window or the done guarantee: add a section on told unknown and applying once: the guarantee per node,
-     a strict read counts, change_deltas with no accept does not, release/note_all/format 3/retire_departed); merge
-     develop; gate (build/gate-c.sh from wt-plan); squash; COMPLETED.md; counts to the coordinating session.
-     Design: TODO/2026-12-13-0.16.0-design.md section 6.
-  2. C: transact's fn is never called after done or the facade's destruction.
-  3. The orphan notice and transaction notice fields, in one squash.
-  4. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
-  5. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
+  1. C: transact's fn is never called after done or the facade's destruction.
+  2. The orphan notice and transaction notice fields, in one squash.
+  3. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  4. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
 - **Waiting on the maintainer:** the "message too large told as silence" proposal, and D12. Tir Admin is paused.

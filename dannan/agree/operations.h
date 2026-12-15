@@ -175,14 +175,19 @@ class DANNAN_API AppliedWindow {
 
   /// One id of a batch, for note_all().
   struct Note {
+    /// The operation.
     OperationId id;
+    /// What it answered, given to its retries.
     Bytes reply;
+    /// When it was issued, on its issuing node's wall clock.
     uint64_t issued_unix_ms = 0;
   };
   /// What note_all() did: the first refusal, and the index of the id refused; Noted::noted and the batch's
   /// size when all were noted.
   struct NoteAll {
+    /// The first refusal, or Noted::noted.
     Noted noted = Noted::noted;
+    /// The refused id's place in the batch, or the batch's size.
     size_t index = 0;
   };
   /// Notes each id in order, each against the window the earlier ones left, all or none (0.16.0): a
