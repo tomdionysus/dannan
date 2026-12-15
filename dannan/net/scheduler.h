@@ -207,6 +207,10 @@ class DANNAN_API Answer {
   explicit operator bool() const noexcept { return static_cast<bool>(_state); }
   /// Gives the answer: `reply` is sent, and the class's place and the bytes held are let go.
   void operator()(Message reply);
+  /// Where the handler notes each step of its work done (0.16.0), so the caller's no-progress watch sees a slow
+  /// handler that moves and not a blocked one. Take a copy before giving the answer away: copies count together,
+  /// and one given, dropped or made by to() from a Reply without one counts nothing.
+  Progress progress() const;
   /// Gives a refusal, as Handled::failed() would.
   void fail(uint16_t status, std::string_view code, std::string_view why);
   /// An answer that sends `reply` and holds no place and no bytes in a scheduler: for a transport

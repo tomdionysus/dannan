@@ -246,10 +246,11 @@ void Session::deliver(Frame frame) {
     settle();
     return;
   }
+  const auto progress = Progress::counted();
   {
     contract::Lock lock(_mutex);
     _queue.register_inbound(frame.request_id, frame.frame);
-    if (_options.answer_progress.count() > 0) _held_since.emplace(frame.request_id, _options.time->now());
+    if (_options.answer_progress.count() > 0) _held.insert_or_assign(frame.request_id, HeldRequest{progress});
     if (!_progress_tick && !_closed && _options.answer_progress.count() > 0) arm_progress();
   }
   const auto id = frame.request_id;
@@ -258,9 +259,11 @@ void Session::deliver(Frame frame) {
   const auto handler = _handlers.request;
   // A handler that throws answers its request; it never ends the session.
   try {
-    handler(std::move(frame), Reply([weak = weak_from_this(), id, class_of](Message message) {
-              if (auto self = weak.lock()) self->queue_reply(id, class_of, std::move(message));
-            }));
+    handler(std::move(frame), Reply(
+                                  [weak = weak_from_this(), id, class_of](Message message) {
+                                    if (auto self = weak.lock()) self->queue_reply(id, class_of, std::move(message));
+                                  },
+                                  progress));
   } catch (const std::exception& failure) {
     queue_reply(id, class_of, error_reply(500, "internal_error", failure.what()));
   } catch (...) {
@@ -279,6 +282,10 @@ void Session::queue_reply(uint64_t request_id, sched::FrameType frame, Message m
     }
     try {
       (void)_queue.push(request_id, frame, std::move(message), true);
+      if (const auto held = _held.find(request_id); held != _held.end() && !held->second.replied) {
+        held->second.replied = true;
+        held->second.wrote = _wrote;
+      }
     } catch (const OutboundRefused&) {
       overflow = true;
     }
@@ -309,24 +316,27 @@ void Session::progress_tick() {
     contract::Lock lock(_mutex);
     _progress_tick.reset();
     if (_closed) return;
-    // Only what may still be moving: a request held past answer_work is wedged, as far as this end can tell, and its
-    // caller's watch is left to cut it at its round. What is no longer held goes too.
-    const auto now = _options.time->now();
-    std::map<uint64_t, contract::TimePoint> reportable;
+    // Only what moved since it was last told: a handler that is blocked goes untold, and its caller's watch cuts it
+    // at its round. What is no longer held goes.
+    std::map<uint64_t, HeldRequest> held;
+    std::vector<uint64_t> moved;
     for (const auto id : _queue.inbound()) {
-      const auto since = _held_since.find(id);
-      if (since == _held_since.end()) continue;
-      if (_options.answer_work.count() > 0 && now - since->second >= _options.answer_work) continue;
-      reportable.insert(*since);
+      const auto found = _held.find(id);
+      if (found == _held.end()) continue;
+      auto& request = held.emplace(id, std::move(found->second)).first->second;
+      const auto count = request.progress.count();
+      if (count == request.told && !(request.replied && request.wrote != _wrote)) continue;
+      request.told = count;
+      request.wrote = _wrote;
+      moved.push_back(id);
     }
-    _held_since = std::move(reportable);
-    if (_held_since.empty()) return;
+    _held = std::move(held);
+    if (_held.empty()) return;
+    if (moved.empty()) return arm_progress();
     Writer writer;
-    for (const auto& [id, since] : _held_since) writer.u64(id);
+    for (const auto id : moved) writer.u64(id);
     try {
-      std::vector<uint64_t> names;
-      for (const auto& [id, since] : _held_since) names.push_back(id);
-      _queue.push_report(Message{message::call_progress, writer.take(), {}}, std::move(names));
+      _queue.push_report(Message{message::call_progress, writer.take(), {}}, std::move(moved));
     } catch (const OutboundRefused&) {
       // A full queue is itself moving bytes, or about to be cut by the caller's watch: either way
       // nothing is lost by missing one report.
@@ -489,6 +499,7 @@ void Session::write_next() {
                           self->_queue.written();
                           // A call whose bytes are leaving is making progress, as one whose
                           // reply is arriving is: an upload is not idle for having no answer yet.
+                          if (request_id) ++self->_wrote;
                           if (request_id && self->ours(request_id)) {
                             if (const auto found = self->_pending.find(request_id); found != self->_pending.end())
                               found->second.last_progress = self->_options.time->now();
