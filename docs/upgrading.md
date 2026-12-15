@@ -77,6 +77,12 @@ that.
   `net::default_dead_after`. A rolling upgrade needs nothing: the wire is unchanged, a 0.15 end closes outright,
   which a 0.16 end takes as the peer's close, and a 0.16 end's shut side reads as the close a 0.15 end retires on.
   `Session::notify` after this end's retirement notice is now refused with `sent(false)`.
+- Wire version 4: the first fragment of a message of more than one tells the message's total, so the reader takes
+  one buffer for it at once and copies each fragment in as it arrives, rather than joining the whole at the last
+  fragment. Nothing changes for a program on the node. A rolling upgrade needs nothing: a 0.16 node and a 0.15
+  node settle on wire 3, where nothing is told, and the 0.16 end joins such a message one fragment per turn of the
+  session's strand, so the session serves its other requests and reads meanwhile, and each fragment counts as
+  progress for the call it answers.
 
 ## To 0.15.0: every node restarts together
 
