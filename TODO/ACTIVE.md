@@ -60,42 +60,41 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      the ten existing guard tests green (2026-12-15, build/slots-red.log). The code is
      written (add37612, 2026-12-15), in the agreement and the facade, with the guide and CHANGELOG; its first build and run
      started at 19:20Z (build/guards-run.log; each branch now builds in a remote tree of its own). `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` is expected to stay red
-     until the coordinating session rules. The tests of what may
+     until the intent's changed_at is written. The tests of what may
      come between the checks and the commit are written (b6a1f771) and came after that build: a guard changed, a snapshot read, both,
      a floor above the clock or at the largest stamp, a guarded slot moved, one out of reach, no stamp, an empty part.
      Develop is merged in (813b36e7, pushed; `ci.sh check` 0 there; not compiled since). The tests of case d
      (ThousandsOfGuardsInManySlotsAreCheckedAndNeverInTheRecord) and of the bound's error
      (MoreGuardsThanASlotMayHaveAreRefusedByTheCall) are written, not compiled. Next: what the first run shows; a build of the
      merged tip, with the bound's test seen red; then the bound's code (beside the duplicate-guard checks in `guarded_on` and
-     `transact_on`); then the forget floor, whose field waits on a ruling (below), its red tests not.
+     `transact_on`); then the forget floor and the intent's changed_at, both ruled (below); the forget floor's red tests are written.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
      docs line is written (docs/upgrading.md, the 0.15.0 section). No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
-     offered to tell it, waiting on the coordinating session's word.
+     the coordinating session tells it.
   5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
-- **Waiting on the coordinating session, the forget floor (asked 2026-12-15).** Read in the code: the ruling's "slot's floor"
-  does not exist. `Held::floor` is one ballot for the whole space, raised by any forget and by every batch of cleared
-  transaction records, to the highest promise, and no transfer carries it. Judged by it, guards on absent names would fail on
-  a busy cluster nearly always, and pass wrongly after a move. Proposed: a ballot in `SlotState`, the forget floor, raised by a purge to
-  the erased name's changed_at (not for a transaction's record), carried by transfers and catch-up as the stamp floor is;
-  where a name's changed_at is zero, a read returns it and a guard is judged by it; `keeps_stamp_floor()` answers for both.
-  It costs every store one more durable field, so it should be settled before Dagda 0.9.0's format is. Dagda answered: that format is
-  neither frozen nor released, it leaves room for a Ballot beside the u64 (written as zero, refused on open if not) and builds
-  nothing on it until the ruling. It needs the type to be `promised`'s, zero meaning none, the stamp floor's lost-state rule to
-  cover it, and both fields in one release; the proposal does all three. Dagda is told the ruling when it comes. The ruling's red tests hold either way; the field waits.
-- **Waiting on the coordinating session:** who wins when two transactions guard each other's writes (the rest of 5a goes on);
-  and Mimir's answer on the dropped item (2026-12-15). Its plan for 0.3.0 rested on it since 2026-12-13, no code does: an EXEC,
-  EVAL or MSET past 120 MiB in a message or 256 MiB in all, and more than 256 parts, which FLUSHALL, FLUSHDB and SWAPDB need
-  above 256 shards though their bytes are few. `max_txn_parts` is not structural (a u32 count), but every build so far
-  refuses to decode more, so a higher one needs an advert. The maintainer was offered "only raise the count" and chose to drop
-  all of it, without being told of FLUSHALL. Mimir asks that it not go back to them before the coordinating session answers.
+- **Ruled by the coordinating session, 2026-12-15, both for `feature/multi-slot-guards`:**
+  - **The forget floor is a field of its own per slot**, a ballot in `SlotState`. `Held::floor` could not serve: it is one for
+    the whole space, raised by any forget and every batch of cleared records, to the highest promise, and no transfer carries it.
+    A purge raises the new one to the erased name's changed_at; clearing a transaction's record does not. Transfers and catch-up
+    carry it as they do the stamp floor, and `keeps_stamp_floor()` answers for both. Where a name's changed_at is zero, a read
+    returns it and a guard is judged by it. Forgetting another name of the same slot can fail such a guard once: safe, and the
+    guide says so. Dagda is told its 0.9.0 store keeps it; it is owed the exact names once on develop.
+  - **Two transactions that guard each other's writes: one commits.** An intent records the changed_at it was laid over. The
+    older finds the younger's intent laid over the version it guards, aborts the younger's record and counts the guard as held;
+    if that record is gone, it reads again. Reason: the name was at the guarded version at the older's check and the younger
+    cannot commit, so the older serialises there. An orphan is mended the same way; an intent of 0.15's format fails a guard
+    once, as now, and the guide says so. The two-transaction test is seen red first. If a 0.15 node would misread the
+    field it goes behind an advert, `keeps_stamp_floor()`'s if it can.
+- **Mimir's part count** (over 256 parts, for FLUSHALL and the like): settled between the maintainer and Mimir, the coordinating
+  session says. Nothing to do unless Mimir asks. Kvasir is told of 0.16.0 by the coordinating session, not from here.
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
   (../mimir/build/designs/large-objects-proposal.md): one chosen node deletes, the upload's lifecycle lives in Dagda, a fresh
   period after a whole-cluster stop, extents in the first version. No go-ahead to build, and nothing new is asked of Dannan.
