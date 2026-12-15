@@ -64,17 +64,28 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (agreement.cpp:757-790) calls store->value() per piece, whose default (agreement.h:120) hands over the whole
   value: n pieces copy the value n times (64 MiB: 4 GiB; 256 MiB: 64 GiB). About 290 ms a piece under tsan, so 64
   pieces outrun the 16.8 s left. 0.15.x has the same fetch, and its accept's whole deadline is the round, so a
-  large accept lands on this retry at every round. **Being built on `feature/accept-cut-retry`** (its two green
-  tests there are replaced; they are not on develop). Design: AcceptorStore::value takes offset and length;
-  Fetched says where its bytes start and the value's total; a store may answer the range or more (the default
-  answers whole, unchanged); when it answers more, the Agreement keeps it for that fetch's next pieces, keyed by
-  sender, slot, name, ballot and since, dropped at the last piece, on an idle bound on the injected clock (a
-  Tuning field), or when the space stops; MemoryStore answers the range. Plus: a retry that finds its own last
-  accept newest takes the bytes it sent, no fetch. Tests (stepped time, red first): one load per n-piece fetch;
-  the kept value dropped when the fetch ends or changes holder; a cut large accept commits before its deadline,
-  loads counted. **0.15.x patch candidate** (no interface change: load once per fetch and keep it, plus the
-  own-accept skip if internal): the Pi figures without tsan (the size where a cut or timed-out round can no longer
-  finish before the deadline, and the times) and which live systems reach it (Mimir's max value, Manannan's
+  large accept lands on this retry at every round. **Being built on `feature/accept-cut-retry`** (uncommitted
+  work in the main checkout; the branch's two green tests are replaced, and are not on develop). Done so far:
+  AcceptorStore::value(..., offset, length, done), with Fetched gaining offset, total (and summary, next); Space::Kept (the
+  part a store answered beyond the piece, keyed by sender, slot, name, ballot and since, let go at the last piece,
+  after Tuning::fetch_keep (1 s) idle on the injected clock via core->schedule, when asked for another part, or as the
+  space closes); serve_fetch serving from it, refusing a part that does not hold the piece; MemoryStore's ranged
+  answer; the FetchPieces tests (one load per n-piece fetch, let go at the last piece, let go on idle) and
+  MemoryStoreTest.AFetchIsAnsweredWithTheRangeAskedFor. A red build was running on the cluster (a release tree there,
+  MemoryStore's fix held back for its red). **Still to do (the coordinating session's two
+  conditions, 2026-12-15):** (1) snapshot: Fetched::summary (the default from the loaded state, MemoryStore from its
+  state); FetchMessage gains a trailing "summaries" flag and FetchAnswer a trailing summary, written only when asked;
+  an advert Agreement::summaries_advert(space), published while serving (like guards_advert), so the fetcher asks for
+  summaries only from a holder that publishes it (0.15 decoders refuse trailing bytes); the fetcher restarts from 0 when
+  a piece's summary differs from the fetch's. Test: a merge write mid-fetch, red if pieces mix. (2) bound:
+  Tuning::fetch_keep_bytes, the total kept per space (default max_value); past it, nothing is kept and the next piece
+  loads again; tested on stepped time with counted loads. Also: the coverage tests drafted in the session (a part
+  without the piece refused, a part served from its middle, fetch_keep 0 and below zero, a fetch still asking keeps its
+  part) need an `Agreement::Tuning` parameter on Alone; then the node-level test (a cut large accept commits before its
+  deadline, loads counted); the docs (agreement.h, upgrading.md, CHANGELOG, the guide). **0.15.x patch candidate**
+  (the load-once-per-fetch kept copy, internal, under the same snapshot and bound conditions): the Pi figures without
+  tsan (the size where a cut or timed-out round can no longer finish before the deadline, and the times) and which
+  live systems reach it (Mimir's max value, Manannan's
   largest register) go to the coordinating session, who takes it to the maintainer. Then (rulings, the coordinating session):
   defect 2's test and fix; tell them at once whether 0.15.x has a cut or timed-out round that does not retry before
   the call's deadline (a patch candidate for the maintainer). **The join's fix (ruled):** no whole-message join step:
@@ -637,6 +648,13 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Defect 2: no own-accept skip; the fetch serves one version within a bound** (the coordinating session, 2026-12-15,
+  on Dannan's finding). A retry that finds its own last accept newest still fetches it: a merge write outside
+  agreement changes a value and keeps its ballot, so the run's copy may lack it, and skipping would lose data. The
+  own-acceptor fetch is local and, with the kept copy, linear. Conditions on the kept copy: every piece of a fetch
+  is from one version (the summary on each piece, the fetcher restarting on a change), and the kept bytes are
+  bounded per space in Tuning. The 0.15.x candidate is the internal kept copy under the same conditions.
 
 - **Defect 2's fix and the join (the coordinating session, 2026-12-15).** Both fetch fixes in 0.16.0: the ranged
   AcceptorStore::value with a default kept once per fetch (the root fix: a piece costs one piece), and no fetch
