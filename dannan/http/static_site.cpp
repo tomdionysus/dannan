@@ -214,12 +214,11 @@ void StaticSite::reload() {
 
 void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path) const { answer(exchange, path, Headers{}); }
 
-void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path, const Headers& extra) const {
+void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::string& path, const AnswerFields& extra) const {
   auto& shared = *_shared;
   // The host's fields replace any of the same name the site set; a field it repeats is kept repeated.
   const auto respond = [&](Response response) {
-    for (const auto& field : extra) response.headers.erase(field.name_string());
-    for (const auto& field : extra) response.headers.insert(field.name_string(), field.value());
+    extra.put(response.headers);
     exchange->respond(std::move(response));
   };
   const auto method = exchange->head().method();

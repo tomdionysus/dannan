@@ -28,6 +28,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -377,11 +378,13 @@ TEST(HttpRepresentation, ItsOwnFieldsGoWithIt) {
 
 // The fields for every answer are on each of them, every one of a name, in place of the representation's own.
 TEST(HttpRepresentation, TheFieldsForEveryAnswerAreOnEachOfThem) {
+  Headers fields;
+  fields.set("Vary", "Origin");
+  fields.insert("X-Host", "one");
+  fields.insert("X-Host", "two");
+  fields.set("Allow", "GET, HEAD, POST");
   ServeOptions options;
-  options.always.set("Vary", "Origin");
-  options.always.insert("X-Host", "one");
-  options.always.insert("X-Host", "two");
-  options.always.set("Allow", "GET, HEAD, POST");
+  options.always = fields;
   const auto check = [](const Answer& got, Status status) {
     SCOPED_TRACE(static_cast<int>(status));
     ASSERT_FALSE(got.error) << got.error.message();
@@ -400,6 +403,26 @@ TEST(HttpRepresentation, TheFieldsForEveryAnswerAreOnEachOfThem) {
         Status::internal_server_error);
   check(ask(Serving(of(std::make_shared<ScriptedSource>("abc", answering(0, Read::failure(Fault::unavailable, "away")))), options)),
         Status::service_unavailable);
+}
+
+// What frames a message or describes its body is true of one answer at most, so it is refused as the fields are made.
+TEST(HttpRepresentation, AFieldThatFramesOrDescribesTheBodyIsNotForEveryAnswer) {
+  for (const std::string name : {"Content-Length", "Content-Type", "Content-Encoding", "Content-Range", "Transfer-Encoding", "Trailer", "TE", "Connection",
+                                 "Keep-Alive", "Proxy-Connection", "Upgrade", "content-length"}) {
+    SCOPED_TRACE(name);
+    Headers fields;
+    fields.set("Vary", "Origin");
+    fields.set(name, "1");
+    try {
+      const AnswerFields made(fields);
+      ADD_FAILURE() << "taken";
+    } catch (const std::invalid_argument& refused) {
+      EXPECT_TRUE(std::string(refused.what()).starts_with(name + " ")) << refused.what();
+    }
+  }
+  Headers fields;
+  for (const std::string name : {"Vary", "Access-Control-Allow-Origin", "Cache-Control", "Content-Security-Policy", "X-Host"}) fields.set(name, "1");
+  EXPECT_NO_THROW(AnswerFields{fields});
 }
 
 // --- Faults -------------------------------------------------------------------------------

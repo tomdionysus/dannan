@@ -768,11 +768,6 @@ struct Serving : std::enable_shared_from_this<Serving> {
     connection->shared->logger.warn(std::string(bhttp::to_string(exchange->head().method())) + " " + exchange->path() + ": " + why);
   }
 
-  void add_always(Headers& headers) const {
-    for (const auto& field : options.always) headers.erase(field.name_string());
-    for (const auto& field : options.always) headers.insert(field.name_string(), field.value());
-  }
-
   void start() {
     if (!live()) return;
     const auto method = exchange->head().method();
@@ -828,7 +823,7 @@ struct Serving : std::enable_shared_from_this<Serving> {
     if (what.validators.etag) headers.set(bhttp::field::etag, (what.validators.weak ? "W/" : "") + *what.validators.etag);
     if (what.validators.last_modified) headers.set(bhttp::field::last_modified, imf_fixdate(*what.validators.last_modified));
     if (what.status == Status::ok) headers.set(bhttp::field::accept_ranges, "bytes");
-    add_always(headers);
+    options.always.put(headers);
     connection->begin(of, what.status, std::move(headers), length, [self = shared_from_this(), first = std::move(first)](bool ok) mutable {
       if (!ok) return;
       if (first.empty()) return self->connection->end(self->of);
@@ -859,7 +854,7 @@ struct Serving : std::enable_shared_from_this<Serving> {
   void refuse(Status status, const std::string& reason, const Headers& extra) {
     auto response = connection->made(status, reason);
     for (const auto& field : extra) response.headers.set(field.name_string(), field.value());
-    add_always(response.headers);
+    options.always.put(response.headers);
     connection->respond(of, std::move(response));
   }
 };

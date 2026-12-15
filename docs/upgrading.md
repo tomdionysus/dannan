@@ -84,7 +84,8 @@ that.
   `total_passed` is told which (true for the 408), for a route that counts them. A route needs no change.
 - `http::Exchange::serve()` answers with a file, or any source of bytes: the program gives the bytes as an
   `http::BodySource` (`http::FileSource` for an open file), with their type, ETag and time. Nothing need change to take the
-  release; a handler that streamed a file with `begin`, `write` and `end` may use it instead.
+  release; a handler that streamed a file with `begin`, `write` and `end` may use it instead. `ServeOptions::always` is for fields such as CORS and Vary on
+  every answer; Content-Length, Content-Type, Content-Encoding, Connection and their like throw `std::invalid_argument`.
 - `http::StaticSiteOptions` gains `blocking`, the executor a streamed file's pieces are read on; unset, they are read on
   the server's own, as before. Its answers now carry `Accept-Ranges: bytes`.
 - A retiring peer session that has finished shuts only its send side and closes on the peer's own close, bounded
