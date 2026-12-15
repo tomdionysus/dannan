@@ -65,8 +65,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      of the agreement layer is of the request's content, and a frame that cannot be read ends its session with no reply.
      A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Left: green on
      `StandingRefusal.*:TooLarge.*:Registers.*`; red with build/red-standing (413 alone stands); the gate; the squash.
-  2. **Guards across several slots, next:** the draft is section 5a of the 0.16.0 design. Settle its commit-stamp question
-     in the code first, then send it to the coordinating session.
+  2. **Guards across several slots, next:** the draft is section 5a of the 0.16.0 design. The coordinating
+     session accepts its shape and asks for a fixed winner between two that guard each other (in the draft now). First: run the
+     two stamp-order tests on `feature/multi-slot-guards` (worktree build/wt-guards, from feature/standing-400), and tell
+     the coordinating session the result before anything else, since the overwrite would be a fault in 0.15.0.
   3. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
