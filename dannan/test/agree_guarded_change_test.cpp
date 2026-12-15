@@ -86,6 +86,18 @@ struct Guarding {
     EXPECT_TRUE(out.has_value());
     return out ? *out : TxnOutcome{};
   }
+  // A transaction of node `at` that writes `name` of slot 0 alone, knowing no stamp it must follow.
+  TxnOutcome written_by(size_t at, const Name& name) {
+    std::optional<TxnOutcome> out;
+    resolved.reset();
+    cluster.agreement(at).transact(
+        Cluster::space, {TxnPart{slot, cluster.genesis().nodes, Cluster::genesis_version, {name}}}, {[this] { return ++clock; }, 60'000},
+        [](const auto&) { return TxnChanged{{{bytes("later")}}, {}, false}; }, 10000ms, world.io.get_executor(), [&](TxnOutcome o) { out = std::move(o); },
+        [&](std::string why) { resolved = std::move(why); });
+    world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+    EXPECT_TRUE(out.has_value());
+    return out ? *out : TxnOutcome{};
+  }
   Outcome get_at(Slot at, const Name& name) {
     std::optional<Outcome> out;
     cluster.agreement(1).read(Cluster::space, at, {name}, cluster.genesis().nodes, Cluster::genesis_version, {}, 5000ms, world.io.get_executor(),
@@ -260,6 +272,32 @@ TEST(GuardedTransaction, CommitsWhileTheFirstPartsGuardIsUnchanged) {
   const auto guard = g.get(bytes("g"));
   EXPECT_EQ(guard.values.at(0), bytes("one"));
   EXPECT_EQ(guard.changed_at.at(0), written.changed_at.at(0));
+}
+
+// The first is serialized before the second, which changes what the first was guarded by: so no snapshot may
+// hold the second without the first, and the second's stamp is the later, whatever its node's clock says.
+TEST(GuardedTransaction, AChangeOfAGuardNameCommitsAboveTheTransactionItGuarded) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  g.clock = 2000;
+  const auto guarded = g.transact({Guard{bytes("g"), written.changed_at.at(0)}});
+  ASSERT_TRUE(guarded.committed) << guarded.why;
+  g.clock = 1000;
+  const auto later = g.written_by(1, bytes("g"));
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, guarded.commit_stamp);
+}
+
+// The same of a name both write.
+TEST(GuardedTransaction, AnOverwriteCommitsAboveTheTransactionItOverwrites) {
+  Guarding g;
+  g.clock = 2000;
+  const auto first = g.transact({});
+  ASSERT_TRUE(first.committed) << first.why;
+  g.clock = 1000;
+  const auto later = g.written_by(1, bytes("k"));
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, first.commit_stamp);
 }
 
 TEST(GuardedTransaction, AStaleGuardAbortsItAndEveryNameKeepsItsValue) {
