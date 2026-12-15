@@ -60,8 +60,8 @@ struct Io {
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
   std::vector<std::thread> threads;
-  Io() {
-    for (int i = 0; i < 3; ++i) threads.emplace_back([this] { context.run(); });
+  explicit Io(int count = 3) {
+    for (int i = 0; i < count; ++i) threads.emplace_back([this] { context.run(); });
   }
   ~Io() {
     work.reset();
@@ -114,7 +114,8 @@ struct Pair {
        std::function<void(MessageType, std::function<void()>)> dialler_written = nullptr, const crypto::Suite* dialler_frames = nullptr,
        const contract::TimeSource* time = nullptr, std::chrono::milliseconds answer_progress = SessionOptions{}.answer_progress,
        std::chrono::milliseconds answer_work = SessionOptions{}.answer_work, std::function<void(std::function<void()>)> acceptor_eof = nullptr,
-       std::chrono::milliseconds dialler_linger = SessionOptions{}.retire_linger, std::chrono::milliseconds acceptor_linger = SessionOptions{}.retire_linger)
+       std::chrono::milliseconds dialler_linger = SessionOptions{}.retire_linger, std::chrono::milliseconds acceptor_linger = SessionOptions{}.retire_linger,
+       uint16_t wire = 0)
       : io(on) {
     asio::local::stream_protocol::socket a(io.context), b(io.context);
     asio::local::connect_pair(a, b);
@@ -140,6 +141,8 @@ struct Pair {
     auto c = accepted.get_future().get();
     // For a test to stand inside the sealing of the dialler's frames: the handshake had the real one.
     if (dialler_frames) d.suite = dialler_frames;
+    // For a test of an older wire both ends agreed on.
+    if (wire) d.version = c.version = wire;
     dialler_handlers.closed = [this, inner = dialler_handlers.closed](std::string why) {
       if (inner) inner(why);
       dialler_closing.set_value(why);
@@ -200,6 +203,16 @@ CallOutcome call_and_wait(Session& session, MessageType type, Bytes payload, Fra
   return future.get();
 }
 
+// Whether `check` holds within ten seconds of real time: a wait on another thread's work, not a clock.
+template <class Check>
+bool within_ten_seconds(Check check) {
+  for (int spin = 0; spin < 2000; ++spin) {
+    if (check()) return true;
+    std::this_thread::sleep_for(5ms);
+  }
+  return check();
+}
+
 TEST(Session, ACallIsAnsweredOnTheCallersExecutor) {
   Io io;
   Pair pair(io, echo(), echo(message::members_reply));
@@ -252,6 +265,60 @@ TEST(Session, ALargeMessageCrossesInFragments) {
   const auto result = call_and_wait(*pair.dialler, MessageType{1029}, big, FrameType::loader, io.context.get_executor());
   ASSERT_TRUE(result.reply);
   EXPECT_EQ(result.reply->payload, big);
+}
+
+// At wire 3 (a 0.15.x peer) no fragment tells its message's total, and a reply joined from its fragments still
+// reaches its call whole.
+TEST(Session, ALargeMessageCrossesInFragmentsAtWireThree) {
+  Io io;
+  Pair pair(io, echo(), echo(), Lane::data, 4096, nullptr, nullptr, nullptr, true, true, nullptr, {}, nullptr, nullptr, nullptr,
+            SessionOptions{}.answer_progress, SessionOptions{}.answer_work, nullptr, SessionOptions{}.retire_linger, SessionOptions{}.retire_linger, 3);
+  Bytes big(1 << 20);
+  for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<uint8_t>(i * 31);
+  const auto result = call_and_wait(*pair.dialler, MessageType{1029}, big, FrameType::loader, io.context.get_executor());
+  ASSERT_TRUE(result.reply) << result.refused;
+  EXPECT_EQ(result.reply->payload, big);
+}
+
+// The join of a wire-3 message leaves the strand between its fragments (the 64 MiB stall, 2026-12-15): a request
+// that arrives behind a large message's last fragment is served while that message is still being joined. Forced:
+// the large message's sixteen frames and then the small request wait in the socket before the reader starts, on an
+// io context of one thread. Joined at its last fragment, the large message would always be delivered first.
+TEST(Session, AWireThreeJoinLeavesTheStrandBetweenItsFragments) {
+  Io io(1);
+  std::mutex mutex;
+  std::vector<size_t> served;
+  SessionHandlers recorder;
+  recorder.request = [&](Frame frame, Reply reply) {
+    {
+      std::lock_guard lock(mutex);
+      served.push_back(frame.message.payload.size());
+    }
+    if (reply) reply({message::ok, {}, {}});
+  };
+  constexpr size_t max_frame = 4096;
+  auto large_written = std::make_shared<std::promise<void>>();
+  auto written = std::make_shared<std::atomic<int>>(0);
+  Pair pair(
+      io, {}, recorder, Lane::data, max_frame, nullptr, nullptr, nullptr, true, false, nullptr, {},
+      [large_written, written](MessageType type, std::function<void()> go) {
+        if (type == MessageType{1029} && ++*written == 16) large_written->set_value();
+        go();
+      },
+      nullptr, nullptr, SessionOptions{}.answer_progress, SessionOptions{}.answer_work, nullptr, SessionOptions{}.retire_linger, SessionOptions{}.retire_linger,
+      3);
+  const auto ignore = [](CallOutcome) {};
+  ASSERT_NE(pair.dialler->call(MessageType{1029}, Bytes(16 * max_frame, 1), FrameType::loader, io.context.get_executor(), ignore).request_id, 0u);
+  ASSERT_EQ(large_written->get_future().wait_for(10s), std::future_status::ready);
+  ASSERT_NE(pair.dialler->call(MessageType{1029}, Bytes(10, 2), FrameType::loader, io.context.get_executor(), ignore).request_id, 0u);
+  ASSERT_TRUE(within_ten_seconds([&] { return written->load() == 17; }));
+  pair.acceptor->start();
+  ASSERT_TRUE(within_ten_seconds([&] {
+    std::lock_guard lock(mutex);
+    return served.size() == 2;
+  }));
+  std::lock_guard lock(mutex);
+  EXPECT_EQ(served, (std::vector<size_t>{10, 16 * max_frame}));
 }
 
 TEST(Session, ANotificationIsDispatchedWithoutAReply) {
@@ -1331,16 +1398,6 @@ struct Holder {
     return changed.wait_for(lock, 10s, [&] { return replies.size() >= count; });
   }
 };
-
-// Whether `check` holds within ten seconds of real time: a wait on another thread's work, not a clock.
-template <class Check>
-bool within_ten_seconds(Check check) {
-  for (int spin = 0; spin < 2000; ++spin) {
-    if (check()) return true;
-    std::this_thread::sleep_for(5ms);
-  }
-  return check();
-}
 
 // Option A (0.16.0): a request the far end holds unanswered is reported to its caller every answer_progress, so the caller's
 // watch sees work under way, not silence; once answered, nothing more is reported.

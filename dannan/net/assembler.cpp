@@ -7,6 +7,7 @@
 
 #include "dannan/net/assembler.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 

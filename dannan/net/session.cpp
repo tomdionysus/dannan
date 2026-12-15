@@ -138,10 +138,32 @@ void Session::admit() {
     auto fragment = std::move(*_waiting);
     _waiting.reset();
     if (auto frame = _assembler.push(std::move(fragment))) deliver(std::move(*frame));
+    if (_assembler.joining() && !_join_posted) {
+      _join_posted = true;
+      asio::post(_strand, [self = shared_from_this()] { self->join_step(); });
+    }
   } catch (const std::exception& refused) {
     return fail(refused.what());
   }
   read_header();
+}
+
+void Session::join_step() {
+  _join_posted = false;
+  if (is_closed()) return;
+  // One fragment a turn, so the strand serves reads and other requests between them, and each is
+  // progress for the call whose reply it is.
+  auto frame = _assembler.join_some();
+  if (frame) {
+    deliver(std::move(*frame));
+  } else if (const auto id = _assembler.joining_id(); id && ours(*id)) {
+    contract::Lock lock(_mutex);
+    if (const auto found = _pending.find(*id); found != _pending.end()) found->second.last_progress = _options.time->now();
+  }
+  if (_assembler.joining() && !_join_posted && !is_closed()) {
+    _join_posted = true;
+    asio::post(_strand, [self = shared_from_this()] { self->join_step(); });
+  }
 }
 
 void Session::read_ended(const boost::system::error_code& error) {

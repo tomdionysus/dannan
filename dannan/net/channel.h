@@ -66,7 +66,9 @@
 // associated data. Each direction counts its frames from 1; a frame out of
 // sequence is refused. At wire 4 the first fragment of a message of more than
 // one begins its payload with the message's total size (u64), so the reader
-// takes one buffer for the whole at once; at wire 3 no fragment says it.
+// takes one buffer for the whole at once and copies each fragment in as it
+// arrives; at wire 3 no fragment says it, and the reader joins the message
+// once its last fragment is in, one fragment per turn of the session's strand.
 namespace dannan::net {
 
 /// The wire versions this build speaks. Rolling upgrades: a node speaks a

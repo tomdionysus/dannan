@@ -1,5 +1,12 @@
 # Unreleased
 
+- Changed, wire: version 4. The first fragment of a message of more than one tells its total (a u64 at the head of
+  its payload, counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in
+  and gives it back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match.
+  A 64 MiB message no longer waits for its last fragment and then copies 64 MiB in one turn of the session's strand.
+  Wire 3 is still spoken: with a 0.15 peer nothing is told, and the message is joined one fragment per turn once
+  its last fragment is in, so the session's other requests and reads go on between them and each fragment is
+  progress for the call it answers.
 - Added, the admin server kit (`dannan::admin`; docs/guide/admin.md): a Tir service's admin API on
   `dannan::http`, as Tir Admin's contract states it. `admin::Api` adds routes, each with its scope, behind one
   `admin::Verifier`, and before each handler answers the preflight, resolves the bearer credential (401
