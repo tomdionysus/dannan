@@ -1,5 +1,8 @@
 # Unreleased
 
+- Fixed: an end of a relayed circuit pays credit in whole batches. Chunks that landed while a credit was being
+  written were paid as an odd amount, so where a sender held by its window stopped depended on timing, up to seven
+  chunks short of the window. Nothing was lost, and the wire is unchanged.
 - Changed, wire: version 4. The first fragment of a message of more than one tells its total (a u64 at the head of
   its payload, counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in
   and gives it back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match.
