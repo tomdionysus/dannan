@@ -171,7 +171,9 @@
   under TSan a 64 MiB change took four attempts. A session now tells the far end, every `cluster.answer_progress_ms`
   (`SessionLimits::answer_progress`, default 100 ms; 0: never, as a 0.15 node), which of its requests moved since it was
   last told, in a new core control message `call_progress` (type 34, request id 0); the caller counts each as progress on
-  that call. A 0.15 node ignores it and is cut at the round as before, so the wire version stays 3. A request moves when
+  that call. A 0.15 node ignores it and is cut at the round as before, so it needs no wire version of
+  its own. A session sends at most one report per interval, of 8 bytes for each request that moved, and none when nothing did;
+  a full outbound queue drops it. A request moves when
   its handler notes a step (`net::Progress`, from `Answer::progress()`) or, once answered, while the session writes;
   never from a timer, so a blocked handler, a deadlocked store or a lost continuation is cut at its caller's round. An
   acceptor notes a request decoded and loaded, and its store the parts of a keep (`AcceptorStore::keep`'s new overload). A
