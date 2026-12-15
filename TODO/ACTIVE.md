@@ -65,7 +65,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
-- **Waiting on the maintainer:** the "message too large told as silence" proposal. Tir Admin is paused.
+- **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
@@ -109,7 +109,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - Tir Admin (paused), on its resume list by the coordinating session's ruling: `<service>:admin` implying the narrower
     scopes (the kit keeps exact match meanwhile), and `internal` (500) for the contract's error table (the kit keeps
     answering it). The vote stays "voting", state "departed", until Tir Admin rules.
-  - The maintainer: the "message too large told as silence" proposal; D12.
+  - The maintainer: D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
   - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
 - **Capacity's rest, the design (accepted by the coordinating session, 2026-12-13):**
@@ -195,7 +195,8 @@ two moves out of one set that each hold one acceptor block each other.
   session's outbound bound (120 MiB at the defaults) is refused before it is sent, `send_accept_to`
   drops the reason, and the change retries to its deadline. Report it at once, naming the bound; a
   failing test first. `max_value` (256 MiB) is above what a default session carries, and a transfer's
-  accept has no byte bound. Proposed, the maintainer to confirm.
+  accept has no byte bound. **The maintainer, 2026-12-15: build it in 0.16.0**, after the standing 400, whose rule for a
+  peer's refusal it matches.
 
 **Who waits on what**
 - **Lugh**: pins the 0.15.0 tag; its step-3 need is the TLS group list.
