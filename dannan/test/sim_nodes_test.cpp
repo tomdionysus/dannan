@@ -571,26 +571,42 @@ TEST(SimNodes, AnAcceptorThatMovesNothingIsCutOffAtTheRound) {
   EXPECT_LT(world.now_ms() - begun, 3 * static_cast<uint64_t>(agree::first_round.count()) + 500u);
 }
 
-// A change of one small value on three nodes whose every keep takes 2 s, a slow durable store; the answerers report progress
-// every `answer_progress`, zero for none, as a 0.15 node, for at most `answer_work` of each request. Wedged: the two
-// acceptors other than the proposer never finish a keep (a deadlocked store), and the proposer's own keeps at once.
-agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, std::chrono::milliseconds answer_work = net::SessionLimits{}.answer_work,
-                                     bool wedged = false) {
+// How the stores of change_on_slow_stores keep.
+enum class Keeps {
+  noting,   // each takes 2 s, and notes a step every 100 ms
+  silent,   // each takes 2 s, and notes nothing
+  blocked,  // those of the two acceptors other than the proposer never finish (a deadlocked store); the proposer's are at once
+};
+
+void slow_keep_noting(World& world, std::function<void()> keep, net::Progress progress, int steps) {
+  if (steps == 0) return keep();
+  world.after(100, [&world, keep = std::move(keep), progress = std::move(progress), steps]() mutable {
+    progress.note();
+    slow_keep_noting(world, std::move(keep), std::move(progress), steps - 1);
+  });
+}
+
+// A change of one small value on three nodes whose stores are slow; the answerers report what moved every
+// `answer_progress`, zero for never, as a 0.15 node.
+agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, Keeps keeps) {
   World world(963);
   SimNodes nodes(world, 3, {}, 0, 0, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
   for (size_t i = 0; i < stores.size(); ++i) {
     stores[i] = std::make_shared<Store>(true);
-    if (!wedged)
-      stores[i]->slow_keep = [&world](std::function<void()> keep) { world.after(2000, std::move(keep)); };
+    if (keeps == Keeps::noting)
+      stores[i]->slow_keep = [&world](std::function<void()> keep, net::Progress progress) {
+        slow_keep_noting(world, std::move(keep), std::move(progress), 20);
+      };
+    else if (keeps == Keeps::silent)
+      stores[i]->slow_keep = [&world](std::function<void()> keep, net::Progress) { world.after(2000, std::move(keep)); };
     else if (i != 0)
-      stores[i]->slow_keep = [](std::function<void()>) {};
+      stores[i]->slow_keep = [](std::function<void()>, net::Progress) {};
   }
   nodes.configure = [&](size_t, NodeConfig& config) {
     config.agreement_genesis = nodes.ids();
     config.agreement_slots = 1;
     config.session_limits.answer_progress = answer_progress;
-    config.session_limits.answer_work = answer_work;
   };
   const std::string space = "slow";
   nodes.host = [&](size_t i, Node& node, bool) {
@@ -617,10 +633,10 @@ agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, 
   return out.value_or(agree::Outcome{});
 }
 
-// Option A (the TSan finding, 2026-12-14): an acceptor still working on a request, its keep outlasting every early round,
-// says so, and the attempt waits on it rather than counting it silent: committed in one attempt.
+// Option A (the TSan finding, 2026-12-14): an acceptor still working on a request, its keep outlasting every early round
+// but moving, says so, and the attempt waits on it rather than counting it silent: committed in one attempt.
 TEST(SimNodes, AnAcceptorStillKeepingIsNotCountedSilent) {
-  const auto out = change_on_slow_stores(100ms);
+  const auto out = change_on_slow_stores(100ms, Keeps::noting);
   EXPECT_TRUE(out.committed) << out.why;
   EXPECT_EQ(out.attempts, 1u);
 }
@@ -628,26 +644,25 @@ TEST(SimNodes, AnAcceptorStillKeepingIsNotCountedSilent) {
 // Mixed versions: answerers that report nothing (a 0.15 node) are counted silent at each round, as before, and the change
 // commits only once a round outlasts the keep.
 TEST(SimNodes, AnAnswererThatReportsNoProgressIsCutAtTheRoundAsBefore) {
-  const auto out = change_on_slow_stores(0ms);
+  const auto out = change_on_slow_stores(0ms, Keeps::noting);
   EXPECT_TRUE(out.committed) << out.why;
   EXPECT_GT(out.attempts, 1u);
 }
 
-// Option A's wedge (0.16.0): acceptors whose keeps never finish, on sessions that stay healthy, are reported for only
-// answer_work (2 s here) of each request; then the attempt counts them silent at its round and tries again, so a 20 s
-// deadline sees many attempts, each cut at the bound and a round, not each held to its prepare's promise_life (10 s).
-TEST(SimNodes, AnAcceptorWedgedPastTheWorkBoundIsCutAtTheRound) {
-  const auto out = change_on_slow_stores(100ms, 2000ms, true);
-  EXPECT_FALSE(out.committed);
-  EXPECT_GE(out.attempts, 5u) << out.why;
+// A store that notes nothing, one written for 0.15 say, is silent for its whole keep, and is cut at the round as it was.
+TEST(SimNodes, AKeepThatNotesNothingIsCutAtTheRoundAsBefore) {
+  const auto out = change_on_slow_stores(100ms, Keeps::silent);
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_GT(out.attempts, 1u);
 }
 
-// The counter-case: with no work bound a wedged acceptor is reported for as long as it holds the request, so each attempt
-// is held to the longest a prepare may wait, promise_life (10 s): at most three in the 20 s. The setting's 0 keeps that.
-TEST(SimNodes, WithNoWorkBoundAWedgedAcceptorHoldsEachAttemptToPromiseLife) {
-  const auto out = change_on_slow_stores(100ms, 0ms, true);
+// Option A's wedge (0.16.0): acceptors whose keeps never finish, on sessions that stay healthy, move nothing and are told
+// nothing of, so each attempt counts them silent at its round and a 20 s deadline sees many attempts, none held to its
+// prepare's promise_life (10 s).
+TEST(SimNodes, AnAcceptorWedgedInItsKeepIsCutAtTheRound) {
+  const auto out = change_on_slow_stores(100ms, Keeps::blocked);
   EXPECT_FALSE(out.committed);
-  EXPECT_LE(out.attempts, 3u) << out.why;
+  EXPECT_GE(out.attempts, 5u) << out.why;
 }
 
 // Mimir's second ask: a node restarted with its state keeps its identity; restarted wiped it is a

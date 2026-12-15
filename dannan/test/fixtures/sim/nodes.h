@@ -140,7 +140,7 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
   std::string refuses(const membership::NodeRecord& peer) const { return _hooks.admit ? _hooks.admit(peer) : std::string{}; }
   // A request or notification from `from`, delivered: served as the server would, its reply
   // (none for a notification) told through `reply`. While an answer is deferred and untold,
-  // `progress` is called every answer_progress, as a session tells its caller (0.16.0).
+  // `progress` is called each answer_progress in which the handler noted a step, as a session tells its caller (0.16.0).
   void serve(const membership::NodeRecord& from, sched::FrameType frame, net::Message request, std::function<void(net::Message)> reply,
              std::function<void()> progress = {});
   void heard(const membership::NodeRecord& from);
@@ -148,7 +148,8 @@ class SimTransport final : public net::Transport, public std::enable_shared_from
  private:
   void ping_later();
   std::shared_ptr<net::CallHandle> place(std::optional<size_t> to, net::MessageType type, net::Bytes payload, sched::FrameType frame,
-                                         boost::asio::any_io_executor executor, net::Client::Done done, std::chrono::milliseconds no_progress);
+                                         boost::asio::any_io_executor executor, net::Client::Done done, std::chrono::milliseconds no_progress,
+                                         net::Progress moving = {});
   // The deadline that watches a call, as the real client reads it; zero: none. The client's stall
   // notice is not simulated: it is a line in the journal and changes no call's outcome.
   std::chrono::milliseconds no_progress(net::MessageType type, const net::CallWatch& watch) const {
@@ -339,9 +340,10 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
     *told = true;
     if (reply) reply(std::move(message));
   };
+  const auto steps = net::Progress::counted();
   net::Handled handled = net::Handled::unrecognised();
   {
-    auto answer = net::Answer::to(net::Reply(give));
+    auto answer = net::Answer::to(net::Reply(give, steps));
     try {
       handled = _hooks.serve(from, frame, std::move(request), answer);
     } catch (const std::exception& error) {
@@ -350,16 +352,17 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
     if (handled.outcome() == net::Handled::Outcome::deferred) {
       const auto every = static_cast<uint64_t>(_hooks.answer_progress.count());
       if (!progress || every == 0) return;
-      // Told every `every` ms while the answer is untold, this transport still serves, and the request arrived less than
-      // answer_work ago (none: no bound), as a Session tells it.
-      const auto work = static_cast<uint64_t>(_hooks.answer_work.count());
+      // Told each `every` ms in which the handler noted a step, while the answer is untold and this transport still
+      // serves, as a Session tells it.
       auto tick = std::make_shared<std::function<void()>>();
-      *tick = [told, progress, every, work, arrived = _network.world().now_ms(), &world = _network.world(),
-               weak = std::weak_ptr<SimTransport>(weak_from_this()), next = std::weak_ptr(tick)] {
+      *tick = [told, progress, every, steps, seen = uint64_t{0}, &world = _network.world(), weak = std::weak_ptr<SimTransport>(weak_from_this()),
+               next = std::weak_ptr(tick)]() mutable {
         const auto server = weak.lock();
         if (*told || !server || !server->serving()) return;
-        if (work > 0 && world.now_ms() - arrived >= work) return;
-        progress();
+        if (const auto count = steps.count(); count != seen) {
+          seen = count;
+          progress();
+        }
         if (const auto again = next.lock()) world.after(every, [again] { (*again)(); });
       };
       _network.world().after(every, [tick] { (*tick)(); });
@@ -374,7 +377,7 @@ inline void SimTransport::serve(const membership::NodeRecord& from, sched::Frame
 
 inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t> to, net::MessageType type, net::Bytes payload, sched::FrameType frame,
                                                             boost::asio::any_io_executor executor, net::Client::Done done,
-                                                            std::chrono::milliseconds no_progress) {
+                                                            std::chrono::milliseconds no_progress, net::Progress moving) {
   auto handle = std::make_shared<net::CallHandle>(_network.time());
   if (!_calling) {
     boost::asio::post(executor, [done = std::move(done)] { done({std::nullopt, "the transport has stopped", {}}); });
@@ -411,8 +414,11 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
     network.world().after(sending + quiet, [watch] { (*watch)(); });
   }
   // A report from the answerer, carried as any message on the way back is.
-  auto progress = [&network, from, to, last] {
-    std::function<void()> arrive = [&network, last] { *last = std::max(*last, network.world().now_ms()); };
+  auto progress = [&network, from, to, last, moving] {
+    std::function<void()> arrive = [&network, last, moving] {
+      *last = std::max(*last, network.world().now_ms());
+      moving.note();
+    };
     if (network.held_back(net::message::call_progress, SimNetwork::Leg::request, *to, from, arrive)) return;
     if (network.lost(*to, from)) return;
     network.world().after(network.delay(*to, from, sizeof(uint64_t)), std::move(arrive));
@@ -423,9 +429,11 @@ inline std::shared_ptr<net::CallHandle> SimTransport::place(std::optional<size_t
   const auto sent = local();
   const int copies = network.copies();
   for (int copy = 0; copy < copies; ++copy) {
-    std::function<void()> arrive = [&network, from, to = *to, sent, type, payload, frame, executor, done, once, self, progress] {
+    std::function<void()> arrive = [&network, from, to = *to, sent, type, payload, frame, executor, done, once, self, progress, moving] {
       const auto server = network.at(to);
       if (!server || !server->serving()) return;
+      // Its bytes went out, as the real client counts them.
+      moving.note();
       const auto origin = self.lock();
       const auto sender = origin ? origin->sent_as(to) : sent;
       if (origin) {
@@ -469,12 +477,12 @@ inline std::shared_ptr<net::CallHandle> SimTransport::call(const membership::Nod
                                                            net::CallWatch watch) {
   auto to = _network.index_of(peer.id);
   if (!to) to = _network.index_of(peer.port);
-  return place(to, type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch));
+  return place(to, type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch), watch.moving);
 }
 
 inline std::shared_ptr<net::CallHandle> SimTransport::call(const net::Endpoint& endpoint, net::MessageType type, net::Bytes payload, sched::FrameType frame,
                                                            boost::asio::any_io_executor executor, net::Client::Done done, net::CallWatch watch) {
-  return place(_network.index_of(endpoint.port), type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch));
+  return place(_network.index_of(endpoint.port), type, std::move(payload), frame, std::move(executor), std::move(done), no_progress(type, watch), watch.moving);
 }
 
 inline void SimTransport::heard(const membership::NodeRecord& from) {

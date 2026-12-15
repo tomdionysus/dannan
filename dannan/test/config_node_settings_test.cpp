@@ -95,7 +95,6 @@ TEST(NodeSettings, EachKeyIsUnderClusterWithItsFlagAndTheProjectsVariable) {
                           "cluster.control_no_progress_ms",
                           "cluster.data_no_progress_ms",
                           "cluster.answer_progress_ms",
-                          "cluster.answer_work_ms",
                           "cluster.retire_linger_ms",
                           "cluster.max_frame",
                           "cluster.memory_bytes",
@@ -328,9 +327,6 @@ TEST(NodeSettings, TheNodesTimingsAndSizesAreSet) {
   EXPECT_EQ(node_config(reader.read({}), none).session_limits.answer_progress, milliseconds(100)) << "reported every 100 ms unless set";
   EXPECT_EQ(node_config(reader.read({"--cluster-answer-progress-ms=37"}), none).session_limits.answer_progress, milliseconds(37));
   EXPECT_EQ(node_config(reader.read({"--cluster-answer-progress-ms=0"}), none).session_limits.answer_progress, milliseconds(0)) << "0: never";
-  EXPECT_EQ(node_config(reader.read({}), none).session_limits.answer_work, milliseconds(60000)) << "reported for at most 60 s unless set";
-  EXPECT_EQ(node_config(reader.read({"--cluster-answer-work-ms=900"}), none).session_limits.answer_work, milliseconds(900));
-  EXPECT_EQ(node_config(reader.read({"--cluster-answer-work-ms=0"}), none).session_limits.answer_work, milliseconds(0)) << "0: no bound";
   EXPECT_EQ(node_config(reader.read({}), none).session_limits.retire_linger, std::nullopt) << "the node's dead_after unless set";
   EXPECT_EQ(node_config(reader.read({"--cluster-retire-linger-ms=450"}), none).session_limits.retire_linger, milliseconds(450));
   EXPECT_EQ(node_config(reader.read({"--cluster-retire-linger-ms=0"}), none).session_limits.retire_linger, milliseconds(0)) << "0: closed outright";
