@@ -84,8 +84,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        and a HEAD through `FileSource`; `StaticSiteOptions::blocking`, empty by default; its own If-None-Match kept until D2), with tests of
        `blocking`, of a first read that fails (500, or 503 when busy, where it closed the connection); and the handler bound kept off from the first timed
        read to the connection's next request, with its test. The docs are written (CHANGELOG, upgrading, the guide's index, LLMS.yaml).
-     - Then: a second build and run; broken copies (build/breaks-d3.py, 34, none run) showing each test red, as the code was written first; `ci.sh check` again; merge develop; the gate; the squash.
-     - Owed to D3 before its gate: `ServeOptions::always` refuses framing and body fields when it is made (ruled 2026-12-15; the note's point 2), with its test and docs.
+     - Then: a second build and run; broken copies (build/breaks-d3.py, 35, none run) showing each test red, as the code was written first; `ci.sh check` again; merge develop; the gate; the squash.
+     - Written since, also not compiled: `http::AnswerFields`, the type of `ServeOptions::always`, refusing framing and body fields when it is made (ruled 2026-12-15).
      - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, cut from
        `feature/body-source`; nothing written yet).
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
