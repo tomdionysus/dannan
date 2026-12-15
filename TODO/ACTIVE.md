@@ -61,10 +61,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        connection was closed), so the kit can count. Tests in http_server_test.cpp.
      - Kit: `ApiOptions::transfer{30000}` and `RouteOptions::transfer` (per route); non-stream core total =
        deadline + transfer + 1 s (the margin the core idle has for verification, api.cpp:467). Stream routes:
-       `ApiOptions::stream_total` (none by default) is the core total. `ApiOptions::stream_queue_bytes`, default
-       4 MiB = 4 x body_bytes (no contract states an event size, so the stated quantity is the largest JSON
-       document a route takes); a write is refused only when something is queued and the queued bytes plus it
-       pass the bound (memory is the bound plus one piece); on overflow the piece is told false, the queued
+       `ApiOptions::stream_total` (none by default) is the core total. Each stream route declares its largest event
+       (`RouteOptions::event_bytes`, default the route's body bound): a write over it is told false at once and
+       counted (events_refused, a service error), and the stream stays up. `stream_queue_bytes` (ApiOptions,
+       and per route) defaults to 4 x the route's event bound; a write is refused when the queued bytes plus it
+       pass the queue bound (the coordinating session, 2026-12-15, changing this session's first reading); on overflow the piece is told false, the queued
        pieces are told false and dropped, an end is queued behind the write in flight, the stream refuses more,
        and the overflow is counted.
      - Body off the handler's clock: read_json pauses the Call's deadline (remaining kept) and re-arms it when
@@ -72,9 +73,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Counts with the route named: `Api::counts()` (method, pattern, stream_overflows, bodies_timed_out (408),
        answers_cut), atomics per route; the core hook feeds the last two. The Call's constructor takes the route's
        counts (the kit is unreleased: API change allowed). Logged at debug, never WARN (a trickling client must
-       not flood the log).
+       not flood the log). Served (the coordinating session, 2026-12-15): a read-only route in DannanRoutes
+       under the same scope as the other admin reads, with its scope refusal tested.
      - Tests, red first, stepped clock, in admin_api_test.cpp: a reader taking nothing against a faster writer
-       ends at the bound with the queue flat and the overflow counted; a body one byte per step is 408 at the
+       ends at the bound with the queue flat and the overflow counted; an event over its declared size is
+       refused and counted while the stream keeps serving; the counts route and its 403; a body one byte per step is 408 at the
        total, counted; an answer taken one byte per step is cut at the total, counted; a body slower than the
        deadline but within the transfer reaches the handler, which answers; defaults (transfer 30 s, stream_total
        none, queue 4 MiB) and per-route raises.
