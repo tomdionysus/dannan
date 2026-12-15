@@ -51,10 +51,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
        the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - Built and run whole with the tests mended: 250 passed, none failed (build/intent2.log). The faults left after 278fe26f were the tests', none the code's.
-     - Going: the 24 broken copies, one after another, by `build/guards-all.sh` on a build machine (claim `intent`), into build/guards-red.log; each must be
-       red for its own reason, so the failing names are read against `python3 build/breaks.py` (copy n is made by `breaks.py <n>`): 0 to 10 the holder
-       mechanism and the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4.
+     - Run whole: 250 passed, none failed. Of the 24 broken copies 21 are red, the names read for 0 to 8 and 10 and right. One (15) stayed green: the
+       fast path's own look at the forget floor could never decide anything, as the check every accept has follows it. It is removed, and the copy now
+       breaks that one check. Two (9, 18) did not compile and are mended.
+     - Going: copies 9, 15 and 18, then the guards tests again on the tree with that removal (build/guards-left.log, build/intent3.log, claim `intent`).
+       To read still: the failing names of 11 to 23 in build/guards-red.log.
      - Then `ci.sh check`; merge develop; the gate; the squash, with the record below and Dagda told the exact names and the store's duties.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
@@ -65,22 +66,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      While builds run, the next piece of work not waiting on one is **Aonbharr's D3** (`2026-12-13-d3-body-source.md`, accepted), on a branch off
      develop, then D2, D1, D5, D7. D3 is in hand: `feature/body-source` (worktree build/wt-body), work in
      progress commits.
-     - Written: `http/fields.h`, `http/representation.h` and `.cpp` (`FileSource`), `Exchange::serve()` (`detail::Serving` in server.cpp),
-       `detail::imf_fixdate()`, and the tests (`test/http_representation_test.cpp`: the note's 14 and the points below). Going: their first build and run,
-       with the HttpServer and StaticSite tests (build/body.log, claim `body`), on the tree before the next item.
-     - Written after that build began, so never compiled: StaticSite onto `serve()` (small files from the cache through a source of its own, large ones
-       and a HEAD through `FileSource`; `StaticSiteOptions::blocking`, empty by default; its own If-None-Match kept until D2), with tests of
-       `blocking`, of a first read that fails (500, or 503 when busy, where it closed the connection); and the handler bound kept off from the first timed
-       read to the connection's next request, with its test. The docs are written (CHANGELOG, upgrading, the guide's index, LLMS.yaml).
-     - Then: a second build and run; broken copies (build/breaks-d3.py, 35, none run) showing each test red, as the code was written first; `ci.sh check` again; merge develop; the gate; the squash.
-     - Written since, also not compiled: `http::AnswerFields`, the type of `ServeOptions::always` and of `StaticSite::answer`'s extra fields, refusing
-       framing and body fields when it is made (ruled 2026-12-15), with its test, break and docs. `ci.sh check` passed with it.
+     - All written: `http/fields.h`, `http/representation.h` (`FileSource`, `AnswerFields`), `Exchange::serve()`, StaticSite onto it, the handler bound
+       kept off from a timed read, the tests and the docs. `ci.sh check` passed. The first build found one shadowed name in a test, mended.
+     - Going: the second build, and the first run (build/body.log, claim `body`).
+     - Then: the 35 broken copies (build/breaks-d3.py, none run); `ci.sh check`; merge develop; the gate; the squash.
      - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, on
        `feature/body-source`). All written, with its tests, a fuzz target
        (`fuzz/http_condition_fuzz.cpp`) and its docs; `ci.sh check` passes. Found on the way and mended there: a 204 or 304 carried `Content-Length: 0`.
-       Going: the first build (build/cond.log, claim `cond`), of the tree at its second commit, before `serve()`'s tests. It holds D3's present tree too, so it
-       is also D3's second build. Left: a build and run of the branch as it is (add `StaticSite*` and `Fuzz*` to the filter); the 41 broken copies
-       (`build/breaks-d2.py <n>`, as breaks-d3.py; none run); then, after D3 has landed, develop merged in, the gate and the squash.
+       Going: the first build (build/cond.log, claim `cond`), of an older tree; it will stop at the shadowed name at least. Left: a build and run of the branch
+       as it is (add `StaticSite*` and `Fuzz*` to the filter); the 41 broken copies (`build/breaks-d2.py <n>`, none run); then, after D3 has
+       landed, develop merged in, the gate and the squash.
+     - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`): `http/range.h`, `parse_ranges` and its tests
+       written, not compiled. Left: `serve()`'s 206, 416 and multipart, If-Range, `most_ranges`, `ServerOptions::entropy`, the note's tests 3 to 11, the
+       fuzz target, the docs, broken copies.
+     - Then D5 and D7, each with a design note first.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -661,6 +660,12 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **D1's three choices and its bound (2026-12-15, the coordinating session).** A multipart boundary is 128 bits from an injected Entropy, drawn afresh for each
+  answer; with none, several ranges are answered whole and one still gets its 206. It is not searched for in the body, as that would read every byte before
+  the head. Ranges that overlap or touch are joined in the place of the first asked; the rest keep their order. Several ranges of an encoded
+  representation are answered whole. More than `ServeOptions::most_ranges` (64), or ranges that as asked come to more than the representation,
+  are answered whole.
 
 - **`ServerOptions::wall` is optional (2026-12-15, D2).** It is needed only to judge a date whose year has two digits, which no client has sent for
   decades, so a server that serves none is not made to name one. Without it such a date is ignored and the answer is whole, which is always right for a GET.
