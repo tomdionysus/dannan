@@ -126,6 +126,18 @@ struct DANNAN_API ApiOptions {
   /// How long an event stream's write may wait for a client that takes nothing. A stream with nothing to
   /// say is not bounded by it: nothing is pending (http::RouteOptions::idle).
   std::chrono::milliseconds stream_idle{60000};
+  /// The time a request's body and its answer take on the wire, past the route's deadline: a route's whole
+  /// exchange is bounded by deadline + transfer (60 s by default). The body is read off the handler's
+  /// clock, so a slow client costs the transfer, not the deadline. At the default body bound, 1 MiB in
+  /// 30 s: about 35 KB/s is the slowest client served. A body still coming at the bound is answered 408;
+  /// an answer still going is cut. Not for streams (stream_total).
+  std::chrono::milliseconds transfer{30000};
+  /// The whole of an event stream, from its request; none: until its credential ends it.
+  std::optional<std::chrono::milliseconds> stream_total;
+  /// The most bytes a stream's queue holds, past the write in flight, unless the route sets its own; none:
+  /// four of the route's largest event. A write that would pass it ends the stream: the write and the
+  /// queued ones are told false, and the client reconnects.
+  std::optional<uint64_t> stream_queue_bytes;
   /// The most items a list's page holds, whatever `limit` asks. It bounds a page, never a list.
   size_t page_ceiling = 1000;
   /// A list's page when the request names no `limit`; from 1 to the ceiling.
@@ -144,6 +156,13 @@ struct DANNAN_API RouteOptions {
   std::optional<std::chrono::milliseconds> deadline;
   /// The most body read_json reads; none: ApiOptions::body_bytes.
   std::optional<uint64_t> body_bytes;
+  /// The route's transfer (ApiOptions::transfer); none: the kit's.
+  std::optional<std::chrono::milliseconds> transfer;
+  /// A stream's largest event: a write larger is refused, told false, and counted, and the stream goes on.
+  /// None: the route's body bound.
+  std::optional<uint64_t> event_bytes;
+  /// A stream's queue bound (ApiOptions::stream_queue_bytes); none: the kit's.
+  std::optional<uint64_t> stream_queue_bytes;
   /// Step-up: the acr values the route accepts, listed and never ordered; empty: any.
   std::vector<std::string> acr_values;
   /// Step-up: the most time since the principal authenticated; none: any.
@@ -160,13 +179,29 @@ struct DANNAN_API RouteOptions {
 
 class Api;
 
+/// What a route's bounds ended, counted as it happens (Api::counts).
+struct DANNAN_API RouteCounters {
+  std::atomic<uint64_t> stream_overflows{0};  ///< streams ended as their queue passed its bound
+  std::atomic<uint64_t> events_refused{0};    ///< stream writes larger than the route's largest event
+  std::atomic<uint64_t> bodies_timed_out{0};  ///< bodies still coming at the route's whole bound: 408
+  std::atomic<uint64_t> answers_cut{0};       ///< exchanges closed at the route's whole bound otherwise
+};
+
+/// A Call's bounds, from its route's settings and the kit's.
+struct DANNAN_API CallBounds {
+  uint64_t body_bytes = 1024 * 1024;          ///< read_json's most
+  uint64_t event_bytes = 1024 * 1024;         ///< a stream write's most
+  uint64_t queue_bytes = 4 * 1024 * 1024;     ///< a stream's queue's most
+  std::chrono::milliseconds transfer{30000};  ///< the body's time past the deadline
+};
+
 /// One admin request, past CORS, the credential, the scope and step-up. Its members may be called from
 /// any thread. The answer is given once; the kit's headers (CORS, Vary, no-store) are added to it.
 class DANNAN_API Call : public std::enable_shared_from_this<Call> {
  public:
   /// Made by the Api.
-  Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, uint64_t body_bytes, Paging paging,
-       http::Headers kit_headers, boost::asio::any_io_executor executor);
+  Call(std::shared_ptr<http::Exchange> exchange, Principal principal, std::optional<uint64_t> expires_unix_ms, CallBounds bounds, Paging paging,
+       http::Headers kit_headers, boost::asio::any_io_executor executor, std::shared_ptr<RouteCounters> counters);
   /// Cancels its waits.
   ~Call();
   /// Not copyable.
@@ -196,7 +231,9 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   /// `ready` is then not called.
   bool begin(http::Status status, http::Headers headers, std::function<void(bool ok)> ready);
   /// The next piece of a streamed answer, queued behind any before it; `ready` is told whether it went,
-  /// false once the stream has ended.
+  /// false once the stream has ended. A piece larger than the route's largest event is told false and
+  /// the stream goes on; one that would pass the queue's bound ends the stream, it and the queued pieces
+  /// told false.
   void write(std::string piece, std::function<void(bool ok)> ready);
   /// Ends a streamed answer once what is queued has gone; the kit ends it at the credential's expiry.
   /// Once only.
@@ -208,7 +245,8 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
     json::kind kind;        ///< its kind; json::kind::null for any
     bool required = false;  ///< refused when absent
   };
-  /// Reads the body as a JSON object, at most the route's body bound, and checks it against `fields`
+  /// Reads the body as a JSON object, at most the route's body bound, off the deadline's clock (the
+  /// deadline stops while the body comes, within the route's transfer), and checks it against `fields`
   /// (each name and its kind; a field marked required must be present). `done` is posted with the
   /// object, or nothing when the request was refused, already answered: 413 `invalid` past the bound,
   /// 400 `invalid` for a Content-Type other than application/json, a body that does not parse or is
@@ -228,6 +266,9 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
  private:
   // Takes the one answer: false when given already; cancels the deadline.
   bool claim();
+  // Stops the deadline while read_json reads the body, and runs what was left of it once the body is in.
+  void pause_deadline();
+  void resume_deadline();
   http::Headers merged(http::Headers headers) const;
   void read_more(std::shared_ptr<std::string> body, std::vector<Field> fields, std::function<void(std::optional<json::object>)> done);
   void finish_json(const std::string& body, const std::vector<Field>& fields, std::function<void(std::optional<json::object>)> done);
@@ -245,19 +286,30 @@ class DANNAN_API Call : public std::enable_shared_from_this<Call> {
   const std::shared_ptr<http::Exchange> _exchange;
   const Principal _principal;
   const std::optional<uint64_t> _expires_unix_ms;
-  const uint64_t _body_bytes;
+  const CallBounds _bounds;
   const Paging _paging;
   const http::Headers _kit_headers;
   const boost::asio::any_io_executor _executor;
+  const std::shared_ptr<RouteCounters> _counters;
   std::atomic<bool> _answered{false};
   std::atomic<bool> _begun{false};
   std::atomic<bool> _ended{false};
   mutable contract::Mutex _mutex;
   std::shared_ptr<contract::TimeWait> _deadline DANNAN_GUARDED_BY(_mutex);
+  // Set by arm(): the clock, when the deadline passes, and the last point it may be moved to while the
+  // body is read (arm + deadline + transfer).
+  const contract::TimeSource* _time DANNAN_GUARDED_BY(_mutex) = nullptr;
+  contract::TimePoint _deadline_at DANNAN_GUARDED_BY(_mutex){};
+  contract::TimePoint _latest DANNAN_GUARDED_BY(_mutex){};
+  // While read_json reads the body: the deadline is stopped, and when.
+  bool _paused DANNAN_GUARDED_BY(_mutex) = false;
+  contract::TimePoint _paused_at DANNAN_GUARDED_BY(_mutex){};
   std::shared_ptr<contract::TimeWait> _expiry DANNAN_GUARDED_BY(_mutex);
   // A streamed answer's pieces, one written at a time: the core takes no write while one is in flight.
   std::deque<Piece> _queue DANNAN_GUARDED_BY(_mutex);
   bool _writing DANNAN_GUARDED_BY(_mutex) = false;
+  // The queued pieces' bytes, past the one in flight.
+  uint64_t _queued_bytes DANNAN_GUARDED_BY(_mutex) = 0;
 };
 
 /// A route's handler: given each call that passed the checks.
@@ -312,6 +364,17 @@ class DANNAN_API Api {
     std::string scope;     ///< the scope; empty for an open route
     RouteOptions options;  ///< its settings
   };
+  /// One route's counts.
+  struct Counts {
+    http::Verb method;              ///< the method
+    std::string pattern;            ///< the pattern
+    uint64_t stream_overflows = 0;  ///< RouteCounters::stream_overflows
+    uint64_t events_refused = 0;    ///< RouteCounters::events_refused
+    uint64_t bodies_timed_out = 0;  ///< RouteCounters::bodies_timed_out
+    uint64_t answers_cut = 0;       ///< RouteCounters::answers_cut
+  };
+  /// Every route's counts, in the order added, as they are now. From any thread; waits on nothing.
+  std::vector<Counts> counts() const;
   /// Every route added, in order, the OpenAPI document's own first.
   const std::vector<Added>& added() const noexcept { return _added; }
   /// The OpenAPI 3.1 document of every route added: each path and method, its summary, its scope as the
@@ -337,9 +400,12 @@ class DANNAN_API Api {
     bool open = false;
     RouteOptions options;
     http::RouteOptions http_options;
+    std::shared_ptr<RouteCounters> counters;
   };
-  // The core's bounds for a route of these settings.
-  http::RouteOptions core_options(const RouteOptions& options) const;
+  // The core's bounds for a route of these settings, its whole bound counted in `counters`.
+  http::RouteOptions core_options(const RouteOptions& options, std::shared_ptr<RouteCounters> counters) const;
+  // A Call's bounds for a route of these settings.
+  CallBounds bounds(const RouteOptions& options) const;
   // Every method a route uses, in the order first added: the preflight's Allow-Methods.
   std::string methods() const;
   void serve(size_t route, std::shared_ptr<http::Exchange> exchange) const;

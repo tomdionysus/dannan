@@ -133,6 +133,19 @@ std::optional<std::string> lane_of(const Nodes& nodes, const identity::NodeId& n
   return purpose ? std::optional<std::string>(net::purpose_name(*purpose)) : std::nullopt;
 }
 
+// Api::counts() as JSON. The Api outlives its routes.
+json::object bounds_of(const Api& api) {
+  json::array routes;
+  for (const auto& route : api.counts())
+    routes.push_back(json::object{{"method", std::string(boost::beast::http::to_string(route.method))},
+                                  {"pattern", route.pattern},
+                                  {"stream_overflows", route.stream_overflows},
+                                  {"events_refused", route.events_refused},
+                                  {"bodies_timed_out", route.bodies_timed_out},
+                                  {"answers_cut", route.answers_cut}});
+  return json::object{{"routes", std::move(routes)}};
+}
+
 }  // namespace
 
 DannanRoutes::DannanRoutes(Api& api, const Nodes& nodes, const contract::HlcClock& hlc, const contract::TimeSource& time, const contract::WallClock& wall,
@@ -178,6 +191,11 @@ DannanRoutes::DannanRoutes(Api& api, const Nodes& nodes, const contract::HlcCloc
       std::move(peers));
   api.add(http::Verb::get, "/api/v1/dannan/partition", read, [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, partition()); });
   api.add(http::Verb::get, "/api/v1/dannan/clock", read, [this](std::shared_ptr<Call> call) { call->respond(http::Status::ok, clock()); });
+  RouteOptions bounds;
+  bounds.summary = "what each admin route's bounds have ended since the node started";
+  api.add(
+      http::Verb::get, "/api/v1/dannan/bounds", read, [&api](std::shared_ptr<Call> call) { call->respond(http::Status::ok, bounds_of(api)); },
+      std::move(bounds));
 }
 
 // State and reachability are the partition reading's, so a member's row and /partition never disagree.

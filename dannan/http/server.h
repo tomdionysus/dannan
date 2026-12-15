@@ -184,8 +184,13 @@ struct DANNAN_API RouteOptions {
   /// writes, ends nor reads) for this long: the connection closes. None: the same as `idle`, which is the
   /// bound every route had before 0.16.0. 0: none, for an answer that may stay quiet (an event stream).
   std::optional<std::chrono::milliseconds> handler_idle;
-  /// The whole exchange; none: unbounded.
+  /// The whole exchange, from its head; none: unbounded. When it passes with nothing answered and the body
+  /// not read to its end, the client is too slow sending it: the core answers 408 and closes (0.16.0).
+  /// Otherwise the connection closes.
   std::optional<std::chrono::milliseconds> total;
+  /// Told on the strand when `total` passed with the exchange in flight: true when the core answered 408,
+  /// false when it closed the connection (0.16.0). Empty: told nothing.
+  std::function<void(bool answered)> total_passed;
 };
 
 /// The routes. Patterns are split on '/': `{name}` matches one segment, `{name...}` the rest of
