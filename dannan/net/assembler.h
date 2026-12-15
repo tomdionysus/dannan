@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -26,7 +27,10 @@ namespace dannan::net {
 // and how many bytes they may hold together. A message whose first fragment
 // tells its total (wire 4) is joined as it arrives into one buffer of that
 // total, which counts against the incomplete budget from its first fragment;
-// what arrives is held to it. Every fragment's bytes are
+// what arrives is held to it. A message of more than one fragment with no told
+// total (wire 3) is joined a fragment at a time by join_some() once its last
+// arrives, so its reader may serve other work between pieces; it counts against
+// the incomplete budget until it is whole. Every fragment's bytes are
 // charged to the node's retained-memory ledger as reassembly, as `owner` (a
 // data lane's apart from the control lane's, 0.14.0); the leases travel with
 // the finished message. A fragment that breaks a rule throws FrameRefused and
@@ -46,15 +50,21 @@ class DANNAN_API MessageAssembler {
   bool reserve(const WireFragment& fragment, std::function<void()> retry);
   // The finished message when `fragment` was its last, else empty. Charges the lease reserve()
   // took, or, without one, takes it now and throws FrameRefused when the ledger cannot hold it.
+  // A last fragment of an untold message of more than one leaves it to join_some().
   std::optional<Frame> push(WireFragment fragment);
+  // Whether a message waits to be joined.
+  bool joining() const noexcept { return !_joining.empty(); }
+  // Copies one fragment of the oldest message waiting into its whole, letting the fragment go: the
+  // message once whole, else empty. Empty when none waits.
+  std::optional<Frame> join_some();
   // A promotion of an incomplete message to a more urgent class.
   void promote(uint64_t request_id, sched::FrameType frame);
-  // Drops an incomplete message (its sender cancelled it).
+  // Drops an incomplete message, or one waiting to be joined (its sender cancelled it).
   void discard(uint64_t request_id);
-  // Drops every incomplete message and the memory it holds.
+  // Drops every incomplete message, every one waiting to be joined, and the memory they hold.
   void clear();
 
-  size_t incomplete_messages() const noexcept { return _partial.size(); }
+  size_t incomplete_messages() const noexcept { return _partial.size() + _joining.size(); }
   size_t incomplete_bytes() const noexcept { return _partial_bytes; }
 
  private:
@@ -79,7 +89,16 @@ class DANNAN_API MessageAssembler {
   static uint64_t charged_bytes(size_t payload) noexcept { return payload + sizeof(sched::RetainedMemoryLedger::Lease); }
   void charge(MemoryHold& memory, sched::FrameType frame, size_t bytes);
 
+  // An untold message whose last fragment has come, joined a piece at a time into `whole`.
+  struct Joining {
+    uint64_t request_id = 0;
+    Partial partial;
+    Bytes whole{};
+    size_t next = 0;
+  };
+
   std::map<uint64_t, Partial> _partial;
+  std::deque<Joining> _joining;
   size_t _partial_bytes = 0;
   const size_t _max_messages;
   const size_t _max_bytes;

@@ -107,28 +107,41 @@ std::optional<Frame> MessageAssembler::push(WireFragment fragment) {
   _partial_bytes += bytes;
   partial.pieces.push_back(std::move(fragment.payload));
   if (!fragment.last) return std::nullopt;
+  if (partial.pieces.size() == 1 && (_buffers || partial.pieces.front().capacity() == partial.size)) {
+    Frame out{fragment.request_id, partial.frame, {partial.type, std::move(partial.pieces.front()), std::move(partial.memory)}};
+    _partial_bytes -= partial.size;
+    _partial.erase(found);
+    return out;
+  }
+  // Joined by join_some(), a piece a call, so the whole message is never copied in one step.
+  _joining.push_back(Joining{fragment.request_id, std::move(partial), {}, 0});
+  _partial.erase(found);
+  return std::nullopt;
+}
+
+std::optional<Frame> MessageAssembler::join_some() {
+  if (_joining.empty()) return std::nullopt;
+  auto& joining = _joining.front();
+  auto& partial = joining.partial;
   // One buffer of exactly the message's size; each piece is let go as it is copied, so at
   // most one fragment more than the message is held while they are joined.
   // With the node's pool, the buffer comes from it and each piece goes back to it.
-  Bytes payload;
-  if (partial.pieces.size() == 1 && (_buffers || partial.pieces.front().capacity() == partial.size)) {
-    payload = std::move(partial.pieces.front());
-  } else {
+  if (joining.next == 0) {
     if (_buffers)
-      payload = _buffers->take(partial.size);
+      joining.whole = _buffers->take(partial.size);
     else
-      payload.reserve(partial.size);
-    for (auto& piece : partial.pieces) {
-      payload.insert(payload.end(), piece.begin(), piece.end());
-      if (_buffers)
-        _buffers->give(std::move(piece));
-      else
-        Bytes().swap(piece);
-    }
+      joining.whole.reserve(partial.size);
   }
-  Frame out{fragment.request_id, partial.frame, {partial.type, std::move(payload), std::move(partial.memory)}};
+  auto& piece = partial.pieces[joining.next++];
+  joining.whole.insert(joining.whole.end(), piece.begin(), piece.end());
+  if (_buffers)
+    _buffers->give(std::move(piece));
+  else
+    Bytes().swap(piece);
+  if (joining.next < partial.pieces.size()) return std::nullopt;
+  Frame out{joining.request_id, partial.frame, {partial.type, std::move(joining.whole), std::move(partial.memory)}};
   _partial_bytes -= partial.size;
-  _partial.erase(found);
+  _joining.pop_front();
   return out;
 }
 
@@ -138,6 +151,13 @@ void MessageAssembler::promote(uint64_t request_id, sched::FrameType frame) {
 }
 
 void MessageAssembler::discard(uint64_t request_id) {
+  const auto joining = std::find_if(_joining.begin(), _joining.end(), [request_id](const Joining& each) { return each.request_id == request_id; });
+  if (joining != _joining.end()) {
+    _partial_bytes -= joining->partial.size;
+    if (_buffers) _buffers->give(std::move(joining->whole));
+    _joining.erase(joining);
+    return;
+  }
   const auto found = _partial.find(request_id);
   if (found == _partial.end()) return;
   _partial_bytes -= found->second.held();
@@ -147,6 +167,7 @@ void MessageAssembler::discard(uint64_t request_id) {
 
 void MessageAssembler::clear() {
   _partial.clear();
+  _joining.clear();
   _partial_bytes = 0;
   _reserved.reset();
 }
