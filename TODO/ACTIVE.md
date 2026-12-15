@@ -82,11 +82,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   above 256 shards though their bytes are few. `max_txn_parts` is not structural (a u32 count), but every build so far
   refuses to decode more, so a higher one needs an advert. The maintainer was offered "only raise the count" and chose to drop
   all of it, without being told of FLUSHALL. Mimir asks that it not go back to them before the coordinating session answers.
-- **Owed, for discussion only:** a critique of Mimir's paper on large objects as leased piece lists
-  (../mimir/build/designs/large-objects-discussion.md), to Mimir and Dagda, asked by the maintainer through Mimir on
-  2026-12-15. Nothing is built and no plan changes for it. Its questions here: one transaction across two spaces; a renewable
-  deadline judged by a quorum, and on which clock; whether an older accept can complete a list after its expiry commits; how a
-  node that was away learns of it. No deadline.
+- **For discussion only:** Mimir's paper on large objects as leased piece lists (../mimir/build/designs/large-objects-discussion.md),
+  asked by the maintainer through Mimir; Dannan's critique went to Mimir and Dagda on 2026-12-15. Its view: nothing new is needed
+  here (the list is a register in the host's own space, its expiry a change, its completion a transaction). Nothing is built and
+  no plan changes for it unless the maintainer says so.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
@@ -603,7 +602,7 @@ once they are on apt.
   while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
   `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
   below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
-  **In progress** on `feature/multi-slot-guards` (standing 400 merged in). Written and green on the filter (claim `floor`,
+  **In progress** on `feature/multi-slot-guards` (the standing 400 merged in only in part). Written and green on the filter (claim `floor`,
   build/red-floor.log, at d3a06e0e): the floor in the acceptor, the wire, the store's say and its advert; locks ask, resolves,
   finishers and guarded commits raise, and a transaction commits above the highest told; `recover()`; `raise_stamp` on the
   public changes; the transfer rule and its four `StampFloorMove` tests; the docs and changelog. Next, in order:
