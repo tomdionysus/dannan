@@ -34,6 +34,9 @@ class Store final : public agree::AcceptorStore {
  public:
   explicit Store(bool persist) : _persist(persist) {}
 
+  // Loads that asked for values: what a fetch costs the store.
+  size_t value_loads = 0;
+
   void load(agree::Slot slot, std::span<const agree::Name> names, bool every, bool values, std::function<void(agree::Held)> done) override {
     agree::Held out;
     out.floor = _current.floor;
@@ -52,6 +55,7 @@ class Store final : public agree::AcceptorStore {
         out.names.push_back(name);
         out.states.push_back(state);
       }
+    if (values) ++value_loads;
     if (!values)
       for (auto& state : out.states) state.value.reset();
     // The broken acceptor: each promise read back as no more than what it accepted, so the rule
@@ -348,6 +352,9 @@ class Cluster {
   // Requests from `from` to `to` wait on the way until released, then arrive in the order sent: a
   // slow link, where block() is a broken one. Their callers' deadlines run on meanwhile.
   void hold(size_t from, size_t to) { _held[{from, to}]; }
+  // Whether a request of `type` from `from` to `to`, as it is sent, waits as hold() makes it, with what follows it on
+  // that link, until released; it may release a link itself. Empty: none.
+  std::function<bool(size_t from, size_t to, net::MessageType type)> holding;
   void release(size_t from, size_t to) {
     const auto found = _held.find({from, to});
     if (found == _held.end()) return;
@@ -460,7 +467,9 @@ class Cluster {
         if (auto now = agreement(to).serve_request(id(from), net::Message{type, payload, {}}, answer)) answer(std::move(*now));
       };
       const auto after = delay();
-      if (const auto held = _held.find({from, to}); held != _held.end())
+      if (holding && holding(from, to, type))
+        _held[{from, to}].push_back(std::move(arrive));
+      else if (const auto held = _held.find({from, to}); held != _held.end())
         held->second.push_back(std::move(arrive));
       else
         _world.after(after, std::move(arrive));

@@ -1390,6 +1390,44 @@ TEST(Simulation, ABaseIsFetchedFromAnotherHolderInPiecesWhenThisNodesAcceptorIsB
   EXPECT_GE(crossed_of(cluster, net::message::agree_fetch), 4u);
 }
 
+TEST(Simulation, ACutLargeAcceptCommitsBeforeItsDeadlineLoadingItsValueOncePerFetch) {
+  // Defect 2 (2026-12-15): a large accept's round is cut; its accepts arrive late, so its retry's value-less prepare
+  // finds the value newest and fetches it in pieces. Each piece loaded the whole value again: n pieces, n loads.
+  World world(23);
+  Cluster cluster(world, 3, NetworkFaults{});
+  const agree::Bytes large(8 * agree::max_piece, 'x');
+  size_t accepts_held = 0;
+  bool cut = false;
+  cluster.holding = [&](size_t from, size_t, net::MessageType type) {
+    if (from != 0) return false;
+    if (type == net::message::agree_accept && accepts_held < 2) {
+      ++accepts_held;
+      return true;
+    }
+    if (type == net::message::agree_prepare && accepts_held == 2 && !cut) {
+      // The round was cut and is retried: its accepts arrive now, ahead of the retry's prepare.
+      cut = true;
+      cluster.release(0, 1);
+      cluster.release(0, 2);
+      for (size_t i = 0; i < cluster.size(); ++i) cluster.store(i).value_loads = 0;
+      cluster.recording = true;
+    }
+    return false;
+  };
+  std::optional<agree::Outcome> out;
+  cluster.agreement(0).change(Cluster::space, counter_slot, {agree::Name{'m'}}, cluster.ids(), Cluster::genesis_version, put(large), {}, 20000ms,
+                              world.io.get_executor(), [&](agree::Outcome outcome) { out = std::move(outcome); });
+  world.run_until([&] { return out.has_value(); }, 50'000'000);
+  ASSERT_TRUE(cut) << "the round was not cut";
+  ASSERT_TRUE(out.has_value());
+  ASSERT_TRUE(out->committed) << out->why;
+  size_t loads = 0;
+  for (size_t i = 0; i < cluster.size(); ++i) loads += cluster.store(i).value_loads;
+  const auto pieces = crossed_of(cluster, net::message::agree_fetch);
+  EXPECT_GE(pieces, 8u) << "the retry did not fetch its value from a peer";
+  EXPECT_EQ(loads, 1u) << pieces << " pieces fetched";
+}
+
 // The owner's reduction through the runtime: it asks for an answer behind the base, which is
 // fetched by that answer's own ballot (here from this node's own acceptor), and it sees that
 // older value.
