@@ -395,11 +395,11 @@ struct DANNAN_API TxnPart {
   std::vector<identity::NodeId> replicas;
   /// The set's version.
   uint64_t version = 0;
-  /// Its names, none reserved.
+  /// Its names, none reserved. May be empty where it has guards.
   std::vector<Name> names;
-  /// The first part only (0.16.0): names of its slot that must be unchanged, as for change() with guards,
-  /// checked in the commit round. A failing guard aborts the transaction. A guard on any other part is refused
-  /// with invalid_argument: put the guarded names' slot first.
+  /// Names of its slot that must be unchanged (0.16.0), as for change() with guards, whether or not the part
+  /// writes any. A failing guard aborts the transaction. Guards on the first part alone are checked in the
+  /// commit round; with any on another part, all are checked in a round before it.
   std::vector<Guard> guards{};
 };
 
@@ -438,12 +438,12 @@ struct DANNAN_API TxnOutcome {
   std::string why;
   /// Not committed, and the decide may have been taken: settled by reading the record.
   bool unknown = false;
-  /// Aborted because a guard of the first part had changed: guard_values and guard_changed_at say how
-  /// each guard stands, as read strictly after the refusal (empty if that read failed).
+  /// Aborted because a guard had changed: guard_values and guard_changed_at say how each guard stands, as
+  /// read strictly after the refusal (empty if any slot's read failed).
   bool guard_failed = false;
   /// Aborted because a guard's name was still held by another transaction at the deadline.
   bool guard_held = false;
-  /// With guard_failed: every guard's value, in order (none: absent).
+  /// With guard_failed: every guard's value, part by part, guard by guard (none: absent).
   std::vector<std::optional<Bytes>> guard_values{};
   /// With guard_failed: every guard's changed_at, in order.
   std::vector<Ballot> guard_changed_at{};

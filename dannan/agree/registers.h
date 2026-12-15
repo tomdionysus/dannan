@@ -199,11 +199,11 @@ class DANNAN_API Registers {
   /// @throws std::invalid_argument without a clock or a function.
   void transact(std::vector<Name> names, Change fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                 std::function<void(Outcome)> done, std::function<void(std::string)> resolved = {});
-  /// transact() under `guards` (0.16.0), checked in the commit round: all in one slot, which must hold one of
-  /// `names` (its part goes first). A failing guard aborts the transaction, every name keeping its value, and
-  /// Outcome::guard_failed carries the guards' values. None: transact().
-  /// @throws std::invalid_argument as transact(), and for guards in two slots, in a slot none of `names` is in,
-  ///   or naming one of `names` or another guard's name.
+  /// transact() under `guards` (0.16.0), in any slots, whether or not it writes there. A failing guard aborts the
+  /// transaction, every name keeping its value, and Outcome::guard_failed carries the guards' values in the order
+  /// given. Guards all in one slot are checked in the commit round; in more, in a round before it. `names` may be
+  /// empty: committed then says that every guard held together, and nothing is written. No guards: transact().
+  /// @throws std::invalid_argument as transact(), and for a guard naming one of `names` or another guard's name.
   void transact(std::vector<Name> names, std::vector<Guard> guards, Change fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                 std::function<void(Outcome)> done, std::function<void(std::string)> resolved = {});
 
