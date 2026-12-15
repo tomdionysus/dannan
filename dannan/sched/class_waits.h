@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 
 #include "dannan/contract/thread_safety.h"
@@ -20,11 +21,17 @@
 
 namespace dannan::sched {
 
-// The part every limit by work class shares: who is waiting, by class, so a higher
-// class's wait can close admission to the lower ones, and how a wait ends. What may
-// be admitted is the caller's: its own figures, its own rules, under its own lock.
-// The node's retained memory is written on this, and so are the store's DATA credit
+// The part every limit by work class shares: who is waiting, in what order, and how a wait
+// ends. What may be admitted is the caller's: its own figures, its own rules, under its own
+// lock. The node's retained memory is written on this, and so are the store's DATA credit
 // and device slots.
+//
+// Waiters are served by class, highest first, then in the order they arrived (Decisions
+// 2026-12-15): a waiter that does not fit the figures it shares with others holds back every
+// waiter behind it until it fits or leaves, so small work that comes and goes cannot starve
+// a large waiter. One that waits on its own owner's share or its class's ceiling holds back
+// nothing and is passed over. A higher class still goes ahead of a lower one for as long as it
+// waits: the lower waiter is bounded by its own deadline, as it always was.
 //
 // Not thread-safe by itself: every call but the two readers' counts is made holding
 // the one lock the caller passes in, which also guards these figures.
@@ -38,6 +45,19 @@ class DANNAN_API ClassWaits {
     no_progress,
   };
 
+  // What available() answers.
+  enum class Fit {
+    // May be admitted now, unless a waiter ahead holds back those behind it.
+    fits,
+    // May be admitted now from what is its own alone, such as a reserve kept for its owner: no
+    // waiter holds it back.
+    reserved,
+    // Waits on figures it shares with others: while it waits it holds back every waiter behind it.
+    wait_shared,
+    // Waits on its own owner's share or its class's ceiling: it holds back nothing.
+    wait_own,
+  };
+
   struct Bounds {
     // Default (the epoch): none.
     contract::TimePoint deadline{};
@@ -45,33 +65,41 @@ class DANNAN_API ClassWaits {
     // With no deadline, how long a wait may go with no release anywhere: any
     // release re-arms it, so only a wholly stalled limit gives up. Zero: no window.
     std::chrono::milliseconds no_progress{0};
-    // How often to look at what nothing notifies; zero when a cancel wakes the caller's
-    // condition variable.
+    // How often to look at what nothing notifies; zero when the caller calls wake_all()
+    // after setting the flag.
     std::chrono::milliseconds cancellation_poll{0};
   };
 
   /// `time` is required and outlives it.
   explicit ClassWaits(const contract::TimeSource* time) : _time(time) {}
+  /// Not copyable: its waiters point into it.
+  ClassWaits(const ClassWaits&) = delete;
+  /// Not copyable.
+  ClassWaits& operator=(const ClassWaits&) = delete;
 
-  // Waits until `available()`. A stop, a cancel or a passed deadline is looked at first, so
-  // one that has happened gives up even when there is room, as Macha's arbiter does: a
-  // caller that wants a try-once takes what is free before calling this. Each is called
-  // holding the lock:
-  //   available():  may this be admitted now?
+  // Waits until admitted. A stop, a cancel or a passed deadline is looked at first, so one
+  // that has happened gives up even when there is room, as Macha's arbiter does: a caller that
+  // wants a try-once checks blocked() and available() itself. Each is called holding the lock:
+  //   available():  may this be admitted now, and if not, on what does it wait? Asked again
+  //                 each time this waiter looks, ahead or behind.
   //   first_wait(): this waiter has just begun to wait, once per waiter.
   //   before_sleep(lock): true if it let go of the lock and did something, so look
   //                 again before sleeping; a limit's way to ask holders to give back.
-  // `stopping()` ends the wait as gave_up. The waiter is uncounted by the time this
-  // returns. Waits on `changed`, which the caller notifies on each release. The analysis
-  // cannot follow a lock through callables: the callers hold theirs by contract.
-  template <typename Lock, typename Changed, typename Stopping, typename Available, typename FirstWait, typename BeforeSleep>
-  Outcome wait(Lock& lock, Changed& changed, WorkClass work, const Bounds& bounds, Stopping stopping, Available available, FirstWait first_wait,
+  // `stopping()` ends the wait as gave_up; the caller calls wake_all() when it sets it. The
+  // waiter has left the queue by the time this returns. The analysis cannot follow a lock
+  // through callables: the callers hold theirs by contract.
+  template <typename Lock, typename Stopping, typename Available, typename FirstWait, typename BeforeSleep>
+  Outcome wait(Lock& lock, WorkClass work, const Bounds& bounds, Stopping stopping, Available available, FirstWait first_wait,
                BeforeSleep before_sleep) DANNAN_NO_THREAD_SAFETY_ANALYSIS {
-    bool counted = false;
+    Waiter self(work);
+    bool queued = false;
     auto window_start = _time->now();
     auto seen = _releases;
+    // Leaving wakes the waiter behind, which may now go ahead.
     const auto leave = [&] {
-      if (counted) --_waiting[index(work)];
+      if (!queued) return;
+      --_waiting[index(work)];
+      if (Waiter* next = unlink(self)) next->wake.notify_one();
     };
     for (;;) {
       const auto now = _time->now();
@@ -79,19 +107,23 @@ class DANNAN_API ClassWaits {
           (bounds.deadline != contract::TimePoint{} && now >= bounds.deadline)) {
         leave();
         ++_gave_up;
-        changed.notify_all();
         return Outcome::gave_up;
       }
-      if (available()) {
+      const Fit fit = available();
+      if (fit == Fit::reserved || (fit == Fit::fits && !held_back(queued ? &self : nullptr, work))) {
         leave();
         return Outcome::admitted;
       }
-      if (!counted) {
-        counted = true;
+      self.holding = fit != Fit::wait_own;
+      if (!queued) {
+        queued = true;
+        link(self);
         ++_waiting[index(work)];
         ++_waits[index(work)];
         first_wait();
       }
+      // A release wakes only the head: one that holds nothing back lets the next look.
+      if (!self.holding && self.next) self.next->wake.notify_one();
       if (before_sleep(lock)) continue;
       auto until = bounds.deadline;
       if (until == contract::TimePoint{} && bounds.no_progress.count() > 0) {
@@ -101,13 +133,12 @@ class DANNAN_API ClassWaits {
         } else if (now - window_start >= bounds.no_progress) {
           leave();
           ++_no_progress;
-          changed.notify_all();
           return Outcome::no_progress;
         }
         until = window_start + bounds.no_progress;
       }
       if (until == contract::TimePoint{} && bounds.cancellation_poll.count() == 0) {
-        changed.wait(lock.native());
+        self.wake.wait(lock.native());
         continue;
       }
       std::chrono::nanoseconds slice = std::chrono::hours(24);
@@ -115,12 +146,26 @@ class DANNAN_API ClassWaits {
       if (bounds.cancellation_poll.count() > 0) slice = std::min<std::chrono::nanoseconds>(slice, bounds.cancellation_poll);
       // A source that is not the real clock moves without waking this: look often.
       slice = std::min<std::chrono::nanoseconds>(slice, _time->wake_within(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::hours(24))));
-      changed.wait_for(lock.native(), slice);
+      self.wake.wait_for(lock.native(), slice);
     }
   }
 
-  // Something was given back: restarts every no-progress window.
-  void released() noexcept { ++_releases; }
+  // True while a waiter of `work`'s class or higher waits on shared figures, holding back what
+  // arrives after it: a try-once refuses, or keeps its retry, rather than go ahead of it.
+  bool blocked(WorkClass work) const noexcept { return held_back(nullptr, work); }
+
+  // Something was given back: restarts every no-progress window and wakes the head, which
+  // wakes the next when it leaves or holds nothing back.
+  void released() {
+    ++_releases;
+    if (_head) _head->wake.notify_one();
+  }
+
+  // Something other than a release changed what may be admitted (a stop, a cancel, a rule):
+  // every waiter looks again.
+  void wake_all() {
+    for (Waiter* waiter = _head; waiter; waiter = waiter->next) waiter->wake.notify_one();
+  }
 
   uint64_t waiting(WorkClass work) const noexcept { return _waiting[index(work)]; }
   uint64_t waits(WorkClass work) const noexcept { return _waits[index(work)]; }
@@ -130,9 +175,50 @@ class DANNAN_API ClassWaits {
   const std::array<uint64_t, 4>& all_waits() const noexcept { return _waits; }
 
  private:
+  // One per waiter, on its own stack, linked in the queue while it waits.
+  struct Waiter {
+    explicit Waiter(WorkClass of) : work(of) {}
+    const WorkClass work;
+    // Its last answer was a shared wait: those behind it wait for it.
+    bool holding = false;
+    Waiter* previous = nullptr;
+    Waiter* next = nullptr;
+    std::condition_variable_any wake;
+  };
+
+  // Control is 0, speculative 3: a lower index is a higher class.
   static constexpr size_t index(WorkClass work) noexcept { return static_cast<size_t>(work); }
 
+  // Behind every waiter of its class or higher, ahead of every lower one.
+  void link(Waiter& waiter) noexcept {
+    Waiter* after = _tail;
+    while (after && index(after->work) > index(waiter.work)) after = after->previous;
+    waiter.previous = after;
+    waiter.next = after ? after->next : _head;
+    (waiter.next ? waiter.next->previous : _tail) = &waiter;
+    (after ? after->next : _head) = &waiter;
+  }
+
+  // Returns the waiter that was behind it.
+  Waiter* unlink(Waiter& waiter) noexcept {
+    (waiter.previous ? waiter.previous->next : _head) = waiter.next;
+    (waiter.next ? waiter.next->previous : _tail) = waiter.previous;
+    return waiter.next;
+  }
+
+  // Whether a waiter ahead of `self` (queued), or ahead of where one of `work` would be
+  // queued (`self` null), holds back those behind it.
+  bool held_back(const Waiter* self, WorkClass work) const noexcept {
+    for (const Waiter* ahead = _head; ahead && ahead != self; ahead = ahead->next) {
+      if (!self && index(ahead->work) > index(work)) return false;
+      if (ahead->holding) return true;
+    }
+    return false;
+  }
+
   const contract::TimeSource* const _time;
+  Waiter* _head = nullptr;
+  Waiter* _tail = nullptr;
   std::array<uint64_t, 4> _waiting{};
   std::array<uint64_t, 4> _waits{};
   uint64_t _gave_up = 0;
