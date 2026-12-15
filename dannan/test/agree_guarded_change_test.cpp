@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <boost/asio/io_context.hpp>
+#include <set>
 
 #include "dannan/agree/agreement.h"
 #include "dannan/agree/registers.h"
@@ -287,6 +288,40 @@ TEST(GuardedTransaction, AChangeOfAGuardNameCommitsAboveTheTransactionItGuarded)
   const auto later = g.written_by(1, bytes("g"));
   ASSERT_TRUE(later.committed) << later.why;
   EXPECT_GT(later.commit_stamp, guarded.commit_stamp);
+}
+
+// The same when its owner dies once it has committed, before it resolves a name: only the commit's own accept can have
+// raised the floor, as no intent stands on the guard's name for the second to finish.
+TEST(GuardedTransaction, AChangeOfAGuardNameCommitsAboveATransactionWhoseOwnerDiedUnresolved) {
+  std::optional<TxnOutcome> first;
+  bool computed = false;
+  std::set<size_t> committing;
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  g.clock = 2000;
+  // From the commit round on, node 0's requests pass up to the commit's accept; what follows on each link is held.
+  g.cluster.holding = [&](size_t from, size_t to, net::MessageType type) {
+    if (from != 0 || !computed) return false;
+    if (committing.contains(to)) return true;
+    if (type == net::message::agree_accept) committing.insert(to);
+    return false;
+  };
+  TxnPart guarded{slot, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("k")}};
+  guarded.guards = {Guard{bytes("g"), written.changed_at.at(0)}};
+  g.cluster.agreement(0).transact(
+      Cluster::space, {guarded, TxnPart{1, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("m")}}}, {[&g] { return ++g.clock; }, 60'000},
+      [&](const auto&) {
+        computed = true;
+        return TxnChanged{{{bytes("tk")}, {bytes("tm")}}, {}, false};
+      },
+      10000ms, g.world.io.get_executor(), [&](TxnOutcome o) { first = std::move(o); }, [](std::string) {});
+  g.world.run_until([&] { return first.has_value(); }, 8'000'000);
+  ASSERT_TRUE(first && first->committed) << (first ? first->why : "no answer");
+  g.cluster.crash(0);
+  g.clock = 1000;
+  const auto later = g.written_by(1, bytes("g"));
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, first->commit_stamp);
 }
 
 // The same of a name both write.
