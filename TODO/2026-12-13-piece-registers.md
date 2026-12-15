@@ -1,7 +1,8 @@
 # Capacity (i): values of any size, as piece registers (design note, 2026-12-13)
 
-Accepted in 0.16.0 by the coordinating session (ACTIVE.md, capacity item (i)). This note settles the mechanism
-before code; its open points are at the end.
+**Dropped (the maintainer, 2026-12-15) and not to be built:** Dannan orchestrates; it does not carry large data, and it
+does not store it. Large values go in Dagda, and a transaction commits references to them. See Decisions in ACTIVE.md.
+Kept as the record of the design.
 
 ## Why
 
