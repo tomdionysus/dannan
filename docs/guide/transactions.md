@@ -123,6 +123,9 @@ values, a guarded commit raises its first part's, and every lock is told it.
   `Agreement::stamps_advert(space)`). While one does not, a guarded transaction is refused before anything is
   sent, and any other commits without the floor, as in 0.15: pass `TxnChanged::after` there to commit above a
   stamp you know of.
+- It moves with the slot. A slot whose floor is in use is not moved to a joining node whose store keeps none: the
+  transfer fails, naming the node, and is made once that node is upgraded. A slot no transaction has used moves
+  anywhere.
 - It orders transactions. A plain change has no stamp.
 
 ## Told unknown, and applying once
