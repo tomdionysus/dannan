@@ -308,10 +308,10 @@ struct DANNAN_API AgreementTuning {
   /// How long a value a store answered whole is kept for its fetch's next pieces once the fetch stops
   /// asking (0.16.0): a proposer that moved to another holder, or gave up. The last piece lets it go at once.
   /// Zero: nothing is kept, and each piece asks the store. Throws std::invalid_argument below zero.
+  std::chrono::milliseconds fetch_keep{1000};
   /// The most bytes a space keeps for fetches at once (0.16.0). A fetch whose part would pass it keeps
   /// nothing, and its next piece asks the store again. Zero: nothing is kept.
   uint64_t fetch_keep_bytes = max_value;
-  std::chrono::milliseconds fetch_keep{1000};
   /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
   /// pauses 1 ms, unjittered.
   std::chrono::milliseconds retry_jitter{50};
