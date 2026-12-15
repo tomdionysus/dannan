@@ -166,7 +166,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
   // The exchange's bounds: the wire's while a read or a write is pending, the handler's while none is.
   std::chrono::milliseconds idle{0};
   std::chrono::milliseconds handler_idle{0};
-  // A source's read is under a deadline of its own, and the handler's bound waits.
+  // A source's reads are under a deadline of their own, and the handler's bound does not run: until the next head.
   bool timed_read = false;
   // Reads and writes of the exchange on the wire now.
   int pending = 0;
@@ -344,8 +344,8 @@ struct Connection : std::enable_shared_from_this<Connection> {
     return timed_read ? std::chrono::milliseconds{0} : handler_idle;
   }
 
-  void time_read(bool timed) {
-    timed_read = timed;
+  void time_read() {
+    timed_read = true;
     progress();
     arm_idle();
   }
@@ -792,7 +792,7 @@ struct Serving : std::enable_shared_from_this<Serving> {
     reading = true;
     const auto room = static_cast<size_t>(std::min<uint64_t>(std::max<size_t>(options.piece_bytes, 1), length - offset));
     if (options.read_deadline) {
-      connection->time_read(true);
+      connection->time_read();
       late = contract::TimeWait::start(connection->executor(), connection->time, connection->time.now() + *options.read_deadline, [self = shared_from_this()] {
         if (self->answered())
           self->fail(contract::Fault::unavailable, "its source did not answer a read in " + std::to_string(self->options.read_deadline->count()) + " ms");
@@ -807,9 +807,7 @@ struct Serving : std::enable_shared_from_this<Serving> {
   bool answered() {
     if (!std::exchange(reading, false)) return false;
     if (late) std::exchange(late, nullptr)->cancel();
-    if (!live()) return false;
-    if (options.read_deadline) connection->time_read(false);
-    return true;
+    return live();
   }
 
   void took(size_t room, contract::Outcome<std::string> got) {
