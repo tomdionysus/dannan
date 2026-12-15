@@ -63,9 +63,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      until the coordinating session rules. The tests of what may
      come between the checks and the commit are written (b6a1f771) and came after that build: a guard changed, a snapshot read, both,
      a floor above the clock or at the largest stamp, a guarded slot moved, one out of reach, no stamp, an empty part.
-     The tests of case d and of the bound's error are written (not compiled); the bound's code comes after they are seen red.
-     Left: what the runs show; develop merged in (begun: CHANGELOG.md, docs/upgrading.md, agreement.cpp and agreement.h
-     conflict, each where both sides added at one place); the bound's code; then the forget floor.
+     Develop is merged in (813b36e7, pushed; `ci.sh check` 0 there; not compiled since). The tests of case d
+     (ThousandsOfGuardsInManySlotsAreCheckedAndNeverInTheRecord) and of the bound's error
+     (MoreGuardsThanASlotMayHaveAreRefusedByTheCall) are written, not compiled. Next: what the first run shows; a build of the
+     merged tip, with the bound's test seen red; then the bound's code (beside the duplicate-guard checks in `guarded_on` and
+     `transact_on`); then the forget floor, whose field waits on a ruling (below), its red tests not.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -78,6 +80,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
+- **Waiting on the coordinating session, the forget floor (asked 2026-12-15).** Read in the code: the ruling's "slot's floor"
+  does not exist. `Held::floor` is one ballot for the whole space, raised by any forget and by every batch of cleared
+  transaction records, to the highest promise, and no transfer carries it. Judged by it, guards on absent names would fail on
+  a busy cluster nearly always, and pass wrongly after a move. Proposed: a ballot in `SlotState`, the forget floor, raised by a purge to
+  the erased name's changed_at (not for a transaction's record), carried by transfers and catch-up as the stamp floor is;
+  where a name's changed_at is zero, a read returns it and a guard is judged by it; `keeps_stamp_floor()` answers for both.
+  It costs every store one more durable field, so it should be settled before Dagda 0.9.0's format is: Dagda is asked to
+  leave room and to build nothing on it yet. The ruling's red tests hold either way; the field waits.
 - **Waiting on the coordinating session:** who wins when two transactions guard each other's writes (the rest of 5a goes on);
   and Mimir's answer on the dropped item (2026-12-15). Its plan for 0.3.0 rested on it since 2026-12-13, no code does: an EXEC,
   EVAL or MSET past 120 MiB in a message or 256 MiB in all, and more than 256 parts, which FLUSHALL, FLUSHDB and SWAPDB need
