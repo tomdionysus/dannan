@@ -148,6 +148,19 @@ class DANNAN_API Registers {
   ///   makes it there whatever its own facade would choose.
   /// @throws std::invalid_argument for an empty slot function.
   Registers(Agreement& agreement, std::string space, const contract::TimeSource* time, TxnClock clock = {}, SlotFn slot = slot_of);
+  /// Ends this facade (0.16.0): no transaction it began runs its function after this returns, and one
+  /// running now is waited for. Calls under way go on, as they did. Not from inside one of its own
+  /// transactions' functions, which it would wait for.
+  ~Registers();
+  /// A facade of its own over the same space: what it learned is shared, and its transactions end with
+  /// it, not with `other`.
+  Registers(const Registers& other);
+  /// Ends this facade's transactions' functions, as the destructor does, then is a copy of `other`.
+  Registers& operator=(const Registers& other);
+  /// Takes `other`'s transactions with it; `other` may only be destroyed or assigned.
+  Registers(Registers&& other) noexcept;
+  /// Ends this facade's transactions' functions, as the destructor does, then takes `other`'s.
+  Registers& operator=(Registers&& other) noexcept;
 
   /// Changes `name` by `fn` (Agreement::change), on the set that serves its slot.
   void change(Name name, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
@@ -177,6 +190,10 @@ class DANNAN_API Registers {
   /// over every name's current value in the order given, and answers the new values in that order, or
   /// declines. `Outcome::values` are the new values, or where it declined what it was given.
   /// `Outcome::unknown`: as Agreement::transact() says.
+  ///
+  /// `fn` is run at most once, and never after `done` is posted or this facade is destroyed (0.16.0), so
+  /// it may hold what the facade's owner owns. One whose facade is destroyed first is not run: the
+  /// transaction ends not committed, saying so, and every name keeps its value.
   /// @param resolved told once every name holds its new value as a plain one, or why not; may be empty.
   ///   A read through a facade is right before then too.
   /// @throws std::invalid_argument without a clock or a function.
@@ -224,7 +241,11 @@ class DANNAN_API Registers {
   struct Together;
   struct FoundingOn;
   struct Names;
+  struct Life;
+  // Ends with this facade, not with what it shares: what its transactions' functions run under.
+  void end() noexcept;
   std::shared_ptr<Shared> _shared;
+  std::shared_ptr<Life> _life;
   /// @endcond
 };
 
