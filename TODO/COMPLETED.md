@@ -4,6 +4,22 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## ClassWaits by class then arrival, and the relay's credit in whole batches, in 0.16.0 (2026-12-15)
+
+Two squashes onto develop, gated together: f73e92f6 from fix/relay-credit-batch, 0aa93652 from feature/class-waits-fifo.
+
+The relay's credit (reach/paths.cpp `pay()`): chunks that landed while a credit was being written made an odd
+amount owing, paid whole, so an end that had taken 64 could have paid for 59 and its peer stopped short of the
+window. Found by the first gate of ClassWaits, where LevelZero.AnEndHeldByItsWindowWithWindowsStillToReadEndsWithinTheBound
+failed once. Forced schedule (pay 8, then 11 each time): the three LevelZero.AnEndHeldByItsWindow* fail every time
+without the change and pass with it, as does LevelZero.CreditIsPaidInWholeBatches.
+
+ClassWaits (sched/class_waits.h): waiters are served by class, highest first, then in the order they arrived.
+One that does not fit what it shares holds back those behind it; one waiting on its owner's share or its class's
+ceiling holds back nothing. `available()` answers a `ClassWaits::Fit`. Filter run 39/39, and two broken trees red as meant. Docs: CHANGELOG, upgrading.md.
+
+Gate on a build machine: build 0, dannan_tests 2347/2347, docs 0; ci.sh check 0.
+
 ## The admin stream and route bounds, and the core's 408, in 0.16.0 (2026-12-15, squashed from feature/admin-stream-bounds)
 
 The ruling of 2026-12-14 with the coordinating session's amendments of 2026-12-15 (Decisions). A stream route
