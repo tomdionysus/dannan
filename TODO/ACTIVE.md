@@ -53,16 +53,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
        the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - Going: the first build and run of the forget floor's and the bound's code (build/guards-ff.log, claim `guards`).
-     - **None of the bound's, the forget floor's or the mutual guard's tests has been seen red.**
-       `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` once passed without the mend, as the order of messages
-       favoured it; both such tests now hold every message until both have locked.
-     - Written, code, tests (section 5a's list) and guide: the intent's changed_at. Its code is in its first build
-       (build/intent.log, claim `intent`, on another machine); the tests came after that build's sync and have never been compiled.
-       `ci.sh check` is 0 with them.
-     - Next: both results; build and run the new tests; the eleven broken copies of the holder mechanism and the race
-       (`python3 build/breaks.py <n>` makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red), and
-       copies for the forget floor, the bound and the mutual guard, not yet written; merge develop; the gate.
+     - Built and run for the first time, at an older commit (before the mend for the mutual guard): 142 passed, 6 failed (build/guards-ff.log).
+       - The two `OfTwo...ThatGuardEachOthersWrites...` tests: neither transaction commits. Expected, as that tree lacks the mend: this is
+         them seen red.
+       - `Stepwise.AnAbortGivesEverySlotBack`, `.ACommitOfOneAnotherAbortedGivesEverySlotBack`, `.WhatCannotBeResolvedIsSaid...`: a fault of
+         this branch. `Transacting::give_up()` returns early when `writes()` is false, and a stepwise transaction's parts name no
+         registers, so its slots are never told. Mend: `writes()` counts a part with neither names nor guards, as `resolve()`'s
+         `unwritten` already does. Not yet made.
+       - `StampFloorMove.AForgetFloorIsCarriedAndRefusesNoMove`: the joining node's forget floor is zero after the move. Cause not yet found.
+     - The holder code's first build failed (build/intent.log): caspaxos.h uses `std::shared_ptr` without `<memory>`. Not yet mended.
+     - Next: those three mends, then build and run everything, the new tests included; the 24 broken copies (`python3 build/breaks.py <n>`
+       makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red; all apply): 0 to 10 the holder mechanism and
+       the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4; merge develop; the gate.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: its ruling is under Decisions; no design written yet.
@@ -643,6 +645,10 @@ once they are on apt.
 
 ## Decisions
 
+- **A transaction from outside the sets is forwarded step by step** (the coordinating session, 2026-12-15), not as a list of
+  operations: it keeps one transaction model, works from any node and adds no list API. Its three conditions, with their tests, head
+  section 5b of the 0.16.0 design. An unheard lay of the record is told not committed, as only the owner's own commit step commits a
+  record and none was sent; if the tests cannot pin that, it goes back to unknown.
 - **The stamp floor is a field of `agree::SlotState`** (2026-12-15; to be told to the coordinating session). A u64 beside
   `promised`: the slot's record is loaded with every request and kept whole in keep()'s one durable step, so the floor is
   as durable as a promise with no new store call, and no reserved name to hide from names() and transfers. A transfer's prepare
