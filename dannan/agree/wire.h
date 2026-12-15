@@ -24,7 +24,6 @@ inline constexpr size_t max_space = 255;
 inline constexpr size_t max_replicas = 64;
 inline constexpr size_t max_names = 4096;
 inline constexpr size_t max_name = 64 * 1024;
-inline constexpr size_t max_value = 256u * 1024 * 1024;
 inline constexpr size_t max_why = 1024;
 // A fetch is answered in pieces of at most this, resumed by offset, so a value larger than
 // one message is never one message, and a control lane is never held long by one.

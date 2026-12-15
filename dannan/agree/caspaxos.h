@@ -32,6 +32,9 @@ namespace dannan::agree {
 using Bytes = std::vector<uint8_t>;
 // A register's name: any bytes, NUL included (Mimir's review: Redis keys are binary).
 using Name = Bytes;
+// The largest value a peer's message may carry, and the default bound on what a space keeps for fetches
+// (AgreementTuning::fetch_keep_bytes).
+inline constexpr size_t max_value = 256u * 1024 * 1024;
 
 // Totally ordered, never reused by any node across restarts: a counter, then the node's
 // id, then its durability epoch (fresh every process start).
