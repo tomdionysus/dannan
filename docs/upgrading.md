@@ -216,3 +216,8 @@ There is no way back for a node once it has started on 0.15.0: 0.14 cannot open 
 The SONAME is new, and a program is rebuilt. `CHANGELOG.md`'s 0.15.0 section lists every changed interface.
 The first one met is that the program's root chooses the algorithms: it makes a
 dannan::crypto::openssl::StandardSuite and hands its Suite to the node.
+
+Known in 0.15.0: a transaction's commit stamp can be lower than that of a transaction whose name it overwrites, where the
+overwriting node's clock is behind. The values are right either way; what can be wrong is a snapshot read at a stamp
+between the two, which then holds the second without the first. A program that knows the first's stamp passes it as
+`TxnChanged::after`, and the second commits above it. One that reads snapshots at commit stamps and cannot know it needs 0.16.0.
