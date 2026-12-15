@@ -76,11 +76,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Written since, also not compiled: `http::AnswerFields`, the type of `ServeOptions::always` and of `StaticSite::answer`'s extra fields, refusing
        framing and body fields when it is made (ruled 2026-12-15), with its test, break and docs. `ci.sh check` passed with it.
      - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, on
-       `feature/body-source`). Written there, never compiled: `http/caching.h`, `http/conditional.h` and their sources. Left: the CMake lists (the library, the
-       tests, docs/CMakeLists.txt); `detail::imf_fixdate` taken out for `http_date` (head.h, head.cpp, server.cpp, http_representation_test.cpp);
-       `serve()` evaluating at status 200, after the method and the source are looked at and before a read; `ServerOptions::wall`; a 304 or 204 written with no Content-Length
-       (`write_whole` sends `Content-Length: 0` on a GET's 304 today, which RFC 9110 8.6 forbids); StaticSite's own If-None-Match taken out; the
-       note's nine tests; a fuzz target beside dns_fuzz.cpp; broken copies; the docs.
+       `feature/body-source`). Written there: `http/caching.h`, `http/conditional.h` and their sources;
+       `serve()` evaluating at status 200 before a read; `ServerOptions::wall`; a 304 or 204 written with no Content-Length (a GET's 304 carried
+       `Content-Length: 0`, which RFC 9110 8.6 forbids); `detail::imf_fixdate` and StaticSite's own If-None-Match taken out; the tests of the fields, the tags and
+       the dates. Going: its first build (build/cond.log, claim `cond`). Left: the tests of `serve()`'s 304 and 412 and of StaticSite's; a fuzz target beside
+       dns_fuzz.cpp; broken copies; the docs.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
