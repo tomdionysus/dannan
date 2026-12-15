@@ -438,24 +438,22 @@ TEST(GuardedTransaction, RefusedBeforeAnythingIsWrittenUnlessTheFirstSetChecksGu
   EXPECT_TRUE(g.cluster.crossed.empty());
 }
 
-TEST(GuardedTransaction, AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused) {
+TEST(GuardedTransaction, AGuardNamingOneOfItsPartsNamesOrAnotherGuardsIsRefused) {
   Guarding g;
-  TxnPart second{1, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("m")}};
-  second.guards = {Guard{bytes("h"), Ballot{}}};
   const auto call = [&](std::vector<TxnPart> parts) {
     g.cluster.agreement(0).transact(
         Cluster::space, std::move(parts), {[&] { return ++g.clock; }, 60'000}, [](const auto&) { return TxnChanged{}; }, 1000ms, g.world.io.get_executor(),
         [](TxnOutcome) {}, {});
   };
-  try {
-    call({TxnPart{slot, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("k")}}, second});
-    ADD_FAILURE() << "not refused";
-  } catch (const std::invalid_argument& error) {
-    EXPECT_NE(std::string(error.what()).find("first"), std::string::npos) << error.what();
-  }
-  TxnPart first{slot, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("k")}};
+  const TxnPart plain{slot, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("k")}};
+  auto first = plain;
   first.guards = {Guard{bytes("k"), Ballot{}}};
   EXPECT_THROW(call({first}), std::invalid_argument);
+  TxnPart second{1, g.cluster.genesis().nodes, Cluster::genesis_version, {bytes("m")}};
+  second.guards = {Guard{bytes("m"), Ballot{}}};
+  EXPECT_THROW(call({plain, second}), std::invalid_argument);
+  second.guards = {Guard{bytes("h"), Ballot{}}, Guard{bytes("h"), Ballot{}}};
+  EXPECT_THROW(call({plain, second}), std::invalid_argument);
 }
 
 // Guards in any slot (the 0.16.0 design, section 5a). `k` is in slot 0, `m` in slot 1 and the guards anywhere.
@@ -654,12 +652,11 @@ TEST(GuardedRegisters, ChangeHoldsOrFailsOnItsGuardWithTheValue) {
   EXPECT_EQ(f.get(bytes("ak")).values.at(0), bytes("v"));
 }
 
-TEST(GuardedRegisters, AGuardInAnotherSlotOrOnTheNameIsRefused) {
+TEST(GuardedRegisters, AChangesGuardInAnotherSlotOrAnyOnItsNameIsRefused) {
   Facade f;
   EXPECT_THROW(f.change(bytes("ak"), {Guard{bytes("bg"), Ballot{}}}, "v"), std::invalid_argument);
   EXPECT_THROW(f.change(bytes("ak"), {Guard{bytes("ak"), Ballot{}}}, "v"), std::invalid_argument);
-  EXPECT_THROW(f.together({bytes("ak"), bytes("bk")}, {Guard{bytes("ag"), Ballot{}}, Guard{bytes("bg"), Ballot{}}}), std::invalid_argument);
-  EXPECT_THROW(f.together({bytes("bk")}, {Guard{bytes("ag"), Ballot{}}}), std::invalid_argument);
+  EXPECT_THROW(f.together({bytes("ak")}, {Guard{bytes("bg"), Ballot{}}, Guard{bytes("bg"), Ballot{}}}), std::invalid_argument);
   EXPECT_THROW(f.together({bytes("ak")}, {Guard{bytes("ak"), Ballot{}}}), std::invalid_argument);
 }
 
@@ -698,6 +695,35 @@ TEST(GuardedRegisters, TransactPutsTheGuardsSlotFirstAndKeepsTheOrder) {
   EXPECT_TRUE(stale.guard_failed) << stale.why;
   EXPECT_EQ(stale.guard_values.at(0), bytes("two"));
   EXPECT_EQ(f.get_at(1, bytes("bk")).values.at(0), bytes("t0"));
+}
+
+TEST(GuardedRegisters, TransactTakesGuardsInAnySlotsAndTellsThemInTheOrderGiven) {
+  Facade f;
+  const auto a = f.change(bytes("ag"), {}, "a one");
+  const auto b = f.change(bytes("bg"), {}, "b one");
+  // Slot 0 and slot 1 in turn, so neither part's order is the caller's.
+  const std::vector guards{Guard{bytes("bg"), b.changed_at.at(0)}, Guard{bytes("ag"), a.changed_at.at(0)}, Guard{bytes("bh"), Ballot{}}};
+  ASSERT_TRUE(f.together({bytes("ak")}, guards).committed);
+  EXPECT_EQ(f.get(bytes("ak")).values.at(0), bytes("t0"));
+  const auto since = f.change(bytes("ag"), {}, "a two");
+  const auto stale = f.together({bytes("bk")}, guards);
+  EXPECT_FALSE(stale.committed);
+  EXPECT_TRUE(stale.guard_failed) << stale.why;
+  EXPECT_EQ(stale.guard_values, (std::vector<std::optional<Bytes>>{bytes("b one"), bytes("a two"), std::nullopt}));
+  EXPECT_EQ(stale.guard_changed_at, (std::vector<Ballot>{b.changed_at.at(0), since.changed_at.at(0), Ballot{}}));
+  EXPECT_FALSE(f.get_at(1, bytes("bk")).values.at(0).has_value());
+}
+
+TEST(GuardedRegisters, TransactOfGuardsAloneSaysWhetherAllHoldTogether) {
+  Facade f;
+  const auto a = f.change(bytes("ag"), {}, "one");
+  const std::vector guards{Guard{bytes("ag"), a.changed_at.at(0)}, Guard{bytes("bg"), Ballot{}}};
+  const auto held = f.together({}, guards);
+  EXPECT_TRUE(held.committed) << held.why;
+  EXPECT_TRUE(held.values.empty());
+  f.change(bytes("bg"), {}, "two");
+  EXPECT_TRUE(f.together({}, guards).guard_failed);
+  EXPECT_FALSE(f.together({}, {}).committed);
 }
 
 }  // namespace
