@@ -160,11 +160,13 @@ class DANNAN_API AcceptorStore {
   /// Whether this acceptor may vote: false after a restart that lost its state, until it has caught
   /// up. A store that votes with lost state can commit two values for one name.
   virtual bool ready() const = 0;
-  /// Whether this store keeps SlotState::stamp_floor with the rest of a slot's record, as durably as a promise
-  /// (0.16.0). The same for the store's life. The default says no, as a store that writes the record field by
-  /// field would drop the floor without a word. While any replica's store of a slot says no, a guarded transaction
-  /// there is refused, and any other takes its stamp without the floor. A store that has lost a floor has lost
-  /// state, as one that lost a promise has: it is not ready().
+  /// Whether this store keeps SlotState::stamp_floor and SlotState::forget_floor with the rest of a slot's
+  /// record, as durably as a promise (0.16.0). The same for the store's life. The default says no, as a store that
+  /// writes the record field by field would drop a floor without a word. While any replica's store of a slot says
+  /// no, a guarded transaction there is refused, any other takes its stamp without the floor, and a forgotten name
+  /// reads as one never written. A purge erases its names and raises the forget floor in one keep(), and both must
+  /// be held or neither. A store that has lost a floor has lost state, as one that lost a promise has: it is not
+  /// ready().
   virtual bool keeps_stamp_floor() const { return false; }
   /// Every slot record the store holds, for the slot advert after a start. The default holds none,
   /// and the advert fills as requests arrive.
@@ -180,7 +182,9 @@ struct DANNAN_API Outcome {
   bool committed = false;
   /// Committed: one value per name (none: absent).
   std::vector<std::optional<Bytes>> values;
-  /// Committed: the ballot that last altered each name (a fencing token).
+  /// Committed: the ballot that last altered each name (a fencing token). A name never written, or forgotten
+  /// since, reads as `forget_floor`, so a guard that holds it passes until the name is written, or another name
+  /// of the slot is forgotten.
   std::vector<Ballot> changed_at;
   /// Committed: the change's result, from the attempt that committed.
   Bytes result;
@@ -231,6 +235,9 @@ struct DANNAN_API Outcome {
   /// Committed, by a call that asked for the slot's stamp floor of a set whose every store keeps it (0.16.0): the
   /// highest its acceptors told. Empty where it was not asked for, or a replica's store keeps none.
   std::optional<uint64_t> stamp_floor;
+  /// Committed: the slot's forget floor (0.16.0), the highest its acceptors told; zero where nothing was ever
+  /// forgotten there, or a replica's store keeps no floors.
+  Ballot forget_floor;
 };
 
 /// What Agreement::seed() did.
