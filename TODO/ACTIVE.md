@@ -48,17 +48,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   49434380956's release build. Cluster suite on the branch: 2258 passed, 2 failed on load (findings below). Hosted run
   49452680935 on it: in progress; its id goes to the coordinating session when release x86-64 is green. develop is
   merged into this branch and into `feature/accept-cut-retry`.
-- **State at 2026-12-15 ~04:00 UTC (jobs in flight).** (1) A build machine, 2 cores "fetch": the red tree (build/red-src, the
-  fetch's four behaviours taken out) building with `-k 0`; it had failed on a GCC -Wshadow (agreement.cpp:827, the
-  store completion's `served`/`owner` shadowing the outer lambda's, so the real tree had it too): renamed `keeping`
-  and `keeper` in both trees. Expect FetchPieces.* red, AgreementWire.* green; then the real tree green there. (2)
-  Queued for a second machine, "nodered": build/red-node-src (develop, plus the new node test, plus the fixes for (a) and (b))
-  synced over that machine's built guard tree, for an incremental build; expect
-  Simulation.ACutLargeAcceptCommitsBeforeItsDeadlineLoadingItsValueOncePerFetch red on develop (one value load per
-  piece), the progress-report test and the delivery example green. (3) Hosted run 49452680935 on develop bd31360c.
-  Pushed on `feature/accept-cut-retry` since: that node test (with a `Cluster::holding` predicate in the sim
-  fixture, holding node 0's first two accepts until the retry's prepare, and `Store::value_loads`), and the docs
-  (CHANGELOG Fixed entry, upgrading.md's `value(offset, length)` bullet, the Tuning comments in order). The join fix's
+- **State at 2026-12-15 ~04:40 UTC.** (1) Red, done: the red tree (the fetch's four behaviours taken out) failed
+  exactly the five FetchPieces tests written for them (the bound, a summary on each piece, a kept part of one version,
+  a ranged store's summary, a restart on another version), 23 others green. (2) Green, not yet: the real tree on the
+  same machine still fails three summary tests (EveryPieceTellsItsVersionsSummaryWhenAsked,
+  AKeptPartIsOfOneVersionThoughTheStoreChanges, ARangedStoresPieceTellsTheVersionItIsFrom: a piece's summary is a
+  32-byte digest where the tests expect the store's own summary, "s1") and the new node test (0 pieces fetched, 6
+  loads: the retry did not fetch from a peer, so the test's hold does not produce the cut it means to). Being worked
+  on. (3) The "nodered" run (develop plus the node test plus the fixes for (a) and (b)) building on a second machine.
+  (4) Hosted run 49452680935 on develop bd31360c. The join fix's
   map: the handshake already negotiates a wire range (channel.h:73-75, now 3..3; chosen at channel.cpp:337-343,
   stored in `Established::version`, read by nothing yet); the 28-byte header has no room and an unknown flag is
   refused (channel.cpp:482); the reader peeks the request id at header offset 20 (session.cpp:99-101);
@@ -68,7 +66,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   a session at version 3 keeps 0.15's bytes and joins off the strand with progress per chunk. No doc specifies the
   frame; channel.h:63-67 and upgrading.md:73-77 (wire 3) are what to update. 0.15.x figures, found so far: Mimir's
   value limit is Redis's 512 MiB (the maintainer, 2026-12-10), measured 8 MiB commits and 64 MiB refused after
-  about 20 s (mimir/docs/compatibility.md); Manannan's largest register is still to find.
+  about 20 s (mimir/docs/compatibility.md); Manannan's largest register is 64 KiB (Dagda's register bound, manannan/docs/running.md:368-370): one
+  piece, so the per-piece reload never reaches it.
 - **Findings, 2026-12-15 (the guard-fix suite on a loaded Pi), each on its own branch off develop:**
   (a), being fixed on `fix/progress-report-race`: Session.AProgressReportMovesOnlyThePendingCallItNames (net_session_test.cpp:1509) read an idle time of 0 for
   its call. Mechanism: the dialler stamps a call's progress when its request write completes (session.cpp:470-473),
