@@ -2734,7 +2734,8 @@ TEST(CallDeadline, AnAcceptAskedForWholePastItIsNotSentAgain) {
 // The done guarantee's proposer half (section 6): once done is told, nothing of the change is sent again,
 // whatever answers come late. A retry here would carry c1 above a later change's ballot. Break: an accept's answer
 // acted on after done (its handler's done and deadline stops removed together; either alone stops it), the
-// acceptor asking for the names whole answered first.
+// acceptor asking for the names whole answered first. The two stops are one break, as no path separates them, and
+// both stay: neither is to be simplified away for the other covering it.
 TEST(CallDeadline, NothingOfAChangeIsSentAfterItsDone) {
   Proposing proposing(5000ms);
   proposing.promise();

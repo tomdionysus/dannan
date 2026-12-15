@@ -1735,6 +1735,8 @@ TEST(FastPath, IsLostAcrossATransfer) {
 // took the last commit unreserved, and promised another proposer since, above that commit and below the
 // reservation, holds the state the fast accept names but not its promise. Elsewhere the accepted state or the
 // promise's ballot refuses it as well. Break: an acceptor taking a fast accept whose reservation is not its promise.
+// Only this acceptor-level test reaches that check alone: in a whole run the other guards refuse first. Both stay;
+// none is redundant for being covered there.
 TEST(FastPath, IsRefusedWhereItsReservationIsNotThePromise) {
   Acceptors acceptors;
   const auto first = run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v"));
