@@ -23,17 +23,27 @@ namespace dannan::http {
 
 /// Cache-Control's directives for an answer. Nothing is implied: what is given is written, and nothing else.
 struct DANNAN_API CacheControl {
+  /// `public`: any cache may keep it, one shared between users too.
   bool is_public = false;
+  /// `private`: only the user's own cache may keep it.
   bool is_private = false;
+  /// `no-cache`: kept, but asked about again before each use.
   bool no_cache = false;
+  /// `no-store`: not kept at all.
   bool no_store = false;
+  /// `must-revalidate`: never used once stale without asking again.
   bool must_revalidate = false;
+  /// `no-transform`: passed on with its body as it is.
   bool no_transform = false;
+  /// `immutable`: will not change while fresh, so a reload need not ask.
   bool immutable = false;
-  /// A time below 0 is written as 0.
+  /// `max-age`: how long it is fresh. Here and below, a time below 0 is written as 0.
   std::optional<std::chrono::seconds> max_age;
+  /// `s-maxage`: how long it is fresh in a shared cache, in place of `max_age`.
   std::optional<std::chrono::seconds> s_maxage;
+  /// `stale-while-revalidate`: how long past fresh it may be used while it is asked about again.
   std::optional<std::chrono::seconds> stale_while_revalidate;
+  /// `stale-if-error`: how long past fresh it may be used when asking again fails.
   std::optional<std::chrono::seconds> stale_if_error;
   /// The field's value: "public, max-age=60". Empty when nothing is given.
   std::string text() const;
