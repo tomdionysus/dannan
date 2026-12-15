@@ -75,14 +75,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
      asked when the rest of the scope is near its end.** Meanwhile the cost can be measured.
      While builds run, the next piece of work not waiting on one is **Aonbharr's D3** (`2026-12-13-d3-body-source.md`, accepted), on a branch off
-     develop, then D2, D1, D5, D7. D3 is begun: `feature/body-source` (worktree build/wt-body), a work in
-     progress commit that has never been compiled.
-     - Written: `http/fields.h` (the aliases, so `server.h` and `representation.h` do not include each other), `http/representation.h` and `.cpp`
-       (`FileSource`), `Exchange::serve()` with `detail::Serving` in server.cpp, and the CMake and docs lists.
-     - `detail::imf_fixdate()` is written in head.cpp too. Not written: the tests
-       (`test/http_representation_test.cpp`, the note's 14 and the five points below; broken copies show them red, as the code was written first);
-       StaticSite onto `serve()` (a small file from an in-memory source of its own, a large one from `FileSource`; a `blocking` executor in its options,
-       empty by default; its `extra` passed as `ServeOptions::always`; its own If-None-Match kept until D2); docs (the HTTP guide text, CHANGELOG, upgrading, LLMS.yaml).
+     develop, then D2, D1, D5, D7. D3 is in hand: `feature/body-source` (worktree build/wt-body), work in
+     progress commits.
+     - Written: `http/fields.h`, `http/representation.h` and `.cpp` (`FileSource`), `Exchange::serve()` (`detail::Serving` in server.cpp),
+       `detail::imf_fixdate()`, and the tests (`test/http_representation_test.cpp`: the note's 14 and the points below). Going: their first build and run,
+       with the HttpServer and StaticSite tests (build/body.log, claim `body`), on the tree before the next item.
+     - Written after that build began, so never compiled: StaticSite onto `serve()` (small files from the cache through a source of its own, large ones
+       and a HEAD through `FileSource`; `StaticSiteOptions::blocking`, empty by default; its own If-None-Match kept until D2). A large file whose first read
+       fails now answers 500, where it closed the connection: check StaticSite's test of a failing read (http_static_site_test.cpp, about 285) against it, and
+       add tests of `blocking`, the 500, and a busy file's 503.
+     - Then: broken copies showing each test red, as the code was written first; docs (the HTTP guide text, CHANGELOG, upgrading, LLMS.yaml);
+       `ci.sh check`; merge develop; the gate; the squash.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
