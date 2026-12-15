@@ -95,6 +95,25 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     asks for the floors too (`Run::raise` 0 where the replicas' adverts allow), as today only transactions do and a read
     could not tell it. A guard on a name whose changed_at is zero passes only at exactly the floor, not at or below it: a
     changed_at read from a view that is not linearizable may be above the floor and never have been committed.
+    Settled as the code around it was read (2026-12-15, still unwritten):
+    - An acceptor refuses a prepare, an accept and a fast accept whose ballot is not above its slot's forget floor, as it does
+      for the space's floor. An accept raises the forget floor at acceptors that purged nothing, so without this a reader could
+      be told a floor above its own ballot, and the name be written and forgotten below it without moving it: the guard would
+      pass. Needs its own acceptor tests (prepare, accept, fast accept, transfer) and a run where that is tried.
+      Checked against the request's ballot, not through `SlotState::promised`, which would knock every cached name of the slot
+      off the fast path at each forget.
+    - A record is told from a name by `is_reserved(name)` in `on_purge`, so the purge needs no wire field.
+    - `Run::raise` stays empty for a plain call; `raise_stamps()` asks with `raise.value_or(0)` where `stamps_served`. A plain
+      guarded change is therefore still served by a set that keeps no floor, where a forgotten name reads as today.
+      `Outcome::stamp_floor` is told only where it was asked for, or for a transfer.
+    - Wire: `Accept::forget_floor`, `PrepareAnswer::forget_floor`, `AcceptAnswer::forget_floor`, each a Ballot written straight
+      after the stamp; a Prepare carries none, its stamp asking for both.
+    - `Run::succeed()` puts the floor in place of a zero changed_at; `Outcome::forget_floor` tells it too. `catch_up_on` installs
+      zero where an absent name's changed_at is that floor, and raises its own floor to it.
+    - A value-less read that its promisers agree on sends no accept: where a base's changed_at is zero they must agree on the
+      floor too (`delta_bases`), or it goes on to the accept, which raises it at a majority.
+    - A move is not refused for a forget floor, as it is for a stamp floor: every forget raises one with nobody asking, so a
+      refusal would stop every move to an older node. Such a move can lose it, which the guide must say.
     It asks, and it is taken: one purge call erases the name and raises the floor, in
     one durable record, so that a crash cannot part them.
   - **Two transactions that guard each other's writes: one commits.** An intent records the changed_at it was laid over. The
