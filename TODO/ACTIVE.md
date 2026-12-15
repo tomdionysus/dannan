@@ -47,14 +47,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   1. **Progress frames: done** (36488cac; COMPLETED.md, the hosted TSan result among it).
   2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions),
      `feature/too-large` (worktree build/wt-toolarge): code, tests, CHANGELOG, docs/running.md, docs/upgrading.md and LLMS.yaml
-     written. First run, 2026-12-15 (build/toolarge-run.log): it builds, 113 tests pass, two fail, both of a transfer by a node
-     the sessions' bound holds back. `TooLarge.AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers` names a mover in neither set,
-     which the acceptors refuse: the test's fault. `TooLarge.AMoveItsJoiningNodesCannotBeSentIsBegunNowhere` ends in two attempts
-     where it expects one; why is not yet proven. Red check b (no check in `send_accept`): the accept's test fails as it must; the
-     two transfer tests prove nothing until they pass. Red check a (develop's code with this branch's sim_nodes_test.cpp:
-     AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce must fail) is building (build/red-toolarge-a.log; claim `red`; trees
-     build/red/a and build/red/b, to delete after). Left: mend those two tests, red check b again for them, then develop merged
-     in, the gate and the squash.
+     written. The two
+     transfer tests that failed at first were the tests' own faults and are mended: one named a mover in neither set, which the
+     acceptors refuse; the other expected one attempt, where the value's commit had reserved ballot 2 and the restarted mover
+     begins at 1, so it takes two (the test now asserts the promise held and the ballot made). Rerun, 2026-12-15: 8 of 8 pass
+     (build/toolarge-run2.log). Red check a (develop's code): AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce fails, as it
+     must. Red check b (no check in `send_accept`): the accept's test fails as it must; it is running again for the two mended
+     tests, which must now fail too (build/red-toolarge-b2.log; claim `red`; trees build/red/a and build/red/b, to delete
+     after). Left: that result, develop merged in, `ci.sh check`, the gate and the squash.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
      The floor is done: 234 tests green, all ten broken copies turn a test red, LLMS.yaml written, `ci.sh check` 0. Guards across
@@ -62,10 +62,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      from before the race tests and the merge of develop. In it `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits`
      passed without the mend: the order of messages chanced to favour it, so it proved nothing. Both tests of two transactions that
      guard each other now hold every message until both have locked. The merged tip with those and the tests of the bound, the forget
-     floor (`GuardedForgotten.*`) and the race is building (build/guards-red.log, claim `guards`); the bound's, the forget floor's and
-     the mutual guard's must be red. Next: the bound's code (beside the duplicate-guard checks in `guarded_on` and `transact_on`);
-     the forget floor; the intent's changed_at with the rest of its tests (section 5a lists them; they need the new field to
-     compile); broken copies for the race tests, the guide on both, and the gate.
+     floor (`GuardedForgotten.*`) and the race is building without the code for any of them (build/guards-red.log, claim
+     `guards`); the bound's, the forget floor's and the mutual guard's must be red. The bound's code is written (`check_guards`
+     in agreement.cpp, called in `guarded_on` and for each part in `transact_on`), not yet compiled. Next: the forget floor,
+     raised in `on_purge`, answered by prepares, carried by a transfer's accept and by catch-up as the stamp floor is; the
+     intent's changed_at with the rest of its tests (section 5a lists them; they need the new field to compile); broken copies
+     for the race tests, the guide on both, and the gate.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
