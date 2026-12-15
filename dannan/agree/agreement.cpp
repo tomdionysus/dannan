@@ -1228,13 +1228,14 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   }
 
   // What this node's acceptors of `space` do, in its advert while it serves the space: they check guards,
-  // and tag each fetched piece with its version's summary.
-  void advertise_serving(const std::string& space, bool on) {
+  // and tag each fetched piece with its version's summary; and, where `stamps`, its store keeps the stamp floor.
+  void advertise_serving(const std::string& space, bool on, bool stamps) {
     contract::Lock lock(publishing);
     if (!may_publish || !publish) return;
     const auto value = on ? std::optional<net::Bytes>(net::Bytes{1}) : std::nullopt;
     publish(Agreement::guards_advert(space), value);
     publish(Agreement::summaries_advert(space), value);
+    publish(Agreement::stamps_advert(space), stamps ? value : std::nullopt);
   }
 
   // Whether `node`'s acceptors of `space` tag fetched pieces with summaries: this node's own do.
@@ -1247,11 +1248,16 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 
   // Whether every node of `set` says its acceptors of `space` check guards. Without adverts nothing can
   // say so.
-  bool guards_served(const std::string& space, const ReplicaSet& set) const {
+  bool guards_served(const std::string& space, const ReplicaSet& set) const { return all_publish(Agreement::guards_advert(space), set.nodes); }
+
+  // Whether every one of `nodes` says its store of `space` keeps the stamp floor, as their adverts are now.
+  bool stamps_served(const std::string& space, const std::vector<identity::NodeId>& nodes) const { return all_publish(Agreement::stamps_advert(space), nodes); }
+
+  bool all_publish(const std::string& advert, const std::vector<identity::NodeId>& nodes) const {
     if (!adverts) return false;
     std::set<identity::NodeId> publishing_nodes;
-    for (const auto& [node, value] : adverts(Agreement::guards_advert(space))) publishing_nodes.insert(node);
-    return std::all_of(set.nodes.begin(), set.nodes.end(), [&](const identity::NodeId& node) { return publishing_nodes.contains(node); });
+    for (const auto& [node, value] : adverts(advert)) publishing_nodes.insert(node);
+    return std::all_of(nodes.begin(), nodes.end(), [&](const identity::NodeId& node) { return publishing_nodes.contains(node); });
   }
 };
 
@@ -1282,6 +1288,17 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     std::set<identity::NodeId> took;
   };
   std::vector<Sent> sent;
+  // The stamp the slot's floor is raised to, zero to ask for it alone: never below what an accept of this run
+  // already sent raised it to, as a retry may find that accept in its bases and not make the change again.
+  std::optional<uint64_t> raise;
+
+  // Before the attempt is sent. A transfer always carries the floor. Looked at for each attempt, as a node's
+  // store may have changed since the last.
+  void raise_stamps() {
+    const auto& prepare = attempt->prepare();
+    const auto wanted = prepare.to ? std::optional<uint64_t>(0) : raise;
+    if (wanted && core->stamps_served(space, attempt->recipients())) attempt->raise_stamp(*wanted);
+  }
 
   // The accepts an acceptor may have taken, for the attempt's own().
   std::vector<std::pair<Ballot, Bytes>> may_be_taken() const {
@@ -1402,6 +1419,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 
   void begin(uint64_t above) {
     if (finished) return;
+    if (raise && attempt && !attempt->prepare().to && attempt->accept()) raise = std::max(*raise, attempt->accept()->raise_stamp.value_or(0));
     if (late()) return fail(attempt ? attempt->why() : std::string(), true);
     ++generation;
     ++attempts;
@@ -1417,6 +1435,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         attempt = std::make_unique<Attempt>(std::move(*fast));
         // A value-less change may decline before anything is sent.
         if (!attempt->accept()) return settle_or_retry();
+        raise_stamps();
         return send_accept(*attempt->accept());
       }
     }
@@ -1425,6 +1444,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // No answer carries a value; the bases are fetched, from this node's own acceptor when it
     // holds them.
     attempt->value_less();
+    raise_stamps();
     outstanding = attempt->recipients().size();
     const auto request = encode(PrepareMessage{space, attempt->prepare(), core->current_fingerprint()});
     for (const auto& node : attempt->recipients())
@@ -1808,6 +1828,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (!attempt->is_deltas()) out.values = attempt->values();
     out.changed_at = attempt->changed_at();
     out.result = attempt->result();
+    if (attempt->prepare().raise_stamp) out.stamp_floor = attempt->stamp_floor();
     if (attempt->prepare().to) out.names = attempt->names();
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
     core->notify(space, slot, *attempt);
@@ -2001,7 +2022,7 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
     if (!_core->spaces.emplace(space, std::move(served)).second) throw std::invalid_argument("the space " + space + " is already served");
   }
   if (notices) _core->advertise_notices(space, true);
-  _core->advertise_serving(space, true);
+  _core->advertise_serving(space, true, store->keeps_stamp_floor());
   if (interval.count() > 0) start_repair(_core, space, interval);
   // The slot advert from what the store already holds.
   store->records([weak = std::weak_ptr<Core>(_core), space](std::vector<std::pair<Slot, SlotState>> records) {
@@ -2025,7 +2046,7 @@ void Agreement::unserve(const std::string& space) {
   if (served) served->close();
   _core->withdraw(space);
   if (served && served->options.on_committed) _core->advertise_notices(space, false);
-  _core->advertise_serving(space, false);
+  _core->advertise_serving(space, false, false);
 }
 
 std::vector<identity::NodeId> Agreement::hint(const std::string& space, Slot slot) const {
@@ -2060,7 +2081,7 @@ void Agreement::any_change(std::string space, Slot slot, std::vector<Name> names
 
 void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                               uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, asio::any_io_executor executor,
-                              std::function<void(Outcome)> done, bool finish_moves, net::Progress moving) {
+                              std::function<void(Outcome)> done, bool finish_moves, net::Progress moving, std::optional<uint64_t> raise) {
   check_slot(slot, core->table);
   const auto set = ReplicaSet::of(std::move(replicas), version);
   const auto key = Core::last_key(space, slot, set, names);
@@ -2073,6 +2094,7 @@ void Agreement::any_change_on(const std::shared_ptr<Core>& core, std::string spa
   auto run = std::make_shared<Run>(core, std::move(space), slot, std::move(make), core->time->now() + deadline, std::move(executor), std::move(done));
   run->finish_moves = finish_moves;
   run->moving = std::move(moving);
+  run->raise = raise;
   if (may_be_fast) {
     run->make_fast = [core, key, set, slot, names, change]() -> std::optional<Attempt> {
       auto last = core->take_last(key);
@@ -2103,6 +2125,8 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
   std::vector<Guard> guards;
   Change change;
   Reduce reduce;
+  // As any_change_on()'s.
+  std::optional<uint64_t> raise;
   contract::TimePoint until;
   asio::any_io_executor executor;
   std::function<void(Outcome)> done;
@@ -2144,6 +2168,7 @@ struct Agreement::Guarded : std::enable_shared_from_this<Guarded> {
     auto run = std::make_shared<Run>(core, space, slot, std::move(make), until, core->executor,
                                      [self = shared_from_this()](Outcome out) { self->ran(std::move(out)); });
     run->moving = moving;
+    run->raise = raise;
     Run::start(run);
   }
 
@@ -3213,6 +3238,9 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   // What the decide writes over the pending record, but for its stamps; and what its stamp is above.
   std::shared_ptr<TxnRecord> decision;
   uint64_t after = 0;
+  // The highest stamp floor its locks were told: at least the stamp of every transaction resolved or guarded in
+  // its slots before them.
+  uint64_t floor = 0;
   // What resolves a part that names no register.
   Resolver resolver;
   // Whether a try of the first lock has found this transaction's record: from then on one that is missing was
@@ -3345,7 +3373,8 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
 
   // A change of `names` where `slot` is now served, which every later step of this transaction begins at.
   // `again`: as change_followed()'s.
-  void change(Slot slot, ReplicaSet set, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true) {
+  void change(Slot slot, ReplicaSet set, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true,
+              std::optional<uint64_t> raise = std::nullopt) {
     const auto known = set.version;
     Agreement::change_followed(
         core, space, slot, std::move(set), std::move(names), std::move(make), by, steps,
@@ -3354,10 +3383,11 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
           if (served.version > known) self->moved(slot, served);
           then(std::move(result));
         },
-        0, again);
+        0, again, raise);
   }
-  void change(size_t i, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true) {
-    change(parts[i].slot, ReplicaSet::of(parts[i].replicas, parts[i].version), std::move(names), std::move(make), by, std::move(then), again);
+  void change(size_t i, std::vector<Name> names, Change make, contract::TimePoint by, std::function<void(Outcome)> then, bool again = true,
+              std::optional<uint64_t> raise = std::nullopt) {
+    change(parts[i].slot, ReplicaSet::of(parts[i].replicas, parts[i].version), std::move(names), std::move(make), by, std::move(then), again, raise);
   }
   // Two steps may learn of moves out of order: the newest is kept.
   void moved(Slot slot, const ReplicaSet& set) {
@@ -3471,7 +3501,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     };
     change(
         i, std::move(names), std::move(lay), until, [self = shared_from_this(), i, theirs](Outcome result) { self->locked(i, *theirs, std::move(result)); },
-        !carries_record);
+        !carries_record, 0);
   }
 
   void locked(size_t i, const std::optional<Intent>& theirs, Outcome result) {
@@ -3483,6 +3513,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
           i, " was not locked, and nothing of this transaction is written: its record is laid once, and an earlier try may have laid it (" + result.why + ")");
     if (!result.committed)
       return part_done(i, (looks[i] ? " holds a name another transaction had locked, and" : "") + std::string(" was not locked: ") + result.why);
+    floor = std::max(floor, result.stamp_floor.value_or(0));
     std::string why;
     for (size_t n = 0; n < parts[i].names.size(); ++n) {
       auto held = own(id, result.values[n]);
@@ -3569,7 +3600,13 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     }
     out.values = decision->values;
     out.result = std::move(made.result);
-    after = made.after;
+    if (floor == std::numeric_limits<uint64_t>::max()) {
+      out.why = "a slot's stamp floor is the largest stamp, and none is above it";
+      out.values.clear();
+      out.result.clear();
+      return give_up();
+    }
+    after = std::max(made.after, floor);
     decide();
   }
 
@@ -3620,6 +3657,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       const auto held = values[0] ? std::optional(decode_record(*values[0])) : std::nullopt;
       if (!held || held->state != TxnState::pending) {
         made.values = {values[0]};
+        if (held) made.stamp = held->commit_stamp;
         return made;
       }
       *proposed = true;
@@ -3627,6 +3665,7 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       decided.floor = held->floor;
       decided.commit_stamp = std::max({stamp, held->floor + 1, after + 1});
       made.values = {encode_record(decided)};
+      made.stamp = decided.commit_stamp;
       return made;
     };
     // A stepwise transaction (Transaction) has no parts, and so no guards.
@@ -3647,6 +3686,8 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     guarded->names = {record};
     guarded->guards = parts[0].guards;
     guarded->change = std::move(commit);
+    // To the commit's own stamp, so that whoever alters a guard's name later commits above it.
+    guarded->raise = 0;
     guarded->until = until;
     guarded->executor = steps;
     guarded->judge = [id = id, now = options.now](const Intent& theirs) -> std::optional<uint64_t> {
@@ -3727,7 +3768,8 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
       if (parts[p].names.empty())
         hand_over(core, steps, resolver, parts[p].slot, id, state, held.commit_stamp, core->tuning.resolve_wait, std::move(then));
       else
-        change(p, parts[p].names, give_back(id, committed ? std::optional(held.values.at(p)) : std::nullopt), resolve_by(), std::move(then));
+        change(p, parts[p].names, give_back(id, committed ? std::optional(held.values.at(p)) : std::nullopt), resolve_by(), std::move(then), true,
+               committed ? std::optional(held.commit_stamp) : std::nullopt);
     }
   }
 
@@ -3784,8 +3826,9 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
   }
 
   // `then` is given the set it ended on too.
-  void change(Slot slot, std::vector<Name> names, Change make, std::function<void(Outcome, const ReplicaSet&)> then) {
-    Agreement::change_followed(core, space, slot, set_of(slot), std::move(names), std::move(make), until, steps, std::move(then));
+  void change(Slot slot, std::vector<Name> names, Change make, std::function<void(Outcome, const ReplicaSet&)> then,
+              std::optional<uint64_t> raise = std::nullopt) {
+    Agreement::change_followed(core, space, slot, set_of(slot), std::move(names), std::move(make), until, steps, std::move(then), 0, true, raise);
   }
   void forget_record(const ReplicaSet& set) const {
     if (met) Agreement::forget_cleared(core, space, intent.record_slot, set, record_name(intent.id));
@@ -3842,8 +3885,10 @@ struct Agreement::Finishing : std::enable_shared_from_this<Finishing> {
       refused.why = "the record names no register in it, so only the system that laid its intents can";
       return asio::post(steps, [then = std::move(then), refused = std::move(refused)] { then(refused); });
     }
-    change(slot, names, Transacting::give_back(intent.id, std::move(values)),
-           [then = std::move(then)](Outcome result, const ReplicaSet&) { then(std::move(result)); });
+    const auto raise = values ? std::optional(record.commit_stamp) : std::nullopt;
+    change(
+        slot, names, Transacting::give_back(intent.id, std::move(values)),
+        [then = std::move(then)](Outcome result, const ReplicaSet&) { then(std::move(result)); }, raise);
   }
 
   // A record stays while an intent may still need it.
@@ -4023,7 +4068,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
 
 void Agreement::change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
                                 contract::TimePoint until, asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done, uint32_t moves,
-                                bool again) {
+                                bool again, std::optional<uint64_t> raise) {
   Outcome refused;
   // A record is another node's bytes, and a slot it names may be past the table here.
   if (slot >= core->table.slots) refused.why = "it is past this cluster's table of " + std::to_string(core->table.slots);
@@ -4033,16 +4078,17 @@ void Agreement::change_followed(const std::shared_ptr<Core>& core, const std::st
   }
   if (!refused.why.empty()) return asio::post(executor, [done = std::move(done), refused = std::move(refused), set = std::move(set)] { done(refused, set); });
   const auto left = std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
-  any_change_on(core, space, slot, names, set.nodes, set.version, make, {}, left, executor,
-                [core, space, slot, set, names, make, until, executor, done = std::move(done), moves, again](Outcome result) mutable {
-                  // Followed though it may have been taken where it was, unless the caller's change is not to be made twice.
-                  const bool moved =
-                      !result.committed && !result.declined && (again || !result.unknown) && result.serving && result.serving->version > set.version;
-                  if (moved && moves < core->tuning.registers_moves && core->time->now() < until)
-                    return change_followed(core, space, slot, *result.serving, std::move(names), std::move(make), until, std::move(executor), std::move(done),
-                                           moves + 1, again);
-                  done(std::move(result), set);
-                });
+  any_change_on(
+      core, space, slot, names, set.nodes, set.version, make, {}, left, executor,
+      [core, space, slot, set, names, make, until, executor, done = std::move(done), moves, again, raise](Outcome result) mutable {
+        // Followed though it may have been taken where it was, unless the caller's change is not to be made twice.
+        const bool moved = !result.committed && !result.declined && (again || !result.unknown) && result.serving && result.serving->version > set.version;
+        if (moved && moves < core->tuning.registers_moves && core->time->now() < until)
+          return change_followed(core, space, slot, *result.serving, std::move(names), std::move(make), until, std::move(executor), std::move(done), moves + 1,
+                                 again, raise);
+        done(std::move(result), set);
+      },
+      false, {}, raise);
 }
 
 void Agreement::transact(std::string space, std::vector<TxnPart> parts, TxnOptions options,

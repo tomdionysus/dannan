@@ -58,6 +58,8 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
   void value(Slot slot, const Name& name, const Ballot& ballot, const std::optional<Bytes>& since, uint64_t offset, uint64_t length,
              std::function<void(std::optional<Fetched>)> done) override;
   bool ready() const override { return _ready.load(); }
+  // Kept with the record, as the promises are.
+  bool keeps_stamp_floor() const override { return true; }
   void records(std::function<void(std::vector<std::pair<Slot, SlotState>>)> done) override;
 
   // Caught up: it may vote from now on.
