@@ -2069,7 +2069,7 @@ TEST(AgreementWire, AFetchsSummariesAreTrailingAndWrittenOnlyWhenAsked) {
   EXPECT_TRUE(decode_fetch(asking_bytes).summaries);
   auto zero = asking_bytes;
   zero.back() = 0;
-  EXPECT_THROW(decode_fetch(zero), DecodeError) << "the flag is written only when set";
+  EXPECT_THROW(decode_fetch(zero), net::DecodeError) << "the flag is written only when set";
 
   const FetchAnswer untagged{std::nullopt, true, 3000, 1000, Bytes(1000, 7)};
   auto tagged = untagged;
@@ -2089,7 +2089,7 @@ TEST(AgreementWire, AFetchsSummariesAreTrailingAndWrittenOnlyWhenAsked) {
   FetchAnswer not_held;
   not_held.held = false;
   not_held.summary = bytes("v2");
-  EXPECT_THROW(decode_fetch_answer(encode(not_held)), DecodeError) << "a fetch not held carries no summary";
+  EXPECT_THROW(decode_fetch_answer(encode(not_held)), net::DecodeError) << "a fetch not held carries no summary";
 }
 
 TEST(AgreementWire, RefusesWhatItCannotTrust) {
