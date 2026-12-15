@@ -137,8 +137,8 @@
   (`listed`, `names`, `more`, `last` as the next cursor, `answered`, `why`, `serving`). Every replica of the set
   is paged at once and the pages merged; a name they do not agree on (held by too few, locked by a transaction,
   cleared on some) is decided by a strict read, which finishes what it can. A transaction's record is never
-  listed. Answered from a node in the slot's set; one outside it is refused with `serving`. Forwarding it from
-  outside the set is planned.
+  listed. From a node outside the slot's set a member is asked for the page, and the next one when it goes silent or
+  refuses, since a page changes nothing: new core messages `agree_list` (type 37) and `agree_list_reply` (123).
 - Fixed, a retiring session could close "Broken pipe" rather than "retired": a progress report queued at a tick
   while the reply to the far end's last call was being written followed that reply, and met the far end's close. A
   report is now told as of its writing: the outbound queue drops the session's own report when every request it
@@ -164,10 +164,15 @@
   twice declines with the standing value; a set, a clear or a forget is answered `unknown`, as a member's own
   silent round is, and no other member is asked, so a caller that must retry safely uses compare-and-set.
   `change`, `read` and `forget` still answer `serving` outside the set: a function does not cross the wire.
-  Not yet: a transaction is not forwarded. `transact` from outside a part's set is refused at once,
-  nothing changed, with `serving` and a reason saying so. New
-  core messages `agree_forward` (type 35) and `agree_forward_reply` (121), on the control lane. Changed, ABI:
+  New core messages `agree_forward` (type 35) and `agree_forward_reply` (121), on the control lane. Changed, ABI:
   `agree::Unanswered` gains `refused`, a refusal told apart from silence. See docs/upgrading.md.
+- Added, agreement: a transaction from a node outside its parts' sets, which need share no node. `transact` runs as
+  before where it is called, and each step of it in a set without this node (the read, the lock, the guards' check, the
+  commit, the resolving) is made by a member of that set. `TxnOutcome::forwarded` tells, as `agree::ForwardedStep`, which
+  member answered each step and which were passed over. A lock whose member goes silent is not asked of another, as it
+  may be laid late: the transaction ends not committed. A commit is asked of the next, and is `unknown` when none
+  can say how it ended. `Outcome::forwarded` tells the same of one change. New core messages `agree_step` (type 36) and
+  `agree_step_reply` (122), on the control lane. Changed, ABI: both outcomes gain `forwarded`. See docs/upgrading.md.
 - Added, agreement: founding without a founder (`agree::Founding`, `Context::founding()`). Nodes started with no
   `agreement_genesis` run unfounded, and any one of them founds the cluster while it runs: `found(set, deadline, ...)`
   asks every active node and chooses one record (slot count, genesis set, founder, a fresh id), which every node keeps

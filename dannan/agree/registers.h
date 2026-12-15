@@ -101,8 +101,8 @@ struct DANNAN_API NamesPage {
 ///
 /// Only the slot's set may change its names (its acceptors refuse any other proposer: that is what
 /// keeps a space founded onto some nodes theirs). A node outside the set learned from a refusal has
-/// apply() forwarded to a member (0.16.0); change(), read() and forget() cannot be, a closure not
-/// crossing the wire, and are told so at once, with Outcome::serving.
+/// apply() and names() forwarded to a member, and each step of transact() made by one (0.16.0); change(),
+/// read() and forget() are not, a closure not crossing the wire, and are told so at once, with Outcome::serving.
 ///
 /// A name that a transaction has locked (atomic commit, 0.15.0) is never shown as it is held. Each call
 /// finishes what it can of that transaction: one that is decided, or past its expiry where `clock` can
