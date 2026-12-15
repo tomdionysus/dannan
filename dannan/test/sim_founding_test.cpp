@@ -306,7 +306,7 @@ struct Holders {
     out.executor = world.io.get_executor();
     out.self = self;
     out.slots = slots;
-    out.call = [this](const identity::NodeId& to, net::MessageType type, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds,
+    out.call = [this](const identity::NodeId& to, net::MessageType type, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
                       std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
       asked.push_back(to);
       const auto answer = answers.find(to);

@@ -631,10 +631,6 @@ NodeConfig prepared(NodeConfig config) {
   // A finished retirement waits for the peer's close no longer than the peer may be silent before it is taken for dead,
   // on both the sessions it dials and those it accepts.
   if (!config.session_limits.retire_linger) config.session_limits.retire_linger = config.dead_after;
-  // Reports stopped within a request's first round would let a caller cut work that is moving.
-  if (const auto work = config.session_limits.answer_work; work.count() > 0 && work < config.agreement_tuning.first_round)
-    throw std::invalid_argument("session_limits.answer_work (cluster.answer_work_ms) is " + std::to_string(work.count()) + " ms, less than the round, " +
-                                std::to_string(config.agreement_tuning.first_round.count()) + " ms: 0 for no bound, or at least the round");
   // A queue that cannot hold the largest message its class carries would refuse that message as
   // too large on every call (the capacity ruling, 2026-12-13): refused here, naming the setting.
   const auto must_hold = [](std::string_view setting, uint64_t holds, std::string_view bound_name, uint64_t bound) {
@@ -801,7 +797,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
   // Agreement calls peers as the channels do, by their roster records; a peer not in
   // the active roster is silent for the round.
   const agree::Agreement::Call agreement_call = [this](const identity::NodeId& to, net::MessageType type, net::Bytes payload,
-                                                       std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
+                                                       std::chrono::milliseconds deadline, std::chrono::milliseconds silence, net::Progress moving,
                                                        std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
     std::optional<NodeRecord> peer;
     for (auto& node : _members.active())
@@ -811,6 +807,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
     // The round's silence is the client's no-progress watch: idle since the last byte moved, not since the call began.
     net::CallWatch watch;
     if (silence.count() > 0) watch.no_progress = silence;
+    watch.moving = std::move(moving);
     (void)place_call(
         *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
         [done](net::CallOutcome outcome) {
@@ -928,7 +925,6 @@ void Node::start() {
     hooks.control_no_progress = _config.control_no_progress;
     hooks.data_no_progress = _config.data_no_progress;
     hooks.answer_progress = _config.session_limits.answer_progress;
-    hooks.answer_work = _config.session_limits.answer_work;
     _net = _config.transport(std::move(hooks));
   } else {
     net::ServerOptions server_options;
@@ -1355,7 +1351,7 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
     // the peer is the session's, so who sent it is proven.
     auto later = std::make_shared<net::Answer>(std::move(answer));
     const auto give = [later](net::Message reply) { (*later)(std::move(reply)); };
-    if (auto now = _agreement->serve_request(peer.id, request, give)) give(std::move(*now));
+    if (auto now = _agreement->serve_request(peer.id, request, give, later->progress())) give(std::move(*now));
     return net::Handled::deferred();
   }
   if (type == m::found_prepare || type == m::found_accept || type == m::found_fetch) {
