@@ -57,8 +57,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
      3c835a72), LLMS.yaml written, `ci.sh check` 0. Guards across slots: all eight `GuardedSlots` tests are red as they must be and
      the ten existing guard tests green (2026-12-15, build/slots-red.log). The code is
-     written (add37612, 2026-12-15), in the agreement and the facade, with the guide and CHANGELOG; its first build and run wait
-     for two cores (build/guards-run.log). `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` is expected to stay red
+     written (add37612, 2026-12-15), in the agreement and the facade, with the guide and CHANGELOG; its first build and run
+     started at 19:20Z (build/guards-run.log; each branch now builds in a remote tree of its own). `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` is expected to stay red
      until the coordinating session rules. Left: what the run shows; tests for a floor raised and for a guard changed between the checks
      and the commit, a check answered by a floor above its stamp, a slot moved under a check, guards over thousands in many
      slots; then the guard bound and the forget floor.
