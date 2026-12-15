@@ -45,9 +45,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
-  2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 8cd7d702): proven, develop merged in,
-     `ci.sh check` 0; the full gate is queued on a build machine (build/gate-standing.log). Next: the squash.
-     Then **a message too large to send, told at once** (Decisions), `feature/too-large` (worktree build/wt-toolarge, on the
+  2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions), `feature/too-large` (worktree build/wt-toolarge, on the
      standing 400; 61af253c): code, tests, CHANGELOG, docs/running.md and docs/upgrading.md written; the first build and
      the filtered run have cores since 19:14Z on 2026-12-15 (build/toolarge-run.log). Left: mend what that shows;
      run AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce and the AMove... tests on a copy without the check in

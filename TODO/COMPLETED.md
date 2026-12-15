@@ -4,6 +4,14 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A request a majority cannot read ends the change, in 0.16.0 (2026-12-15)
+
+One squash onto develop, f18ff64f, from feature/standing-400. A change whose prepare or accept a majority of its replicas refuse
+with 400 `invalid_request` ends once the attempt's answers are in, with their words, as a 413 already did; it was asked again
+until its deadline. The one rule is `agree::refused_by`. Docs: CHANGELOG, upgrading.md.
+
+Gate on a build machine, at 8cd7d702, whose code is what landed: build 0, dannan_tests 2356/2356, docs 0; ci.sh check 0.
+
 ## Progress frames that tell only of work that moved, in 0.16.0 (2026-12-15)
 
 One squash onto develop, 36488cac, from feature/progress-frames. A node reports a request to its caller (`call_progress`) only
