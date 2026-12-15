@@ -48,7 +48,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions),
      `feature/too-large` (worktree build/wt-toolarge; develop merged in, its code unchanged by that): code, tests, CHANGELOG,
      docs/running.md and docs/upgrading.md written; its first build and filtered run started at 19:19Z on 2026-12-15
-     (build/toolarge-run.log). Left: mend what that shows; two red checks, each built in that branch's remote tree: develop's
+     (build/toolarge-run.log). Left: mend what that shows; two red checks, building since 19:24Z on a second build machine, claim `red`
+     (build/red-toolarge-b.log, then build/red-toolarge-a.log; trees build/red/a and build/red/b, mine to delete after): develop's
      code with this branch's sim_nodes_test.cpp, where AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce must fail, and this
      branch without the check in `send_accept`, where the TooLarge tests of the bound must; LLMS.yaml (it names no outbound
      bound today); `ci.sh check`; the gate; the squash.
@@ -63,7 +64,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      come between the checks and the commit are written (b6a1f771) and came after that build: a guard changed, a snapshot read, both,
      a floor above the clock or at the largest stamp, a guarded slot moved, one out of reach, no stamp, an empty part.
      Left: what the runs show; develop merged in (the standing 400 reached this branch only in part, so expect conflicts);
-     guards over thousands in many slots; LLMS.yaml; then the guard bound and the forget floor.
+     case d (guards over thousands in many slots, the record no larger for them) and the bound's error, tests first;
+     then the forget floor.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -83,9 +85,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   refuses to decode more, so a higher one needs an advert. The maintainer was offered "only raise the count" and chose to drop
   all of it, without being told of FLUSHALL. Mimir asks that it not go back to them before the coordinating session answers.
 - **For discussion only:** Mimir's paper on large objects as leased piece lists (../mimir/build/designs/large-objects-discussion.md),
-  asked by the maintainer through Mimir; Dannan's critique went to Mimir and Dagda on 2026-12-15. Its view: nothing new is needed
-  here (the list is a register in the host's own space, its expiry a change, its completion a transaction). Nothing is built and
-  no plan changes for it unless the maintainer says so.
+  asked by the maintainer through Mimir; answered to Mimir and Dagda on 2026-12-15, all their questions closed. Dannan's view:
+  nothing new is needed here. The lease is a register in the host's own space, its expiry a change, its completion a transaction;
+  Dagda's entries keep the pieces. Nothing is built and no plan changes for it unless the maintainer says so.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
@@ -846,6 +848,9 @@ once they are on apt.
   again; told S, it stands, though an acceptor tells the floor after raising it, so an S there before cannot be told from its own.
   Reason: a guarded slot is only read here, so the one history to keep out is an earlier writer of the guard's name above S.
   One at S is seen with this transaction or not at all. Names that are written take their floor at the lock, as before.
+- **2026-12-15, where the guard bound is checked** (this session): `max_names` (4096) guards to a slot, as a peer's decode has
+  it, so a transaction may have that many in each of its parts. Checked beside the duplicate-guard check, in the one place
+  `change()` and the one place `transact()` pass through, so it throws before anything is sent. Not written yet.
 - **2026-12-15, guards across slots, as written** (this session): guards on the first part alone keep the commit's own round;
   with any elsewhere, every guard is checked in a round before it, the first part's too, so that there is one order of events
   to reason about. Guards alone write no record, as nothing would ever need to read it. A part of guards alone is left out of the
