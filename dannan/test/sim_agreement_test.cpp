@@ -3028,6 +3028,42 @@ TEST(Agreement, AKeepCompletedAfterItsAgreementHasGoneReachesNothingOfTheOwners)
   EXPECT_EQ(answered, 0u) << "a keep after the Agreement went answered the peer";
 }
 
+// A change tried again after its Agreement has gone reads nothing of the owner's: not the adverts, which are read from the
+// node's roster, and that went with the node.
+TEST(Agreement, ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts) {
+  World world(1);
+  Time time(world);
+  identity::NodeId self;
+  self.bytes[15] = 1;
+  identity::NodeId peer;
+  peer.bytes[15] = 2;
+  size_t read = 0;
+  auto agreement = std::make_unique<agree::Agreement>(
+      world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
+      [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+         std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
+      [](const identity::NodeId&, const std::string&) { return true; }, &time,
+      [&world](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); },
+      [](const std::string&, std::optional<net::Bytes>) {},
+      [&read](const std::string&) {
+        ++read;
+        return std::vector<std::pair<identity::NodeId, net::Bytes>>{};
+      });
+  agreement->serve("moved", "moved", std::make_shared<agree::MemoryStore>());
+  // The new set's other node never answers, so the transfer is tried again until its deadline.
+  std::optional<agree::Outcome> out;
+  agreement->transfer("moved", counter_slot, {self}, 0, {self, peer}, 1, 10'000ms, world.io.get_executor(),
+                      [&out](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return read >= 3 || out; }, 2'000'000));
+  ASSERT_FALSE(out) << out->why;
+
+  agreement.reset();
+  const auto read_before = read;
+  ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
+  EXPECT_FALSE(out->committed);
+  EXPECT_EQ(read, read_before) << "a try after the Agreement went read the owner's adverts";
+}
+
 // A seed replays exactly.
 TEST(Simulation, ASeedReplaysExactly) {
   const auto first = simulate(42, Mode::keep);

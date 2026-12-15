@@ -551,9 +551,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   std::atomic<uint64_t> runs{0};
   mutable contract::Mutex mutex;
   std::map<std::string, std::shared_ptr<Space>> spaces DANNAN_GUARDED_BY(mutex);
-  // Set as the owner goes: `call` reaches into the node, so no change still in flight
-  // may use it after. Held shared across each call, so the owner's end waits for one.
-  contract::SharedMutex lifetime;
+  // Set as the owner goes: `call`, `advertises` and `adverts` reach into the node, so no change still in flight
+  // may use them after. Held shared across each call, so the owner's end waits for one.
+  mutable contract::SharedMutex lifetime;
   bool closed DANNAN_GUARDED_BY(lifetime) = false;
 
   std::shared_ptr<Space> find(const std::string& name) const {
@@ -633,8 +633,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     const auto space = find(request.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
     // Only the owner's nodes vote or write (Lugh's review).
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     const auto refusal = [kind = request.kind, replied](std::string why) {
       if (kind == Request::Kind::prepare) return net::Message{replied, encode(PrepareAnswer{refusal_of(std::move(why)), {}, {}, {}, {}}), {}};
       if (kind == Request::Kind::seed) return net::Message{replied, encode(SeedAnswer{refusal_of(std::move(why))}), {}};
@@ -776,8 +775,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     progress.note();  // decoded
     const auto space = find(forward.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + forward.space);
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (forward.table != current_fingerprint()) {
       if (defer_unknown(from, forward.table, message, answer, again, progress)) return std::nullopt;
       return net::error_reply(409, "table_differs", "the sender's slot table (count or genesis set) differs from this node's");
@@ -925,8 +923,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (fetch.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(fetch.slot) + " is past this cluster's table");
     const auto space = find(fetch.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + fetch.space);
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     const auto refusal = [](std::string why) {
       return net::Message{m::agree_fetch_reply, encode(FetchAnswer{refusal_of(std::move(why)), false, 0, 0, {}}), {}};
     };
@@ -1085,7 +1082,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // After a commit: one notice per register it altered, to each replica of its set that asks for
   // the space's notices, this node included. Never retried, never waited on.
   void notify(const std::string& space, Slot slot, const Attempt& committed) {
-    if (committed.prepare().to || !adverts) return;
+    if (committed.prepare().to) return;
     const auto& names = committed.prepare().names;
     const auto& changed_at = committed.changed_at();
     const auto& previous = committed.previous_changed_at();
@@ -1095,8 +1092,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     // A read, or a decline, alters nothing, unless it chose what no notice told of.
     const bool alters = !committed.read_only() && !committed.declined_change();
     if (!alters && std::none_of(adopted.begin(), adopted.end(), [](uint8_t each) { return each != 0; })) return;
+    const auto published_by = published(Agreement::notice_advert(space));
+    if (!published_by) return;
     std::vector<std::pair<identity::NodeId, bool>> asking;
-    for (const auto& [node, value] : adverts(Agreement::notice_advert(space)))
+    for (const auto& [node, value] : *published_by)
       if (committed.prepare().set.contains(node)) asking.emplace_back(node, !value.empty() && value[0] >= notice_advert_fields);
     if (asking.empty()) return;
     const auto bound = notice_inline.load(std::memory_order_relaxed);
@@ -1158,8 +1157,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (notice.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(notice.slot) + " is past this cluster's table");
     const auto space = find(notice.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + notice.space);
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (space->options.on_committed) {
       if (space->entropy && !notice.repair) space->entropy->told(notice);
       const auto at = space->options.executor ? space->options.executor : space->executor;
@@ -1185,8 +1183,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (request.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(request.slot) + " is past this cluster's table");
     const auto space = find(request.space);
     if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
-    if (from != self && !advertises(from, space->capability))
-      return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
     if (request.table != current_fingerprint()) {
       if (defer_unknown(from, request.table, message, answer, again)) return std::nullopt;
       return refused("the sender's slot table (count or genesis set) differs from this node's");
@@ -1220,6 +1217,19 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     return std::nullopt;
   }
 
+  // Every node's advert `key`, by node. None without adverts, and none once the owner has gone.
+  std::optional<std::vector<std::pair<identity::NodeId, net::Bytes>>> published(const std::string& key) const {
+    contract::ReadLock lock(lifetime);
+    if (closed || !adverts) return std::nullopt;
+    return adverts(key);
+  }
+
+  // Whether `node` advertises `capability`: nobody does once the owner has gone.
+  bool capable(const identity::NodeId& node, const std::string& capability) const {
+    contract::ReadLock lock(lifetime);
+    return !closed && advertises(node, capability);
+  }
+
   // Whether this node asks for `space`'s notices, in its advert.
   void advertise_notices(const std::string& space, bool on) {
     contract::Lock lock(publishing);
@@ -1241,9 +1251,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // Whether `node`'s acceptors of `space` tag fetched pieces with summaries: this node's own do.
   bool summaries_served(const std::string& space, const identity::NodeId& node) const {
     if (node == self) return true;
-    if (!adverts) return false;
-    const auto published = adverts(Agreement::summaries_advert(space));
-    return std::any_of(published.begin(), published.end(), [&](const auto& each) { return each.first == node; });
+    const auto published_by = published(Agreement::summaries_advert(space));
+    return published_by && std::any_of(published_by->begin(), published_by->end(), [&](const auto& each) { return each.first == node; });
   }
 
   // Whether every node of `set` says its acceptors of `space` check guards. Without adverts nothing can
@@ -1254,9 +1263,10 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   bool stamps_served(const std::string& space, const std::vector<identity::NodeId>& nodes) const { return all_publish(Agreement::stamps_advert(space), nodes); }
 
   bool all_publish(const std::string& advert, const std::vector<identity::NodeId>& nodes) const {
-    if (!adverts) return false;
+    const auto published_by = published(advert);
+    if (!published_by) return false;
     std::set<identity::NodeId> publishing_nodes;
-    for (const auto& [node, value] : adverts(advert)) publishing_nodes.insert(node);
+    for (const auto& [node, value] : *published_by) publishing_nodes.insert(node);
     return std::all_of(nodes.begin(), nodes.end(), [&](const identity::NodeId& node) { return publishing_nodes.contains(node); });
   }
 };
@@ -2124,8 +2134,10 @@ void Agreement::unserve(const std::string& space) {
 
 std::vector<identity::NodeId> Agreement::hint(const std::string& space, Slot slot) const {
   std::vector<identity::NodeId> out;
-  if (!_core->adverts || slot >= _core->table.slots) return out;
-  for (const auto& [node, bitmap] : _core->adverts(slot_advert(space)))
+  if (slot >= _core->table.slots) return out;
+  const auto published_by = _core->published(slot_advert(space));
+  if (!published_by) return out;
+  for (const auto& [node, bitmap] : *published_by)
     if (slot / 8 < bitmap.size() && ((bitmap[slot / 8] >> (slot % 8)) & 1u)) out.push_back(node);
   std::sort(out.begin(), out.end());
   return out;
@@ -2794,8 +2806,8 @@ struct SlotPager : std::enable_shared_from_this<SlotPager<Core>> {
     pager->executor = std::move(executor);
     pager->done = std::move(done);
     // Where to look first: the nodes whose advert says they serve the slot, then the genesis set.
-    if (pager->core->adverts)
-      for (const auto& [node, bitmap] : pager->core->adverts(Agreement::slot_advert(pager->space)))
+    if (const auto published_by = pager->core->published(Agreement::slot_advert(pager->space)))
+      for (const auto& [node, bitmap] : *published_by)
         if (slot / 8 < bitmap.size() && ((bitmap[slot / 8] >> (slot % 8)) & 1u)) pager->peers.push_back(node);
     for (const auto& node : pager->core->current_genesis().nodes)
       if (std::find(pager->peers.begin(), pager->peers.end(), node) == pager->peers.end()) pager->peers.push_back(node);
@@ -2960,8 +2972,9 @@ struct Agreement::Recovery : std::enable_shared_from_this<Recovery> {
     const auto& genesis = core->current_genesis().nodes;
     if (std::any_of(genesis.begin(), genesis.end(), [this](const auto& node) { return node != core->self; })) return false;
     if (!core->adverts) return true;
-    const auto serving = core->adverts(Agreement::slot_advert(space));
-    return std::all_of(serving.begin(), serving.end(), [this](const auto& each) { return each.first == core->self; });
+    // None: the node is stopping, which tells nothing of the others.
+    const auto serving = core->published(Agreement::slot_advert(space));
+    return serving && std::all_of(serving->begin(), serving->end(), [this](const auto& each) { return each.first == core->self; });
   }
 
   bool stopped() const {

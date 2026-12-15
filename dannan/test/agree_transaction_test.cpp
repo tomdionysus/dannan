@@ -1639,13 +1639,18 @@ TEST(Snapshots, ACommitIsAboveWhatItsFunctionReadAfter) {
       return made;
     };
   };
-  const auto [above, first] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5'000'000));
-  EXPECT_TRUE(above.committed) << above.why;
-  EXPECT_GT(above.commit_stamp, 5'000'000u);
   // One already behind its clock costs nothing.
-  const auto [now, second] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5));
+  const auto [now, first] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5));
   EXPECT_TRUE(now.committed) << now.why;
   EXPECT_LE(now.commit_stamp, t.clock);
+  const auto [above, second] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5'000'000));
+  EXPECT_TRUE(above.committed) << above.why;
+  EXPECT_GT(above.commit_stamp, 5'000'000u);
+  // And the next on the same names is above that one, though its own clock is behind it and it names no such stamp.
+  const auto [later, next] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5));
+  EXPECT_TRUE(later.committed) << later.why;
+  EXPECT_LT(t.clock, above.commit_stamp);
+  EXPECT_GT(later.commit_stamp, above.commit_stamp);
   const auto [never, third] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(~0ull));
   EXPECT_FALSE(never.committed);
   EXPECT_FALSE(never.unknown);
