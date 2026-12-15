@@ -50,21 +50,33 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (squashed from `feature/notice-fields`, gate 2329/2329 and the docs); **the admin stream and route bounds and the
   core's 408** (f4550260, squashed from `feature/admin-stream-bounds`, gate 2339/2339 and the docs; the admin-api.md
   wording sent with the counts). Counts sent to the coordinating session.
-- **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
-  finish before its deadline on a Pi without tsan, and the times; which live systems reach it). Found so far: Mimir's
-  value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
-  Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
+- **Only 0.16.0 is worked on (the maintainer, 2026-12-15: "Focus entirely on the next version. No other tasks. Get it
+  built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
+  0.17.0 item.
 - **Next, in order:**
   1. **In progress on `feature/class-waits-fifo` (worktree build/wt-develop): ClassWaits FIFO** (Decisions
      2026-12-15). Code, docs and seven tests are committed (e7ffc85a). Filter run, 2026-12-15: 39/39 with the change;
      with no holding (build/red-fifo-a) the three ClassWaits tests, the try and the retry fail, as they should.
      `ci.sh check` is 0. Left:
-     1. build/red-fifo-b again (its first run did not compile, so its results were red-fifo-a's binary): the control
-        test and the own-share test must fail;
+     1. (Done, 2026-12-15.) build/red-fifo-b, class-blind: the control test and the own-share test fail, and so does
+        the retry test. ClassWaits' own class-order test hangs there rather than fails, as no class is closed to it.
      2. the gate; squash onto develop; COMPLETED.md;
      3. send the develop id and counts to the coordinating session, who relays it to Dagda (it drops OrderedWaits at
         its 0.16 repin).
-     Then the option A progress frames and the standing 400 (Decisions).
+     Then the option A progress frames (started on `feature/progress-frames`, worktree build/wt-progress) and the
+     standing 400 (Decisions).
+     Progress frames, the design so far (only read for, nothing written yet):
+     - one counter per held request, made by `Session`, carried by `net::Reply` and `net::Answer`, so a handler notes
+       each step it finishes; `Session::progress_tick` names only requests whose counter moved since the last report,
+       and those whose reply is queued while the session's writes advance (a reply behind a transfer is still told);
+     - `AcceptorStore::keep` gains an overload taking the progress, whose default calls the present keep, so Dagda's and
+       Mimir's stores still build; `Agreement::serve_request` and `decode_request` pass it on (bytes decoded, store
+       writes done). node.cpp's agree branch hands it over from the Answer;
+     - a handler that notes nothing is cut at its caller's round, as on 0.15; documented;
+     - to settle when written: `answer_work` (unreleased) has no purpose once only movement is told, and would cut work
+       that does move at 60 s. Recommended: remove it, and turn its test into the blocked-keep test;
+     - tests that rely on a held request being told, to be changed with it: net_session_test.cpp 1404, 1437, 1511, 1566
+       and net_client_test.cpp 503, 829.
   2. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
