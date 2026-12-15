@@ -120,6 +120,14 @@ struct Outside {
     };
   }
   size_t reached(size_t at, Kind kind) const { return static_cast<size_t>(std::count(steps.begin(), steps.end(), std::pair(at, kind))); }
+  // What the outcome tells of the one step of `kind` made in `slot`.
+  static ForwardedStep told(const TxnOutcome& out, Kind kind, Slot slot) {
+    std::vector<ForwardedStep> found;
+    std::copy_if(out.forwarded.begin(), out.forwarded.end(), std::back_inserter(found),
+                 [&](const ForwardedStep& one) { return one.kind == kind && one.slot == slot; });
+    EXPECT_EQ(found.size(), 1u) << "kind " << static_cast<int>(kind) << " in slot " << slot;
+    return found.empty() ? ForwardedStep{} : found.front();
+  }
   void expect_swapped() {
     EXPECT_EQ(get(0, bytes("a")), bytes("2"));
     EXPECT_EQ(get(1, bytes("b")), bytes("1"));
@@ -222,6 +230,77 @@ TEST(ForwardedTransact, AMemberThatRefusesIsPassedForTheNext) {
   EXPECT_EQ(resolved, "");
   EXPECT_EQ(o.reached(2, Kind::commit), 1u);
   o.expect_swapped();
+}
+
+// Every step the answer rests on names the member that made it; with none passed over, nobody is told as passed.
+TEST(ForwardedTransact, TheOutcomeNamesTheMemberThatMadeEachStep) {
+  Outside o;
+  const auto [out, resolved] = o.swap();
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(Outside::told(out, Kind::lock, 0).member, o.sets[0].nodes[0]);
+  EXPECT_EQ(Outside::told(out, Kind::lock, 1).member, o.sets[1].nodes[0]);
+  EXPECT_EQ(Outside::told(out, Kind::commit, 0).member, o.sets[0].nodes[0]);
+  for (const auto& one : out.forwarded) EXPECT_TRUE(one.passed.empty()) << static_cast<int>(one.kind);
+}
+
+// One that refused did not make the step, and one that went silent may have: the outcome tells them apart, and who made it.
+TEST(ForwardedTransact, TheOutcomeNamesTheMembersPassedOver) {
+  {
+    Outside o;
+    o.cluster.refused = [](size_t to, net::MessageType type) -> std::optional<net::Message> {
+      if (type == net::message::agree_step && to == 4) return net::error_reply(501, "not_implemented", "no route for message type 36");
+      return std::nullopt;
+    };
+    const auto [out, resolved] = o.swap();
+    ASSERT_TRUE(out.committed) << out.why;
+    const auto lock = Outside::told(out, Kind::lock, 1);
+    EXPECT_EQ(lock.member, o.cluster.id(5));
+    ASSERT_EQ(lock.passed.size(), 1u);
+    EXPECT_EQ(lock.passed[0].member, o.cluster.id(4));
+    EXPECT_FALSE(lock.passed[0].unknown);
+    EXPECT_NE(lock.passed[0].why.find("no route for message type 36"), std::string::npos) << lock.passed[0].why;
+  }
+  Outside o;
+  o.silent_after(Kind::commit, 1);
+  const auto [out, resolved] = o.swap();
+  ASSERT_TRUE(out.committed) << out.why;
+  const auto commit = Outside::told(out, Kind::commit, 0);
+  EXPECT_EQ(commit.member, o.cluster.id(2));
+  ASSERT_EQ(commit.passed.size(), 1u);
+  EXPECT_EQ(commit.passed[0].member, o.cluster.id(1));
+  EXPECT_TRUE(commit.passed[0].unknown);
+  EXPECT_FALSE(commit.passed[0].why.empty());
+}
+
+// A lock that no member answered names the silent one and nobody as its maker.
+TEST(ForwardedTransact, AStepNoMemberAnsweredNamesNoMaker) {
+  Outside o;
+  o.silent_after(Kind::lock, 4);
+  const auto [out, resolved] = o.swap();
+  EXPECT_FALSE(out.committed);
+  const auto lock = Outside::told(out, Kind::lock, 1);
+  EXPECT_FALSE(lock.member);
+  ASSERT_EQ(lock.passed.size(), 1u);
+  EXPECT_EQ(lock.passed[0].member, o.cluster.id(4));
+  EXPECT_TRUE(lock.passed[0].unknown);
+}
+
+// A step this node makes itself, as a member, is not a forwarded one: only the other slot's are told.
+TEST(ForwardedTransact, AStepMadeHereIsNotToldAsForwarded) {
+  Outside o;
+  std::optional<TxnOutcome> out;
+  o.cluster.agreement(1).transact(
+      Cluster::space, {o.part(0, {bytes("a")}), o.part(1, {bytes("b")})}, {[&o] { return ++o.clock; }, 60'000},
+      [](const auto& current) {
+        TxnChanged made;
+        made.values = {{current[1][0]}, {current[0][0]}};
+        return made;
+      },
+      20000ms, o.world.io.get_executor(), [&](TxnOutcome told) { out = std::move(told); }, [](std::string) {});
+  o.world.run_until([&] { return out.has_value(); }, 16'000'000);
+  ASSERT_TRUE(out && out->committed);
+  ASSERT_FALSE(out->forwarded.empty());
+  for (const auto& one : out->forwarded) EXPECT_EQ(one.slot, 1u);
 }
 
 // No member of one part's set makes steps (all are of 0.15): nothing is written, and the caller is told which part.

@@ -1294,11 +1294,16 @@ TEST(Registers, ATransactionFromOutsideTheSetIsMadeByItsMembers) {
   EXPECT_EQ(old.serving->nodes, f.cluster.ids({2, 3, 4}));
   EXPECT_NE(old.why.find("no member of it answered"), std::string::npos) << old.why;
   EXPECT_FALSE(found);
+  ASSERT_FALSE(old.forwarded.empty());
+  EXPECT_FALSE(old.forwarded[0].member);
+  EXPECT_EQ(old.forwarded[0].passed.size(), 3u);
   EXPECT_EQ(f.read_at(3), reply("before"));
 
   f.cluster.refused = {};
   const auto out = ran(f.world, transact);
   ASSERT_TRUE(out.committed) << out.why;
+  ASSERT_FALSE(out.forwarded.empty());
+  for (const auto& one : out.forwarded) EXPECT_TRUE(one.member);
   EXPECT_EQ(found, reply("before"));
   for (size_t member_at : {2, 3, 4}) EXPECT_EQ(f.forwards_answered_by(member_at), 0u);
   EXPECT_EQ(f.read_at(3), reply("after"));

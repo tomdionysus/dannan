@@ -526,6 +526,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     out.unknown = txn.unknown;
     out.guard_failed = txn.guard_failed;
     out.guard_held = txn.guard_held;
+    out.forwarded = std::move(txn.forwarded);
     // Told part by part; given back in the caller's order.
     if (!txn.guard_values.empty()) {
       std::vector<size_t> begins;

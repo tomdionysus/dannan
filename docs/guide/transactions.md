@@ -89,6 +89,11 @@ turn:
 - A commit with guards that a later member refuses for its guards, once one was silent, is told `unknown`: the silent one may
   have committed while they held.
 
+dannan::agree::TxnOutcome::forwarded, and dannan::agree::Outcome::forwarded from the facade, list those steps: the slot, the
+member that made each, and the members passed over before it, each with why and whether it may have made the step all the
+same (`unknown`). A step that this node makes itself is not in the list, nor are those that resolve the transaction after
+its answer.
+
 A facade needs a clock to transact: dannan::agree::TxnClock, made of the node's hybrid clock and a lifetime in
 its stamps. The new values together are bounded by one value's size, and a transaction by
 dannan::agree::max_txn_parts slots.
