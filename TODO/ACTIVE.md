@@ -617,7 +617,7 @@ once they are on apt.
   while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
   `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
   below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
-  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), written and never built: `SlotState::stamp_floor`;
+  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), written, its docs too (guide, upgrading, changelog), the first build running: `SlotState::stamp_floor`;
   `raise_stamp` on Prepare and Accept (optional; 0 asks alone); `stamp_floor` on both answers, only when asked, as a 0.15.0
   node refuses trailing bytes; `Attempt::raise_stamp()` and `stamp_floor()`; tests AgreementStampFloor.* and two in
   AgreementWire. The accept's answer is what a lock relies on: an accept that raised the floor and a later one share an
