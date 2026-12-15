@@ -2234,7 +2234,23 @@ TEST(StandingRefusal, APreparesLateRefusalSaysNothingOfTheAccept) {
   EXPECT_TRUE(proposing.out->unknown);
 }
 
-// Nor with the other two lost: they may answer the next attempt.
+// Nor does it count against the accept: one accept refused and two lost leave a majority that may yet take the next
+// attempt, which a late refusal added to the one would not.
+TEST(StandingRefusal, APreparesLateRefusalIsNotCountedWithTheAccepts) {
+  Proposing proposing(300000ms);
+  proposing.promise();
+  ASSERT_EQ(proposing.count(net::message::agree_accept), 3u);
+  ASSERT_EQ(proposing.asked[2].to, proposing.asked[5].to);
+  proposing.refuse(2, unreadable());
+  proposing.refuse(3, unreadable());
+  proposing.refuse(4, Unanswered{"the connection was cut"});
+  proposing.refuse(5, Unanswered{"the connection was cut"});
+  ASSERT_FALSE(proposing.out) << proposing.out->why;
+  proposing.wake();
+  EXPECT_EQ(proposing.count(net::message::agree_prepare), 6u);
+}
+
+// One replica's refusal with the other two lost: they may answer the next attempt.
 TEST(StandingRefusal, AMinorityThatCannotReadItBesideLostAnswersIsRetried) {
   Proposing proposing(300000ms);
   proposing.refuse(0, unreadable());
