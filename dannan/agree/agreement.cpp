@@ -824,9 +824,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                                       fetched->past};
                                   if (fetch.summaries) piece.summary = fetched->summary;
                                   answer(net::Message{m::agree_fetch_reply, encode(piece), {}});
-                                  const auto served = weak.lock();
-                                  const auto owner = core.lock();
-                                  if (served && owner && wanted < end) owner->keep_fetched(served, from, fetch, std::move(*fetched), total);
+                                  const auto keeping = weak.lock();
+                                  const auto keeper = core.lock();
+                                  if (keeping && keeper && wanted < end) keeper->keep_fetched(keeping, from, fetch, std::move(*fetched), total);
                                   done();
                                 });
          },
