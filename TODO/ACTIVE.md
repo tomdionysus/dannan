@@ -46,37 +46,21 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   2297/2297), which ends the 64 MiB stall; finding (c), the write-idle test over a memory link (2480f1dd, gate
   2297/2297); **B, the applied window's release, batch and grouped format and the done guarantee** (squashed from
   `feature/applied-window`, gate 2322/2322 and the docs); **C, a transaction's function never run after done or its facade's end**
-  (squashed from `feature/fn-lifetime`, gate 2325/2325 and the docs). Counts sent to the coordinating session.
-- **Waiting on the coordinating session:** its answer on the red-form finding (two of B's named breaks are covered by
+  (squashed from `feature/fn-lifetime`, gate 2325/2325 and the docs); **the notice fields and the orphan notice**
+  (squashed from `feature/notice-fields`, gate 2329/2329 and the docs). Counts sent to the coordinating session.
+- **Waiting on the coordinating session:** its word on the notice fields' readings (the count per resolving commit;
+  the fields only to a node advertising 2), built on as sent; its answer on the red-form finding (two of B's named breaks are covered by
   a second guard; shown by removing both, or at the level where one stands alone).
 - **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
   finish before its deadline on a Pi without tsan, and the times; which live systems reach it). Found so far: Mimir's
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. **In progress on `feature/notice-fields` (from develop fc4f6da3; nothing written yet): the orphan notice and
-     the transaction notice fields, in one squash.** Worked out, tests first:
-     - Orphan: Attempt (caspaxos.h/.cpp) gains `adopted()`, per name 1 where the base's changed_at (non-zero) is
-       held by fewer than `_prepare.set.majority()` of the promisers' answers (`_per_name[i]`, from set members),
-       computed in `gather()` (plain and value-less, not a transfer). Agreement's `Core::notify` (agreement.cpp,
-       about line 1060; one caller, `succeed()`) no longer returns early for `read_only()` or `declined_change()`
-       where any name is adopted, and for an adopted name sends even when changed_at == previous, with
-       `previous` empty. The case today: a retry committing its own earlier minority accept (`earlier()` in)
-       sends no notice at all.
-     - Resolution: Attempt notes each name's base intent id (decode_intent on a base value that `is_intent`, ids
-       only, never the kept bytes), in `change_bases()` and `fast()`. A name whose base held txn X's intent and
-       whose new value is not X's intent is resolved: its notice carries `resolved_txn` (TxnId) and
-       `resolved_count`, the count of this commit's names resolving X. Abort resolutions count too.
-     - Wire: notice flag bit 8 with the id (40 bytes) and a u32 count after the value. A rolling upgrade is safe:
-       a 0.16.0 node advertises `notice_advert` as Bytes{2} (was {1}, `advertise_notices`, agreement.cpp about
-       line 1164), and the sender adds the fields only for receivers whose advert value is 2 or more.
-     - Docs: Notice in agreement.h (previous empty on a held name: adopted, so apply if newer, as a repair; the
-       fields are best effort, so a receiver holding parts falls back to `txn_state()` under a deadline),
-       CHANGELOG, upgrading.md, and the guide on notices.
-     - Tests, in agree_transaction_test.cpp beside `Transact.NoNoticeIsSentForTheRecord` (the fixture `Txn`,
-       `cluster.options_for` sets on_committed): resolution notices for a committed transaction (count 2 and 1)
-       and for an aborted one; lock notices and plain sets carry none; the old-advert gating; the orphan, where a
-       late minority accept is adopted by a strict read and the notice reaches every subscriber.
+  1. **A finding to work (2026-12-15, seen once in the notice fields' first gate run, not since):**
+     `Session.ACancelCrossingTheLastReplyMeetsNoClosedReader` (net_session_test.cpp:694) timed out at 10 s with the
+     acceptor still open and its linger never armed. Read so far: the held notice write's completion settles, writes
+     the queued cancel and settles again, which arms the linger; no gap found by reading. To find the mechanism and
+     force it red, as its own step; never by reruns.
   2. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
   3. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
@@ -622,6 +606,11 @@ once they are on apt.
 
 ## Decisions
 
+- **A value adopted unseen is told as a repair; the transaction fields go only to nodes advertising notices as 2**
+  (2026-12-15, the notice fields; readings sent to the coordinating session, built on as sent). A quorum cannot tell an
+  orphan from a committed value it met once, so the notice must be harmless when the receiver holds it: a repair is
+  applied only if newer, and a 0.15 receiver already handles one. `resolved_count` is per resolving commit, which is
+  one slot's part. Gating by advert keeps a rolling upgrade safe, as the decoder refuses unknown flags.
 - **A build machine's tree is synced by checksum, never with -a's times** (2026-12-15, C). `rsync -a` gives a changed
   file its source's older time, so after a red tree's newer copy ninja kept the red object and the gate ran a stale
   binary (C's copy test failed twice that way, green once forced to rebuild). The gate scripts now use `-rlpz
