@@ -65,37 +65,26 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
         its 0.16 repin).
      Then the option A progress frames (started on `feature/progress-frames`, worktree build/wt-progress) and the
      standing 400 (Decisions).
-     Progress frames: what stands on `feature/progress-frames` (48773f8c, never compiled, no test or doc yet):
-     `net::Progress` (session.h: note(), count(), copies count together), carried by `Reply` and `Answer::progress()`;
-     `Session::progress_tick` names only a request whose count rose since it was last told, or whose reply is queued
-     while the session writes; `AcceptorStore::keep`'s overload with the progress, whose default calls the old keep;
-     `Agreement::serve_request`'s trailing `progress`, noted once decoded and once loaded; and the forwarded operation:
-     `Session::call`'s and `CallWatch`'s `moving`, `Agreement::Call`'s `net::Progress moving` after `silence`, then
-     `Core::send`, `Run::moving`, `Guarded::moving`, `any_change_on`, `guarded_on`, `forget_on`, `Registers::served`.
-     A member that moves nothing for a round is passed for the next, which is right.
+     Progress frames: what stands on `feature/progress-frames` (67cccd46, `tools/ci.sh check` passes, never compiled):
+     the code, the forwarded operation included (`net::Progress`, `Answer::progress()`, the store's keep overload,
+     `Agreement::Call`'s `moving`, `CallWatch::moving`); `answer_work` gone from the code, the settings, the tests and the
+     docs; the sim transport and its store report only what moved; upgrading.md, config.md and the CHANGELOG say so.
+     Tests changed to the design: net_session_test.cpp (ARequestThatMovesIsReportedToItsCaller,
+     AHandlerThatNotesNothingIsNotReported, AStepNotedAfterTheAnswerOrTheSessionIsHarmless), net_client_test.cpp
+     (ACallHeldByAPeerWhoseWorkMovesIsNotCut; the lane deadline tests now run with reports on), sim_nodes_test.cpp (a noting,
+     a silent and a blocked keep). node_test.cpp's AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting; the
+     late-note test stands in its place.
      Left, in order:
-     - founding.cpp's three `ports.call(...)` (513, 614, 890) take `{}` after the silence argument;
-     - the `Agreement::Call` lambdas in tests take `net::Progress` after `silence`: agree_registers_test.cpp 87, 1639,
-       2210; fixtures/sim/agreement.h 403; sim_agreement_test.cpp 2641, 2937, 3003; sim_founding_test.cpp 309;
-     - check whether `serve_fetch` and `serve_names` need the progress (a store's load that outlasts a round);
-     - the sim transport (fixtures/sim/nodes.h 330-373): `serve` gives its `net::Reply` a `Progress::counted()` and its
-       tick calls `progress()` only when the count rose; a placed call notes `watch.moving` where `last` is set;
-       `SimTransport::call` must hand `CallWatch::moving` on;
+     - compile it and run `Session.*:Client.*:SimNodes.*:Registers.*:*Founding*:NodeSettings*` (`build/progress-run.sh <ip>
+       <label> '<filter>'`, its own tree on the machine), waiting in the queue as claim `progress`;
+     - see the new tests red: the session telling every held request, and a keep whose notes are not passed on;
+     - `serve_fetch` (agreement.cpp 891 at the older tree) and `serve_names` (1113): whether a store's load that outlasts a
+       round needs the progress;
+     - a large forwarded compare-and-set over a slow noting keep is made by the first member asked, beside
+       agree_registers_test.cpp's forwarding tests (849-1060);
+     - the 64 MiB test on hosted TSan, once;
      - `MemoryStore` and the sim's store: the old keep is enough unless a test needs the new one;
-     - the tests, each red first: a slow keep that notes its steps commits in one attempt; a keep that blocks and notes
-       nothing ends the round at the no-progress bound though its connection lives; a large forwarded compare-and-set is
-       made by the first member; the report's size and rate are bounded. Then the 64 MiB test on hosted TSan, once;
-     - the docs (config.md, upgrading.md, CHANGELOG, agreement.h): a handler that notes nothing, or a request still
-       queued in the scheduler, is cut at its caller's round, as on 0.15;
-     - remove `answer_work` (Decisions): net/session.h (SessionLimits, SessionOptions, comments), net/client.cpp 1290,
-       net/server.cpp 268, net/transport.h 50, node.cpp 634-637 and 932, config/node_settings.cpp 127 and 217,
-       config_node_settings_test.cpp 98 and 331-333, net_session_test.cpp's Pair argument (116, 157 and its callers 275,
-       308, 671, 731, 788), sim nodes.h 353-361, sim_nodes_test.cpp 574-651, docs/config.md 119, docs/upgrading.md 43-51,
-       CHANGELOG 165-175. Its three tests become: a blocked keep that notes nothing is cut at each round (many attempts in
-       20 s); a slow keep that notes its steps commits in one attempt (AnAcceptorStillKeepingIsNotCountedSilent, its store
-       noting); node_test.cpp 2783 tests a setting that no longer exists, and is replaced, not merely dropped;
-     - tests that rely on a held request being told, to be changed with it: net_session_test.cpp 1404, 1437, 1511, 1566
-       and net_client_test.cpp 503, 829.
+     - then its full gate, and the squash onto develop.
   2. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
