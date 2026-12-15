@@ -679,7 +679,7 @@ TEST(GuardedSlots, AStampFloorAboveTheClockInAGuardedSlotIsCommittedAbove) {
     if (writes) parts.push_back(g.part(0, {bytes("k")}));
     parts.push_back(g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}}));
     // Without a name written, a second guarded slot: the checks are the whole transaction.
-    if (!writes) parts.push_back(g.part(2, {}, {Guard{bytes("never"), 0}}));
+    if (!writes) parts.push_back(g.part(2, {}, {Guard{bytes("never"), Ballot{}}}));
     const auto out = g.run(std::move(parts));
     ASSERT_TRUE(out.committed) << out.why;
     EXPECT_GT(out.commit_stamp, 9000u);
@@ -881,7 +881,28 @@ TEST(GuardedSlots, OfTwoThatGuardEachOthersWritesExactlyOneCommits) {
   EXPECT_EQ(g.get_at(1, bytes("b")).values.at(0), bytes(second->committed ? "b1" : "b0"));
 }
 
+// The same with both names in one slot, where a guard is otherwise checked in the commit's own accept.
+TEST(GuardedSlots, OfTwoInOneSlotThatGuardEachOthersWritesExactlyOneCommits) {
+  GuardedSlots g;
+  const auto a = g.set(0, bytes("a"), bytes("a0"));
+  const auto b = g.set(0, bytes("b"), bytes("b0"));
+  std::optional<TxnOutcome> first, second;
+  size_t settled = 0;
+  g.begin(
+      0, {g.part(0, {bytes("a")}, {Guard{bytes("b"), b.changed_at.at(0)}})}, "a1", [&](TxnOutcome o) { first = std::move(o); },
+      [&](std::string) { ++settled; });
+  g.begin(
+      1, {g.part(0, {bytes("b")}, {Guard{bytes("a"), a.changed_at.at(0)}})}, "b1", [&](TxnOutcome o) { second = std::move(o); },
+      [&](std::string) { ++settled; });
+  g.world.run_until([&] { return first && second && settled == 2; }, 20'000'000);
+  ASSERT_TRUE(first && second);
+  EXPECT_NE(first->committed, second->committed) << first->why << " / " << second->why;
+  EXPECT_EQ(g.get(bytes("a")).values.at(0), bytes(first->committed ? "a1" : "a0"));
+  EXPECT_EQ(g.get(bytes("b")).values.at(0), bytes(second->committed ? "b1" : "b0"));
+}
+
 // A dead coordinator's intent fails no guard for ever: past its expiry it is aborted, and the guard judged on what is left.
+// This one is in 0.15's form, which does not say what it was laid over, so it does fail the guard once.
 TEST(GuardedSlots, AnOrphansIntentOnAGuardIsAbortedAndTheGuardJudgedAgain) {
   GuardedSlots g;
   const auto read = g.set(0, bytes("g"), bytes("one"));
