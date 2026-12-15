@@ -106,6 +106,14 @@ Ballot highest_of(const Held& held, size_t names) {
   return highest;
 }
 
+// Raises the floor kept, where the request asks, and answers with what it then is.
+template <typename Request>
+std::optional<uint64_t> raise_floor(const Request& request, SlotState& keep) {
+  if (!request.raise_stamp) return std::nullopt;
+  keep.stamp_floor = std::max(keep.stamp_floor, *request.raise_stamp);
+  return keep.stamp_floor;
+}
+
 }  // namespace
 
 PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& from, const Prepare& request, const Held& held, const ReplicaSet& genesis) {
@@ -169,6 +177,7 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
       out.answer.guards.push_back(GuardState{state.accepted, state.changed_at, holds_value(state), state.value && is_intent(*state.value)});
     }
   }
+  out.answer.stamp_floor = raise_floor(request, keep.slot);
   out.keep = std::move(keep);
   return out;
 }
@@ -200,8 +209,11 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
   const bool recorded = request.to ? held.slot.served == request.to : held.slot.served == request.set;
   if (names > 0 && recorded &&
       std::all_of(held.states.begin(), held.states.begin() + static_cast<std::ptrdiff_t>(names),
-                  [&request](const AcceptorState& state) { return state.accepted == request.ballot; }))
+                  [&request](const AcceptorState& state) { return state.accepted == request.ballot; })) {
+    // The floor was raised when it was taken; it may have risen since.
+    if (request.raise_stamp) out.answer.stamp_floor = held.slot.stamp_floor;
     return out;
+  }
   // After the resend above: a promise given since refuses no accept already taken.
   // A guard promised above the ballot: a change of its name has been prepared since this change's
   // prepare read it, and may commit first.
@@ -308,6 +320,7 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     keep.slot.served = request.set;
     keep.slot.pending_from.reset();
   }
+  out.answer.stamp_floor = raise_floor(request, keep.slot);
   out.keep = std::move(keep);
   return out;
 }
@@ -706,6 +719,7 @@ std::optional<Accept> Attempt::on_prepare(const identity::NodeId& from, const Pr
   }
   _promised.push_back(from);
   _answers.push_back(answer);
+  _stamp_floor = std::max(_stamp_floor, answer.stamp_floor.value_or(0));
   if (!enough(_promised)) return std::nullopt;
   if (!_guards.empty() && guards_broken()) return std::nullopt;
   auto accept = _prepare.to ? transfer_accept() : plain_accept();
@@ -722,6 +736,13 @@ void Attempt::guard(std::vector<Guard> guards) {
   _prepare.guards.clear();
   for (const auto& each : guards) _prepare.guards.push_back(each.name);
   _guards = std::move(guards);
+}
+
+void Attempt::raise_stamp(uint64_t stamp) {
+  if (!_heard.empty()) throw std::invalid_argument("the stamp floor is raised from before the first answer");
+  _prepare.raise_stamp = stamp;
+  // The fast path has its accept already.
+  if (_accept) _accept->raise_stamp = stamp;
 }
 
 bool Attempt::guards_broken() {
@@ -754,6 +775,8 @@ bool Attempt::guards_broken() {
 Accept Attempt::accepting(Accept accept) {
   // A plain change's accept carries its guards' names, for each acceptor to check their promises.
   if (!_prepare.to) accept.guards = _prepare.guards;
+  // The highest floor any promiser holds, so a transfer's goes to every node of the new set.
+  if (_prepare.raise_stamp) accept.raise_stamp = std::max(*_prepare.raise_stamp, _stamp_floor);
   _accept = accept;
   _phase = Phase::accepting;
   _heard.clear();
@@ -1110,6 +1133,7 @@ std::optional<Accept> Attempt::on_accept(const identity::NodeId& from, const Acc
   // Committed, it still records who else accepted: the evidence names them all.
   if (_phase == Phase::committed && !answer.refused && answer.need_whole.empty() && counted(from)) {
     _accepted.push_back(from);
+    _stamp_floor = std::max(_stamp_floor, answer.stamp_floor.value_or(0));
     return std::nullopt;
   }
   // A joining node may ask for a value whole after the move has committed without it: it is sent it
@@ -1149,6 +1173,7 @@ std::optional<Accept> Attempt::on_accept(const identity::NodeId& from, const Acc
     return std::nullopt;
   }
   _accepted.push_back(from);
+  _stamp_floor = std::max(_stamp_floor, answer.stamp_floor.value_or(0));
   if (enough(_accepted)) _phase = Phase::committed;
   return std::nullopt;
 }

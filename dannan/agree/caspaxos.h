@@ -134,6 +134,9 @@ struct DANNAN_API SlotState {
   std::optional<ReplicaSet> pending_from;
   // The highest transfer ballot promised: a plain change must be above it.
   Ballot promised;
+  /// The stamp floor (0.16.0): a transaction that locks a name of the slot commits above it. It only
+  /// rises, and is kept as durably as a promise.
+  uint64_t stamp_floor = 0;
   auto operator<=>(const SlotState&) const = default;
 };
 
@@ -201,6 +204,9 @@ struct DANNAN_API Prepare {
   /// A plain change's guard names (Guard), promised as `names` are and answered in
   /// PrepareAnswer::guards. Distinct from `names` and from each other.
   std::vector<Name> guards{};
+  /// Raises the slot's stamp floor to this once promised, and asks to be told it (0.16.0): zero asks
+  /// alone. Sent only to nodes whose stores keep the floor.
+  std::optional<uint64_t> raise_stamp{};
 };
 
 // A refusal names why: a higher ballot to pass, or the set this acceptor serves the slot by
@@ -223,6 +229,8 @@ struct DANNAN_API PrepareAnswer {
   std::vector<NameState> states;
   /// One per guard name of the prepare, in its order, when promised.
   std::vector<GuardState> guards{};
+  /// The slot's stamp floor, when promised and asked for (Prepare::raise_stamp).
+  std::optional<uint64_t> stamp_floor{};
 };
 
 struct DANNAN_API Accept {
@@ -259,6 +267,9 @@ struct DANNAN_API Accept {
   std::vector<std::vector<Ballot>> ancestry{};
   /// The prepare's guard names: refused where any is promised above the ballot. Nothing is kept for them.
   std::vector<Name> guards{};
+  /// As Prepare::raise_stamp, once accepted. An accept that raises the floor and any later one of the slot share
+  /// an acceptor, so the later one's answers tell its proposer of it.
+  std::optional<uint64_t> raise_stamp{};
 };
 
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
@@ -267,6 +278,8 @@ struct DANNAN_API Accept {
 struct DANNAN_API AcceptAnswer {
   std::optional<Refusal> refused;
   std::vector<size_t> need_whole{};
+  /// The slot's stamp floor, when accepted and asked for (Accept::raise_stamp).
+  std::optional<uint64_t> stamp_floor{};
 };
 
 // After a transfer committed on majorities of both sets: the slot's move is settled.
@@ -527,6 +540,13 @@ class DANNAN_API Attempt {
   /// guard's ballot and holds no intent. Throws std::invalid_argument for a transfer, for an
   /// attempt already answered, or for a guard naming one of the names or another guard's name.
   void guard(std::vector<Guard> guards);
+  /// Raises the slot's stamp floor to `stamp` with the prepare and the accept, and asks for it (zero: asks
+  /// alone); a transfer carries the highest its promisers hold to every node. Throws std::invalid_argument
+  /// once answered.
+  void raise_stamp(uint64_t stamp);
+  /// The highest stamp floor the acceptors told: once committed, at least every stamp the floor was raised
+  /// to by a change or a check of the slot that a majority took before. Zero unless asked for.
+  uint64_t stamp_floor() const noexcept { return _stamp_floor; }
   /// Each guard's state as the majority that promised said it, once it has; in the guards' order.
   const std::vector<GuardState>& guard_states() const noexcept { return _guard_states; }
   /// Refused because a guard's name was altered since its ballot.
@@ -637,6 +657,7 @@ class DANNAN_API Attempt {
   std::vector<GuardState> _guard_states;
   bool _guard_failed = false;
   bool _guard_intent = false;
+  uint64_t _stamp_floor = 0;
   // Once a majority has promised: refused, and true, where a guard does not hold.
   bool guards_broken();
   Phase _phase = Phase::preparing;
