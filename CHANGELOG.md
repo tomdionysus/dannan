@@ -73,6 +73,12 @@
   reaches a majority after a later change of the name by the same node has committed, a strict read included,
   across restarts and on the fast path; `change_deltas()` is the exception. See docs/upgrading.md for turning v3
   on.
+- Added, a transaction's function and its facade's lifetime (Mimir's ask C): `Registers::transact()` runs `fn` at
+  most once, and never after done is posted or the facade is destroyed, so `fn` may hold what the facade's owner
+  owns. A transaction whose facade is destroyed before `fn` runs ends not committed, saying so, every name keeping
+  its value; ~Registers waits for an `fn` running. Registers now declares its copy and move: a copy is a facade
+  of its own, whose transactions end with it. `Agreement::transact()` states the first half: `fn` at most once,
+  never after done.
 - Added, `agree::Registers` takes a caller's slot function, `Registers::SlotFn`, its constructor's last
   argument, defaulting to `slot_of`: change, read, forget, apply and transact place every name by it, and a slot
   it answers past the table refuses the call. `ForwardMessage` carries the slot the sender chose, and the member

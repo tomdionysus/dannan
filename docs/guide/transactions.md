@@ -141,6 +141,10 @@ apply twice. In 0.16.0:
   `retire_departed(roster)` at each window's next change; Dannan never reads a hosted value, so it cannot.
 - An id is retried only by the process that issued it.
 
+A transaction's function runs at most once, and never after its done is posted or its Registers facade is
+destroyed (0.16.0), so it may hold what the facade's owner owns. One whose facade goes first is not run, and
+ends not committed. A copy of a facade is a facade of its own.
+
 ## Values that are not registers
 
 A system that keeps its own rows takes the steps itself. `Agreement::txn_begin` writes the record and gives

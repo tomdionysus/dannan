@@ -12,6 +12,7 @@
 
 #include <array>
 #include <boost/asio/io_context.hpp>
+#include <memory>
 #include <stdexcept>
 
 #include "dannan/agree/registers.h"
@@ -727,6 +728,108 @@ TEST(RegistersTxn, ACallersSlotPastTheTableIsRefused) {
   EXPECT_FALSE(transacted->committed);
   EXPECT_NE(transacted->why.find("past the table"), std::string::npos) << transacted->why;
   EXPECT_EQ(t.raw(slot_of(name, Cluster::slots), name), std::nullopt);
+}
+
+// A transaction whose facade is destroyed while it waits for a lock never runs its function, which may hold
+// what the facade's owner owned: it ends not committed, saying why, and every name keeps its value.
+TEST(RegistersTxn, AFunctionIsNotRunOnceItsFacadeIsDestroyed) {
+  Bench t(333);
+  LeftOver left(t, TxnState::pending, live);
+  auto registers = std::make_unique<Registers>(t.on(0));
+  bool ran = false;
+  std::optional<Outcome> out;
+  std::optional<std::string> resolved;
+  registers->transact(
+      {a, b},
+      [&](std::span<const std::optional<Bytes>> current) {
+        ran = true;
+        return all_appended(current);
+      },
+      10000ms, t.executor(), [&](Outcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+  // By time, as above: it waits for the older transaction's lock.
+  bool waited = false;
+  t.world.after(500, [&] { waited = true; });
+  t.world.run_until([&] { return waited || out.has_value(); }, 8'000'000);
+  ASSERT_FALSE(out) << "it did not wait";
+  registers.reset();
+  auto aborted = left.record;
+  aborted.state = TxnState::aborted;
+  t.put(home, record_name(left.id), encode_record(aborted));
+  t.world.run_until([&] { return out.has_value() && resolved.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(ran);
+  EXPECT_FALSE(out->committed);
+  EXPECT_FALSE(out->declined);
+  EXPECT_FALSE(out->unknown);
+  EXPECT_NE(out->why.find("the facade that began it was destroyed"), std::string::npos) << out->why;
+  t.quiet();
+  EXPECT_EQ(t.raw(0, a), bytes("old a"));
+  EXPECT_EQ(t.raw(1, b), bytes("old b"));
+}
+
+// A copy is a facade of its own: its transaction goes on when the facade it was copied from is destroyed.
+TEST(RegistersTxn, ACopysTransactionOutlivesTheFacadeItWasCopiedFrom) {
+  Bench t(334);
+  LeftOver left(t, TxnState::pending, live);
+  auto original = std::make_unique<Registers>(t.on(0));
+  Registers copy = *original;
+  bool ran = false;
+  std::optional<Outcome> out;
+  copy.transact(
+      {a, b},
+      [&](std::span<const std::optional<Bytes>> current) {
+        ran = true;
+        return all_appended(current);
+      },
+      10000ms, t.executor(), [&](Outcome o) { out = std::move(o); });
+  bool waited = false;
+  t.world.after(500, [&] { waited = true; });
+  t.world.run_until([&] { return waited || out.has_value(); }, 8'000'000);
+  ASSERT_FALSE(out) << "it did not wait";
+  original.reset();
+  auto aborted = left.record;
+  aborted.state = TxnState::aborted;
+  t.put(home, record_name(left.id), encode_record(aborted));
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_TRUE(ran);
+  ASSERT_TRUE(out->committed) << out->why;
+  EXPECT_EQ(out->values, (std::vector<std::optional<Bytes>>{bytes("old a+"), bytes("old b+")}));
+}
+
+// Once done is posted the function is never run: here the second part's lock is held past the deadline,
+// and the holder then aborted, which would let it be taken.
+TEST(RegistersTxn, AFunctionIsNeverRunAfterDone) {
+  Bench t(335);
+  LeftOver left(t, TxnState::pending, live);
+  t.put(0, a, bytes("old a"));
+  const auto genesis = t.cluster.genesis();
+  std::vector<TxnPart> parts{TxnPart{0, genesis.nodes, Cluster::genesis_version, {a}, {}}, TxnPart{1, genesis.nodes, Cluster::genesis_version, {b}, {}}};
+  Agreement::TxnOptions options;
+  options.now = [&t] { return ++t.clock; };
+  options.lifetime = 60'000;
+  bool ran = false;
+  std::optional<TxnOutcome> out;
+  std::optional<std::string> resolved;
+  t.cluster.agreement(0).transact(
+      Cluster::space, std::move(parts), std::move(options),
+      [&](const std::vector<std::vector<std::optional<Bytes>>>& current) {
+        ran = true;
+        TxnChanged made;
+        for (const auto& part : current) made.values.push_back({plus(part.at(0))});
+        return made;
+      },
+      500ms, t.executor(), [&](TxnOutcome o) { out = std::move(o); }, [&](std::string why) { resolved = std::move(why); });
+  t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out);
+  EXPECT_FALSE(out->committed);
+  auto aborted = left.record;
+  aborted.state = TxnState::aborted;
+  t.put(home, record_name(left.id), encode_record(aborted));
+  t.world.run_until([&] { return resolved.has_value(); }, 8'000'000);
+  t.quiet();
+  EXPECT_FALSE(ran);
+  EXPECT_EQ(t.raw(0, a), bytes("old a"));
 }
 
 }  // namespace
