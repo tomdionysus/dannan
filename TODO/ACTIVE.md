@@ -45,7 +45,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (d2f76d5f, gate 2285/2285); **the join fix, wire 4** (468c7419, squashed from `feature/fragment-total`, gate
   2297/2297), which ends the 64 MiB stall; finding (c), the write-idle test over a memory link (2480f1dd, gate
   2297/2297); **B, the applied window's release, batch and grouped format and the done guarantee** (squashed from
-  `feature/applied-window`, gate 2322/2322 and the docs). Counts sent to the coordinating session.
+  `feature/applied-window`, gate 2322/2322 and the docs); **C, a transaction's function never run after done or its facade's end**
+  (squashed from `feature/fn-lifetime`, gate 2325/2325 and the docs). Counts sent to the coordinating session.
 - **Waiting on the coordinating session:** its answer on the red-form finding (two of B's named breaks are covered by
   a second guard; shown by removing both, or at the level where one stands alone).
 - **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
@@ -53,10 +54,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. C: transact's fn is never called after done or the facade's destruction.
-  2. The orphan notice and transaction notice fields, in one squash.
-  3. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
-  4. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
+  1. The orphan notice and transaction notice fields, in one squash.
+  2. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  3. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
 - **Waiting on the maintainer:** the "message too large told as silence" proposal, and D12. Tir Admin is paused.
@@ -599,6 +599,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A build machine's tree is synced by checksum, never with -a's times** (2026-12-15, C). `rsync -a` gives a changed
+  file its source's older time, so after a red tree's newer copy ninja kept the red object and the gate ran a stale
+  binary (C's copy test failed twice that way, green once forced to rebuild). The gate scripts now use `-rlpz
+  --checksum`, as filter-run-n.sh did, so a changed file lands newer and is rebuilt.
 
 - **A red against a named break that a second guard also covers removes both, or is shown at the level where it
   stands alone** (2026-12-15, B): a single-line break that leaves the property held by another check proves nothing.

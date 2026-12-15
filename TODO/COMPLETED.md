@@ -4,6 +4,26 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## C: a transaction's function is never run after done or its facade's end, in 0.16.0 (2026-12-15, squashed from feature/fn-lifetime)
+
+Mimir's ask C. The "after done" half already held by construction (agreement.cpp `compute()` runs once, only once
+every part has answered, and a failure tells done without it); now stated on `Agreement::transact()`. The gap was
+the facade: a transaction holds the facade's shared state, so its `fn` ran after ~Registers. Each Registers object
+now has its own lifetime (`Registers::Life`, a shared mutex and `ended`): the transaction's `make()` runs `fn` under
+it held shared, and where it has ended aborts the transaction, which says "the facade that began it was destroyed
+before its function ran", every name keeping its value. The destructor and both assignments end it, taking it whole,
+so a running `fn` is waited for; a copy gets a fresh one. Registers declares its copy and move. Docs: registers.h,
+agreement.h, the guide, CHANGELOG.
+
+Reds: develop's facade with the new tests failed AFunctionIsNotRunOnceItsFacadeIsDestroyed; `if (failing) return
+give_up();` losing its return (agreement.cpp, part_done) failed AFunctionIsNeverRunAfterDone; a copy sharing its
+original's lifetime failed ACopysTransactionOutlivesTheFacadeItWasCopiedFrom; green RegistersTxn 26/26.
+
+Gate, develop 8926159a, on the second build machine: release build clean, dannan_tests 2325/2325, the docs build
+clean, `tools/ci.sh check` clean. A stale object from the red tree (rsync -a times) failed the copy test twice
+before it was forced to rebuild; the gate scripts now sync by checksum (Decisions).
+
+
 ## B: the applied window's release, batch and grouped format, and the done guarantee, in 0.16.0 (2026-12-15, squashed from feature/applied-window)
 
 Mimir's ask B, design TODO/2026-12-13-0.16.0-design.md section 6 with rulings 1-9. `AppliedWindow::release(issuer,
