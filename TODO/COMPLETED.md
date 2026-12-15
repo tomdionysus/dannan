@@ -23,7 +23,8 @@ a keep, and a member running a forwarded operation tells its forwarder. Docs: CH
 Tests: three broken copies were red as meant. node_test.cpp's AnAnswerWorkBoundShorterThanTheRoundIsRefused went with the setting it
 tested; AStepNotedAfterTheAnswerOrTheSessionIsHarmless stands in its place. Gate on a build machine, at c66271a4: build 0,
 dannan_tests 2348/2348, docs 0. What landed differs from that only by an unused test constant. ci.sh check 0.
-Still to read: develop's hosted TSan job, for Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget.
+Hosted run 49620957423 (develop at b3ae7f70) passed all 15 jobs, TSan 2348 of 2348,
+Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget among them in 12.8 s.
 
 ## ClassWaits by class then arrival, and the relay's credit in whole batches, in 0.16.0 (2026-12-15)
 
