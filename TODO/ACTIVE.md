@@ -72,8 +72,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Found: with the late
      refusal counted (build/red-standing-b) all 178 still passed, as APreparesLateRefusalSaysNothingOfTheAccept has two
      accepts refused as well, which end the change either way. New test APreparesLateRefusalIsNotCountedWithTheAccepts (one accept
-     refused, two lost), progress merged in, 273998e6. Running, build/late-runs.log: late-green must pass, late-red
-     must fail that test, then stamp0150 (below). Left: that; release `standing`; the gate; the squash, after progress frames.
+     refused, two lost), progress merged in, 273998e6. Proven: good code 8 of 8; the
+     broken copy fails that test alone, 7 of 8. `ci.sh check` 0. Left: the gate and the squash, after progress frames;
+     release `standing` once stamp0150 (below), which runs in the same task, has ended.
   2. **Guards across several slots, next:** the draft is section 5a of the 0.16.0 design. The coordinating
      session accepts its shape and asks for a fixed winner between two that guard each other (in the draft now). The two
      stamp-order tests are red on `feature/multi-slot-guards` (worktree build/wt-guards): AChangeOfAGuardNameCommitsAboveTheTransactionItGuarded and
@@ -616,6 +617,17 @@ once they are on apt.
   while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
   `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
   below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
+  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), written and never built: `SlotState::stamp_floor`;
+  `raise_stamp` on Prepare and Accept (optional; 0 asks alone); `stamp_floor` on both answers, only when asked, as a 0.15.0
+  node refuses trailing bytes; `Attempt::raise_stamp()` and `stamp_floor()`; tests AgreementStampFloor.* and two in
+  AgreementWire. The accept's answer is what a lock relies on: an accept that raised the floor and a later one share an
+  acceptor, even where the later prepare came before the raise. A check is a prepare, never a bare read, so that a transfer
+  cannot pass it by. Next: build it and prove the tests on broken copies (no floor on a resent accept; the transfer not
+  carrying the highest; the prepare not raising); `AcceptorStore`'s say and MemoryStore's yes; the advert beside
+  `advertise_serving` (agreement.cpp); raise and ask in Run's attempts; the stamp in decide, lock and resolve; recover().
+  **Open:** a slot moved to nodes whose stores say no loses its floor, and their yes after an upgrade would start from 0.
+  Leaning: a move carries the floor only where every node of both sets says yes, so refuse a move that would drop a floor
+  in use. To settle before the tag.
 - **Relay credit is paid in whole batches** (2026-12-15). What an end has paid then depends on how many chunks it took, not on
   how their writes fell; paths.h already says credit goes back in batches. The wire is unchanged.
 - **The relay mend lands as its own commit, before ClassWaits, after one gate of both** (2026-12-15). The fault was
