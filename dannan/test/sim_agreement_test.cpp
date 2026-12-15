@@ -3039,24 +3039,36 @@ TEST(Agreement, ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts) {
   identity::NodeId peer;
   peer.bytes[15] = 2;
   size_t read = 0;
+  const auto deadline = 10'000ms;
+  // The tries waiting to be made: all that is scheduled for sooner than the transfer's own deadline.
+  size_t waiting = 0;
   auto agreement = std::make_unique<agree::Agreement>(
       world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
       [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
          std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
       [](const identity::NodeId&, const std::string&) { return true; }, &time,
-      [&world](std::chrono::milliseconds after, std::function<void()> task) { world.after(static_cast<uint64_t>(after.count()), std::move(task)); },
+      [&world, &waiting, deadline](std::chrono::milliseconds after, std::function<void()> task) {
+        if (after >= deadline) return world.after(static_cast<uint64_t>(after.count()), std::move(task));
+        ++waiting;
+        world.after(static_cast<uint64_t>(after.count()), [&waiting, task = std::move(task)] {
+          --waiting;
+          task();
+        });
+      },
       [](const std::string&, std::optional<net::Bytes>) {},
       [&read](const std::string&) {
         ++read;
         return std::vector<std::pair<identity::NodeId, net::Bytes>>{};
       });
   agreement->serve("moved", "moved", std::make_shared<agree::MemoryStore>(world.io.get_executor(), true));
-  // The new set's other node never answers, so the transfer is tried again until its deadline.
+  // The new set's other node never answers, so the transfer is tried again until its deadline. The Agreement goes while
+  // the next try waits.
   std::optional<agree::Outcome> out;
-  agreement->transfer("moved", counter_slot, {self}, 0, {self, peer}, 1, 10'000ms, world.io.get_executor(),
+  agreement->transfer("moved", counter_slot, {self}, 0, {self, peer}, 1, deadline, world.io.get_executor(),
                       [&out](agree::Outcome outcome) { out = std::move(outcome); });
-  ASSERT_TRUE(world.run_until([&] { return read >= 3 || out; }, 2'000'000));
+  ASSERT_TRUE(world.run_until([&] { return waiting > 0 || out; }, 2'000'000));
   ASSERT_FALSE(out) << out->why;
+  ASSERT_GT(read, 0u) << "a try reads the adverts";
 
   agreement.reset();
   const auto read_before = read;
