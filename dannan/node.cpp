@@ -1355,7 +1355,7 @@ net::Handled Node::handle(const NodeRecord& peer, sched::FrameType frame, net::M
     // the peer is the session's, so who sent it is proven.
     auto later = std::make_shared<net::Answer>(std::move(answer));
     const auto give = [later](net::Message reply) { (*later)(std::move(reply)); };
-    if (auto now = _agreement->serve_request(peer.id, request, give)) give(std::move(*now));
+    if (auto now = _agreement->serve_request(peer.id, request, give, later->progress())) give(std::move(*now));
     return net::Handled::deferred();
   }
   if (type == m::found_prepare || type == m::found_accept || type == m::found_fetch) {
