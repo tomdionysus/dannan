@@ -318,9 +318,16 @@ TEST(StampFloorMove, MadeToAnyNodeWhileNoTransactionHasUsedTheSlot) {
   const auto moved = m.move(0);
   EXPECT_TRUE(moved.committed) << moved.why;
   // And that node, which may be of a build that refuses the field, is not sent it: an acceptor asked tells its floor.
-  // The move is committed without its answer, which is waited for.
-  m.world.run_until([&] { return m.answered(3, net::message::agree_accept); }, 2'000'000);
-  ASSERT_TRUE(m.answered(3, net::message::agree_accept));
+  // The move is committed without its answer, which is waited for: the one that took it, as no other tells a floor.
+  const auto took = [&] {
+    return std::any_of(m.cluster.crossed.begin(), m.cluster.crossed.end(), [](const auto& each) {
+      if (each.to != 3 || each.type != net::message::agree_accept) return false;
+      const auto answer = decode_accept_answer(each.answer);
+      return !answer.refused && answer.need_whole.empty();
+    });
+  };
+  m.world.run_until(took, 2'000'000);
+  ASSERT_TRUE(took());
   size_t told = 0;
   for (const auto& crossed : m.cluster.crossed) {
     if (crossed.type != net::message::agree_accept) continue;
