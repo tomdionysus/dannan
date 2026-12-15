@@ -812,9 +812,7 @@ Node::Node(asio::io_context& io, const Ports& ports, NodeConfig config)
         *peer, {peer->host, peer->port}, type, std::move(payload), sched::FrameType::control, deadline, _io.get_executor(),
         [done](net::CallOutcome outcome) {
           if (!outcome.reply) return done(std::nullopt, outcome.failure);
-          // A request larger than the peer will ever queue is refused the same however often it is sent.
-          if (const auto refusal = net::refusal_of(*outcome.reply))
-            return done(std::nullopt, agree::Unanswered{refusal->message, refusal->status == 413, true});
+          if (const auto refusal = net::refusal_of(*outcome.reply)) return done(std::nullopt, agree::refused_by(*refusal));
           done(std::move(outcome.reply->payload), {});
         },
         watch);

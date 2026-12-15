@@ -1,5 +1,9 @@
 # Unreleased
 
+- Fixed, agreement: a change whose prepare or accept a majority of its replicas refuse as one they cannot read (400
+  `invalid_request`) was asked again until its deadline, hiding the reason. It now ends once the attempt's answers are
+  in, as a 413 does, with the peer's words. A minority's refusal ends nothing, and a transport fault is still retried.
+  `agree::refused_by(refusal)` is the rule, for a caller's own transport to use.
 - Changed: `sched::ClassWaits` serves waiters by class, highest first, then in the order they arrived. A waiter
   that does not fit the figures it shares holds back those behind it, so small work that comes and goes can no
   longer starve a large waiter in its class; one waiting on its own owner's share or its class's ceiling holds back

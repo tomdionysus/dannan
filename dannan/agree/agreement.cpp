@@ -1327,7 +1327,7 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   // When the current attempt began.
   contract::TimePoint began{};
   size_t outstanding = 0;
-  // The current attempt's recipients that refused its accept for good.
+  // The current attempt's recipients that refused its prepare or its accept for good.
   std::set<identity::NodeId> standing;
   std::string standing_why;
   // The current attempt's fetches already asked for, by their id.
@@ -1431,14 +1431,17 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       // An acceptor still keeping its promise says so (0.16.0): the round bounds only one that moves nothing.
       core->send(
           node, net::message::agree_prepare, request, std::min(left(), promise_life),
-          [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered) {
-            asio::post(self->strand, [self, at, node, answer = std::move(answer)] { self->prepared(at, node, answer); });
+          [self = shared_from_this(), at = generation, node](std::optional<net::Bytes> answer, Unanswered unanswered) {
+            asio::post(self->strand,
+                       [self, at, node, answer = std::move(answer), unanswered = std::move(unanswered)] { self->prepared(at, node, answer, unanswered); });
           },
           round(), moving);
   }
 
-  void prepared(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer) {
+  void prepared(uint64_t at, const identity::NodeId& node, const std::optional<net::Bytes>& answer, const Unanswered& unanswered) {
     if (finished || at != generation || attempt->phase() != Attempt::Phase::preparing) return;
+    // Only while preparing: told later, it says nothing of the accept already sent there.
+    if (!answer && unanswered.standing) stands(node, unanswered.why);
     // Judged as the answer is handled, not as it was sent: a process held up may find both long past.
     const auto now = core->time->now();
     if (now >= deadline) return fail(attempt->why(), true);
@@ -1644,17 +1647,22 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
         round(), moving);
   }
 
-  // `node` will never take generation `at`'s accept: it is larger than the node will queue, and every retry is
-  // refused the same. Taken nowhere there; settle_or_retry() ends the change once too few are left to commit it.
+  // `node` will never take generation `at`'s accept: it is larger than the node will queue, or the node cannot read
+  // it, and every retry is refused the same. Taken nowhere there; settle_or_retry() ends the change once too few are left to commit it.
   void refused_for_good(uint64_t at, const identity::NodeId& node, std::string why) {
     for (auto& each : sent)
       if (each.generation == at) each.refused.insert(node);
     if (finished || at != generation) return;
+    stands(node, std::move(why));
+  }
+
+  // `node` refuses for good what the current attempt sent it, for `why`.
+  void stands(const identity::NodeId& node, std::string why) {
     standing.insert(node);
     standing_why = std::move(why);
   }
 
-  // Whether the current attempt's set can no longer make a majority of acceptors that would take its accept.
+  // Whether the current attempt's set can no longer make a majority of acceptors that would take what it sends.
   bool no_majority_left() const {
     if (standing.empty()) return false;
     const auto& set = attempt->prepare().set;
@@ -1841,6 +1849,11 @@ void after_on(const asio::any_io_executor& executor, const contract::TimeSource*
 }
 
 }  // namespace
+
+Unanswered refused_by(const net::Refusal& refusal) {
+  const bool of_the_request = refusal.status == 413 || (refusal.status == 400 && refusal.code == "invalid_request");
+  return Unanswered{refusal.message, of_the_request, true};
+}
 
 Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
                      const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning, Unknown unknown,
