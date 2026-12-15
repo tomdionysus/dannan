@@ -4,6 +4,23 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A value fetched in pieces from one store load, one version at a time, in 0.16.0 (2026-12-15, develop d2f76d5f, squashed from feature/accept-cut-retry)
+
+- Defect 2: a fetch reloaded the whole value per piece (64 MiB: 4 GiB copied), so a cut large accept could not
+  finish its retry's fetch. AcceptorStore::value takes (offset, length) and may answer a range, a part or the whole;
+  what lies past the piece is kept for the fetch (Space::Kept) within fetch_keep_bytes and fetch_keep. Each piece
+  carries its version's summary (asked only of a node advertising summaries_advert), and a summary change restarts
+  the fetch from the first piece. MemoryStore answers the range; max_value moved to caspaxos.h.
+- Option A (the coordinating session's decision): a restarted fetch sends FetchMessage::Restart {total, wait_ms}
+  after the summaries flag; the holder charges what is past fetch_keep_bytes to the retained-memory ledger
+  (MemoryOwner::fetch_kept, foreground) before loading whole, waits no longer than wait_ms, refuses at once what the
+  ledger can never hold, keeps the copy with its leases and tops up if the value grew; leases go back with the copy.
+  The fetcher names the last refusal in its reason. Agreement's constructor takes the ledger (node passes its own).
+- Proof: red first on a build machine with the tests and not the code: the seven FetchRestart tests failed (16
+  beginnings against a bound of 2, no refusal, nothing charged), the wire test passed. Green: the fetch filter 64/64.
+  Gate: develop ad15bafe merged, release build with warnings as errors, dannan_tests 2285/2285. Hosted CI on develop
+  runs the sanitizers. Docs: upgrading.md (the value's range, the restart's kept copy), CHANGELOG.
+
 ## The guarded change: a change that commits only while its guards are unchanged, in 0.16.0 (2026-12-15, squashed from feature/guarded-change)
 
 - Mimir's ask A, as accepted (design TODO/2026-12-13-0.16.0-design.md section 5). The core (caspaxos.h/.cpp,
