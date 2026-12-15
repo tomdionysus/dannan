@@ -44,27 +44,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b).
-  2. **The whole-bounds hook told before the client sees the end**, `feature/cut-counted` (worktree build/wt-progress): mends the
-     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. The test is proven: it
-     fails without the mend (0 ms, the other 109 passing) and all 110 pass with it. Develop is merged in (f9225ea6) and `ci.sh check` passes. Going: the gate on
-     f9225ea6 (build/gate-cut.log, claim `cut`). Then the squash, and a COMPLETED.md entry.
-     Develop's hosted CI must then be green.
+  1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
+     whole-bounds hook (7ff06678).
+  2. **Develop's hosted CI must be green** with 7ff06678, which mends its one coverage failure.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
        the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - Built and run whole at 278fe26f (build/intent.log, build/intent-six.log): 244 passed, 6 failed. The mutual guard tests, the three Stepwise tests
-       and the transfer's forget floor, red at the older commit, all pass, so the mends stand. The 6 were the tests' faults, not the code's:
-       - Two RegistersTxn tests used intent format 2 for "a format this build does not know"; it is a real one now. They use 3.
-       - Three holder tests read the younger's lock through node 1, whose messages they hold. They read the stores (`lock_on()`).
-       - `AYoungerHolderGivingItsNameBack...` counted accepts to stop after the abort; with a holder met, the older first reads the guard's name in
-         a round of its own, so it stopped before the abort, and the younger rightly committed. It now stops once a store shows the record
-         aborted (`hold_once()`). `AYoungerHolderThatCommitsBeforeItIsAborted...` passed for the same wrong reason, stopped before the
-         check; it now waits for the check's stamp floor in a store.
-     - Next: a build and run with those tests mended (`progress-run.sh <ip> intent '<filter>' wt-guards`, filter 'Intents*:Agreement*:Guarded*:StampFloorMove*:Stepwise*:DoneGuarantee*:SimAgreement*:Transact*:Registers*'); the 24 broken copies (`python3 build/breaks.py <n>`
-       makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red): 0 to 10 the holder mechanism and
-       the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4; `ci.sh check`; merge develop; the gate.
+     - Built and run whole with the tests mended: 250 passed, none failed (build/intent2.log). The faults left after 278fe26f were the tests', none the code's.
+     - Going: the 24 broken copies, one after another, by `build/guards-all.sh` on a build machine (claim `intent`), into build/guards-red.log; each must be
+       red for its own reason, so the failing names are read against `python3 build/breaks.py` (copy n is made by `breaks.py <n>`): 0 to 10 the holder
+       mechanism and the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4.
+     - Then `ci.sh check`; merge develop; the gate; the squash, with the record below and Dagda told the exact names and the store's duties.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
@@ -84,9 +75,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Then: a second build and run; broken copies (build/breaks-d3.py, 35, none run) showing each test red, as the code was written first; `ci.sh check` again; merge develop; the gate; the squash.
      - Written since, also not compiled: `http::AnswerFields`, the type of `ServeOptions::always` and of `StaticSite::answer`'s extra fields, refusing
        framing and body fields when it is made (ruled 2026-12-15), with its test, break and docs. `ci.sh check` passed with it.
-     - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, at
-       `feature/body-source`'s AnswerFields commit; nothing written yet). Order: `caching.h`, then `conditional.h`, then `serve()`. `ServerOptions` has only the
-       steady clock, so `serve()` needs a `const contract::WallClock*` beside it.
+     - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, on
+       `feature/body-source`). Written there, never compiled: `http/caching.h`, `http/conditional.h` and their sources. Left: the CMake lists (the library, the
+       tests, docs/CMakeLists.txt); `detail::imf_fixdate` taken out for `http_date` (head.h, head.cpp, server.cpp, http_representation_test.cpp);
+       `serve()` evaluating at status 200, after the method and the source are looked at and before a read; `ServerOptions::wall`; a 304 or 204 written with no Content-Length
+       (`write_whole` sends `Content-Length: 0` on a GET's 304 today, which RFC 9110 8.6 forbids); StaticSite's own If-None-Match taken out; the
+       note's nine tests; a fuzz target beside dns_fuzz.cpp; broken copies; the docs.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -665,6 +659,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **`ServerOptions::wall` is optional (2026-12-15, D2).** It is needed only to judge a date whose year has two digits, which no client has sent for
+  decades, so a server that serves none is not made to name one. Without it such a date is ignored and the answer is whole, which is always right for a GET.
+  `evaluate()` itself takes `now` always, as ruled. Two readings settled with it: a two-digit year is the latest that is not more than 50 years after now
+  (so in December 1999, "00" is a month away and not a century ago); a date past what the clock's type holds is the nearest it does, not refused.
 
 - **A transaction from outside the sets is forwarded step by step** (the coordinating session, 2026-12-15), not as a list of
   operations: it keeps one transaction model, works from any node and adds no list API. Its three conditions, with their tests, head
