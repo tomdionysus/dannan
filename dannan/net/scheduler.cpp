@@ -119,6 +119,8 @@ void Answer::operator()(Message reply) {
   if (send) send(std::move(reply));
 }
 
+Progress Answer::progress() const { return _state ? _state->reply.progress() : Progress{}; }
+
 void Answer::fail(uint16_t status, std::string_view code, std::string_view why) { (*this)(error_reply(status, code, why)); }
 
 void Answer::abandon() noexcept {

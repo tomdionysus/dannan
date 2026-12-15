@@ -29,6 +29,7 @@
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
+#include "dannan/net/progress.h"
 #include "dannan/sched/retained_memory.h"
 
 /// Leaderless per-key agreement (TODO/2026-11-15-agreement-design.md, and docs/guide/founding.md):
@@ -106,6 +107,14 @@ class DANNAN_API AcceptorStore {
   ///
   /// "Kept" means it survives a crash at any point after `done`.
   virtual void keep(Slot slot, const Held& held, std::function<void(Kept)> done) = 0;
+  /// The same, told where to note its steps (0.16.0). A store whose keep of a large value can take longer than
+  /// the caller's round (AgreementTuning::first_round) notes each write it finishes, and the caller waits on; one that
+  /// notes nothing is taken for stuck after a round without progress, and the attempt is made again. Note only work
+  /// done, never from a timer. The default notes nothing and calls keep() above.
+  virtual void keep(Slot slot, const Held& held, std::function<void(Kept)> done, net::Progress progress) {
+    (void)progress;
+    keep(slot, held, std::move(done));
+  }
   /// What value() answers.
   struct Fetched {
     /// The value, or only what lies past the `since` asked with: all of it, or a part of it.
@@ -453,9 +462,10 @@ class DANNAN_API Agreement {
   /// The way to call a peer: the reply's payload, or nothing and why. Told once. `deadline` is the most the
   /// call may take; `silence`, when not zero, how long it may go with nothing moving either way (no byte of the
   /// request or the answer) before the peer counts as silent: a round bounds an acceptor's silence, not the time
-  /// a large value takes to cross.
+  /// a large value takes to cross. `moving` is noted each time the call does move, from any thread, so a member
+  /// making a forwarded operation tells its forwarder of it; an empty one counts nothing.
   using Call = std::function<void(const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline,
-                                  std::chrono::milliseconds silence, std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
+                                  std::chrono::milliseconds silence, net::Progress moving, std::function<void(std::optional<net::Bytes>, Unanswered)> done)>;
   /// Whether a node advertises `capability` (a space's owner's).
   using Advertises = std::function<bool(const identity::NodeId& node, const std::string& capability)>;
   /// Runs `task` once `after` has passed on the injected time: retries' backoff and the deadline.
@@ -925,9 +935,11 @@ class DANNAN_API Agreement {
 
   /// A peer's agreement request (prepare, accept, purge or settle), answered through `answer`, later.
   /// The node routes them here.
+  /// @param progress where each step of the work is noted (net::Answer::progress(); 0.16.0).
   /// @return the message to answer at once when it cannot be served (an unknown space, a refusal
   ///   before the store is asked), or nothing when the answer will be given.
-  std::optional<net::Message> serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer);
+  std::optional<net::Message> serve_request(const identity::NodeId& from, const net::Message& request, std::function<void(net::Message)> answer,
+                                            net::Progress progress = {});
 
   /// @cond internal
  private:
@@ -952,21 +964,22 @@ class DANNAN_API Agreement {
 
   // The core's own forms of the calls above, for work that must not hold the Agreement
   // (recover()); and a read's identity change. `finish_moves`: an unfinished transfer from the
-  // change's own set is finished too, as one to it always is.
+  // change's own set is finished too, as one to it always is. `moving`, here and below: noted as its calls
+  // move, for an operation made for a forwarder.
   static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                            std::function<void(Outcome)> done, bool finish_moves = false);
+                            std::function<void(Outcome)> done, bool finish_moves = false, net::Progress moving = {});
   // change() with guards, which must be some, holding only the core: the facade's. `judge`: the stamp a guard
   // holder's expiry is judged at; none judges no holder expired.
   static void guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
                          std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                          boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
-                         std::function<std::optional<uint64_t>(const Intent&)> judge = {});
+                         std::function<std::optional<uint64_t>(const Intent&)> judge = {}, net::Progress moving = {});
   // forget()'s and transact()'s. `only_absent`: declined where any name holds a value, for records, of which a
   // committed one must outlive its intents. transact_on() throws what its clock does at begin.
   static void forget_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                         uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
-                        bool only_absent = false);
+                        bool only_absent = false, net::Progress moving = {});
   static void forget_cleared(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set, const Name& record);
   // A change of a transaction's record, told as txn_state() tells it.
   void record_change(std::string space, const Intent& intent, std::vector<identity::NodeId> replicas, uint64_t version, Change change,

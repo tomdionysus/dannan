@@ -14,8 +14,11 @@ that.
   when it fits from what is its own alone; `wait()` takes no condition variable, `released()` wakes the head,
   `wake_all()` follows a stop or a cancel, and a try-once checks `blocked(work)` before taking what fits. A higher
   class can still hold a lower one for as long as it waits; the lower waiter's deadline bounds that.
-- `agree::Agreement::Call` takes `std::chrono::milliseconds silence` after `deadline`: how long the call may
-  move nothing before the peer counts as silent. A program that builds its own `agree::Agreement` (Mimir and
+- `agree::Agreement::Call` takes `std::chrono::milliseconds silence` and `net::Progress moving` after `deadline`.
+  `moving` is noted each time the call moves (a byte either way, or a report from the peer), as the node does with
+  `net::CallWatch::moving`; a transport that does not know may leave it alone, and a large operation forwarded
+  through it is then cut at the forwarder's round. `silence` is how long the call may move nothing before the peer
+  counts as silent. A program that builds its own `agree::Agreement` (Mimir and
   Manannan's tests, say) adds the parameter. A transport that moves bytes maps it to its idle watch, as the
   node does with `net::CallWatch::no_progress`; one whose messages arrive whole may treat it as a bound on time
   without the answer, `std::min(deadline, silence)` when it is not zero.
@@ -46,15 +49,16 @@ that.
 - A cluster with `agreement_genesis` configured runs as before and never needs founding. A cluster that founds
   at run time upgrades every node to 0.16.0 first: the act asks every active node, so an active 0.15 node,
   which does not know the act, holds it back until it is upgraded, and the act names it.
-- A node tells its callers which requests it still holds, every `cluster.answer_progress_ms` (100 ms), so an
-  acceptor busy on a large value or a slow store is not counted silent at the round. `net::TransportHooks`,
-  `net::SessionLimits` and `net::SessionOptions` gain `answer_progress`. A transport of a program's own that
-  holds a deferred answer may tell its caller the same way, or leave it at 0 and behave as 0.15 did. A rolling
-  upgrade needs nothing: a 0.15 node ignores the report, and a 0.15 answerer's callers cut it at the round as
-  before. A request is told for at most `cluster.answer_work_ms` (60 s) from its arrival, so a wedged handler is
-  still cut at its caller's round; a node with a larger `max_message_bytes` on a slow store raises it to above one
-  keep of its largest value. Less than the round (`cluster.agree.first_round_ms`) is refused at startup. `answer_work`
-  joins `answer_progress` in the three structs.
+- A node tells a caller which of its requests moved since it was last told, every `cluster.answer_progress_ms`
+  (100 ms), so an acceptor busy on a large value is not counted silent at the round. A request moves when its handler
+  notes a step, or, once answered, while the session writes; never from a timer, so a blocked handler, or a request
+  still queued in the scheduler, is cut at its caller's round as on 0.15. A handler notes its steps through
+  `net::Answer::progress()`. A store whose keep takes longer than a round overrides
+  `agree::AcceptorStore::keep(slot, held, done, net::Progress)` and calls `note()` as each part of the write is done;
+  the old `keep` still works, and its whole length counts as silence. `net::TransportHooks`, `net::SessionLimits` and
+  `net::SessionOptions` gain `answer_progress`. A transport of a program's own that holds a deferred answer may tell
+  its caller the same way, or leave it at 0 and behave as 0.15 did. A rolling upgrade needs nothing: a 0.15 node
+  ignores the report, and a 0.15 answerer's callers cut it at the round as before.
 - Register forwarding ([guide/transactions.md](guide/transactions.md)): `agree::Registers::apply(op, ...)` makes
   an `agree::RegisterOp` (set, clear, compare-and-set, forget) here, or from a node outside the slot's set
   forwards it to a member. A compare-and-set moves on to the next member when one goes silent; a set, a clear

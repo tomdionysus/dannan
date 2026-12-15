@@ -23,7 +23,9 @@
 #include <string>
 #include <vector>
 
+#include "dannan/agree/registers.h"
 #include "dannan/contract/time_wait.h"
+#include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/history.h"
 #include "dannan/test/fixtures/sim/linearizable.h"
 #include "dannan/test/fixtures/sim/models.h"
@@ -571,26 +573,42 @@ TEST(SimNodes, AnAcceptorThatMovesNothingIsCutOffAtTheRound) {
   EXPECT_LT(world.now_ms() - begun, 3 * static_cast<uint64_t>(agree::first_round.count()) + 500u);
 }
 
-// A change of one small value on three nodes whose every keep takes 2 s, a slow durable store; the answerers report progress
-// every `answer_progress`, zero for none, as a 0.15 node, for at most `answer_work` of each request. Wedged: the two
-// acceptors other than the proposer never finish a keep (a deadlocked store), and the proposer's own keeps at once.
-agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, std::chrono::milliseconds answer_work = net::SessionLimits{}.answer_work,
-                                     bool wedged = false) {
+// How the stores of change_on_slow_stores keep.
+enum class Keeps {
+  noting,   // each takes 2 s, and notes a step every 100 ms
+  silent,   // each takes 2 s, and notes nothing
+  blocked,  // those of the two acceptors other than the proposer never finish (a deadlocked store); the proposer's are at once
+};
+
+void slow_keep_noting(World& world, std::function<void()> keep, net::Progress progress, int steps) {
+  if (steps == 0) return keep();
+  world.after(100, [&world, keep = std::move(keep), progress = std::move(progress), steps]() mutable {
+    progress.note();
+    slow_keep_noting(world, std::move(keep), std::move(progress), steps - 1);
+  });
+}
+
+// A change of one small value on three nodes whose stores are slow; the answerers report what moved every
+// `answer_progress`, zero for never, as a 0.15 node.
+agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, Keeps keeps) {
   World world(963);
   SimNodes nodes(world, 3, {}, 0, 0, false);
   std::vector<std::shared_ptr<Store>> stores(nodes.size());
   for (size_t i = 0; i < stores.size(); ++i) {
     stores[i] = std::make_shared<Store>(true);
-    if (!wedged)
-      stores[i]->slow_keep = [&world](std::function<void()> keep) { world.after(2000, std::move(keep)); };
+    if (keeps == Keeps::noting)
+      stores[i]->slow_keep = [&world](std::function<void()> keep, net::Progress progress) {
+        slow_keep_noting(world, std::move(keep), std::move(progress), 20);
+      };
+    else if (keeps == Keeps::silent)
+      stores[i]->slow_keep = [&world](std::function<void()> keep, net::Progress) { world.after(2000, std::move(keep)); };
     else if (i != 0)
-      stores[i]->slow_keep = [](std::function<void()>) {};
+      stores[i]->slow_keep = [](std::function<void()>, net::Progress) {};
   }
   nodes.configure = [&](size_t, NodeConfig& config) {
     config.agreement_genesis = nodes.ids();
     config.agreement_slots = 1;
     config.session_limits.answer_progress = answer_progress;
-    config.session_limits.answer_work = answer_work;
   };
   const std::string space = "slow";
   nodes.host = [&](size_t i, Node& node, bool) {
@@ -617,10 +635,10 @@ agree::Outcome change_on_slow_stores(std::chrono::milliseconds answer_progress, 
   return out.value_or(agree::Outcome{});
 }
 
-// Option A (the TSan finding, 2026-12-14): an acceptor still working on a request, its keep outlasting every early round,
-// says so, and the attempt waits on it rather than counting it silent: committed in one attempt.
+// Option A (the TSan finding, 2026-12-14): an acceptor still working on a request, its keep outlasting every early round
+// but moving, says so, and the attempt waits on it rather than counting it silent: committed in one attempt.
 TEST(SimNodes, AnAcceptorStillKeepingIsNotCountedSilent) {
-  const auto out = change_on_slow_stores(100ms);
+  const auto out = change_on_slow_stores(100ms, Keeps::noting);
   EXPECT_TRUE(out.committed) << out.why;
   EXPECT_EQ(out.attempts, 1u);
 }
@@ -628,26 +646,75 @@ TEST(SimNodes, AnAcceptorStillKeepingIsNotCountedSilent) {
 // Mixed versions: answerers that report nothing (a 0.15 node) are counted silent at each round, as before, and the change
 // commits only once a round outlasts the keep.
 TEST(SimNodes, AnAnswererThatReportsNoProgressIsCutAtTheRoundAsBefore) {
-  const auto out = change_on_slow_stores(0ms);
+  const auto out = change_on_slow_stores(0ms, Keeps::noting);
   EXPECT_TRUE(out.committed) << out.why;
   EXPECT_GT(out.attempts, 1u);
 }
 
-// Option A's wedge (0.16.0): acceptors whose keeps never finish, on sessions that stay healthy, are reported for only
-// answer_work (2 s here) of each request; then the attempt counts them silent at its round and tries again, so a 20 s
-// deadline sees many attempts, each cut at the bound and a round, not each held to its prepare's promise_life (10 s).
-TEST(SimNodes, AnAcceptorWedgedPastTheWorkBoundIsCutAtTheRound) {
-  const auto out = change_on_slow_stores(100ms, 2000ms, true);
+// A store that notes nothing, one written for 0.15 say, is silent for its whole keep, and is cut at the round as it was.
+TEST(SimNodes, AKeepThatNotesNothingIsCutAtTheRoundAsBefore) {
+  const auto out = change_on_slow_stores(100ms, Keeps::silent);
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_GT(out.attempts, 1u);
+}
+
+// Option A's wedge (0.16.0): acceptors whose keeps never finish, on sessions that stay healthy, move nothing and are told
+// nothing of, so each attempt counts them silent at its round and a 20 s deadline sees many attempts, none held to its
+// prepare's promise_life (10 s).
+TEST(SimNodes, AnAcceptorWedgedInItsKeepIsCutAtTheRound) {
+  const auto out = change_on_slow_stores(100ms, Keeps::blocked);
   EXPECT_FALSE(out.committed);
   EXPECT_GE(out.attempts, 5u) << out.why;
 }
 
-// The counter-case: with no work bound a wedged acceptor is reported for as long as it holds the request, so each attempt
-// is held to the longest a prepare may wait, promise_life (10 s): at most three in the 20 s. The setting's 0 keeps that.
-TEST(SimNodes, WithNoWorkBoundAWedgedAcceptorHoldsEachAttemptToPromiseLife) {
-  const auto out = change_on_slow_stores(100ms, 0ms, true);
-  EXPECT_FALSE(out.committed);
-  EXPECT_LE(out.attempts, 3u) << out.why;
+// A forwarded compare-and-set whose member's round takes seconds, on stores that note their steps: what moves at the
+// acceptors is told to the member, and what the member sees move is told to the node that forwarded, so the first member
+// asked makes it. Counted silent at its round (250 ms), it would be asked of another while the first still worked.
+TEST(SimNodes, AForwardedCompareAndSetOverSlowStoresIsMadeByTheFirstMemberAsked) {
+  World world(964);
+  SimNodes nodes(world, 4, {}, 0, 0, false);
+  std::vector<std::shared_ptr<Store>> stores(nodes.size());
+  for (auto& store : stores) {
+    store = std::make_shared<Store>(true);
+    store->slow_keep = [&world](std::function<void()> keep, net::Progress progress) { slow_keep_noting(world, std::move(keep), std::move(progress), 20); };
+  }
+  const std::vector<identity::NodeId> members(nodes.ids().begin(), nodes.ids().begin() + 3);
+  nodes.configure = [&](size_t, NodeConfig& config) {
+    config.agreement_genesis = members;
+    config.agreement_slots = 1;
+    config.session_limits.answer_progress = 100ms;
+  };
+  const std::string space = "slow";
+  nodes.host = [&](size_t i, Node& node, bool) {
+    node.context().agreement().serve(space, space, stores[i]);
+    node.context().nodes().advertise(space, {});
+  };
+  nodes.start_all();
+  ASSERT_TRUE(world.run_until(
+      [&] {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+          const auto roster = nodes.node(i).context().nodes().active();
+          for (size_t j = 0; j < nodes.size(); ++j)
+            if (std::none_of(roster.begin(), roster.end(), [&](const auto& record) { return record.id == nodes.id(j) && record.adverts.contains(space); }))
+              return false;
+        }
+        return true;
+      },
+      2'000'000));
+  agree::Registers outside(nodes.node(3).context().agreement(), space, &nodes.clock(3));
+  // Every forward is kept as it is sent and only the first let go, so one more asked is one kept.
+  const auto forwards = nodes.network().hold({net::message::agree_forward, SimNetwork::Leg::request, 3});
+  std::optional<agree::Outcome> out;
+  const auto began = world.now_ms();
+  outside.apply(agree::RegisterOp::compare_and_set(agree::Name{'k'}, std::nullopt, agree::Bytes{'v'}), 20000ms, world.io.get_executor(),
+                [&](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return out || nodes.network().held(forwards) == 1; }, 2'000'000));
+  ASSERT_FALSE(out) << out->why;
+  ASSERT_EQ(nodes.network().release(forwards), 1u);
+  ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
+  EXPECT_TRUE(out->committed) << out->why;
+  EXPECT_EQ(nodes.network().held(forwards), 0u) << "another member was asked";
+  EXPECT_GT(world.now_ms() - began, 2000u) << "the stores were not slow, so nothing was shown";
 }
 
 // Mimir's second ask: a node restarted with its state keeps its identity; restarted wiped it is a

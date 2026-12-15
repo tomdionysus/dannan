@@ -66,15 +66,17 @@ class Store final : public agree::AcceptorStore {
   }
   // This store's delta is bytes appended to the value; every delta is checked before any is
   // applied, so a keep is all or nothing.
-  void keep(agree::Slot slot, const agree::Held& held, std::function<void(Kept)> done) override {
+  void keep(agree::Slot slot, const agree::Held& held, std::function<void(Kept)> done) override { keep(slot, held, std::move(done), {}); }
+  void keep(agree::Slot slot, const agree::Held& held, std::function<void(Kept)> done, net::Progress progress) override {
     if (slow_keep) {
       // A slow durable store: the keep happens and is answered when the world says.
-      return slow_keep([this, slot, held, done = std::move(done)]() mutable { keep_now(slot, held, std::move(done)); });
+      return slow_keep([this, slot, held, done = std::move(done)]() mutable { keep_now(slot, held, std::move(done)); }, std::move(progress));
     }
     keep_now(slot, held, std::move(done));
   }
-  // For a test, a keep that takes time: given the keep, it runs it when it chooses. None: at once.
-  std::function<void(std::function<void()>)> slow_keep;
+  // For a test, a keep that takes time: given the keep, it runs it when it chooses, and notes its steps on the progress or
+  // does not. None: at once.
+  std::function<void(std::function<void()>, net::Progress)> slow_keep;
   // How many keeps this store has made.
   size_t keeps() const noexcept { return _keeps; }
 
@@ -403,7 +405,7 @@ class Cluster {
     node.agreement = std::make_unique<agree::Agreement>(
         _world.io.get_executor(), node.id, epoch, agree::Agreement::Table{node.slots, _genesis},
         [this, i](const identity::NodeId& to, net::MessageType type, net::Bytes payload, std::chrono::milliseconds deadline, std::chrono::milliseconds silence,
-                  std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
+                  net::Progress, std::function<void(std::optional<net::Bytes>, agree::Unanswered)> done) {
           // Nothing here moves byte by byte: a message arrives whole or not at all, so silence is time without the answer.
           send(i, index(to), type, std::move(payload), silence.count() > 0 ? std::min(deadline, silence) : deadline, std::move(done));
         },

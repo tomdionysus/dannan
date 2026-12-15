@@ -120,6 +120,13 @@ struct Node {
     std::lock_guard lock(held_mutex);
     return !held_inbound.empty();
   }
+  // The last `slow` request's steps, for a test to note while the gate holds it.
+  std::mutex steps_mutex;
+  Progress steps;
+  void step() {
+    std::lock_guard lock(steps_mutex);
+    steps.note();
+  }
   std::atomic<int> slow_started{0};
   std::atomic<int> slow_finished{0};
   std::atomic<bool> slow_data{false};
@@ -149,9 +156,13 @@ struct Node {
     server_options.session_limits = tuning.session_limits;
     server = std::make_unique<Server>(
         io.context, "127.0.0.1", 0, server_options,
-        [this](const membership::NodeRecord& peer, FrameType, const Message& request) {
+        [this](const membership::NodeRecord& peer, FrameType, const Message& request, Answer& answer) {
           if (request.type == message::dial_request) return ignore_dial_requests ? Handled::processed() : client->handle_dial_request(peer, request);
-          if (request.type == slow) ++slow_started;
+          if (request.type == slow) {
+            std::lock_guard lock(steps_mutex);
+            steps = answer.progress();
+            ++slow_started;
+          }
           if (request.type == slow || request.type == hurried || request.type == noticed || (request.type == put_object && hold_data)) gate.enter_and_wait();
           if (request.type == slow) ++slow_finished;
           if (request.type == put_object && slow_data) std::this_thread::sleep_for(300ms);
@@ -481,10 +492,8 @@ TEST(Client, ACallWithNoProgressFailsAtTheLanesDeadline) {
   Io io;
   ClientOptions tuning;
   tuning.control_no_progress = 300ms;
-  // The peer reports nothing of a request it holds, as a 0.15 node: its hold is silence.
-  ClientOptions silent;
-  silent.session_limits.answer_progress = 0ms;
-  Node a(io, tuning), b(io, silent);
+  // The peer's handler blocks and notes nothing, so its hold is silence though its session lives (0.16.0).
+  Node a(io, tuning), b(io);
   ASSERT_TRUE(call(a, b.self).reply);
   const auto started = std::chrono::steady_clock::now();
   const auto stalled = call(a, b.self, slow);
@@ -498,9 +507,9 @@ TEST(Client, ACallWithNoProgressFailsAtTheLanesDeadline) {
   ASSERT_TRUE(call(a, b.self).reply);
 }
 
-// Option A (0.16.0): a peer that holds a request reports it, every answer_progress, so the call is not
-// counted silent while the peer works on it, however long past the lane's deadline that runs.
-TEST(Client, ACallHeldByAPeerThatReportsItIsNotCut) {
+// Option A (0.16.0): a peer whose handler notes its steps reports them, so the call is not counted silent while the
+// peer's work moves, however long past the lane's deadline that runs.
+TEST(Client, ACallHeldByAPeerWhoseWorkMovesIsNotCut) {
   Io io;
   ClientOptions tuning;
   tuning.control_no_progress = 300ms;
@@ -508,8 +517,11 @@ TEST(Client, ACallHeldByAPeerThatReportsItIsNotCut) {
   ASSERT_TRUE(call(a, b.self).reply);
   auto opener = std::async(std::launch::async, [&] {
     if (!b.gate.wait_for_entries(1)) return;
-    // Held for over three times the lane's deadline, then answered.
-    std::this_thread::sleep_for(1s);
+    // Held for over three times the lane's deadline, a step done every 50 ms, then answered.
+    for (int i = 0; i < 20; ++i) {
+      std::this_thread::sleep_for(50ms);
+      b.step();
+    }
     b.gate.open();
   });
   const auto held = call(a, b.self, slow);
@@ -825,9 +837,7 @@ TEST(Client, TheControlLanesDeadlineBindsOnlyControlCalls) {
   Io io;
   ClientOptions tuning;
   tuning.control_no_progress = 100ms;
-  ClientOptions silent;
-  silent.session_limits.answer_progress = 0ms;
-  Node a(io, tuning), b(io, silent);
+  Node a(io, tuning), b(io);
   ASSERT_TRUE(call(a, b.self).reply);
   b.slow_data = true;
   EXPECT_TRUE(call(a, b.self, put_object, FrameType::foreground, Bytes(100, 1)).reply);
