@@ -107,18 +107,30 @@ class DANNAN_API AcceptorStore {
   virtual void keep(Slot slot, const Held& held, std::function<void(Kept)> done) = 0;
   /// What value() answers.
   struct Fetched {
-    /// The value, or only what lies past the `since` asked with.
+    /// The value, or only what lies past the `since` asked with: all of it, or a part of it.
     Bytes bytes;
     /// Whether `bytes` is only what lies past `since` (false: the whole value).
     bool past = false;
+    /// Where `bytes` begins in what it is part of (0.16.0).
+    uint64_t offset = 0;
+    /// The size of what `bytes` is part of; none: `bytes` runs to its end (0.16.0).
+    std::optional<uint64_t> total{};
   };
   /// The value of `name` held at exactly `ballot`, for a proposer's fetch; nothing if the name holds
   /// another ballot or no value. With `since` (a summary this store gave, asked for by the owner's
   /// reduction), it may answer only what it keeps past that summary, in the owner's form, saying so
-  /// with `past`; it may always answer whole instead. The default loads the name and answers the
-  /// whole value; a store holding large values may answer from where it keeps them.
-  virtual void value(Slot slot, const Name& name, const Ballot& ballot, const std::optional<Bytes>& since, std::function<void(std::optional<Fetched>)> done) {
+  /// with `past`; it may always answer whole instead.
+  ///
+  /// A fetch is answered in pieces: `offset` and `length` (0.16.0) are the piece asked for now. A store
+  /// may answer just that range, copying nothing else, or any part that holds it, or the whole; a part
+  /// that ends before the piece does must reach the value's end. What it answers beyond the piece is
+  /// kept by the Agreement for the same fetch's next pieces, so the store is asked once per fetch. The
+  /// default loads the name and answers the whole value; a store holding large values answers the range.
+  virtual void value(Slot slot, const Name& name, const Ballot& ballot, const std::optional<Bytes>& since, uint64_t offset, uint64_t length,
+                     std::function<void(std::optional<Fetched>)> done) {
     (void)since;
+    (void)offset;
+    (void)length;
     load(slot, std::vector<Name>{name}, false, true, [ballot, done = std::move(done)](Held held) {
       if (held.states.size() == 1 && held.states[0].accepted == ballot && held.states[0].value) return done(Fetched{std::move(*held.states[0].value), false});
       done(std::nullopt);
@@ -288,6 +300,10 @@ struct DANNAN_API AgreementTuning {
   std::chrono::milliseconds first_round = agree::first_round;
   /// How many times the round's wait doubles, attempt by attempt; at most 30.
   uint32_t round_doublings = 16;
+  /// How long a value a store answered whole is kept for its fetch's next pieces once the fetch stops
+  /// asking (0.16.0): a proposer that moved to another holder, or gave up. The last piece lets it go at once.
+  /// Zero: nothing is kept, and each piece asks the store. Throws std::invalid_argument below zero.
+  std::chrono::milliseconds fetch_keep{1000};
   /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
   /// pauses 1 ms, unjittered.
   std::chrono::milliseconds retry_jitter{50};
