@@ -59,15 +59,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        to be redundant: removed, and the copy now breaks the check every accept has.
      - Develop is merged in (66aa0640). One conflict, in `send_accept`: both kept, so an accept is made for each node, its floor taken out where that node's
        store cannot keep one, before the size check and before any is sent. `ci.sh check` 0.
-     - **The first gate failed**: `dannan_tests` 139, as the tests run before it had left out `Snapshots*` and `Node*`. Two faults, both mended on the branch:
+     - **The first gate failed**: `dannan_tests` 139, as the tests run before it had left out `Snapshots*` and `Node*`. Two faults, both mended and proven:
        1. `Node.AStoreCompletionAfterItsNodeIsDestroyedReachesNothingOfIt` crashed: a retry that comes after its node has gone read the node's freed
           roster. `Core::published` and `Core::capable` are now the only readers of `adverts` and `advertises`, and read nothing once the owner has gone.
-          Develop has the same hole, less often reached. Test Agreement.ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts, broken copy 24. Its
-          first form passed the broken copy: the Agreement went before any retry was waiting. It now goes while one waits; **not yet seen red**.
+          Develop has the same hole, less often reached. Test Agreement.ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts; broken copy 24 fails it.
        2. `Snapshots.ACommitIsAboveWhatItsFunctionReadAfter` stated the old rule. It keeps every assertion and gains "the next commit on the same names is
-          above the last". Not yet seen to pass.
-     - Going: the suites (build/mend.log, claim `intent`). Then build/mend-then-gate.sh: the broken copy (mend-red.log), the suites again, the gate
-       (gate-guards.log). Then the squash, with the record, and Dagda told the exact names and the store's duties.
+          above the last".
+     - 275 tests of the suites concerned pass. Going: build/mend-then-gate.sh, now those suites again (build/mend.log), then the gate
+       (build/gate-guards.log); claim `intent`; build/wt-guards must not change meanwhile.
+     - Then the squash, with the record (name the tests rewritten for the new rules: two for the one-slot rule, and the snapshot test), and Dagda told
+       the exact names and the store's duties.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
@@ -88,14 +89,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (`fuzz/http_condition_fuzz.cpp`) and its docs; `ci.sh check` passes. Found on the way and mended there: a 204 or 304 carried `Content-Length: 0`.
        Its 201 tests pass on arm64 and all 41 broken copies fail as they should (one, `unmodified-ignored`, did not compile at first and was
        run again mended). Next, after D3 has landed: develop merged in, the gate and the squash.
-     - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). Written, none of it compiled:
-       `http/range.h`, `serve()`'s 206, 416 and multipart, If-Range (`detail::range_stands`), `most_ranges`, `ServerOptions::entropy`, the note's tests 1 to 10,
-       StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Its first run passes, 225 tests.
-       Going: its 43 broken copies (build/ranges-red.log, claim `ranges`; build/wt-ranges must not change meanwhile). Then the body and
-       conditionals branches merged in again, and the gate, after D2.
+     - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). All written, with its tests, the fuzz
+       target `http_range` and its docs. Its first run passed, 225 tests, and 39 of its 43 broken copies failed as they should. Two lived, through gaps in
+       the tests alone, now filled: a number that wraps to a small one in 64 bits, and If-Range against a time with a fraction. Two did not compile, and are
+       rewritten. The body source branch is merged in (2c56e7a2). Going: build/ranges2.sh, the tests again (build/ranges2.log) and those four copies
+       (build/ranges2-red.log); claim `ranges`; build/wt-ranges must not change meanwhile. Then the gate, after D2 has landed.
      - **D5 and D7**: their notes are written and proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`), with the coordinating session.
        D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (worktree
-       build/wt-compress, on the ranges branch) has `choose_encoding` with its tests and fuzz target, not compiled; the rest waits for the review.
+       build/wt-compress, on the ranges branch) has `choose_encoding` with its tests and fuzz target;
+       going: its first build and tests (build/compress.log, claim `compress`);
+       the rest waits for the review.
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -607,7 +610,7 @@ Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` an
    - **D2**: RFC 9110 13.2.2 and `evaluate()`. Design note [`2026-12-15-d2-conditionals.md`](2026-12-15-d2-conditionals.md), accepted
      2026-12-15 with one change.
    - **D1**: ranges, multipart and If-Range. Design note [`2026-12-15-d1-ranges.md`](2026-12-15-d1-ranges.md), accepted
-     2026-12-15. Begun on `feature/ranges` (build/wt-ranges, on feature/conditionals): `http/range.h` and its tests, not yet compiled.
+     2026-12-15. On `feature/ranges`; its state is under Resume here.
      It follows Macha 0.97.2's rules, with the range bound
      a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
    - **Host and the absolute form** (found 2026-12-10, read in `http/server.cpp`, `headed()` and
