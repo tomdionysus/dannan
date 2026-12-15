@@ -60,6 +60,16 @@ struct Guarding {
     EXPECT_TRUE(out && out->committed) << (out ? out->why : "no answer");
     return out ? *out : Outcome{};
   }
+  // `name` of slot 0 written, cleared and forgotten by every replica: what the last left of it is gone.
+  void written_and_forgotten(const Name& name) {
+    set(slot, name, bytes("was"));
+    set(slot, name, std::nullopt);
+    std::optional<Outcome> out;
+    cluster.agreement(0).forget(Cluster::space, slot, {name}, cluster.genesis().nodes, Cluster::genesis_version, 5000ms, world.io.get_executor(),
+                                [&](Outcome o) { out = std::move(o); });
+    world.run_until([&] { return out.has_value(); }, 4'000'000);
+    ASSERT_TRUE(out && out->forgotten) << (out ? out->why : "no answer");
+  }
   // `k` set to `value` by node 0, guarded by `guards`.
   Outcome guarded(std::vector<Guard> guards, std::string_view value = "v", std::chrono::milliseconds deadline = 5000ms) {
     std::optional<Outcome> out;
@@ -740,6 +750,40 @@ TEST(GuardedSlots, WithoutAStampNothingIsCheckedOrCommitted) {
   EXPECT_NE(out->why.find("there is no stamp to commit at"), std::string::npos) << out->why;
   EXPECT_EQ(*settled, "");
   EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+// Forgetting a name takes its changed_at with it, never what a guard needs to see: a name created, cleared and forgotten is not
+// one never written.
+TEST(GuardedForgotten, AGuardOnANeverWrittenNameFailsOnceItWasWrittenAndForgotten) {
+  Guarding g;
+  g.written_and_forgotten(bytes("h"));
+  const auto out = g.guarded({Guard{bytes("h"), Ballot{}}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0));
+}
+
+TEST(GuardedForgotten, ATransactionsGuardFailsTheSameWay) {
+  Guarding g;
+  g.written_and_forgotten(bytes("h"));
+  const auto out = g.transact({Guard{bytes("h"), Ballot{}}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  EXPECT_FALSE(g.get(bytes("k")).values.at(0));
+}
+
+// A read of a forgotten name tells a changed_at that a guard passes at, until the name is written and forgotten again.
+TEST(GuardedForgotten, AGuardReadAfterOneForgetFailsAfterTheNext) {
+  Guarding g;
+  g.written_and_forgotten(bytes("h"));
+  const Guard read{bytes("h"), g.get(bytes("h")).changed_at.at(0)};
+  const auto unchanged = g.guarded({read}, "first");
+  ASSERT_TRUE(unchanged.committed) << unchanged.why;
+  g.written_and_forgotten(bytes("h"));
+  const auto out = g.guarded({read}, "second");
+  EXPECT_FALSE(out.committed);
+  EXPECT_TRUE(out.guard_failed) << out.why;
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("first"));
 }
 
 // Mimir's case d: as many guards as a slot may have, in each of three slots. They are checked in one round, and neither the
