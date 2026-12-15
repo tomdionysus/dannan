@@ -110,6 +110,21 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
 - Every replica of the slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
   space does; otherwise the call is refused before anything is sent, so an older replica never ignores a guard.
 
+## The order of commit stamps
+
+A transaction commits above every transaction it follows (0.16.0): one whose name it overwrites or reads under
+its lock, and one that was guarded by a name it changes. So no snapshot holds the second without the first,
+whatever the two nodes' clocks say. Each slot keeps a **stamp floor**, one number that only rises: resolving a
+committed transaction raises it to that transaction's commit stamp in the same accept that writes the new
+values, a guarded commit raises its first part's, and every lock is told it.
+
+- A commit stamp may be higher than it need be, as a slot has one floor for all its names. It is never lower.
+- It needs every replica's store to keep the floor (`AcceptorStore::keeps_stamp_floor()`, published as
+  `Agreement::stamps_advert(space)`). While one does not, a guarded transaction is refused before anything is
+  sent, and any other commits without the floor, as in 0.15: pass `TxnChanged::after` there to commit above a
+  stamp you know of.
+- It orders transactions. A plain change has no stamp.
+
 ## Told unknown, and applying once
 
 A change told `unknown` may yet commit: its accept may be held somewhere and taken later. What bounds that

@@ -1,5 +1,11 @@
 # Unreleased
 
+- Fixed, transactions: a transaction could commit at a stamp below one whose name it overwrote, or one guarded by a
+  name it changed, where its node's clock was behind, so a snapshot between the two held the later without the
+  earlier. Each slot now keeps a stamp floor (`SlotState::stamp_floor`), raised by a resolve and by a guarded commit
+  and told to every lock, and a transaction commits above it. `AcceptorStore::keeps_stamp_floor()` (default no) says a
+  store keeps it, and `Agreement::stamps_advert` publishes it; a guarded transaction is refused while a replica of its
+  first part's set does not (docs/guide/transactions.md, docs/upgrading.md).
 - Fixed, agreement: a change whose prepare or accept a majority of its replicas refuse as one they cannot read (400
   `invalid_request`) was asked again until its deadline, hiding the reason. It now ends once the attempt's answers are
   in, as a 413 does, with the peer's words. A minority's refusal ends nothing, and a transport fault is still retried.
