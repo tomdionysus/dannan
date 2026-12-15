@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <future>
 #include <thread>
+#include <vector>
 
 #include "dannan/sched/class_waits.h"
 #include "dannan/test/fixtures/stepped_time.h"
@@ -38,49 +39,65 @@ struct Arbiter {
   bool viewer_recent = false;
   uint64_t min_background = 1;
   contract::Mutex mutex;
-  std::condition_variable_any changed;
   ClassWaits classes;
   uint64_t used = 0;
   uint64_t lower_used = 0;
   uint64_t lower_active = 0;
   uint64_t refusals = 0;
   bool stopping = false;
+  // Each admission's bytes, in the order admitted.
+  std::vector<uint64_t> admitted;
 
-  bool available(WorkClass work, uint64_t bytes, bool* refused) {
+  // What every class shares is the capacity; the lower classes' budget and count are their own.
+  ClassWaits::Fit available(WorkClass work, uint64_t bytes, bool* refused) {
+    using Fit = ClassWaits::Fit;
     *refused = false;
-    if (used > capacity - bytes) return false;
-    if (work == WorkClass::foreground) return true;
-    if (classes.waiting(WorkClass::foreground)) return false;
+    if (used > capacity - bytes) return Fit::wait_shared;
+    if (work == WorkClass::foreground) return Fit::fits;
+    if (classes.waiting(WorkClass::foreground)) return Fit::wait_shared;
     if (pressured && lower_active >= min_background) {
       const bool present = used > lower_used || viewer_recent;
       if (work == WorkClass::speculative || present) {
         *refused = true;
-        return false;
+        return Fit::wait_own;
       }
     }
-    if (ceiling && lower_active >= ceiling) return false;
+    if (ceiling && lower_active >= ceiling) return Fit::wait_own;
     const auto lower = capacity - reserve;
-    if (bytes > lower || lower_used > lower - bytes) return false;
-    return !(work == WorkClass::speculative && classes.waiting(WorkClass::loader));
+    if (bytes > lower || lower_used > lower - bytes) return Fit::wait_own;
+    return work == WorkClass::speculative && classes.waiting(WorkClass::loader) ? Fit::wait_shared : Fit::fits;
+  }
+
+  void admit(WorkClass work, uint64_t bytes) {
+    used += bytes;
+    admitted.push_back(bytes);
+    if (work != WorkClass::foreground) {
+      lower_used += bytes;
+      ++lower_active;
+    }
   }
 
   ClassWaits::Outcome acquire(WorkClass work, uint64_t bytes, ClassWaits::Bounds bounds = {}) {
     contract::Lock lock(mutex);
     bool refused = false;
     const auto outcome = classes.wait(
-        lock, changed, work, bounds, [&] { return stopping; }, [&] { return available(work, bytes, &refused); },
+        lock, work, bounds, [&] { return stopping; }, [&] { return available(work, bytes, &refused); },
         [&] {
           if (refused) ++refusals;
         },
         [](contract::Lock&) { return false; });
-    if (outcome == ClassWaits::Outcome::admitted) {
-      used += bytes;
-      if (work != WorkClass::foreground) {
-        lower_used += bytes;
-        ++lower_active;
-      }
-    }
+    if (outcome == ClassWaits::Outcome::admitted) admit(work, bytes);
     return outcome;
+  }
+
+  // Never waits: admitted only if it fits and no waiter ahead holds it back.
+  bool try_acquire(WorkClass work, uint64_t bytes) {
+    contract::Lock lock(mutex);
+    bool refused = false;
+    const auto fit = available(work, bytes, &refused);
+    if (fit != ClassWaits::Fit::reserved && (fit != ClassWaits::Fit::fits || classes.blocked(work))) return false;
+    admit(work, bytes);
+    return true;
   }
 
   void release(WorkClass work, uint64_t bytes) {
@@ -93,7 +110,6 @@ struct Arbiter {
       }
       classes.released();
     }
-    changed.notify_all();
   }
 
   uint64_t waiting(WorkClass work) {
@@ -105,8 +121,8 @@ struct Arbiter {
     {
       contract::Lock lock(mutex);
       change();
+      classes.wake_all();
     }
-    changed.notify_all();
   }
 };
 
@@ -117,6 +133,15 @@ bool eventually(const std::function<bool()>& condition) {
   }
   return condition();
 }
+
+// Stops the arbiter at the end of a test, so a waiter a failed check left behind ends and its future can be
+// destroyed. Declared after the futures, so it runs before them.
+struct StopAtEnd {
+  Arbiter& arbiter;
+  ~StopAtEnd() {
+    arbiter.set([&] { arbiter.stopping = true; });
+  }
+};
 
 ClassWaits::Bounds at_most(std::chrono::milliseconds window) {
   ClassWaits::Bounds bounds;
@@ -226,6 +251,77 @@ TEST(ClassWaits, APassedDeadlineOutranksRoom) {
   bounds.deadline = contract::Clock::now() - 1ms;
   EXPECT_EQ(arbiter.acquire(WorkClass::foreground, 1, bounds), ClassWaits::Outcome::gave_up);
   EXPECT_EQ(arbiter.used, 0u);
+}
+
+// Served in arrival order (Dagda's finding, Decisions 2026-12-15): small work that comes and goes behind a large
+// waiter no longer starves it. A beat that arrives with room for itself waits behind the large one, which is
+// served at the next release; then the beat.
+TEST(ClassWaits, ALargeWaiterIsServedBeforeASmallBeatThatArrivesBehindIt) {
+  test::SteppedTime time;
+  Arbiter arbiter(100, 20, 0, &time);
+  ASSERT_EQ(arbiter.acquire(WorkClass::foreground, 10), ClassWaits::Outcome::admitted);
+  ClassWaits::Bounds bounds;
+  bounds.deadline = time.now() + 10s;
+  auto large = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::foreground, 100, bounds); });
+  ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 1; }));
+  auto beat = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::foreground, 10, bounds); });
+  StopAtEnd stop{arbiter};
+  ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 2; })) << "the beat went ahead of the large waiter";
+  arbiter.release(WorkClass::foreground, 10);
+  ASSERT_EQ(large.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(large.get(), ClassWaits::Outcome::admitted);
+  arbiter.release(WorkClass::foreground, 100);
+  ASSERT_EQ(beat.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(beat.get(), ClassWaits::Outcome::admitted);
+  EXPECT_EQ(arbiter.admitted, (std::vector<uint64_t>{10, 100, 10}));
+}
+
+// A head that gives up passes to the next at once: a waiter it held back, with room, is admitted with no
+// release.
+TEST(ClassWaits, AnExpiredHeadPassesToTheNext) {
+  test::SteppedTime time;
+  Arbiter arbiter(100, 20, 0, &time);
+  ASSERT_EQ(arbiter.acquire(WorkClass::foreground, 90), ClassWaits::Outcome::admitted);
+  ClassWaits::Bounds soon;
+  soon.deadline = time.now() + 1s;
+  auto head = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::foreground, 100, soon); });
+  ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 1; }));
+  ClassWaits::Bounds later;
+  later.deadline = time.now() + 10s;
+  auto next = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::foreground, 10, later); });
+  StopAtEnd stop{arbiter};
+  ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 2; })) << "the next went ahead of the head";
+  time.advance(1s);
+  ASSERT_EQ(head.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(head.get(), ClassWaits::Outcome::gave_up);
+  ASSERT_EQ(next.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(next.get(), ClassWaits::Outcome::admitted);
+  EXPECT_EQ(arbiter.admitted, (std::vector<uint64_t>{90, 10}));
+}
+
+// Within a class, waiters are admitted in the order they arrived, whatever the room fits first: a small waiter
+// that arrives with room for itself waits behind two larger ones, and each is admitted in turn.
+TEST(ClassWaits, AClassKeepsArrivalOrder) {
+  Arbiter arbiter(100, 20);
+  ASSERT_EQ(arbiter.acquire(WorkClass::foreground, 100), ClassWaits::Outcome::admitted);
+  auto first = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::foreground, 100); });
+  ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 1; }));
+  auto second = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::foreground, 60); });
+  ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 2; }));
+  // Room for neither.
+  arbiter.release(WorkClass::foreground, 10);
+  auto third = std::async(std::launch::async, [&] { return arbiter.acquire(WorkClass::foreground, 10); });
+  StopAtEnd stop{arbiter};
+  ASSERT_TRUE(eventually([&] { return arbiter.waiting(WorkClass::foreground) == 3; })) << "the third went ahead of the first two";
+  arbiter.release(WorkClass::foreground, 90);
+  ASSERT_EQ(first.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(first.get(), ClassWaits::Outcome::admitted);
+  arbiter.release(WorkClass::foreground, 100);
+  ASSERT_EQ(second.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(second.get(), ClassWaits::Outcome::admitted);
+  ASSERT_EQ(third.wait_for(10s), std::future_status::ready);
+  EXPECT_EQ(third.get(), ClassWaits::Outcome::admitted);
+  EXPECT_EQ(arbiter.admitted, (std::vector<uint64_t>{100, 100, 60, 10}));
 }
 
 }  // namespace
