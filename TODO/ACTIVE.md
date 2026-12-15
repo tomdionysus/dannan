@@ -61,8 +61,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      reaches it alone. The proposer's after-done stop (`finished ||`, agreement.cpp:1617): every done with answers
      still due is at the deadline, so the `late()` stop beside it (1628) also holds; the red removes both, the
      need-whole answer first. Both reworked reds seen: the new FastPath test failed alone; the after-done break failed
-     NothingOfAChangeIsSentAfterItsDone and AnAcceptAskedForWholePastItIsNotSentAgain; green 17/17. Next: tell the coordinating session (rulings 4 and 7c
-     named single breaks); Mimir's pinning test red and green to the coordinating session; the guide; gate; squash.
+     NothingOfAChangeIsSentAfterItsDone and AnAcceptAskedForWholePastItIsNotSentAgain; green 17/17. Told the coordinating session (rulings 4 and 7c named
+     single breaks; no answer yet). Mimir's pinning test (AValueLessChangeCommittedWithNoAcceptSettlesNothing) red
+     against the acceptor break, green on B: sent. **Next:** the guide (docs/guide/transactions.md has nothing of the
+     applied window or the done guarantee: add a section on told unknown and applying once: the guarantee per node,
+     a strict read counts, change_deltas with no accept does not, release/note_all/format 3/retire_departed); merge
+     develop; gate (build/gate-c.sh from wt-plan); squash; COMPLETED.md; counts to the coordinating session.
      Design: TODO/2026-12-13-0.16.0-design.md section 6.
   2. C: transact's fn is never called after done or the facade's destruction.
   3. The orphan notice and transaction notice fields, in one squash.
@@ -610,6 +614,11 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A red against a named break that a second guard also covers removes both, or is shown at the level where it
+  stands alone** (2026-12-15, B): a single-line break that leaves the property held by another check proves nothing.
+  The fast accept's promise check is shown at the acceptor (FastPath.IsRefusedWhereItsReservationIsNotThePromise);
+  the after-done stop with its deadline stop beside it. Both guards stay. Sent to the coordinating session.
 
 - **2026-12-15: an old-wire join yields its strand a fragment at a time (Dannan, within the ruling below).** "Off the
   read strand" is met with no new thread or executor: the session joins one piece per strand turn, so other requests
