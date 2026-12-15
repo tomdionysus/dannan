@@ -207,7 +207,10 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
   // is posted and the admission says why; refused as closed or retiring,
   // `payload` is left as it was, so the caller can route it again. Waits on
   // nothing.
-  Admission call(MessageType type, Bytes&& payload, sched::FrameType frame, boost::asio::any_io_executor executor, std::function<void(CallOutcome)> done);
+  // `moving` is noted each time the call moves, as idle_for() starts again (0.16.0): a handler that
+  // answers by a call of its own passes its request's, so its caller hears of what that call moves.
+  Admission call(MessageType type, Bytes&& payload, sched::FrameType frame, boost::asio::any_io_executor executor, std::function<void(CallOutcome)> done,
+                 Progress moving = {});
   // Sends a notification; `sent` (optional) is posted to `executor` with
   // whether it was written. Throws OutboundRefused when the queue will not
   // take it.
@@ -257,6 +260,11 @@ class DANNAN_API Session : public std::enable_shared_from_this<Session> {
     std::function<void(CallOutcome)> done;
     boost::asio::any_io_executor executor;
     contract::TimePoint last_progress;
+    Progress moving;
+    void moved(contract::TimePoint now) {
+      last_progress = now;
+      moving.note();
+    }
   };
   // A request of the far end's, not yet fully answered. It moved when its handler noted a step, or, once its
   // reply is queued, when this end wrote a part of any message: a reply waiting behind a transfer is on its way.

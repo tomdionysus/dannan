@@ -96,6 +96,8 @@ class DANNAN_API CallHandle {
 struct DANNAN_API CallWatch {
   std::optional<std::chrono::milliseconds> no_progress = std::nullopt;
   std::optional<std::chrono::milliseconds> stall_notice = std::nullopt;
+  // Noted each time the call moves (0.16.0, Session::call); empty, nothing.
+  Progress moving = {};
 };
 
 /// The no-progress deadline that watches a call of `type`: the call's own, else its type's, else its
