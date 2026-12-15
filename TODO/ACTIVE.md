@@ -68,7 +68,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   2. **Guards across several slots, next:** the draft is section 5a of the 0.16.0 design. The coordinating
      session accepts its shape and asks for a fixed winner between two that guard each other (in the draft now). First: run the
      two stamp-order tests on `feature/multi-slot-guards` (worktree build/wt-guards, from feature/standing-400), and tell
-     the coordinating session the result before anything else, since the overwrite would be a fault in 0.15.0.
+     the coordinating session the result before anything else, since the overwrite would be a fault in 0.15.0. If the
+     overwrite is red on 0.15.0's own code too, list which consumers compare commit stamps or read snapshots by them; the
+     coordinating session takes it to the maintainer as a 0.15.x patch question. The per-slot floor is accepted.
   3. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
