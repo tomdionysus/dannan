@@ -56,8 +56,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - **None of the bound's, the forget floor's or the mutual guard's tests has been seen red.**
        `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` once passed without the mend, as the order of messages
        favoured it; both such tests now hold every message until both have locked.
-     - Next: that result; broken copies for those tests and the race tests; the intent's changed_at (nothing written yet; how it is to
-       be built, and its tests, are in section 5a); the guide on it; merge develop; the gate.
+     - Written and never compiled (530e7cdd, 5877332c): the intent's changed_at, whole: the base told to `lock()`, the three ways a
+       guarded change meets a holder, the abort of a record alone, and the abort between the checks and the commit.
+     - Next: that result; build the intent's changed_at and write its tests (section 5a's list; only those of format 2 and
+       `take_held()` exist); broken copies for all of these and the race tests; the guide on it; merge develop; the gate.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
