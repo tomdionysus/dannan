@@ -4,6 +4,18 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A message too large to send, told at once, in 0.16.0 (2026-12-15)
+
+One squash onto develop, 09223e6b, from feature/too-large. A change whose accept is larger than a replica's session may queue ended
+as silence, at its deadline. Its size is now looked at before any replica is sent it, this node's own included, and a transfer's
+joining nodes are looked at too; the session's own refusal is told as standing. Docs: CHANGELOG, running.md, upgrading.md,
+LLMS.yaml.
+
+Red checks: on develop's code AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce fails; without the check in `send_accept`,
+AnAcceptLargerThanAPeerMayBeSentEndsTheChangeBeforeAnyIsSent and AMoveItsJoiningNodesCannotBeSentIsBegunNowhere fail.
+AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers passes either way: it states what must not be refused. Gate on a build
+machine, at 14d45e23, whose code is what landed: build 0, dannan_tests 2363/2363, docs 0; ci.sh check 0.
+
 ## A request a majority cannot read ends the change, in 0.16.0 (2026-12-15)
 
 One squash onto develop, f18ff64f, from feature/standing-400. A change whose prepare or accept a majority of its replicas refuse
