@@ -26,6 +26,7 @@ struct DANNAN_API ByteRange {
   uint64_t offset = 0;
   /// How many there are.
   uint64_t length = 0;
+  /// The same bytes.
   bool operator==(const ByteRange&) const = default;
 };
 

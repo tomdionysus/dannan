@@ -398,8 +398,9 @@ class DANNAN_API Node final : public Context {
   void request_stop();
   /// Gives up this node's vote and tells the active peers, waiting at most
   /// NodeConfig::leave_notice for their answers (none when it is zero); then stops the loops, the
-  /// server and the client; pending calls fail at once. Waits: at most leave_notice, then for the
-  /// loops and any scheduled step under way to end.
+  /// server and the client; pending calls fail at once. A peer this node does not know yet, its first
+  /// exchange still unanswered, is not told: if it has counted this node it goes on counting it, as
+  /// after a crash. Waits: at most leave_notice, then for the loops and any scheduled step under way to end.
   void stop();
   /// Closes the route to `peer` on `lane`, as a failed link would; the next call makes another. Its
   /// sessions' calls fail at once.

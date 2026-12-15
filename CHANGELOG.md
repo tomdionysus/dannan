@@ -1,5 +1,17 @@
 # Unreleased
 
+- Fixed, transactions: a transaction could commit at a stamp below one whose name it overwrote, or one guarded by a
+  name it changed, where its node's clock was behind, so a snapshot between the two held the later without the
+  earlier. Each slot now keeps a stamp floor (`SlotState::stamp_floor`), raised by a resolve and by a guarded commit
+  and told to every lock, and a transaction commits above it. `AcceptorStore::keeps_stamp_floor()` (default no) says a
+  store keeps it, and `Agreement::stamps_advert` publishes it; a system that lays its own intents asks and raises it
+  with `raise_stamp` on `change` and `change_deltas`; a guarded transaction is refused while a replica of its
+  first part's set does not. A transfer carries the floor, and fails, naming the node, where a joining node's store
+  would lose one in use (docs/guide/transactions.md, docs/upgrading.md).
+- Fixed, guards: a guard on an absent name held though the name had been written, cleared and forgotten since it was
+  read, as forgetting a name took its `changed_at` too. Each slot now keeps the highest it has forgotten
+  (`SlotState::forget_floor`), beside its stamp floor and under the same advert. An absent name reads as it, and a
+  guard on one holds only at exactly that.
 - Fixed, agreement: a change whose prepare or accept a majority of its replicas refuse as one they cannot read (400
   `invalid_request`) was asked again until its deadline, hiding the reason. It now ends once the attempt's answers are
   in, as a 413 does, with the peer's words. A minority's refusal ends nothing, and a transport fault is still retried.
@@ -74,14 +86,17 @@
   by `tools/case_fold_table.cpp` from Unicode's `CaseFolding.txt`, vendored in `third_party/unicode` under the
   Unicode License V3.
 - Added, guarded changes (docs/guide/transactions.md): `agree::Guard {name, changed_at}`, taken by new
-  overloads of `Agreement::change`, `Registers::change` and `Registers::transact`, and by `TxnPart::guards` (the
-  first part only, checked in the commit round). The change commits only if every guard's name was last altered
+  overloads of `Agreement::change`, `Registers::change` and `Registers::transact`, and by `TxnPart::guards` (any
+  part, whether or not it writes: checked in the commit round where only the first has them, else in a round
+  before it; a transaction of guards alone writes nothing). The change commits only if every guard's name was last altered
   at its `changed_at`, and is linearized before any change of a guard name that does not refuse it. Guards are
   promised at the prepare and checked at the accept, trailing fields of `Prepare`, `Accept` and the prepare's
   answer written only when present, so an unguarded message is 0.15.0's bytes; nothing of a guard is kept. A
   failure is told `guard_failed`, with the guards' values and `changed_at` read strictly; a guard locked by a
   live transaction fails at once, told `guard_held`; a decided holder is finished, and one past its lifetime
-  aborted through the facade, before the guard is judged. A
+  aborted through the facade, before the guard is judged. An intent says which version it was laid over
+  (`Intent::base`, the intent's format 2), so one that is aborted fails no guard on that version, and of two transactions
+  that guard each other's writes one commits. A
   failing guard aborts a transaction. No fast path and no reservation for a guarded change. A node publishes
   `Agreement::guards_advert(space)` while serving a space, and a guarded call is refused before any prepare,
   and again before the accept, unless every replica of the set publishes it.

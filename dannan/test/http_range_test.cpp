@@ -36,6 +36,9 @@ TEST(HttpRange, APositionPastTheEndMeansTheEnd) {
   EXPECT_EQ(of("bytes=-20000"), (Ranges{{0, 10000}}));
   EXPECT_EQ(of("bytes=9999-99999999999999999999999"), (Ranges{{9999, 1}}));
   EXPECT_EQ(of("bytes=-99999999999999999999999"), (Ranges{{0, 10000}}));
+  // 2^64 and a little more, which would be 0 and 5 in 64 bits.
+  EXPECT_EQ(of("bytes=5-18446744073709551616"), (Ranges{{5, 9995}}));
+  EXPECT_EQ(of("bytes=-18446744073709551621"), (Ranges{{0, 10000}}));
   EXPECT_EQ(of("bytes=0-", largest), (Ranges{{0, largest}}));
   EXPECT_EQ(of("bytes=18446744073709551614-18446744073709551615", largest), (Ranges{{largest - 1, 1}}));
 }

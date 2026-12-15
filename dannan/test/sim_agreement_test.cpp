@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/agree/memory_store.h"
 #include "dannan/agree/wire.h"
 #include "dannan/net/routes.h"
 #include "dannan/test/fixtures/sim/agreement.h"
@@ -3026,6 +3027,54 @@ TEST(Agreement, AKeepCompletedAfterItsAgreementHasGoneReachesNothingOfTheOwners)
   }
   EXPECT_EQ(published, published_before) << "a keep after the Agreement went published its advert";
   EXPECT_EQ(answered, 0u) << "a keep after the Agreement went answered the peer";
+}
+
+// A change tried again after its Agreement has gone reads nothing of the owner's: not the adverts, which are read from the
+// node's roster, and that went with the node.
+TEST(Agreement, ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts) {
+  World world(1);
+  Time time(world);
+  identity::NodeId self;
+  self.bytes[15] = 1;
+  identity::NodeId peer;
+  peer.bytes[15] = 2;
+  size_t read = 0;
+  const auto deadline = 10'000ms;
+  // The tries waiting to be made: all that is scheduled for sooner than the transfer's own deadline.
+  size_t waiting = 0;
+  auto agreement = std::make_unique<agree::Agreement>(
+      world.io.get_executor(), self, identity::NodeId{}, agree::Agreement::Table{4, agree::ReplicaSet::of({self}, 0)},
+      [](const identity::NodeId&, net::MessageType, net::Bytes, std::chrono::milliseconds, std::chrono::milliseconds, net::Progress,
+         std::function<void(std::optional<net::Bytes>, std::string)> done) { done(std::nullopt, "no network"); },
+      [](const identity::NodeId&, const std::string&) { return true; }, &time,
+      [&world, &waiting, deadline](std::chrono::milliseconds after, std::function<void()> task) {
+        if (after >= deadline) return world.after(static_cast<uint64_t>(after.count()), std::move(task));
+        ++waiting;
+        world.after(static_cast<uint64_t>(after.count()), [&waiting, task = std::move(task)] {
+          --waiting;
+          task();
+        });
+      },
+      [](const std::string&, std::optional<net::Bytes>) {},
+      [&read](const std::string&) {
+        ++read;
+        return std::vector<std::pair<identity::NodeId, net::Bytes>>{};
+      });
+  agreement->serve("moved", "moved", std::make_shared<agree::MemoryStore>(world.io.get_executor(), true));
+  // The new set's other node never answers, so the transfer is tried again until its deadline. The Agreement goes while
+  // the next try waits.
+  std::optional<agree::Outcome> out;
+  agreement->transfer("moved", counter_slot, {self}, 0, {self, peer}, 1, deadline, world.io.get_executor(),
+                      [&out](agree::Outcome outcome) { out = std::move(outcome); });
+  ASSERT_TRUE(world.run_until([&] { return waiting > 0 || out; }, 2'000'000));
+  ASSERT_FALSE(out) << out->why;
+  ASSERT_GT(read, 0u) << "a try reads the adverts";
+
+  agreement.reset();
+  const auto read_before = read;
+  ASSERT_TRUE(world.run_until([&] { return out.has_value(); }, 2'000'000));
+  EXPECT_FALSE(out->committed);
+  EXPECT_EQ(read, read_before) << "a try after the Agreement went read the owner's adverts";
 }
 
 // A seed replays exactly.
