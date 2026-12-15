@@ -359,6 +359,30 @@ TEST(StampFloorMove, CarriedThoughANodeOfTheOldSetKeepsNone) {
   EXPECT_EQ(m.floor_at(3), FloorMove::floor);
 }
 
+// Every forget raises a forget floor with nobody asking for one, so it refuses no move; it goes along where the node keeps it.
+TEST(StampFloorMove, AForgetFloorIsCarriedAndRefusesNoMove) {
+  for (const bool keeps : {true, false}) {
+    SCOPED_TRACE(keeps ? "the joining node keeps floors" : "it keeps none");
+    FloorMove m;
+    const Name name{'r', 'o', 'w'};
+    ASSERT_TRUE(m.write(0, std::nullopt).committed);
+    m.cluster.agreement(0).change(
+        Cluster::space, 0, {name}, m.cluster.genesis().nodes, Cluster::genesis_version,
+        [](std::span<const std::optional<Bytes>>) { return Changed{{std::nullopt}, {}, {}, false}; }, {}, 5000ms, m.world.io.get_executor(), m.done());
+    const auto cleared = m.ended();
+    ASSERT_TRUE(cleared.committed) << cleared.why;
+    m.cluster.agreement(0).forget(Cluster::space, 0, {name}, m.cluster.genesis().nodes, Cluster::genesis_version, 5000ms, m.world.io.get_executor(), m.done());
+    ASSERT_TRUE(m.ended().forgotten);
+    if (!keeps) m.cluster.withdraw_advert(3, m.advert);
+    const auto moved = m.move(0);
+    ASSERT_TRUE(moved.committed) << moved.why;
+    const auto joined = [&] { return m.cluster.store(3).slot(0).value_or(SlotState{}); };
+    m.world.run_until([&] { return joined().served == m.to; }, 2'000'000);
+    ASSERT_EQ(joined().served, m.to);
+    EXPECT_EQ(joined().forget_floor, keeps ? cleared.changed_at.at(0) : Ballot{});
+  }
+}
+
 // Taken by one node of the old set before its mover died, and the joining node taken back to an older build since:
 // finished all the same by the new set's first change, as nothing can use the slot until it is.
 TEST(StampFloorMove, OneAlreadyBegunIsFinishedWhateverTheJoiningNodeKeeps) {

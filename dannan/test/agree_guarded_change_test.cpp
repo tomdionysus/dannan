@@ -17,6 +17,7 @@
 #include "dannan/agree/agreement.h"
 #include "dannan/agree/registers.h"
 #include "dannan/agree/transaction.h"
+#include "dannan/agree/wire.h"
 #include "dannan/test/fixtures/sim/agreement.h"
 
 namespace dannan::agree {
@@ -800,6 +801,52 @@ TEST(GuardedForgotten, AGuardReadAfterOneForgetFailsAfterTheNext) {
   EXPECT_FALSE(out.committed);
   EXPECT_TRUE(out.guard_failed) << out.why;
   EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("first"));
+}
+
+// What a read tells of an absent name: the last change of any name of its slot forgotten.
+TEST(GuardedForgotten, AReadOfAnAbsentNameTellsTheLastChangeForgotten) {
+  Guarding g;
+  EXPECT_EQ(g.get(bytes("h")).changed_at.at(0), Ballot{});
+  g.set(slot, bytes("h"), bytes("was"));
+  const auto cleared = g.set(slot, bytes("h"), std::nullopt).changed_at.at(0);
+  std::optional<Outcome> out;
+  g.cluster.agreement(0).forget(Cluster::space, slot, {bytes("h")}, g.cluster.genesis().nodes, Cluster::genesis_version, 5000ms, g.world.io.get_executor(),
+                                [&](Outcome o) { out = std::move(o); });
+  g.world.run_until([&] { return out.has_value(); }, 4'000'000);
+  ASSERT_TRUE(out && out->forgotten);
+  for (const auto& name : {bytes("h"), bytes("never")}) {
+    const auto read = g.get(name);
+    EXPECT_FALSE(read.values.at(0));
+    EXPECT_EQ(read.changed_at.at(0), cleared);
+    EXPECT_FALSE(read.stamp_floor) << "told only where asked for";
+  }
+}
+
+// One replica's store keeps no floors: the change is still served, and a forgotten name reads as one never written.
+TEST(GuardedForgotten, WhileAReplicasStoreKeepsNoneAForgottenNameReadsAsNeverWritten) {
+  Guarding g;
+  g.cluster.withdraw_advert(2, Agreement::stamps_advert(Cluster::space));
+  g.written_and_forgotten(bytes("h"));
+  EXPECT_EQ(g.get(bytes("h")).changed_at.at(0), Ballot{});
+  const auto out = g.guarded({Guard{bytes("h"), Ballot{}}});
+  EXPECT_TRUE(out.committed) << out.why;
+}
+
+// A replica that lost its state is told the floor with what it catches up, and keeps the absent name without one of its own.
+TEST(GuardedForgotten, AReplicaThatCatchesUpHoldsTheFloor) {
+  Guarding g;
+  g.written_and_forgotten(bytes("h"));
+  const auto told = g.get(bytes("h")).changed_at.at(0);
+  ASSERT_NE(told, Ballot{});
+  g.cluster.restart(2, true, false);
+  ASSERT_EQ(g.cluster.store(2).slot(slot).value_or(SlotState{}).forget_floor, Ballot{});
+  std::optional<Outcome> out;
+  g.cluster.agreement(2).catch_up(Cluster::space, slot, {bytes("h")}, g.cluster.genesis().nodes, Cluster::genesis_version, 5000ms, g.world.io.get_executor(),
+                                  [&](Outcome o) { out = std::move(o); });
+  g.world.run_until([&] { return out.has_value(); }, 8'000'000);
+  ASSERT_TRUE(out && out->committed) << (out ? out->why : "no answer");
+  EXPECT_EQ(g.cluster.store(2).slot(slot).value_or(SlotState{}).forget_floor, told);
+  EXPECT_EQ(g.cluster.store(2).state(slot, bytes("h")).value_or(AcceptorState{}).changed_at, Ballot{});
 }
 
 // Mimir's case d: as many guards as a slot may have, in each of three slots. They are checked in one round, and neither the
