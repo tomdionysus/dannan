@@ -69,6 +69,9 @@ that.
   stalls, as before, and needs no change. A stream that may stay quiet, such as server-sent events, sets
   `handler_idle` to 0 and needs no keepalive comments; a client that stops reading is still closed at `idle`.
   The admin kit's stream routes do this already, and no longer write comment lines.
+- `http::RouteOptions::total` passing on an exchange whose body is still coming, with nothing answered, now
+  answers 408 before it closes the connection; anything else at the total closes it, as before. The new
+  `total_passed` is told which (true for the 408), for a route that counts them. A route needs no change.
 - A retiring peer session that has finished shuts only its send side and closes on the peer's own close, bounded
   by `cluster.retire_linger_ms` (default `cluster.dead_after_ms`; 0 closes outright, as 0.15 did). Past the bound
   it closes "retired" and counts it in `status::TrafficTotals::retire_lingers_cut` (`Node::traffic()`).

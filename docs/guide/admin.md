@@ -44,21 +44,45 @@ end.
 dannan::admin::Common serves what every service answers: `/health`, `/ready` (503 with the
 names of the checks not ready), the manifest at `/.well-known/tir-admin.json`, the console module,
 and under `<service>:read` whoami, cluster and node. dannan::admin::DannanRoutes adds a node's own
-view: members, peers, partition and clock. The Api adds `GET /api/v1/openapi.json` itself, an
+view: members, peers, partition, clock and bounds. The Api adds `GET /api/v1/openapi.json` itself, an
 OpenAPI 3.1 document made from the routes as added, so it cannot drift from them.
 
 ## Event streams
 
 A route added with `stream` answers `text/event-stream`. Once begun it has no deadline: it lasts
-until the service ends it, the client goes, or the credential expires (the Verdict's `expires`),
-and the client then reconnects. A write that the client does not take is bounded by
-`admin.stream_idle`; a stream with nothing to say is not, and sends nothing to keep itself open.
+until the service ends it, the client goes, the credential expires (the Verdict's `expires`), or
+`admin.stream_total` passes when it is set (none by default), and the client then reconnects. A
+write that the client does not take is bounded by `admin.stream_idle`; a stream with nothing to say
+is not, and sends nothing to keep itself open. The idle bound runs from the write's last progress,
+so it bounds a client that takes nothing, not one that takes slowly.
 
-The idle bound runs from the write's last progress, so it bounds a client that takes nothing, not
-one that takes slowly: a client that takes a byte within each bound keeps its stream open. Nothing
-else bounds a stream's length or rate but its credential's expiry. Pieces written while one is
-going wait in the Call, without limit: a writer that must bound what a slow client holds of it
-waits for each write's `ready` before the next, and ends the stream when they fall too far behind.
+Each stream route declares its largest event, `event_bytes`, by default its body bound (1 MiB). A
+write larger than that is the service's own fault: it is told false at once, counted as
+`events_refused`, and the stream goes on. Pieces written while one is going wait in the Call up to
+`stream_queue_bytes`, by default four times the route's event bound, set for the kit or a route. The
+write that would pass it ends the stream behind the piece in flight: it and the pieces queued are
+told false at once, the end is sent, `stream_overflows` counts it, and the client reconnects. What a
+slow client holds of a service is so bounded, whatever the service writes.
+
+## Bounds
+
+Every other route has two bounds. The deadline (`admin.deadline`, 30 s, or the route's) bounds the
+handler: unanswered past it, 503 `timed_out`. It does not run while `read_json` reads the body: a
+client sending slowly is the client's time, not the handler's. Once the body is in, the deadline
+runs what was left of it, but never past the deadline and the transfer from the call's start.
+
+The transfer (`admin.transfer`, 30 s, or the route's `transfer`) bounds the client's side. The whole
+exchange, its body read, its handler and its answer written, ends at the deadline, the transfer and
+one second of margin. A body still coming then is answered 408 and counted as `bodies_timed_out`; an
+answer still being written is cut, the connection closed, and counted as `answers_cut`. The floor is
+the route's body bound in its transfer: 1 MiB in 30 s, about 35 KB/s, by default; a route that takes
+larger bodies, or serves slow clients, raises its transfer.
+
+The OpenAPI document carries each route's bounds: `x-tir-deadline-ms` and `x-tir-body-bytes` on
+every route, `x-tir-transfer-ms` on all but streams, and on a stream `x-tir-event-bytes`,
+`x-tir-queue-bytes` and, when set, `x-tir-total-ms`. `GET /api/v1/dannan/bounds`, under
+`dannan:read`, gives each route's four counts since the node started (Api::counts()); the counts are
+the record, and the kit logs none of them.
 
 ## Credentials
 

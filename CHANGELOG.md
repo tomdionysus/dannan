@@ -16,10 +16,14 @@
   under `/api/v1/`, `/health` and `/ready`; the core's own errors take the contract's shape through
   `error_body()`. A handler's `admin::Call` reads a bounded JSON body (`read_json`, its own 413), checks
   `If-Match` against `etag_of`, answers or refuses with the error table or `Code::own`, or streams
-  `text/event-stream`, ended at the credential's expiry. Lists (`admin/lists.h`): `ListSpec`, `ListSource`,
+  `text/event-stream`, ended at the credential's expiry or `admin.stream_total`. A stream route's largest event
+  (`event_bytes`) refuses a larger write and its queue (`stream_queue_bytes`, four events) ends the stream when a
+  slow client falls past it; any other route's exchange is bounded by its deadline and `admin.transfer` (30 s),
+  the body read off the deadline, a body still coming at that bound 408. Each route counts what its bounds ended
+  (`Api::counts()`, served at `GET /api/v1/dannan/bounds`), and the OpenAPI document states every route's bounds. Lists (`admin/lists.h`): `ListSpec`, `ListSource`,
   `page()` and `add_list`, with limit (cut to `admin.page_ceiling`, 1000), cursor, sort, `filter[f]` and its
   ranges, and q, which ignores case by Unicode simple case folding. `admin::Common` serves `/health`, `/ready`, the manifest, the console module, whoami, cluster
-  and node; `admin::DannanRoutes` a node's members, peers, partition and clock. The Api serves its own `GET
+  and node; `admin::DannanRoutes` a node's members, peers, partition, clock and bounds. The Api serves its own `GET
   /api/v1/openapi.json`, OpenAPI 3.1 made from the routes as added. `admin::TokenVerifier` resolves bearer
   tokens configured on the node (`admin.tokens`: subject, name, the token's SHA3-256 as `sha3_256`, scopes), read through an
   `admin::TokenStore` and again on `reload()`, each digest compared in constant time; the new tool
@@ -111,6 +115,11 @@
   `idle`, so a route that sets only `idle` keeps the stall protection it had, and 0 turns it off. An event
   stream sets `handler_idle` to 0 and lasts until it ends or its deadline. Changed, ABI: `RouteOptions` gains
   `handler_idle`. See docs/upgrading.md.
+- Changed, HTTP server: a route's `total` passing with nothing answered and the body still coming is the client's
+  slowness, answered 408 ("the body did not come in time") before the connection closes; anything else at the
+  total (an answer still being written, a handler holding a body it has read) closes it, as before. The new
+  `RouteOptions::total_passed(bool)` is told which, true for the 408. Changed, ABI: `RouteOptions` gains
+  `total_passed`.
 - Added, agreement: register forwarding. `agree::Registers::apply(op, deadline, ...)` takes an
   `agree::RegisterOp` (`set`, `clear`, `compare_and_set` with absent as an expected value, `forget`) and, from a
   node outside the slot's set, forwards it to a member, which makes it as its own call and answers the whole
