@@ -4,6 +4,32 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The notice fields and the orphan notice, in 0.16.0 (2026-12-15, squashed from feature/notice-fields)
+
+Mimir's notice asks. A `Notice` of a commit that resolves a transaction's intents, committed or aborted, carries
+`resolved_txn` and `resolved_count` (the commit's names resolving it, all of that transaction's in the slot). The
+Attempt notes each base's intent id (ids only) in `change_bases()` and `fast()`; `Core::notify` counts the names whose
+base held X's intent and whose new value is not X's. Wire: notice flag 8, the 40-byte id and a u32 count after the
+value; the notice advert is now 2, and the fields go only to nodes advertising 2, so a 0.15 node reads its notices as
+before. The orphan: `Attempt::adopted()`, per name, where fewer than a majority of the set among the promisers hold
+the base's last change; `notify` no longer skips a read or a decline that adopted one, and tells an adopted name as a
+repair (`previous` empty, `repair` set), applied only if newer, so a 0.15 receiver handles it too. A quorum that meets
+one copy of a value a majority holds cannot tell it from an orphan, so such a value may be told once more as a
+repair that a receiver holding it ignores; `AntiEntropy.ALostNoticeOnANameNeverChangedAgainIsRepaired` showed it,
+and is why the orphan is a repair. Docs: agreement.h, the guide, CHANGELOG, upgrading.md. The sim gains
+`set_advert`.
+
+Tests: Transact.AResolutionNoticeNamesItsTransactionAndHowManyNamesItResolves,
+AnAbortsResolutionNoticeNamesItsTransaction, ANodeThatAdvertisesNoticesAsBeforeIsToldResolutionsWithoutTheFields,
+ALateAcceptAdoptedByAStrictReadIsToldToEverySubscriber. Red: the tests and Notice's fields on develop's agreement and
+caspaxos: all four fail; green 5/5 with NoNoticeIsSentForTheRecord.
+
+Gate, develop fc4f6da3 (unmoved), on the second build machine: release build clean, dannan_tests 2329/2329, the docs
+build clean, `tools/ci.sh check` clean. The first full run failed the AntiEntropy test above (fixed: the orphan as a
+repair) and once `Session.ACancelCrossingTheLastReplyMeetsNoClosedReader`, untouched by this change; it is a finding
+in ACTIVE.md.
+
+
 ## C: a transaction's function is never run after done or its facade's end, in 0.16.0 (2026-12-15, squashed from feature/fn-lifetime)
 
 Mimir's ask C. The "after done" half already held by construction (agreement.cpp `compute()` runs once, only once

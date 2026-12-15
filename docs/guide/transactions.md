@@ -160,6 +160,15 @@ still pending is then made to commit above it, so the snapshot never sees one of
 What a hosted system is told of its names, by a commit notice, a repair or `Agreement::recover`, may be an intent
 too: check `is_intent` before taking a value. It is never told of a transaction's record.
 
+A notice of a commit that resolves a transaction's intents, committed or aborted, names it in `resolved_txn`, with
+`resolved_count` the names that commit resolved, which are all the transaction's names in that slot, each told by
+its own notice. A receiver holding a transaction's names apart until it has them all can count them in. Notices are
+best effort, as ever: one that waits on the rest asks `txn_state()` under a deadline rather than waiting for notices
+that may never come. A 0.15 node's notice advert keeps the fields from it.
+
+A commit that chose a value no notice told of, an accept that reached too few acceptors to be known committed,
+taken up by a later change or a strict read, is told as a repair: `previous` empty, `repair` set, applied if newer.
+
 ## The sweep: what nobody meets
 
 Two things can be left that no reader or writer comes across:

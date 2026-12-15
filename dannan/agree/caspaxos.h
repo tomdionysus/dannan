@@ -500,6 +500,13 @@ class DANNAN_API Attempt {
   // Each name's changed_at before this attempt: what a commit notice says it replaced (the
   // register layer's chaining). Empty until the attempt has its bases.
   const std::vector<Ballot>& previous_changed_at() const noexcept { return _previous; }
+  // Each name: 1 where its base's last change is held by fewer than a majority of the set among the
+  // promisers' answers, so this proposer did not know it committed and its commit chooses it (0.16.0,
+  // the orphan notice). Empty on the fast path and for a transfer.
+  const std::vector<uint8_t>& adopted() const noexcept { return _adopted; }
+  // Each name's base's transaction id where it held a readable intent, empty bytes otherwise (0.16.0,
+  // the resolution notice). Empty for a value-less change and a transfer.
+  const std::vector<Bytes>& base_intents() const noexcept { return _base_intents; }
   const std::vector<identity::NodeId>& need_whole() const noexcept { return _need_whole_nodes; }
   const std::vector<std::optional<Bytes>>& summaries() const noexcept { return _new_summaries; }
   bool read_only() const noexcept { return _read_only; }
@@ -656,6 +663,8 @@ class DANNAN_API Attempt {
   bool _declined = false;
   bool _declined_change = false;
   std::vector<Ballot> _previous;
+  std::vector<uint8_t> _adopted;
+  std::vector<Bytes> _base_intents;
   bool _read_only = false;
   bool _unknown = false;
   // Refusals naming another set held only pending, while they all name one: that set, and how

@@ -79,6 +79,15 @@
   its value; ~Registers waits for an `fn` running. Registers now declares its copy and move: a copy is a facade
   of its own, whose transactions end with it. `Agreement::transact()` states the first half: `fn` at most once,
   never after done.
+- Added, a transaction's resolution in its notices (Mimir's ask): a `Notice` of a commit that resolves a
+  transaction's intents carries `resolved_txn` and `resolved_count`, the names that commit resolved for it. A
+  lock's notice and a plain change's carry neither. The notice advert is now 2; a node advertising 1 (0.15) is sent
+  notices without the fields.
+- Fixed, a value adopted unseen was never told: a commit that chose an accept too few acceptors held to be known
+  committed, a strict read's or a retry committing its own earlier accept, sent no notice. It now tells every
+  subscriber as a repair (`previous` empty, `repair` set), so a receiver applies it if newer, a 0.15 one included.
+  A commit cannot tell an accept that reached a majority from one that did not when its quorum met one copy, so
+  such a value may be told once more, as a repair a receiver that holds it ignores.
 - Added, `agree::Registers` takes a caller's slot function, `Registers::SlotFn`, its constructor's last
   argument, defaulting to `slot_of`: change, read, forget, apply and transact place every name by it, and a slot
   it answers past the table refuses the call. `ForwardMessage` carries the slot the sender chose, and the member
