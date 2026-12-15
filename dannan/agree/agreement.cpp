@@ -1617,6 +1617,9 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     // unchecked.
     if (!accept.guards.empty() && !core->guards_served(space, attempt->prepare().set))
       return fail("a replica of the set no longer publishes that it checks guards", false);
+    // A guarded transaction's: without the floor, whoever alters a guard's name next could commit below it.
+    if (!accept.guards.empty() && raise && (!accept.raise_stamp || !core->stamps_served(space, attempt->prepare().set.nodes)))
+      return fail("a replica of the set no longer publishes that its store keeps the stamp floor", false);
     if (!accept.to) {
       // Remembered, so a later attempt that finds it newest commits it rather than changing it
       // again, and one that cannot tell never changes it twice.
@@ -3447,6 +3450,8 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
     home_set = ReplicaSet::of(parts[0].replicas, parts[0].version);
     if (!parts[0].guards.empty() && !core->guards_served(space, home_set))
       return refuse(0, "a replica of the first part's set does not publish that it checks guards: nothing was sent");
+    if (!parts[0].guards.empty() && !core->stamps_served(space, home_set.nodes))
+      return refuse(0, "a replica of the first part's set does not publish that its store keeps the stamp floor: nothing was sent");
     // The record first, so that whoever meets an intent can read where its transaction stands.
     lock(0);
   }

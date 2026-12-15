@@ -107,14 +107,15 @@ struct Guarding {
     return out ? *out : Outcome{};
   }
   // An intent of a transaction whose record, in record_slot, is in `state`, laid on `name` over `kept`; a
-  // pending one expires at `expiry`.
-  void intend(const Name& name, std::optional<Bytes> kept, TxnState state, std::optional<Bytes> committed_value = std::nullopt, uint64_t expiry = UINT64_MAX) {
+  // pending one expires at `expiry`, and a committed one was committed at `commit_stamp`.
+  void intend(const Name& name, std::optional<Bytes> kept, TxnState state, std::optional<Bytes> committed_value = std::nullopt, uint64_t expiry = UINT64_MAX,
+              uint64_t commit_stamp = 50) {
     const auto id = TxnId::of(100, node(7), node(7));
     TxnRecord record;
     record.state = state;
     record.expiry_stamp = state == TxnState::pending ? expiry : 100;
     if (state == TxnState::committed) {
-      record.commit_stamp = 50;
+      record.commit_stamp = commit_stamp;
       record.slots = {slot};
       record.names = {{name}};
       record.values = {{committed_value}};
@@ -298,6 +299,34 @@ TEST(GuardedTransaction, AnOverwriteCommitsAboveTheTransactionItOverwrites) {
   const auto later = g.written_by(1, bytes("k"));
   ASSERT_TRUE(later.committed) << later.why;
   EXPECT_GT(later.commit_stamp, first.commit_stamp);
+}
+
+// Its owner gone once it had decided, whoever meets its intent finishes it, and raises the floor as its owner would.
+TEST(GuardedTransaction, AnOverwriteCommitsAboveATransactionItFinishedItself) {
+  Guarding g;
+  g.set(slot, bytes("k"), bytes("one"));
+  // Committed, and its intent not resolved.
+  g.intend(bytes("k"), bytes("one"), TxnState::committed, bytes("new"), UINT64_MAX, 9000);
+  g.clock = 1000;
+  const auto later = g.written_by(1, bytes("k"));
+  ASSERT_TRUE(later.committed) << later.why;
+  EXPECT_GT(later.commit_stamp, 9000u);
+}
+
+// A store that keeps no floor is never sent one: what needs it is refused, and all else goes on without.
+TEST(GuardedTransaction, RefusedBeforeAnythingIsWrittenUnlessEveryStoreKeepsTheStampFloor) {
+  Guarding g;
+  const auto written = g.set(slot, bytes("g"), bytes("one"));
+  g.cluster.withdraw_advert(1, Agreement::stamps_advert(Cluster::space));
+  g.cluster.recording = true;
+  const auto out = g.transact({Guard{bytes("g"), written.changed_at.at(0)}});
+  EXPECT_FALSE(out.committed);
+  EXPECT_EQ(out.refused_part, 0u);
+  EXPECT_NE(out.why.find("stamp floor"), std::string::npos) << out.why;
+  EXPECT_TRUE(g.cluster.crossed.empty());
+  g.cluster.recording = false;
+  const auto plain = g.transact({});
+  EXPECT_TRUE(plain.committed) << plain.why;
 }
 
 TEST(GuardedTransaction, AStaleGuardAbortsItAndEveryNameKeepsItsValue) {
