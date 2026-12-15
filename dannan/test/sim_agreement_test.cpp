@@ -3050,7 +3050,7 @@ TEST(Agreement, ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts) {
         ++read;
         return std::vector<std::pair<identity::NodeId, net::Bytes>>{};
       });
-  agreement->serve("moved", "moved", std::make_shared<agree::MemoryStore>());
+  agreement->serve("moved", "moved", std::make_shared<agree::MemoryStore>(world.io.get_executor(), true));
   // The new set's other node never answers, so the transfer is tried again until its deadline.
   std::optional<agree::Outcome> out;
   agreement->transfer("moved", counter_slot, {self}, 0, {self, peer}, 1, 10'000ms, world.io.get_executor(),
