@@ -57,7 +57,7 @@ const Registration agreement(
       agree::StepAnswer told;
       told.outcome.values = {agree::Bytes{9}};
       told.outcome.serving = next;
-      told.told.theirs = agree::Intent{step.step.ended[0], 4};
+      told.told.theirs = agree::Intent{step.step.ended[0], 4, std::nullopt};
       told.told.held = {{step.step.ended[0], 4, {name}}};
       return std::vector<net::Bytes>{
           agree::encode(agree::PrepareMessage{"mimir", {set, std::nullopt, 5, ballot, {name}}}),
