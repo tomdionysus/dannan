@@ -608,8 +608,8 @@ struct GuardedSlots : Guarding {
     return std::nullopt;
   }
   bool aborted(const Intent& intent) {
-    const auto held = cluster.store(2).state(intent.record_slot, record_name(intent.id));
-    return held && held->value && decode_record(*held->value).state == TxnState::aborted;
+    const auto record = cluster.store(2).state(intent.record_slot, record_name(intent.id));
+    return record && record->value && decode_record(*record->value).state == TxnState::aborted;
   }
   void let_younger_go() {
     younger_waits = false;
