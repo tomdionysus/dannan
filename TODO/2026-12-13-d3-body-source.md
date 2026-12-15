@@ -125,7 +125,8 @@ Dannan's own choices, where the note was silent or two of its rules met; none ch
 
 1. **The read deadline holds the handler bound off.** A read under `read_deadline` has nothing pending on the wire, so the route's
    handler bound (30 s unless set) would close the connection first and a longer deadline would never give its 503. The handler
-   bound does not run during such a read; the route's total still does.
+   bound does not run from the first such read until the connection's next request: between reads only writes are waited on, which
+   the wire bound covers, and setting it back after each read gained nothing. The route's total runs throughout.
 2. **`ServeOptions::always`**: fields on every answer `serve()` gives, its 405, 500 and 503 included, in place of any of the same name.
    `StaticSite::answer(exchange, path, extra)` promises its extra fields whatever the status, and `Representation::headers` goes only with the
    representation, so a host's CORS fields would be missing from a refusal.
