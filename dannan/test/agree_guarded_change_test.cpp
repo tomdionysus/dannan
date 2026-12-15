@@ -665,8 +665,12 @@ TEST(GuardedSlots, AStampFloorAboveTheClockInAGuardedSlotIsCommittedAbove) {
     GuardedSlots g;
     const auto written = g.set(1, bytes("h"), bytes("one"));
     g.raise(9000);
-    const auto out = g.run({g.part(0, writes ? std::vector{bytes("k")} : std::vector<Name>{}), g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}}),
-                            g.part(2, {bytes("n")})});
+    std::vector<TxnPart> parts;
+    if (writes) parts.push_back(g.part(0, {bytes("k")}));
+    parts.push_back(g.part(1, {}, {Guard{bytes("h"), written.changed_at.at(0)}}));
+    // Without a name written, a second guarded slot: the checks are the whole transaction.
+    if (!writes) parts.push_back(g.part(2, {}, {Guard{bytes("never"), 0}}));
+    const auto out = g.run(std::move(parts));
     ASSERT_TRUE(out.committed) << out.why;
     EXPECT_GT(out.commit_stamp, 9000u);
   }
@@ -736,6 +740,71 @@ TEST(GuardedSlots, WithoutAStampNothingIsCheckedOrCommitted) {
   EXPECT_NE(out->why.find("there is no stamp to commit at"), std::string::npos) << out->why;
   EXPECT_EQ(*settled, "");
   EXPECT_FALSE(g.get(bytes("k")).values.at(0).has_value());
+}
+
+// Mimir's case d: as many guards as a slot may have, in each of three slots. They are checked in one round, and neither the
+// record nor the write's slot carries any of them.
+TEST(GuardedSlots, ThousandsOfGuardsInManySlotsAreCheckedAndNeverInTheRecord) {
+  GuardedSlots g;
+  const auto name = [](Slot at, size_t i) { return bytes(std::string(100, 'g') + std::to_string(at) + "." + std::to_string(i)); };
+  const auto one = g.set(2, name(2, 7), bytes("one"));
+  const auto parts = [&] {
+    std::vector out{g.part(0, {bytes("k")})};
+    for (Slot at = 1; at < Cluster::slots; ++at) {
+      std::vector<Guard> guards;
+      for (size_t i = 0; i < max_names; ++i) guards.push_back(Guard{name(at, i), Ballot{}});
+      if (at == 2) guards.at(7).changed_at = one.changed_at.at(0);
+      out.push_back(g.part(at, {}, std::move(guards)));
+    }
+    return out;
+  };
+  g.cluster.recording = true;
+  const auto out = g.run(parts());
+  g.cluster.recording = false;
+  ASSERT_TRUE(out.committed) << out.why;
+  const auto with_guards = std::count_if(g.cluster.crossed.begin(), g.cluster.crossed.end(),
+                                         [](const auto& each) { return each.type == net::message::agree_accept && each.request_bytes > 100 * max_names; });
+  EXPECT_EQ(with_guards, 3 * 2);  // Each guarded slot's check, to both other nodes.
+  for (const auto& each : g.cluster.crossed)
+    if (each.type == net::message::agree_accept && each.request_bytes <= 100 * max_names) {
+      EXPECT_LT(each.request_bytes, 4096u);
+    }
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("new"));
+
+  // One of them changed, and every guard is told, in its place.
+  const auto changed = g.set(3, name(3, 4095), bytes("now"));
+  const auto failed = g.run(parts(), "later");
+  EXPECT_FALSE(failed.committed);
+  EXPECT_TRUE(failed.guard_failed);
+  ASSERT_EQ(failed.guard_values.size(), 3 * max_names);
+  EXPECT_EQ(failed.guard_values.back(), bytes("now"));
+  EXPECT_EQ(failed.guard_changed_at.back(), changed.changed_at.at(0));
+  EXPECT_EQ(g.get(bytes("k")).values.at(0), bytes("new"));
+}
+
+// One more than a slot may have would be dropped by every replica's decode: refused by the call, saying whose bound it is.
+TEST(GuardedSlots, MoreGuardsThanASlotMayHaveAreRefusedByTheCall) {
+  GuardedSlots g;
+  g.cluster.recording = true;
+  std::vector<Guard> guards;
+  for (size_t i = 0; i <= max_names; ++i) guards.push_back(Guard{bytes("g" + std::to_string(i)), Ballot{}});
+  const auto told = [](const std::function<void()>& call) -> std::string {
+    try {
+      call();
+    } catch (const std::invalid_argument& refused) {
+      return refused.what();
+    }
+    return "not refused";
+  };
+  const auto on_change = told([&] { g.guarded(guards); });
+  const auto on_transact = told([&] { g.run({g.part(0, {bytes("k")}), g.part(1, {}, guards)}); });
+  for (const auto& why : {on_change, on_transact}) {
+    EXPECT_NE(why.find("Dannan"), std::string::npos) << why;
+    EXPECT_NE(why.find("4096"), std::string::npos) << why;
+    EXPECT_NE(why.find("4097"), std::string::npos) << why;
+  }
+  EXPECT_NE(on_transact.find("slot 1"), std::string::npos) << on_transact;
+  EXPECT_TRUE(g.cluster.crossed.empty());
 }
 
 TEST(GuardedSlots, APartWithNeitherANameNorAGuardIsRefused) {
