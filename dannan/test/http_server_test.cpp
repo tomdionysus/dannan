@@ -1494,9 +1494,13 @@ TEST(HttpServer, TheWholeBoundsHookIsToldBeforeTheClientSeesTheEnd) {
     bounds.total_passed = [looked, &look](bool) { looked->set_value(look()); };
     router.add(
         Verb::put, "/held",
-        [held, arrived](std::shared_ptr<Exchange> exchange) {
+        [held, arrived, slow_body](std::shared_ptr<Exchange> exchange) {
           *held = exchange;
-          exchange->read_body(64, [arrived](std::optional<std::string>, std::string) { arrived->set_value(); });
+          // Read whole or not at all: one still coming has arrived once it is asked for, the bound running already.
+          exchange->read_body(64, [arrived, slow_body](std::optional<std::string>, std::string) {
+            if (!slow_body) arrived->set_value();
+          });
+          if (slow_body) arrived->set_value();
         },
         bounds);
     Served served(std::move(router), options);
