@@ -59,15 +59,17 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        - `Stepwise.AnAbortGivesEverySlotBack`, `.ACommitOfOneAnotherAbortedGivesEverySlotBack`, `.WhatCannotBeResolvedIsSaid...`: a fault of
          this branch. `Transacting::give_up()` returns early when `writes()` is false, and a stepwise transaction's parts name no
          registers, so its slots are never told. Mend: `writes()` counts a part with neither names nor guards, as `resolve()`'s
-         `unwritten` already does. Not yet made.
-       - `StampFloorMove.AForgetFloorIsCarriedAndRefusesNoMove`: the joining node's forget floor is zero after the move. Cause not yet found.
-     - The holder code's first build failed (build/intent.log): caspaxos.h uses `std::shared_ptr` without `<memory>`. Not yet mended.
-     - Next: those three mends, then build and run everything, the new tests included; the 24 broken copies (`python3 build/breaks.py <n>`
+         `unwritten` already does. Made (278fe26f), not yet run.
+       - `StampFloorMove.AForgetFloorIsCarriedAndRefusesNoMove`: the joining node's forget floor is zero after the move. By reading, the test's fault: the settle can
+         reach that node before the accept and carries no floor, and the test waited for the settle alone. It now waits for the accept (278fe26f);
+         not yet run.
+     - The holder code's first build failed (build/intent.log): caspaxos.h uses `std::shared_ptr` without `<memory>`. Mended (278fe26f).
+     - Going: the build and run of all of it (build/intent.log, claim `intent`). Next: the 24 broken copies (`python3 build/breaks.py <n>`
        makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red; all apply): 0 to 10 the holder mechanism and
        the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4; merge develop; the gate.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
-  5. **Lir's prefix guard**: its ruling is under Decisions; no design written yet.
+  5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed. Lir reviews it, and answers its three questions, before any code.
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
