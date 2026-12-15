@@ -25,6 +25,7 @@
 #include "dannan/agree/caspaxos.h"
 #include "dannan/agree/operations.h"
 #include "dannan/agree/transaction.h"
+#include "dannan/agree/txn_step.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/export.h"
@@ -1047,6 +1048,10 @@ class DANNAN_API Agreement {
                               contract::TimePoint until, boost::asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done,
                               uint32_t moves = 0, bool again = true, std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {});
   static Change identity_change();
+  // A transaction's step, on `set` and the sets it moves to; told what the step tells its coordinator too, and the set it ended on.
+  static void step_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
+                      boost::asio::any_io_executor executor, std::function<void(Outcome, const TxnTold&, const ReplicaSet&)> done);
+  static Change abort_change(const TxnId& id, std::optional<uint64_t> now);
   // A register operation forwarded here by a node outside its slot's set (0.16.0): the one call through
   // the peer-call port that is not a round's, and the table it names.
   static void call_on(const std::shared_ptr<Core>& core, const identity::NodeId& to, net::MessageType type, net::Bytes payload,

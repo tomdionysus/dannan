@@ -224,6 +224,18 @@ TEST(TxnSteps, GivingBackTouchesOnlyTheTransactionsOwnIntents) {
   EXPECT_EQ(make(back, given).changed.values, given);
 }
 
+// Whoever writes a name after a commit's value is above it, wherever the value was written from.
+TEST(TxnSteps, WritingACommitsValuesRaisesTheFloorToItsStamp) {
+  auto back = step_of(Kind::give_back, {bytes("a")});
+  back.stamp = 200;
+  EXPECT_EQ(raise_of(back), std::nullopt);
+  back.values = Held{bytes("1")};
+  EXPECT_EQ(raise_of(back), 200u);
+  EXPECT_EQ(raise_of(lock_step(false)), 0u);
+  EXPECT_EQ(raise_of(step_of(Kind::read, {bytes("a")})), std::nullopt);
+  for (const auto kind : {Kind::begin, Kind::commit, Kind::abort, Kind::clear}) EXPECT_EQ(raise_of(record_step(kind)), std::nullopt);
+}
+
 TEST(TxnSteps, AnAbortTakesAPendingRecordPastItsExpiryOrAnyWithoutAStamp) {
   auto abort = record_step(Kind::abort);
   const Held pending{record(TxnState::pending)};

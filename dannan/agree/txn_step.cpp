@@ -149,6 +149,12 @@ Changed run(const TxnStep& step, TxnTold& told, const Attempt::Bases* bases, Val
 
 bool repeats(const TxnStep& step) noexcept { return step.kind != TxnStep::Kind::lock || !step.with_record; }
 
+std::optional<uint64_t> raise_of(const TxnStep& step) noexcept {
+  if (step.kind == TxnStep::Kind::lock) return 0;
+  if (step.kind == TxnStep::Kind::give_back && step.values) return step.stamp;
+  return std::nullopt;
+}
+
 std::string unusable(const TxnStep& step) {
   if (step.names.empty()) return "a transaction's step names no register";
   if (step.names.size() > max_names) return "a transaction's step names more than " + std::to_string(max_names) + " registers";
@@ -167,7 +173,10 @@ std::string unusable(const TxnStep& step) {
 
 Change change_of(TxnStep step, std::shared_ptr<TxnTold> told, std::shared_ptr<const Attempt::Bases> bases) {
   if (auto why = unusable(step); !why.empty()) throw std::invalid_argument(why);
-  return [step = std::move(step), told = std::move(told), bases = std::move(bases)](Values values) { return run(step, *told, bases.get(), values); };
+  // Shared, as a Change is copied on its way and a commit's record is every new value.
+  return [step = std::make_shared<const TxnStep>(std::move(step)), told = std::move(told), bases = std::move(bases)](Values values) {
+    return run(*step, *told, bases.get(), values);
+  };
 }
 
 std::optional<Intent> own_intent(const TxnId& id, const std::optional<Bytes>& value) {
