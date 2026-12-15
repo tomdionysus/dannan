@@ -99,6 +99,23 @@ that.
 - `http::RouteOptions::total` passing on an exchange whose body is still coming, with nothing answered, now
   answers 408 before it closes the connection; anything else at the total closes it, as before. The new
   `total_passed` is told which (true for the 408), for a route that counts them. A route needs no change.
+- `http::Exchange::serve()` answers with a file, or any source of bytes: the program gives the bytes as an
+  `http::BodySource` (`http::FileSource` for an open file), with their type, ETag and time. Nothing need change to take the
+  release; a handler that streamed a file with `begin`, `write` and `end` may use it instead. `ServeOptions::always` is for fields such as CORS and Vary on
+  every answer; Content-Length, Content-Type, Content-Encoding, Connection and their like throw `std::invalid_argument`.
+- `http::Exchange::serve()` evaluates a request's preconditions itself, so a handler moved onto it drops its own If-None-Match. One that
+  answers otherwise, or changes a resource (a PUT, a DELETE), calls `http::evaluate()` with the resource's validators as they are now; the check and
+  the change must be one step in the store, or another writer may come between them.
+- `http::ServerOptions::wall` is optional. Give the root's `contract::SystemWallClock` to have dates in the old two-digit form judged.
+- `http::Exchange::serve()` and `http::StaticSite` answer a Range with 206, where they sent the whole. Give `http::ServerOptions::entropy` the
+  root's `crypto::Entropy` to have several ranges answered in one `multipart/byteranges`; without it such a request is answered whole,
+  since a boundary that could be foretold would let whoever wrote a stored file forge parts of the answer. One range needs nothing.
+  A representation with a Content-Encoding is answered whole for several ranges, and one range of it is of the encoded
+  bytes. `ServeOptions::most_ranges` set to 0 turns ranges off.
+- A 204 or a 304 no longer carries `Content-Length: 0`.
+- `http::StaticSiteOptions` gains `blocking`, the executor a streamed file's pieces are read on; unset, they are read on
+  the server's own, as before. Its answers now carry `Accept-Ranges: bytes`. The extra fields given to `answer()` are
+  `http::AnswerFields` (a `Headers` still converts), so one that frames the message or describes its body throws.
 - A retiring peer session that has finished shuts only its send side and closes on the peer's own close, bounded
   by `cluster.retire_linger_ms` (default `cluster.dead_after_ms`; 0 closes outright, as 0.15 did). Past the bound
   it closes "retired" and counts it in `status::TrafficTotals::retire_lingers_cut` (`Node::traffic()`).

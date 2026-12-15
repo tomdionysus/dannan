@@ -14,10 +14,6 @@
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/ip/address.hpp>
-#include <boost/beast/http/fields.hpp>
-#include <boost/beast/http/message.hpp>
-#include <boost/beast/http/status.hpp>
-#include <boost/beast/http/verb.hpp>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -29,7 +25,10 @@
 
 #include "dannan/contract/completion.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/export.h"
+#include "dannan/http/fields.h"
+#include "dannan/http/representation.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/limits.h"
 #include "dannan/listen/listener.h"
@@ -37,15 +36,6 @@
 #include "dannan/status/readiness.h"
 
 namespace dannan::http {
-
-/// A method.
-using Verb = boost::beast::http::verb;
-/// A status code.
-using Status = boost::beast::http::status;
-/// Header fields, case-insensitive by name, in the order added.
-using Headers = boost::beast::http::fields;
-/// A request's head: the method, the target, the version and the fields. Its body is streamed.
-using Request = boost::beast::http::request_header<>;
 
 /// A whole answer: its status, its fields and its body (any bytes).
 struct DANNAN_API Response {
@@ -139,6 +129,25 @@ class DANNAN_API Exchange : public std::enable_shared_from_this<Exchange> {
   void write(std::string piece, std::function<void(bool ok)> ready);
   /// Ends a streamed answer.
   void end();
+
+  /// Answers a GET or a HEAD with a representation (0.16.0; dannan/http/representation.h): its head with the length,
+  /// the type and the validators, then, for a GET, its bytes, each piece read once the last has been written, so a slow
+  /// client holds one piece. A HEAD reads nothing. Another method is answered 405 with Allow.
+  ///
+  /// When its status is 200 the request's preconditions are evaluated first (dannan/http/conditional.h), and nothing is
+  /// read when they do not let it proceed: 304 with the ETag and the representation's headers, and Last-Modified only
+  /// when there is no ETag; or 412 with its Vary.
+  ///
+  /// A GET's Range is answered then, if If-Range allows it (dannan/http/range.h): 206 with the one range, or with several as
+  /// multipart/byteranges in the order asked, those that overlap or touch joined; 416 when none can be satisfied. It is answered whole
+  /// when it asks for more than ServeOptions::most_ranges or than there is, and when several are asked for with no ServerOptions::entropy
+  /// or of a representation with a Content-Encoding. Nothing outside the ranges is read.
+  ///
+  /// The first piece is read before the head goes, so a source that cannot give it is still answered: 503 when it
+  /// is unavailable or late (ServeOptions), 500 for any other fault. A fault after that, or a source whose bytes are not
+  /// its length, closes the connection: the client sees a short body, never a wrong one. Each is logged WARN with the
+  /// method, the path and why. It keeps the exchange until the answer is over.
+  void serve(Representation representation, ServeOptions options = {});
 
   /// Answers 101 Switching Protocols and hands the connection over to `protocol`, one the request
   /// offered (0.15.0; dannan/http/upgrade.h, RFC 9110 7.8). `headers` go with the 101, and the default
@@ -247,6 +256,13 @@ struct DANNAN_API ServerOptions {
   std::function<Response(Status status, const std::string& reason)> error_body;
   /// The time deadlines are kept on.
   const contract::TimeSource* time = nullptr;  // Required: the root's clock; null is std::invalid_argument.
+  /// The time of day, by which Exchange::serve judges a condition's date in the old form, with two digits of a year
+  /// (0.16.0). It outlives the server. None: such a date is ignored, so the answer is the whole one.
+  const contract::WallClock* wall = nullptr;
+  /// Where the boundary of an answer in several parts is drawn from, 128 bits for each (0.16.0). It outlives the server. None: a
+  /// request for several ranges is answered whole, as a boundary that could be foretold would let whoever wrote a stored
+  /// file forge parts of the answer; a request for one range is still answered with it alone.
+  crypto::Entropy* entropy = nullptr;
 };
 
 /// An HTTP/1.1 server over Dannan's listeners (plain or TLS, as each is set). Thread-safe.
