@@ -63,9 +63,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      until the coordinating session rules. The tests of what may
      come between the checks and the commit are written (b6a1f771) and came after that build: a guard changed, a snapshot read, both,
      a floor above the clock or at the largest stamp, a guarded slot moved, one out of reach, no stamp, an empty part.
-     Left: what the runs show; develop merged in (the standing 400 reached this branch only in part, so expect conflicts);
-     case d (guards over thousands in many slots, the record no larger for them) and the bound's error, tests first;
-     then the forget floor.
+     The tests of case d and of the bound's error are written (not compiled); the bound's code comes after they are seen red.
+     Left: what the runs show; develop merged in (begun: CHANGELOG.md, docs/upgrading.md, agreement.cpp and agreement.h
+     conflict, each where both sides added at one place); the bound's code; then the forget floor.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -84,10 +84,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   above 256 shards though their bytes are few. `max_txn_parts` is not structural (a u32 count), but every build so far
   refuses to decode more, so a higher one needs an advert. The maintainer was offered "only raise the count" and chose to drop
   all of it, without being told of FLUSHALL. Mimir asks that it not go back to them before the coordinating session answers.
-- **For discussion only:** Mimir's paper on large objects as leased piece lists (../mimir/build/designs/large-objects-discussion.md),
-  asked by the maintainer through Mimir; answered to Mimir and Dagda on 2026-12-15, all their questions closed. Dannan's view:
-  nothing new is needed here. The lease is a register in the host's own space, its expiry a change, its completion a transaction;
-  Dagda's entries keep the pieces. Nothing is built and no plan changes for it unless the maintainer says so.
+- **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
+  (../mimir/build/designs/large-objects-proposal.md): one chosen node deletes, the upload's lifecycle lives in Dagda, a fresh
+  period after a whole-cluster stop, extents in the first version. No go-ahead to build, and nothing new is asked of Dannan.
+  It does lean on the forwarded transact (0.16.0, not written) where lease and key are in slots no one node serves; Mimir is told.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
