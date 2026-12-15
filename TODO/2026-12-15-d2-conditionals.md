@@ -1,4 +1,4 @@
-# D2: conditional requests in full (proposed, 2026-12-15)
+# D2: conditional requests in full (accepted with one change, 2026-12-15)
 
 For Aonbharr's D2 (`../aonbharr/TODO/2026-12-06-requests.md`), on D3 (`2026-12-13-d3-body-source.md`). RFC 9110 section 13. Its
 acceptance cases are Aonbharr's `rfc9110_cases.h`: the matrix of 243 and the twelve cases of field values.
@@ -12,14 +12,15 @@ acceptance cases are Aonbharr's `rfc9110_cases.h`: the matrix of 243 and the twe
 enum class Precondition { proceed, not_modified, failed };
 
 /// `current` is the resource as it stands; none: there is no such resource yet, as for an upload that makes it.
-Precondition evaluate(const Request& request, const std::optional<Validators>& current);
+/// `now` is the time by the caller's own clock, for the old form of date that gives two digits of a year.
+Precondition evaluate(const Request& request, const std::optional<Validators>& current, std::chrono::system_clock::time_point now);
 
 /// A time as a field gives it, to the second: "Sun, 06 Nov 1994 08:49:37 GMT".
 std::string http_date(std::chrono::system_clock::time_point at);
 
-/// Any of the three forms RFC 9110 5.6.7 has a recipient accept; none for anything else. `near` settles the century of
-/// the old form that gives two digits of a year.
-std::optional<std::chrono::system_clock::time_point> parse_http_date(std::string_view text, std::chrono::system_clock::time_point near);
+/// Any of the three forms RFC 9110 5.6.7 has a recipient accept; none for anything else. A year of two digits
+/// that would be more than 50 years after `now` is the latest past year with those digits.
+std::optional<std::chrono::system_clock::time_point> parse_http_date(std::string_view text, std::chrono::system_clock::time_point now);
 ```
 
 `dannan/http/caching.h`, the helpers asked for:
@@ -47,20 +48,21 @@ Last-Modified is `http_date`. `detail::imf_fixdate` becomes it.
   a malformed If-Match refuses the change it guarded, the safe side.
 - Times compare to the second, as Last-Modified gives them. A date that is not one, or a date field sent twice, is ignored, and so is a date condition
   when the resource has no time.
-- `serve()` evaluates when the status is 200, before its source is read. 304 has ETag, the representation's headers and `always`,
+- `serve()` evaluates when the status is 200, before its source is read, with the server's injected wall clock. 304 has ETag, the representation's headers and `always`,
   no Content-Type and no Content-Length, and Last-Modified only when there is no ETag (RFC 9110 15.4.5). 412 is a refusal, with `always` and
   the representation's Vary.
 - StaticSite's own If-None-Match code goes; it gains the rest.
 
-## Choices for review
+## Choices, as the coordinating session ruled (2026-12-15)
 
 1. **`evaluate` takes an optional**, where Aonbharr asked for `const Validators&`. A `Validators` still passes as it is. Without it an upload to
    a new name cannot be judged: `If-None-Match: *` would always fail.
-2. **No clock.** The RFC settles a two-digit year by the recipient's clock: more than 50 years ahead is the past. Here it is the year within
-   50 of the resource's own time, so `evaluate` stays a pure function. The two differ only for a resource whose time is decades old, in a
-   form of date obsolete since 1995.
+   Accepted.
+2. **The RFC's rule for a two-digit year, judged against now.** The note had proposed the resource's own time instead, to need no clock; refused.
+   `evaluate` takes `now` as a plain argument from the host's injected clock, so it is still a pure function.
 3. **412 does not carry Content-Encoding**, where D3's accepted note says it does: the refusal's own body is plain, so a client told it
-   is gzip would fail to read it. Vary stays.
+   is gzip would fail to read it. Vary stays. Accepted, and D3's note is
+   corrected.
 
 ## Tests (red first)
 
@@ -69,7 +71,8 @@ Last-Modified is `http_date`. `detail::imf_fixdate` becomes it.
 3. An absent resource: `*` and a tag, in If-Match and If-None-Match; the dates ignored.
 4. Tags: several lines, a comma inside a tag, a weak current tag under each comparison, no current tag, an empty field, malformed lists.
 5. Dates: the three forms; every way each can be malformed (the wrong weekday is accepted, as it carries nothing); a leap second; a day
-   its month has not; a field given twice; a time of fractions of a second; no time; the two-digit year on both sides of 50.
+   its month has not; a field given twice; a time of fractions of a second; no time; the two-digit year on both sides of 50, with `now` stepped
+   across a century's end.
 6. `serve()`: 304 on GET and HEAD with its fields and nothing read; 412 with Vary and without Content-Encoding; `always` on both; a
    status other than 200 unconditioned; the connection serves on after each.
 7. StaticSite: its present tests, then If-Match. It sends no Last-Modified today, and that does not change.
