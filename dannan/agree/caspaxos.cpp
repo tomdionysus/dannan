@@ -94,7 +94,7 @@ std::optional<Refusal> admitted(const identity::NodeId& self, const identity::No
 
 // The highest ballot held for the slot, its names and the floor: what a transfer passes.
 Ballot highest_in_slot(const Held& held) {
-  Ballot highest = std::max(held.floor, held.slot.promised);
+  Ballot highest = std::max({held.floor, held.slot.promised, held.slot.forget_floor});
   for (const auto& state : held.states) highest = std::max({highest, state.promised, state.accepted});
   return highest;
 }
@@ -106,12 +106,13 @@ Ballot highest_of(const Held& held, size_t names) {
   return highest;
 }
 
-// Raises the floor kept, where the request asks, and answers with what it then is.
-template <typename Request>
-std::optional<uint64_t> raise_floor(const Request& request, SlotState& keep) {
-  if (!request.raise_stamp) return std::nullopt;
+// Raises the stamp floor kept, where the request asks, and answers with what both floors then are.
+template <typename Request, typename Answer>
+void raise_floors(const Request& request, SlotState& keep, Answer& answer) {
+  if (!request.raise_stamp) return;
   keep.stamp_floor = std::max(keep.stamp_floor, *request.raise_stamp);
-  return keep.stamp_floor;
+  answer.stamp_floor = keep.stamp_floor;
+  answer.forget_floor = keep.forget_floor;
 }
 
 }  // namespace
@@ -128,9 +129,11 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
     out.answer.refused = refusal("a transfer is never guarded");
     return out;
   }
-  // A plain change passes its names' and its guards' promises, the slot's transfer promise and the
-  // floor; a transfer passes everything held in the slot.
-  const Ballot highest = request.to ? highest_in_slot(held) : std::max({highest_of(held, names + guards), held.slot.promised, held.floor});
+  // A plain change passes its names' and its guards' promises, the slot's transfer promise and both
+  // floors; a transfer passes everything held in the slot. Above the forget floor, so whatever a reader is
+  // told of it is below the reader's ballot, and below every later write of the name it read.
+  const Ballot highest =
+      request.to ? highest_in_slot(held) : std::max({highest_of(held, names + guards), held.slot.promised, held.slot.forget_floor, held.floor});
   if (!(request.ballot > highest)) {
     out.answer.refused = Refusal{"a higher ballot is promised", highest, std::nullopt, std::nullopt};
     return out;
@@ -177,7 +180,7 @@ PrepareStep on_prepare(const identity::NodeId& self, const identity::NodeId& fro
       out.answer.guards.push_back(GuardState{state.accepted, state.changed_at, holds_value(state), state.value && is_intent(*state.value)});
     }
   }
-  out.answer.stamp_floor = raise_floor(request, keep.slot);
+  raise_floors(request, keep.slot, out.answer);
   out.keep = std::move(keep);
   return out;
 }
@@ -211,7 +214,10 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
       std::all_of(held.states.begin(), held.states.begin() + static_cast<std::ptrdiff_t>(names),
                   [&request](const AcceptorState& state) { return state.accepted == request.ballot; })) {
     // The floor was raised when it was taken; it may have risen since.
-    if (request.raise_stamp) out.answer.stamp_floor = held.slot.stamp_floor;
+    if (request.raise_stamp) {
+      out.answer.stamp_floor = held.slot.stamp_floor;
+      out.answer.forget_floor = held.slot.forget_floor;
+    }
     return out;
   }
   // After the resend above: a promise given since refuses no accept already taken.
@@ -237,12 +243,12 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
   if (request.fast_from) {
     const auto& last = *request.fast_from;
     bool untouched = !request.to && held.slot.served == request.set && !held.slot.pending_from && !(held.slot.promised > last) && request.ballot > last &&
-                     request.ballot > held.floor;
+                     request.ballot > held.floor && request.ballot > held.slot.forget_floor;
     // Still the reservation the last commit made, and nothing accepted since.
     for (size_t i = 0; i < names && untouched; ++i) untouched = held.states[i].promised == request.ballot && held.states[i].accepted == last;
     if (!untouched) {
-      out.answer.refused = Refusal{"the fast path's last ballot is not the last here", std::max({highest_of(held, names), held.floor, held.slot.promised}),
-                                   std::nullopt, std::nullopt};
+      out.answer.refused = Refusal{"the fast path's last ballot is not the last here",
+                                   std::max({highest_of(held, names), held.floor, held.slot.promised, held.slot.forget_floor}), std::nullopt, std::nullopt};
       return out;
     }
   }
@@ -251,9 +257,11 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
   // transfer is refused where anything in the slot, named or not, holds a higher ballot.
   const Ballot highest =
       request.to ? std::max(held.slot.promised, highest_in_slot(Held{held.slot, Ballot{}, held.names, held.states})) : highest_of(held, names);
-  const bool below = request.ballot < highest || !(request.ballot > held.floor) || (!request.to && !(request.ballot > held.slot.promised));
+  const bool below = request.ballot < highest || !(request.ballot > held.floor) || !(request.ballot > held.slot.forget_floor) ||
+                     (!request.to && !(request.ballot > held.slot.promised));
   if (below) {
-    out.answer.refused = Refusal{"a higher ballot is promised", std::max({highest, held.floor, held.slot.promised}), std::nullopt, std::nullopt};
+    out.answer.refused =
+        Refusal{"a higher ballot is promised", std::max({highest, held.floor, held.slot.promised, held.slot.forget_floor}), std::nullopt, std::nullopt};
     return out;
   }
   if (request.reserve && (request.to || !(*request.reserve > request.ballot))) {
@@ -320,7 +328,9 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
     keep.slot.served = request.set;
     keep.slot.pending_from.reset();
   }
-  out.answer.stamp_floor = raise_floor(request, keep.slot);
+  // Never to the accept's own ballot or past it: no proposer is told a floor that high.
+  if (request.raise_stamp && request.forget_floor < request.ballot) keep.slot.forget_floor = std::max(keep.slot.forget_floor, request.forget_floor);
+  raise_floors(request, keep.slot, out.answer);
   out.keep = std::move(keep);
   return out;
 }
@@ -412,6 +422,7 @@ PurgeStep on_purge(const identity::NodeId& self, const identity::NodeId& from, c
     // Only the tombstone itself: a newer write, or a state that never saw it, stays.
     if (state.accepted != request.ballot || holds_value(state)) continue;
     out.keep.floor = std::max({out.keep.floor, state.promised, state.accepted});
+    if (!is_reserved(request.names[i])) out.keep.slot.forget_floor = std::max(out.keep.slot.forget_floor, state.changed_at);
     state = AcceptorState{};
     ++out.forgotten;
   }
@@ -636,7 +647,9 @@ std::optional<Accept> Attempt::delta_bases() {
   _new_summaries = std::move(made.summaries);
   _result = std::move(made.result);
   // A read whose promisers all answered every name with its base: chosen already, by them.
-  bool agreed = true;
+  // One with no changed_at of its own reads as the forget floor, so they must agree on that too.
+  bool agreed = std::none_of(_bases.begin(), _bases.end(), [](const NameState& base) { return base.changed_at.zero(); }) ||
+                std::all_of(_answers.begin(), _answers.end(), [this](const PrepareAnswer& answer) { return answer.forget_floor == _forget_floor; });
   for (size_t i = 0; i < count && agreed; ++i)
     for (const auto& answer : _per_name[i])
       if (answer.accepted != _bases[i].accepted || answer.summary != _bases[i].summary || answer.has_value != _bases[i].has_value) agreed = false;
@@ -720,7 +733,7 @@ std::optional<Accept> Attempt::on_prepare(const identity::NodeId& from, const Pr
   }
   _promised.push_back(from);
   _answers.push_back(answer);
-  _stamp_floor = std::max(_stamp_floor, answer.stamp_floor.value_or(0));
+  told_floors(answer);
   if (!enough(_promised)) return std::nullopt;
   if (!_guards.empty() && guards_broken()) return std::nullopt;
   auto accept = _prepare.to ? transfer_accept() : plain_accept();
@@ -764,7 +777,9 @@ bool Attempt::guards_broken() {
       return true;
     }
   for (size_t i = 0; i < _guards.size(); ++i)
-    if (_guard_states[i].changed_at != _guards[i].changed_at) {
+    // One with no changed_at of its own was never written or is forgotten: only the floor the caller read says
+    // which. Exactly that floor: a changed_at above it may be one that never committed.
+    if ((_guard_states[i].changed_at.zero() ? _forget_floor : _guard_states[i].changed_at) != _guards[i].changed_at) {
       _guard_failed = true;
       _why = "a guard's name was altered since its ballot";
       _phase = Phase::refused;
@@ -777,7 +792,10 @@ Accept Attempt::accepting(Accept accept) {
   // A plain change's accept carries its guards' names, for each acceptor to check their promises.
   if (!_prepare.to) accept.guards = _prepare.guards;
   // The highest floor any promiser holds, so a transfer's goes to every node of the new set.
-  if (_prepare.raise_stamp) accept.raise_stamp = std::max({*_prepare.raise_stamp, _stamp_floor, _change_stamp});
+  if (_prepare.raise_stamp) {
+    accept.raise_stamp = std::max({*_prepare.raise_stamp, _stamp_floor, _change_stamp});
+    accept.forget_floor = _forget_floor;
+  }
   _accept = accept;
   _phase = Phase::accepting;
   _heard.clear();
@@ -1135,7 +1153,7 @@ std::optional<Accept> Attempt::on_accept(const identity::NodeId& from, const Acc
   // Committed, it still records who else accepted: the evidence names them all.
   if (_phase == Phase::committed && !answer.refused && answer.need_whole.empty() && counted(from)) {
     _accepted.push_back(from);
-    _stamp_floor = std::max(_stamp_floor, answer.stamp_floor.value_or(0));
+    told_floors(answer);
     return std::nullopt;
   }
   // A joining node may ask for a value whole after the move has committed without it: it is sent it
@@ -1175,7 +1193,7 @@ std::optional<Accept> Attempt::on_accept(const identity::NodeId& from, const Acc
     return std::nullopt;
   }
   _accepted.push_back(from);
-  _stamp_floor = std::max(_stamp_floor, answer.stamp_floor.value_or(0));
+  told_floors(answer);
   if (enough(_accepted)) _phase = Phase::committed;
   return std::nullopt;
 }

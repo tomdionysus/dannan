@@ -263,8 +263,9 @@ net::Bytes encode(const AcceptMessage& message) {
   if (!accept.ancestry.empty() && accept.ancestry.size() != count) throw std::invalid_argument("an accept's ancestry names a different count");
   out.u8(accept.ancestry.empty() ? 0 : 1);
   for (const auto& each : accept.ancestry) put_ancestry(out, each);
-  // Trailing, and only when guarded, as the prepare's.
+  // Trailing, and only when guarded, as the prepare's; the forget floor with the stamp, never alone.
   put_trailing(out, accept);
+  if (accept.raise_stamp) put(out, accept.forget_floor);
   return out.take();
 }
 
@@ -394,7 +395,10 @@ net::Bytes encode(const PrepareAnswer& answer) {
       out.u8(static_cast<uint8_t>((guard.has_value ? 1 : 0) | (guard.intent ? 2 : 0)));
     }
   }
-  if (answer.stamp_floor) out.u64(*answer.stamp_floor);
+  if (answer.stamp_floor) {
+    out.u64(*answer.stamp_floor);
+    put(out, answer.forget_floor);
+  }
   return out.take();
 }
 
@@ -404,7 +408,10 @@ net::Bytes encode(const AcceptAnswer& answer) {
   put(out, answer.refused);
   out.u32(static_cast<uint32_t>(answer.need_whole.size()));
   for (const auto i : answer.need_whole) out.u32(static_cast<uint32_t>(i));
-  if (answer.stamp_floor) out.u64(*answer.stamp_floor);
+  if (answer.stamp_floor) {
+    out.u64(*answer.stamp_floor);
+    put(out, answer.forget_floor);
+  }
   return out.take();
 }
 
@@ -478,6 +485,8 @@ AcceptMessage decode_accept(std::span<const uint8_t> bytes) {
     for (size_t i = 0; i < out.accept.names.size(); ++i) out.accept.ancestry.push_back(get_ancestry(in));
   out.accept.guards = get_guards(in, out.accept.to || out.accept.fast_from);
   out.accept.raise_stamp = get_stamp(in);
+  if (out.accept.raise_stamp) out.accept.forget_floor = get_ballot(in);
+  if (!(out.accept.forget_floor < out.accept.ballot) && !out.accept.forget_floor.zero()) throw DecodeError("a forget floor not below the accept's ballot");
   in.finish();
   return out;
 }
@@ -507,6 +516,7 @@ PrepareAnswer decode_prepare_answer(std::span<const uint8_t> bytes) {
     }
   }
   out.stamp_floor = get_stamp(in);
+  if (out.stamp_floor) out.forget_floor = get_ballot(in);
   if (out.refused && out.stamp_floor) throw DecodeError("a refusal that also tells the stamp floor");
   in.finish();
   return out;
@@ -526,6 +536,7 @@ AcceptAnswer decode_accept_answer(std::span<const uint8_t> bytes) {
   }
   if (out.refused && !out.need_whole.empty()) throw DecodeError("a refusal that also needs names whole");
   out.stamp_floor = get_stamp(in);
+  if (out.stamp_floor) out.forget_floor = get_ballot(in);
   if (out.stamp_floor && (out.refused || !out.need_whole.empty())) throw DecodeError("an accept not taken that also tells the stamp floor");
   in.finish();
   return out;

@@ -1293,12 +1293,13 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
   std::optional<uint64_t> raise;
 
   // Before the attempt is sent. Looked at for each attempt, as a node's store may have changed since the last. A
-  // transfer always carries the floor, asking each node whose store keeps one: the others are sent no such field.
+  // transfer always carries the floors, asking each node whose store keeps them: the others are sent no such field.
+  // A plain call asks too, as a name forgotten reads as the forget floor.
   void raise_stamps() {
     if (attempt->prepare().to)
       attempt->raise_stamp(0);
-    else if (raise && core->stamps_served(space, attempt->recipients()))
-      attempt->raise_stamp(*raise);
+    else if (core->stamps_served(space, attempt->recipients()))
+      attempt->raise_stamp(raise.value_or(0));
   }
   // `request`, a prepare or an accept, as `node` is sent it: a transfer's, as its advert is now.
   template <typename Request>
@@ -1852,7 +1853,11 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
     if (!attempt->is_deltas()) out.values = attempt->values();
     out.changed_at = attempt->changed_at();
     out.result = attempt->result();
-    if (attempt->prepare().raise_stamp) out.stamp_floor = attempt->stamp_floor();
+    // What is held, cached and told in a notice keeps its zero; only the caller is told the floor for it.
+    out.forget_floor = attempt->forget_floor();
+    for (auto& each : out.changed_at)
+      if (each.zero()) each = out.forget_floor;
+    if (attempt->prepare().raise_stamp && (raise || attempt->prepare().to)) out.stamp_floor = attempt->stamp_floor();
     if (attempt->prepare().to) out.names = attempt->names();
     asio::post(reply, [done = std::move(done), out = std::move(out)] { done(out); });
     core->notify(space, slot, *attempt);
@@ -1879,6 +1884,12 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
 };
 
 namespace {
+
+// The changed_at an acceptor is to hold for `outcome`'s name at `i`: none for an absent one told the forget floor
+// in its place. A tombstone made at exactly that floor reads the same without it.
+Ballot held_changed_at(const Outcome& outcome, size_t i) {
+  return !outcome.values[i] && outcome.changed_at[i] == outcome.forget_floor ? Ballot{} : outcome.changed_at[i];
+}
 
 // The default schedule: a timer on the executor, looked at again as the time source says,
 // so a stepped source in a test moves it without a real wait.
@@ -2503,7 +2514,9 @@ void Agreement::forget_on(const std::shared_ptr<Core>& core, std::string space, 
         }
         // Every replica must hold the tombstone before any forgets it: sent again, the same
         // accept, to all.
-        const Accept again{set,          std::nullopt, slot, tombstone.ballot, names, std::vector<std::optional<Bytes>>(names.size()), tombstone.changed_at,
+        std::vector<Ballot> changed_at;
+        for (size_t i = 0; i < names.size(); ++i) changed_at.push_back(held_changed_at(tombstone, i));
+        const Accept again{set,          std::nullopt, slot, tombstone.ballot, names, std::vector<std::optional<Bytes>>(names.size()), std::move(changed_at),
                            std::nullopt, std::nullopt};
         fan_out(send, set.nodes, net::message::agree_accept, encode(AcceptMessage{space, again, fingerprint}), deadline, executor,
                 [space, slot, names, set, send, deadline, executor, fingerprint, done = std::move(done),
@@ -2572,7 +2585,7 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
                 held.states[i] = AcceptorState{std::max(held.states[i].promised, outcome.ballot),
                                                outcome.ballot,
                                                outcome.values[i],
-                                               outcome.changed_at[i],
+                                               held_changed_at(outcome, i),
                                                {},
                                                outcome.values[i].has_value(),
                                                std::nullopt,
@@ -2586,8 +2599,9 @@ void Agreement::catch_up_on(const std::shared_ptr<Core>& core, std::string space
               // catch up: the read's ballot is above the floor at a majority of the others, so a stale
               // accept for a forgotten name is refused here as it is there (the review of 2026-11-17).
               held.floor = std::max(held.floor, outcome.ballot);
-              // And the stamp floor: what a majority took before is told by the others' answers.
+              // And the slot's own two: what a majority took before is told by the others' answers.
               held.slot.stamp_floor = std::max(held.slot.stamp_floor, outcome.stamp_floor.value_or(0));
+              held.slot.forget_floor = std::max(held.slot.forget_floor, outcome.forget_floor);
               served->store->keep(
                   slot, held, [core, space, slot, record = held.slot, done = std::move(done), outcome = std::move(outcome)](AcceptorStore::Kept kept) mutable {
                     if (kept.kept) core->note(space, slot, record);
