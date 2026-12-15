@@ -62,8 +62,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      red did not compile (the test file lacked agree/wire.h, for `max_names`), so **none of the bound's, the forget floor's or
      the mutual guard's tests has been seen red**; broken copies must show it, the bound's and the forget floor's included.
      The bound's code (`check_guards` in agreement.cpp) is committed, not compiled. The forget floor's code is written in
-     caspaxos, wire and agreement (62faf9f6), not compiled. Next: its tests (the acceptor's, the attempt's and the wire's beside
-     the stamp floor's in agree_caspaxos_test.cpp; catch-up, a read and a mixed cluster in agree_guarded_change_test.cpp); the
+     caspaxos, wire and agreement (62faf9f6), and its tests too (`AgreementForgetFloor.*`, two of `AgreementWire.*`, three more
+     of `GuardedForgotten.*`, `StampFloorMove.AForgetFloorIsCarriedAndRefusesNoMove`); their first build and run is
+     build/guards-ff.log (claim `guards`). Next: that result, broken copies for them; the
      intent's changed_at with the rest of its tests (section 5a lists them; they need the new field to compile); broken copies
      for the race tests, the guide on both, and the gate.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
@@ -104,6 +105,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     - `Run::raise` stays empty for a plain call; `raise_stamps()` asks with `raise.value_or(0)` where `stamps_served`. A plain
       guarded change is therefore still served by a set that keeps no floor, where a forgotten name reads as today.
       `Outcome::stamp_floor` is told only where it was asked for, or for a transfer.
+    - An accept's forget floor is taken only when below its own ballot, and the decoder refuses any other: no acceptor promises
+      at or below its floor, so no honest proposer is told one that high, and one taken would shut out the slot.
+    - A tombstone made at exactly the floor may be stored with a zero changed_at by a resend or a catch-up, as it reads the same.
     - Wire: `Accept::forget_floor`, `PrepareAnswer::forget_floor`, `AcceptAnswer::forget_floor`, each a Ballot written straight
       after the stamp; a Prepare carries none, its stamp asking for both.
     - `Run::succeed()` puts the floor in place of a zero changed_at; `Outcome::forget_floor` tells it too. `catch_up_on` installs
