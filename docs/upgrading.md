@@ -8,6 +8,12 @@ that.
 
 0.16.0 is not released; this lists the interface changes landed for it so far, for whoever repins on it.
 
+- `sched::ClassWaits` serves by class, then arrival. A limit written on it (Dagda's DATA credit and device slots)
+  changes at its repin: `available()` returns `ClassWaits::Fit`, `wait_shared` when it waits on figures it shares
+  (the waiter then holds back those behind it), `wait_own` when it waits on its own share or ceiling, `reserved`
+  when it fits from what is its own alone; `wait()` takes no condition variable, `released()` wakes the head,
+  `wake_all()` follows a stop or a cancel, and a try-once checks `blocked(work)` before taking what fits. A higher
+  class can still hold a lower one for as long as it waits; the lower waiter's deadline bounds that.
 - `agree::Agreement::Call` takes `std::chrono::milliseconds silence` and `net::Progress moving` after `deadline`.
   `moving` is noted each time the call moves (a byte either way, or a report from the peer), as the node does with
   `net::CallWatch::moving`; a transport that does not know may leave it alone, and a large operation forwarded

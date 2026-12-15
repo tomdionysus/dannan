@@ -801,10 +801,11 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
   // Credit for what has reached the session, a batch at a time. The window
   // is several batches, so a sender out of credit always has a batch owing.
   void pay() {
-    if (_closed || _paying || _owed < relay_credit_batch) return;
+    const auto due = relay_credit_due(_owed);
+    if (_closed || _paying || !due) return;
     auto outcome = net::Client::Paced::gone;
     Paths::with(_owner, [&](Paths& paths) {
-      outcome = paths._client.send_paced(_relay, net::Lane::control, {m::relay_credit, encode(RelayCredit{_circuit, _owed}), {}}, sched::FrameType::control,
+      outcome = paths._client.send_paced(_relay, net::Lane::control, {m::relay_credit, encode(RelayCredit{_circuit, due}), {}}, sched::FrameType::control,
                                          _strand, [self = shared_from_this()](bool written) {
                                            self->_paying = false;
                                            if (!written) return self->ended("the relay's session ended");
@@ -814,7 +815,7 @@ class Paths::Pump : public std::enable_shared_from_this<Pump> {
     if (outcome == net::Client::Paced::gone) return ended("the relay could not take the circuit's credit");
     if (outcome == net::Client::Paced::full) return later([](Pump& pump) { pump.pay(); });
     _paying = true;
-    _owed = 0;
+    _owed -= due;
   }
   void later(void (*again)(Pump&)) {
     auto timer = std::make_shared<asio::steady_timer>(_strand, std::chrono::milliseconds(5));

@@ -1,5 +1,17 @@
 # Unreleased
 
+- Changed: `sched::ClassWaits` serves waiters by class, highest first, then in the order they arrived. A waiter
+  that does not fit the figures it shares holds back those behind it, so small work that comes and goes can no
+  longer starve a large waiter in its class; one waiting on its own owner's share or its class's ceiling holds back
+  nothing. `available()` answers a `ClassWaits::Fit` (`fits`, `reserved`, `wait_shared`, `wait_own`) in place of a
+  boolean, `wait()` loses its `changed` condition variable (each waiter sleeps on its own), and `blocked()` and
+  `wake_all()` are new: an API and ABI change. The retained-memory ledger's `try_acquire` refuses, and
+  `try_acquire_or_notify` keeps its retry, while a waiter ahead holds back; that retry is also called when such a
+  waiter leaves. A higher class still goes ahead of a lower one for as long as it waits, bounded only by the lower
+  waiter's deadline.
+- Fixed: an end of a relayed circuit pays credit in whole batches. Chunks that landed while a credit was being
+  written were paid as an odd amount, so where a sender held by its window stopped depended on timing, up to seven
+  chunks short of the window. Nothing was lost, and the wire is unchanged.
 - Changed, wire: version 4. The first fragment of a message of more than one tells its total (a u64 at the head of
   its payload, counted in the frame), so the reader takes one buffer of that size at once, copies each fragment in
   and gives it back as it arrives, and refuses a total past `max_message_bytes` or one the fragments do not match.
