@@ -67,6 +67,9 @@ struct DANNAN_API CallOutcome {
   // Who answered: the peer's record as its handshake carried it, shared by every call on the
   // session rather than copied into each (Dagda's profile). Null when no reply came.
   std::shared_ptr<const membership::NodeRecord> peer;
+  // The request was never sent: it is larger than this node's sessions ever queue, and would be
+  // refused the same again (0.16.0).
+  bool too_large = false;
 };
 
 // Whether a call was admitted: its request id, or why not ("peer pending
@@ -75,6 +78,8 @@ struct DANNAN_API CallOutcome {
 struct DANNAN_API Admission {
   uint64_t request_id = 0;
   std::string refused;
+  // Refused as larger than the session will ever queue (0.16.0): not worth asking again.
+  bool too_large = false;
 };
 
 // The way to answer one inbound request; empty for a notification. Callable

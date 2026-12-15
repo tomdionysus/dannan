@@ -1946,6 +1946,28 @@ TEST(Client, ASessionsMessageBoundIsTheNodesToSet) {
   EXPECT_FALSE(call(a, b.self, put_object, FrameType::foreground, Bytes(256 * 1024, 1)).reply);
 }
 
+// A call larger than its own node's sessions will ever queue is told as that, and one that fails otherwise is not.
+TEST(Client, ACallLargerThanItsSessionsWillEverQueueIsToldAsTooLarge) {
+  Io io;
+  ClientOptions tight;
+  tight.session_limits.outbound.max_bytes = 64 * 1024;
+  tight.session_limits.outbound.small_message = 1024;
+  tight.session_limits.outbound.small_reserve_bytes = 4 * 1024;
+  Node a(io, tight), b(io);
+  const auto larger = call(a, b.self, put_object, FrameType::foreground, Bytes(60 * 1024 + 1, 1));
+  EXPECT_FALSE(larger.reply);
+  EXPECT_TRUE(larger.too_large);
+  EXPECT_NE(larger.failure.find(std::to_string(60 * 1024)), std::string::npos) << larger.failure;
+  const auto carried = call(a, b.self, put_object, FrameType::foreground, Bytes(60 * 1024, 1));
+  EXPECT_TRUE(carried.reply) << carried.failure;
+  EXPECT_FALSE(carried.too_large);
+  b.client->stop();
+  b.server->stop();
+  const auto lost = call(a, b.self, put_object, FrameType::foreground, Bytes(10, 1));
+  EXPECT_FALSE(lost.reply);
+  EXPECT_FALSE(lost.too_large);
+}
+
 // The other lane's settings, and a type's own notice in place of its lane's.
 TEST(Journal, TheDataLanesNoticeBindsOnlyDataCalls) {
   Io io;

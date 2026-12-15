@@ -2013,8 +2013,8 @@ struct Proposing : Alone {
   std::function<void()> on_change;
   // The values the change function was given last.
   std::vector<std::optional<Bytes>> seen;
-  explicit Proposing(std::chrono::milliseconds deadline, Agreement::Adverts adverts = {})
-      : Alone(ReplicaSet::of({node(2), node(3), node(4)}, 0), true, patient(), std::move(adverts)) {
+  explicit Proposing(std::chrono::milliseconds deadline, Agreement::Adverts adverts = {}, Agreement::Tuning tuning = patient())
+      : Alone(ReplicaSet::of({node(2), node(3), node(4)}, 0), true, tuning, std::move(adverts)) {
     change(deadline);
   }
   void change(std::chrono::milliseconds deadline) {
@@ -2110,6 +2110,88 @@ TEST(TooLarge, AnAcceptEveryReplicaRefusesForGoodEndsTheChangeAtOnceTakenNowhere
   EXPECT_NE(proposing.out->why.find("control_pending_bytes 8"), std::string::npos) << proposing.out->why;
   EXPECT_EQ(proposing.out->why.find("within the deadline"), std::string::npos) << proposing.out->why;
   EXPECT_EQ(proposing.count(net::message::agree_prepare), 3u) << "nothing is asked again";
+}
+
+// An accept this node itself cannot send is sent to nobody: the change ends before any replica could take it.
+TEST(TooLarge, AnAcceptLargerThanAPeerMayBeSentEndsTheChangeBeforeAnyIsSent) {
+  size_t size = 0;
+  {
+    Proposing fits(300000ms);
+    fits.promise();
+    ASSERT_EQ(fits.count(net::message::agree_accept), 3u);
+    size = fits.asked.back().payload.size();
+  }
+  auto tuning = Alone::patient();
+  tuning.max_send_bytes = size;
+  Proposing just(300000ms, {}, tuning);
+  just.promise();
+  EXPECT_EQ(just.count(net::message::agree_accept), 3u);
+  tuning.max_send_bytes = size - 1;
+  Proposing over(300000ms, {}, tuning);
+  over.promise();
+  EXPECT_EQ(over.count(net::message::agree_accept), 0u);
+  ASSERT_TRUE(over.out);
+  EXPECT_FALSE(over.out->committed);
+  EXPECT_FALSE(over.out->unknown);
+  EXPECT_EQ(over.out->attempts, 1u);
+  EXPECT_NE(over.out->why.find("an accept of " + std::to_string(size) + " bytes"), std::string::npos) << over.out->why;
+  EXPECT_NE(over.out->why.find("may take " + std::to_string(size - 1)), std::string::npos) << over.out->why;
+}
+
+// A slot on nodes 0, 1 and 2 holding one value larger than node 3, which moves it, may send a peer.
+struct MovingLarge {
+  static constexpr size_t mover = 3;
+  World world{71};
+  Cluster cluster{world, 6, NetworkFaults{}, true, 3};
+  Bytes value = Bytes(30000, 7);
+
+  MovingLarge() {
+    EXPECT_TRUE(changed_in(world, cluster, 0, 0, numbered(0), value).committed);
+    cluster.tuning_for = [](size_t i) {
+      Agreement::Tuning out;
+      if (i == mover) out.max_send_bytes = 20000;
+      return out;
+    };
+    cluster.restart(mover);
+  }
+  Outcome move(std::initializer_list<size_t> to) {
+    return ran(world, [&](auto done) {
+      cluster.agreement(mover).transfer(Cluster::space, 0, cluster.genesis().nodes, Cluster::genesis_version, cluster.ids(to), 1, 30000ms,
+                                        world.io.get_executor(), done);
+    });
+  }
+};
+
+// Joining nodes that can never be sent what the slot holds: the old set takes nothing of the move and serves on.
+TEST(TooLarge, AMoveItsJoiningNodesCannotBeSentIsBegunNowhere) {
+  MovingLarge moving;
+  // The value's commit reserved its writer's next ballot, which refuses the mover's first, made since its restart: the
+  // accept is the second's.
+  const auto held = moving.cluster.store(0).state(0, numbered(0));
+  ASSERT_TRUE(held);
+  ASSERT_EQ(held->promised.counter, 2u);
+  const auto began = moving.world.now_ms();
+  const auto out = moving.move({3, 4, 5});
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.unknown);
+  EXPECT_EQ(out.attempts, 2u);
+  EXPECT_EQ(out.ballot.counter, 3u);
+  EXPECT_LT(moving.world.now_ms() - began, 1000u) << "ended with its reason, not at its deadline";
+  EXPECT_NE(out.why.find("may take 20000"), std::string::npos) << out.why;
+  for (const size_t i : {size_t{0}, size_t{1}, size_t{2}}) {
+    const auto record = moving.cluster.store(i).slot(0);
+    EXPECT_FALSE(record && record->pending_from) << i;
+  }
+  const auto after = changed_in(moving.world, moving.cluster, 1, 0, numbered(0), reply("after"));
+  EXPECT_TRUE(after.committed) << after.why;
+}
+
+// One joining node that cannot be sent it leaves the new set a majority that holds it already: the move is made.
+TEST(TooLarge, AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers) {
+  MovingLarge moving;
+  // The mover takes it from itself and node 0 holds it: two of the new three, and node 4 never can.
+  const auto out = moving.move({0, 3, 4});
+  EXPECT_TRUE(out.committed) << out.why;
 }
 
 // A replica whose answer was lost may have taken it: the change still ends at once, as unknown.

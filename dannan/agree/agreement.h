@@ -14,6 +14,7 @@
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -44,7 +45,7 @@ namespace dannan::agree {
 inline constexpr std::chrono::milliseconds first_round{250};
 
 /// Why a call to a peer brought no answer. `standing` when the peer refused the request for good: it is larger
-/// than the peer will ever queue (413 too_large), or the peer cannot read it or it names what cannot be (400
+/// than the peer, or a session to it, will ever queue (413 too_large), or the peer cannot read it or it names what cannot be (400
 /// invalid_request, 0.16.0), so asked again it is refused again, and a change that a majority refuses so ends at
 /// once with the reason rather than at its deadline. A plain reason is not standing.
 struct DANNAN_API Unanswered {
@@ -339,6 +340,10 @@ struct DANNAN_API AgreementTuning {
   /// The most bytes a space keeps for fetches at once (0.16.0). A fetch whose part would pass it keeps
   /// nothing, and its next piece asks the store again. Zero: nothing is kept.
   uint64_t fetch_keep_bytes = max_value;
+  /// The most bytes one accept to a peer may take (0.16.0). A change whose accept too few replicas of a set could
+  /// be sent ends before any is sent it, committed nowhere, its reason naming the size and this bound. A node lowers
+  /// it to what its sessions queue (session_limits.outbound: 120 MiB by default).
+  size_t max_send_bytes = std::numeric_limits<size_t>::max();
   /// The ceiling on a retry's random pause; it grows 1, 2, 4 ... ms up to this. Zero: a retry
   /// pauses 1 ms, unjittered.
   std::chrono::milliseconds retry_jitter{50};
