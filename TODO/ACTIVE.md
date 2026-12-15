@@ -58,13 +58,24 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   progress tick is armed only after it (session.cpp:230-231). At the round's silence (first_round 250 ms) the
   caller's watch cancels (client.cpp:134-154); the handler itself takes 4 ms. **Defect 2, first:** after that one
   cancel the accept is never sent again in the 16 s left, on a healthy session; the change ends at its 20 s deadline
-  ("not committed within the deadline", from arm_watch). Being traced on `feature/accept-cut-retry` (pushed): the
-  cancelled call's done IS called (Session::cancel, session.cpp:394-410, posts "RPC cancelled"), so that suspect is
-  ruled out. Two proposer-level tests there (CallDeadline.AOneRoundChangeWhoseAcceptsAreCutIsMadeAgainAtOnce,
-  AnAcceptCutOnATwoNodeSetIsMadeAgainAtOnce) pass on develop: the Agreement alone retries a cut accept, so the
-  fault is below it or in what the node's real send path does (the outbound budget while 64 MiB is held, the
-  session's cancel_transfer, the client's watch). Next: agreement and client DIAG logs in the scratch tsan tree,
-  one forced failing run (the round lowered there only), then the red test at the level the logs name. Then (rulings, the coordinating session):
+  ("not committed within the deadline", from arm_watch). **Defect 2's cause (found 2026-12-15, one forced
+  failing run with agreement logs in the scratch tsan tree):** the retry is prompt and both promises come back; the
+  value-less prepare then fetches the 64 MiB base in max_piece (1 MiB) pieces, and the fetch handler
+  (agreement.cpp:757-790) calls store->value() per piece, whose default (agreement.h:120) hands over the whole
+  value: n pieces copy the value n times (64 MiB: 4 GiB; 256 MiB: 64 GiB). About 290 ms a piece under tsan, so 64
+  pieces outrun the 16.8 s left. 0.15.x has the same fetch, and its accept's whole deadline is the round, so a
+  large accept lands on this retry at every round. **Being built on `feature/accept-cut-retry`** (its two green
+  tests there are replaced; they are not on develop). Design: AcceptorStore::value takes offset and length;
+  Fetched says where its bytes start and the value's total; a store may answer the range or more (the default
+  answers whole, unchanged); when it answers more, the Agreement keeps it for that fetch's next pieces, keyed by
+  sender, slot, name, ballot and since, dropped at the last piece, on an idle bound on the injected clock (a
+  Tuning field), or when the space stops; MemoryStore answers the range. Plus: a retry that finds its own last
+  accept newest takes the bytes it sent, no fetch. Tests (stepped time, red first): one load per n-piece fetch;
+  the kept value dropped when the fetch ends or changes holder; a cut large accept commits before its deadline,
+  loads counted. **0.15.x patch candidate** (no interface change: load once per fetch and keep it, plus the
+  own-accept skip if internal): the Pi figures without tsan (the size where a cut or timed-out round can no longer
+  finish before the deadline, and the times) and which live systems reach it (Mimir's max value, Manannan's
+  largest register) go to the coordinating session, who takes it to the maintainer. Then (rulings, the coordinating session):
   defect 2's test and fix; tell them at once whether 0.15.x has a cut or timed-out round that does not retry before
   the call's deadline (a patch candidate for the maintainer). **The join's fix (ruled):** no whole-message join step:
   assemble as fragments arrive, appending each into the reserved buffer, so the last fragment costs one fragment and
@@ -626,6 +637,15 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Defect 2's fix and the join (the coordinating session, 2026-12-15).** Both fetch fixes in 0.16.0: the ranged
+  AcceptorStore::value with a default kept once per fetch (the root fix: a piece costs one piece), and no fetch
+  back of the run's own last accept (a useless round trip); neither replaces the other. 0.15.x gets the internal
+  half as a patch candidate, as it is a liveness fault with no data exposed. The join: the total size goes in the
+  first fragment behind a negotiated wire version, appended into a reserved buffer; for a peer on the old wire the
+  join moves off the read strand with progress per chunk, and upgrading.md states what a 0.16 node does with a 0.15
+  peer. Both paths tested: no cut, and the strand serves another request during a large assembly. Why: the frame
+  header has no room for a total (an unknown flag is refused), and without one a growing buffer repeats the step.
 
 - **The 64 MiB stall's fixes (the coordinating session, 2026-12-15).** A cut round must cost one round, never the
   change: defect 2 is fixed first. The whole-message join is removed, not reported around: assembly appends each
