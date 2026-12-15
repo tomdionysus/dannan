@@ -62,7 +62,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   `feature/write-idle-test` (worktree build/wt-develop, off develop d2f76d5f): the test over
   `StreamListener::inject`'s 64 KiB memory link, eight 400 ms steps each taking a link's worth, then the end no
   sooner than an idle after the last take. Red: the same test with server.cpp:378's progress() removed (cut while
-  bytes move, every time). Next: red and green on a build machine, then the suite, the squash.
+  bytes move, every time). Red tree laid out at build/red-c (the branch with that progress() removed). Next: red and green on a build
+  machine (build/red-green.sh runs both fixes' pairs), then the suite, the squash.
 - **The join fix on `feature/fragment-total`** (now in the main checkout; develop d2f76d5f merged, 36bad35b): wire 3..4; at 4 the first fragment of a message of more than one seals its
   u64 total ahead of its payload (counted in max_frame; the queue's first slice is max_frame - 8); the opener lifts it
   into `WireFragment::total`; the assembler takes one buffer of the total at the first fragment, copies each piece in
@@ -76,7 +77,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   helper); session (ALargeMessageCrossesInFragmentsAtWireThree; AWireThreeJoinLeavesTheStrandBetweenItsFragments, on a
   one-thread io context: sixteen frames and a small request held in the socket, the small one served first). Docs:
   channel.h, upgrading.md, CHANGELOG. Red tree laid out at build/red-join (36bad35b plus the new session test; the
-  assembler tests need the new API). Next: when the first build ends, red with build/filter-run.sh
+  assembler tests need the new API). The first build of 36bad35b (before the wire-3 path) passed the whole suite, 2292/2292, 2026-12-15. Next: red with build/filter-run.sh
   (F='Session.*WireThree*'), then green, the gate, the squash. The join fix's
   map: the handshake already negotiates a wire range (channel.h:73-75, now 3..3; chosen at channel.cpp:337-343,
   stored in `Established::version`, read by nothing yet); the 28-byte header has no room and an unknown flag is
