@@ -54,6 +54,9 @@ class DANNAN_API MemoryStore final : public AcceptorStore {
 
   void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) override;
   void keep(Slot slot, const Held& held, std::function<void(Kept)> done) override;
+  // The range asked for, nothing else of the value copied (0.16.0).
+  void value(Slot slot, const Name& name, const Ballot& ballot, const std::optional<Bytes>& since, uint64_t offset, uint64_t length,
+             std::function<void(std::optional<Fetched>)> done) override;
   bool ready() const override { return _ready.load(); }
   void records(std::function<void(std::vector<std::pair<Slot, SlotState>>)> done) override;
 
