@@ -2327,6 +2327,49 @@ TEST(AgreementGuard, AnIntentOnTheGuardNameRefusesAsHeldNotAsFailed) {
   EXPECT_FALSE(attempt.accept());
 }
 
+// The caller has read whose intent it is and what it was laid over: that one write is taken as held, and no other.
+TEST(AgreementGuard, AnIntentTakenAsHeldPassesOnlyAsTheVeryWriteNamed) {
+  const auto laid = [](uint64_t stamp) -> Change {
+    const auto intent = encode_intent(Intent{TxnId::of(stamp, node(1), node(101)), slot, bytes("v")});
+    return [intent](std::span<const std::optional<Bytes>> current) { return Changed{std::vector<std::optional<Bytes>>(current.size(), intent), {}}; };
+  };
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(2, 1), {bytes("g")}, laid(7)).phase(), Attempt::Phase::committed);
+  const std::vector<Guard> guards{Guard{bytes("g"), ballot(1, 1)}};
+  const std::vector<Guard> held{Guard{bytes("g"), ballot(2, 1)}};
+
+  auto passes = guarded(three, ballot(3, 2), {bytes("k")}, put("x"), guards);
+  passes.take_held(held);
+  drive(acceptors, passes, node(2));
+  ASSERT_EQ(passes.phase(), Attempt::Phase::committed) << passes.why();
+
+  // Another's intent in its place: held, not failed, for the caller to read again.
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(4, 1), {bytes("g")}, laid(8)).phase(), Attempt::Phase::committed);
+  auto another = guarded(three, ballot(5, 2), {bytes("k")}, put("y"), guards);
+  another.take_held(held);
+  drive(acceptors, another, node(2));
+  EXPECT_EQ(another.phase(), Attempt::Phase::refused);
+  EXPECT_TRUE(another.guard_intent());
+
+  // Given back or resolved: no intent, and a changed_at that is not the guard's.
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(6, 1), {bytes("g")}, put("v")).phase(), Attempt::Phase::committed);
+  auto resolved = guarded(three, ballot(7, 2), {bytes("k")}, put("z"), guards);
+  resolved.take_held(held);
+  drive(acceptors, resolved, node(2));
+  EXPECT_TRUE(resolved.guard_failed());
+  EXPECT_FALSE(resolved.guard_intent());
+}
+
+TEST(AgreementGuard, OnlyAGuardsNameIsTakenAsHeldAndOnlyBeforeAnAnswer) {
+  Acceptors acceptors;
+  auto attempt = guarded(three, ballot(1, 1), {bytes("k")}, put("x"), {Guard{bytes("g"), Ballot{}}});
+  EXPECT_THROW(attempt.take_held({Guard{bytes("k"), ballot(1, 1)}}), std::invalid_argument);
+  drive(acceptors, attempt, node(1));
+  ASSERT_EQ(attempt.phase(), Attempt::Phase::committed);
+  EXPECT_THROW(attempt.take_held({Guard{bytes("g"), ballot(1, 1)}}), std::invalid_argument);
+}
+
 // The guard name's change prepared after this prepare and before its accept: every acceptor that promised it refuses
 // the accept, naming that promise, so the guarded change never commits after it.
 TEST(AgreementGuard, AGuardNamesChangePreparedBeforeTheAcceptRefusesIt) {
@@ -2671,6 +2714,434 @@ TEST(AgreementWire, RefusesGuardsItCannotTrust) {
   EXPECT_THROW(decode_prepare_answer(flags), net::DecodeError);
   flags.back() = 2;
   EXPECT_THROW(decode_prepare_answer(flags), net::DecodeError);
+}
+
+// The stamp floor (TODO/2026-12-13-0.16.0-design.md, 5a): one durable stamp per slot that only rises, so a transaction
+// that locks a name after another read or wrote it there is told a stamp to commit above.
+TEST(AgreementStampFloor, APrepareAndAnAcceptRaiseItAndItNeverFalls) {
+  Acceptors acceptors;
+  Prepare check{three, std::nullopt, slot, ballot(1, 1), {bytes("g")}, false};
+  check.raise_stamp = 20;
+  const auto checked = acceptors.prepare(node(1), node(1), check);
+  ASSERT_FALSE(checked.refused);
+  EXPECT_EQ(checked.stamp_floor, 20u);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 20u);
+  Accept lower{three, std::nullopt, slot, ballot(2, 1), {bytes("k")}, {bytes("v")}, {ballot(2, 1)}, std::nullopt, std::nullopt};
+  lower.raise_stamp = 10;
+  EXPECT_EQ(acceptors.accept(node(1), node(1), lower).stamp_floor, 20u);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 20u);
+  Accept higher{three, std::nullopt, slot, ballot(3, 1), {bytes("k")}, {bytes("w")}, {ballot(3, 1)}, std::nullopt, std::nullopt};
+  higher.raise_stamp = 30;
+  EXPECT_EQ(acceptors.accept(node(1), node(1), higher).stamp_floor, 30u);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 30u);
+}
+
+// A 0.15.0 proposer reads an answer to its end, so it is told of no floor; the floor stays through its change.
+TEST(AgreementStampFloor, ARequestThatDoesNotAskIsNotToldAndLosesNothing) {
+  Acceptors acceptors;
+  acceptors.slots[node(1)].stamp_floor = 20;
+  const Prepare prepare{three, std::nullopt, slot, ballot(1, 1), {bytes("k")}};
+  EXPECT_EQ(acceptors.prepare(node(1), node(1), prepare).stamp_floor, std::nullopt);
+  const Accept accept{three, std::nullopt, slot, ballot(1, 1), {bytes("k")}, {bytes("v")}, {ballot(1, 1)}, std::nullopt, std::nullopt};
+  EXPECT_EQ(acceptors.accept(node(1), node(1), accept).stamp_floor, std::nullopt);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 20u);
+}
+
+TEST(AgreementStampFloor, ARefusalNeitherRaisesNorTellsIt) {
+  Acceptors acceptors;
+  ASSERT_FALSE(acceptors.prepare(node(1), node(1), Prepare{three, std::nullopt, slot, ballot(9, 1), {bytes("k")}}).refused);
+  Prepare check{three, std::nullopt, slot, ballot(1, 2), {bytes("k")}, false};
+  check.raise_stamp = 20;
+  const auto refused = acceptors.prepare(node(1), node(2), check);
+  ASSERT_TRUE(refused.refused);
+  EXPECT_EQ(refused.stamp_floor, std::nullopt);
+  Accept late{three, std::nullopt, slot, ballot(1, 2), {bytes("k")}, {bytes("v")}, {ballot(1, 2)}, std::nullopt, std::nullopt};
+  late.raise_stamp = 20;
+  const auto turned = acceptors.accept(node(1), node(2), late);
+  ASSERT_TRUE(turned.refused);
+  EXPECT_EQ(turned.stamp_floor, std::nullopt);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 0u);
+}
+
+// An accept sent again is answered as taken with nothing kept, and still says the floor, risen since or not.
+TEST(AgreementStampFloor, AnAcceptSentAgainIsToldTheFloorAsItIsNow) {
+  Acceptors acceptors;
+  Accept lock{three, std::nullopt, slot, ballot(1, 1), {bytes("k")}, {bytes("v")}, {ballot(1, 1)}, std::nullopt, std::nullopt};
+  lock.raise_stamp = 0;
+  EXPECT_EQ(acceptors.accept(node(1), node(1), lock).stamp_floor, 0u);
+  Prepare check{three, std::nullopt, slot, ballot(2, 2), {bytes("g")}, false};
+  check.raise_stamp = 20;
+  ASSERT_FALSE(acceptors.prepare(node(1), node(2), check).refused);
+  EXPECT_EQ(acceptors.accept(node(1), node(1), lock).stamp_floor, 20u);
+}
+
+// A check at one majority and a later lock at another share an acceptor, and the lock's proposer hears the highest.
+TEST(AgreementStampFloor, ALockAtAnotherMajorityHearsTheChecksStamp) {
+  Acceptors acceptors;
+  Attempt check(three, slot, ballot(1, 1), {bytes("g")}, identity_change(), {}, genesis);
+  check.raise_stamp(20);
+  drive(acceptors, check, node(1), {node(1), node(2)}, {node(1), node(2)});
+  ASSERT_EQ(check.phase(), Attempt::Phase::committed);
+  EXPECT_EQ(check.stamp_floor(), 20u);
+  for (const auto& order : {std::vector{node(2), node(3)}, std::vector{node(3), node(2)}}) {
+    auto held = acceptors;
+    Attempt lock(three, slot, ballot(2, 2), {bytes("g")}, put("x"), {}, genesis);
+    lock.raise_stamp(0);
+    drive(held, lock, node(2), order, order);
+    ASSERT_EQ(lock.phase(), Attempt::Phase::committed);
+    EXPECT_EQ(lock.stamp_floor(), 20u);
+  }
+}
+
+// The check's promise reached an acceptor between a lock's prepare and its accept: the accept's answer says so.
+TEST(AgreementStampFloor, ALockPreparedBeforeTheFloorRoseIsToldAtItsAccept) {
+  Acceptors acceptors;
+  Attempt lock(three, slot, ballot(1, 2), {bytes("k")}, put("x"), {}, genesis);
+  lock.raise_stamp(0);
+  std::optional<Accept> accept;
+  for (const auto& at : {node(1), node(2)}) accept = lock.on_prepare(at, acceptors.prepare(at, node(2), lock.prepare()));
+  ASSERT_TRUE(accept);
+  Prepare check{three, std::nullopt, slot, ballot(2, 1), {bytes("g")}, false};
+  check.raise_stamp = 20;
+  ASSERT_FALSE(acceptors.prepare(node(2), node(1), check).refused);
+  lock.due();
+  for (const auto& at : {node(1), node(2)}) lock.on_accept(at, acceptors.accept(at, node(2), *accept));
+  ASSERT_EQ(lock.phase(), Attempt::Phase::committed);
+  EXPECT_EQ(lock.stamp_floor(), 20u);
+}
+
+// The floor goes with a moved slot, from whichever promiser holds the highest, to every node of the new set.
+TEST(AgreementStampFloor, ATransferCarriesTheHighest) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v")).phase(), Attempt::Phase::committed);
+  acceptors.slots[node(2)].stamp_floor = 20;
+  acceptors.slots[node(1)].stamp_floor = 10;
+  const auto to = ReplicaSet::of({node(4), node(5), node(6)}, 2);
+  auto transfer = Attempt::transfer(three, to, slot, ballot(2, 1));
+  transfer.raise_stamp(0);
+  drive(acceptors, transfer, node(1));
+  ASSERT_EQ(transfer.phase(), Attempt::Phase::committed);
+  for (uint8_t n = 4; n <= 6; ++n) EXPECT_EQ(acceptors.slots[node(n)].stamp_floor, 20u) << static_cast<int>(n);
+}
+
+// Settling a move and forgetting a name leave it as it is.
+TEST(AgreementStampFloor, ASettleAndAPurgeKeepIt) {
+  Acceptors acceptors;
+  const auto to = ReplicaSet::of({node(1), node(2), node(3)}, 2);
+  ASSERT_EQ(
+      run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, [](auto current) { return Changed{std::vector<std::optional<Bytes>>(current.size()), {}}; })
+          .phase(),
+      Attempt::Phase::committed);
+  acceptors.slots[node(1)].stamp_floor = 20;
+  ASSERT_EQ(acceptors.purge(node(1), node(1), Purge{three, slot, ballot(1, 1), {bytes("k")}}).forgotten, 1u);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 20u);
+  ASSERT_FALSE(acceptors.settle(node(1), node(1), Settle{three, to, slot, ballot(2, 1)}).refused);
+  EXPECT_EQ(acceptors.slots[node(1)].served, to);
+  EXPECT_EQ(acceptors.slots[node(1)].stamp_floor, 20u);
+}
+
+TEST(AgreementStampFloor, RaisingItIsSetBeforeThePrepareIsAnswered) {
+  Acceptors acceptors;
+  Attempt attempt(three, slot, ballot(1, 1), {bytes("k")}, put("x"), {}, genesis);
+  attempt.on_prepare(node(1), acceptors.prepare(node(1), node(1), attempt.prepare()));
+  EXPECT_THROW(attempt.raise_stamp(1), std::invalid_argument);
+}
+
+// The forget floor (the same design): the highest changed_at of any name of the slot forgotten. An absent name reads as it,
+// so a guard on one sees that a name was written and forgotten since.
+Change clear() {
+  return [](std::span<const std::optional<Bytes>> current) { return Changed{std::vector<std::optional<Bytes>>(current.size()), {}}; };
+}
+
+void forget_floors(Acceptors& acceptors, Ballot floor) {
+  for (uint8_t n = 1; n <= 3; ++n) acceptors.slots[node(n)].forget_floor = floor;
+}
+
+// What it forgot last altered the name at: neither the tombstone's accepted ballot, which a read moves, nor its promise.
+TEST(AgreementForgetFloor, APurgeRaisesItToTheChangeItForgetsAndNeverLowersIt) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("g"), bytes("h")}, put("v")).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(2, 1), {bytes("g")}, clear()).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(3, 1), {bytes("h")}, clear()).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(run(acceptors, three, node(2), ballot(5, 2), {bytes("h")}, identity_change()).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(acceptors.purge(node(1), node(1), Purge{three, slot, ballot(5, 2), {bytes("h")}}).forgotten, 1u);
+  EXPECT_EQ(acceptors.slots[node(1)].forget_floor, ballot(3, 1));
+  EXPECT_EQ(state_of(acceptors, 1, "h").changed_at, Ballot{});
+  ASSERT_EQ(acceptors.purge(node(1), node(1), Purge{three, slot, ballot(2, 1), {bytes("g")}}).forgotten, 1u);
+  EXPECT_EQ(acceptors.slots[node(1)].forget_floor, ballot(3, 1));
+  // One that forgets nothing raises nothing.
+  ASSERT_EQ(acceptors.purge(node(2), node(1), Purge{three, slot, ballot(3, 1), {bytes("h")}}).forgotten, 0u);
+  EXPECT_EQ(acceptors.slots[node(2)].forget_floor, Ballot{});
+}
+
+// A transaction's record is no caller's name: clearing one would fail every guard on an absent name of its slot.
+TEST(AgreementForgetFloor, ForgettingATransactionsRecordLeavesIt) {
+  Acceptors acceptors;
+  const auto record = record_name(TxnId::of(100, node(7), node(7)));
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {record}, put("v")).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(2, 1), {record}, clear()).phase(), Attempt::Phase::committed);
+  ASSERT_EQ(acceptors.purge(node(1), node(1), Purge{three, slot, ballot(2, 1), {record}}).forgotten, 1u);
+  EXPECT_EQ(acceptors.slots[node(1)].forget_floor, Ballot{});
+  EXPECT_EQ(acceptors.floor[node(1)], ballot(2, 1));
+}
+
+// Or a reader told a floor above its own ballot could miss a write, below that floor, forgotten since.
+TEST(AgreementForgetFloor, NothingAtOrBelowItIsTakenAndTheRefusalNamesIt) {
+  const auto to = ReplicaSet::of({node(1), node(2), node(4)}, 2);
+  for (const bool moving : {false, true})
+    for (const auto& [at, taken] : {std::pair{ballot(4, 1), false}, {ballot(5, 1), false}, {ballot(5, 2), true}}) {
+      SCOPED_TRACE(std::string(moving ? "transfer " : "plain ") + std::to_string(at.counter) + (taken ? " above" : " not above"));
+      Acceptors acceptors;
+      forget_floors(acceptors, ballot(5, 1));
+      const auto by = at.counter == 5 && taken ? node(2) : node(1);
+      Prepare prepare{three, moving ? std::optional(to) : std::nullopt, slot, at, moving ? std::vector<Name>{} : std::vector<Name>{bytes("k")}};
+      prepare.raise_stamp = 0;
+      const auto promised = acceptors.prepare(node(1), by, prepare);
+      EXPECT_EQ(!promised.refused, taken);
+      EXPECT_EQ(promised.forget_floor, taken ? ballot(5, 1) : Ballot{});
+      if (!taken) {
+        EXPECT_EQ(promised.refused.value_or(Refusal{}).higher, ballot(5, 1));
+      }
+      Acceptors unprepared;
+      forget_floors(unprepared, ballot(5, 1));
+      Accept accept{three, prepare.to, slot, at, {bytes("k")}, {bytes("v")}, {at}, std::nullopt, std::nullopt};
+      accept.raise_stamp = 0;
+      const auto accepted = unprepared.accept(node(1), by, accept);
+      EXPECT_EQ(!accepted.refused, taken);
+      EXPECT_EQ(accepted.forget_floor, taken ? ballot(5, 1) : Ballot{});
+      if (!taken) {
+        EXPECT_EQ(accepted.refused.value_or(Refusal{}).higher, ballot(5, 1));
+      }
+    }
+}
+
+// A forget of another name of the slot leaves a reservation as it was, so the floor is checked for a fast accept as for any other.
+TEST(AgreementForgetFloor, AFastAcceptAtOrBelowItIsRefused) {
+  for (const auto& [floor, taken] : {std::pair{ballot(3, 2), true}, {ballot(4, 1), false}, {ballot(6, 2), false}}) {
+    SCOPED_TRACE(floor.counter);
+    Acceptors acceptors;
+    const Accept first{three, std::nullopt, slot, ballot(3, 1), {bytes("k")}, {bytes("v")}, {ballot(3, 1)}, std::nullopt, ballot(4, 1)};
+    ASSERT_FALSE(acceptors.accept(node(1), node(1), first).refused);
+    acceptors.slots[node(1)].forget_floor = floor;
+    const Accept fast{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("w")}, {ballot(4, 1)}, ballot(3, 1), std::nullopt};
+    const auto answer = acceptors.accept(node(1), node(1), fast);
+    EXPECT_EQ(!answer.refused, taken);
+    if (!taken) {
+      EXPECT_EQ(answer.refused.value_or(Refusal{}).higher, floor);
+    }
+    EXPECT_EQ(text(*state_of(acceptors, 1, "k").value), taken ? "w" : "v");
+  }
+}
+
+TEST(AgreementForgetFloor, AnAcceptRaisesItNeverLowersItAndNeverToItsOwnBallot) {
+  Acceptors acceptors;
+  const auto accept = [&](Ballot at, Ballot floor, bool asks = true) {
+    Accept out{three, std::nullopt, slot, at, {bytes("k")}, {bytes("v")}, {at}, std::nullopt, std::nullopt};
+    if (asks) out.raise_stamp = 0;
+    out.forget_floor = floor;
+    const auto answer = acceptors.accept(node(1), node(1), out);
+    EXPECT_FALSE(answer.refused);
+    return answer;
+  };
+  EXPECT_EQ(accept(ballot(4, 1), ballot(3, 1)).forget_floor, ballot(3, 1));
+  EXPECT_EQ(acceptors.slots[node(1)].forget_floor, ballot(3, 1));
+  EXPECT_EQ(accept(ballot(5, 1), ballot(2, 1)).forget_floor, ballot(3, 1));
+  EXPECT_EQ(accept(ballot(6, 1), ballot(6, 1)).forget_floor, ballot(3, 1));
+  EXPECT_EQ(accept(ballot(7, 1), ballot(9, 1)).forget_floor, ballot(3, 1));
+  // One that does not ask neither raises it nor is told it.
+  EXPECT_EQ(accept(ballot(8, 1), ballot(7, 1), false).forget_floor, Ballot{});
+  EXPECT_EQ(acceptors.slots[node(1)].forget_floor, ballot(3, 1));
+}
+
+TEST(AgreementForgetFloor, AnAcceptSentAgainIsToldItAsItIsNow) {
+  Acceptors acceptors;
+  Accept accept{three, std::nullopt, slot, ballot(1, 1), {bytes("k")}, {bytes("v")}, {ballot(1, 1)}, std::nullopt, std::nullopt};
+  accept.raise_stamp = 0;
+  ASSERT_FALSE(acceptors.accept(node(1), node(1), accept).refused);
+  acceptors.slots[node(1)].forget_floor = ballot(5, 1);
+  const auto again = acceptors.accept(node(1), node(1), accept);
+  EXPECT_FALSE(again.refused);
+  EXPECT_EQ(again.forget_floor, ballot(5, 1));
+}
+
+// A purge reaches its replicas one by one. Whoever is told the floor leaves it at a majority, so no later read is told less.
+TEST(AgreementForgetFloor, AReadToldItByOnePromiserLeavesItAtAMajority) {
+  for (const auto& order : {std::vector{node(1), node(2)}, std::vector{node(2), node(1)}}) {
+    Acceptors acceptors;
+    acceptors.slots[node(2)].forget_floor = ballot(3, 1);
+    Attempt read(three, slot, ballot(4, 1), {bytes("h")}, identity_change(), {}, genesis);
+    read.raise_stamp(0);
+    drive(acceptors, read, node(1), order, order);
+    ASSERT_EQ(read.phase(), Attempt::Phase::committed);
+    EXPECT_EQ(read.forget_floor(), ballot(3, 1));
+    EXPECT_EQ(acceptors.slots[node(1)].forget_floor, ballot(3, 1));
+    EXPECT_EQ(acceptors.slots[node(3)].forget_floor, Ballot{});
+    // What is stored for the absent name itself stays without one.
+    EXPECT_EQ(state_of(acceptors, 1, "h").changed_at, Ballot{});
+  }
+}
+
+TEST(AgreementForgetFloor, ATransferCarriesTheHighest) {
+  Acceptors acceptors;
+  ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v")).phase(), Attempt::Phase::committed);
+  acceptors.slots[node(1)].forget_floor = ballot(1, 1);
+  acceptors.slots[node(2)].forget_floor = ballot(1, 2);
+  auto transfer = Attempt::transfer(three, ReplicaSet::of({node(4), node(5), node(6)}, 2), slot, ballot(2, 1));
+  transfer.raise_stamp(0);
+  drive(acceptors, transfer, node(1));
+  ASSERT_EQ(transfer.phase(), Attempt::Phase::committed);
+  for (uint8_t n = 4; n <= 6; ++n) EXPECT_EQ(acceptors.slots[node(n)].forget_floor, ballot(1, 2)) << static_cast<int>(n);
+}
+
+// A value-less read with no accept is chosen only where its promisers agree on all it tells, the floor included.
+TEST(AgreementForgetFloor, AValueLessReadOfAnAbsentNameSendsItsAcceptWhereThePromisersDisagreeOnIt) {
+  const DeltaChange none = [](std::span<const Base> bases) { return Deltas{std::vector<std::optional<Bytes>>(bases.size()), {}}; };
+  for (const bool present : {false, true})
+    for (const bool agree : {false, true}) {
+      SCOPED_TRACE(std::string(present ? "present" : "absent") + (agree ? " agreed" : " disagreed"));
+      Acceptors acceptors;
+      if (present) {
+        ASSERT_EQ(run(acceptors, three, node(1), ballot(1, 1), {bytes("n")}, put("v")).phase(), Attempt::Phase::committed);
+      }
+      acceptors.slots[node(2)].forget_floor = ballot(2, 1);
+      if (agree) acceptors.slots[node(1)].forget_floor = ballot(2, 1);
+      auto read = Attempt::deltas(three, slot, ballot(3, 1), {bytes("n")}, none, genesis, node(1));
+      read.raise_stamp(0);
+      drive(acceptors, read, node(1), {node(1), node(2)}, {node(1), node(2)});
+      ASSERT_EQ(read.phase(), Attempt::Phase::committed) << read.why();
+      EXPECT_EQ(read.read_only(), present || agree);
+      EXPECT_EQ(read.forget_floor(), ballot(2, 1));
+      EXPECT_EQ(acceptors.slots[node(1)].forget_floor, present && !agree ? Ballot{} : ballot(2, 1));
+    }
+}
+
+TEST(AgreementForgetFloor, AGuardOnAnAbsentNameHoldsAtExactlyIt) {
+  for (const auto& [read, holds] : {std::pair{ballot(2, 1), true}, {Ballot{}, false}, {ballot(1, 1), false}, {ballot(2, 2), false}}) {
+    SCOPED_TRACE(std::to_string(read.counter) + (holds ? " holds" : " fails"));
+    Acceptors acceptors;
+    // Told by one promiser of the majority.
+    acceptors.slots[node(2)].forget_floor = ballot(2, 1);
+    auto attempt = guarded(three, ballot(5, 2), {bytes("k")}, put("x"), {Guard{bytes("h"), read}});
+    attempt.raise_stamp(0);
+    drive(acceptors, attempt, node(2), {node(1), node(2)}, {node(1), node(2)});
+    EXPECT_EQ(attempt.phase(), holds ? Attempt::Phase::committed : Attempt::Phase::refused) << attempt.why();
+    EXPECT_EQ(attempt.guard_failed(), !holds);
+  }
+}
+
+// A set with a replica that keeps none is not asked for it: an absent name reads, and is guarded, as it was in 0.15.0.
+TEST(AgreementForgetFloor, AGuardWhereItWasNotAskedForIsJudgedByTheNameAlone) {
+  Acceptors acceptors;
+  forget_floors(acceptors, ballot(2, 1));
+  auto attempt = guarded(three, ballot(5, 2), {bytes("k")}, put("x"), {Guard{bytes("h"), Ballot{}}});
+  drive(acceptors, attempt, node(2));
+  EXPECT_EQ(attempt.phase(), Attempt::Phase::committed) << attempt.why();
+  EXPECT_EQ(attempt.forget_floor(), Ballot{});
+}
+
+// The floor trails the guards, and a message without it is the bytes it was.
+TEST(AgreementWire, TheStampFloorTrailsAndAMessageWithoutItIsUnchanged) {
+  const auto extends = [](const Bytes& plain, const Bytes& carried) {
+    return plain.size() < carried.size() && std::equal(plain.begin(), plain.end(), carried.begin());
+  };
+  for (const auto& guards : {std::vector<Name>{}, std::vector<Name>{bytes("g")}}) {
+    Prepare prepare{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, true, guards};
+    const auto plain = encode(PrepareMessage{"mimir", prepare});
+    EXPECT_EQ(decode_prepare(plain).prepare.raise_stamp, std::nullopt);
+    prepare.raise_stamp = 0;
+    const auto carried = encode(PrepareMessage{"mimir", prepare});
+    EXPECT_TRUE(extends(plain, carried));
+    EXPECT_EQ(decode_prepare(carried).prepare.raise_stamp, 0u);
+    EXPECT_EQ(decode_prepare(carried).prepare.guards, guards);
+
+    Accept accept{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, std::nullopt, std::nullopt};
+    accept.guards = guards;
+    const auto plain_accept = encode(AcceptMessage{"mimir", accept});
+    accept.raise_stamp = 1'000'000'000'000;
+    const auto carried_accept = encode(AcceptMessage{"mimir", accept});
+    EXPECT_TRUE(extends(plain_accept, carried_accept));
+    EXPECT_EQ(decode_accept(carried_accept).accept.raise_stamp, 1'000'000'000'000u);
+    EXPECT_EQ(decode_accept(carried_accept).accept.guards, guards);
+  }
+  for (const bool guarded : {false, true}) {
+    PrepareAnswer answer{std::nullopt, three, std::nullopt, {}, {NameState{}}};
+    if (guarded) answer.guards = {GuardState{ballot(2, 2), ballot(1, 1), true, false}};
+    const auto plain = encode(answer);
+    EXPECT_EQ(decode_prepare_answer(plain).stamp_floor, std::nullopt);
+    answer.stamp_floor = 7;
+    const auto carried = encode(answer);
+    EXPECT_TRUE(extends(plain, carried));
+    EXPECT_EQ(decode_prepare_answer(carried).stamp_floor, 7u);
+    EXPECT_EQ(decode_prepare_answer(carried).guards, answer.guards);
+  }
+  AcceptAnswer taken;
+  const auto plain = encode(taken);
+  EXPECT_EQ(decode_accept_answer(plain).stamp_floor, std::nullopt);
+  taken.stamp_floor = 7;
+  EXPECT_TRUE(extends(plain, encode(taken)));
+  EXPECT_EQ(decode_accept_answer(encode(taken)).stamp_floor, 7u);
+  // A transfer asks too, and a fast accept.
+  Prepare transfer{three, ReplicaSet::of({node(1), node(2), node(3)}, 2), slot, ballot(4, 1), {}};
+  transfer.raise_stamp = 3;
+  EXPECT_EQ(decode_prepare(encode(PrepareMessage{"mimir", transfer})).prepare.raise_stamp, 3u);
+  Accept fast{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, ballot(3, 1), std::nullopt};
+  fast.raise_stamp = 3;
+  EXPECT_EQ(decode_accept(encode(AcceptMessage{"mimir", fast})).accept.raise_stamp, 3u);
+}
+
+TEST(AgreementWire, RefusesAStampFloorCutShortOrOnARefusal) {
+  AcceptAnswer taken;
+  taken.stamp_floor = 7;
+  auto cut = encode(taken);
+  cut.pop_back();
+  EXPECT_THROW(decode_accept_answer(cut), net::DecodeError);
+  taken.refused = Refusal{"no", std::nullopt, std::nullopt, std::nullopt};
+  EXPECT_THROW(decode_accept_answer(encode(taken)), net::DecodeError);
+  PrepareAnswer promised;
+  promised.stamp_floor = 7;
+  promised.refused = taken.refused;
+  EXPECT_THROW(decode_prepare_answer(encode(promised)), net::DecodeError);
+}
+
+// One advert answers for both floors, so the forget floor is written with the stamp's and never alone.
+TEST(AgreementWire, TheForgetFloorFollowsTheStampAndIsNeverAlone) {
+  PrepareAnswer promised{std::nullopt, three, std::nullopt, {}, {NameState{}}};
+  AcceptAnswer taken;
+  Accept accept{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, std::nullopt, std::nullopt};
+  const auto plain_promised = encode(promised);
+  const auto plain_taken = encode(taken);
+  const auto plain_accept = encode(AcceptMessage{"mimir", accept});
+  promised.forget_floor = taken.forget_floor = accept.forget_floor = ballot(3, 2);
+  EXPECT_EQ(encode(promised), plain_promised);
+  EXPECT_EQ(encode(taken), plain_taken);
+  EXPECT_EQ(encode(AcceptMessage{"mimir", accept}), plain_accept);
+  promised.stamp_floor = taken.stamp_floor = accept.raise_stamp = 7;
+  const auto carried_promised = encode(promised);
+  const auto carried_taken = encode(taken);
+  const auto carried_accept = encode(AcceptMessage{"mimir", accept});
+  EXPECT_EQ(decode_prepare_answer(carried_promised).forget_floor, ballot(3, 2));
+  EXPECT_EQ(decode_accept_answer(carried_taken).forget_floor, ballot(3, 2));
+  EXPECT_EQ(decode_accept(carried_accept).accept.forget_floor, ballot(3, 2));
+  // Cut anywhere after the plain message, the stamp alone included, it is refused.
+  const auto cut = [](const Bytes& whole, size_t size) { return Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(size)); };
+  for (size_t size = plain_promised.size() + 1; size < carried_promised.size(); ++size)
+    EXPECT_THROW(decode_prepare_answer(cut(carried_promised, size)), net::DecodeError) << size;
+  for (size_t size = plain_taken.size() + 1; size < carried_taken.size(); ++size)
+    EXPECT_THROW(decode_accept_answer(cut(carried_taken, size)), net::DecodeError) << size;
+  for (size_t size = plain_accept.size() + 1; size < carried_accept.size(); ++size)
+    EXPECT_THROW(decode_accept(cut(carried_accept, size)), net::DecodeError) << size;
+}
+
+// No acceptor promises a ballot at or below its floor, so no honest proposer is told one that high.
+TEST(AgreementWire, RefusesAnAcceptWhoseForgetFloorIsNotBelowItsBallot) {
+  Accept accept{three, std::nullopt, slot, ballot(4, 1), {bytes("k")}, {bytes("v")}, {ballot(4, 1)}, std::nullopt, std::nullopt};
+  accept.raise_stamp = 0;
+  for (const auto& floor : {ballot(4, 1), ballot(4, 2), ballot(9, 1)}) {
+    accept.forget_floor = floor;
+    EXPECT_THROW(decode_accept(encode(AcceptMessage{"mimir", accept})), net::DecodeError);
+  }
+  accept.forget_floor = ballot(3, 9);
+  EXPECT_EQ(decode_accept(encode(AcceptMessage{"mimir", accept})).accept.forget_floor, ballot(3, 9));
 }
 
 // The fencing token's bytes order as the ballots do.
