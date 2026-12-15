@@ -44,14 +44,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **Progress frames**, `feature/progress-frames` (worktree build/wt-progress): written, green on its filter (268), its three
-     broken copies red as meant, develop merged in, `ci.sh check` 0. Its full gate runs at c66271a4 (build/gate-progress.log,
-     claim `progress`); the tip after it, d456a8eb, only drops an unused test constant. Then the squash; COMPLETED.md records
-     that node_test.cpp's AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and that
-     AStepNotedAfterTheAnswerOrTheSessionIsHarmless stands in its place. Hosted CI runs only on develop and main, so its
-     64 MiB test meets TSan there, once landed: read that job.
-  2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 273998e6): proven and checked. Then
-     its full gate, after progress frames land and develop is merged in, and the squash.
+  1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
+  2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 273998e6): proven and checked. Next:
+     merge develop in, `ci.sh check`, the full gate (build/gate-b.sh), the squash. Then **a message too large to send, told at
+     once** (under "After 0.15.0"; the maintainer, 2026-12-15): red test first.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
@@ -60,7 +56,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
      docs line may now be written. No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
-     offered to tell it, waiting on the coordinating session's word. Remove the worktree build/red-stamp-0150 once answered.
+     offered to tell it, waiting on the coordinating session's word. Remove the worktree build/red-stamp-0150.
   5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
@@ -598,11 +594,12 @@ once they are on apt.
   build/red-floor.log, at d3a06e0e): the floor in the acceptor, the wire, the store's say and its advert; locks ask, resolves,
   finishers and guarded commits raise, and a transaction commits above the highest told; `recover()`; `raise_stamp` on the
   public changes; the transfer rule and its four `StampFloorMove` tests; the docs and changelog. Next, in order:
-  1. The ten broken copies (same task and log; build/red-floor.py <label>), each to fail a test. Red as meant so far: resent,
-     carried, prepare, resolve, finisher. **`guarded` failed none:** its line is needed (an owner that dies after its commit and
-     before resolving), but the resolve of the same slot raised the floor too and hid it. Test added at 639102a5,
-     GuardedTransaction.AChangeOfAGuardNameCommitsAboveATransactionWhoseOwnerDiedUnresolved, not yet run: to pass on the
-     good copy and fail on `guarded` (copy the test into build/red-floor first). To come: recovery, moved, begun, sent.
+  1. The ten broken copies ran (build/red-floor.log); eight fail a test as meant. `guarded` failed none: its line is needed (an
+     owner that dies after its commit and before resolving), but the resolve of the same slot hid it. Its test,
+     GuardedTransaction.AChangeOfAGuardNameCommitsAboveATransactionWhoseOwnerDiedUnresolved (639102a5), runs now on the good
+     copy and on `guarded` (claim `floor`, build/red-floor2.log). **`sent` fails none:** the line that sends no floor to a
+     joining node whose store keeps none (agreement.cpp, told_of_floor()). Find whether it is needed, then a test or its
+     removal. Then release the claim.
   2. LLMS.yaml, `ci.sh check`.
   3. Guards on several slots (5a). Its red tests are written (a3a09c77, `GuardedSlots.*` in agree_guarded_change_test.cpp),
      first run on claim `guards`, build/slots-red.log. Mimir's case d, the bound's error and a guard changed between its check
