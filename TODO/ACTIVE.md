@@ -44,24 +44,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **Progress frames: done** (36488cac; COMPLETED.md, the hosted TSan result among it).
-  2. **The standing 400 landed** (f18ff64f; COMPLETED.md). **A message too large to send, told at once,
-     landed** (09223e6b; COMPLETED.md).
+  1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b).
+  2. **The whole-bounds hook told before the client sees the end**, `feature/cut-counted` (worktree build/wt-progress): mends the
+     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. Its green run is going
+     (build/cut-green.log, claim `cut`); then the red run, `ci.sh check`, the gate, the squash. Develop's hosted CI must then be green.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
-     under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
-     The floor is done: 234 tests green, all ten broken copies turn a test red, LLMS.yaml written, `ci.sh check` 0. Guards across
-     slots: the code (add37612), guide and CHANGELOG are written; the first run passed, 131 tests (2026-12-15, build/guards-run.log),
-     from before the race tests and the merge of develop. In it `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits`
-     passed without the mend: the order of messages chanced to favour it, so it proved nothing. Both tests of two transactions that
-     guard each other now hold every message until both have locked. The run that was to see the new tests
-     red did not compile (the test file lacked agree/wire.h, for `max_names`), so **none of the bound's, the forget floor's or
-     the mutual guard's tests has been seen red**; broken copies must show it, the bound's and the forget floor's included.
-     The bound's code (`check_guards` in agreement.cpp) is committed, not compiled. The forget floor's code is written in
-     caspaxos, wire and agreement (62faf9f6), and its tests too (`AgreementForgetFloor.*`, two of `AgreementWire.*`, three more
-     of `GuardedForgotten.*`, `StampFloorMove.AForgetFloorIsCarriedAndRefusesNoMove`); their first build and run is
-     build/guards-ff.log (claim `guards`). Next: that result, broken copies for them; the
-     intent's changed_at with the rest of its tests (section 5a lists them; they need the new field to compile); broken copies
-     for the race tests, the guide on both, and the gate.
+     under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
+     - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
+       the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
+     - Going: the first build and run of the forget floor's and the bound's code (build/guards-ff.log, claim `guards`).
+     - **None of the bound's, the forget floor's or the mutual guard's tests has been seen red.**
+       `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` once passed without the mend, as the order of messages
+       favoured it; both such tests now hold every message until both have locked.
+     - Next: that result; broken copies for those tests and the race tests; the intent's changed_at with the rest of its tests
+       (section 5a lists them); the guide on it; the gate.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
