@@ -77,19 +77,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
   coordinating session). Mimir will say whether its batching needs the count of drops.
 - **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, and LLMS.yaml.
-- **Build cluster:** one build machine was down from 22:53Z on 2026-12-14; the work moved to another, where its tree
-  has the incremental build (build dir build/ci/release). Claim per step; queue with `claim-board wait`.
-- **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
-  capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
-  in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same
-  round; a refusal carries each guard's current value). B, AppliedWindow release(issuer_prefix, open) and
-  note_all(batch, now) all or none, an encoding grouped by node and epoch, a decode ceiling apart from
-  Bounds::count, and the guarantee stated in agreement.h and proved by forced interleaving: once a change's done is
-  posted, no accept of it reaches a majority after a later change of the same name from the same node has committed.
-  C, transact's fn is never called after done is posted or the facade is destroyed. D (widen in place,
-  TxnChanged::more) and E (grouping the acceptor queue, with Dagda's group-commit, wait for Mimir's M4 measurement)
-  are 0.17.0's (Decisions 2026-12-15). Told whether A or B moves
-  the compatibility notes; ruled (Decisions, 2026-12-14).
+- **Build cluster:** claim per step; queue with `claim-board wait`. The FIFO gate's tree and the progress tree each keep an
+  incremental build (build dir build/ci/release). All four machines restarted at 16:55Z on 2026-12-15, cause unknown.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
   written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
