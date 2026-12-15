@@ -48,14 +48,32 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   49434380956's release build. Cluster suite on the branch: 2258 passed, 2 failed on load (findings below). Hosted run
   49452680935 on it: in progress; its id goes to the coordinating session when release x86-64 is green. develop is
   merged into this branch and into `feature/accept-cut-retry`.
-- **Findings, 2026-12-15 (the guard-fix suite on a loaded Pi), each to fix on its own branch off develop:**
+- **State at 2026-12-15 ~04:00 UTC (jobs in flight).** (1) A build machine, 2 cores "fetch": the red tree (build/red-src, the
+  fetch's four behaviours taken out) building with `-k 0`; it had failed on a GCC -Wshadow (agreement.cpp:827, the
+  store completion's `served`/`owner` shadowing the outer lambda's, so the real tree had it too): renamed `keeping`
+  and `keeper` in both trees. Expect FetchPieces.* red, AgreementWire.* green; then the real tree green there. (2)
+  Queued for a second machine, "nodered": build/red-node-src (develop, plus the new node test, plus the fixes for (a) and (b))
+  synced over that machine's built guard tree, for an incremental build; expect
+  Simulation.ACutLargeAcceptCommitsBeforeItsDeadlineLoadingItsValueOncePerFetch red on develop (one value load per
+  piece), the progress-report test and the delivery example green. (3) Hosted run 49452680935 on develop bd31360c.
+  Pushed on `feature/accept-cut-retry` since: that node test (with a `Cluster::holding` predicate in the sim
+  fixture, holding node 0's first two accepts until the retry's prepare, and `Store::value_loads`), and the docs
+  (CHANGELOG Fixed entry, upgrading.md's `value(offset, length)` bullet, the Tuning comments in order). An Explore
+  agent is mapping the frame header and version negotiation for the join fix. 0.15.x figures, found so far: Mimir's
+  value limit is Redis's 512 MiB (the maintainer, 2026-12-10), measured 8 MiB commits and 64 MiB refused after
+  about 20 s (mimir/docs/compatibility.md); Manannan's largest register is still to find.
+- **Findings, 2026-12-15 (the guard-fix suite on a loaded Pi), each on its own branch off develop:**
   (a), being fixed on `fix/progress-report-race`: Session.AProgressReportMovesOnlyThePendingCallItNames (net_session_test.cpp:1509) read an idle time of 0 for
   its call. Mechanism: the dialler stamps a call's progress when its request write completes (session.cpp:470-473),
   and the holder may read the request before that handler runs, so under load the stamp can land after the test's
   `time.advance(300ms)`. Fix: wait for the traffic count before advancing, as session.cpp:475 documents and
-  CountsTrafficByClassInBothDirections (:433-438) already does. (b) Guides/Examples.EachRunsAndSucceeds/delivery:
-  the two nodes found each other, but the subscribe pushed interest to 0 peers and nothing arrived in 30 s. Not yet
-  understood; to investigate.
+  CountsTrafficByClassInBothDirections (:433-438) already does. (b) Guides/Examples.EachRunsAndSucceeds/delivery,
+  fixed on `fix/delivery-example-wait` (pushed): the example waited only until the publisher saw the subscriber, but
+  a subscriber pushes its interest to the peers it holds active (node.cpp:1551-1554), so under load it held none,
+  its interest was held by nobody and the publishes went nowhere. It now waits for both sides and fails at once if
+  the publisher does not hold the interest. (a)'s fix is pushed on `fix/progress-report-race`: the test holds the
+  request's write completion (the `dialler_written` hook) until the holder has read it, then waits for the traffic
+  count before moving the clock. Both await the "nodered" run, then a squash each onto develop.
 - **Then: the 64 MiB tsan stall (the coordinating session, 2026-12-15, ahead of B). Mechanism confirmed by timing**
   (a scratch tsan tree with timing logs, never committed; no reruns). Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget
   (node_test.cpp:3408): the caller's accept writes for about 1.1 s (write completions are progress); then the peer
