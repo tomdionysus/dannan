@@ -520,8 +520,9 @@ class DANNAN_API Agreement {
   /// value's summary (0.16.0): a fetcher asks for the tag only from a node that publishes it, as a 0.15 node
   /// refuses the request that asks.
   static std::string summaries_advert(const std::string& space) { return "agree.summaries/" + space; }
-  /// The advert a node publishes while it serves `space` with a store that keeps the stamp floor (0.16.0,
-  /// AcceptorStore::keeps_stamp_floor()): the floor is raised and asked for only where every replica publishes it.
+  /// The advert a node publishes while it serves `space` with a store that keeps the stamp floor and the
+  /// forget floor (0.16.0, AcceptorStore::keeps_stamp_floor()): both are raised and asked for only where every
+  /// replica publishes it.
   static std::string stamps_advert(const std::string& space) { return "agree.stamps/" + space; }
 
   /// The runtime's pacing and bounds (AgreementTuning).
@@ -641,7 +642,7 @@ class DANNAN_API Agreement {
               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
               std::optional<uint64_t> raise_stamp = std::nullopt);
   /// change(), guarded (0.16.0): it commits only if every guard's name was last altered at the guard's
-  /// ballot (Guard; a zero ballot: never written, so a write fails it, and a clear is a change). The
+  /// ballot (Guard; of an absent name, the changed_at a strict read told for it; a clear is a change). The
   /// guards are promised in the prepare and checked at its majority, and each acceptor refuses the
   /// accept should a guard's name have been promised above its ballot since. Nothing is written to a
   /// guard's name, and its value is not sent unless the guard fails.
@@ -1000,7 +1001,8 @@ class DANNAN_API Agreement {
   // (recover()); and a read's identity change. `finish_moves`: an unfinished transfer from the
   // change's own set is finished too, as one to it always is. `moving`, here and below: noted as its calls
   // move, for an operation made for a forwarder. `raise`, here and below: the stamp the slot's floor is raised to,
-  // zero to ask for it alone, where every replica's store keeps one; told in Outcome::stamp_floor.
+  // zero to ask for it alone, where every replica's store keeps one; told in Outcome::stamp_floor. Empty: the
+  // floors are asked for all the same, for an absent name's changed_at, and the stamp's is not told.
   static void any_change_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                             std::function<void(Outcome)> done, bool finish_moves = false, net::Progress moving = {},

@@ -557,8 +557,8 @@ class DANNAN_API Attempt {
   /// guard's ballot and holds no intent. Throws std::invalid_argument for a transfer, for an
   /// attempt already answered, or for a guard naming one of the names or another guard's name.
   void guard(std::vector<Guard> guards);
-  /// Raises the slot's stamp floor to `stamp` with the prepare and the accept, and asks for it (zero: asks
-  /// alone); a transfer carries the highest its promisers hold to every node. Throws std::invalid_argument
+  /// Raises the slot's stamp floor to `stamp` with the prepare and the accept, and asks for it and the forget
+  /// floor (zero: asks alone); a transfer carries the highest its promisers hold to every node. Throws std::invalid_argument
   /// once answered.
   void raise_stamp(uint64_t stamp);
   /// The highest stamp floor the acceptors told: once committed, at least every stamp the floor was raised
