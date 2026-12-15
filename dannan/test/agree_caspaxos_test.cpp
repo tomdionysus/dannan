@@ -2915,7 +2915,7 @@ TEST(AgreementForgetFloor, NothingAtOrBelowItIsTakenAndTheRefusalNamesIt) {
     }
 }
 
-// A forget of another name of the slot leaves a reservation as it was, so the fast accept checks the floor itself.
+// A forget of another name of the slot leaves a reservation as it was, so the floor is checked for a fast accept as for any other.
 TEST(AgreementForgetFloor, AFastAcceptAtOrBelowItIsRefused) {
   for (const auto& [floor, taken] : {std::pair{ballot(3, 2), true}, {ballot(4, 1), false}, {ballot(6, 2), false}}) {
     SCOPED_TRACE(floor.counter);

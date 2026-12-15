@@ -243,7 +243,7 @@ AcceptStep on_accept(const identity::NodeId& self, const identity::NodeId& from,
   if (request.fast_from) {
     const auto& last = *request.fast_from;
     bool untouched = !request.to && held.slot.served == request.set && !held.slot.pending_from && !(held.slot.promised > last) && request.ballot > last &&
-                     request.ballot > held.floor && request.ballot > held.slot.forget_floor;
+                     request.ballot > held.floor;
     // Still the reservation the last commit made, and nothing accepted since.
     for (size_t i = 0; i < names && untouched; ++i) untouched = held.states[i].promised == request.ballot && held.states[i].accepted == last;
     if (!untouched) {
