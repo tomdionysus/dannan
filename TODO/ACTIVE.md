@@ -45,13 +45,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Progress frames: done** (36488cac; COMPLETED.md, the hosted TSan result among it).
-  2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions),
-     `feature/too-large` (worktree build/wt-toolarge): code, tests, CHANGELOG, docs/running.md, docs/upgrading.md and LLMS.yaml
-     written. The rerun passes 8 of 8 (build/toolarge-run2.log). Both red checks failed as they must: a (develop's code),
-     AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce; b (no check in `send_accept`), the accept's test and
-     AMoveItsJoiningNodesCannotBeSentIsBegunNowhere. AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers passes either way: it
-     says what must not be refused. develop is merged in (14d45e23), `ci.sh check` 0, and the gate is running
-     (`build/gate-on.sh`, build/gate-toolarge.log, claim `gate`). Left: its result, then the squash.
+  2. **The standing 400 landed** (f18ff64f; COMPLETED.md). **A message too large to send, told at once,
+     landed** (09223e6b; COMPLETED.md).
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
      The floor is done: 234 tests green, all ten broken copies turn a test red, LLMS.yaml written, `ci.sh check` 0. Guards across
