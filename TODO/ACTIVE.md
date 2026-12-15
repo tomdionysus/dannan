@@ -53,32 +53,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. **In progress on `feature/session-linger-race` (from develop 6af45fb7; the coordinating session: next, as its
-     own step, forced red, never rerun to green; a missed linger arm may be a liveness fault). The finding (2026-12-15,
-     seen once in the notice fields' first gate run, not since):**
-     `Session.ACancelCrossingTheLastReplyMeetsNoClosedReader` (net_session_test.cpp:694) timed out at 10 s with the
-     acceptor still open and its linger never armed. Read so far: the held notice write's completion settles, writes
-     the queued cancel and settles again, which arms the linger; no gap found by reading. To find the mechanism and
-     force it red, as its own step; never by reruns.
-  2. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
-  3. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
+  1. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  2. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
 - **Waiting on the maintainer:** the "message too large told as silence" proposal, and D12. Tir Admin is paused.
 - **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, and LLMS.yaml.
 - **Build cluster:** one build machine was down from 22:53Z on 2026-12-14; the work moved to another, where its tree
   has the incremental build (build dir build/ci/release). Claim per step; queue with `claim-board wait`.
-- **Mimir's Q1 and Q2 answered (2026-12-14, with code evidence).** Q1: every chosen value is listed by
-  Registers::names (n - majority + 1 pages meet any accepting majority; others decided by a strict read); notices do
-  not surface an adopted orphan (offered: a notice when a commit adopts a base not known committed, on request).
-  Q2: notices carry no transaction id or count. **Ruled for 0.16.0, after A, B, C, the two in one squash
-  (the coordinating session):** (1) the orphan notice: a commit adopting a base whose changed_at this proposer did
-  not know committed sends its notice with previous empty; forcing test, red first: a late accept adopted by a strict
-  read reaches every subscriber. (2) each resolution notice carries the transaction id and the count of names it resolves, as trailing optional
-  fields; the API reference says a receiver holding parts falls back to txn_state() under a deadline, notices being
-  best effort. Next: the acceptor's rules (caspaxos.cpp, the Step functions after caspaxos.h:249) and the
-  proposer's Attempt (caspaxos.h:460-628), the wire (wire.cpp), Agreement's change/transact plumbing, Registers;
-  tests first, red, then the code. Tell the coordinating session each landing commit for Mimir.
 - **Next, Mimir's asks, ranked by the coordinating session 2026-12-14** (after names(), ahead of the adverts and
   capacity; tests first, each seen red). 0.16.0: A, a guarded change (per-name "unchanged at version" conditions
   in one slot on change() and transact(), no lock, not in the record, checked by the same acceptors in the same

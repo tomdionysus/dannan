@@ -4,6 +4,17 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A session test's linger count raced the dialler's close (2026-12-15, squashed from feature/session-linger-race)
+
+`Session.ACancelCrossingTheLastReplyMeetsNoClosedReader` timed out once in the notice fields' first gate run. A test
+defect, not a liveness fault: it waited for the clock to hold both ends' lingers as live watchers, but the acceptor's
+send-side shutdown lets the dialler close, and close() cancels the dialler's linger, unwatching at once
+(session.cpp:533-538, time_wait.cpp:80-89). Where the dialler closed before the test thread looked, the count went
+1, 2, 1 and the wait never saw 2. The test now waits for the dialler's close, then checks the acceptor has not closed
+outright before its held reader is let go. Red, forced: the old count placed after the dialler's close fails every
+time (2 s wait); green 45/45 Session tests. Gate on develop f66abdf4 plus the branch: release build clean,
+dannan_tests 2329/2329, `tools/ci.sh check` clean. No docs touched.
+
 ## The notice fields and the orphan notice, in 0.16.0 (2026-12-15, squashed from feature/notice-fields)
 
 Mimir's notice asks. A `Notice` of a commit that resolves a transaction's intents, committed or aborted, carries
