@@ -50,7 +50,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      once** (under "After 0.15.0"; the maintainer, 2026-12-15): red test first.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
-     The floor: 234 tests green, and every broken copy turns a test red (`guarded` since 639102a5, `sent` since 0e037dec). Left: LLMS.yaml's line on the floor, `ci.sh check`. Guards across slots:
+     The floor: 234 tests green, and every broken copy turns a test red (`guarded` since 639102a5, `sent`'s prepare since
+     0e037dec). `sent`'s accept to a joining node still passed: the test took an answer that asks for the value whole, or a
+     refusal, for the one that took it. Mended in wt-guards, not yet committed; both copies run by build/floor-sent.sh
+     (build/red-floor4.log), where `sent` must fail both StampFloorMove tests. Left: LLMS.yaml's line on the floor, `ci.sh check`. Guards across slots:
      eight red tests written, no code yet.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -64,7 +67,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
-- **Waiting on the coordinating session:** who wins when two transactions guard each other's writes; the rest of 5a goes on.
+- **Waiting on the coordinating session:** who wins when two transactions guard each other's writes (the rest of 5a goes on);
+  and Mimir's answer on the dropped item (2026-12-15). Its plan for 0.3.0 rested on it since 2026-12-13, no code does: an EXEC,
+  EVAL or MSET past 120 MiB in a message or 256 MiB in all, and more than 256 parts, which FLUSHALL, FLUSHDB and SWAPDB need
+  above 256 shards though their bytes are few. `max_txn_parts` is not structural (a u32 count), but every build so far
+  refuses to decode more, so a higher one needs an advert. The maintainer was offered "only raise the count" and chose to drop
+  all of it, without being told of FLUSHALL. Mimir asks that it not go back to them before the coordinating session answers.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
