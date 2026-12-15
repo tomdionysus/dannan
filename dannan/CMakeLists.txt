@@ -83,6 +83,7 @@ add_library(dannan SHARED
   http/caching.cpp
   http/carried_stream.cpp
   http/client.cpp
+  http/compression.cpp
   http/conditional.cpp
   http/range.cpp
   http/forms.cpp
