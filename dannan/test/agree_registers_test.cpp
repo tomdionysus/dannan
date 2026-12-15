@@ -1333,6 +1333,12 @@ TEST(Registers, AForwardAndItsAnswerEncodeAndDecode) {
   outcome.declined = true;
   outcome.unknown = true;
   outcome.need_whole = {node(6)};
+  outcome.guard_failed = true;
+  outcome.guard_held = true;
+  outcome.guard_values = {std::nullopt, reply("g")};
+  outcome.guard_changed_at = {ballot(4, 2, 9), ballot(5, 2, 9)};
+  outcome.stamp_floor = 70;
+  outcome.forget_floor = ballot(2, 3, 9);
   const auto back = decode_forward_answer(encode_forward_answer(outcome));
   EXPECT_EQ(back.committed, outcome.committed);
   EXPECT_EQ(back.values, outcome.values);
@@ -1352,6 +1358,12 @@ TEST(Registers, AForwardAndItsAnswerEncodeAndDecode) {
   EXPECT_TRUE(back.declined);
   EXPECT_TRUE(back.unknown);
   EXPECT_EQ(back.need_whole, outcome.need_whole);
+  EXPECT_TRUE(back.guard_failed);
+  EXPECT_TRUE(back.guard_held);
+  EXPECT_EQ(back.guard_values, outcome.guard_values);
+  EXPECT_EQ(back.guard_changed_at, outcome.guard_changed_at);
+  EXPECT_EQ(back.stamp_floor, 70u);
+  EXPECT_EQ(back.forget_floor, outcome.forget_floor);
 
   auto bytes = encode(message);
   bytes[0] = 9;

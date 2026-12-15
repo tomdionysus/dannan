@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <stdexcept>
 
 #include "dannan/agree/txn_step.h"
@@ -277,6 +278,166 @@ TEST(TxnSteps, AStepOfAReservedNameOrAnothersRecordIsRefused) {
   back.values = Held{};
   refused(back);
   refused(step_of(Kind::read, std::vector<Name>(max_names + 1, bytes("a"))));
+}
+
+TEST(TxnSteps, ACheckHasGuardsAndNoNamesAndRaisesTheFloorToItsStamp) {
+  auto check = step_of(Kind::check, {});
+  check.stamp = 200;
+  EXPECT_NE(unusable(check), "");
+  check.guards = {{bytes("a"), Ballot{9, node(5), node(6)}}};
+  EXPECT_EQ(unusable(check), "");
+  EXPECT_EQ(raise_of(check), 200u);
+  EXPECT_TRUE(repeats(check));
+  const auto made = make(check, {});
+  EXPECT_TRUE(made.changed.values.empty());
+  EXPECT_TRUE(made.changed.repeatable);
+
+  auto named = check;
+  named.names = {bytes("b")};
+  EXPECT_NE(unusable(named), "");
+  auto twice = check;
+  twice.guards.push_back(twice.guards[0]);
+  EXPECT_NE(unusable(twice), "");
+  auto reserved = check;
+  reserved.guards[0].name = record_name(mine);
+  EXPECT_NE(unusable(reserved), "");
+  auto many = check;
+  many.guards.clear();
+  for (size_t i = 0; i <= max_names; ++i) many.guards.push_back({bytes(std::to_string(i)), {}});
+  EXPECT_NE(unusable(many), "");
+}
+
+TEST(TxnSteps, OnlyACommitAndACheckHaveGuards) {
+  const std::vector<Guard> guards{{bytes("g"), {}}};
+  auto commit = record_step(Kind::commit);
+  commit.guards = guards;
+  EXPECT_EQ(unusable(commit), "");
+  EXPECT_EQ(raise_of(commit), 0u);
+  for (auto step : {step_of(Kind::read, {bytes("a")}), lock_step(true), record_step(Kind::begin), step_of(Kind::give_back, {bytes("a")}),
+                    record_step(Kind::abort), record_step(Kind::clear)}) {
+    EXPECT_EQ(unusable(step), "");
+    step.guards = guards;
+    EXPECT_NE(unusable(step), "");
+  }
+}
+
+// A step with every field set, whatever its kind makes of them.
+StepMessage full_message(Kind kind) {
+  StepMessage out;
+  out.space = "sim";
+  out.table = 7;
+  out.set = ReplicaSet::of({node(2), node(3)}, 4);
+  out.slot = 3;
+  out.deadline = std::chrono::milliseconds(1234);
+  auto& step = out.step;
+  step = step_of(kind, {bytes("a"), bytes("b")});
+  step.record_slot = 7;
+  step.with_record = true;
+  step.record_seen = true;
+  step.expiry_stamp = 500;
+  if (kind == Kind::commit) {
+    step.decision.state = TxnState::committed;
+    step.decision.expiry_stamp = 500;
+    step.decision.slots = {3};
+    step.decision.names = {{bytes("a")}};
+    step.decision.values = {{bytes("1")}};
+  }
+  step.stamp = 200;
+  step.after = 150;
+  step.exact = true;
+  step.values = Held{bytes("1"), std::nullopt};
+  step.now = 450;
+  step.guards = {{bytes("g"), Ballot{9, node(5), node(6)}}};
+  step.ended = {other};
+  return out;
+}
+
+TEST(TxnSteps, AStepOfEachKindIsReadAsItWasSent) {
+  for (uint8_t kind = 1; kind <= 8; ++kind) {
+    const auto sent = full_message(static_cast<Kind>(kind));
+    const auto read = decode_step(encode(sent));
+    EXPECT_EQ(read.space, sent.space);
+    EXPECT_EQ(read.table, sent.table);
+    EXPECT_EQ(read.set, sent.set);
+    EXPECT_EQ(read.slot, sent.slot);
+    EXPECT_EQ(read.deadline, sent.deadline);
+    EXPECT_EQ(read.step, sent.step) << int{kind};
+  }
+  auto plain = full_message(Kind::give_back);
+  plain.step.values.reset();
+  plain.step.now.reset();
+  plain.step.guards.clear();
+  plain.step.ended.clear();
+  EXPECT_EQ(decode_step(encode(plain)).step, plain.step);
+  // Time that has run out is none, never a long time.
+  plain.deadline = std::chrono::milliseconds(-5);
+  EXPECT_EQ(decode_step(encode(plain)).deadline.count(), 0);
+}
+
+TEST(TxnSteps, AnAnswerTellsTheOutcomeAndWhatTheStepTells) {
+  StepAnswer sent;
+  sent.outcome.committed = true;
+  sent.outcome.values = {bytes("1"), std::nullopt};
+  sent.outcome.stamp_floor = 70;
+  sent.told.theirs = Intent{other, 3, bytes("a whole value"), Ballot{9, node(5), node(6)}};
+  sent.told.record_seen = true;
+  sent.told.proposed = true;
+  sent.told.raised = 60;
+  sent.told.held = {{other, 3, {bytes("g"), bytes("h")}}};
+  sent.told.own_round = true;
+  const auto read = decode_step_answer(encode(sent));
+  EXPECT_TRUE(read.outcome.committed);
+  EXPECT_EQ(read.outcome.values, sent.outcome.values);
+  EXPECT_EQ(read.outcome.stamp_floor, 70u);
+  auto told = sent.told;
+  told.theirs = Intent{other, 3, std::nullopt};
+  EXPECT_EQ(read.told, told);
+  EXPECT_EQ(decode_step_answer(encode(StepAnswer{})).told, TxnTold{});
+}
+
+// What a later version appends is passed over; what is cut short, or says what nothing can be, is refused, and a
+// decision that is no record as any other bytes are.
+TEST(TxnSteps, AStepAndItsAnswerArePassedOrRefusedAsTheForwardsAre) {
+  auto later = encode(full_message(Kind::commit));
+  later.insert(later.end(), {0xab, 0xcd});
+  EXPECT_EQ(decode_step(later).step, full_message(Kind::commit).step);
+  StepAnswer answer;
+  answer.told.held = {{other, 3, {bytes("g")}}};
+  auto longer = encode(answer);
+  longer.push_back(0xab);
+  EXPECT_EQ(decode_step_answer(longer).told, answer.told);
+
+  const auto whole = encode(full_message(Kind::commit));
+  for (size_t size = 0; size < whole.size(); ++size) EXPECT_THROW(decode_step(std::span(whole).first(size)), net::DecodeError) << size;
+  const auto told = encode(answer);
+  for (size_t size = 0; size < told.size(); ++size) EXPECT_THROW(decode_step_answer(std::span(told).first(size)), net::DecodeError) << size;
+
+  auto unknown = full_message(Kind::read);
+  for (const auto kind : {0, 9}) {
+    unknown.step.kind = static_cast<Kind>(kind);
+    EXPECT_THROW(decode_step(encode(unknown)), net::DecodeError) << kind;
+  }
+  auto many = full_message(Kind::check);
+  many.step.guards.assign(max_names + 1, many.step.guards[0]);
+  EXPECT_THROW(decode_step(encode(many)), net::DecodeError);
+  auto held = answer;
+  held.told.held.assign(max_names + 1, held.told.held[0]);
+  EXPECT_THROW(decode_step_answer(encode(held)), net::DecodeError);
+  auto late = full_message(Kind::read);
+  late.deadline = std::chrono::milliseconds::max();
+  auto past = encode(late);
+  const std::vector<uint8_t> longest{0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+  const auto at = std::search(past.begin(), past.end(), longest.begin(), longest.end());
+  ASSERT_NE(at, past.end());
+  *at = 0x80;
+  EXPECT_THROW(decode_step(past), net::DecodeError);
+  auto unread = full_message(Kind::commit);
+  auto broken = encode(unread);
+  const auto record_bytes = encode_record(unread.step.decision);
+  const auto where = std::search(broken.begin(), broken.end(), record_bytes.begin(), record_bytes.end());
+  ASSERT_NE(where, broken.end());
+  *where ^= 0xff;
+  EXPECT_THROW(decode_step(broken), net::DecodeError);
 }
 
 }  // namespace

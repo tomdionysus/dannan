@@ -785,14 +785,49 @@ ForwardMessage decode_forward(std::span<const uint8_t> bytes) {
   return out;
 }
 
-net::Bytes encode_forward_answer(const Outcome& outcome) {
-  Writer out;
-  out.u8(message_version);
+namespace {
+
+// Every list of values and ballots an Outcome holds is one per name, or per guard.
+void put_values(Writer& out, const std::vector<std::optional<Bytes>>& values) {
+  out.u32(static_cast<uint32_t>(values.size()));
+  for (const auto& value : values) put(out, value);
+}
+
+std::vector<std::optional<Bytes>> get_values(Reader& in) {
+  const auto count = in.u32();
+  if (count > max_names) throw DecodeError("the values of " + std::to_string(count) + " registers");
+  std::vector<std::optional<Bytes>> out;
+  for (uint32_t i = 0; i < count; ++i) out.push_back(get_value(in));
+  return out;
+}
+
+void put_ballots(Writer& out, const std::vector<Ballot>& ballots) {
+  out.u32(static_cast<uint32_t>(ballots.size()));
+  for (const auto& ballot : ballots) put(out, ballot);
+}
+
+std::vector<Ballot> get_ballots(Reader& in) {
+  const auto count = in.u32();
+  if (count > max_names) throw DecodeError("the ballots of " + std::to_string(count) + " registers");
+  std::vector<Ballot> out;
+  for (uint32_t i = 0; i < count; ++i) out.push_back(get_ballot(in));
+  return out;
+}
+
+void put(Writer& out, const std::optional<uint64_t>& number) {
+  out.u8(number ? 1 : 0);
+  if (number) out.u64(*number);
+}
+
+std::optional<uint64_t> get_number(Reader& in, const char* what) {
+  if (!get_flag(in, what)) return std::nullopt;
+  return in.u64();
+}
+
+void put(Writer& out, const Outcome& outcome) {
   out.u8(outcome.committed ? 1 : 0);
-  out.u32(static_cast<uint32_t>(outcome.values.size()));
-  for (const auto& value : outcome.values) put(out, value);
-  out.u32(static_cast<uint32_t>(outcome.changed_at.size()));
-  for (const auto& ballot : outcome.changed_at) put(out, ballot);
+  put_values(out, outcome.values);
+  put_ballots(out, outcome.changed_at);
   out.bytes(outcome.result);
   put(out, outcome.ballot);
   put_nodes(out, outcome.accepted);
@@ -809,20 +844,19 @@ net::Bytes encode_forward_answer(const Outcome& outcome) {
   out.u8(outcome.forgotten ? 1 : 0);
   out.u8(outcome.declined ? 1 : 0);
   put_nodes(out, outcome.need_whole);
-  return out.take();
+  out.u8(outcome.guard_failed ? 1 : 0);
+  out.u8(outcome.guard_held ? 1 : 0);
+  put_values(out, outcome.guard_values);
+  put_ballots(out, outcome.guard_changed_at);
+  put(out, outcome.stamp_floor);
+  put(out, outcome.forget_floor);
 }
 
-Outcome decode_forward_answer(std::span<const uint8_t> bytes) {
-  Reader in(bytes);
-  open(in);
+Outcome get_outcome(Reader& in) {
   Outcome out;
   out.committed = get_flag(in, "committed");
-  const auto values = in.u32();
-  if (values > max_names) throw DecodeError("the values of " + std::to_string(values) + " registers");
-  for (uint32_t i = 0; i < values; ++i) out.values.push_back(get_value(in));
-  const auto changed = in.u32();
-  if (changed > max_names) throw DecodeError("the ballots of " + std::to_string(changed) + " registers");
-  for (uint32_t i = 0; i < changed; ++i) out.changed_at.push_back(get_ballot(in));
+  out.values = get_values(in);
+  out.changed_at = get_ballots(in);
   out.result = in.bytes(max_value);
   out.ballot = get_ballot(in);
   out.accepted = get_nodes(in);
@@ -838,7 +872,161 @@ Outcome decode_forward_answer(std::span<const uint8_t> bytes) {
   out.forgotten = get_flag(in, "forgotten");
   out.declined = get_flag(in, "declined");
   out.need_whole = get_nodes(in);
+  out.guard_failed = get_flag(in, "a failed guard");
+  out.guard_held = get_flag(in, "a held guard");
+  out.guard_values = get_values(in);
+  out.guard_changed_at = get_ballots(in);
+  out.stamp_floor = get_number(in, "a stamp floor's presence");
+  out.forget_floor = get_ballot(in);
+  return out;
+}
+
+}  // namespace
+
+net::Bytes encode_forward_answer(const Outcome& outcome) {
+  Writer out;
+  out.u8(message_version);
+  put(out, outcome);
+  return out.take();
+}
+
+Outcome decode_forward_answer(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
   // As decode_forward(): a later version's fields are passed over.
+  return get_outcome(in);
+}
+
+net::Bytes encode(const StepMessage& message) {
+  const auto& step = message.step;
+  Writer out;
+  out.u8(message_version);
+  out.string(message.space);
+  out.u64(message.table);
+  put(out, message.set);
+  out.u32(message.slot);
+  out.u64(static_cast<uint64_t>(std::max<int64_t>(0, message.deadline.count())));
+  out.u8(static_cast<uint8_t>(step.kind));
+  out.fixed(step.id.bytes);
+  put_names(out, step.names);
+  out.u32(step.record_slot);
+  out.u8(step.with_record ? 1 : 0);
+  out.u8(step.record_seen ? 1 : 0);
+  out.u64(step.expiry_stamp);
+  // A commit alone has one.
+  if (step.kind == TxnStep::Kind::commit) out.bytes(encode_record(step.decision));
+  out.u64(step.stamp);
+  out.u64(step.after);
+  out.u8(step.exact ? 1 : 0);
+  out.u8(step.values ? 1 : 0);
+  if (step.values) put_values(out, *step.values);
+  put(out, step.now);
+  out.u32(static_cast<uint32_t>(step.guards.size()));
+  for (const auto& guard : step.guards) {
+    out.bytes(guard.name);
+    put(out, guard.changed_at);
+  }
+  out.u32(static_cast<uint32_t>(step.ended.size()));
+  for (const auto& id : step.ended) out.fixed(id.bytes);
+  return out.take();
+}
+
+StepMessage decode_step(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  StepMessage out;
+  auto& step = out.step;
+  out.space = in.string(max_space);
+  out.table = in.u64();
+  out.set = get_set(in);
+  out.slot = in.u32();
+  const auto deadline = in.u64();
+  if (deadline > static_cast<uint64_t>(std::chrono::milliseconds::max().count())) throw DecodeError("a deadline past any clock");
+  out.deadline = std::chrono::milliseconds(static_cast<int64_t>(deadline));
+  const auto kind = in.u8();
+  if (kind < 1 || kind > 8) throw DecodeError("a transaction's step of kind " + std::to_string(kind));
+  step.kind = static_cast<TxnStep::Kind>(kind);
+  step.id.bytes = in.fixed<40>();
+  step.names = get_names(in);
+  step.record_slot = in.u32();
+  step.with_record = get_flag(in, "a lock's record");
+  step.record_seen = get_flag(in, "a record seen");
+  step.expiry_stamp = in.u64();
+  if (step.kind == TxnStep::Kind::commit) {
+    const auto decision = in.bytes(max_value);
+    try {
+      step.decision = decode_record(decision);
+    } catch (const std::runtime_error& error) {
+      throw DecodeError(std::string("a commit's decision: ") + error.what());
+    }
+  }
+  step.stamp = in.u64();
+  step.after = in.u64();
+  step.exact = get_flag(in, "an exact commit");
+  if (get_flag(in, "a step's values' presence")) step.values = get_values(in);
+  step.now = get_number(in, "a judging stamp's presence");
+  const auto guards = in.u32();
+  if (guards > max_names) throw DecodeError("a transaction's step with " + std::to_string(guards) + " guards");
+  for (uint32_t i = 0; i < guards; ++i) {
+    auto name = in.bytes(max_name);
+    step.guards.push_back(Guard{std::move(name), get_ballot(in)});
+  }
+  // Each is written with its bytes, so the message itself bounds them.
+  const auto ended = in.u32();
+  for (uint32_t i = 0; i < ended; ++i) step.ended.push_back(TxnId{in.fixed<40>()});
+  return out;
+}
+
+net::Bytes encode(const StepAnswer& answer) {
+  const auto& told = answer.told;
+  Writer out;
+  out.u8(message_version);
+  put(out, answer.outcome);
+  out.u8(told.theirs ? 1 : 0);
+  // What it kept is nothing to the coordinator, and may be a whole value.
+  if (told.theirs) {
+    out.fixed(told.theirs->id.bytes);
+    out.u32(told.theirs->record_slot);
+  }
+  out.u8(told.record_seen ? 1 : 0);
+  out.u8(told.proposed ? 1 : 0);
+  put(out, told.raised);
+  out.u32(static_cast<uint32_t>(told.held.size()));
+  for (const auto& holder : told.held) {
+    out.fixed(holder.id.bytes);
+    out.u32(holder.record_slot);
+    put_names(out, holder.names);
+  }
+  out.u8(told.own_round ? 1 : 0);
+  return out.take();
+}
+
+StepAnswer decode_step_answer(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  StepAnswer out;
+  auto& told = out.told;
+  out.outcome = get_outcome(in);
+  if (get_flag(in, "an intent met's presence")) {
+    Intent theirs;
+    theirs.id.bytes = in.fixed<40>();
+    theirs.record_slot = in.u32();
+    told.theirs = std::move(theirs);
+  }
+  told.record_seen = get_flag(in, "a record seen");
+  told.proposed = get_flag(in, "a commit proposed");
+  told.raised = get_number(in, "a raised floor's presence");
+  // One for each guard at most.
+  const auto held = in.u32();
+  if (held > max_names) throw DecodeError("the holders of " + std::to_string(held) + " guards");
+  for (uint32_t i = 0; i < held; ++i) {
+    TxnHolder holder;
+    holder.id.bytes = in.fixed<40>();
+    holder.record_slot = in.u32();
+    holder.names = get_names(in);
+    told.held.push_back(std::move(holder));
+  }
+  told.own_round = get_flag(in, "a round of its own");
   return out;
 }
 
