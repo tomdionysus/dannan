@@ -119,6 +119,12 @@ that.
   settled at the handshake, and a call that needs it is refused before anything is sent (a guarded change), passed
   to the next member (a forwarded operation, answered 501) or sent in 0.15.0's form (a notice, a fetch, the wire).
   The one thing left to the operator is the applied window's `v3`, above.
+- A change whose accept is larger than the node's own sessions ever queue (120 MiB at the defaults) ends at once,
+  committed nowhere, with "too large to send to enough replicas to commit:", the size and the bound, where it was retried
+  until its deadline without saying why. So does a transfer its joining nodes could not be sent. New, each with a default
+  that keeps existing callers' code as it is: `AgreementTuning::max_send_bytes`, `too_large` in `net::CallOutcome`,
+  `net::Admission` and `net::OutboundRefused`, and the function `net::largest_outbound()`. A peer-call port of a program's
+  own sets the first to what its transport carries.
 
 ## To 0.15.0: every node restarts together
 
