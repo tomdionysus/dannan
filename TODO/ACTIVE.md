@@ -50,7 +50,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      (run 49667770865, build/ci-df8e.log).
   3. **Aonbharr's D3, D2 and D1** are written, proven and stacked, each with develop merged in and `ci.sh check` passing. They land in that order, one
      squash each. A gate on a stacked tip counts when what lands beneath it is exactly what the tip already holds outside TODO.
-     - D3, `feature/body-source` at 88a33219 (build/wt-body; build/gate-body.log, claim `body`): 167 tests, all 35 broken copies red; its gate is going.
+     - D3, `feature/body-source` at 88a33219 (build/wt-body; build/gate-body.log, claim `body`): 167 tests, all 35 broken copies red; its gate is going (build 0, the suite running).
      - D2, `feature/conditionals` at 9c24fff4 (build/wt-cond): 201 tests, all 41 red. **Gated:** at 64e73893 build 0 and dannan_tests 2507 of 2507; docs failed on
        ten members of `CacheControl` without comments, and passes at 9c24fff4, which adds them alone. Lands once D3 has. Mended there too: a 204 or 304
        carried `Content-Length: 0`.
@@ -61,13 +61,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
        refusals of a set without this node taken out, `TxnOutcome::forwarded` and `Outcome::forwarded` (condition 3), the forget of a cleared record by the
        member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
-     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. Nothing later has built: af44c44e stopped on four errors, mended at 59c634ed, which
-       stopped on one more (`serve_step()`'s `cleared` shadows a member). **`ForwardedTransact` (14 tests) has not been seen to pass yet.**
-     - Written in the tree, not committed, built or tested: `names()` from outside the set. `agree_list` (37) and its reply (123), `ListMessage` and the page's
-       codec, `serve_list()`, `Registers::Names` asking one member after another, eight new tests and one changed in `RegistersNames`, the fuzz seeds, the guide.
-     - Next, in order: the shadowed name mended, the tip built and its suites passing; the rest of the design's tests (a late lock after the give-back, a
-       commit unknown where the record was cleared first, a guarded commit refused after a silent member, a slot moved between lock and commit, a reserved
-       name in a step, conditions 1 and 2); CHANGELOG, LLMS.yaml; broken copies; develop merged in; the gate.
+     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. Nothing later has been seen to build: af44c44e and 59c634ed each stopped on errors, since
+       mended; 90ad91b4 is building (build/fwd5.log, claim `fwd`) and will stop in a test that calls `NodeId::to_string`, mended in the tip after it.
+     - Written, pushed, not built or tested: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one
+       member after another; eight new `RegistersNames` tests and one changed) and the rest of the design's tests (`ForwardedTransact`, now 21).
+     - Next, in order: the tip built and its suites passing; stale comments by the new message types; CHANGELOG, LLMS.yaml; broken copies; develop merged
+       in; the gate.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
        silence is bounded by `page_wait` and `first_round` together, since it waits `page_wait` itself on a replica that is gone.
