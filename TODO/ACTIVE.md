@@ -43,7 +43,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Landed 2026-12-15: the idle-stream test fix** (develop 4b22a6f9, COMPLETED.md). Hosted CI run 49432650682 on it,
   tsan included, was running when this was written: check it, and tell the coordinating session its result.
 - **Next, in order:**
-  1. A (below): the full suite (2226 plus the new tests), clang-format, docs gate (`DANNAN_CI_JOBS=1 tools/ci.sh
+  1. A (below). Its first full run segfaulted, every time, in Stepwise.OneIsEndedOnce: the commit round read
+     `parts[0].guards` of a stepwise Transaction, which has no parts. Fixed (`Transacting::guarded()`, agreement.cpp);
+     the existing test is the red. Then: the full suite (2226 plus the new tests), clang-format, docs gate (`DANNAN_CI_JOBS=1 tools/ci.sh
      docs`), `tools/check-exports.sh build/ci/release/dannan/libdannan.so.0.16.0`, `ci.sh check`; merge develop's tip
      (now 4b22a6f9) into feature/guarded-change, squash onto develop with 0ec28356, record in COMPLETED.md (the red
      runs are listed under "A's red runs" below), push both remotes, send the id.
