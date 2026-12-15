@@ -41,29 +41,41 @@ questions when you need to. Commit and push as required.").** Everything before 
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
 - **Landed 2026-12-15: A, the guarded change** (squashed onto develop from feature/guarded-change, COMPLETED.md).
-- **Landed 2026-12-15: the idle-stream test fix** (develop 4b22a6f9, COMPLETED.md). Hosted CI run 49432650682 on it,
-  tsan included, was running when this was written: check it, and tell the coordinating session its result.
-- **First, ahead of B (the coordinating session, 2026-12-15): the 64 MiB tsan stall.** Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget (node_test.cpp:3408) fails tsan x86-64 on develop in 2 of the last 3 runs (9df70160, 4b22a6f9): "not committed within the deadline", nothing logged for 20 s, no race reported; the setup and the 8 MiB commit took ~1.1 s, so linear scaling predicts ~9 s for 64 MiB. Rule: find the mechanism, then a deterministic stepped-time test, red without tsan if the mechanism allows, then the fix; no longer deadline, no skip; develop's tsan stays red until fixed; tell the coordinating session at once whether the mechanism is in 0.15.x (then it is a candidate for the batched patch). **State:** a tsan build of develop efd28c4f is running on a cluster machine in a tree of its own, with a scratch-only debug sink (build/tsan-src, never committed) printing every level with steady ms. Leading suspect: the caller's no-progress watch (client.cpp:134, first_round 250 ms doubled) firing in the gap between the caller's last written byte and the peer holding the joined request (session.cpp:230, where call_progress reports begin), so each retry sends another 64 MiB; the debug log's "RPC made no progress" lines will say. Run 49434380956 (efd28c4f) is still running: report it.
+- **Landed 2026-12-15: the idle-stream test fix** (develop 4b22a6f9, COMPLETED.md). Hosted run 49432650682 on it:
+  green but tsan (the stall below), reported.
+- **In progress, first: develop's release build.** Hosted run 49434380956 (efd28c4f, A's squash) fails release
+  x86-64 at compile: GCC 14 -O3 -Wstringop-overread, a false positive in std::vector's operator< inlined into
+  std::set<Name>::insert at A's guard-name checks. Fix on `feature/guard-names-scan` (pushed): the sets ordered by
+  NameBefore (wire.h), not scanned (max_names is 4096; the coordinating session asked for no quadratic scan). Red and
+  green proven with Debian's x86-64 GCC 14.2.0 on the three files. Next (the coordinating session's condition): the whole
+  suite on that branch merged with develop's tip, the three refusal tests named in the commit among it; then the
+  squash onto develop; then the hosted run on the new develop id, release x86-64 green, its id to the coordinating
+  session; then merge develop into this branch.
+- **Then: the 64 MiB tsan stall (the coordinating session, 2026-12-15, ahead of B).**
+  Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget (node_test.cpp:3408) fails tsan x86-64: "not committed within
+  the deadline", nothing logged, no race. Suspect: the handler runs inline on the session's read strand
+  (session.cpp:236-246) and the first call_progress tick is armed only then, on the same strand, so the join and the
+  64 MiB decode go unreported; past the round's silence (first_round 250 ms) the caller's no-progress watch
+  (client.cpp:134-154) cancels and each retry re-sends 64 MiB. A tsan build of efd28c4f with a scratch debug sink is
+  on a build machine (build dir build/tsan); run the test and read "made no progress" lines. Order (ruled): confirm
+  the mechanism; a stepped-time test that holds the handler busy with no tick and shows the cancel, red without
+  tsan; the fix is real progress across that work (option A, real progress only): no longer first_round, no silence
+  allowance, no skip. Tell the coordinating session at once whether 0.15.x has it, and if 0.15's
+  cut-at-every-round form hits a value under its queue limit on a Pi without tsan, the size and time where it starts
+  (Mimir and Manannan run 0.15). Provisional: 0.15.0 had no no-progress watch; its agreement call's deadline was the
+  round itself.
 - **Next, in order:**
-  1. Develop's hosted CI: 49432650682 (4b22a6f9) green but tsan (the stall above), reported. 49434380956 (efd28c4f, A's squash) fails release x86-64 at compile: GCC 14 -O3 -Wstringop-overread (a known false positive in std::less<std::vector<uint8_t>>) at the new std::set<Name> inserts (agreement.cpp:1871, :3704, caspaxos.cpp:701, wire.cpp:183). Fix on develop first: duplicate checks without a set of vectors (sort and adjacent_find over pointers or spans); then report it.
-  1a. B on this branch: the window code (release, retire, retire_departed, note_all, issuers, format 3, decode_count, released), the proposer reds (CallDeadline.NothingOfAChangeIsSentAfterItsDone, AReservationUsedByAChangeToldUnknownIsNotUsedAgain), the guarantee on change()/transact(), Context::retire's note, upgrading.md and CHANGELOG are committed unbuilt. Next: build on the cluster, see each red against its named break (acceptor below its promise, caspaxos.cpp:241; `finished ||` at agreement.cpp:1335; take_last keeping the reservation, agreement.cpp:438), fix what fails, then the gate and squash.
-  2. **B, in progress on `feature/applied-window`.** Design TODO/2026-12-13-0.16.0-design.md section 6, every point
-     accepted by the coordinating session and Mimir (rulings 1-9 there). **State:** the window tests are written,
-     uncommitted, in agree_registers_test.cpp after AFirstFormatWindowFarAheadDoesNotBlockItsValue (op_of, v3(),
-     second_format helpers; they use issuers(), counter(), Note, note_all's {noted, index}, WindowEncoding,
-     decode_count). Both corrections accepted by the coordinating session ("go ahead"): (1) only a value-less change (change_deltas) committed with no accept (caspaxos.cpp:611-617) fails to settle c1; strict reads always accept; the text names that limit and DoneGuarantee.AValueLessChangeCommittedWithNoAcceptSettlesNothing pins it; (2) three reds: `below` (caspaxos.cpp:241), take_last keeping the reservation (agreement.cpp:438), the proposer re-sending c1's accept after done (both with the Proposing fixture, agree_registers_test.cpp:2006). The core tests are written, uncommitted: DoneGuarantee in agree_caspaxos_test.cpp, before the AgreementGuard tests (full and fast, strict read, restart epoch below and above, the value-less limit). Open: Mimir asks (via the coordinating session) whether a value change whose function returns its base can commit with no accept, plain, fast, change_keys; answer with a forced test (c1 at a minority, a base-returning change adopts it, c1 at a majority on return). Next: that test, the Proposing-level reds, stubs, one build red, the code. Plan for builds: (1) stubs plus the acceptor break,
-     (2) the code plus the proposer breaks, (3) clean. The tests, in
-     agree_registers_test.cpp after the first-format tests (window: release, released, note_all, v3, decode_count,
-     reaping, retire and retire_departed, the bound, 0.15's refusal text) and beside the AgreementGuard interleaving
-     in agree_caspaxos_test.cpp (the guarantee: full path, fast path, strict read, restart with epoch below and above;
-     reds: an acceptor taking an accept below its promise, a fast accept whose reservation is not its promise, the
-     proposer re-sending c1's accept after done); see each red; then the code (operations.h/.cpp), the API reference
-     on change() and transact() (per node), Membership's remove reference, the guide, upgrading.md (v3 per window,
-     only once no 0.15 node remains), CHANGELOG.
-  3. C: transact's fn is never called after done or the facade's destruction.
-  4. The orphan notice and transaction notice fields, in one squash.
-  5. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
-  6. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
+  1. B on this branch, committed but not built: the window code (release, retire, retire_departed, note_all,
+     issuers, format 3, decode_count, released), the proposer reds (CallDeadline.NothingOfAChangeIsSentAfterItsDone,
+     AReservationUsedByAChangeToldUnknownIsNotUsedAgain), the DoneGuarantee tests, the docs (change()/transact()
+     guarantee, Context::retire, upgrading.md, CHANGELOG). Next: build on the cluster, fix, see each red against its
+     named break (acceptor accept below promise, caspaxos.cpp:241; fast accept whose reservation is not its promise;
+     `finished ||` at agreement.cpp:1335; take_last keeping the reservation); Mimir's pinning test red and green to
+     the coordinating session; the guide; gate; squash. Design: TODO/2026-12-13-0.16.0-design.md section 6.
+  2. C: transact's fn is never called after done or the facade's destruction.
+  3. The orphan notice and transaction notice fields, in one squash.
+  4. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  5. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
 - **Waiting on the maintainer:** the "message too large told as silence" proposal, and D12. Tir Admin is paused.
@@ -607,6 +619,11 @@ once they are on apt.
 
 ## Decisions
 
+- **GCC 14's false -Wstringop-overread on sets of names (the coordinating session, 2026-12-15).** Fixed by ordering
+  the set with NameBefore (wire.h), not by a pragma, a dropped warning or a pairwise scan (max_names is 4096, so a
+  scan is quadratic per call). The commit cites the meta-bug, GCC 97048, since no report matches the exact form. The
+  squash lands after the whole suite passes on the branch merged with develop's tip, and the hosted run on the new
+  develop id must show release x86-64 green.
 - **B, the second format refuses what it cannot carry (this session, 2026-12-15; to tell the coordinating session).** Encoding a window under v2 while any issuer's watermark is nonzero is a logic_error, as release() under v2 is. Reason: v2 has no field for a watermark, so writing it would silently drop the released range and let a released id be taken as new, applied twice; a window reaches that state only by a v3 decode or release, both caller errors under v2.
 - **B, AppliedWindow (the coordinating session and Mimir, 2026-12-15; design section 6).** `open` is the issuer's
   lowest open counter for the window's name; a released id's note is `Noted::released` (taking it as new applies it
