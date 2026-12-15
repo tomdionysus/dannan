@@ -2324,6 +2324,8 @@ TEST(Node, ACleanStopGivesUpTheVoteBeforeItCloses) {
   const auto b = pair.b->context().identity().id();
   auto& nodes = pair.a->context().nodes();
   ASSERT_TRUE(eventually([&] { return nodes.partition().voting == 2; }));
+  // The other way too: a node tells the peers it knows, and it is known to this one before it has the first exchange's answer.
+  ASSERT_TRUE(eventually([&] { return pair.b->context().nodes().partition().reachable == 2; }));
   pair.b->stop();
   EXPECT_EQ(nodes.partition().voting, 1u) << "told before stop() returned";
   EXPECT_EQ(nodes.partition().reading, membership::Reading::whole);

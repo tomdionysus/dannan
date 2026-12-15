@@ -207,10 +207,15 @@ interfaces:
       committed by a majority of a named set of nodes, with no leader (CASPaxos). The
       hosted system gives the store that keeps each node's part, or uses the
       one in memory. Several names, in any slots, can be changed together, all or
-      none. Admission keeps the sets that serve the slots in step with the
+      none, and only if other names, in any slots, are unchanged since they were
+      read. Admission keeps the sets that serve the slots in step with the
       cluster's members.
     requirements:
       - A majority of the set can be reached. The minority side of a split is told that it cannot commit.
+      - >-
+        For commit stamps to follow the order of commits, and for a transaction with guards to run at all, every
+        replica's store must keep the slot's stamp floor (AcceptorStore::keeps_stamp_floor()). The same answer
+        covers the slot's forget floor, by which a guard on an absent name sees that it was written and forgotten.
     limits:
       - name: Slots
         value: 8192
@@ -224,7 +229,10 @@ interfaces:
           commits nowhere, its reason naming the size and the bound.
       - name: Parts of one transaction
         value: 256
-        description: The most names one atomic change may take.
+        description: The most slots one transaction may change or guard names in.
+      - name: Names and guards of one slot
+        value: 4096
+        description: The most names one change or part may have, and the most guards.
     specification:
       - path: dannan/agree/agreement.h
         authority: normative

@@ -413,6 +413,8 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
   std::vector<TxnPart> parts;
   // Each name's part and its place there, in the order the names were given.
   std::vector<std::pair<size_t, size_t>> places;
+  // The same of each guard.
+  std::vector<std::pair<size_t, size_t>> guard_places;
   Change fn;
   contract::TimePoint until;
   asio::any_io_executor executor;
@@ -435,29 +437,38 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
 
   void start(std::vector<Name> names, std::vector<Guard> guards) {
     if (!core) return refuse("this node's agreement has ended");
-    if (names.empty()) return refuse("a transaction of no name");
+    if (names.empty() && guards.empty()) return refuse("a transaction of no name and no guard");
     if (std::set<Name, NameBefore>(names.begin(), names.end()).size() != names.size()) return refuse("a transaction names a register twice");
     std::map<Slot, size_t> at;
+    const auto part_of = [&](Slot slot) {
+      const auto [found, added] = at.emplace(slot, parts.size());
+      if (added) parts.push_back(TxnPart{slot, {}, 0, {}});
+      return found->second;
+    };
     for (auto& name : names) {
       auto placed = shared->place(name);
       if (auto* why = std::get_if<std::string>(&placed)) return refuse(std::move(*why));
-      const auto slot = std::get<Slot>(placed);
-      const auto [found, added] = at.emplace(slot, parts.size());
-      if (added) parts.push_back(TxnPart{slot, {}, 0, {}});
-      auto& part = parts[found->second];
-      places.emplace_back(found->second, part.names.size());
-      part.names.push_back(std::move(name));
+      const auto i = part_of(std::get<Slot>(placed));
+      places.emplace_back(i, parts[i].names.size());
+      parts[i].names.push_back(std::move(name));
     }
-    // The guards' slot first, where the record and the commit round are (checked by the caller to hold a name).
-    if (!guards.empty()) {
-      const auto first = static_cast<size_t>(at.at(std::get<Slot>(shared->place(guards[0].name))));
+    // Placed by the caller already, so each has a slot.
+    for (auto& guard : guards) {
+      const auto i = part_of(std::get<Slot>(shared->place(guard.name)));
+      guard_places.emplace_back(i, parts[i].guards.size());
+      parts[i].guards.push_back(std::move(guard));
+    }
+    // Guards all in one slot: that slot first, where the commit round checks them with the record.
+    const auto guarded = [](const TxnPart& part) { return !part.guards.empty(); };
+    if (std::count_if(parts.begin(), parts.end(), guarded) == 1) {
+      const auto first = static_cast<size_t>(std::find_if(parts.begin(), parts.end(), guarded) - parts.begin());
       std::swap(parts[0], parts[first]);
-      for (auto& [part, place] : places)
-        if (part == 0)
-          part = first;
-        else if (part == first)
-          part = 0;
-      parts[0].guards = std::move(guards);
+      for (auto* each : {&places, &guard_places})
+        for (auto& [part, place] : *each)
+          if (part == 0)
+            part = first;
+          else if (part == first)
+            part = 0;
     }
     find(0);
   }
@@ -468,8 +479,8 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     if (i == parts.size()) return begin();
     const auto slot = parts[i].slot;
     auto read = [self = shared_from_this(), slot, i](const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-      Agreement::any_change_on(self->core, self->shared->space, slot, {self->parts[i].names[0]}, set.nodes, set.version, Agreement::identity_change(), {},
-                               remaining, self->executor, std::move(next));
+      Agreement::any_change_on(self->core, self->shared->space, slot, {self->parts[i].names.empty() ? self->parts[i].guards[0].name : self->parts[i].names[0]},
+                               set.nodes, set.version, Agreement::identity_change(), {}, remaining, self->executor, std::move(next));
     };
     shared->run(slot, std::move(read), until, 0, [self = shared_from_this(), slot, i](const Outcome& found) {
       if (found.committed) return self->find(i + 1);
@@ -536,8 +547,19 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
     out.unknown = txn.unknown;
     out.guard_failed = txn.guard_failed;
     out.guard_held = txn.guard_held;
-    out.guard_values = std::move(txn.guard_values);
-    out.guard_changed_at = std::move(txn.guard_changed_at);
+    // Told part by part; given back in the caller's order.
+    if (!txn.guard_values.empty()) {
+      std::vector<size_t> begins;
+      size_t before = 0;
+      for (const auto& part : parts) {
+        begins.push_back(before);
+        before += part.guards.size();
+      }
+      for (const auto& [part, place] : guard_places) {
+        out.guard_values.push_back(std::move(txn.guard_values[begins[part] + place]));
+        out.guard_changed_at.push_back(txn.guard_changed_at[begins[part] + place]);
+      }
+    }
     out.why = facade_ended ? std::string("the facade that began it was destroyed before its function ran: nothing of it was written") : std::move(txn.why);
     if (txn.committed) {
       out.result = std::move(txn.result);
@@ -838,20 +860,19 @@ void Registers::change(Name name, Fn fn, std::chrono::milliseconds deadline, asi
 
 namespace {
 
-// Guards in one slot, as the facade places names, named once and apart from `names`: that slot, or none for no
-// guards. @throws std::invalid_argument otherwise.
-std::optional<Slot> guards_slot(const std::function<std::variant<Slot, std::string>(const Name&)>& place, const std::vector<Name>& names,
-                                const std::vector<Guard>& guards) {
+// Each guard's slot, as the facade places names; each named once and apart from `names`.
+// @throws std::invalid_argument otherwise.
+std::set<Slot> guards_slots(const std::function<std::variant<Slot, std::string>(const Name&)>& place, const std::vector<Name>& names,
+                            const std::vector<Guard>& guards) {
   std::set<Name, NameBefore> seen(names.begin(), names.end());
-  std::optional<Slot> slot;
+  std::set<Slot> slots;
   for (const auto& guard : guards) {
     if (!seen.insert(guard.name).second) throw std::invalid_argument("a guard names one of the call's names, or another guard's");
     const auto placed = place(guard.name);
     if (const auto* why = std::get_if<std::string>(&placed)) throw std::invalid_argument("a guard's name has no slot: " + *why);
-    if (slot && *slot != std::get<Slot>(placed)) throw std::invalid_argument("guards in two slots: every guard is checked in one slot's round");
-    slot = std::get<Slot>(placed);
+    slots.insert(std::get<Slot>(placed));
   }
-  return slot;
+  return slots;
 }
 
 }  // namespace
@@ -859,9 +880,9 @@ std::optional<Slot> guards_slot(const std::function<std::variant<Slot, std::stri
 void Registers::change(Name name, std::vector<Guard> guards, Fn fn, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                        std::function<void(Outcome)> done) {
   if (guards.empty()) return change(std::move(name), std::move(fn), deadline, std::move(executor), std::move(done));
-  const auto slot = guards_slot([this](const Name& n) { return _shared->place(n); }, {name}, guards);
+  const auto slots = guards_slots([this](const Name& n) { return _shared->place(n); }, {name}, guards);
   const auto placed = _shared->place(name);
-  if (std::holds_alternative<Slot>(placed) && std::get<Slot>(placed) != *slot)
+  if (std::holds_alternative<Slot>(placed) && slots != std::set<Slot>{std::get<Slot>(placed)})
     throw std::invalid_argument("a guard's name is in another slot than the name's: a guard is checked by the name's own slot's replicas");
   const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
   if (call && call->changing(std::move(fn), std::move(guards))) call->start();
@@ -901,12 +922,7 @@ void Registers::transact(std::vector<Name> names, Change fn, std::chrono::millis
 void Registers::transact(std::vector<Name> names, std::vector<Guard> guards, Change fn, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                          std::function<void(Outcome)> done, std::function<void(std::string)> resolved) {
   if (!_shared->clock.now || !fn) throw std::invalid_argument("a transaction needs a clock and a function");
-  if (const auto slot = guards_slot([this](const Name& n) { return _shared->place(n); }, names, guards))
-    if (std::none_of(names.begin(), names.end(), [&](const Name& name) {
-          const auto placed = _shared->place(name);
-          return std::holds_alternative<Slot>(placed) && std::get<Slot>(placed) == *slot;
-        }))
-      throw std::invalid_argument("the guards' slot holds none of the transaction's names: they are checked in its commit round, in a slot it writes");
+  guards_slots([this](const Name& n) { return _shared->place(n); }, names, guards);
   const auto together = std::make_shared<Together>();
   together->shared = _shared;
   together->life = _life;
