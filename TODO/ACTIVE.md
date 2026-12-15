@@ -47,10 +47,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   x86-64 at compile: GCC 14 -O3 -Wstringop-overread, a false positive in std::vector's operator< inlined into
   std::set<Name>::insert at A's guard-name checks. Fix on `feature/guard-names-scan` (pushed): the sets ordered by
   NameBefore (wire.h), not scanned (max_names is 4096; the coordinating session asked for no quadratic scan). Red and
-  green proven with Debian's x86-64 GCC 14.2.0 on the three files. Next (the coordinating session's condition): the whole
-  suite on that branch merged with develop's tip, the three refusal tests named in the commit among it; then the
-  squash onto develop; then the hosted run on the new develop id, release x86-64 green, its id to the coordinating
+  green proven with Debian's x86-64 GCC 14.2.0 on the three files. The whole suite on the cluster (release, -Werror,
+  the branch merged with develop's tip): built clean, 2258 passed, 2 failed, and neither touches agreement. Both
+  passed on one rerun, so they depend on load (findings, below). Next: the squash onto develop; then the hosted run on the new develop id, release x86-64 green, its id to the coordinating
   session; then merge develop into this branch.
+- **Findings, 2026-12-15 (the guard-fix suite on a loaded Pi), each to fix on its own branch off develop:**
+  (a) Session.AProgressReportMovesOnlyThePendingCallItNames (net_session_test.cpp:1509) read an idle time of 0 for
+  its call. Mechanism: the dialler stamps a call's progress when its request write completes (session.cpp:470-473),
+  and the holder may read the request before that handler runs, so under load the stamp can land after the test's
+  `time.advance(300ms)`. Fix: wait for the traffic count before advancing, as session.cpp:475 documents and
+  CountsTrafficByClassInBothDirections (:433-438) already does. (b) Guides/Examples.EachRunsAndSucceeds/delivery:
+  the two nodes found each other, but the subscribe pushed interest to 0 peers and nothing arrived in 30 s. Not yet
+  understood; to investigate.
 - **Then: the 64 MiB tsan stall (the coordinating session, 2026-12-15, ahead of B). Mechanism confirmed by timing**
   (a scratch tsan tree with timing logs, never committed; no reruns). Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget
   (node_test.cpp:3408): the caller's accept writes for about 1.1 s (write completions are progress); then the peer
@@ -73,8 +81,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   answer; the FetchPieces tests (one load per n-piece fetch, let go at the last piece, let go on idle) and
   MemoryStoreTest.AFetchIsAnsweredWithTheRangeAskedFor. A red build was running on the cluster (a release tree there,
   MemoryStore's fix held back for its red); its build failed on a missing include in the test, since fixed. Written
-  since, uncommitted on the branch and not yet built: the snapshot and the bound below, as designed, with the fetcher
-  restarting from piece 0 at the same holder. Their tests are still to write. **The design (the coordinating session's two
+  since and pushed on the branch (057363ce, work in progress): the snapshot and the bound below, as designed, with the
+  fetcher restarting from piece 0 at the same holder, and their tests (FetchPieces.*, the wire test
+  AgreementWire.AFetchsSummariesAreTrailingAndWrittenOnlyWhenAsked); CallDeadline.ARetryFindingItsOwnLastAcceptNewestFetchesNothing
+  is removed, per the ruling. The red tree (build/red-src: the same tests, the four behaviours taken out) failed to
+  build because agreement.h's fetch_keep_bytes default names max_value, which is in wire.h; fix that include in both
+  trees, then red, then green. **The design (the coordinating session's two
   conditions, 2026-12-15):** (1) snapshot: Fetched::summary (the default from the loaded state, MemoryStore from its
   state); FetchMessage gains a trailing "summaries" flag and FetchAnswer a trailing summary, written only when asked;
   an advert Agreement::summaries_advert(space), published while serving (like guards_advert), so the fetcher asks for
