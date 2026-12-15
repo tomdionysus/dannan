@@ -44,31 +44,18 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b).
-  2. **The whole-bounds hook told before the client sees the end**, `feature/cut-counted` (worktree build/wt-progress): mends the
-     hosted coverage failure of AdminApi.AnAnswerStillGoingAtItsWholeBoundIsCutAndCounted. Its first green run failed, by the test's
-     own fault: `read_body` ends only with the whole body, so "a body still coming" was never reported as arrived. Mended in the test alone
-     (pushed); the other 109 tests of that run passed. Going: the run without the mend (must be red), then with it, one after the
-     other on one machine (build/cut-red.log, build/cut-green.log, claim `cut`). Then merge develop, the gate, the squash, and a COMPLETED.md entry.
-     Develop's hosted CI must then be green.
+  1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
+     whole-bounds hook (7ff06678).
+  2. **Develop's hosted CI must be green** with 7ff06678, which mends its one coverage failure.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"; design: section 5a of the 0.16.0 design).
      - Done: the stamp floor (234 tests, all ten broken copies red); guards across slots (add37612; 131 tests passed before
        the race tests and the merge of develop); the code, tests and docs of the forget floor; the guard bound's code.
-     - Built and run for the first time, at an older commit (before the mend for the mutual guard): 142 passed, 6 failed (build/guards-ff.log).
-       - The two `OfTwo...ThatGuardEachOthersWrites...` tests: neither transaction commits. Expected, as that tree lacks the mend: this is
-         them seen red.
-       - `Stepwise.AnAbortGivesEverySlotBack`, `.ACommitOfOneAnotherAbortedGivesEverySlotBack`, `.WhatCannotBeResolvedIsSaid...`: a fault of
-         this branch. `Transacting::give_up()` returns early when `writes()` is false, and a stepwise transaction's parts name no
-         registers, so its slots are never told. Mend: `writes()` counts a part with neither names nor guards, as `resolve()`'s
-         `unwritten` already does. Made (278fe26f), not yet run.
-       - `StampFloorMove.AForgetFloorIsCarriedAndRefusesNoMove`: the joining node's forget floor is zero after the move. By reading, the test's fault: the settle can
-         reach that node before the accept and carries no floor, and the test waited for the settle alone. It now waits for the accept (278fe26f);
-         not yet run.
-     - The holder code's first build failed (build/intent.log): caspaxos.h uses `std::shared_ptr` without `<memory>`. Mended (278fe26f).
-     - Going: the build and run of all of it (build/intent.log, claim `intent`). Next: the 24 broken copies (`python3 build/breaks.py <n>`
-       makes copy n in build/red/i/wt-guards and prints its label and filter; each must be seen red; all apply): 0 to 10 the holder mechanism and
-       the race, 11 to 23 the forget floor, the bound and the record's floor, with the mutual guard's tests in 5 and 4; merge develop; the gate.
+     - Run whole: 250 passed, none failed. Of the 24 broken copies 21 are red, each in the tests meant for it. One (15) stayed green: the
+       fast path's own look at the forget floor could never decide anything, as the check every accept has follows it. It is removed, and the copy now
+       breaks that one check. Two (9, 18) did not compile and are mended.
+     - Going: copies 9, 15 and 18, then the guards tests again on the tree with that removal (build/guards-left.log, build/intent3.log, claim `intent`).
+     - Then `ci.sh check`; merge develop; the gate; the squash, with the record below and Dagda told the exact names and the store's duties.
   4. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted by the coordinating session on 2026-12-15 with three
      conditions (written there), not built. It forwards each step of a transaction, not a list of operations, since sets may share no node. Begun after the guards land.
   5. **Lir's prefix guard**: designed, section 5c of the 0.16.0 design, proposed, with the coordinating session's two points in it (a cryptographic
@@ -76,7 +63,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be
      asked when the rest of the scope is near its end.** Meanwhile the cost can be measured.
      While builds run, the next piece of work not waiting on one is **Aonbharr's D3** (`2026-12-13-d3-body-source.md`, accepted), on a branch off
-     develop, then D2, D1, D5, D7. Not begun.
+     develop, then D2, D1, D5, D7. D3 is in hand: `feature/body-source` (worktree build/wt-body), work in
+     progress commits.
+     - All written: `http/fields.h`, `http/representation.h` (`FileSource`, `AnswerFields`), `Exchange::serve()`, StaticSite onto it, the handler bound
+       kept off from a timed read, the tests and the docs. `ci.sh check` passed. The first build found one shadowed name in a test, mended.
+     - Going: the second build, and the first run (build/body.log, claim `body`).
+     - Then: the 35 broken copies (build/breaks-d3.py, none run); `ci.sh check`; merge develop; the gate; the squash.
+     - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, on
+       `feature/body-source`). All written, with its tests, a fuzz target
+       (`fuzz/http_condition_fuzz.cpp`) and its docs; `ci.sh check` passes. Found on the way and mended there: a 204 or 304 carried `Content-Length: 0`.
+       Going: the first build (build/cond.log, claim `cond`), of an older tree; it will stop at the shadowed name at least. Left: a build and run of the branch
+       as it is (add `StaticSite*` and `Fuzz*` to the filter); the 41 broken copies (`build/breaks-d2.py <n>`, none run); then, after D3 has
+       landed, develop merged in, the gate and the squash.
+     - **D1's note is accepted** (2026-12-15). `feature/ranges` (worktree build/wt-ranges, on `feature/conditionals`). Written, none of it compiled:
+       `http/range.h`, `serve()`'s 206, 416 and multipart, If-Range (`detail::range_stands`), `most_ranges`, `ServerOptions::entropy`, the note's tests 1 to 10,
+       StaticSite's (11), the fuzz target `http_range`, the docs; `ci.sh check` 0. Left: broken copies (build/breaks-d1.py), a build and run, the gate.
+     - Then D5 and D7, each with a design note first.
+     - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -584,8 +587,11 @@ Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` an
    - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. Design note
      [`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), sent to the coordinating session 2026-12-13; a read
      answers `contract::Outcome<std::string>` (the piece type `write` takes), and empty means the end.
-   - **D2**: RFC 9110 13.2.2 and `evaluate()`.
-   - **D1**: ranges, multipart and If-Range. It follows Macha 0.97.2's rules, with the range bound
+   - **D2**: RFC 9110 13.2.2 and `evaluate()`. Design note [`2026-12-15-d2-conditionals.md`](2026-12-15-d2-conditionals.md), accepted
+     2026-12-15 with one change.
+   - **D1**: ranges, multipart and If-Range. Design note [`2026-12-15-d1-ranges.md`](2026-12-15-d1-ranges.md), accepted
+     2026-12-15. Begun on `feature/ranges` (build/wt-ranges, on feature/conditionals): `http/range.h` and its tests, not yet compiled.
+     It follows Macha 0.97.2's rules, with the range bound
      a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
    - **Host and the absolute form** (found 2026-12-10, read in `http/server.cpp`, `headed()` and
      `parse_target()`; not yet proven by a test; proposed beside D1 to D3, the maintainer to
@@ -653,6 +659,17 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **D1's three choices and its bound (2026-12-15, the coordinating session).** A multipart boundary is 128 bits from an injected Entropy, drawn afresh for each
+  answer; with none, several ranges are answered whole and one still gets its 206. It is not searched for in the body, as that would read every byte before
+  the head. Ranges that overlap or touch are joined in the place of the first asked; the rest keep their order. Several ranges of an encoded
+  representation are answered whole. More than `ServeOptions::most_ranges` (64), or ranges that as asked come to more than the representation,
+  are answered whole.
+
+- **`ServerOptions::wall` is optional (2026-12-15, D2).** It is needed only to judge a date whose year has two digits, which no client has sent for
+  decades, so a server that serves none is not made to name one. Without it such a date is ignored and the answer is whole, which is always right for a GET.
+  `evaluate()` itself takes `now` always, as ruled. Two readings settled with it: a two-digit year is the latest that is not more than 50 years after now
+  (so in December 1999, "00" is a month away and not a century ago); a date past what the clock's type holds is the nearest it does, not refused.
 
 - **A transaction from outside the sets is forwarded step by step** (the coordinating session, 2026-12-15), not as a list of
   operations: it keeps one transaction model, works from any node and adds no list API. Its three conditions, with their tests, head
