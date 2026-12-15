@@ -29,6 +29,7 @@
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
+#include "dannan/net/progress.h"
 #include "dannan/sched/retained_memory.h"
 
 /// Leaderless per-key agreement (TODO/2026-11-15-agreement-design.md, and docs/guide/founding.md):
