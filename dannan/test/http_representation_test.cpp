@@ -893,7 +893,7 @@ TEST(HttpFileSource, TheEndIsAnEmptyPieceAndAFileCutShortGivesWhatItHas) {
                       }),
                       length, {});
     std::optional<Read> got;
-    source.read(offset, 64, answers.get_executor(), [&](Read read) { got = std::move(read); });
+    source.read(offset, 64, answers.get_executor(), [&](Read piece) { got = std::move(piece); });
     answers.run();
     return got.value();
   };
