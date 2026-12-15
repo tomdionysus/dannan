@@ -45,11 +45,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
-  2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 273998e6): proven and checked. Next:
-     merge develop in, `ci.sh check`, the full gate (build/gate-b.sh), the squash. Then **a message too large to send, told at
+  2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 8cd7d702): proven, develop merged in,
+     `ci.sh check` 0; the full gate is queued on a build machine (build/gate-standing.log). Next: the squash. Then **a message too large to send, told at
      once** (under "After 0.15.0"; the maintainer, 2026-12-15): red test first.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
+     The floor: 234 tests green, and every broken copy but `sent` (the field left out for a node whose store keeps none)
+     turns a test red; `guarded` does since 639102a5. The test for `sent` looked before that node had answered; mended in
+     0e037dec, its red run in build/red-floor3.log. Left: LLMS.yaml's line on the floor, `ci.sh check`. Guards across slots:
+     eight red tests written, no code yet.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -61,7 +65,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
-- **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
+- **Waiting on the maintainer:** whether capacity (i), which keeps large values in Dannan in pieces, still belongs after
+  the maintainer's word of 2026-12-15 on what Dannan is (Decisions). Nothing of it is started. Tir Admin is paused.
+- **Waiting on the coordinating session:** who wins when two transactions guard each other's writes; the rest of 5a goes on.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
@@ -812,6 +818,10 @@ once they are on apt.
   - **Not asked, so unchanged in 0.16.0:** small calls behind bulk on a relayed session (Dagda 0.8.6 does not mend it
     and has measured nothing; prove it here first); the clock offset's age; D11's constants; Host and the absolute form
     (waits on the maintainer); the sanitized packages (Dagda promised its own to its users).
+- **2026-12-15, what Dannan is (the maintainer):** "Rationale: Dannan is primarily a clustering orchestration technology, with
+  a useful library for systems built on it. It shouldn't be transferring large data, and it certainly shouldn't be storing it."
+  Said of a message too large to send, which is to fail at once, naming the bound. It pulls against capacity (i) to (iv)
+  and 512 MiB values, which the 2026-12-13 ruling on a dependant's limits led to: asked of the maintainer, not decided here.
 - **2026-12-15, `answer_work` is removed before it is released** (this session, following the moved-only ruling): it
   bounded how long a held request was told, because telling did not mean moving. Now only movement is told, so a wedged
   handler is cut at its round by itself, and the bound would only cut work that does move at 60 s.
