@@ -72,7 +72,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   space closes); serve_fetch serving from it, refusing a part that does not hold the piece; MemoryStore's ranged
   answer; the FetchPieces tests (one load per n-piece fetch, let go at the last piece, let go on idle) and
   MemoryStoreTest.AFetchIsAnsweredWithTheRangeAskedFor. A red build was running on the cluster (a release tree there,
-  MemoryStore's fix held back for its red). **Still to do (the coordinating session's two
+  MemoryStore's fix held back for its red); its build failed on a missing include in the test, since fixed. Written
+  since, uncommitted on the branch and not yet built: the snapshot and the bound below, as designed, with the fetcher
+  restarting from piece 0 at the same holder. Their tests are still to write. **The design (the coordinating session's two
   conditions, 2026-12-15):** (1) snapshot: Fetched::summary (the default from the loaded state, MemoryStore from its
   state); FetchMessage gains a trailing "summaries" flag and FetchAnswer a trailing summary, written only when asked;
   an advert Agreement::summaries_advert(space), published while serving (like guards_advert), so the fetcher asks for
