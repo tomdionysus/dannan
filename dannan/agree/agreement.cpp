@@ -3801,7 +3801,6 @@ struct Agreement::Transacting : std::enable_shared_from_this<Transacting> {
   // The checks at a stamp above `told`, a floor that the last one was not above.
   void check_again(uint64_t told) {
     if (told == std::numeric_limits<uint64_t>::max()) return refuse_commit("a slot's stamp floor is the largest stamp, and none is above it");
-    if (left().count() == 0) return refuse_commit("the guards were not checked above every slot's stamp floor within the deadline");
     after = std::max(after, told);
     decide();
   }
