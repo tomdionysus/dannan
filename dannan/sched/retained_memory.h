@@ -40,6 +40,9 @@ enum class MemoryOwner : uint16_t {
   /// Inbound frames on a data lane being reassembled, and requests until their handler returns
   /// (0.14.0): kept out of the reassembly reserve, which stays the control lane's.
   bulk_frame = 4,
+  /// A value a holder keeps whole for a fetch begun again (0.16.0): what is past the agreement's
+  /// fetch_keep_bytes.
+  fetch_kept = 5,
   /// The first number a hosted system's own owners take.
   hosted_first = 256,
 };
