@@ -4,6 +4,43 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A request a majority cannot read ends the change, in 0.16.0 (2026-12-15)
+
+One squash onto develop, f18ff64f, from feature/standing-400. A change whose prepare or accept a majority of its replicas refuse
+with 400 `invalid_request` ends once the attempt's answers are in, with their words, as a 413 already did; it was asked again
+until its deadline. The one rule is `agree::refused_by`. Docs: CHANGELOG, upgrading.md.
+
+Gate on a build machine, at 8cd7d702, whose code is what landed: build 0, dannan_tests 2356/2356, docs 0; ci.sh check 0.
+
+## Progress frames that tell only of work that moved, in 0.16.0 (2026-12-15)
+
+One squash onto develop, 36488cac, from feature/progress-frames. A node reports a request to its caller (`call_progress`) only
+when its handler noted a step (`net::Progress`) or, once answered, while the session writes. A timer never reports, so a wedged
+handler or store is cut at its caller's round. The setting `cluster.answer_work_ms` and `SessionLimits::answer_work`, which
+bounded the older timed reports, are gone: they had not been released. An acceptor notes decode and load, a store the parts of
+a keep, and a member running a forwarded operation tells its forwarder. Docs: CHANGELOG, config.md, upgrading.md.
+
+Tests: three broken copies were red as meant. node_test.cpp's AnAnswerWorkBoundShorterThanTheRoundIsRefused went with the setting it
+tested; AStepNotedAfterTheAnswerOrTheSessionIsHarmless stands in its place. Gate on a build machine, at c66271a4: build 0,
+dannan_tests 2348/2348, docs 0. What landed differs from that only by an unused test constant. ci.sh check 0.
+Still to read: develop's hosted TSan job, for Node.ASixtyFourMebibyteValueCommitsOnMimirsBudget.
+
+## ClassWaits by class then arrival, and the relay's credit in whole batches, in 0.16.0 (2026-12-15)
+
+Two squashes onto develop, gated together: f73e92f6 from fix/relay-credit-batch, 0aa93652 from feature/class-waits-fifo.
+
+The relay's credit (reach/paths.cpp `pay()`): chunks that landed while a credit was being written made an odd
+amount owing, paid whole, so an end that had taken 64 could have paid for 59 and its peer stopped short of the
+window. Found by the first gate of ClassWaits, where LevelZero.AnEndHeldByItsWindowWithWindowsStillToReadEndsWithinTheBound
+failed once. Forced schedule (pay 8, then 11 each time): the three LevelZero.AnEndHeldByItsWindow* fail every time
+without the change and pass with it, as does LevelZero.CreditIsPaidInWholeBatches.
+
+ClassWaits (sched/class_waits.h): waiters are served by class, highest first, then in the order they arrived.
+One that does not fit what it shares holds back those behind it; one waiting on its owner's share or its class's
+ceiling holds back nothing. `available()` answers a `ClassWaits::Fit`. Filter run 39/39, and two broken trees red as meant. Docs: CHANGELOG, upgrading.md.
+
+Gate on a build machine: build 0, dannan_tests 2347/2347, docs 0; ci.sh check 0.
+
 ## The admin stream and route bounds, and the core's 408, in 0.16.0 (2026-12-15, squashed from feature/admin-stream-bounds)
 
 The ruling of 2026-12-14 with the coordinating session's amendments of 2026-12-15 (Decisions). A stream route

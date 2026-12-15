@@ -110,6 +110,9 @@ struct DANNAN_API RelayCredit {
 inline constexpr size_t relay_chunk_bytes = 64 * 1024;
 inline constexpr uint64_t relay_window_chunks = 32;
 inline constexpr uint64_t relay_credit_batch = 8;
+// What an end owing credit for `owed` chunks pays now: whole batches only, so what it has paid
+// depends on how many chunks it took and never on how their writes fell.
+constexpr uint64_t relay_credit_due(uint64_t owed) noexcept { return owed - owed % relay_credit_batch; }
 // How many of a circuit's chunks one hop hands its session at once: enough that
 // each hop is not one chunk's write behind the last.
 inline constexpr uint64_t relay_pipeline_chunks = 4;
