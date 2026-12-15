@@ -103,6 +103,8 @@ class Store final : public agree::AcceptorStore {
   // The store's own check refusing every delta, as a store does for one it cannot apply.
   bool refuse_deltas = false;
   bool ready() const override { return _ready; }
+  // The slot's record is kept whole, the floor with it.
+  bool keeps_stamp_floor() const override { return true; }
   void records(std::function<void(std::vector<std::pair<agree::Slot, agree::SlotState>>)> done) override {
     done(std::vector<std::pair<agree::Slot, agree::SlotState>>(_current.slots.begin(), _current.slots.end()));
   }

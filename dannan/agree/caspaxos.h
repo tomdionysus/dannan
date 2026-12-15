@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -134,6 +135,13 @@ struct DANNAN_API SlotState {
   std::optional<ReplicaSet> pending_from;
   // The highest transfer ballot promised: a plain change must be above it.
   Ballot promised;
+  /// The stamp floor (0.16.0): a transaction that locks a name of the slot commits above it. It only
+  /// rises, and is kept as durably as a promise.
+  uint64_t stamp_floor = 0;
+  /// The forget floor (0.16.0): the highest changed_at of any name of the slot forgotten, which is what a name
+  /// with none of its own reads as, so a name written and forgotten is told from one never written. It only
+  /// rises, and is kept as durably as a promise. No request at or below it is taken for the slot.
+  Ballot forget_floor{};
   auto operator<=>(const SlotState&) const = default;
 };
 
@@ -167,7 +175,9 @@ struct DANNAN_API NameState {
 };
 
 /// A guard (0.16.0, Mimir's ask A): a name of the change's slot that must still have been last
-/// altered at `changed_at` when the change commits (zero: never written). A clear is a change. It holds
+/// altered at `changed_at` when the change commits (zero: never written). A clear is a change. A name with no
+/// changed_at of its own, never written or forgotten since, is judged by the slot's forget floor, which is what a
+/// read of it tells: forgetting another name of the slot may so fail a guard on an absent one, once. It holds
 /// no lock and is never written: the acceptors promise its name in the prepare and check that promise at
 /// the accept. A guarded change is linearized before any change of a guard name that does not refuse it.
 /// It may still reach a majority after such a change has committed, which only an observer that is not a
@@ -201,6 +211,9 @@ struct DANNAN_API Prepare {
   /// A plain change's guard names (Guard), promised as `names` are and answered in
   /// PrepareAnswer::guards. Distinct from `names` and from each other.
   std::vector<Name> guards{};
+  /// Raises the slot's stamp floor to this once promised, and asks to be told it (0.16.0): zero asks
+  /// alone. The forget floor is told with it. Sent only to nodes whose stores keep both floors.
+  std::optional<uint64_t> raise_stamp{};
 };
 
 // A refusal names why: a higher ballot to pass, or the set this acceptor serves the slot by
@@ -223,6 +236,10 @@ struct DANNAN_API PrepareAnswer {
   std::vector<NameState> states;
   /// One per guard name of the prepare, in its order, when promised.
   std::vector<GuardState> guards{};
+  /// The slot's stamp floor, when promised and asked for (Prepare::raise_stamp).
+  std::optional<uint64_t> stamp_floor{};
+  /// The slot's forget floor, told with the stamp floor and never without it.
+  Ballot forget_floor{};
 };
 
 struct DANNAN_API Accept {
@@ -259,6 +276,12 @@ struct DANNAN_API Accept {
   std::vector<std::vector<Ballot>> ancestry{};
   /// The prepare's guard names: refused where any is promised above the ballot. Nothing is kept for them.
   std::vector<Name> guards{};
+  /// As Prepare::raise_stamp, once accepted. An accept that raises the floor and any later one of the slot share
+  /// an acceptor, so the later one's answers tell its proposer of it.
+  std::optional<uint64_t> raise_stamp{};
+  /// Raises the slot's forget floor to the highest its promisers told, so no later read is told a lower one, and
+  /// a transfer's new set holds it. Carried with raise_stamp and never without it; below the accept's ballot.
+  Ballot forget_floor{};
 };
 
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
@@ -267,6 +290,10 @@ struct DANNAN_API Accept {
 struct DANNAN_API AcceptAnswer {
   std::optional<Refusal> refused;
   std::vector<size_t> need_whole{};
+  /// The slot's stamp floor, when accepted and asked for (Accept::raise_stamp).
+  std::optional<uint64_t> stamp_floor{};
+  /// The slot's forget floor, told with the stamp floor and never without it.
+  Ballot forget_floor{};
 };
 
 // After a transfer committed on majorities of both sets: the slot's move is settled.
@@ -313,7 +340,8 @@ DANNAN_API AcceptStep on_settle(const identity::NodeId& self, const identity::No
 // name is forgotten only where it holds exactly that tombstone, so a newer write, or an
 // acceptor that missed the tombstone, keeps its state. `keep` holds a default state for each
 // name forgotten (a store may drop such entries) and the rest unchanged, and the floor
-// raised past every ballot a forgotten name held.
+// raised past every ballot a forgotten name held. The slot's forget floor rises, in the same keep, to the
+// changed_at of each name forgotten; a transaction's record raises none, as no guard names one.
 struct DANNAN_API Purge {
   ReplicaSet set;
   Slot slot = 0;
@@ -377,6 +405,9 @@ struct DANNAN_API Changed {
   // ignored. The attempt still commits its read as an identity change, so the value the decline
   // was made on is a majority's, as strict as a read; the outcome says declined, not committed.
   bool decline = false;
+  // A stamp the slot's floor is raised to by this change's accept (0.16.0), where the attempt asks for the floor
+  // at all: for a change that works its stamp out from the values it is given. Zero: none.
+  uint64_t stamp = 0;
 };
 using Change = std::function<Changed(std::span<const std::optional<Bytes>> current)>;
 
@@ -527,6 +558,27 @@ class DANNAN_API Attempt {
   /// guard's ballot and holds no intent. Throws std::invalid_argument for a transfer, for an
   /// attempt already answered, or for a guard naming one of the names or another guard's name.
   void guard(std::vector<Guard> guards);
+  /// Takes some guards as held though an intent is on their name: each by the guard's name and the changed_at the
+  /// intent itself was written at, so only that very write passes. For a caller that has read whose intent it is and that it was
+  /// laid over the guarded ballot, and that sees to it that its transaction never commits. Throws
+  /// std::invalid_argument once answered, or for a name that is no guard's.
+  void take_held(std::vector<Guard> held);
+  /// What last altered each name a change is given, in their order, as a guard on it would give it (Guard): the forget floor
+  /// for an absent name without a changed_at of its own, and none where no floor was asked for.
+  using Bases = std::vector<std::optional<Ballot>>;
+  /// Fills `bases` each time before this attempt runs its change, for a change that writes down what it was made on. Not for the
+  /// fast path, which has run its change already.
+  void tell_bases(std::shared_ptr<Bases> bases) { _told_bases = std::move(bases); }
+  /// Raises the slot's stamp floor to `stamp` with the prepare and the accept, and asks for it and the forget
+  /// floor (zero: asks alone); a transfer carries the highest its promisers hold to every node. Throws std::invalid_argument
+  /// once answered.
+  void raise_stamp(uint64_t stamp);
+  /// The highest stamp floor the acceptors told: once committed, at least every stamp the floor was raised
+  /// to by a change or a check of the slot that a majority took before. Zero unless asked for.
+  uint64_t stamp_floor() const noexcept { return _stamp_floor; }
+  /// The highest forget floor the acceptors told: what a name whose changed_at is zero is judged by, and reads
+  /// as. Zero unless the floors were asked for (raise_stamp()).
+  const Ballot& forget_floor() const noexcept { return _forget_floor; }
   /// Each guard's state as the majority that promised said it, once it has; in the guards' order.
   const std::vector<GuardState>& guard_states() const noexcept { return _guard_states; }
   /// Refused because a guard's name was altered since its ballot.
@@ -635,8 +687,20 @@ class DANNAN_API Attempt {
   std::vector<std::pair<Ballot, Bytes>> _own;
   std::vector<Guard> _guards;
   std::vector<GuardState> _guard_states;
+  std::vector<Guard> _held_guards;
+  std::shared_ptr<Bases> _told_bases;
   bool _guard_failed = false;
   bool _guard_intent = false;
+  // Changed::stamp, of the change as this attempt made it.
+  uint64_t _change_stamp = 0;
+  uint64_t _stamp_floor = 0;
+  Ballot _forget_floor;
+  // Each answer's floors, the highest kept.
+  template <typename Answer>
+  void told_floors(const Answer& answer) {
+    _stamp_floor = std::max(_stamp_floor, answer.stamp_floor.value_or(0));
+    _forget_floor = std::max(_forget_floor, answer.forget_floor);
+  }
   // Once a majority has promised: refused, and true, where a guard does not hold.
   bool guards_broken();
   Phase _phase = Phase::preparing;
