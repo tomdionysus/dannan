@@ -4,6 +4,28 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The admin stream and route bounds, and the core's 408, in 0.16.0 (2026-12-15, squashed from feature/admin-stream-bounds)
+
+The ruling of 2026-12-14 with the coordinating session's amendments of 2026-12-15 (Decisions). A stream route
+declares its largest event (`RouteOptions::event_bytes`, default the body bound): a larger write is refused at
+once and counted (`events_refused`), and the stream goes on. Its queue (`stream_queue_bytes`, default four events)
+ends the stream behind the write in flight when a write would pass it: it and the queued pieces told false, the
+end sent, `stream_overflows` counted. `admin.stream_total` (none by default) bounds a stream's whole life. Any
+other route: `admin.transfer` (30 s, per route) and a whole bound of deadline + transfer + 1 s; read_json reads
+the body off the deadline and runs what was left of it after, never past deadline + transfer. The core
+(dannan/http/server.cpp `total_passed`): at a route's `total`, a body still coming with nothing answered is 408,
+anything else closes, and `RouteOptions::total_passed(bool)` is told which (`bodies_timed_out`, `answers_cut`).
+`Api::counts()`, served at `GET /api/v1/dannan/bounds` under `dannan:read`; the OpenAPI document carries
+x-tir-transfer-ms, x-tir-event-bytes, x-tir-queue-bytes and x-tir-total-ms. Nothing is logged: the counts are
+the record. Docs: docs/guide/admin.md (Event streams, Bounds), CHANGELOG, upgrading.md.
+
+Tests, red first: 8 new in admin_api_test.cpp and http_server_test.cpp failed on a red tree with the behaviour
+lines out, each for its reason, and pass green (filter run 29/29); the core's close test pins the old close and
+the new hook. Three older stream tests that write 64 MiB now declare that event bound. Gate on a build machine:
+build 0, dannan_tests 2339/2339, docs 0; ci.sh check 0. Two test defects found on the way and fixed: the core
+408 test moved the clock before the exchange's total was armed (and blocked on an unbounded read); the cut test
+read the clock count after taking, when the server's write could already be waiting.
+
 ## A session test's linger count raced the dialler's close (2026-12-15, squashed from feature/session-linger-race)
 
 `Session.ACancelCrossingTheLastReplyMeetsNoClosedReader` timed out once in the notice fields' first gate run. A test

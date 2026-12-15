@@ -53,7 +53,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. The stream and route bounds, ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  1. **Landed: the admin stream and route bounds** (COMPLETED.md, gate 2339/2339). The admin-api.md wording
+     for the coordinating session is build/admin-api-bounds-wording.md.
+     Next: ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
   2. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.

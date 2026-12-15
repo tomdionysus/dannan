@@ -1422,6 +1422,108 @@ TEST(HttpServer, AnExchangeHeldWithNothingPendingEndsAtItsHandlerBound) {
   }
 }
 
+// A route that reads its body a byte at a time and never answers, holding its exchange; `arrived` once its
+// first read is asked.
+Handler reads_a_byte_at_a_time(std::shared_ptr<std::shared_ptr<Exchange>> held, std::shared_ptr<std::promise<void>> arrived) {
+  return [held, arrived](std::shared_ptr<Exchange> exchange) {
+    *held = exchange;
+    auto next = std::make_shared<std::function<void()>>();
+    *next = [exchange, next] {
+      exchange->read_body(1, [next](std::optional<std::string> piece, std::string) {
+        if (!piece || piece->empty()) {
+          *next = nullptr;
+          return;
+        }
+        (*next)();
+      });
+    };
+    (*next)();
+    arrived->set_value();
+  };
+}
+
+// The whole bound passing with nothing answered and the body still coming is the client's slowness: a 408,
+// and the route's hook told so. Each byte comes within the idle, so only the whole bound ends it.
+TEST(HttpServer, ABodyStillComingAtTheWholeBoundIs408AndTheHookIsToldSo) {
+  test::SteppedTime time;
+  ServerOptions options;
+  options.time = &time;
+  auto held = std::make_shared<std::shared_ptr<Exchange>>();
+  auto arrived = std::make_shared<std::promise<void>>();
+  auto told = std::make_shared<std::promise<bool>>();
+  Router router;
+  RouteOptions bounds;
+  bounds.idle = 800ms;
+  bounds.total = 1000ms;
+  bounds.total_passed = [told](bool answered) { told->set_value(answered); };
+  router.add(Verb::put, "/slow", reads_a_byte_at_a_time(held, arrived), bounds);
+  Served served(std::move(router), options);
+  const Letting letting{held};
+  Client client(served.port());
+  client.send("PUT /slow HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n");
+  // The total runs from the exchange's start: the clock moves only once it has.
+  ASSERT_EQ(arrived->get_future().wait_for(10s), std::future_status::ready);
+  for (int step = 0; step < 4; ++step) {
+    const auto read = time.reads();
+    client.send("x");
+    ASSERT_TRUE(time.await_reads(read + 1, 10s)) << "step " << step << ": the byte was not read";
+    time.advance(step < 3 ? 300ms : 100ms);
+  }
+  std::string seen;
+  ASSERT_TRUE(read_until(client, seen, "\r\n\r\n")) << "no answer: " << seen;
+  EXPECT_EQ(seen.rfind("HTTP/1.1 408 ", 0), 0u) << seen;
+  EXPECT_TRUE(closed_within(client));
+  auto future = told->get_future();
+  ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
+  EXPECT_TRUE(future.get());
+}
+
+// Anything else at the whole bound, an answer going or a handler holding a body it has read, closes the
+// connection, and the hook is told it was not the body.
+TEST(HttpServer, AnAnswerGoingOrAHeldBodyAtTheWholeBoundClosesAndTheHookIsToldSo) {
+  for (const bool answering : {true, false}) {
+    SCOPED_TRACE(answering ? "an answer going" : "a body read and held");
+    test::SteppedTime time;
+    ServerOptions options;
+    options.time = &time;
+    Holding holding;
+    auto held = answering ? holding.held : std::make_shared<std::shared_ptr<Exchange>>();
+    auto arrived = std::make_shared<std::promise<void>>();
+    auto told = std::make_shared<std::promise<bool>>();
+    Router router;
+    RouteOptions bounds;
+    bounds.total = 1000ms;
+    bounds.total_passed = [told](bool answered) { told->set_value(answered); };
+    if (answering) {
+      router.add(Verb::put, "/held", holding.handler(), bounds);
+    } else {
+      router.add(
+          Verb::put, "/held",
+          [held, arrived](std::shared_ptr<Exchange> exchange) {
+            *held = exchange;
+            exchange->read_body(64, [arrived](std::optional<std::string>, std::string) { arrived->set_value(); });
+          },
+          bounds);
+    }
+    Served served(std::move(router), options);
+    const Letting letting{held};
+    Client client(served.port());
+    client.send("PUT /held HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\nab");
+    if (answering) {
+      ASSERT_TRUE(holding.begun->get_future().get());
+    } else {
+      arrived->get_future().get();
+    }
+    time.advance(999ms);
+    EXPECT_EQ(served.server->in_flight(), 1u);
+    time.advance(1ms);
+    EXPECT_TRUE(closed_within(client));
+    auto future = told->get_future();
+    ASSERT_EQ(future.wait_for(10s), std::future_status::ready);
+    EXPECT_FALSE(future.get());
+  }
+}
+
 // --- Health ------------------------------------------------------------------
 
 TEST(HttpServer, TheHealthRouteFollowsReadiness) {
