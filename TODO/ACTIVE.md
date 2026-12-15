@@ -47,15 +47,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   2297/2297); **B, the applied window's release, batch and grouped format and the done guarantee** (squashed from
   `feature/applied-window`, gate 2322/2322 and the docs); **C, a transaction's function never run after done or its facade's end**
   (squashed from `feature/fn-lifetime`, gate 2325/2325 and the docs); **the notice fields and the orphan notice**
-  (squashed from `feature/notice-fields`, gate 2329/2329 and the docs). Counts sent to the coordinating session.
+  (squashed from `feature/notice-fields`, gate 2329/2329 and the docs); **the admin stream and route bounds and the
+  core's 408** (f4550260, squashed from `feature/admin-stream-bounds`, gate 2339/2339 and the docs; the admin-api.md
+  wording sent with the counts). Counts sent to the coordinating session.
 - **Owed to the coordinating session: the 0.15.x figures** (the size where a cut or timed-out round can no longer
   finish before its deadline on a Pi without tsan, and the times; which live systems reach it). Found so far: Mimir's
   value limit is 512 MiB, measured 8 MiB commits and 64 MiB refused after about 20 s (mimir/docs/compatibility.md);
   Manannan's largest register is 64 KiB, one piece, so the per-piece reload never reaches it.
 - **Next, in order:**
-  1. **Landed: the admin stream and route bounds** (COMPLETED.md, gate 2339/2339). The admin-api.md wording
-     for the coordinating session is build/admin-api-bounds-wording.md.
-     Next: ClassWaits FIFO, the option A progress frames, the standing 400 (Decisions).
+  1. **ClassWaits FIFO** (Decisions 2026-12-15), then the option A progress frames, then the standing 400
+     (Decisions), each on its own `feature/` branch, tests seen red first.
   2. The six items (transact_on, TxnChanged::more, Message deadline, SNI, DNSSEC, acceptor-queue grouping), the
      prefix guard, multi-slot guards with the guard bound and the forget floor (Decisions), then the adverts, the rest
      of capacity, and D3.
