@@ -43,16 +43,13 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Landed 2026-12-15: A, the guarded change** (squashed onto develop from feature/guarded-change, COMPLETED.md).
 - **Landed 2026-12-15: the idle-stream test fix** (develop 4b22a6f9, COMPLETED.md). Hosted run 49432650682 on it:
   green but tsan (the stall below), reported.
-- **In progress, first: develop's release build.** Hosted run 49434380956 (efd28c4f, A's squash) fails release
-  x86-64 at compile: GCC 14 -O3 -Wstringop-overread, a false positive in std::vector's operator< inlined into
-  std::set<Name>::insert at A's guard-name checks. Fix on `feature/guard-names-scan` (pushed): the sets ordered by
-  NameBefore (wire.h), not scanned (max_names is 4096; the coordinating session asked for no quadratic scan). Red and
-  green proven with Debian's x86-64 GCC 14.2.0 on the three files. The whole suite on the cluster (release, -Werror,
-  the branch merged with develop's tip): built clean, 2258 passed, 2 failed, and neither touches agreement. Both
-  passed on one rerun, so they depend on load (findings, below). Next: the squash onto develop; then the hosted run on the new develop id, release x86-64 green, its id to the coordinating
-  session; then merge develop into this branch.
+- **Landed 2026-12-15: the guard-name fix** (develop bd31360c, squashed from `feature/guard-names-scan`): the
+  guard-name sets ordered by NameBefore, after GCC 14's false -Wstringop-overread at -O3 failed hosted run
+  49434380956's release build. Cluster suite on the branch: 2258 passed, 2 failed on load (findings below). Hosted run
+  49452680935 on it: in progress; its id goes to the coordinating session when release x86-64 is green. develop is
+  merged into this branch and into `feature/accept-cut-retry`.
 - **Findings, 2026-12-15 (the guard-fix suite on a loaded Pi), each to fix on its own branch off develop:**
-  (a) Session.AProgressReportMovesOnlyThePendingCallItNames (net_session_test.cpp:1509) read an idle time of 0 for
+  (a), being fixed on `fix/progress-report-race`: Session.AProgressReportMovesOnlyThePendingCallItNames (net_session_test.cpp:1509) read an idle time of 0 for
   its call. Mechanism: the dialler stamps a call's progress when its request write completes (session.cpp:470-473),
   and the holder may read the request before that handler runs, so under load the stamp can land after the test's
   `time.advance(300ms)`. Fix: wait for the traffic count before advancing, as session.cpp:475 documents and
@@ -84,9 +81,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   since and pushed on the branch (057363ce, work in progress): the snapshot and the bound below, as designed, with the
   fetcher restarting from piece 0 at the same holder, and their tests (FetchPieces.*, the wire test
   AgreementWire.AFetchsSummariesAreTrailingAndWrittenOnlyWhenAsked); CallDeadline.ARetryFindingItsOwnLastAcceptNewestFetchesNothing
-  is removed, per the ruling. The red tree (build/red-src: the same tests, the four behaviours taken out) failed to
-  build because agreement.h's fetch_keep_bytes default names max_value, which is in wire.h; fix that include in both
-  trees, then red, then green. **The design (the coordinating session's two
+  is removed, per the ruling. The red tree (build/red-src: the same tests, the four behaviours taken out) first
+  failed to build because agreement.h's fetch_keep_bytes default names max_value, then in wire.h; max_value now sits
+  in caspaxos.h, beside the agreement types (2b2f9c7d). Next: red, then green. **The design (the coordinating session's two
   conditions, 2026-12-15):** (1) snapshot: Fetched::summary (the default from the loaded state, MemoryStore from its
   state); FetchMessage gains a trailing "summaries" flag and FetchAnswer a trailing summary, written only when asked;
   an advert Agreement::summaries_advert(space), published while serving (like guards_advert), so the fetcher asks for
