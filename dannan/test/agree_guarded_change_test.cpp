@@ -548,16 +548,28 @@ struct GuardedSlots : Guarding {
   std::set<size_t> waiting;
   std::optional<TxnOutcome> held;
   std::optional<std::string> held_resolved;
-  // `rounds`: the accepts let through to each first, the checks' being the first of them.
-  void hold_commit(Guard guard, size_t rounds = 1) {
+  // The first accept to each is the check's, and what follows it is held.
+  void hold_commit(Guard guard) {
     computed = false;
-    cluster.holding = [this, rounds](size_t from, size_t to, net::MessageType type) {
+    cluster.holding = [this](size_t from, size_t to, net::MessageType type) {
       if (from == 1 && younger_waits) return true;
       if (from != 0 || !computed) return false;
-      if (accepted[to] == rounds) return waiting.insert(to), true;
+      if (accepted[to] == 1) return waiting.insert(to), true;
       if (type == net::message::agree_accept) ++accepted[to];
       return false;
     };
+    hold_there(std::move(guard));
+  }
+  // The same, held from when `reached` says so: what the stores have come to, where the rounds before it are not a fixed count.
+  void hold_once(Guard guard, std::function<bool()> reached) {
+    cluster.holding = [this, reached = std::move(reached)](size_t from, size_t to, net::MessageType) {
+      if (from == 1 && younger_waits) return true;
+      if (from != 0 || !reached()) return false;
+      return waiting.insert(to), true;
+    };
+    hold_there(std::move(guard));
+  }
+  void hold_there(Guard guard) {
     begin(
         0, {part(0, {bytes("k")}), part(1, {}, {std::move(guard)})}, "new", [this](TxnOutcome o) { held = std::move(o); },
         [this](std::string why) { held_resolved = std::move(why); });
@@ -587,6 +599,17 @@ struct GuardedSlots : Guarding {
     ASSERT_TRUE(locked.contains(1));
     younger_waits = true;
     clock = now;
+  }
+  // The intent on `name`, from the stores: a read by node 1 would wait with the rest of what it sends.
+  std::optional<Intent> lock_on(Slot at, const Name& name) {
+    for (size_t i = 0; i < 3; ++i)
+      if (const auto state = cluster.store(i).state(at, name); state && state->value)
+        if (auto intent = decode_intent(*state->value)) return intent;
+    return std::nullopt;
+  }
+  bool aborted(const Intent& intent) {
+    const auto held = cluster.store(2).state(intent.record_slot, record_name(intent.id));
+    return held && held->value && decode_record(*held->value).state == TxnState::aborted;
   }
   void let_younger_go() {
     younger_waits = false;
@@ -1113,7 +1136,9 @@ TEST(GuardedSlots, AYoungerHolderGivingItsNameBackBeforeTheCommitFailsNoGuard) {
   GuardedSlots g;
   const auto written = g.set(1, bytes("h"), bytes("one"));
   g.younger_locks(bytes("h"));
-  g.hold_commit(Guard{bytes("h"), written.changed_at.at(0)}, 2);  // The check, and the abort of the younger's record.
+  const auto intent = g.lock_on(1, bytes("h"));
+  ASSERT_TRUE(intent);
+  g.hold_once(Guard{bytes("h"), written.changed_at.at(0)}, [&] { return g.aborted(*intent); });
   g.let_younger_go();
   EXPECT_FALSE(g.younger->committed);
   const auto back = g.get_at(1, bytes("h"));
@@ -1130,15 +1155,11 @@ TEST(GuardedSlots, AYoungerHolderInTheRecordsSlotIsAbortedOnlyAfterTheCheck) {
   GuardedSlots g;
   const auto written = g.set(1, bytes("h"), bytes("one"));
   g.younger_locks(bytes("h"));
-  const auto intent = decode_intent(g.get_at(1, bytes("h")).values.at(0).value_or(Bytes{}));
+  const auto intent = g.lock_on(1, bytes("h"));
   ASSERT_TRUE(intent);
-  const auto aborted = [&] {
-    const auto held = g.cluster.store(2).state(intent->record_slot, record_name(intent->id));
-    return held && held->value && decode_record(*held->value).state == TxnState::aborted;
-  };
   g.cluster.holding = [&](size_t from, size_t to, net::MessageType) {
     if (from == 1) return g.younger_waits;
-    if (from != 0 || !aborted()) return false;
+    if (from != 0 || !g.aborted(*intent)) return false;
     return g.waiting.insert(to), true;
   };
   g.begin(
@@ -1160,7 +1181,12 @@ TEST(GuardedSlots, AYoungerHolderThatCommitsBeforeItIsAbortedFailsTheGuard) {
   GuardedSlots g;
   const auto written = g.set(1, bytes("h"), bytes("one"));
   g.younger_locks(bytes("h"));
-  g.hold_commit(Guard{bytes("h"), written.changed_at.at(0)});
+  ASSERT_TRUE(g.cluster.store(2).slot(1));
+  const auto floor = g.cluster.store(2).slot(1)->stamp_floor;
+  g.hold_once(Guard{bytes("h"), written.changed_at.at(0)}, [&] { return g.cluster.store(2).slot(1)->stamp_floor > floor; });
+  const auto intent = g.lock_on(1, bytes("h"));
+  ASSERT_TRUE(intent);
+  ASSERT_FALSE(g.aborted(*intent));
   g.let_younger_go();
   ASSERT_TRUE(g.younger->committed) << g.younger->why;
   const auto first = g.let_go();
@@ -1179,7 +1205,7 @@ TEST(GuardedSlots, ALockSaysWhatItWasLaidOverWhereEveryReplicaKeepsTheFloors) {
     const auto written = g.set(1, bytes("h"), bytes("one"));
     if (!kept) g.cluster.withdraw_advert(2, Agreement::stamps_advert(Cluster::space));
     g.younger_locks(bytes("h"));
-    const auto intent = decode_intent(g.get_at(1, bytes("h")).values.at(0).value_or(Bytes{}));
+    const auto intent = g.lock_on(1, bytes("h"));
     ASSERT_TRUE(intent);
     EXPECT_EQ(intent->base, kept ? std::optional(written.changed_at.at(0)) : std::nullopt);
     g.let_younger_go();
@@ -1196,7 +1222,7 @@ TEST(GuardedSlots, ALockOnAForgottenNameSaysTheForgetFloor) {
   g.cluster.holding = [&](size_t from, size_t, net::MessageType) { return from == 1 && g.locked.contains(1); };
   g.begin(1, {g.part(0, {bytes("h")})}, "new", [](TxnOutcome) {}, [](std::string) {});
   g.world.run_until([&] { return g.locked.contains(1); }, 200'000);
-  const auto intent = decode_intent(g.get(bytes("h")).values.at(0).value_or(Bytes{}));
+  const auto intent = g.lock_on(0, bytes("h"));
   ASSERT_TRUE(intent);
   EXPECT_EQ(intent->base, std::optional(floor));
 }
