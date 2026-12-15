@@ -621,6 +621,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (message.type == net::message::agree_notice) return receive_notice(from, message);
     if (message.type == net::message::agree_names) return serve_names(from, message, std::move(answer), again);
     if (message.type == net::message::agree_forward) return serve_forward(from, message, std::move(answer), std::move(progress), again);
+    if (message.type == net::message::agree_step) return serve_step(from, message, std::move(answer), std::move(progress), again);
     Request request;
     try {
       request = decode_request(message);
@@ -785,6 +786,39 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (!forwarded) return net::error_reply(503, "stopping", "this node no longer serves the space");
     forwarded(std::move(forward.space), std::move(forward.set), forward.slot, std::move(forward.op), forward.deadline, std::move(progress),
               [answer = std::move(answer)](const Outcome& out) { answer(net::Message{net::message::agree_forward_reply, encode_forward_answer(out), {}}); });
+    return std::nullopt;
+  }
+
+  // A transaction's step, made here for a coordinator outside the slot's set, whom only the slot's members can make it
+  // for. Refused as serve_forward() refuses, and where the step is not one a coordinator sends: a commit comes from the
+  // node that its transaction's id names, for only the owner may decide it committed.
+  std::optional<net::Message> serve_step(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer,
+                                         net::Progress progress, bool again) {
+    StepMessage sent;
+    try {
+      sent = decode_step(message.payload);
+    } catch (const net::DecodeError& error) {
+      return net::error_reply(400, "invalid_request", error.what());
+    }
+    progress.note();  // decoded
+    const auto space = find(sent.space);
+    if (!space) return net::error_reply(404, "no_space", "this node serves no space " + sent.space);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (sent.table != current_fingerprint()) {
+      if (defer_unknown(from, sent.table, message, answer, again, progress)) return std::nullopt;
+      return net::error_reply(409, "table_differs", "the sender's slot table (count or genesis set) differs from this node's");
+    }
+    if (sent.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(sent.slot) + " is past this cluster's table");
+    if (auto why = unusable(sent.step); !why.empty()) return net::error_reply(400, "invalid_request", std::move(why));
+    if (sent.step.kind == TxnStep::Kind::commit && !std::equal(from.bytes.begin(), from.bytes.end(), sent.step.id.bytes.begin() + 8))
+      return net::error_reply(403, "not_permitted", "only the node that began a transaction commits it");
+    if (!sent.set.contains(self)) return net::error_reply(409, "not_a_member", "this node is not in the set the step was sent to");
+    Agreement::step_here(
+        shared_from_this(), sent.space, sent.slot, std::move(sent.set), std::move(sent.step), time->now() + sent.deadline, executor,
+        [answer = std::move(answer)](Outcome out, const TxnTold& told, const ReplicaSet&) {
+          answer(net::Message{net::message::agree_step_reply, encode(StepAnswer{std::move(out), told}), {}});
+        },
+        std::move(progress));
     return std::nullopt;
   }
 
@@ -4390,7 +4424,7 @@ struct Agreement::Sweeping : std::enable_shared_from_this<Sweeping> {
 
 void Agreement::change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
                                 contract::TimePoint until, asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done, uint32_t moves,
-                                bool again, std::optional<uint64_t> raise, std::shared_ptr<Attempt::Bases> bases) {
+                                bool again, std::optional<uint64_t> raise, std::shared_ptr<Attempt::Bases> bases, net::Progress moving) {
   Outcome refused;
   // A record is another node's bytes, and a slot it names may be past the table here.
   if (slot >= core->table.slots) refused.why = "it is past this cluster's table of " + std::to_string(core->table.slots);
@@ -4402,21 +4436,131 @@ void Agreement::change_followed(const std::shared_ptr<Core>& core, const std::st
   const auto left = std::max(std::chrono::milliseconds(0), std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now()));
   any_change_on(
       core, space, slot, names, set.nodes, set.version, make, {}, left, executor,
-      [core, space, slot, set, names, make, until, executor, done = std::move(done), moves, again, raise, bases](Outcome result) mutable {
+      [core, space, slot, set, names, make, until, executor, done = std::move(done), moves, again, raise, bases, moving](Outcome result) mutable {
         // Followed though it may have been taken where it was, unless the caller's change is not to be made twice.
         const bool moved = !result.committed && !result.declined && (again || !result.unknown) && result.serving && result.serving->version > set.version;
         if (moved && moves < core->tuning.registers_moves && core->time->now() < until)
           return change_followed(core, space, slot, *result.serving, std::move(names), std::move(make), until, std::move(executor), std::move(done), moves + 1,
-                                 again, raise, bases);
+                                 again, raise, bases, moving);
         done(std::move(result), set);
       },
-      false, {}, raise, bases);
+      false, moving, raise, bases);
 }
 
+// A step made by the members of a set this node is not in: asked of each in turn, until one answers. One that refuses did
+// nothing, and is passed over. A silent one may have made the step, or may yet. So the next is asked only where a late
+// run does no harm: not after a lock, which laid over a newer value, once the transaction has ended, would put the older
+// one back. Its silence is told unknown, and the transaction ends not committed.
+struct Agreement::Stepping : std::enable_shared_from_this<Stepping> {
+  std::shared_ptr<Core> core;
+  std::string space;
+  Slot slot;
+  ReplicaSet set;
+  TxnStep step;
+  contract::TimePoint until;
+  asio::any_io_executor executor;
+  StepDone done;
+  size_t member = 0;
+  uint32_t reroutes = 0;
+  // A member went silent, so it may have made the step; and why each member asked did not answer it.
+  bool maybe = false;
+  std::string passed;
+  TxnTold told;
+
+  void start(ReplicaSet on) {
+    set = std::move(on);
+    member = 0;
+    // Moved to a set with this node in it: made here.
+    if (!set.contains(core->self)) return ask();
+    step_here(core, space, slot, set, step, until, executor, [self = shared_from_this()](Outcome out, const TxnTold& here, const ReplicaSet& on) {
+      self->set = on;
+      self->answered(std::move(out), here);
+    });
+  }
+
+  void ask() {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - core->time->now());
+    if (left.count() <= 0) pass_over("the deadline passed");
+    if (left.count() <= 0 || member == set.nodes.size()) return unanswered();
+    core->send(
+        set.nodes[member], net::message::agree_step, encode(StepMessage{space, core->current_fingerprint(), set, slot, step, left}), left,
+        [self = shared_from_this()](std::optional<net::Bytes> reply, Unanswered why) {
+          asio::post(self->executor, [self, reply = std::move(reply), why = std::move(why)]() mutable { self->heard(std::move(reply), std::move(why)); });
+        },
+        core->tuning.first_round);
+  }
+
+  void pass_over(const std::string& why) { passed += (passed.empty() ? "" : "; ") + why; }
+
+  void heard(std::optional<net::Bytes> reply, Unanswered why) {
+    const auto name = set.nodes[member].to_string();
+    std::optional<StepAnswer> answer;
+    if (reply) try {
+        answer = decode_step_answer(*reply);
+      } catch (const std::exception& error) {
+        why = Unanswered{std::string("its answer could not be read: ") + error.what()};
+      }
+    if (answer) return answered(std::move(answer->outcome), answer->told);
+    pass_over(name + (why.refused ? " refused: " : " went silent: ") + why.why);
+    if (!why.refused) {
+      maybe = true;
+      if (step.kind == TxnStep::Kind::commit) told.proposed = true;
+      if (step.kind == TxnStep::Kind::lock) return unanswered();
+    }
+    ++member;
+    ask();
+  }
+
+  void answered(Outcome out, const TxnTold& now) {
+    // What an earlier try may have done stays told; whose lock was met is the last one's.
+    const bool proposed = told.proposed || now.proposed;
+    told = now;
+    told.proposed = proposed;
+    told.record_seen = step.record_seen = step.record_seen || now.record_seen;
+    // Not in the set any more, by the member's own account or its acceptors': where the slot went is followed.
+    const bool elsewhere = !out.committed && !out.declined && (repeats(step) || !out.unknown) && out.serving;
+    if (elsewhere && out.serving->version > set.version && reroutes++ < core->tuning.registers_moves) return start(*out.serving);
+    if (elsewhere && !set.contains(core->self) && member < set.nodes.size()) {
+      maybe = maybe || out.unknown;
+      pass_over(set.nodes[member].to_string() + " did not make it: " + out.why);
+      ++member;
+      return ask();
+    }
+    done(std::move(out), told, set);
+  }
+
+  void unanswered() {
+    Outcome out;
+    out.unknown = maybe;
+    out.serving = set;
+    out.why = "this node is not in the set that serves it, and no member of it answered: " + passed;
+    done(std::move(out), told, set);
+  }
+};
+
 void Agreement::step_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
-                        asio::any_io_executor executor, std::function<void(Outcome, const TxnTold&, const ReplicaSet&)> done) {
+                        asio::any_io_executor executor, StepDone done) {
+  // Refused before anything is sent, as a member would refuse it.
+  if (slot >= core->table.slots || !unusable(step).empty())
+    return step_here(core, space, slot, std::move(set), std::move(step), until, std::move(executor), std::move(done));
+  auto stepping = std::make_shared<Stepping>();
+  stepping->core = core;
+  stepping->space = space;
+  stepping->slot = slot;
+  stepping->step = std::move(step);
+  stepping->until = until;
+  stepping->executor = std::move(executor);
+  stepping->done = std::move(done);
+  stepping->start(std::move(set));
+}
+
+void Agreement::step_here(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
+                          asio::any_io_executor executor, StepDone done, net::Progress moving) {
   auto told = std::make_shared<TxnTold>();
-  if (Outcome refused; !(refused.why = unusable(step)).empty())
+  Outcome refused;
+  refused.why = unusable(step);
+  if (refused.why.empty() && !step.guards.empty()) refused.why = "a step with guards is not made yet";
+  if (!refused.why.empty())
     return asio::post(executor, [done = std::move(done), refused = std::move(refused), told, set = std::move(set)] { done(refused, *told, set); });
   // What each name was when an intent is laid, for a guard on it. An intent of its own already there keeps what it says.
   auto bases = step.kind == TxnStep::Kind::lock ? std::make_shared<Attempt::Bases>() : nullptr;
@@ -4425,7 +4569,7 @@ void Agreement::step_on(const std::shared_ptr<Core>& core, const std::string& sp
   const auto raise = raise_of(step);
   change_followed(
       core, space, slot, std::move(set), std::move(names), change_of(std::move(step), told, bases), until, std::move(executor),
-      [told, done = std::move(done)](Outcome result, const ReplicaSet& on) { done(std::move(result), *told, on); }, 0, again, raise, bases);
+      [told, done = std::move(done)](Outcome result, const ReplicaSet& on) { done(std::move(result), *told, on); }, 0, again, raise, bases, std::move(moving));
 }
 
 void Agreement::transact(std::string space, std::vector<TxnPart> parts, TxnOptions options,

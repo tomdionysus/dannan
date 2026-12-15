@@ -1043,14 +1043,21 @@ class DANNAN_API Agreement {
                           uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   // A change, on `set` and again on each newer set a refusal names, up to tuning.registers_moves; told the
   // outcome and the set it ended on. `again`: it bears repeating, so it is made on the newer set even when it
-  // may have been taken where it was; else it then ends there, its outcome unknown.
+  // may have been taken where it was; else it then ends there, its outcome unknown. `moving` as any_change_on()'s.
   static void change_followed(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, std::vector<Name> names, Change make,
                               contract::TimePoint until, boost::asio::any_io_executor executor, std::function<void(Outcome, const ReplicaSet&)> done,
-                              uint32_t moves = 0, bool again = true, std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {});
+                              uint32_t moves = 0, bool again = true, std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {},
+                              net::Progress moving = {});
   static Change identity_change();
-  // A transaction's step, on `set` and the sets it moves to; told what the step tells its coordinator too, and the set it ended on.
+  using StepDone = std::function<void(Outcome, const TxnTold&, const ReplicaSet&)>;
+  struct Stepping;
+  // A step made by this node, in `set` and the sets it moves to while this node is in them.
+  static void step_here(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
+                        boost::asio::any_io_executor executor, StepDone done, net::Progress moving = {});
+  // A transaction's step, on `set` and the sets it moves to; told what the step tells its coordinator too, and the set it
+  // ended on. Where this node is not in the set, a member of it makes the step (Stepping).
   static void step_on(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, ReplicaSet set, TxnStep step, contract::TimePoint until,
-                      boost::asio::any_io_executor executor, std::function<void(Outcome, const TxnTold&, const ReplicaSet&)> done);
+                      boost::asio::any_io_executor executor, StepDone done);
   static Change abort_change(const TxnId& id, std::optional<uint64_t> now);
   // A register operation forwarded here by a node outside its slot's set (0.16.0): the one call through
   // the peer-call port that is not a round's, and the table it names.

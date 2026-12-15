@@ -745,6 +745,19 @@ bool get_flag(Reader& in, const char* what) {
 
 }  // namespace
 
+namespace {
+
+// What is left of an operation's time. Its receiver adds it to its own clock, which counts nanoseconds: one that
+// would run past that clock's end is refused.
+std::chrono::milliseconds get_deadline(Reader& in) {
+  constexpr auto most = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::nanoseconds::max()) / 2;
+  const auto left = in.u64();
+  if (left > static_cast<uint64_t>(most.count())) throw DecodeError("a deadline past any clock");
+  return std::chrono::milliseconds(static_cast<int64_t>(left));
+}
+
+}  // namespace
+
 net::Bytes encode(const ForwardMessage& message) {
   Writer out;
   out.u8(message_version);
@@ -778,9 +791,7 @@ ForwardMessage decode_forward(std::span<const uint8_t> bytes) {
   const bool valued = out.op.kind == K::set || out.op.kind == K::compare_and_set;
   if (valued != out.op.value.has_value()) throw DecodeError(valued ? "a set with no value" : "a clear or forget with a value");
   if (out.op.kind != K::compare_and_set && out.op.expected) throw DecodeError("an expected value on an operation that compares nothing");
-  const auto deadline = in.u64();
-  if (deadline > static_cast<uint64_t>(std::chrono::milliseconds::max().count())) throw DecodeError("a deadline past any clock");
-  out.deadline = std::chrono::milliseconds(static_cast<int64_t>(deadline));
+  out.deadline = get_deadline(in);
   // What follows is a field a later version appended, passed over (0.16.0 freezes this much).
   return out;
 }
@@ -940,9 +951,7 @@ StepMessage decode_step(std::span<const uint8_t> bytes) {
   out.table = in.u64();
   out.set = get_set(in);
   out.slot = in.u32();
-  const auto deadline = in.u64();
-  if (deadline > static_cast<uint64_t>(std::chrono::milliseconds::max().count())) throw DecodeError("a deadline past any clock");
-  out.deadline = std::chrono::milliseconds(static_cast<int64_t>(deadline));
+  out.deadline = get_deadline(in);
   const auto kind = in.u8();
   if (kind < 1 || kind > 8) throw DecodeError("a transaction's step of kind " + std::to_string(kind));
   step.kind = static_cast<TxnStep::Kind>(kind);
