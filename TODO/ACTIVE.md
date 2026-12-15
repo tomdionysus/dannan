@@ -46,7 +46,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Landed 2026-12-15: the guard-name fix** (develop bd31360c, squashed from `feature/guard-names-scan`): the
   guard-name sets ordered by NameBefore, after GCC 14's false -Wstringop-overread at -O3 failed hosted run
   49434380956's release build. Cluster suite on the branch: 2258 passed, 2 failed on load (findings below). Hosted run
-  49452680935 on it: in progress; its id goes to the coordinating session when release x86-64 is green. develop is
+  49452680935 on it: 14 of 15 green, release x86-64 among them (sent to the coordinating session); asan x86-64 failed
+  on the finding (c) below. develop is
   merged into this branch and into `feature/accept-cut-retry`.
 - **Landed 2026-12-15 on develop: findings (a) and (b)** (18cc17a5, ad15bafe, squashed from
   `fix/progress-report-race` and `fix/delivery-example-wait`); both green on a build machine with develop's tree.
@@ -58,11 +59,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   became 1). The node test now runs the same cut with a value of one piece and of eight and requires equal loads. Their
   earlier red proved nothing, so a run is in flight on a build machine (build/fetch-run.sh: the real tree green, then
   build/red-src red, then build/red-node-src, develop plus the test, red). Then: the gate, the squash, COMPLETED.md.
-- **The join fix, started on `feature/fragment-total`** (worktree build/wt-join, off develop): assembler tests
-  pushed (a told total joined as it arrives, held to what arrives, counted against the incomplete budget from its first
-  fragment); next the channel tests (wire 4 seals and opens a first fragment's total; version 3 refuses it), the
-  outbound test (the first slice is max_frame - 8), the code, then the version-3 path off the strand. Hosted run
-  49452680935 on develop bd31360c still in flight. The join fix's
+- **Defect 2 owes option A before its squash** (decision below): the restart's whole-version keep under the ledger
+  and its five stepped tests, red first, and the doc line; then merge develop, the gate, the counts to the coordinating
+  session, the squash.
+- **Finding (c), 2026-12-15, hosted run 49452680935's asan x86-64:** HttpServer.AWriteItsClientDoesNotTakeEndsAtItsIdle
+  (http_server_test.cpp:1282) is a test defect. It waits only until the write's bound is armed, but every write_some
+  completion is progress (http/server.cpp:378), so a completion after `time.advance` (the kernel still taking the large
+  body, slow under ASan) re-arms the bound one second on. The server misses no end. Fix, agreed with the coordinating
+  session: drive a fake stream port that stops taking bytes at a known point, assert the bound does not fire while
+  bytes move; red: the current test against a fake that keeps taking past the step. Own branch, after the join's first
+  build.
+- **The join fix on `feature/fragment-total`** (worktree build/wt-join, off develop), fd5f26c6 work in progress,
+  `tools/ci.sh check` clean, not yet built: wire 3..4; at 4 the first fragment of a message of more than one seals its
+  u64 total ahead of its payload (counted in max_frame; the queue's first slice is max_frame - 8); the opener lifts it
+  into `WireFragment::total`; the assembler takes one buffer of the total at the first fragment, copies each piece in
+  and gives it back, holds what arrives to the total, and charges the total to the incomplete budget at once. Tests:
+  channel (sealed and opened at 4, refused at 3, a short first fragment refused, the version test now 3..4 as ruled),
+  outbound, assembler. Next: the first build, then the version-3 path off the strand, the docs. The join fix's
   map: the handshake already negotiates a wire range (channel.h:73-75, now 3..3; chosen at channel.cpp:337-343,
   stored in `Established::version`, read by nothing yet); the 28-byte header has no room and an unknown flag is
   refused (channel.cpp:482); the reader peeks the request id at header offset 20 (session.cpp:99-101);
@@ -689,6 +702,17 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-15: a restarted fetch asks its holder for one version whole (option A, the coordinating session).** Under
+  a merge write per piece, a ranged store, or a whole-value store over what is left of fetch_keep_bytes, tags every piece
+  with its current version and the fetch restarts until its deadline. So a restart asks for the value from one load,
+  kept for the fetch even past fetch_keep_bytes, the excess charged to the retained-memory ledger: completion within two
+  attempts. Conditions: the ledger wait ends at the fetch's deadline with a reason naming it; a value the holder can never
+  hold is refused at once with its reason; stepped tests, red first, for a ranged store and an over-budget whole store
+  committing within two attempts, the over-capacity refusal, the wait's timeout, and the copy released with its bytes
+  back to the ledger; upgrading.md or the hosting doc says a restarted fetch may hold one whole value past
+  fetch_keep_bytes under the ledger. Rejected: a snapshot contract on the store (live only for stores that keep
+  versions); one whole message (a cancel would cost the whole value, not one round).
 
 - **2026-12-15: a told total counts against the incomplete-reassembly budget from its first fragment.** The buffer for
   the whole message is taken then, so that is when the memory is held; counting only what has arrived would let a
