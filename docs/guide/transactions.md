@@ -105,15 +105,19 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
   tells.
 - A guard's name locked by a live transaction fails at once, told `guard_held`: a name being written is not
   unchanged, as WATCH has it, and waiting could go round in a circle between two transactions. A holder already
-  decided is finished, and the guard judged on what it resolved to. Through the facade a holder past its lifetime
-  is aborted, as a lock on the changed name is, so an orphan fails a guard once (its abort is a change) and never
-  holds it; `Agreement::change` judges no holder expired.
+  committed is finished, and the guard judged on what it wrote.
+- A lock says which version of the name it was laid over. Where that is the guarded one, and its transaction is
+  aborted, the name was never altered and the guard holds: an orphan, past its lifetime, is aborted and fails no guard.
+  `Agreement::change` judges no holder expired; the facade and a transaction do. A lock laid by 0.15, or while a
+  replica's store keeps no floors, does not say, and aborted it fails the guard once, as its abort is a change.
+- Of two transactions that each guard what the other writes, one commits: the older aborts the younger, whatever its
+  lifetime, and only once every guard of its own has been checked.
 - `change` takes guards in the changed name's slot. `transact` takes them in any slots, whether or not it writes
   there, and with no names at all: it then commits if every guard held together, and writes nothing. A failing
   guard aborts the transaction, and every name keeps its value. A guard naming a name of the call is refused with
   `std::invalid_argument`.
-- Guards all in one slot cost a transaction no round: they are checked in its commit. In more slots they are
-  checked in one round before it, at the stamp it will commit at. Whoever changes a guard's name after that check
+- Guards all in the slot of the transaction's record cost it no round: they are checked in its commit. In more slots, or
+  where a lock on one has to be aborted first, they are checked in one round before it, at the stamp it will commit at. Whoever changes a guard's name after that check
   commits above the transaction; a snapshot that reads past the stamp in between has the checks made again at a
   higher one, within the deadline.
 - A guarded change takes no fast path, and reserves none.
