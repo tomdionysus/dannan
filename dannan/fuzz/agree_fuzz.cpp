@@ -37,6 +37,8 @@ const Registration agreement(
       decoding([&] { (void)agree::decode_forward_answer(data); });
       decoding([&] { (void)agree::decode_step(data); });
       decoding([&] { (void)agree::decode_step_answer(data); });
+      decoding([&] { (void)agree::decode_list(data); });
+      decoding([&] { (void)agree::decode_names_page(data); });
     },
     [] {
       identity::NodeId a;
@@ -74,6 +76,8 @@ const Registration agreement(
           agree::encode(agree::ForwardMessage{"mimir", 7, set, 5, agree::RegisterOp::set(name, agree::Bytes{1}), std::chrono::milliseconds(900)}),
           agree::encode_forward_answer(told.outcome),
           agree::encode(step),
+          agree::encode(agree::ListMessage{"mimir", 7, set, 5, name, 10, std::chrono::milliseconds(900)}),
+          agree::encode_names_page(agree::NamesPage{true, {name}, true, name, {a, b}, {}, std::nullopt}),
           agree::encode(told)};
     });
 

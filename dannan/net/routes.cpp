@@ -81,6 +81,8 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::agree_forward, {"agree_forward", control, control_only, false});
   // And a transaction's step, the same.
   table.add_core(message::agree_step, {"agree_step", control, control_only, false});
+  // And a page of a slot's names, the same.
+  table.add_core(message::agree_list, {"agree_list", control, control_only, false});
   // A clock probe is timed: answered by the fast pool, never behind other control work.
   table.add_core(message::clock_probe, {"clock_probe", control, control_only, false, true});
   // Replies inherit their request's class.
@@ -107,6 +109,7 @@ RouteTable RouteTable::with_dannan_types() {
   table.add_core(message::found_fetch_reply, {"found_fetch_reply", control, control_only, false});
   table.add_core(message::agree_forward_reply, {"agree_forward_reply", control, control_only, false});
   table.add_core(message::agree_step_reply, {"agree_step_reply", control, control_only, false});
+  table.add_core(message::agree_list_reply, {"agree_list_reply", control, control_only, false});
   table.add_core(message::error, {"error", both, any, false});
   return table;
 }

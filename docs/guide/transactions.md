@@ -20,8 +20,9 @@ order: every name committed with a value, and no other. Every replica of the set
 merged; a name they do not agree on, held by too few, locked by a transaction or cleared on some, is decided by
 a strict read, which finishes what it can, as `read()` does. A transaction's record is never listed. The page's
 `last` is the cursor for the next, and `more` says whether to ask again; past the deadline, what was proven is
-answered with `more`. It is answered from a node in the slot's set; one outside it is refused with
-`NamesPage::serving`, and forwarding it is planned.
+answered with `more`. A node outside the slot's set has a member make each page, and
+asks the next member if one refuses or goes silent, since a page changes nothing. If none answers, what was proven
+is answered with `more`; with nothing proven, the call fails with `NamesPage::serving` naming the set.
 
 ## From a node outside the set: apply
 

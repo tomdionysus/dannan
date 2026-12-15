@@ -559,7 +559,7 @@ struct Registers::Together : std::enable_shared_from_this<Together> {
 // merged up to the lowest last name of any page with more. A name every page holds with a value at one
 // ballot, from a majority of the set, is listed unless this node's own value is a transaction's lock; one
 // every such page holds without a value is not; any other is decided by a strict read, which finishes a
-// lock as read() does.
+// lock as read() does. From outside the set, each round is a page that a member made so.
 struct Registers::Names : std::enable_shared_from_this<Names> {
   std::shared_ptr<Shared> shared;
   std::shared_ptr<Agreement::Core> core;
@@ -575,6 +575,14 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
   uint32_t moves = 0;
   uint32_t looks = 0;
   std::string last_why;
+  // Asks a member while this node is outside the slot's set; false for a member's own, on a forwarder's behalf.
+  bool forwards = true;
+  // The member asked, how many of the set did not answer this round's page, and why not.
+  size_t member = 0;
+  size_t passed = 0;
+  std::string passed_why;
+  // A member's, on a forwarder's behalf: noted as the page's calls move.
+  net::Progress moving;
 
   // The round under way: its set, the answers of the replicas that served it, and how many are still out.
   uint64_t round_no = 0;
@@ -598,8 +606,13 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
     if (remaining.count() == 0) return late(last_why.empty() ? "the deadline passed" : last_why);
     set = shared->serving(slot);
     if (!set.contains(shared->self)) {
+      if (forwards) {
+        passed = 0;
+        passed_why.clear();
+        return ask();
+      }
       out.serving = set;
-      return finish(false, Shared::not_served(slot) + ", which alone pages its names; names() is not yet forwarded to a member");
+      return finish(false, Shared::not_served(slot) + ", which alone pages its names");
     }
     ++round_no;
     got.clear();
@@ -616,8 +629,72 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
                          });
   }
 
+  // A page from a member. It changes nothing, so one that goes silent is passed as one that refuses is; the one that
+  // answered is asked for the next page too.
+  void ask() {
+    const auto remaining = shared->left(until);
+    if (remaining.count() == 0) return unforwarded("the deadline passed");
+    if (passed == set.nodes.size()) return unforwarded(passed_why);
+    member %= set.nodes.size();
+    const auto to = set.nodes[member];
+    const auto want = static_cast<uint32_t>(std::min<uint64_t>(limit - out.names.size(), max_names_page));
+    const ListMessage request{shared->space, Agreement::fingerprint_on(core), set, slot, after, want, remaining};
+    // The member itself waits page_wait on a replica that is gone, with nothing moving meanwhile.
+    Agreement::call_on(core, to, net::message::agree_list, encode(request), remaining, shared->page_wait + shared->first_round,
+                       [self = shared_from_this()](std::optional<net::Bytes> reply, Unanswered why) {
+                         asio::post(self->executor,
+                                    [self, reply = std::move(reply), why = std::move(why)]() mutable { self->told(std::move(reply), why.why); });
+                       });
+  }
+
+  void told(std::optional<net::Bytes> reply, std::string why) {
+    std::optional<NamesPage> page;
+    if (reply) {
+      try {
+        page = decode_names_page(*reply);
+        // Asked again after the same cursor, it would answer the same for ever.
+        if (page->listed && page->more && (!page->last || (after && !name_before(*after, *page->last)))) throw std::runtime_error("it does not move on");
+      } catch (const std::exception& error) {
+        page.reset();
+        why = std::string("its page could not be used: ") + error.what();
+      }
+    }
+    if (page && page->listed) return took(std::move(*page));
+    if (page) {
+      why = page->why;
+      if (page->serving && page->serving->version > set.version) {
+        shared->learn(slot, *page->serving);
+        if (moves++ < shared->most_moves) return round();
+      }
+    }
+    passed_why += (passed_why.empty() ? "" : "; ") + identity::to_string(set.nodes[member]) + ": " + why;
+    ++passed;
+    ++member;
+    ask();
+  }
+
+  // A member's page is proven by that member: kept, and on to the next or the answer.
+  void took(NamesPage page) {
+    proven = true;
+    for (const auto& node : page.answered)
+      if (std::find(out.answered.begin(), out.answered.end(), node) == out.answered.end()) out.answered.push_back(node);
+    for (auto& name : page.names) out.names.push_back(std::move(name));
+    if (page.last) out.last = after = std::move(page.last);
+    if (!page.more || out.names.size() >= limit) {
+      out.more = page.more;
+      return finish(true, {});
+    }
+    round();
+  }
+
+  void unforwarded(const std::string& why) {
+    if (!proven) out.serving = set;
+    late(Shared::not_served(slot) + ", and no member paged its names for this node: " + why);
+  }
+
   void heard(uint64_t at, const identity::NodeId& node, std::optional<net::Bytes> reply) {
     if (at != round_no) return;
+    moving.note();
     if (reply) {
       try {
         auto answer = decode_names_answer(*reply);
@@ -639,13 +716,13 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
     // A replica on an older record holds names that may not count; one mid-move is paged again once
     // the move has settled, as a name not yet carried to the new set would go unlisted.
     std::erase_if(got, [this](const auto& each) { return (each.second.served ? each.second.served->version : shared->table.genesis.version) != set.version; });
-    const bool moving = std::any_of(got.begin(), got.end(), [](const auto& each) { return each.second.pending; });
+    const bool in_move = std::any_of(got.begin(), got.end(), [](const auto& each) { return each.second.pending; });
     const bool mine = std::any_of(got.begin(), got.end(), [this](const auto& each) { return each.first == shared->self; });
     const auto need = set.nodes.size() - set.majority() + 1;
-    if (moving || !mine || got.size() < need) {
-      last_why = moving ? "slot " + std::to_string(slot) + " is moving, and its move did not settle within the deadline"
-                        : "slot " + std::to_string(slot) + ": " + std::to_string(got.size()) + " of the " + std::to_string(need) +
-                              " replicas needed, this node among them, answered for its names";
+    if (in_move || !mine || got.size() < need) {
+      last_why = in_move ? "slot " + std::to_string(slot) + " is moving, and its move did not settle within the deadline"
+                         : "slot " + std::to_string(slot) + ": " + std::to_string(got.size()) + " of the " + std::to_string(need) +
+                               " replicas needed, this node among them, answered for its names";
       return Agreement::pause_on(core, looks++, shared->left(until), executor, [self = shared_from_this()] { self->round(); });
     }
     for (const auto& [node, answer] : got)
@@ -710,6 +787,7 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
     call->slot = slot;
     call->name = merged[i].first;
     call->reading = true;
+    call->moving = moving;
     call->until = until;
     call->executor = executor;
     call->done = [self = shared_from_this(), at = round_no, i](Outcome read) {
@@ -721,9 +799,10 @@ struct Registers::Names : std::enable_shared_from_this<Names> {
       self->merged[i].second = !read.values.empty() && read.values[0].has_value();
       self->settle(i + 1);
     };
-    call->attempt = [core = core, space = shared->space, slot = slot, name = call->name, executor = executor](
+    call->attempt = [core = core, space = shared->space, slot = slot, name = call->name, executor = executor, moving = moving](
                         const ReplicaSet& on, std::chrono::milliseconds left, std::function<void(Outcome)> next) {
-      Agreement::any_change_on(core, space, slot, {name}, on.nodes, on.version, Agreement::identity_change(), {}, left, executor, std::move(next));
+      Agreement::any_change_on(core, space, slot, {name}, on.nodes, on.version, Agreement::identity_change(), {}, left, executor, std::move(next), false,
+                               moving);
     };
     call->start();
   }
@@ -815,6 +894,20 @@ void Registers::end() noexcept {
 void Registers::names(Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline, asio::any_io_executor executor,
                       std::function<void(NamesPage)> done) {
   if (limit == 0) throw std::invalid_argument("a names page needs a limit");
+  paging(slot, std::move(after), limit, deadline, std::move(executor), std::move(done))->start();
+}
+
+void Registers::listed(const ReplicaSet& set, Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline,
+                       asio::any_io_executor executor, net::Progress moving, std::function<void(NamesPage)> done) {
+  _shared->learn(slot, set);
+  const auto page = paging(slot, std::move(after), limit, deadline, std::move(executor), std::move(done));
+  page->forwards = false;
+  page->moving = std::move(moving);
+  page->start();
+}
+
+std::shared_ptr<Registers::Names> Registers::paging(Slot slot, std::optional<Name> after, uint64_t limit, std::chrono::milliseconds deadline,
+                                                    asio::any_io_executor executor, std::function<void(NamesPage)> done) const {
   auto paging = std::make_shared<Names>();
   paging->shared = _shared;
   paging->core = Agreement::open_core(_shared->core);
@@ -824,7 +917,7 @@ void Registers::names(Slot slot, std::optional<Name> after, uint64_t limit, std:
   paging->until = _shared->time->now() + deadline;
   paging->executor = std::move(executor);
   paging->done = std::move(done);
-  paging->start();
+  return paging;
 }
 
 ReplicaSet Registers::serving(Slot slot) const { return _shared->serving(slot); }

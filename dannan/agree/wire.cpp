@@ -908,6 +908,73 @@ Outcome decode_forward_answer(std::span<const uint8_t> bytes) {
   return get_outcome(in);
 }
 
+net::Bytes encode(const ListMessage& message) {
+  Writer out;
+  out.u8(message_version);
+  out.string(message.space);
+  out.u64(message.table);
+  put(out, message.set);
+  out.u32(message.slot);
+  out.u8(message.after ? 1 : 0);
+  if (message.after) out.bytes(*message.after);
+  out.u32(message.limit);
+  out.u64(static_cast<uint64_t>(std::max<int64_t>(0, message.deadline.count())));
+  return out.take();
+}
+
+ListMessage decode_list(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  ListMessage out;
+  out.space = in.string(max_space);
+  out.table = in.u64();
+  out.set = get_set(in);
+  out.slot = in.u32();
+  if (get_flag(in, "a names page's start")) out.after = in.bytes(max_name);
+  out.limit = in.u32();
+  if (out.limit == 0 || out.limit > max_names_page) throw DecodeError("a names page of " + std::to_string(out.limit) + " names");
+  out.deadline = get_deadline(in);
+  return out;
+}
+
+net::Bytes encode_names_page(const NamesPage& page) {
+  if (page.names.size() > max_names_page) throw std::invalid_argument("a names page of " + std::to_string(page.names.size()) + " names");
+  Writer out;
+  out.u8(message_version);
+  out.u8(page.listed ? 1 : 0);
+  out.u32(static_cast<uint32_t>(page.names.size()));
+  for (const auto& name : page.names) out.bytes(name);
+  out.u8(page.more ? 1 : 0);
+  out.u8(page.last ? 1 : 0);
+  if (page.last) out.bytes(*page.last);
+  put_nodes(out, page.answered);
+  out.string(page.why.substr(0, max_why));
+  put(out, page.serving);
+  return out.take();
+}
+
+NamesPage decode_names_page(std::span<const uint8_t> bytes) {
+  Reader in(bytes);
+  open(in);
+  NamesPage out;
+  out.listed = get_flag(in, "listed");
+  const auto count = in.u32();
+  if (count > max_names_page) throw DecodeError("a names page of " + std::to_string(count) + " names");
+  if (count > 0 && !out.listed) throw DecodeError("names on a page that was not proven");
+  for (uint32_t i = 0; i < count; ++i) {
+    auto name = in.bytes(max_name);
+    if (!out.names.empty() && !name_before(out.names.back(), name)) throw DecodeError("a names page out of byte order");
+    out.names.push_back(std::move(name));
+  }
+  out.more = get_flag(in, "a names page's more");
+  if (get_flag(in, "a names page's end")) out.last = in.bytes(max_name);
+  if (!out.names.empty() && (!out.last || name_before(*out.last, out.names.back()))) throw DecodeError("a names page ends before its last name");
+  out.answered = get_nodes(in);
+  out.why = in.string(max_why);
+  out.serving = get_optional_set(in, "a serving set");
+  return out;
+}
+
 net::Bytes encode(const StepMessage& message) {
   const auto& step = message.step;
   Writer out;
