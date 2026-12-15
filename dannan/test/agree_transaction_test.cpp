@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <boost/asio/io_context.hpp>
+#include <map>
 #include <set>
 
 #include "dannan/agree/agreement.h"
@@ -1158,6 +1159,150 @@ TEST(Transact, NoNoticeIsSentForTheRecord) {
     if (notice.value == bytes("3") || notice.value == bytes("4")) ++values;
   }
   EXPECT_EQ(values, 2u);
+}
+
+// Every node asks for notices, and each one told is kept with the node it reached.
+std::vector<std::pair<size_t, Notice>>& subscribe_all(Txn& t, std::vector<std::pair<size_t, Notice>>& told) {
+  t.cluster.options_for = [&t, &told](size_t i) {
+    ServeOptions options;
+    options.on_committed = [&told, i](Notice notice) { told.emplace_back(i, std::move(notice)); };
+    options.executor = t.world.io.get_executor();
+    return options;
+  };
+  for (size_t i = 0; i < t.cluster.size(); ++i) {
+    t.cluster.crash(i);
+    t.cluster.restart(i);
+  }
+  return told;
+}
+
+void settle(Txn& t, uint64_t ms = 5000) {
+  const auto until = t.world.now_ms() + ms;
+  t.world.run_until([&] { return t.world.now_ms() >= until; }, 2'000'000);
+}
+
+// 0.16.0: the notice of a commit that resolves a transaction's intents names the transaction and how
+// many of the commit's names it resolves (one part's), so a receiver holding them all knows it has the
+// part; the notices that lay the intents, and a plain change's, name none.
+TEST(Transact, AResolutionNoticeNamesItsTransactionAndHowManyNamesItResolves) {
+  Txn t(381);
+  std::vector<std::pair<size_t, Notice>> told;
+  subscribe_all(t, told);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto [out, resolved] = t.run({t.part(0, {bytes("a"), bytes("c")}), t.part(1, {bytes("b")})},
+                                     [](const auto&) { return TxnChanged{{{bytes("3"), bytes("5")}, {bytes("4")}}, {}, false}; });
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(resolved, "");
+  settle(t);
+  std::map<std::string, size_t> resolving;
+  size_t plain = 0;
+  for (const auto& [at, notice] : told) {
+    SCOPED_TRACE(std::string(notice.name.begin(), notice.name.end()));
+    const bool lock = notice.value && is_intent(*notice.value);
+    if (lock || notice.value == bytes("1")) {
+      EXPECT_FALSE(notice.resolved_txn);
+      EXPECT_EQ(notice.resolved_count, 0u);
+      if (!lock) ++plain;
+      continue;
+    }
+    ASSERT_TRUE(notice.resolved_txn);
+    EXPECT_EQ(*notice.resolved_txn, out.id);
+    EXPECT_EQ(notice.resolved_count, notice.slot == 0 ? 2u : 1u);
+    ++resolving[std::string(notice.name.begin(), notice.name.end())];
+  }
+  EXPECT_EQ(plain, 3u);
+  EXPECT_EQ(resolving, (std::map<std::string, size_t>{{"a", 3}, {"b", 3}, {"c", 3}}));
+}
+
+// An abort's resolution, giving each name back what it kept, says so too.
+TEST(Transact, AnAbortsResolutionNoticeNamesItsTransaction) {
+  Txn t(382);
+  std::vector<std::pair<size_t, Notice>> told;
+  subscribe_all(t, told);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("1")).committed);
+  const auto other = encode_intent(Intent{TxnId::of(5, node(9), node(9)), 3, bytes("2")});
+  TxnRecord live;
+  live.expiry_stamp = 2'000'000;
+  ASSERT_TRUE(t.set(0, 3, record_name(TxnId::of(5, node(9), node(9))), encode_record(live)).committed);
+  ASSERT_TRUE(t.set(0, 1, bytes("b"), other).committed);
+  const auto [out, resolved] =
+      t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto&) { return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false}; });
+  ASSERT_FALSE(out.committed);
+  settle(t);
+  size_t restored = 0;
+  bool locked = false;
+  for (const auto& [at, notice] : told) {
+    if (notice.name != bytes("a")) continue;
+    if (notice.value && is_intent(*notice.value)) {
+      locked = true;
+      continue;
+    }
+    if (!locked) continue;
+    ASSERT_EQ(notice.value, bytes("1"));
+    ASSERT_TRUE(notice.resolved_txn);
+    EXPECT_EQ(*notice.resolved_txn, out.id);
+    EXPECT_EQ(notice.resolved_count, 1u);
+    ++restored;
+  }
+  EXPECT_TRUE(locked);
+  EXPECT_EQ(restored, 3u);
+}
+
+// A node whose notice advert is 0.15's is never sent the fields, which its build cannot read: it is
+// told of the resolution as before.
+TEST(Transact, ANodeThatAdvertisesNoticesAsBeforeIsToldResolutionsWithoutTheFields) {
+  Txn t(383);
+  std::vector<std::pair<size_t, Notice>> told;
+  subscribe_all(t, told);
+  t.cluster.set_advert(2, Agreement::notice_advert(Cluster::space), net::Bytes{1});
+  const auto [out, resolved] =
+      t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, [](const auto&) { return TxnChanged{{{bytes("3")}, {bytes("4")}}, {}, false}; });
+  ASSERT_TRUE(out.committed) << out.why;
+  settle(t);
+  std::map<size_t, size_t> resolutions;
+  for (const auto& [at, notice] : told) {
+    if (notice.value != bytes("3") && notice.value != bytes("4")) continue;
+    ++resolutions[at];
+    EXPECT_EQ(notice.resolved_txn.has_value(), at != 2) << at;
+  }
+  EXPECT_EQ(resolutions, (std::map<size_t, size_t>{{0, 2}, {1, 2}, {2, 2}}));
+}
+
+// An accept that reached one acceptor and never committed, adopted by another node's strict read, is
+// chosen by that read: every node that asks for notices is told of it, with no previous version, as
+// nobody was told of what it replaced (0.16.0; before, a read sent no notice and the value was never told).
+TEST(Transact, ALateAcceptAdoptedByAStrictReadIsToldToEverySubscriber) {
+  Txn t(384);
+  std::vector<std::pair<size_t, Notice>> told;
+  subscribe_all(t, told);
+  ASSERT_TRUE(t.set(0, 0, bytes("a"), bytes("old")).committed);
+  settle(t);
+  told.clear();
+  // Node 0's accepts reach its own acceptor only.
+  t.cluster.holding = [](size_t from, size_t to, net::MessageType type) { return from == 0 && to != 0 && type == net::message::agree_accept; };
+  std::optional<Outcome> lost;
+  t.cluster.agreement(0).change(
+      Cluster::space, 0, {bytes("a")}, t.cluster.genesis().nodes, Cluster::genesis_version,
+      [](std::span<const std::optional<Bytes>>) { return Changed{{bytes("late")}, {}, {}, true}; }, {}, 400ms, t.world.io.get_executor(),
+      [&](Outcome o) { lost = std::move(o); });
+  t.world.run_until([&] { return lost.has_value(); }, 4'000'000);
+  ASSERT_TRUE(lost);
+  ASSERT_FALSE(lost->committed);
+  t.cluster.holding = nullptr;
+  told.clear();
+  // Node 1's read is answered by itself and node 0, which holds the accept.
+  t.cluster.hold(1, 2);
+  EXPECT_EQ(t.get(0, bytes("a")), bytes("late"));
+  t.cluster.release(1, 2);
+  settle(t);
+  std::set<size_t> reached;
+  for (const auto& [at, notice] : told) {
+    if (notice.name != bytes("a") || notice.value != bytes("late")) continue;
+    EXPECT_TRUE(notice.previous.empty());
+    EXPECT_FALSE(notice.repair);
+    reached.insert(at);
+  }
+  EXPECT_EQ(reached, (std::set<size_t>{0, 1, 2}));
 }
 
 // A reader at a snapshot that meets a pending transaction's intent takes the value it kept, so the

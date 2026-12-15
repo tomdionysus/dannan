@@ -342,6 +342,10 @@ Refusal held_back(const Ballot& move) { return Refusal{"a move of the slot is un
 constexpr uint8_t notice_has_value = 1;
 constexpr uint8_t notice_deleted = 2;
 constexpr uint8_t notice_repair = 4;
+// 0.16.0: the transaction a commit resolved, and its count, after the value; sent only to a node whose
+// notice advert is at least notice_advert_fields.
+constexpr uint8_t notice_resolves = 8;
+constexpr uint8_t notice_advert_fields = 2;
 
 net::Bytes encode_notice(const Notice& notice) {
   net::Writer out;
@@ -350,8 +354,13 @@ net::Bytes encode_notice(const Notice& notice) {
   out.bytes(notice.name);
   out.bytes(notice.version);
   out.bytes(notice.previous);
-  out.u8(static_cast<uint8_t>((notice.value ? notice_has_value : 0) | (notice.deleted ? notice_deleted : 0) | (notice.repair ? notice_repair : 0)));
+  out.u8(static_cast<uint8_t>((notice.value ? notice_has_value : 0) | (notice.deleted ? notice_deleted : 0) | (notice.repair ? notice_repair : 0) |
+                              (notice.resolved_txn ? notice_resolves : 0)));
   if (notice.value) out.bytes(*notice.value);
+  if (notice.resolved_txn) {
+    out.fixed(notice.resolved_txn->bytes);
+    out.u32(notice.resolved_count);
+  }
   return out.take();
 }
 
@@ -365,10 +374,17 @@ Notice decode_notice(std::span<const uint8_t> payload, size_t ceiling) {
   out.previous = in.bytes(40);
   if (!ballot_of(out.version) || (!out.previous.empty() && !ballot_of(out.previous))) throw net::DecodeError("a notice's version is not a version");
   const auto flags = in.u8();
-  if (flags & ~(notice_has_value | notice_deleted | notice_repair)) throw net::DecodeError("a notice with flags this build does not know");
+  if (flags & ~(notice_has_value | notice_deleted | notice_repair | notice_resolves)) throw net::DecodeError("a notice with flags this build does not know");
   out.deleted = flags & notice_deleted;
   out.repair = flags & notice_repair;
   if (flags & notice_has_value) out.value = in.bytes(ceiling);
+  if (flags & notice_resolves) {
+    TxnId id;
+    const auto raw = in.raw(id.bytes.size());
+    std::copy(raw.begin(), raw.end(), id.bytes.begin());
+    out.resolved_txn = id;
+    out.resolved_count = in.u32();
+  }
   in.finish();
   return out;
 }
@@ -1058,32 +1074,63 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   // After a commit: one notice per register it altered, to each replica of its set that asks for
   // the space's notices, this node included. Never retried, never waited on.
   void notify(const std::string& space, Slot slot, const Attempt& committed) {
-    if (committed.prepare().to || committed.read_only() || committed.declined_change() || !adverts) return;
+    if (committed.prepare().to || !adverts) return;
     const auto& names = committed.prepare().names;
     const auto& changed_at = committed.changed_at();
     const auto& previous = committed.previous_changed_at();
     if (names.empty() || changed_at.size() != names.size() || previous.size() != names.size()) return;
-    std::vector<identity::NodeId> asking;
+    const auto& adopted = committed.adopted();
+    const auto adopted_at = [&adopted](size_t i) { return i < adopted.size() && adopted[i]; };
+    // A read, or a decline, alters nothing, unless it chose what no notice told of.
+    const bool alters = !committed.read_only() && !committed.declined_change();
+    if (!alters && std::none_of(adopted.begin(), adopted.end(), [](uint8_t each) { return each != 0; })) return;
+    std::vector<std::pair<identity::NodeId, bool>> asking;
     for (const auto& [node, value] : adverts(Agreement::notice_advert(space)))
-      if (committed.prepare().set.contains(node)) asking.push_back(node);
+      if (committed.prepare().set.contains(node)) asking.emplace_back(node, !value.empty() && value[0] >= notice_advert_fields);
     if (asking.empty()) return;
     const auto bound = notice_inline.load(std::memory_order_relaxed);
     const auto values = committed.is_deltas() ? std::vector<std::optional<Bytes>>{} : committed.values();
+    // Each name whose base held a transaction's intent that this commit took away: that transaction.
+    const auto& intents = committed.base_intents();
+    std::vector<std::optional<TxnId>> resolves(names.size());
+    std::map<TxnId, uint32_t> counts;
+    for (size_t i = 0; i < names.size() && i < intents.size() && i < values.size(); ++i) {
+      if (intents[i].empty()) continue;
+      TxnId id;
+      std::copy(intents[i].begin(), intents[i].end(), id.bytes.begin());
+      // Still locked by it, or by a lock this build cannot read: not resolved here.
+      if (values[i] && is_intent(*values[i])) try {
+          if (const auto still = decode_intent(*values[i]); !still || still->id == id) continue;
+        } catch (const std::runtime_error&) {
+          continue;
+        }
+      resolves[i] = id;
+      ++counts[id];
+    }
     for (size_t i = 0; i < names.size(); ++i) {
       // A transaction's record is Dannan's own.
-      if (changed_at[i] == previous[i] || is_reserved(names[i])) continue;
+      const bool orphan = adopted_at(i);
+      if ((changed_at[i] == previous[i] && !orphan) || is_reserved(names[i])) continue;
+      if (!alters && !orphan) continue;
       Notice notice;
       notice.space = space;
       notice.slot = slot;
       notice.name = names[i];
       notice.version = version_of(changed_at[i]);
-      if (!previous[i].zero()) notice.previous = version_of(previous[i]);
+      if (!previous[i].zero() && !orphan) notice.previous = version_of(previous[i]);
       if (i < values.size()) {
         notice.deleted = !values[i];
         if (values[i] && values[i]->size() <= bound) notice.value = values[i];
       }
-      const auto payload = encode_notice(notice);
-      for (const auto& node : asking) send(node, net::message::agree_notice, payload, tuning.notice_wait, [](std::optional<net::Bytes>, Unanswered) {});
+      const auto plain = encode_notice(notice);
+      std::optional<net::Bytes> with;
+      if (resolves[i]) {
+        notice.resolved_txn = resolves[i];
+        notice.resolved_count = counts[*resolves[i]];
+        with = encode_notice(notice);
+      }
+      for (const auto& [node, fields] : asking)
+        send(node, net::message::agree_notice, with && fields ? *with : plain, tuning.notice_wait, [](std::optional<net::Bytes>, Unanswered) {});
     }
   }
 
@@ -1164,7 +1211,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   void advertise_notices(const std::string& space, bool on) {
     contract::Lock lock(publishing);
     if (!may_publish || !publish) return;
-    publish(Agreement::notice_advert(space), on ? std::optional<net::Bytes>(net::Bytes{1}) : std::nullopt);
+    publish(Agreement::notice_advert(space), on ? std::optional<net::Bytes>(net::Bytes{notice_advert_fields}) : std::nullopt);
   }
 
   // What this node's acceptors of `space` do, in its advert while it serves the space: they check guards,

@@ -428,6 +428,22 @@ Attempt Attempt::transfer(ReplicaSet from, ReplicaSet to, Slot slot, Ballot ball
   return out;
 }
 
+namespace {
+// Each value's transaction id where it is a readable intent, empty bytes otherwise.
+std::vector<Bytes> intent_ids(std::span<const std::optional<Bytes>> values) {
+  std::vector<Bytes> out(values.size());
+  for (size_t i = 0; i < values.size(); ++i) {
+    if (!values[i] || !is_intent(*values[i])) continue;
+    try {
+      if (const auto intent = decode_intent(*values[i])) out[i].assign(intent->id.bytes.begin(), intent->id.bytes.end());
+    } catch (const std::runtime_error&) {
+      // A later build's lock: not one this build resolves.
+    }
+  }
+  return out;
+}
+}  // namespace
+
 Attempt Attempt::fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name> names, Change change, Ballot last,
                       const std::vector<std::optional<Bytes>>& values, const std::vector<Ballot>& changed_at,
                       const std::vector<std::vector<Ballot>>& ancestry) {
@@ -435,6 +451,7 @@ Attempt Attempt::fast(ReplicaSet set, Slot slot, Ballot ballot, std::vector<Name
   if (values.size() != names.size() || changed_at.size() != names.size()) throw std::invalid_argument("the fast path's last values name a different count");
   Attempt out(std::move(set), slot, ballot, std::move(names), std::move(change), {}, ReplicaSet{});
   out._previous = changed_at;
+  out._base_intents = intent_ids(values);
   auto changed = out._change(values);
   // Declined: the same values go back unchanged, an identity change, so the decline is a read.
   if (changed.decline) {
@@ -815,6 +832,17 @@ std::optional<Accept> Attempt::gather() {
   _bases.clear();
   for (const auto& answers : _per_name)
     _bases.push_back(*std::max_element(answers.begin(), answers.end(), [](const NameState& a, const NameState& b) { return a.accepted < b.accepted; }));
+  // Each base whose last change too few of the set hold for it to be known committed: adopted.
+  _adopted.assign(count, 0);
+  if (!_prepare.to)
+    for (size_t i = 0; i < count; ++i) {
+      const auto& at = _bases[i].changed_at;
+      if (at.zero()) continue;
+      size_t holding = 0;
+      for (size_t a = 0; a < _per_name[i].size(); ++a)
+        if (_per_name[i][a].changed_at == at && _prepare.set.contains(_from[i][a])) ++holding;
+      _adopted[i] = holding < _prepare.set.majority() ? 1 : 0;
+    }
   // Value-less: a base that holds a value is fetched, by its ballot, from a promiser that
   // answered holding exactly that ballot. One that holds none (never written, or a
   // tombstone) needs nothing.
@@ -902,6 +930,7 @@ std::optional<Accept> Attempt::change_bases(std::vector<std::optional<Bytes>> cu
   const auto& bases = _bases;
   _previous.clear();
   for (const auto& base : bases) _previous.push_back(base.changed_at);
+  _base_intents = intent_ids(current);
   // An earlier accept of this change is in every base (its ancestry says so, whoever built on
   // it since): the change is already in the values, which are committed as they are (reduced,
   // with an owner's reduction), with that attempt's result.
