@@ -41,6 +41,8 @@ set(DANNAN_DOC_HEADERS
   encoding/zlib.h
   http/client.h
   http/fields.h
+  http/caching.h
+  http/conditional.h
   http/forms.h
   http/representation.h
   http/requester.h

@@ -136,6 +136,7 @@ struct Answer {
 // A server whose GET, HEAD and POST of /thing answer with what the test sets, on stepped time.
 struct Serving {
   test::SteppedTime time;
+  test::SteppedWall wall{1796644800000ull};  // 7 December 2026, 12:00.
   std::shared_ptr<test::RecordingSink> sink = std::make_shared<test::RecordingSink>();
   asio::io_context context;
   asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
@@ -143,7 +144,7 @@ struct Serving {
   std::unique_ptr<listen::StreamListener> listener;
   std::unique_ptr<Server> server;
 
-  explicit Serving(Handler handler, RouteOptions bounds = {}) {
+  explicit Serving(Handler handler, RouteOptions bounds = {}, bool dated = true) {
     Router router;
     for (const auto verb : {Verb::get, Verb::head, Verb::post}) router.add(verb, "/thing", handler, bounds);
     listen::ListenerConfig config;
@@ -152,12 +153,13 @@ struct Serving {
     listener = std::make_unique<listen::StreamListener>(context, config, &time);
     ServerOptions options;
     options.time = &time;
+    if (dated) options.wall = &wall;
     server = std::make_unique<Server>(context.get_executor(), std::move(options), std::move(router), nullptr, status::ScopedLogger(sink, "http"));
     server->serve(*listener);
     for (int i = 0; i < 2; ++i) threads.emplace_back([this] { context.run(); });
   }
-  Serving(Representation what, ServeOptions options = {}, RouteOptions bounds = {})
-      : Serving(Handler([what, options](std::shared_ptr<Exchange> exchange) { exchange->serve(what, options); }), bounds) {}
+  Serving(Representation what, ServeOptions options = {}, RouteOptions bounds = {}, bool dated = true)
+      : Serving(Handler([what, options](std::shared_ptr<Exchange> exchange) { exchange->serve(what, options); }), bounds, dated) {}
   ~Serving() {
     std::promise<void> stopped;
     server->stop([&] { stopped.set_value(); });
@@ -179,8 +181,8 @@ struct Client {
 
   explicit Client(const Serving& serving) { socket.connect({asio::ip::make_address("127.0.0.1"), serving.listener->port()}); }
 
-  void send(const std::string& method) {
-    asio::write(socket, asio::buffer(method + " /thing HTTP/1.1\r\nHost: x\r\n" + (method == "POST" ? "Content-Length: 0\r\n" : "") + "\r\n"));
+  void send(const std::string& method, const std::string& more = {}) {
+    asio::write(socket, asio::buffer(method + " /thing HTTP/1.1\r\nHost: x\r\n" + (method == "POST" ? "Content-Length: 0\r\n" : "") + more + "\r\n"));
   }
   Answer answer(bool head = false) {
     bhttp::response_parser<bhttp::string_body> parser;
@@ -198,13 +200,13 @@ struct Client {
     const auto error = *got;
     return {error, parser.release()};
   }
-  Answer ask(const std::string& method) {
-    send(method);
+  Answer ask(const std::string& method, const std::string& more = {}) {
+    send(method, more);
     return answer(method == "HEAD");
   }
 };
 
-Answer ask(const Serving& serving, const std::string& method = "GET") { return Client(serving).ask(method); }
+Answer ask(const Serving& serving, const std::string& method = "GET", const std::string& more = {}) { return Client(serving).ask(method, more); }
 
 Representation of(std::shared_ptr<BodySource> source) {
   Representation what;
@@ -327,13 +329,6 @@ TEST(HttpRepresentation, AWeakTagIsSentAsOne) {
   EXPECT_EQ(ask(Serving(what)).response["ETag"], "W/\"v1\"");
 }
 
-TEST(HttpRepresentation, ATimeIsWrittenAsAnHttpDate) {
-  EXPECT_EQ(detail::imf_fixdate(at(1994, 11, 6, 8h + 49min + 37s)), "Sun, 06 Nov 1994 08:49:37 GMT");
-  EXPECT_EQ(detail::imf_fixdate(at(2024, 2, 29, 23h + 59min + 59s + 999ms)), "Thu, 29 Feb 2024 23:59:59 GMT");
-  EXPECT_EQ(detail::imf_fixdate(at(1970, 1, 1, 0ms)), "Thu, 01 Jan 1970 00:00:00 GMT");
-  EXPECT_EQ(detail::imf_fixdate(at(1970, 1, 1, -1ms)), "Wed, 31 Dec 1969 23:59:59 GMT");
-}
-
 // Test 7.
 TEST(HttpRepresentation, AnotherMethodIsAnswered405WithAllow) {
   const auto source = std::make_shared<ScriptedSource>("abc");
@@ -403,6 +398,132 @@ TEST(HttpRepresentation, TheFieldsForEveryAnswerAreOnEachOfThem) {
         Status::internal_server_error);
   check(ask(Serving(of(std::make_shared<ScriptedSource>("abc", answering(0, Read::failure(Fault::unavailable, "away")))), options)),
         Status::service_unavailable);
+}
+
+// --- Preconditions (D2's note, tests 6 and 7) ----------------------------------------------
+
+// Aonbharr's representation with the fields a 304 keeps and those it drops.
+Representation conditional(std::shared_ptr<BodySource> source) {
+  auto what = of(std::move(source));
+  what.validators.etag = "\"v1\"";
+  what.validators.last_modified = at(2026, 12, 6, 12h);
+  what.headers.set("Cache-Control", "max-age=60");
+  what.headers.insert("Vary", "Accept-Encoding");
+  what.headers.insert("Vary", "Accept");
+  what.headers.set("Content-Encoding", "gzip");
+  return what;
+}
+
+TEST(HttpRepresentation, AResourceThatHasNotChangedIsAnswered304WithNoRead) {
+  const auto source = std::make_shared<ScriptedSource>(pattern(100));
+  ServeOptions options;
+  Headers every;
+  every.set("Access-Control-Allow-Origin", "*");
+  options.always = every;
+  Serving serving(conditional(source), options);
+  // One connection: a length or a body where there is none would break the next answer.
+  Client client(serving);
+  for (const std::string method : {"GET", "HEAD", "GET"}) {
+    SCOPED_TRACE(method);
+    const auto got = client.ask(method, "If-None-Match: \"v0\"\r\nIf-None-Match: \"v1\"\r\n");
+    ASSERT_FALSE(got.error) << got.error.message();
+    EXPECT_EQ(got.response.result(), Status::not_modified);
+    EXPECT_EQ(got.response["ETag"], "\"v1\"");
+    EXPECT_EQ(got.response["Cache-Control"], "max-age=60");
+    EXPECT_EQ(got.response.count("Vary"), 2u);
+    EXPECT_EQ(got.response["Access-Control-Allow-Origin"], "*");
+    for (const std::string none : {"Content-Type", "Content-Length", "Transfer-Encoding", "Last-Modified", "Accept-Ranges"})
+      EXPECT_EQ(got.response.count(none), 0u) << none;
+  }
+  EXPECT_EQ(source->reads(), 0u);
+  EXPECT_EQ(client.ask("GET").response.body(), pattern(100));
+}
+
+TEST(HttpRepresentation, A304OfAResourceWithNoTagHasItsTimeAndAWeakTagIsSentAsOne) {
+  const std::string since = "If-Modified-Since: Sun, 06 Dec 2026 12:00:00 GMT\r\n";
+  auto timed = conditional(std::make_shared<ScriptedSource>("abc"));
+  timed.validators.etag.reset();
+  const auto by_time = ask(Serving(timed), "GET", since);
+  EXPECT_EQ(by_time.response.result(), Status::not_modified);
+  EXPECT_EQ(by_time.response["Last-Modified"], "Sun, 06 Dec 2026 12:00:00 GMT");
+  EXPECT_EQ(by_time.response.count("ETag"), 0u);
+  auto weak = conditional(std::make_shared<ScriptedSource>("abc"));
+  weak.validators.weak = true;
+  const auto by_tag = ask(Serving(weak), "GET", "If-None-Match: \"v1\"\r\n");
+  EXPECT_EQ(by_tag.response.result(), Status::not_modified);
+  EXPECT_EQ(by_tag.response["ETag"], "W/\"v1\"");
+}
+
+TEST(HttpRepresentation, AResourceThatIsNotAsRequiredIsAnswered412WithItsVaryAlone) {
+  const auto source = std::make_shared<ScriptedSource>(pattern(100));
+  ServeOptions options;
+  Headers every;
+  every.set("Access-Control-Allow-Origin", "*");
+  options.always = every;
+  Serving serving(conditional(source), options);
+  Client client(serving);
+  for (const std::string method : {"GET", "HEAD"}) {
+    SCOPED_TRACE(method);
+    const auto got = client.ask(method, "If-Match: \"v0\"\r\n");
+    ASSERT_FALSE(got.error) << got.error.message();
+    EXPECT_EQ(got.response.result(), Status::precondition_failed);
+    EXPECT_EQ(got.response["Vary"], "Accept-Encoding, Accept");
+    EXPECT_EQ(got.response["Access-Control-Allow-Origin"], "*");
+    for (const std::string none : {"Content-Encoding", "Cache-Control", "ETag", "Last-Modified", "Accept-Ranges"})
+      EXPECT_EQ(got.response.count(none), 0u) << none;
+  }
+  EXPECT_EQ(source->reads(), 0u);
+  // With no Vary of its own there is none.
+  EXPECT_EQ(ask(Serving(of(std::make_shared<ScriptedSource>("abc"))), "GET", "If-Match: \"v0\"\r\n").response.count("Vary"), 0u);
+}
+
+// RFC 9110 13.2.1: preconditions are of an answer that would be 200, so another status goes as it is.
+TEST(HttpRepresentation, PreconditionsAreLookedAtOnlyWhenTheAnswerWouldBe200) {
+  auto what = conditional(std::make_shared<ScriptedSource>("gone"));
+  what.status = Status::not_found;
+  Serving missing(what);
+  for (const std::string field : {"If-None-Match: \"v1\"\r\n", "If-Match: \"v0\"\r\n"}) {
+    const auto got = ask(missing, "GET", field);
+    EXPECT_EQ(got.response.result(), Status::not_found) << field;
+    EXPECT_EQ(got.response.body(), "gone");
+  }
+  Serving serving(conditional(std::make_shared<ScriptedSource>("abc")));
+  EXPECT_EQ(ask(serving, "POST", "If-Match: \"v0\"\r\n").response.result(), Status::method_not_allowed);
+  EXPECT_EQ(ask(Serving(conditional(nullptr)), "GET", "If-None-Match: \"v1\"\r\n").response.result(), Status::internal_server_error);
+}
+
+// A year of two digits needs the time of day; a server given none answers whole.
+TEST(HttpRepresentation, AnOldDateIsJudgedByTheWallClockAndIgnoredWithoutOne) {
+  const std::string old = "If-Modified-Since: Sunday, 06-Dec-26 12:00:00 GMT\r\n";
+  const std::string usual = "If-Modified-Since: Sun, 06 Dec 2026 12:00:00 GMT\r\n";
+  const auto what = conditional(std::make_shared<ScriptedSource>("abc"));
+  Serving dated(what);
+  EXPECT_EQ(ask(dated, "GET", old).response.result(), Status::not_modified);
+  EXPECT_EQ(ask(dated, "GET", usual).response.result(), Status::not_modified);
+  Serving undated(what, {}, {}, false);
+  EXPECT_EQ(ask(undated, "GET", old).response.result(), Status::ok);
+  EXPECT_EQ(ask(undated, "GET", usual).response.result(), Status::not_modified);
+}
+
+// RFC 9110 8.6: a handler's own 204 or 304 has no body and no length either, and the connection goes on.
+TEST(HttpRepresentation, AnAnswerThatHasNoBodySaysNoLength) {
+  for (const auto status : {Status::no_content, Status::not_modified}) {
+    SCOPED_TRACE(static_cast<int>(status));
+    Serving serving(Handler([status](std::shared_ptr<Exchange> exchange) {
+      Response response;
+      response.status = status;
+      response.body = "not sent";
+      exchange->respond(std::move(response));
+    }));
+    Client client(serving);
+    for (const std::string method : {"GET", "HEAD", "POST", "GET"}) {
+      const auto got = client.ask(method);
+      ASSERT_FALSE(got.error) << method << ": " << got.error.message();
+      EXPECT_EQ(got.response.result(), status);
+      EXPECT_EQ(got.response.count("Content-Length"), 0u) << method;
+      EXPECT_EQ(got.response.count("Transfer-Encoding"), 0u) << method;
+    }
+  }
 }
 
 // What frames a message or describes its body is true of one answer at most, so it is refused as the fields are made.

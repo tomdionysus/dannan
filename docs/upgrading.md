@@ -103,6 +103,11 @@ that.
   `http::BodySource` (`http::FileSource` for an open file), with their type, ETag and time. Nothing need change to take the
   release; a handler that streamed a file with `begin`, `write` and `end` may use it instead. `ServeOptions::always` is for fields such as CORS and Vary on
   every answer; Content-Length, Content-Type, Content-Encoding, Connection and their like throw `std::invalid_argument`.
+- `http::Exchange::serve()` evaluates a request's preconditions itself, so a handler moved onto it drops its own If-None-Match. One that
+  answers otherwise, or changes a resource (a PUT, a DELETE), calls `http::evaluate()` with the resource's validators as they are now; the check and
+  the change must be one step in the store, or another writer may come between them.
+- `http::ServerOptions::wall` is optional. Give the root's `contract::SystemWallClock` to have dates in the old two-digit form judged.
+- A 204 or a 304 no longer carries `Content-Length: 0`.
 - `http::StaticSiteOptions` gains `blocking`, the executor a streamed file's pieces are read on; unset, they are read on
   the server's own, as before. Its answers now carry `Accept-Ranges: bytes`. The extra fields given to `answer()` are
   `http::AnswerFields` (a `Headers` still converts), so one that frames the message or describes its body throws.
