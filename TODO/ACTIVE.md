@@ -46,30 +46,26 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Progress frames: done** (36488cac; COMPLETED.md, the hosted TSan result among it).
   2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions),
-     `feature/too-large` (worktree build/wt-toolarge; develop merged in, its code unchanged by that): code, tests, CHANGELOG,
-     docs/running.md and docs/upgrading.md written; its first build and filtered run started at 19:19Z on 2026-12-15
-     (build/toolarge-run.log). Left: mend what that shows; two red checks, building since 19:24Z on a second build machine, claim `red`
-     (build/red-toolarge-b.log, then build/red-toolarge-a.log; trees build/red/a and build/red/b, mine to delete after): develop's
-     code with this branch's sim_nodes_test.cpp, where AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce must fail, and this
-     branch without the check in `send_accept`, where the TooLarge tests of the bound must; then the gate and
-     the squash (LLMS.yaml written, `ci.sh check` 0).
+     `feature/too-large` (worktree build/wt-toolarge): code, tests, CHANGELOG, docs/running.md, docs/upgrading.md and LLMS.yaml
+     written. First run, 2026-12-15 (build/toolarge-run.log): it builds, 113 tests pass, two fail, both of a transfer by a node
+     the sessions' bound holds back. `TooLarge.AMoveOneJoiningNodeCannotBeSentIsMadeByTheOthers` names a mover in neither set,
+     which the acceptors refuse: the test's fault. `TooLarge.AMoveItsJoiningNodesCannotBeSentIsBegunNowhere` ends in two attempts
+     where it expects one; why is not yet proven. Red check b (no check in `send_accept`): the accept's test fails as it must; the
+     two transfer tests prove nothing until they pass. Red check a (develop's code with this branch's sim_nodes_test.cpp:
+     AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce must fail) is building (build/red-toolarge-a.log; claim `red`; trees
+     build/red/a and build/red/b, to delete after). Left: mend those two tests, red check b again for them, then develop merged
+     in, the gate and the squash.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
-     The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
-     3c835a72), LLMS.yaml written, `ci.sh check` 0. Guards across slots: all eight `GuardedSlots` tests are red as they must be and
-     the ten existing guard tests green (2026-12-15, build/slots-red.log). The code is
-     written (add37612, 2026-12-15), in the agreement and the facade, with the guide and CHANGELOG; its first build and run
-     started at 19:20Z (build/guards-run.log; each branch now builds in a remote tree of its own). `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` is expected to stay red
-     until the intent's changed_at is written. The tests of what may
-     come between the checks and the commit are written (b6a1f771) and came after that build: a guard changed, a snapshot read, both,
-     a floor above the clock or at the largest stamp, a guarded slot moved, one out of reach, no stamp, an empty part.
-     Develop is merged in (813b36e7, pushed; `ci.sh check` 0 there; not compiled since). The tests of case d
-     (ThousandsOfGuardsInManySlotsAreCheckedAndNeverInTheRecord) and of the bound's error
-     (MoreGuardsThanASlotMayHaveAreRefusedByTheCall) are written, not compiled, as are those of the forget floor
-     (GuardedForgotten.*) and OfTwoInOneSlotThatGuardEachOthersWritesExactlyOneCommits (87ee463b); the guide has the bound. Next: what the first run shows; a build of the
-     merged tip, with the bound's test seen red; then the bound's code (beside the duplicate-guard checks in `guarded_on` and
-     `transact_on`); then the forget floor, then the intent's changed_at with the rest of its tests (section 5a lists them; they need the new field
-     to compile); then broken copies for the race tests, the guide on both, and the gate.
+     The floor is done: 234 tests green, all ten broken copies turn a test red, LLMS.yaml written, `ci.sh check` 0. Guards across
+     slots: the code (add37612), guide and CHANGELOG are written; the first run passed, 131 tests (2026-12-15, build/guards-run.log),
+     from before the race tests and the merge of develop. In it `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits`
+     passed without the mend: the order of messages chanced to favour it, so it proved nothing. Both tests of two transactions that
+     guard each other now hold every message until both have locked. The merged tip with those and the tests of the bound, the forget
+     floor (`GuardedForgotten.*`) and the race is building (build/guards-red.log, claim `guards`); the bound's, the forget floor's and
+     the mutual guard's must be red. Next: the bound's code (beside the duplicate-guard checks in `guarded_on` and `transact_on`);
+     the forget floor; the intent's changed_at with the rest of its tests (section 5a lists them; they need the new field to
+     compile); broken copies for the race tests, the guide on both, and the gate.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
