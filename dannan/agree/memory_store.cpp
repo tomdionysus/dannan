@@ -52,6 +52,27 @@ void MemoryStore::load(Slot slot, std::span<const Name> names, bool every, bool 
   boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
 }
 
+void MemoryStore::value(Slot slot, const Name& name, const Ballot& ballot, const std::optional<Bytes>& since, uint64_t offset, uint64_t length,
+                        std::function<void(std::optional<Fetched>)> done) {
+  (void)since;
+  std::optional<Fetched> out;
+  {
+    contract::Lock lock(_mutex);
+    const auto found = _slots.find(slot);
+    if (found != _slots.end()) {
+      const auto held = found->second.names.find(key_of(name));
+      if (held != found->second.names.end() && held->second.accepted == ballot && held->second.value) {
+        const auto& value = *held->second.value;
+        const auto start = std::min<uint64_t>(offset, value.size());
+        const auto end = start + std::min<uint64_t>(length, value.size() - start);
+        out = Fetched{Bytes(value.begin() + static_cast<std::ptrdiff_t>(start), value.begin() + static_cast<std::ptrdiff_t>(end)), false, start, value.size(),
+                      held->second.summary};
+      }
+    }
+  }
+  boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+}
+
 std::optional<std::vector<AcceptorState>> MemoryStore::prepared(Slot slot, const Held& held, Kept& refusal) const {
   const auto found = _slots.find(slot);
   // Taken here, under the lock prepared() requires: the analysis does not carry it into a lambda.

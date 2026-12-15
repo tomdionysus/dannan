@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "dannan/agree/memory_store.h"
+#include "dannan/agree/wire.h"
 #include "dannan/identity/crypto.h"
 
 namespace dannan::agree {
@@ -279,14 +280,31 @@ TEST_F(MemoryStoreTest, AValueIsFetchedOnlyAtItsExactBallot) {
   MemoryStore store(io.get_executor(), true);
   keep(store, 1, held_of({{name("a"), whole(5, "x")}}));
   std::optional<std::optional<AcceptorStore::Fetched>> at, other;
-  store.value(1, name("a"), ballot(5), std::nullopt, [&](auto f) { at = f; });
-  store.value(1, name("a"), ballot(4), std::nullopt, [&](auto f) { other = f; });
+  store.value(1, name("a"), ballot(5), std::nullopt, 0, max_piece, [&](auto f) { at = f; });
+  store.value(1, name("a"), ballot(4), std::nullopt, 0, max_piece, [&](auto f) { other = f; });
   io.run();
   ASSERT_TRUE(at && *at);
   EXPECT_EQ((*at)->bytes, bytes("x"));
   EXPECT_FALSE((*at)->past);
   ASSERT_TRUE(other);
   EXPECT_FALSE(*other);
+}
+
+// A fetch's piece is answered as the range asked for, nothing else of the value copied (0.16.0).
+TEST_F(MemoryStoreTest, AFetchIsAnsweredWithTheRangeAskedFor) {
+  MemoryStore store(io.get_executor(), true);
+  keep(store, 1, held_of({{name("a"), whole(5, "0123456789")}}));
+  std::optional<std::optional<AcceptorStore::Fetched>> middle, end;
+  store.value(1, name("a"), ballot(5), std::nullopt, 3, 4, [&](auto f) { middle = f; });
+  store.value(1, name("a"), ballot(5), std::nullopt, 8, 4, [&](auto f) { end = f; });
+  io.run();
+  ASSERT_TRUE(middle && *middle);
+  EXPECT_EQ((*middle)->bytes, bytes("3456"));
+  EXPECT_EQ((*middle)->offset, 3u);
+  EXPECT_EQ((*middle)->total, std::optional<uint64_t>(10));
+  ASSERT_TRUE(end && *end);
+  EXPECT_EQ((*end)->bytes, bytes("89"));
+  EXPECT_EQ((*end)->offset, 8u);
 }
 
 TEST_F(MemoryStoreTest, AStateNeverHeldIsNone) {
