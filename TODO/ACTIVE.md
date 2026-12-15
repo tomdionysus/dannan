@@ -45,8 +45,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **ClassWaits FIFO**, `feature/class-waits-fifo` (worktree build/wt-develop; code e7ffc85a; Decisions 2026-12-15): its
-     full gate has compiled and its tests are running (build/gate-fifo.log, claim `gate-c`). The filter run (39/39) and both red trees were as they
-     should be. Then: squash onto develop, COMPLETED.md, and the develop id and counts to the coordinating session, who
+     full gate did not pass (build/gate-fifo.log): build 0, docs 0, 2345 tests passed and 1 failed,
+     `LevelZero.AnEndHeldByItsWindowWithWindowsStillToReadEndsWithinTheBound` (reach_paths_test.cpp:1006). In 20 s the
+     relay saw A's chunks only as far as 90, not the 95 the window allows. Cause not yet known; this branch changes who
+     waits for memory, so it is a suspect. Nothing lands until the cause is found. The filter run (39/39) and both red trees were as they
+     should be. Then: the cause, a gate that passes, the squash onto develop, COMPLETED.md, and the develop id and counts to the coordinating session, who
      relays them to Dagda (it drops OrderedWaits at its 0.16 repin).
      **Option A progress frames**, `feature/progress-frames` (worktree build/wt-progress, 1a4e9f50): all the code, docs and
      tests are written, `answer_work` gone; `net::Progress` is in net/progress.h, so a store includes no session.
