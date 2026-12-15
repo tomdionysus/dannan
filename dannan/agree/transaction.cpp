@@ -18,7 +18,9 @@ namespace {
 
 // An intent's mark, then its format.
 constexpr std::array<uint8_t, 5> intent_mark{0xFF, 'D', 'N', 'T', 'I'};
+// Format 2 adds what the intent was laid over.
 constexpr uint8_t intent_format = 1;
+constexpr uint8_t intent_format_based = 2;
 constexpr uint8_t record_format = 1;
 constexpr std::array<uint8_t, 13> prefix{0xFF, 0x00, 'd', 'a', 'n', 'n', 'a', 'n', '.', 't', 'x', 'n', '/'};
 
@@ -53,9 +55,14 @@ uint64_t TxnId::stamp() const noexcept {
 Bytes encode_intent(const Intent& intent) {
   net::Writer out;
   out.raw(intent_mark);
-  out.u8(intent_format);
+  out.u8(intent.base ? intent_format_based : intent_format);
   out.fixed(intent.id.bytes);
   out.u32(intent.record_slot);
+  if (intent.base) {
+    out.u64(intent.base->counter);
+    out.fixed(intent.base->node.bytes);
+    out.fixed(intent.base->epoch.bytes);
+  }
   put_optional(out, intent.kept);
   return out.take();
 }
@@ -68,11 +75,19 @@ std::optional<Intent> decode_intent(std::span<const uint8_t> bytes) {
   if (!is_intent(bytes)) return std::nullopt;
   try {
     net::Reader in(bytes.subspan(intent_mark.size()));
-    if (in.u8() != intent_format) throw std::runtime_error("a transaction's intent in a format this build does not know");
+    const auto format = in.u8();
+    if (format != intent_format && format != intent_format_based) throw std::runtime_error("a transaction's intent in a format this build does not know");
     Intent out;
     out.id.bytes = in.fixed<40>();
     out.record_slot = in.u32();
     if (out.record_slot >= max_slots) throw std::runtime_error("a transaction's intent whose record is in a slot past the largest table");
+    if (format == intent_format_based) {
+      Ballot base;
+      base.counter = in.u64();
+      base.node.bytes = in.fixed<16>();
+      base.epoch.bytes = in.fixed<16>();
+      out.base = base;
+    }
     out.kept = get_optional(in);
     in.finish();
     return out;

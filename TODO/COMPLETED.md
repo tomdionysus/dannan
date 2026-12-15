@@ -4,6 +4,41 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## A body source, preconditions and ranges (Aonbharr's D3, D2 and D1), in 0.16.0 (2026-12-15)
+
+Three squashes onto develop, stacked: 62ae107e from feature/body-source, fe15cfb2 from feature/conditionals, 63034a80 from
+feature/ranges. Nothing else landed on develop outside TODO after they were merged with it, so each gated tip is what landed.
+
+- D3: `http::Exchange::serve(Representation, ServeOptions)` answers from an `http::BodySource` a piece at a time; `http::FileSource`;
+  `ServeOptions::always`, with the fields that frame or describe a body refused; `http::StaticSite` answers through it. Red checks: 35 of 35
+  broken copies. Gate on a build machine, at 88a33219: build 0, dannan_tests 2481/2481, docs 0.
+- D2: `http::evaluate()`, the three date forms, `ServerOptions::wall`, `http::CacheControl`, `add_vary()`, `set_age()`. Mended: a 204 or a 304
+  carried a Content-Length. Red checks: 41 of 41. Gate at 64e73893: build 0, dannan_tests 2507/2507, docs 1 (ten members without
+  comments); at 9c24fff4, which adds comments alone, docs 0.
+- D1: 206, `multipart/byteranges`, 416 and If-Range; `http::parse_ranges()`; `ServeOptions::most_ranges`; `ServerOptions::entropy`, without which
+  several ranges are answered whole. Red checks: 43 of 43. Gate at ce764476: build 0, dannan_tests 2530/2530, docs 1 (members without
+  comments); at be026968, which adds comments alone, docs 0.
+
+Docs: CHANGELOG, LLMS.yaml, guide/index.md, upgrading.md. ci.sh check 0 on each.
+
+## Guards across several slots, the stamp floor and the forget floor, in 0.16.0 (2026-12-15)
+
+One squash onto develop, df8e2ae1, from feature/multi-slot-guards. A transaction may guard names in any slots. With every guard in the
+first part, the commit keeps its one round; otherwise every guard is checked in a round before it. Each acceptor keeps two floors
+in a slot's record, which only rise: `SlotState::stamp_floor`, above which a later commit in the slot is stamped, and
+`SlotState::forget_floor`, the highest `changed_at` of a name forgotten there, so a name written and forgotten is told from one never written.
+A store says it keeps both by `AcceptorStore::keeps_stamp_floor()` (default: no), and `Agreement::stamps_advert()` is published only then.
+An intent records the version it was laid over (format 2), so of two transactions that guard each other's writes one commits. The
+adverts are read through `Core::published` and `Core::capable` alone, which read nothing once the Agreement has gone. Docs:
+CHANGELOG, LLMS.yaml, guide/transactions.md, upgrading.md.
+
+Red checks: the stamp floor's ten broken copies and the 24 of the guards and the forget floor, each failing a test. Tests rewritten for the new
+rules, none deleted: AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused, now AGuardNamingOneOfItsPartsNamesOrAnotherGuardsIsRefused;
+AGuardInAnotherSlotOrOnTheNameIsRefused, now AChangesGuardInAnotherSlotOrAnyOnItsNameIsRefused; and Snapshots.ACommitIsAboveWhatItsFunctionReadAfter,
+which keeps every assertion and gains one. The first gate failed (dannan_tests 139), at a retry that read its node's roster after the node
+had gone: Agreement.ATransferTriedAgainAfterItsAgreementHasGoneReadsNoAdverts fails without the mend. Gate on a build machine, at 2e7c2753:
+build 0, dannan_tests 2448/2448, docs 0; ci.sh check 0. What landed differs from that only by 87bf0870, one node test and a comment.
+
 ## The whole-bounds hook told before the client sees the end, in 0.16.0 (2026-12-15)
 
 One squash onto develop, 7ff06678, from feature/cut-counted. `RouteOptions::total_passed` was told after the connection was cut, so a

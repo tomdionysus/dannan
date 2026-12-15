@@ -40,7 +40,7 @@ Bytes bytes(std::string_view text) { return Bytes(text.begin(), text.end()); }
 // An intent in a format a later build writes: the byte after the five of the mark.
 Bytes later_intent() {
   auto out = encode_intent(Intent{TxnId::of(5, node(9), node(9)), 3, bytes("2")});
-  out.at(5) = 2;
+  out.at(5) = 3;
   return out;
 }
 
@@ -82,6 +82,31 @@ TEST(Intents, RoundTripAndAreToldFromAnyOtherValue) {
   EXPECT_TRUE(decode_intent(past));
   past = encode_intent(Intent{TxnId{}, max_slots, std::nullopt});
   EXPECT_THROW(decode_intent(past), std::runtime_error);
+}
+
+// What the name's changed_at was when the lock was laid, for a guard on it: format 2. Without it the intent is
+// format 1 to the byte, which a 0.15 node reads.
+TEST(Intents, CarryWhatTheyWereLaidOverInAFormatOfItsOwn) {
+  Intent plain{TxnId::of(7, node(1), node(2)), 12, bytes("before")};
+  EXPECT_EQ(encode_intent(plain).at(5), 1);
+  EXPECT_FALSE(decode_intent(encode_intent(plain))->base);
+  auto based = plain;
+  based.base = Ballot{9, node(3), node(4)};
+  const auto written = encode_intent(based);
+  EXPECT_EQ(written.at(5), 2);
+  EXPECT_EQ(decode_intent(written), based);
+  EXPECT_NE(decode_intent(written), plain);
+  // Laid over a name never written: known, and zero.
+  based.base = Ballot{};
+  based.kept.reset();
+  EXPECT_EQ(encode_intent(based).at(5), 2);
+  EXPECT_EQ(decode_intent(encode_intent(based)), based);
+  auto truncated = written;
+  truncated.pop_back();
+  EXPECT_THROW(decode_intent(truncated), std::runtime_error);
+  auto longer = written;
+  longer.push_back(0);
+  EXPECT_THROW(decode_intent(longer), std::runtime_error);
 }
 
 TEST(TxnRecords, RoundTripInEveryState) {
@@ -1614,13 +1639,18 @@ TEST(Snapshots, ACommitIsAboveWhatItsFunctionReadAfter) {
       return made;
     };
   };
-  const auto [above, first] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5'000'000));
-  EXPECT_TRUE(above.committed) << above.why;
-  EXPECT_GT(above.commit_stamp, 5'000'000u);
   // One already behind its clock costs nothing.
-  const auto [now, second] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5));
+  const auto [now, first] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5));
   EXPECT_TRUE(now.committed) << now.why;
   EXPECT_LE(now.commit_stamp, t.clock);
+  const auto [above, second] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5'000'000));
+  EXPECT_TRUE(above.committed) << above.why;
+  EXPECT_GT(above.commit_stamp, 5'000'000u);
+  // And the next on the same names is above that one, though its own clock is behind it and it names no such stamp.
+  const auto [later, next] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(5));
+  EXPECT_TRUE(later.committed) << later.why;
+  EXPECT_LT(t.clock, above.commit_stamp);
+  EXPECT_GT(later.commit_stamp, above.commit_stamp);
   const auto [never, third] = t.run({t.part(0, {bytes("a")}), t.part(1, {bytes("b")})}, written(~0ull));
   EXPECT_FALSE(never.committed);
   EXPECT_FALSE(never.unknown);
