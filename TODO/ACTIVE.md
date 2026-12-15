@@ -45,23 +45,39 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Progress frames landed** (36488cac; COMPLETED.md). Left: read develop's hosted TSan job for its 64 MiB test.
-  2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 273998e6): proven and checked. Next:
-     merge develop in, `ci.sh check`, the full gate (build/gate-b.sh), the squash. Then **a message too large to send, told at
-     once** (under "After 0.15.0"; the maintainer, 2026-12-15): red test first.
+  2. **The standing 400 landed** (f18ff64f; COMPLETED.md). Next: **a message too large to send, told at once** (Decisions), `feature/too-large` (worktree build/wt-toolarge, on the
+     standing 400; 61af253c): code, tests, CHANGELOG, docs/running.md and docs/upgrading.md written; the first build and
+     the filtered run have cores since 19:14Z on 2026-12-15 (build/toolarge-run.log). Left: mend what that shows;
+     run AChangeLargerThanItsSessionsWillEverQueueEndsAtOnce and the AMove... tests on a copy without the check in
+     `send_accept`, where they must fail; LLMS.yaml (it names no outbound bound today); the gate; the squash.
   3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
      under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
+     The floor is done: 234 tests green, all ten broken copies turn a test red (`sent` fails both StampFloorMove tests since
+     3c835a72), LLMS.yaml written, `ci.sh check` 0. Guards across slots: all eight `GuardedSlots` tests are red as they must be and
+     the ten existing guard tests green (2026-12-15, build/slots-red.log). The code is
+     written (add37612, 2026-12-15), in the agreement and the facade, with the guide and CHANGELOG; its first build and run
+     started at 19:20Z (build/guards-run.log; each branch now builds in a remote tree of its own). `GuardedSlots.OfTwoThatGuardEachOthersWritesExactlyOneCommits` is expected to stay red
+     until the coordinating session rules. Left: what the run shows; tests for a floor raised and for a guard changed between the checks
+     and the commit, a check answered by a floor above its stamp, a slot moved under a check, guards over thousands in many
+     slots; then the guard bound and the forget floor.
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
      recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
      docs line may now be written. No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
-     offered to tell it, waiting on the coordinating session's word. Remove the worktree build/red-stamp-0150.
+     offered to tell it, waiting on the coordinating session's word.
   5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
-     guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
+     guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
+- **Waiting on the coordinating session:** who wins when two transactions guard each other's writes (the rest of 5a goes on);
+  and Mimir's answer on the dropped item (2026-12-15). Its plan for 0.3.0 rested on it since 2026-12-13, no code does: an EXEC,
+  EVAL or MSET past 120 MiB in a message or 256 MiB in all, and more than 256 parts, which FLUSHALL, FLUSHDB and SWAPDB need
+  above 256 shards though their bytes are few. `max_txn_parts` is not structural (a u32 count), but every build so far
+  refuses to decode more, so a higher one needs an advert. The maintainer was offered "only raise the count" and chose to drop
+  all of it, without being told of FLUSHALL. Mimir asks that it not go back to them before the coordinating session answers.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
@@ -89,7 +105,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   `transact_on`, forward an all-or-none list of set, clear, compare-and-set and forget, and lift the refusal that landed first.
 - **Then, in order:** the adverts (`max_advert_bytes`, as the coordinating session settled under Decisions, 2026-12-14:
   1 MiB replacing `max_adverts` and `max_advert_value`, keys 256 B, Fanout's interest bound a matching setting); capacity's rest, (iii) digest
-  names, (i) piece registers then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
+  names, then (ii), (iv); D3 ([`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), revised
   a316b26f); the 0.16.0 guide's TimeSource lesson; Mimir's "bring a ready store current" (planned for 0.16.0; nothing waits on
   it; today Mimir pages catch_up per slot after a restart); the forge's eight branches GitHub lacks (feature/audit-batch2,
   -config, -membership, -supervise, feature/buffer-pool, feature/zlib, pin-c536e4a, verify/0.11.0-batch), removed once their
@@ -108,20 +124,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - The maintainer: D12.
   - Mimir: its per-try deadline grows with the value's size (Mimir's own change).
   - No 0.16.0 tag, bump or staging without the coordinating session's fresh yes; a version only for new function or a need.
-- **Capacity's rest, the design (accepted by the coordinating session, 2026-12-13):**
-     Required in 0.16.0, accepted by the coordinating session (2026-12-13), after the listener steps and before the admin kit:
-     no bound of Dannan's reaches a dependant's users. (i) transact() takes an all-or-nothing transaction of any size: values
-     and records over cluster.agree.piece (default 4 MiB) held as content-addressed piece registers in their own slot, a
-     manifest in the register, locks batched by bytes as well as names, parts up to the slot count, unreferenced pieces swept
-     after a grace that a transaction checks before its commit point; Registers and transact() keep their signatures, no
-     store interface changes. (ii) Every bound a setting, defaulting to Redis's figure (max_value 512 MiB, a u64 length).
-     (iii) Names over the name bound mapped to a digest name by Dannan, the full name kept with the value. (iv) Fanout: topic
-     length and the interest bound as settings, payloads over the piece size sent in pieces on the data lane. Mimir's measured failure is proven
-     (the control queue bound) and its test landed. Tests at every crash point
-     (piece without manifest, manifest refused for a missing piece, crash between commit point and resolve, the sweep racing a
-     slow transaction forced with the stepped clock, repair and a move carrying pieces, a two-node 600 MB EXEC over many
-     slots). Cost: two to three weeks for (i)-(ii), about three days for (iii), four to five for (iv). Slots (8192) and
-     replicas (64) stay: they do not reach users, and are not a reason elsewhere.
+- **Capacity's rest** is 0.17.0's, less (i), which is dropped (Decisions, 2026-12-15): (ii) bounds as settings, (iii) names over
+  the name bound mapped to a digest name with the full name kept, (iv) Fanout's bounds as settings. Its full design is in git.
 
 **Standing order, every release (the maintainer, 2026-12-10, relayed by the coordinating session):
 "Before any release, LLMS.yaml MUST be updated and rationalised."** No tag, patch releases included,
@@ -808,10 +812,18 @@ once they are on apt.
     and 512 MiB values, (iii) digest names, (iv) Fanout; the rest of Aonbharr's list (D6, D8, D9, D10, D12, D13).
   - **Stay in 0.16.0:** ClassWaits FIFO; the option A progress frames; the standing 400; guards across several slots
     (Mimir is stopped on it); the forwarded data transact and names() (Manannan needs it beside founding); Lir's
-    prefix guard; transactions of any size, capacity (i) alone; D3, D2, D1, D5 and D7, for Aonbharr 0.2.0.
+    prefix guard; D3, D2, D1, D5 and D7, for Aonbharr 0.2.0.
   - **Not asked, so unchanged in 0.16.0:** small calls behind bulk on a relayed session (Dagda 0.8.6 does not mend it
     and has measured nothing; prove it here first); the clock offset's age; D11's constants; Host and the absolute form
     (waits on the maintainer); the sanitized packages (Dagda promised its own to its users).
+- **2026-12-15, what Dannan is (the maintainer):** "Rationale: Dannan is primarily a clustering orchestration technology, with
+  a useful library for systems built on it. It shouldn't be transferring large data, and it certainly shouldn't be storing it."
+  Said of a message too large to send, which is to fail at once, naming the bound. It pulls against capacity (i) to (iv)
+  and 512 MiB values, which the 2026-12-13 ruling on a dependant's limits led to.
+- **2026-12-15, capacity (i), transactions of any size, is dropped (the maintainer, asked).** Dannan never stores a value in
+  pieces. Large values go in Dagda, and a transaction commits small references to them. Nothing of it was built. Every line
+  here and in the 0.16.0 design that plans piece registers is superseded. What is left of capacity in 0.17.0's list, (ii) 512 MiB
+  values and (iv) Fanout payloads in pieces, goes back to the maintainer under the same rationale before any of it is started.
 - **2026-12-15, `answer_work` is removed before it is released** (this session, following the moved-only ruling): it
   bounded how long a held request was told, because telling did not mean moving. Now only movement is told, so a wedged
   handler is cut at its round by itself, and the bound would only cut work that does move at 60 s.
@@ -821,6 +833,26 @@ once they are on apt.
     The docs are to say that stamps may be a little higher than need be.
   - Of two transactions that guard each other's writes the older wins, and the younger is told guard_held. Reason: with
     both failing, retries could fail together for ever.
+- **2026-12-15, guards across slots: a check needs no look at the floor before its accept** (this session, from the code):
+  the check at stamp S raises the slot's floor to S and is told it; told more than S, a new S is taken and the checks are made
+  again; told S, it stands, though an acceptor tells the floor after raising it, so an S there before cannot be told from its own.
+  Reason: a guarded slot is only read here, so the one history to keep out is an earlier writer of the guard's name above S.
+  One at S is seen with this transaction or not at all. Names that are written take their floor at the lock, as before.
+- **2026-12-15, guards across slots, as written** (this session): guards on the first part alone keep the commit's own round;
+  with any elsewhere, every guard is checked in a round before it, the first part's too, so that there is one order of events
+  to reason about. Guards alone write no record, as nothing would ever need to read it. A part of guards alone is left out of the
+  record. The facade takes guards in any slots, and no names; two tests that stated the old one-slot rule were rewritten, not
+  deleted: AGuardOnAnotherPartOrOnTheFirstPartsNamesIsRefused, now AGuardNamingOneOfItsPartsNamesOrAnotherGuardsIsRefused, and
+  AGuardInAnotherSlotOrOnTheNameIsRefused, now AChangesGuardInAnotherSlotOrAnyOnItsNameIsRefused. A plain guarded change still
+  takes guards of its own slot only.
+- **2026-12-15, a message too large to send, as written** (this session, within the maintainer's ruling):
+  - The accept's size is looked at before any replica is sent it, this node's own included, against `AgreementTuning::max_send_bytes`, which
+    a node lowers to what its sessions queue. Reason: left to the session's refusal, the proposer's own acceptor has taken the
+    value by then, so the outcome is unknown where it can be a plain no.
+  - A transfer's joining nodes are looked at then too. Reason: a move the old set has taken and the new can never be sent would
+    hold up every later change of the slot.
+  - The session's refusal is still told as standing (`too_large` in `CallOutcome`). Reason: a forwarded operation, and an
+    accept sent again whole to a replica that asked, are not seen by the first check.
 - **2026-12-15, the standing 400, as written** (this session, within the ruling under "the guard bound and forgotten names"):
   - The rule is one function, `agree::refused_by`: 413, or 400 with the code `invalid_request`. Every other refusal is of the
     moment. Reason: the node, the simulator and a hosted system's own transport must say the same.
@@ -1069,9 +1101,6 @@ once they are on apt.
     the new work.
   - (iii) digest names: (A), mapped in Agreement at the proposer; listings show the digest form with the decode helper public; a store
     that must list full names decodes the envelopes of its long names only; the reserved-prefix refusal stands.
-  - (i) piece registers: owned pieces, each keeping its content digest for the read check; no deduplication (nobody needs it, and a sweep
-    without reference counts is the better design); the grace is 1 h as a setting; a write whose deadline exceeds the grace is refused at
-    once, naming the setting to raise.
   - D3 accepted: a `std::string` piece, 405 for another method; passed to Aonbharr; after the admin kit.
   - Aonbharr's four D3 additions (a24b7c82), accepted and folded into the note (a316b26f): `Representation::status` (Range and the
     conditionals not applied off 200, HEAD reading nothing); the encoded bytes are the representation, Vary and Content-Encoding sent
@@ -1162,7 +1191,8 @@ once they are on apt.
 - **A dependant is never capped by Dannan (the maintainer, through the coordinating session, 2026-12-13):** "We don't limit
   functionality to make things easier for ourselves or because of some arbitary underlying limit. Mimir is a Redis compatible
   server, so it must ALWAYS be as capable as Redis." A bound of Dannan's that reaches a dependant's users is a defect: it is
-  made configurable or lifted. First consequence: transactions of any size, required in 0.16.0. Clarified (the maintainer,
+  made configurable or lifted. Its first consequence, transactions of any
+  size, was dropped on 2026-12-15. Clarified (the maintainer,
   through the coordinating session, 2026-12-13): "Dannan / Dagda are special cases. Their capabilties are what other sessions
   need from them." Dannan's yardstick is what its dependants need, not a reference system, so CLAUDE.md gains no line; the
   capacity item stands in full. The CMake bump to 0.16.0 on develop (to clear the abi job) is with the maintainer, not a yes.
