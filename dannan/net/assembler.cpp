@@ -149,6 +149,9 @@ std::optional<Frame> MessageAssembler::join_some() {
 void MessageAssembler::promote(uint64_t request_id, sched::FrameType frame) {
   const auto found = _partial.find(request_id);
   if (found != _partial.end()) found->second.frame = more_urgent(frame, found->second.frame);
+  // Whole on the wire but not yet joined: its promotion may come after its last fragment.
+  for (auto& joining : _joining)
+    if (joining.request_id == request_id) joining.partial.frame = more_urgent(frame, joining.partial.frame);
 }
 
 void MessageAssembler::discard(uint64_t request_id) {
