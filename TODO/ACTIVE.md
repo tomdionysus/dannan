@@ -85,9 +85,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        `blocking`, of a first read that fails (500, or 503 when busy, where it closed the connection); and the handler bound kept off from the first timed
        read to the connection's next request, with its test. The docs are written (CHANGELOG, upgrading, the guide's index, LLMS.yaml).
      - Then: a second build and run; broken copies (build/breaks-d3.py, 34, none run) showing each test red, as the code was written first; `ci.sh check` again; merge develop; the gate; the squash.
-     - **D2 waits on the coordinating session's word** on its note's three choices (asked 2026-12-15): the optional in `evaluate()`, no clock, no Content-Encoding on a 412
-       (D3's note says otherwise, and is wrong there). Its helpers (`http/caching.h`) touch none of them and come first, on `feature/conditionals` (worktree
-       build/wt-cond, cut from `feature/body-source`; nothing written yet).
+     - Owed to D3 before its gate: `ServeOptions::always` refuses framing and body fields when it is made (ruled 2026-12-15; the note's point 2), with its test and docs.
+     - **D2's note is accepted** with one change (2026-12-15): `evaluate()` takes `now`. Its branch is `feature/conditionals` (worktree build/wt-cond, cut from
+       `feature/body-source`; nothing written yet).
      - Five points the note left open, settled in the code and written into the note: see its "Settled while building".
   6. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -596,8 +596,8 @@ Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` an
    - **D3**: `http::BodySource` and `Exchange::serve(Representation)`. Design note
      [`2026-12-13-d3-body-source.md`](2026-12-13-d3-body-source.md), sent to the coordinating session 2026-12-13; a read
      answers `contract::Outcome<std::string>` (the piece type `write` takes), and empty means the end.
-   - **D2**: RFC 9110 13.2.2 and `evaluate()`. Design note [`2026-12-15-d2-conditionals.md`](2026-12-15-d2-conditionals.md), proposed 2026-12-15, three
-     choices marked for the coordinating session's review.
+   - **D2**: RFC 9110 13.2.2 and `evaluate()`. Design note [`2026-12-15-d2-conditionals.md`](2026-12-15-d2-conditionals.md), accepted
+     2026-12-15 with one change.
    - **D1**: ranges, multipart and If-Range. It follows Macha 0.97.2's rules, with the range bound
      a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
    - **Host and the absolute form** (found 2026-12-10, read in `http/server.cpp`, `headed()` and
