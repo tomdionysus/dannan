@@ -57,8 +57,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   4. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
-     recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **Do not write that line until the
-     maintainer has answered.** No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
+     recommending no 0.15.x patch, a line in 0.15's docs, and the mend in 0.16.0. **The maintainer, 2026-12-15: no patch.** The
+     docs line may now be written. No consumer's checked-out tree uses commit stamps or Dannan transactions (all consumers
      and their other worktrees, searched by name; branches not checked out were not). Kvasir's planned commits across ranges will, so they need 0.16.0;
      offered to tell it, waiting on the coordinating session's word. Remove the worktree build/red-stamp-0150 once answered.
   5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
