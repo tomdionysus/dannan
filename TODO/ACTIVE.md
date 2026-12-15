@@ -44,38 +44,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   built and tested.").** Set aside until it is out: the 0.15.x Pi figures owed to the coordinating session, and every
   0.17.0 item.
 - **Next, in order:**
-  1. ClassWaits FIFO and the relay's credit are on develop (0aa93652; COMPLETED.md).
-     **Option A progress frames**, `feature/progress-frames` (worktree build/wt-progress, 1a4e9f50): all the code, docs and
-     tests are written, `answer_work` gone; `net::Progress` is in net/progress.h, so a store includes no session.
-     Green on the filter, 268 passed, the forwarded test over slow stores included (6ed2f49d; build/progress-runs.log). Red as meant,
-     each in a tree of its own: (a) progress_tick telling every held request fails AHandlerThatNotesNothingIsNotReported and
-     Client.ACallWithNoProgressFailsAtTheLanesDeadline; (b) serve_forward passing an empty Progress fails the forwarded test; (c) the
-     store's progress not passed to keep() fails AnAcceptorStillKeepingIsNotCountedSilent and the forwarded test. The docs state
-     the report's size and rate (bcc6f89d), `ci.sh check` 0. Left: the 64 MiB test on hosted TSan, once; merge develop once the above has
-     landed; the full gate; the squash. COMPLETED.md records that node_test.cpp's
-     AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and what replaced it.
-     **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, from feature/progress-frames):
-     code, docs and seven StandingRefusal tests written, `ci.sh check` 0. Green on the filter, 178 passed; red with 413
-     alone standing, 4 of the seven fail (build/standing-runs.log, claim `standing`). No split was needed: every 400
-     of the agreement layer is of the request's content, and a frame that cannot be read ends its session with no reply.
-     A prepare's refusal counts only while preparing, as told later it says nothing of the accept. Found: with the late
-     refusal counted (build/red-standing-b) all 178 still passed, as APreparesLateRefusalSaysNothingOfTheAccept has two
-     accepts refused as well, which end the change either way. New test APreparesLateRefusalIsNotCountedWithTheAccepts (one accept
-     refused, two lost), progress merged in, 273998e6. Proven: good code 8 of 8; the
-     broken copy fails that test alone, 7 of 8. `ci.sh check` 0. Left: the gate and the squash, after progress frames;
-     release `standing` once stamp0150 (below), which runs in the same task, has ended.
-  2. **Guards across several slots, next:** the draft is section 5a of the 0.16.0 design. The coordinating
-     session accepts its shape and asks for a fixed winner between two that guard each other (in the draft now). The two
-     stamp-order tests are red on `feature/multi-slot-guards` (worktree build/wt-guards): AChangeOfAGuardNameCommitsAboveTheTransactionItGuarded and
-     AnOverwriteCommitsAboveTheTransactionItOverwrites, each 1002 against 2002. Being run on 0.15.0's own code (worktree
-     build/red-stamp-0150, detached at the tag, uncommitted scratch tests `StampProof.*`): the overwrite with no `after`, expected red, and with
-     `TxnChanged::after` set to the first's stamp, expected green. First thing on the result: tell the coordinating session,
-     with that `after` field's part in it and the consumers read; they take it to the maintainer as a 0.15.x patch question. The stamp
-     source is the test's own, so a node whose clock is behind; nothing orders two nodes' stamps but the record's floor and `after`. The per-slot floor is accepted. Read
-     2026-12-15 for `commit_stamp`, `txn_*`, the Txn types and `transact(` in source: none at Mimir's and Ilmarinen's
-     develop, nor in Manannan's or Lir's checked-out trees. Dagda's session searched every local
-     branch of its own and the 0.8.6 tag: none. So nothing read relies on the order of stamps.
-  3. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
+  1. **Progress frames**, `feature/progress-frames` (worktree build/wt-progress): written, green on its filter (268), its three
+     broken copies red as meant, develop merged in, `ci.sh check` 0. Its full gate runs at c66271a4 (build/gate-progress.log,
+     claim `progress`); the tip after it, d456a8eb, only drops an unused test constant. Then the squash; COMPLETED.md records
+     that node_test.cpp's AnAnswerWorkBoundShorterThanTheRoundIsRefused went with its setting, and that
+     AStepNotedAfterTheAnswerOrTheSessionIsHarmless stands in its place. Hosted CI runs only on develop and main, so its
+     64 MiB test meets TSan there, once landed: read that job.
+  2. **The standing 400** (Decisions), `feature/standing-400` (worktree build/wt-standing, 273998e6): proven and checked. Then
+     its full gate, after progress frames land and develop is merged in, and the squash.
+  3. **The stamp floor, then guards across several slots**, `feature/multi-slot-guards` (worktree build/wt-guards; state and steps
+     under Decisions, "the stamp floor"). The design is section 5a of the 0.16.0 design.
+  4. **Whether 0.15.0 has the stamp fault** (worktree build/red-stamp-0150, detached at the tag, uncommitted scratch tests
+     `StampProof.*`; build/late-runs.log, claim `standing`, released when it ends): an overwrite with no `after` is expected
+     red, with `TxnChanged::after` at the first's stamp green. The result goes to the coordinating session before anything
+     else, with the part `after` plays and that no consumer read relies on stamps; they take it to the maintainer as a
+     0.15.x patch question.
+  5. 0.16.0's scope, as the maintainer cut it on 2026-12-15 (Decisions, "0.17.0 opens"): guards across several
      slots with the guard bound and the forget floor; the forwarded data transact with forwarded names(); Lir's prefix
      guard; transactions of any size (capacity (i)); Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
@@ -607,25 +591,29 @@ once they are on apt.
   while any replica says no. A dropped floor is lost state, as a dropped promise is, so a wiped store is not ready() until
   `recover()` has brought the floor back with the slot's record (to write, with a test). The docs are to say that going back
   below 0.16.0 with floors in use needs the store wiped and recovered. Dagda is owed the names once on develop.
-  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), at 0f541c12. Written there: the floor in the
+  **In progress** on `feature/multi-slot-guards` (standing 400 merged in), at bfeb5bf0. Written there: the floor in the
   acceptor, the wire, the store's say and its advert; locks ask, resolves and finishers raise, a guarded commit raises, and a
-  transaction commits above the highest told; `catch_up` and so `recover()` bring a lost floor back, with a test
-  (ANodeThatLostItsDiskRecoversTheStampFloor); the simulated store says it keeps the floor, without which every guarded
-  transaction test would be refused; the docs (guide, upgrading, changelog). Built so far: only the acceptor, the wire and the
-  store's say, that run not yet ended. The floor's wiring through transactions and the recovery are unbuilt.
+  transaction commits above the highest told; `recover()` brings a lost floor back; `raise_stamp` on both public `change()`
+  forms and `change_deltas()`, with five `Stepwise` tests; the transfer rule below; the docs. The acceptor, the wire and the store's
+  say are built and green (122 passed; the two stamp-order tests red, as that tree had no wiring). 0f541c12 is building on
+  a build machine (build/floor-tip.log, claim `floor`); bfeb5bf0, the transfer rule, is unbuilt and has no tests yet.
   Next, in order:
-  1. Done, unbuilt (0f541c12): `raise_stamp`, trailing and optional, on both public `change()` forms and `change_deltas()`,
-     with four `Stepwise` tests and the guide's words.
-  2. Build the tip; run `AgreementStampFloor.*:Agree*:Guarded*:*Transaction*:*MemoryStore*:Registers*:Recovery*:Stepwise.*`.
+  1. Fix what floor-tip shows. Filter: `AgreementStampFloor.*:Agree*:Guarded*:*Transaction*:*MemoryStore*:Registers*:Recovery*:Stepwise.*`.
+  2. The transfer rule's tests: refused, naming the node, with a floor in use and a joining store that keeps none; made where
+     the floor is 0; carried to a joining node whose store keeps one while an old node's does not (read node 3's own store); a
+     begun transfer finished all the same.
   3. Broken copies, each seen red: no floor on a resent accept; a transfer not carrying the highest; a prepare not raising;
      a resolve that does not raise; a finisher that does not; a guarded commit that does not; a recovery that does not.
   4. LLMS.yaml; then guards on several slots (5a).
   **Decided: a hosted system raises and asks in its own change** (2026-12-15). Its slots may be ones this node does not serve, so
   Dannan cannot raise them itself; a round of Dannan's own per slot would also cost every commit a trip. Its lock's change
   already goes to the slot's replicas, `Transaction::commit` already takes `after`, and the two meet at no extra cost.
-  **Open:** a slot moved to nodes whose stores say no loses its floor, and their yes after an upgrade would start from 0.
-  Leaning: a move carries the floor only where every node of both sets says yes, so refuse a move that would drop a floor
-  in use. To settle before the tag.
+  **Decided: a move that would lose a floor in use is refused** (2026-12-15). A transfer asks and tells each node whose store
+  keeps the floor, the others being sent no such field; where the floor told is above 0 and a joining node's store keeps none,
+  it fails, naming the node. Otherwise a majority of the new set could later answer without the floor, and a transaction
+  commit below one it follows. It costs a cluster half upgraded a spare still on 0.15, for slots transactions have used:
+  the alternative is wrong answers. A floor of 0 moves anywhere. A transfer already begun is finished all the same, as nothing
+  else can use the slot until it is.
 - **Relay credit is paid in whole batches** (2026-12-15). What an end has paid then depends on how many chunks it took, not on
   how their writes fell; paths.h already says credit goes back in batches. The wire is unchanged.
 - **The relay mend lands as its own commit, before ClassWaits, after one gate of both** (2026-12-15). The fault was
