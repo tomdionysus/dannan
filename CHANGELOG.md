@@ -65,8 +65,9 @@
   by `tools/case_fold_table.cpp` from Unicode's `CaseFolding.txt`, vendored in `third_party/unicode` under the
   Unicode License V3.
 - Added, guarded changes (docs/guide/transactions.md): `agree::Guard {name, changed_at}`, taken by new
-  overloads of `Agreement::change`, `Registers::change` and `Registers::transact`, and by `TxnPart::guards` (the
-  first part only, checked in the commit round). The change commits only if every guard's name was last altered
+  overloads of `Agreement::change`, `Registers::change` and `Registers::transact`, and by `TxnPart::guards` (any
+  part, whether or not it writes: checked in the commit round where only the first has them, else in a round
+  before it; a transaction of guards alone writes nothing). The change commits only if every guard's name was last altered
   at its `changed_at`, and is linearized before any change of a guard name that does not refuse it. Guards are
   promised at the prepare and checked at the accept, trailing fields of `Prepare`, `Accept` and the prepare's
   answer written only when present, so an unguarded message is 0.15.0's bytes; nothing of a guard is kept. A
