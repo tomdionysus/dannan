@@ -591,7 +591,8 @@ Until it ships, Manannan, like Lugh and Mimir, configures `agreement_genesis` an
      answers `contract::Outcome<std::string>` (the piece type `write` takes), and empty means the end.
    - **D2**: RFC 9110 13.2.2 and `evaluate()`. Design note [`2026-12-15-d2-conditionals.md`](2026-12-15-d2-conditionals.md), accepted
      2026-12-15 with one change.
-   - **D1**: ranges, multipart and If-Range. It follows Macha 0.97.2's rules, with the range bound
+   - **D1**: ranges, multipart and If-Range. Design note [`2026-12-15-d1-ranges.md`](2026-12-15-d1-ranges.md), proposed, with the coordinating session.
+     It follows Macha 0.97.2's rules, with the range bound
      a caller option (64 by default; Aonbharr passes 16 itself, 2026-12-07).
    - **Host and the absolute form** (found 2026-12-10, read in `http/server.cpp`, `headed()` and
      `parse_target()`; not yet proven by a test; proposed beside D1 to D3, the maintainer to
