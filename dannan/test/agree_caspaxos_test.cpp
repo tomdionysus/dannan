@@ -1731,6 +1731,22 @@ TEST(FastPath, IsLostAcrossATransfer) {
   EXPECT_EQ(text(*read.values()[0]), "v");
 }
 
+// A fast accept is taken only where the promise is exactly its reservation (section 6, ruling 7c). An acceptor that
+// took the last commit unreserved, and promised another proposer since, above that commit and below the
+// reservation, holds the state the fast accept names but not its promise. Elsewhere the accepted state or the
+// promise's ballot refuses it as well. Break: an acceptor taking a fast accept whose reservation is not its promise.
+TEST(FastPath, IsRefusedWhereItsReservationIsNotThePromise) {
+  Acceptors acceptors;
+  const auto first = run(acceptors, three, node(1), ballot(1, 1), {bytes("k")}, put("v"));
+  ASSERT_EQ(first.phase(), Attempt::Phase::committed);
+  ASSERT_EQ(acceptors.held[node(3)]["k"].accepted, ballot(1, 1));
+  ASSERT_FALSE(acceptors.prepare(node(3), node(2), Prepare{three, std::nullopt, slot, ballot(2, 2), {bytes("k")}}).refused);
+  auto fast = Attempt::fast(three, slot, ballot(3, 1), {bytes("k")}, put("mine"), ballot(1, 1), first.values(), first.changed_at());
+  ASSERT_TRUE(fast.accept());
+  EXPECT_TRUE(acceptors.accept(node(3), node(1), *fast.accept()).refused) << "taken at a promise it does not hold";
+  EXPECT_EQ(acceptors.held[node(3)]["k"].accepted, ballot(1, 1));
+}
+
 // The default slot function: fixed, in range, and refusing a table it cannot have.
 TEST(Reconfiguration, SlotOfIsFixedAndInRange) {
   EXPECT_EQ(slot_of(bytes("user:1"), 256), slot_of(bytes("user:1"), 256));
