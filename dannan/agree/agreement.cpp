@@ -813,10 +813,15 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (sent.step.kind == TxnStep::Kind::commit && !std::equal(from.bytes.begin(), from.bytes.end(), sent.step.id.bytes.begin() + 8))
       return net::error_reply(403, "not_permitted", "only the node that began a transaction commits it");
     if (!sent.set.contains(self)) return net::error_reply(409, "not_a_member", "this node is not in the set the step was sent to");
+    // A record this leaves without a value is forgotten from here, as its coordinator may not change the slot.
+    Name cleared;
+    if (sent.step.kind == TxnStep::Kind::clear || sent.step.kind == TxnStep::Kind::abort) cleared = sent.step.names[0];
     try {
       Agreement::step_here(
           shared_from_this(), sent.space, sent.slot, std::move(sent.set), std::move(sent.step), time->now() + sent.deadline, executor,
-          [answer = std::move(answer)](Outcome out, const TxnTold& told, const ReplicaSet&) {
+          [core = shared_from_this(), space = sent.space, slot = sent.slot, cleared = std::move(cleared), answer = std::move(answer)](
+              Outcome out, const TxnTold& told, const ReplicaSet& on) {
+            if (!cleared.empty() && out.committed && !out.values.at(0)) Agreement::forget_cleared(core, space, slot, on, cleared);
             answer(net::Message{net::message::agree_step_reply, encode(StepAnswer{std::move(out), told}), {}});
           },
           std::move(progress));
@@ -3468,8 +3473,9 @@ struct Agreement::Repair : std::enable_shared_from_this<Repair> {
 
 // A transaction's record is cleared in `slot`, or was read as gone there: either leaves its name on every replica,
 // without a value. Forgotten a batch at a time, as each batch raises the space's floor, and behind whoever
-// cleared it.
+// cleared it. Only a node of the set may forget there: for one outside it, the member that made the step does this.
 void Agreement::forget_cleared(const std::shared_ptr<Core>& core, const std::string& space, Slot slot, const ReplicaSet& set, const Name& record) {
+  if (!set.contains(core->self)) return;
   auto due = core->note_cleared(space, slot, set, record);
   if (!due) return;
   auto& [at, batch] = *due;
