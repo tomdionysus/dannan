@@ -4,6 +4,22 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The forwarded data transact and names() from outside, in 0.16.0 (2026-12-16)
+
+One squash onto develop, 474b4fde, from feature/forwarded-transact (section 5b of the 0.16.0 design, with the coordinating session's three
+conditions, each with a test). A node outside a slot's serving set sends each step of a transaction to a member of it.
+
+- The steps as data (`agree/txn_step.h`), one `step_on()` for every change, the wire (`StepMessage`, `StepAnswer`, `agree_list` 37 with its reply
+  123), `Agreement::Stepping`, `TxnOutcome::forwarded` and `Outcome::forwarded`; `Registers::names()` asks one member after another.
+- Mended on the way: a slot that came back to a node whose own view was the old set of 0.15 members was refused; where every member refuses, the slot's acceptors
+  are asked where it is, once.
+- A lock is not repeated after a silent member; a names page is, since a page changes nothing. The page's silence is bounded by `page_wait` and
+  `first_round` together.
+- Red checks: 36 of 36 broken copies (build/breaks-5b.py). Gate on a build machine, at 57298619: build 0, dannan_tests 2586/2586, docs 0.
+  ci.sh check 0. Nothing else landed on develop outside TODO after develop was merged in, so the gated tip is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, guide/transactions.md, upgrading.md.
+
 ## A body source, preconditions and ranges (Aonbharr's D3, D2 and D1), in 0.16.0 (2026-12-15)
 
 Three squashes onto develop, stacked: 62ae107e from feature/body-source, fe15cfb2 from feature/conditionals, 63034a80 from
