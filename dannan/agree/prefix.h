@@ -18,22 +18,6 @@ namespace dannan::agree {
 /// The longest a revision is: its version byte and a digest of 64 bytes.
 inline constexpr size_t max_revision = 65;
 
-/// What one acceptor holds of a name under a prefix, never its value.
-struct DANNAN_API PrefixEntry {
-  Name name;               ///< The name, whole.
-  Ballot accepted;         ///< The ballot its state was accepted at.
-  Ballot changed_at;       ///< The ballot that last altered it.
-  bool has_value = false;  ///< Whether a value is held (false: cleared).
-  bool intent = false;     ///< Whether that value is a transaction's intent (transaction.h).
-  bool operator==(const PrefixEntry&) const = default;
-};
-
-/// What one acceptor holds under a prefix in a slot.
-struct DANNAN_API PrefixHeld {
-  Ballot forget_floor;               ///< The slot's forget floor there.
-  std::vector<PrefixEntry> entries;  ///< In the names' byte order.
-};
-
 /// What a majority's answers come to together.
 struct DANNAN_API PrefixMerged {
   Ballot forget_floor;               ///< The highest told.

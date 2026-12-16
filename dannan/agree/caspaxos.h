@@ -472,6 +472,29 @@ struct DANNAN_API Deltas {
 };
 using DeltaChange = std::function<Deltas(std::span<const Base> bases)>;
 
+/// What one acceptor holds of a name under a prefix, never its value.
+struct DANNAN_API PrefixEntry {
+  Name name;               ///< The name, whole.
+  Ballot accepted;         ///< The ballot its state was accepted at.
+  Ballot changed_at;       ///< The ballot that last altered it.
+  bool has_value = false;  ///< Whether a value is held (false: cleared).
+  bool intent = false;     ///< Whether that value is a transaction's intent (transaction.h).
+  bool operator==(const PrefixEntry&) const = default;
+};
+
+/// What one acceptor holds under a prefix in a slot.
+struct DANNAN_API PrefixHeld {
+  Ballot forget_floor;               ///< The slot's forget floor there.
+  std::vector<PrefixEntry> entries;  ///< In the names' byte order.
+};
+
+/// A guard on every name of a slot under a prefix (0.16.0): the change commits only while the prefix's revision there is this.
+struct DANNAN_API PrefixGuard {
+  Bytes prefix;    ///< The prefix; empty: every name of the slot.
+  Bytes revision;  ///< What the prefix was read at (prefix.h, revision()).
+  bool operator==(const PrefixGuard&) const = default;
+};
+
 // One proposer's attempt under one ballot: prepare, reduce, change, accept. Fed each answer
 // as it arrives, in any order; once committed or refused it ignores more.
 //
@@ -484,7 +507,7 @@ using DeltaChange = std::function<Deltas(std::span<const Base> bases)>;
 // sets, and its accept carries every name the promisers hold, reduced, unchanged.
 class DANNAN_API Attempt {
  public:
-  enum class Phase : uint8_t { preparing, fetching, accepting, committed, refused };
+  enum class Phase : uint8_t { preparing, comparing, fetching, accepting, committed, refused };
 
   // A value to fetch (the design's "Value-less prepare and deltas"): a name's base, or an
   // answer the owner's reduction asked for. The index of the name, and of the answer (none:
@@ -596,6 +619,30 @@ class DANNAN_API Attempt {
   bool guard_failed() const noexcept { return _guard_failed; }
   /// Refused because a guard's name holds a transaction's intent: finish it, then try again.
   bool guard_intent() const noexcept { return _guard_intent; }
+  /// The revision of what is held under the guarded prefix in the slot: prefix.h's revision(), with the owner's hash.
+  using Revise = std::function<Bytes(const PrefixHeld& held)>;
+  /// Guards the change by a prefix, beside any guards on names: set before the prepare is answered, on a plain change of
+  /// names. A majority that all answer with the guard's revision hold it. Where they differ the attempt is `comparing`
+  /// until each has told what it holds (told_prefix()), and judges the highest of each name. The change may write under the
+  /// prefix: a name found as an earlier accept of it (own()) left it is judged as `before` has it, the prefix_before() of the first
+  /// attempt that sent an accept. Throws std::invalid_argument for a transfer, once answered, for no `revise`, or for a guard with
+  /// no revision.
+  void guard_prefix(PrefixGuard guard, Revise revise, std::optional<std::vector<PrefixEntry>> before = std::nullopt);
+  /// Comparing: the promisers still to tell what they hold under the prefix.
+  const std::vector<identity::NodeId>& comparing() const noexcept { return _comparing; }
+  /// What a promiser holds under the prefix, whole, read since it promised; the accept to send, as on_prepare()'s. Ignored unless
+  /// comparing and `from` is still to tell.
+  std::optional<Accept> told_prefix(const identity::NodeId& from, PrefixHeld held);
+  /// A promiser did not tell what it holds: refused, for another ballot.
+  void untold_prefix(std::string why);
+  /// Once the prefix guard held: the change's own names under the prefix as they stood in its revision, for a later attempt's
+  /// `before`.
+  const std::optional<std::vector<PrefixEntry>>& prefix_before() const noexcept { return _before; }
+  /// Refused because what is held under the prefix is not the guard's revision; guard_failed() too.
+  bool prefix_failed() const noexcept { return _prefix_failed; }
+  /// Refused so: the prefix's revision as the promisers hold it. It may count a write that never commits, and says nothing of what
+  /// changed: read the prefix again before writing at it.
+  const Bytes& prefix_found() const noexcept { return _prefix_found; }
   // Asks for no values where it can: a change or a transfer, not yet prepared. Its answers then
   // say what is held, and once enough have promised the attempt is fetching until every base
   // that holds a value, and every answer the reduction asks for, is in. Returns whether it
@@ -714,6 +761,22 @@ class DANNAN_API Attempt {
   }
   // Once a majority has promised: refused, and true, where a guard does not hold.
   bool guards_broken();
+  // Once a majority has promised: whether the prefix guard holds, or is refused, or is to be compared.
+  bool prefix_holds();
+  void prefix_altered(Bytes found);
+  // Whether an earlier accept of this change left `entry` as it is.
+  bool own_write(const PrefixEntry& entry) const;
+  // The change's own names among `entries`, kept as _before where there is none yet.
+  void note_before(const std::vector<PrefixEntry>& entries);
+  // Every guard holds: the change's accept, or a transfer's.
+  std::optional<Accept> proceed();
+  std::optional<PrefixGuard> _prefix;
+  Revise _revise;
+  std::optional<std::vector<PrefixEntry>> _before;
+  std::vector<identity::NodeId> _comparing;
+  std::vector<PrefixHeld> _told_held;
+  Bytes _prefix_found;
+  bool _prefix_failed = false;
   Phase _phase = Phase::preparing;
   std::vector<identity::NodeId> _heard;
   std::vector<PrepareAnswer> _answers;  // per promise

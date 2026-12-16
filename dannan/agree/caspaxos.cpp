@@ -12,6 +12,7 @@
 #include <set>
 #include <stdexcept>
 
+#include "dannan/agree/prefix.h"
 #include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
 
@@ -734,10 +735,12 @@ std::optional<Accept> Attempt::on_prepare(const identity::NodeId& from, const Pr
     refuse(from, *answer.refused);
     return std::nullopt;
   }
-  const bool shaped = _prepare.to ? answer.states.size() == answer.names.size()
-                                  : answer.states.size() == _prepare.names.size() && answer.guards.size() == _prepare.guards.size();
+  const bool shaped =
+      _prepare.to ? answer.states.size() == answer.names.size()
+                  : answer.states.size() == _prepare.names.size() && answer.guards.size() == _prepare.guards.size() && answer.revision.empty() == !_prefix;
   if (!shaped) {
-    refuse(from, Refusal{"a prepare answer named a different count", std::nullopt, std::nullopt, std::nullopt});
+    refuse(from,
+           Refusal{"a prepare answer named a different count, or told a revision not asked for or none that was", std::nullopt, std::nullopt, std::nullopt});
     return std::nullopt;
   }
   _promised.push_back(from);
@@ -745,9 +748,104 @@ std::optional<Accept> Attempt::on_prepare(const identity::NodeId& from, const Pr
   told_floors(answer);
   if (!enough(_promised)) return std::nullopt;
   if (!_guards.empty() && guards_broken()) return std::nullopt;
+  if (_prefix && !prefix_holds()) return std::nullopt;
+  return proceed();
+}
+
+std::optional<Accept> Attempt::proceed() {
   auto accept = _prepare.to ? transfer_accept() : plain_accept();
   if (!accept) return std::nullopt;
   return accepting(std::move(*accept));
+}
+
+void Attempt::guard_prefix(PrefixGuard guard, Revise revise, std::optional<std::vector<PrefixEntry>> before) {
+  if (_prepare.to) throw std::invalid_argument("a transfer is never guarded");
+  if (_phase != Phase::preparing || !_heard.empty() || _accept) throw std::invalid_argument("guards are set before the prepare is answered");
+  if (guard.revision.empty() || !revise) throw std::invalid_argument("a prefix guard needs a revision, and a way to make one");
+  _prepare.prefix = guard.prefix;
+  // A revision is of the forget floor too.
+  if (!_prepare.raise_stamp) _prepare.raise_stamp = 0;
+  _prefix = std::move(guard);
+  _revise = std::move(revise);
+  _before = std::move(before);
+}
+
+bool Attempt::prefix_holds() {
+  if (std::all_of(_answers.begin(), _answers.end(), [this](const PrepareAnswer& answer) { return answer.revision == _prefix->revision; })) {
+    // Each name is the same at all of them, whatever ballot each has it accepted at.
+    std::vector<PrefixEntry> entries;
+    for (size_t i = 0; i < _prepare.names.size(); ++i) {
+      const auto& state = _answers.front().states[i];
+      if (!state.accepted.zero()) entries.push_back({_prepare.names[i], state.accepted, state.changed_at, state.has_value || state.value, false});
+    }
+    note_before(entries);
+    return true;
+  }
+  // All alike and not the guard's: known altered, unless what altered it may be this change itself.
+  const auto& first = _answers.front().revision;
+  if (_own.empty() && std::all_of(_answers.begin(), _answers.end(), [&first](const PrepareAnswer& answer) { return answer.revision == first; })) {
+    prefix_altered(first);
+    return false;
+  }
+  _comparing = _promised;
+  _phase = Phase::comparing;
+  return false;
+}
+
+void Attempt::prefix_altered(Bytes found) {
+  _prefix_found = std::move(found);
+  _prefix_failed = true;
+  _guard_failed = true;
+  _why = "a name under the guard's prefix was altered since its revision";
+  _phase = Phase::refused;
+}
+
+bool Attempt::own_write(const PrefixEntry& entry) const {
+  return std::find(_prepare.names.begin(), _prepare.names.end(), entry.name) != _prepare.names.end() &&
+         std::any_of(_own.begin(), _own.end(), [&entry](const auto& each) { return each.first == entry.changed_at; });
+}
+
+void Attempt::note_before(const std::vector<PrefixEntry>& entries) {
+  if (_before) return;
+  _before.emplace();
+  for (const auto& entry : entries)
+    if (under(entry.name, _prefix->prefix) && std::find(_prepare.names.begin(), _prepare.names.end(), entry.name) != _prepare.names.end())
+      _before->push_back(entry);
+}
+
+std::optional<Accept> Attempt::told_prefix(const identity::NodeId& from, PrefixHeld held) {
+  if (_phase != Phase::comparing) return std::nullopt;
+  const auto asked = std::find(_comparing.begin(), _comparing.end(), from);
+  if (asked == _comparing.end()) return std::nullopt;
+  _comparing.erase(asked);
+  _told_held.push_back(std::move(held));
+  if (!_comparing.empty()) return std::nullopt;
+  // Each name's highest: a majority promised, so no change of one is chosen that is not there or below it, and one
+  // read above the ballot has another changed_at.
+  auto merged = merge(_told_held, 1);
+  PrefixHeld found{merged.forget_floor, std::move(merged.entries)};
+  PrefixHeld judged{found.forget_floor, {}};
+  for (const auto& entry : found.entries) {
+    if (!_before || !own_write(entry)) {
+      judged.entries.push_back(entry);
+      continue;
+    }
+    const auto was = std::find_if(_before->begin(), _before->end(), [&entry](const PrefixEntry& each) { return each.name == entry.name; });
+    if (was != _before->end()) judged.entries.push_back(*was);
+  }
+  if (_revise(judged) != _prefix->revision) {
+    prefix_altered(_revise(found));
+    return std::nullopt;
+  }
+  note_before(judged.entries);
+  return proceed();
+}
+
+void Attempt::untold_prefix(std::string why) {
+  if (_phase != Phase::comparing) return;
+  _comparing.clear();
+  _why = std::move(why);
+  _phase = Phase::refused;
 }
 
 void Attempt::guard(std::vector<Guard> guards) {
@@ -811,7 +909,10 @@ bool Attempt::guards_broken() {
 
 Accept Attempt::accepting(Accept accept) {
   // A plain change's accept carries its guards' names, for each acceptor to check their promises.
-  if (!_prepare.to) accept.guards = _prepare.guards;
+  if (!_prepare.to) {
+    accept.guards = _prepare.guards;
+    accept.prefix = _prepare.prefix;
+  }
   // The highest floor any promiser holds, so a transfer's goes to every node of the new set.
   if (_prepare.raise_stamp) {
     accept.raise_stamp = std::max({*_prepare.raise_stamp, _stamp_floor, _change_stamp});
