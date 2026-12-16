@@ -313,6 +313,8 @@ interfaces:
         authority: normative
       - path: dannan/http/caching.h
         authority: normative
+      - path: dannan/http/compression.h
+        authority: normative
       - path: dannan/http/client.h
         authority: normative
       - path: dannan/http/upgrade.h

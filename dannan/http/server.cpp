@@ -39,6 +39,7 @@
 #include "dannan/http/caching.h"
 #include "dannan/http/carried_stream.h"
 #include "dannan/http/conditional.h"
+#include "dannan/http/gzip_form.h"
 #include "dannan/http/head.h"
 #include "dannan/http/range.h"
 #include "dannan/listen/beast.h"
@@ -536,7 +537,7 @@ struct Connection : std::enable_shared_from_this<Connection> {
     add_defaults(streamed->base());
     if (length)
       streamed->content_length(*length);
-    else
+    else if (head().method() != Verb::head)  // which has no body to frame
       streamed->chunked(true);
     streamed->keep_alive(reusable());
     streamed->body().data = nullptr;
@@ -766,6 +767,9 @@ struct Serving : std::enable_shared_from_this<Serving> {
   // The representation's length, and the answer's body's.
   uint64_t length = 0;
   uint64_t size = 0;
+  // The form it is answered in, and its gzip form while that is made, which is before anything is written.
+  Form form = Form::only;
+  std::optional<GzipForm> making;
   // What the body is made of: bytes of the source, each run after what is written before it, and what ends them all. A whole
   // answer is one run with neither.
   struct Part {
@@ -803,19 +807,45 @@ struct Serving : std::enable_shared_from_this<Serving> {
       return refuse(Status::method_not_allowed, "the method is not allowed here", allow);
     }
     if (!what.source) return fail(contract::Fault::invalid, "the representation has no source");
-    if (what.status == Status::ok && !proceeds()) return;
     length = size = what.source->length();
     parts = {{{}, 0, length}};
+    // The form first, as the preconditions and the range are of the one sent.
+    form = negotiate(exchange->head(), options.compress, length, what);
+    if (form == Form::gzip && !is_level(options.compress.level))
+      return fail(contract::Fault::invalid, "there is no compression level " + std::to_string(options.compress.level));
+    if (what.status == Status::ok && !proceeds()) return;
+    if (form == Form::gzip && method == Verb::get) {
+      making.emplace(options.compress.level);
+      return length == 0 ? compressed() : read();
+    }
+    send();
+  }
+
+  // Answers with the source's bytes, or those of its ranges.
+  void send() {
+    const auto method = exchange->head().method();
     if (method == Verb::get && what.status == Status::ok && !ranged()) return;
     if (method == Verb::head || length == 0) return begin({});
     offset = parts.front().offset;
     read();
   }
 
+  // The whole source has been read, so its gzip form takes its place.
+  void compressed() {
+    what.source = std::make_shared<HeldSource>(std::make_shared<const std::string>(making->finish()));
+    making.reset();
+    length = size = what.source->length();
+    parts = {{{}, 0, length}};
+    send();
+  }
+
   // Leaves the parts as the request's ranges have them, or whole where they are to be ignored; false when it has answered 416.
   bool ranged() {
     const auto& head = exchange->head();
-    if (options.most_ranges == 0 || head.count(bhttp::field::range) != 1 || !range_stands(head, what.validators, now())) return true;
+    auto validators = what.validators;
+    // Both forms have the one date, so it does not say which of them the client has a part of.
+    if (form == Form::gzip) validators.last_modified.reset();
+    if (options.most_ranges == 0 || head.count(bhttp::field::range) != 1 || !range_stands(head, validators, now())) return true;
     const auto ranges = parse_ranges(head[bhttp::field::range], length, options.most_ranges);
     if (!ranges) return true;
     const auto of_length = "/" + std::to_string(length);
@@ -888,17 +918,24 @@ struct Serving : std::enable_shared_from_this<Serving> {
     return true;
   }
 
+  // The fields for every answer. Their Vary takes the place of the representation's, so what decided the form is said again.
+  void put_always(Headers& headers) const {
+    options.always.put(headers);
+    if (form != Form::only) add_vary(headers, "Accept-Encoding");
+  }
+
   void not_modified() {
     Response response;
     response.status = Status::not_modified;
     response.headers = std::move(what.headers);
     response.headers.erase(bhttp::field::content_type);
     response.headers.erase(bhttp::field::content_length);
+    if (form == Form::gzip) response.headers.erase(bhttp::field::content_encoding);
     if (what.validators.etag)
       response.headers.set(bhttp::field::etag, (what.validators.weak ? "W/" : "") + *what.validators.etag);
     else if (what.validators.last_modified)
       response.headers.set(bhttp::field::last_modified, http_date(*what.validators.last_modified));
-    options.always.put(response.headers);
+    put_always(response.headers);
     connection->respond(of, std::move(response));
   }
 
@@ -929,6 +966,11 @@ struct Serving : std::enable_shared_from_this<Serving> {
     if (got.value.empty()) return fail(contract::Fault::failed, "its source ended at " + std::to_string(offset) + " of " + std::to_string(length) + " bytes");
     if (got.value.size() > room)
       return fail(contract::Fault::failed, "its source gave " + std::to_string(got.value.size()) + " bytes where " + std::to_string(room) + " were asked");
+    if (making) {
+      making->add(got.value);
+      offset += got.value.size();
+      return offset == length ? compressed() : read();
+    }
     const bool first = offset == parts[part].offset;
     offset += got.value.size();
     if (first) got.value.insert(0, parts[part].before);
@@ -953,8 +995,10 @@ struct Serving : std::enable_shared_from_this<Serving> {
     if (!content_range.empty()) headers.set(bhttp::field::content_range, content_range);
     if (!multipart.empty()) headers.set(bhttp::field::content_type, multipart);
     const bool partial = !content_range.empty() || !multipart.empty();
-    options.always.put(headers);
-    connection->begin(of, partial ? Status::partial_content : what.status, std::move(headers), size,
+    put_always(headers);
+    // Only making the gzip form would tell a HEAD its length (RFC 9110 9.3.2).
+    const bool untold = form == Form::gzip && exchange->head().method() == Verb::head;
+    connection->begin(of, partial ? Status::partial_content : what.status, std::move(headers), untold ? std::nullopt : std::optional(size),
                       [self = shared_from_this(), first = std::move(first)](bool ok) mutable {
                         if (!ok) return;
                         if (first.empty()) return self->connection->end(self->of);
@@ -985,7 +1029,11 @@ struct Serving : std::enable_shared_from_this<Serving> {
   void refuse(Status status, const std::string& reason, const Headers& extra) {
     auto response = connection->made(status, reason);
     for (const auto& field : extra) response.headers.set(field.name_string(), field.value());
-    options.always.put(response.headers);
+    // What the request's fields had no part in, such as a fault, does not vary by them.
+    if (extra.count(bhttp::field::vary) > 0)
+      put_always(response.headers);
+    else
+      options.always.put(response.headers);
     connection->respond(of, std::move(response));
   }
 };

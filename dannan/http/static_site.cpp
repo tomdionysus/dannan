@@ -13,9 +13,10 @@
 #include <span>
 #include <stdexcept>
 
-#include "dannan/contract/completion.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/http/caching.h"
 #include "dannan/http/conditional.h"
+#include "dannan/http/gzip_form.h"
 #include "dannan/http/representation.h"
 #include "dannan/identity/crypto.h"
 
@@ -176,20 +177,6 @@ struct StaticSite::Shared {
 
 namespace {
 
-// A small file's bytes, shared with the cache.
-class CachedSource final : public BodySource {
- public:
-  explicit CachedSource(std::shared_ptr<const std::string> bytes) : _bytes(std::move(bytes)) {}
-  uint64_t length() const override { return _bytes->size(); }
-  void read(uint64_t offset, size_t room, boost::asio::any_io_executor executor, std::function<void(contract::Outcome<std::string>)> done) override {
-    using Read = contract::Outcome<std::string>;
-    contract::answer_now<Read>(executor, std::move(done), Read::success(_bytes->substr(static_cast<size_t>(offset), room)));
-  }
-
- private:
-  const std::shared_ptr<const std::string> _bytes;
-};
-
 Response plain(Status status, std::string text) {
   Response out;
   out.status = status;
@@ -201,6 +188,8 @@ Response plain(Status status, std::string text) {
 }  // namespace
 
 StaticSite::StaticSite(StaticSiteOptions options, storage::FileSystem& files) : _shared(std::make_shared<Shared>(std::move(options), files)) {
+  if (const auto level = _shared->options.compress.level; !detail::is_level(level))
+    throw std::invalid_argument("a static site's compression level is 0 to 9, not " + std::to_string(level));
   const auto root = files.stat(_shared->options.root);
   if (!root || root.value().type != storage::EntryType::directory)
     throw std::runtime_error("a static site's root is not a directory: " + _shared->options.root.string());
@@ -251,17 +240,34 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
   ServeOptions options;
   options.piece_bytes = shared.options.piece_bytes;
   options.always = extra;
+  options.compress = shared.options.compress;
   const auto serve = [&](std::shared_ptr<BodySource> source) {
     what.source = std::move(source);
     exchange->serve(std::move(what), std::move(options));
   };
 
+  auto chosen = what;
+  const auto form = detail::negotiate(exchange->head(), options.compress, entry.size, chosen);
+
   // A HEAD asks only the length, and serve() reads nothing for a request whose preconditions stop it, so the file is not
   // opened. There is no Last-Modified, so no date is judged and no clock is needed.
-  if (method == Verb::head || detail::evaluate(exchange->head(), what.validators, std::nullopt) != Precondition::proceed)
+  if (method == Verb::head || detail::evaluate(exchange->head(), chosen.validators, std::nullopt) != Precondition::proceed)
     return serve(std::make_shared<FileSource>(nullptr, entry.size, shared.options.blocking));
 
   if (entry.size <= shared.options.cache_file_bytes) {
+    // Every file's name begins with "/", so no file has this one.
+    const auto gzip_name = "gzip" + name;
+    const auto serve_gzip = [&](std::shared_ptr<const std::string> body) {
+      what = std::move(chosen);
+      // The host's Vary takes the place of the file's, so what decided the form is said in it too.
+      Headers every;
+      extra.put(every);
+      if (every.count(bhttp::field::vary) > 0) add_vary(every, "Accept-Encoding");
+      options.always = std::move(every);
+      serve(std::make_shared<detail::HeldSource>(std::move(body)));
+    };
+    if (form == detail::Form::gzip)
+      if (auto made = shared.cached(gzip_name, entry)) return serve_gzip(std::move(made));
     auto body = shared.cached(name, entry);
     if (!body) {
       auto opened = shared.files.open(file_path, storage::OpenMode::reading());
@@ -276,7 +282,14 @@ void StaticSite::answer(const std::shared_ptr<Exchange>& exchange, const std::st
       body = std::make_shared<const std::string>(std::move(read_body));
       shared.keep(name, entry, body);
     }
-    return serve(std::make_shared<CachedSource>(std::move(body)));
+    if (form == detail::Form::gzip) {
+      detail::GzipForm making(options.compress.level);
+      making.add(*body);
+      auto made = std::make_shared<const std::string>(making.finish());
+      shared.keep(gzip_name, entry, made);
+      return serve_gzip(std::move(made));
+    }
+    return serve(std::make_shared<detail::HeldSource>(std::move(body)));
   }
 
   auto opened = shared.files.open(file_path, storage::OpenMode::reading());

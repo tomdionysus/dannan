@@ -11,6 +11,7 @@
 #include <array>
 #include <iterator>
 
+#include "dannan/http/gzip_form.h"
 #include "dannan/http/head.h"
 
 namespace dannan::http {
@@ -132,8 +133,9 @@ std::optional<Seconds> parsed(std::string_view text, std::optional<Clock::time_p
 
 // --- Preconditions ----------------------------------------------------------------------
 
-// Whether the field's tags, over every line of it, have `current`'s. `*` alone matches whatever there is.
-bool matches(const Request& request, bhttp::field name, const std::optional<Validators>& current, bool strongly) {
+// Whether the field's tags, over every line of it, have `current`'s. `*` alone matches whatever there is. A write is of every form of
+// the resource, so the tag of its gzip form, which a client was given with it, is then the plain one's.
+bool matches(const Request& request, bhttp::field name, const std::optional<Validators>& current, bool strongly, bool reads) {
   if (!current) return false;
   const auto range = request.equal_range(name);
   size_t items = 0;
@@ -162,7 +164,8 @@ bool matches(const Request& request, bhttp::field name, const std::optional<Vali
       if (!weak && tag.empty() && after.empty()) continue;
       ++items;
       if (!weak && tag.empty() && after == "*") any = true;
-      if (!tag.empty() && after.empty() && current->etag == tag && !(strongly && (weak || current->weak))) found = true;
+      if (tag.empty() || !after.empty() || (strongly && (weak || current->weak)) || !current->etag) continue;
+      if (current->etag == tag || (!reads && current->etag == detail::plain_tag(tag))) found = true;
     }
   }
   return found || (any && items == 1);
@@ -209,12 +212,12 @@ Precondition detail::evaluate(const Request& request, const std::optional<Valida
   if (current && current->last_modified) changed = std::chrono::floor<seconds>(*current->last_modified);
 
   if (request.count(bhttp::field::if_match) > 0) {
-    if (!matches(request, bhttp::field::if_match, current, true)) return Precondition::failed;
+    if (!matches(request, bhttp::field::if_match, current, true, reads)) return Precondition::failed;
   } else if (changed) {
     if (const auto date = since(request, bhttp::field::if_unmodified_since, now); date && *changed > *date) return Precondition::failed;
   }
   if (request.count(bhttp::field::if_none_match) > 0) {
-    if (matches(request, bhttp::field::if_none_match, current, false)) return reads ? Precondition::not_modified : Precondition::failed;
+    if (matches(request, bhttp::field::if_none_match, current, false, reads)) return reads ? Precondition::not_modified : Precondition::failed;
   } else if (changed && reads) {
     if (const auto date = since(request, bhttp::field::if_modified_since, now); date && *changed <= *date) return Precondition::not_modified;
   }

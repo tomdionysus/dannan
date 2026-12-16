@@ -117,6 +117,10 @@ that.
   since a boundary that could be foretold would let whoever wrote a stored file forge parts of the answer. One range needs nothing.
   A representation with a Content-Encoding is answered whole for several ranges, and one range of it is of the encoded
   bytes. `ServeOptions::most_ranges` set to 0 turns ranges off.
+- `http::ServeOptions::compress` and `http::StaticSiteOptions::compress` send an answer as gzip to who accepts it. Nothing is compressed until a
+  media type is named, so nothing need change. Before naming one, see that no answer of that type on the route has a secret (a token, another
+  user's data) beside anything the client sent: over TLS its compressed length tells the secret, a guess at a time (the BREACH attack). The two forms have two
+  tags; a handler that judges a write with `http::evaluate()` needs no change, as it takes either. One that compares If-Match by hand does not.
 - A 204 or a 304 no longer carries `Content-Length: 0`.
 - `http::StaticSiteOptions` gains `blocking`, the executor a streamed file's pieces are read on; unset, they are read on
   the server's own, as before. Its answers now carry `Accept-Ranges: bytes`. The extra fields given to `answer()` are

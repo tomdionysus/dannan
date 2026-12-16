@@ -278,6 +278,16 @@
   `ServeOptions::most_ranges` (64; 0 for no ranges) bounds what one request may ask, and a request for more bytes than there are
   is answered whole. Several ranges need `ServerOptions::entropy`, from which each answer's boundary is drawn; without it, or for a
   representation with a Content-Encoding, they are answered whole, and a single range still with 206. `http::parse_ranges()` is the parser.
+- Added: answers sent as gzip to who accepts it (RFC 9110 12.5.3, [http/compression.h](dannan/http/compression.h)). `ServeOptions::compress` and
+  `StaticSiteOptions::compress`, an `http::Compression`, name the media types; none is named by default, and nothing is compressed. A 200 of a type
+  named, of 1 KiB to 1 MiB (both settings) and not encoded already is then sent as the request's Accept-Encoding likes best, with Accept-Encoding in its
+  Vary whichever form goes. The gzip form has a tag of its own (`"v1"` is `"v1-gzip-1.3.1-6"`), and preconditions and ranges are of the form sent.
+  It is made whole before the head goes, so a source's fault is still answered; a site caches a small file's. Do not name the type of an answer that
+  holds a secret beside what a client sent: its length tells the secret (BREACH). `http::choose_encoding()` is the negotiation by itself, and
+  `encoding::zlib_library_version()` zlib's version.
+- Added: for a method other than GET and HEAD, `http::evaluate()` takes the tag of a resource's gzip form for the resource's own, so a client that
+  read that form may send its tag in If-Match with a PUT. Only Dannan's own ending is taken off, and the rest must be the current tag.
+- Mended: `http::Exchange::begin()` with no length sends no Transfer-Encoding to a HEAD, and so no last chunk where no body belongs.
 - Added: `http::CacheControl`, `http::add_vary()` and `http::set_age()` ([http/caching.h](dannan/http/caching.h)), which write those fields.
 - Mended: a 204 or a 304 is sent with no Content-Length, where a GET's said 0, and a body given to either is not sent, where the answer
   failed (RFC 9110 8.6).

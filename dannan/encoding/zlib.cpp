@@ -40,6 +40,8 @@ std::runtime_error fault(const char* what, const z_stream& stream) {
 
 }  // namespace
 
+std::string zlib_library_version() { return ::zlibVersion(); }
+
 struct Inflater::State {
   z_stream stream{};
   Limits limits;

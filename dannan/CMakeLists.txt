@@ -84,9 +84,11 @@ add_library(dannan SHARED
   http/caching.cpp
   http/carried_stream.cpp
   http/client.cpp
+  http/compression.cpp
   http/conditional.cpp
   http/range.cpp
   http/forms.cpp
+  http/gzip_form.cpp
   http/head.cpp
   http/representation.cpp
   http/server.cpp
@@ -193,7 +195,7 @@ install(TARGETS dannan dannan_sim_checkers dannan_testing EXPORT dannanTargets L
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/dannan FILES_MATCHING PATTERN "*.h"
         PATTERN "include" EXCLUDE PATTERN "fuzz" EXCLUDE PATTERN "test/plugins" EXCLUDE PATTERN "test/interop" EXCLUDE
         # Internal to the HTTP server and client, and to the listener.
-        PATTERN "carried_stream.h" EXCLUDE PATTERN "http/head.h" EXCLUDE PATTERN "listen/detail.h" EXCLUDE)
+        PATTERN "carried_stream.h" EXCLUDE PATTERN "http/gzip_form.h" EXCLUDE PATTERN "http/head.h" EXCLUDE PATTERN "listen/detail.h" EXCLUDE)
 # The fuzz harness's header, without the targets' sources.
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/dannan/fuzz)
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/dannan/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/dannan FILES_MATCHING PATTERN "*.h")
