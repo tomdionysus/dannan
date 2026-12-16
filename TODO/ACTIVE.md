@@ -53,6 +53,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   - **Lir's prefix guard**: designed, section 5c, not built. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
     a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on `feature/prefix-guard` (build/wt-progress), off develop.
+    **Where it is (2026-12-16):** the branch is made, level with develop; no code or test on it yet. The construction is worked out by reading, in section 5c's last part, and
+    is what to build from. In order, each with its tests red first: (1) R as a pure function (`agree/prefix.h`), its hash through the crypto port, not named
+    directly; (2) `on_prepare` and `on_accept` with a prefix (caspaxos.cpp); (3) `load_prefix` in AcceptorStore and MemoryStore; (4) the wire: `agree_prefix`, the prefix in
+    Prepare and Accept, its advert; (5) the Attempt and `Guarded` (agreement.cpp), reading R, the public calls; (6) Registers, the simulator, the fuzz
+    targets, docs, CHANGELOG, LLMS.yaml; (7) broken copies, the gate, landing. Plan and design changes are made on develop, as a landing keeps develop's TODO.
     Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
     must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
     load by prefix; owed to it: the exact signature, once on develop. Lir builds nothing on this yet. Figures: build/prefix-cost/cost.log, small.log.
@@ -578,6 +583,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **Reading R makes no promise (2026-12-16, worked out by reading the code):** it pages a majority and completes what is uncertain, so reading never sends a writer round; R need
+  not be a snapshot, as the guard compares every name's version. R leaves out a cleared name at or below the forget floor, so that a purge half done has one
+  encoding. Both in section 5c.
 
 - **The prefix guard's form (2026-12-16, after Lir's review):** a plain SHA3-256 over the names, no hash tree: about 0.1 ms at 100 names, and Lir's known use has 4.
   One slot only, as nobody needs several. The new R after a committed write is left for later. The reasons are in section 5c.
