@@ -220,8 +220,8 @@ interfaces:
         covers the slot's forget floor, by which a guard on an absent name sees that it was written and forgotten.
       - >-
         A prefix guard needs names placed by the part before a separator byte, given to agree::Registers: a prefix that does not
-        hold it is refused. Every node gives the same separator and slot function. Names kept before that placement was in
-        force are not seen: Registers::misplaced() finds them. Every replica needs the floors and a hash.
+        hold it is refused. Every node gives the same separator and slot function. It is refused until
+        Registers::misplaced() has gone through the whole space and found no name out of place, so ask once at the start. Every replica needs the floors and a hash.
     limits:
       - name: Slots
         value: 8192

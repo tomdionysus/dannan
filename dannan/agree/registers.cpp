@@ -66,6 +66,8 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
   mutable contract::Mutex mutex;
   // Learned from refusals; a slot absent is on the genesis set.
   std::map<Slot, ReplicaSet> sets DANNAN_GUARDED_BY(mutex);
+  // Whether the last whole pass of misplaced() found nothing: until then no prefix is guarded by.
+  bool in_place DANNAN_GUARDED_BY(mutex) = false;
 
   Shared(Agreement& a, std::weak_ptr<Agreement::Core> held, std::string s, const contract::TimeSource* t, TxnClock c, SlotFn f, std::optional<uint8_t> by)
       : agreement(a),
@@ -97,6 +99,19 @@ struct Registers::Shared : std::enable_shared_from_this<Shared> {
     if (std::find(prefix.begin(), prefix.end(), *separator) == prefix.end())
       throw std::invalid_argument("the prefix does not hold the facade's separator, so the names under it may be in several slots");
     return place(prefix);
+  }
+
+  // Why no prefix is guarded by yet; none once a whole pass has found every name in its place.
+  std::optional<std::string> unproven() const {
+    contract::Lock lock(mutex);
+    if (in_place) return std::nullopt;
+    return "a name under the prefix may be kept in another slot, unseen: a prefix is guarded by only once misplaced() has gone through the whole space and "
+           "found "
+           "none";
+  }
+  void proved(bool clean) {
+    contract::Lock lock(mutex);
+    in_place = clean;
   }
 
   ReplicaSet serving(Slot slot) const {
@@ -970,6 +985,7 @@ struct Registers::Placing : std::enable_shared_from_this<Placing> {
     if (got.more) return page(std::move(got.last));
     if (++slot < shared->table.slots) return page(std::nullopt);
     out.checked = true;
+    shared->proved(out.misplaced.empty());
     done(std::move(out));
   }
 };
@@ -1032,7 +1048,9 @@ void Registers::change(Name name, std::vector<Guard> guards, PrefixGuard prefix,
   if (std::holds_alternative<Slot>(placed) && under != placed)
     throw std::invalid_argument("the names under the prefix are in another slot than the name's: a guard is checked by the name's own slot's replicas");
   const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
-  if (call && call->changing(std::move(fn), std::move(guards), std::move(prefix))) call->start();
+  if (!call) return;
+  if (auto why = _shared->unproven()) return call->refuse(std::move(*why));
+  if (call->changing(std::move(fn), std::move(guards), std::move(prefix))) call->start();
 }
 
 void Registers::read_prefix(Bytes prefix, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
@@ -1044,6 +1062,7 @@ void Registers::read_prefix(Bytes prefix, std::chrono::milliseconds deadline, as
   auto placed = _shared->place_prefix(prefix);
   if (auto* why = std::get_if<std::string>(&placed)) return refuse(std::move(*why));
   const auto slot = std::get<Slot>(placed);
+  if (auto why = _shared->unproven()) return refuse(std::move(*why));
   const auto core = Agreement::open_core(_shared->core);
   if (!core) return refuse("this node's agreement has ended");
   Try attempt = [core, shared = _shared, slot, prefix = std::move(prefix), executor](const ReplicaSet& set, std::chrono::milliseconds remaining,

@@ -194,14 +194,14 @@ class DANNAN_API Registers {
               std::function<void(Outcome)> done);
   /// change() under `guards`, which may be empty, and a prefix guard too (0.16.0), as Agreement::change() with one:
   /// committed only if nothing under `prefix.prefix` was written, cleared or created since read_prefix() gave
-  /// `prefix.revision`. The prefix must be one read_prefix() takes, and its slot the name's. A name kept elsewhere than this
-  /// facade places it, by another placement or through the Agreement, is not seen: misplaced() finds such names.
+  /// `prefix.revision`. The prefix must be one read_prefix() takes, and its slot the name's. Refused, as read_prefix() is, until
+  /// misplaced() has found every name in its place.
   /// @throws std::invalid_argument as above, and for a prefix without the facade's separator, in another slot than the
   ///   name's or longer than a name may be, or a revision read_prefix() never gave.
   void change(Name name, std::vector<Guard> guards, PrefixGuard prefix, Fn fn, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
               std::function<void(Outcome)> done);
   /// The names under `prefix`, the versions they are at, and the revision to guard by (0.16.0), as
-  /// Agreement::read_prefix(), in the one slot that holds them all.
+  /// Agreement::read_prefix(), in the one slot that holds them all. Refused until misplaced() has found every name in its place.
   /// @throws std::invalid_argument for a facade without a separator or a prefix that does not hold it, whose names may be in
   ///   several slots, and for a prefix longer than a name may be.
   void read_prefix(Bytes prefix, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
@@ -265,9 +265,10 @@ class DANNAN_API Registers {
 
   /// Looks through every slot's names, as names() lists them, for those kept in another slot than this facade places
   /// them in (0.16.0): written before the space's placement was changed, by a facade whose functions differ, or through the Agreement
-  /// itself. No call of this facade but names() sees such a name, a prefix guard included. A system that guards by a prefix asks once
-  /// before it relies on the guard, if its space may hold any. It reads every name's page and mends nothing: a name
-  /// found is moved or forgotten through Agreement, which takes the slot. One call, one deadline for the whole space.
+  /// itself. No call of this facade but names() sees such a name. **A prefix is guarded by only after a whole pass has found none:**
+  /// until then read_prefix() and a change with a prefix guard are refused, saying so, so a system that uses them asks once at its start. The
+  /// last whole pass counts, for this facade and its copies; one cut short changes nothing. It walks the whole space and mends nothing: a
+  /// name found is moved or forgotten through Agreement, which takes the slot. One deadline for all of it.
   void misplaced(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(PlacementCheck)> done);
 
   /// The set this facade last learned serves `slot`: the genesis set until told otherwise.
