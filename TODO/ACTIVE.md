@@ -45,16 +45,9 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   0.17.0 item.
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
-     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde).
-  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). At 50139d15, D3, D2 and D1 (run 49675894647), 13 jobs
-     passed and the two ASan jobs failed, for two separate faults:
-     - x86-64: `http_date()` overflowed (undefined) for a time in the clock's first day, 21 September 1677, as a request's date can be.
-     - arm64: all 2530 tests passed, then a leak was reported. It is the tests': three leave a held read's callback where it holds its own source.
-     - Found beside them: the fuzz smoke's inputs depended on the compiler, so only x86-64 met the first.
-     - Mended on `feature/http-sanitizer-faults` (build/wt-cond, 6cfbb441, develop merged at 93ae6755; local). Each was seen red on the old code
-       (build/sanred.log; the fuzz one on arm64, build/sanfix1.log). With all three mends, under ASan and UBSan: `Http*` 182 and `Fuzz*` 11 pass with no
-       report (build/sanfix2.log). `ci.sh check` 0. Its gate at 93ae6755: build 0, dannan_tests 2588/2588; the build machines then went down (2026-12-16, 03:04Z),
-       and the docs step's exit code was lost, so that step alone is run again (build/docs-cond.log, claim `cond-docs`). Next: as item 4 says.
+     whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde), the sanitizer faults (9ae4bfe2).
+  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). At 50139d15 the two asan jobs failed, for two faults mended
+     in 9ae4bfe2 (COMPLETED.md). Watch the run of that push, both asan jobs above all.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
   4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
      Both are built and their branches stacked, each holding the one before: `feature/http-sanitizer-faults`, then `feature/compression`, then
@@ -64,7 +57,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        only where both judge that nothing is read). Its gate is going again after the machines went down (build/gate-compress.log, claim `compress-new`).
      - D7, `feature/signed-urls` (build/wt-ranges, 6b65d333): 16 of 16 tests red on the stub; 47 of 47 broken copies red (build/breaks-d7.py), one only after
        a renamed parameter was added to two tests. Gate at 6b65d333, so with all three: build 0, dannan_tests 2637/2637, docs 0.
-     - Next: land the three as three squashes in that order, each record in COMPLETED.md; push to both remotes; develop's hosted CI green, the asan jobs
+     - Next: land the two as two squashes in that order (the sanitizer fixes have landed), each record in COMPLETED.md; push to both remotes; develop's hosted CI green, the asan jobs
        above all (the sanitizers have not run on D5 or D7).
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
