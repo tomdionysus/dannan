@@ -46,8 +46,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80).
-  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). Going: 50139d15 (run 49675894647, build/ci-5013.log),
-     which holds D3, D2 and D1.
+  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). At 50139d15, D3, D2 and D1 (run 49675894647), 13 jobs
+     passed and the two ASan jobs failed, for two separate faults:
+     - x86-64: `http_date()` overflowed (undefined) for a time in the clock's first day, 21 September 1677, as a request's date can be.
+     - arm64: all 2530 tests passed, then a leak was reported. It is the tests': three leave a held read's callback where it holds its own source.
+     - Found beside them: the fuzz smoke's inputs depended on the compiler, so only x86-64 met the first.
+     - Mended on `feature/http-sanitizer-faults` (build/wt-cond, from develop; partly staged, not committed). Going: the ASan build
+       with the new date test and none of the mends, to see both red (build/sanred.log, claim `asan`). Next: the same run with the mends in the tree
+       (`asan-run.sh <ip> <label> '<filters>' wt-cond`), where only `FuzzHarness.MutationIsTheSameOnEveryCompiler` may fail; then
+       build/harnessfix.py, and `Http*`, `Fuzz*` all pass; develop merged after 5b lands; the gate; one squash; push.
   3. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
      transaction, not a list of operations, since sets may share no node. On `feature/forwarded-transact` (build/wt-progress), `ci.sh check` 0:
      - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
@@ -55,11 +62,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
      - Written since: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one member after another),
        the rest of the design's tests (`ForwardedTransact`, 21), the comments, CHANGELOG, LLMS.yaml, upgrading.md and the guide; develop is merged in.
-     - Seen: at the branch's mend (a slot that came back, Decisions 2026-12-16) build 0 and 286 of 286. Of the 36 broken copies (build/breaks-5b.py), 33 red.
-       The other three were faults of the copies and tests, not of the code: one did not compile (9), and two stayed green (22, a moved slot not followed
-       at once; 30, a page that does not move on), whose tests are made stricter.
-     - Going: the suites again with those tests, then copies 9, 22 and 30, each to be red: build/fwd10.log, build/fwd10-red.log, claim `fwd`.
-     - Going beside it: the gate of 57298619, develop merged in (build/gate-fwd.log, claim `gate`).
+     - Seen: at 57298619 build 0 and 287 of 287 of the transaction tests; every one of the 36 broken copies (build/breaks-5b.py) red.
+     - Going: the gate of 57298619, develop merged in (build/gate-fwd.log, claim `gate`).
      - Next, in order: land as one squash; COMPLETED.md.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
