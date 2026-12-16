@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## Signed URLs (Aonbharr's D7), in 0.16.0 (2026-12-16)
+
+One squash onto develop, 45cd4c86, from feature/signed-urls (TODO/2026-12-15-d7-signed-urls.md, with the coordinating session's rulings).
+
+- `http::UrlSigner`, `UrlGrant` and `UrlKeys` (`http/signed_url.h`): HMAC over SHA3-256, keys of 32 bytes or more, older keys beside the current one.
+  `check()` gives an Outcome with what was granted or the reason, against a `now` passed in. The query is covered unless `open_query`, itself signed.
+- A fuzz target, `http_signed_url`.
+- Red checks: 16 of 16 tests red on a stub; 47 of 47 broken copies red (build/breaks-d7.py), one of them only after a renamed parameter was added to the
+  tests.
+- Gate on a build machine, at 6b65d333: build 0, dannan_tests 2637/2637, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, guide/index.md.
+
 ## Answers compressed for who accepts them (Aonbharr's D5), in 0.16.0 (2026-12-16)
 
 One squash onto develop, 8352d798, from feature/compression (TODO/2026-12-15-d5-compression.md, with the coordinating session's rulings).
