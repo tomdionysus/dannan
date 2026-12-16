@@ -225,7 +225,7 @@ TEST_F(MemoryStoreTest, LoadingAPrefixGivesEveryNameUnderItAndNoValueButAnIntent
                       ballot(2));
   held.slot.forget_floor = ballot(1);
   ASSERT_TRUE(keep(store, 1, held).kept);
-  ASSERT_TRUE(keep(store, 2, held_of({{name("a/elsewhere"), whole(1, "v")}})).kept);
+  ASSERT_TRUE(keep(store, 2, held_of({{name("a/elsewhere"), whole(1, "v")}}, ballot(2))).kept);
 
   const auto loaded = [this](AcceptorStore& from, Slot slot, const Bytes& prefix) {
     std::optional<Held> out;

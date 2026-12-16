@@ -34,10 +34,11 @@ Bytes bytes(std::string_view text) { return Bytes(text.begin(), text.end()); }
 constexpr Slot slot = 0;
 constexpr Slot record_slot = 2;
 
-// Nodes 0 to 2 are the set; node 3 proposes only, so that what it sends is all there is of an attempt.
+// Nodes 0 to 2 are the set, whose members alone may propose; node 3, outside it, may read.
 struct Prefixed {
   World world{23};
   Cluster cluster{world, 4, NetworkFaults{}, true, 3};
+  static constexpr size_t proposer = 0;
   static constexpr size_t outsider = 3;
 
   std::optional<Outcome> await(const std::optional<Outcome>& out) {
@@ -93,14 +94,14 @@ struct Prefixed {
     EXPECT_FALSE(out.prefix_revision.empty());
     return out.prefix_revision;
   }
-  void begin_guarded(std::string_view name, std::string_view value, std::string_view prefix, Bytes revision, std::optional<Outcome>& out, size_t by = outsider,
+  void begin_guarded(std::string_view name, std::string_view value, std::string_view prefix, Bytes revision, std::optional<Outcome>& out, size_t by = proposer,
                      std::vector<Guard> guards = {}, std::chrono::milliseconds deadline = 5000ms) {
     cluster.agreement(by).change(
         Cluster::space, slot, {bytes(name)}, std::move(guards), PrefixGuard{bytes(prefix), std::move(revision)}, cluster.genesis().nodes,
         Cluster::genesis_version, [next = bytes(value)](std::span<const std::optional<Bytes>>) { return Changed{{next}, {}, {}, false}; }, {}, deadline,
         world.io.get_executor(), [&out](Outcome o) { out = std::move(o); });
   }
-  Outcome guarded(std::string_view name, std::string_view value, std::string_view prefix, Bytes revision, size_t by = outsider, std::vector<Guard> guards = {},
+  Outcome guarded(std::string_view name, std::string_view value, std::string_view prefix, Bytes revision, size_t by = proposer, std::vector<Guard> guards = {},
                   std::chrono::milliseconds deadline = 5000ms) {
     std::optional<Outcome> out;
     begin_guarded(name, value, prefix, std::move(revision), out, by, std::move(guards), deadline);
@@ -179,7 +180,7 @@ TEST(PrefixGuardedChange, CommitsWhileNothingUnderThePrefixChanged) {
   Prefixed p;
   p.set("p/a", bytes("1"));
   const auto read = p.revision("p/");
-  for (const size_t by : {size_t{0}, Prefixed::outsider}) {
+  for (const size_t by : {Prefixed::proposer, size_t{2}}) {
     const auto out = p.guarded("k", "v", "p/", read, by);
     EXPECT_TRUE(out.committed) << out.why;
     EXPECT_FALSE(out.guard_failed);
@@ -270,17 +271,17 @@ TEST(PrefixGuardedChange, APrefixAndANamedGuardMustBothHold) {
   const auto named = p.set("p", bytes("1"));
   const Guard guard{bytes("p"), named.changed_at.at(0)};
   const auto read = p.revision("p/");
-  ASSERT_TRUE(p.guarded("k", "both", "p/", read, 3, {guard}).committed);
+  ASSERT_TRUE(p.guarded("k", "both", "p/", read, Prefixed::proposer, {guard}).committed);
 
   const auto changed = p.set("p", bytes("2"));
-  const auto by_name = p.guarded("k", "no", "p/", read, 3, {guard});
+  const auto by_name = p.guarded("k", "no", "p/", read, Prefixed::proposer, {guard});
   EXPECT_FALSE(by_name.committed);
   EXPECT_TRUE(by_name.guard_failed) << by_name.why;
   EXPECT_FALSE(by_name.prefix_failed);
   EXPECT_EQ(by_name.guard_values, (std::vector<std::optional<Bytes>>{bytes("2")}));
 
   p.set("p/a", bytes("2"));
-  const auto by_prefix = p.guarded("k", "no", "p/", read, 3, {Guard{bytes("p"), changed.changed_at.at(0)}});
+  const auto by_prefix = p.guarded("k", "no", "p/", read, Prefixed::proposer, {Guard{bytes("p"), changed.changed_at.at(0)}});
   EXPECT_FALSE(by_prefix.committed);
   EXPECT_TRUE(by_prefix.prefix_failed) << by_prefix.why;
   EXPECT_EQ(by_prefix.guard_values, (std::vector<std::optional<Bytes>>{bytes("2")})) << "the named guards are told too";
@@ -299,11 +300,11 @@ TEST(PrefixGuardedChange, AReplicaBehindIsComparedNotTakenForAChange) {
   p.cluster.block(1, 2);
   const auto read = p.revision("p/");
   p.cluster.unblock_all();
-  p.cluster.block(Prefixed::outsider, 1);
+  p.cluster.block(Prefixed::proposer, 1);
   p.cluster.recording = true;
   const auto out = p.guarded("k", "v", "p/", read);
   EXPECT_TRUE(out.committed) << out.why;
-  EXPECT_EQ(p.crossed(net::message::agree_prefix), 2u);
+  EXPECT_EQ(p.crossed(net::message::agree_prefix), 1u) << "the proposer's own acceptor is asked without the network";
 }
 
 TEST(PrefixGuardedChange, WhereEveryRevisionIsTheGuardsNoNameIsAskedFor) {
@@ -337,7 +338,7 @@ TEST(PrefixGuardedChange, AReplicaThatDoesNotTellWhatItHoldsIsAskedAgain) {
     p.cluster.block(1, 2);
     const auto read = p.revision("p/");
     p.cluster.unblock_all();
-    p.cluster.block(Prefixed::outsider, 1);
+    p.cluster.block(Prefixed::proposer, 1);
     size_t times = 0;
     p.cluster.altered = [&](size_t to, net::MessageType type, net::Bytes sent) {
       return type == net::message::agree_prefix && to == 2 && times++ == 0 ? answer(std::move(sent)) : sent;
@@ -406,7 +407,7 @@ TEST(PrefixGuardedChange, ANameCreatedBetweenThePrepareAndTheAcceptFailsTheGuard
   const auto read = p.revision("p/");
   std::set<size_t> accepts;
   p.cluster.holding = [&](size_t from, size_t to, net::MessageType type) {
-    if (from != Prefixed::outsider) return false;
+    if (from != Prefixed::proposer) return false;
     if (type == net::message::agree_accept) accepts.insert(to);
     return accepts.contains(to);
   };
@@ -414,9 +415,9 @@ TEST(PrefixGuardedChange, ANameCreatedBetweenThePrepareAndTheAcceptFailsTheGuard
   p.begin_guarded("k", "v", "p/", read, out);
   p.world.run_until([&] { return accepts.size() >= 2; }, 4'000'000);
   ASSERT_GE(accepts.size(), 2u);
-  p.set("p/new", bytes("1"));
+  p.set("p/new", bytes("1"), 1);
   p.cluster.holding = nullptr;
-  for (size_t to = 0; to < 3; ++to) p.cluster.release(Prefixed::outsider, to);
+  for (const size_t to : {size_t{1}, size_t{2}}) p.cluster.release(Prefixed::proposer, to);
   const auto told = p.await(out).value_or(Outcome{});
   EXPECT_FALSE(told.committed);
   EXPECT_TRUE(told.prefix_failed) << told.why;
@@ -431,7 +432,7 @@ TEST(PrefixGuardedChange, OfTwoUnderOnePrefixExactlyOneCommits) {
   std::optional<Outcome> one;
   std::optional<Outcome> two;
   p.begin_guarded("p/one", "1", "p/", read, one, 0);
-  p.begin_guarded("p/two", "2", "p/", read, two, Prefixed::outsider);
+  p.begin_guarded("p/two", "2", "p/", read, two, 1);
   const auto first = p.await(one).value_or(Outcome{});
   const auto second = p.await(two).value_or(Outcome{});
   EXPECT_NE(first.committed, second.committed) << first.why << " / " << second.why;
