@@ -15,6 +15,9 @@
 
 namespace dannan::agree {
 
+/// The longest a revision is: its version byte and a digest of 64 bytes.
+inline constexpr size_t max_revision = 65;
+
 /// What one acceptor holds of a name under a prefix, never its value.
 struct DANNAN_API PrefixEntry {
   Name name;               ///< The name, whole.

@@ -3263,6 +3263,146 @@ TEST(AgreementWire, RefusesAnAcceptWhoseForgetFloorIsNotBelowItsBallot) {
 }
 
 // The fencing token's bytes order as the ballots do.
+TEST(AgreementWire, APrefixTrailsTheFloorsAndIsNeverWithoutThem) {
+  for (const auto* prefix : {"", "a/"}) {
+    SCOPED_TRACE(prefix);
+    PrepareMessage prepare{"mimir", plain(ballot(5, 2), "k"), 7};
+    prepare.prepare.raise_stamp = 0;
+    const auto without = encode(prepare);
+    EXPECT_FALSE(decode_prepare(without).prepare.prefix);
+    prepare.prepare.prefix = bytes(prefix);
+    const auto with = encode(prepare);
+    ASSERT_GT(with.size(), without.size());
+    EXPECT_TRUE(std::equal(without.begin(), without.end(), with.begin())) << "the same message, and the prefix after it";
+    EXPECT_EQ(decode_prepare(with).prepare.prefix, bytes(prefix));
+    prepare.prepare.guards = {bytes("g")};
+    EXPECT_EQ(decode_prepare(encode(prepare)).prepare.prefix, bytes(prefix));
+    EXPECT_EQ(decode_prepare(encode(prepare)).prepare.guards, prepare.prepare.guards);
+    prepare.prepare.raise_stamp.reset();
+    EXPECT_THROW(encode(prepare), std::invalid_argument);
+
+    AcceptMessage accept{"mimir", write(ballot(5, 2), "k"), 7};
+    accept.accept.raise_stamp = 9;
+    accept.accept.forget_floor = ballot(1, 1);
+    EXPECT_FALSE(decode_accept(encode(accept)).accept.prefix);
+    accept.accept.prefix = bytes(prefix);
+    const auto taken = decode_accept(encode(accept)).accept;
+    EXPECT_EQ(taken.prefix, bytes(prefix));
+    EXPECT_EQ(taken.forget_floor, ballot(1, 1));
+    accept.accept.fast_from = ballot(4, 2);
+    EXPECT_THROW(decode_accept(encode(accept)), net::DecodeError);
+    accept.accept.raise_stamp.reset();
+    EXPECT_THROW(encode(accept), std::invalid_argument);
+  }
+  PrepareMessage moving{"mimir", Prepare{three, ReplicaSet::of({node(1), node(2), node(3), node(4)}, 2), slot, ballot(5, 2), {}}, 7};
+  moving.prepare.raise_stamp = 0;
+  moving.prepare.prefix = bytes("a/");
+  EXPECT_THROW(decode_prepare(encode(moving)), net::DecodeError);
+  moving.prepare.prefix = Bytes(max_name + 1, 'a');
+  EXPECT_THROW(encode(moving), std::invalid_argument);
+}
+
+TEST(AgreementWire, ARevisionFollowsTheFloorsAndIsNeverEmpty) {
+  PrepareAnswer answer;
+  answer.stamp_floor = 3;
+  const auto without = encode(answer);
+  EXPECT_TRUE(decode_prepare_answer(without).revision.empty());
+  answer.revision = Bytes(max_revision, 0x5a);
+  EXPECT_EQ(decode_prepare_answer(encode(answer)).revision, answer.revision);
+  answer.revision.push_back(0);
+  EXPECT_THROW(encode(answer), std::invalid_argument);
+  answer.revision = {1};
+  answer.stamp_floor.reset();
+  EXPECT_THROW(encode(answer), std::invalid_argument);
+  auto empty = without;
+  empty.insert(empty.end(), 4, 0);
+  EXPECT_THROW(decode_prepare_answer(empty), net::DecodeError);
+}
+
+TEST(AgreementWire, APrefixPageAndItsAnswerAreReadAsWritten) {
+  for (const auto& after : {std::optional<Name>{}, std::optional<Name>{bytes("a/b")}}) {
+    const PrefixMessage message{"mimir", 7, three, slot, bytes("a/"), after, 10};
+    const auto out = decode_prefix(encode(message));
+    EXPECT_EQ(out.space, "mimir");
+    EXPECT_EQ(out.table, 7u);
+    EXPECT_EQ(out.set, three);
+    EXPECT_EQ(out.slot, slot);
+    EXPECT_EQ(out.prefix, bytes("a/"));
+    EXPECT_EQ(out.after, after);
+    EXPECT_EQ(out.limit, 10u);
+  }
+  PrefixAnswer answer;
+  answer.served = ReplicaSet::of({node(1), node(2), node(4)}, 2);
+  answer.pending_from = three;
+  answer.held.forget_floor = ballot(2, 1);
+  answer.held.entries = {{bytes("a/b"), ballot(5, 1), ballot(4, 1), true, true},
+                         {bytes("a/c"), ballot(6, 2), ballot(6, 2), true, false},
+                         {bytes("a/d"), ballot(3, 3), ballot(3, 3), false, false}};
+  answer.more = true;
+  const auto out = decode_prefix_answer(encode(answer));
+  EXPECT_FALSE(out.refused);
+  EXPECT_EQ(out.served, answer.served);
+  EXPECT_EQ(out.pending_from, three);
+  EXPECT_EQ(out.held.forget_floor, ballot(2, 1));
+  EXPECT_EQ(out.held.entries, answer.held.entries);
+  EXPECT_TRUE(out.more);
+  PrefixAnswer refused;
+  refused.refused = Refusal{"no", ballot(9, 1), three, std::nullopt};
+  const auto why = decode_prefix_answer(encode(refused));
+  ASSERT_TRUE(why.refused);
+  EXPECT_EQ(why.refused->why, "no");
+  EXPECT_EQ(why.refused->serving, three);
+}
+
+TEST(AgreementWire, RefusesAPrefixPageThatCannotBe) {
+  PrefixMessage message{"mimir", 7, three, slot, bytes("a/"), std::nullopt, 0};
+  EXPECT_THROW(decode_prefix(encode(message)), net::DecodeError);
+  message.limit = max_names_page + 1;
+  EXPECT_THROW(decode_prefix(encode(message)), net::DecodeError);
+  message.limit = max_names_page;
+  EXPECT_EQ(decode_prefix(encode(message)).limit, max_names_page);
+  // The start's presence is the byte before the limit.
+  auto present = encode(message);
+  present[present.size() - 5] = 2;
+  EXPECT_THROW(decode_prefix(present), net::DecodeError);
+  message.after = bytes("b");
+  EXPECT_THROW(decode_prefix(encode(message)), net::DecodeError);
+
+  const PrefixEntry good{bytes("a/b"), ballot(5, 1), ballot(4, 1), true, false};
+  const auto page = [](std::vector<PrefixEntry> entries, bool more = false) {
+    PrefixAnswer out;
+    out.held.entries = std::move(entries);
+    out.more = more;
+    return encode(out);
+  };
+  EXPECT_EQ(decode_prefix_answer(page({good}, true)).held.entries.size(), 1u);
+  EXPECT_THROW(decode_prefix_answer(page({good, good})), net::DecodeError) << "a name twice";
+  EXPECT_THROW(decode_prefix_answer(page({{bytes("a/b"), Ballot{}, Ballot{}, false, false}})), net::DecodeError) << "never accepted";
+  EXPECT_THROW(decode_prefix_answer(page({{bytes("a/b"), ballot(5, 1), ballot(6, 1), true, false}})), net::DecodeError) << "altered above its ballot";
+  EXPECT_THROW(decode_prefix_answer(page({{bytes("a/b"), ballot(5, 1), ballot(5, 1), false, true}})), net::DecodeError) << "an intent on nothing";
+  EXPECT_THROW(decode_prefix_answer(page({}, true)), net::DecodeError) << "more past no name";
+  auto flags = page({good});
+  flags[flags.size() - 2] = 4;
+  EXPECT_THROW(decode_prefix_answer(flags), net::DecodeError);
+  auto more = page({good});
+  more.back() = 2;
+  EXPECT_THROW(decode_prefix_answer(more), net::DecodeError);
+  std::vector<PrefixEntry> many;
+  for (uint32_t i = 0; i <= max_names_page; ++i)
+    many.push_back({{'a', static_cast<uint8_t>(i >> 8), static_cast<uint8_t>(i)}, ballot(1, 1), ballot(1, 1), true, false});
+  EXPECT_THROW(decode_prefix_answer(page(many)), net::DecodeError);
+  many.pop_back();
+  EXPECT_EQ(decode_prefix_answer(page(many)).held.entries.size(), max_names_page);
+  PrefixAnswer unrecorded;
+  unrecorded.pending_from = three;
+  EXPECT_THROW(decode_prefix_answer(encode(unrecorded)), net::DecodeError);
+  PrefixAnswer refused;
+  refused.refused = Refusal{"no", std::nullopt, std::nullopt, std::nullopt};
+  auto tells = encode(refused);
+  tells.push_back(0);
+  EXPECT_THROW(decode_prefix_answer(tells), net::DecodeError) << "a refusal that tells anything else";
+}
+
 TEST(AgreementWire, ABallotsBytesOrderAsItDoes) {
   EXPECT_LT(encode_ballot(ballot(1, 9)), encode_ballot(ballot(2, 1)));
   EXPECT_LT(encode_ballot(ballot(2, 1)), encode_ballot(ballot(2, 2)));
