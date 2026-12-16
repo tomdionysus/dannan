@@ -61,7 +61,14 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        nested prefixes included; any other prefix, and a change in another slot than the prefix's, is refused. `read_prefix()` has no slot argument.
      - Built: `Registers::misplaced()`, one pass over every slot's names, tells those kept elsewhere than the facade places them. No prefix is guarded by until a whole pass has found none.
      - The red test was seen: with `slot_of()`, a name written under the prefix in another slot, and the guarded change committed.
-     - Then its broken copies, the guide, CHANGELOG, LLMS.yaml, upgrading.md, the gate, landing, and word to Lir and the coordinating session.
+     - Written, its tests not yet run: that refusal until a clean pass (the coordinating session, 2026-12-16). The last whole pass counts; one cut short changes nothing.
+       The guide, CHANGELOG, LLMS.yaml and upgrading.md say so.
+     - Next: its green run, the broken copies (build/breaks-slot.py), then **the pass measured** (asked for by the coordinating session, before the tag): `dannan-bench names`, one node, Release, the
+       memory store, at Lir's 100,000 retained topics (its requirements) and at 1M, spread over the slots and in few groups. The figures go in the guide beside the rule; a bad large one goes to the coordinating session first.
+     - **Found by reading, to be measured:** `serve_names()` loads and sorts every name of the slot for each page of 1024, so paging a slot of n names costs about n * n / 1024, and
+       a page that takes longer than `page_wait` (1 s) is asked again until the deadline, so a large enough slot is never listed. `names()`, the recovery and the repair page the same way. A separator puts a whole group in one slot, so it meets this first.
+       The likely mend is a store call that answers a page in order (`MemoryStore::each_held()` already walks so), with a default for stores that have none. Not decided.
+     - Then `tools/ci.sh check`, develop merged in, the gate, landing, and word to the coordinating session, who holds Lir's API change: `/` as the last constructor argument, `read_prefix()` without a slot, `misplaced()` once at the start.
   6. **What is left before the tag:** item 2's green run; five items the maintainer was not asked about on 2026-12-15 and so are still 0.16.0's
      (small calls behind bulk on a relayed session, a clock offset's age, D11's constants, Host and the absolute form, the sanitized packages): **to be asked** of the maintainer, each in 0.16.0 or moved; LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
      the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
@@ -582,6 +589,7 @@ once they are on apt.
 - **2026-12-16, a prefix guard must not hold silently wrong (the coordinating session).** "Make it impossible or make it visible, before the tag."
   Supersedes "the contract says that names under the prefix in other slots are not seen". Reason: evidence, never a bare yes. Met by placing a name by the
   part before a separator, and by a pass that tells names kept elsewhere (design, section 5c).
+  **No prefix is guarded by until that pass has come back clean** (the coordinating session, the same day): a guard that may silently miss names would only move the hole to the caller's memory.
 
 - **A request with a prefix always asks for the floors (2026-12-16):** on the wire the prefix trails the stamp and forget floors and is never without them, as a revision is of
   the forget floor too; so the guard's advert is published only where the store keeps both floors. `load_prefix` gives names in any order, cleared and promise-only ones included, and no value but an intent.
