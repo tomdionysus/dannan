@@ -84,6 +84,10 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   (2026-12-16), that Mimir 0.3.0 refuses them above 256 shards and that Dannan is asked to raise the count in a later release. Nothing in
   0.16.0. After it, ask the maintainer which release, and whether it is worth the advert and the proof at thousands of parts.
   Kvasir is told of 0.16.0 by the coordinating session, not from here.
+- **A port that makes threads, Dagda's ask (2026-12-16), not placed in a release:** it starts a named thread with a body taking a
+  `std::stop_token`, and its handle asks it to stop and joins it; the adapter is `std::jthread`. The gap is real here too:
+  ioc_check_test.cpp carries eleven files as thread debt. Nothing in 0.16.0 and Dagda 0.9.0 does not wait on it. After 0.16.0, ask the
+  maintainer which release. Its second part, waits a simulated world can step, is open: nothing is to be built for it without a design.
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
   (../mimir/build/designs/large-objects-proposal.md): one chosen node deletes, the upload's lifecycle lives in Dagda, a fresh
   period after a whole-cluster stop, extents in the first version. No go-ahead to build, and nothing new is asked of Dannan.
