@@ -47,21 +47,23 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80), the forwarded transact (474b4fde), the sanitizer faults (9ae4bfe2).
   2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). At 50139d15 the two asan jobs failed, for two faults mended
-     in 9ae4bfe2 (COMPLETED.md). Watch the run of that push, both asan jobs above all.
+     in 9ae4bfe2 (COMPLETED.md). Run 49805971731, at b849e610, is the first with the mends: both asan jobs above all.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
   4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
      Both are built and their branches stacked, each holding the one before: `feature/http-sanitizer-faults`, then `feature/compression`, then
      `feature/signed-urls`. All local, `ci.sh check` 0 on each.
      - D5, `feature/compression` (build/wt-compress, 900f09d4): 20 of its tests red on the old code; 40 of 40 broken copies red (build/breaks-d5.py; four
        did not compile at first and were put right; `site-judges-the-plain-tag` ends in a crash, the break's own: the site hands `serve()` an unopened file
-       only where both judge that nothing is read). Its gate is going again after the machines went down (build/gate-compress.log, claim `compress-new`).
+       only where both judge that nothing is read). Its gate was cut off when the maintainer switched the build machines off overnight, and is
+       going again (build/gate-compress.log, claim `compress-new`).
      - D7, `feature/signed-urls` (build/wt-ranges, 6b65d333): 16 of 16 tests red on the stub; 47 of 47 broken copies red (build/breaks-d7.py), one only after
        a renamed parameter was added to two tests. Gate at 6b65d333, so with all three: build 0, dannan_tests 2637/2637, docs 0.
-     - Next: land the two as two squashes in that order (the sanitizer fixes have landed), each record in COMPLETED.md; push to both remotes; develop's hosted CI green, the asan jobs
-       above all (the sanitizers have not run on D5 or D7).
-  - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
-    maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
-    the last thing waiting (we ask; the coordinating session is told the answer).**
+     - Next: land the two as two squashes in that order, each record in COMPLETED.md (build/rec.py, build/land-d5.txt, build/land-d7.txt); push to both
+       remotes; develop's hosted CI green, the asan jobs above all (the sanitizers have not run on D5 or D7).
+  - **Lir's prefix guard**: designed, section 5c, proposed. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
+    coordinating session is told. The design went to Lir on 2026-12-16 with its three questions, and two more: how many names under one prefix, and how
+    often a guarded write is made. Waits on Lir's answers; no code before them. Ours meanwhile: what reading and hashing 1,000, 10,000 and
+    100,000 names costs on a build machine, for Lir.
   5. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -91,10 +93,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
   coordinating session). Mimir will say whether its batching needs the count of drops.
-- **Before the 0.16.0 tag:** develop's hosted CI green, the coordinating session's fresh yes, LLMS.yaml, and the
-  maintainer's yes.
+- **Before the 0.16.0 tag** (the coordinating session, 2026-12-16): develop's hosted CI green; the full matrix (ASan, UBSan, TSan) once, as
+  it is a minor; LLMS.yaml brought up to date and rationalised; then **the maintainer's own fresh yes**, asked by us with a copy to the
+  coordinating session. No tag, version step, staging or announcement before it.
 - **Build cluster:** claim per step; queue with `claim-board wait`. The FIFO gate's tree and the progress tree each keep an
-  incremental build (build dir build/ci/release). All four machines restarted at 16:55Z on 2026-12-15, cause unknown.
+  incremental build (build dir build/ci/release). The maintainer switches the machines off at times (2026-12-16): a gate cut off is run again, not a fault.
 - **Parked: the adverts** (Decisions, 2026-12-14, the advert defaults), on `feature/advert-bytes`, code and tests
   written; red seen 2026-12-14 (the six new or changed tests fail on the old code). Next: green, suite, land. Found:
   `RecordLimits` (membership/node_record.h:56) holds `max_adverts` 64 and `max_advert_value` 1 KiB, checked by the decoder
