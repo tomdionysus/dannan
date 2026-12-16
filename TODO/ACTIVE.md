@@ -591,6 +591,10 @@ once they are on apt.
 
 - **A request with a prefix always asks for the floors (2026-12-16):** on the wire the prefix trails the stamp and forget floors and is never without them, as a revision is of
   the forget floor too; so the guard's advert is published only where the store keeps both floors. `load_prefix` gives names in any order, cleared and promise-only ones included, and no value but an intent.
+- **The prefix guard in the attempt (2026-12-16):** the attempt is given its revision as a function, so it holds no hash. Promisers all at R hold the guard; all alike at another
+  revision, with no earlier accept outstanding, fail it without asking more; otherwise each promiser is asked for its page and the highest of each name is judged. A promiser that does not tell ends the
+  attempt for another ballot. An answer with no revision where one was asked for counts as a refusal. With an earlier accept outstanding a failed guard ends as outcome unknown, by the rule every run already has.
+- **`serve` and the prefix (2026-12-16):** a guarded prepare or accept calls `load_prefix()` after `load()` in the same queued task of the space, so nothing is kept between the two.
 - **The prefix guard's seams (2026-12-16, while building):** the acceptor's pure rules are given one ballot, the highest promised or accepted under the prefix
   (`Held::under`), and never the names, so they stay free of the hash and the store. `serve` works the revision out beside them. The hash is injected through the crypto port. Where digests differ the Attempt
   waits in a phase of its own for the promisers' pages; a retry judges R with the written name as the earlier attempt found it, one state for all of them, since each earlier attempt
