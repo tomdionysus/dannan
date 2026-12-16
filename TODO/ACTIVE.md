@@ -52,9 +52,22 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). Hosted CI's asan and tsan jobs passed with both.
   5. **Lir's prefix guard** has landed (37397b0f; COMPLETED.md). Two things it settled, both in the contract: a value written as it was
      keeps its version, so it fails no guard; and a guard failed by a name created in between may be told `unknown` too, which a strict `read()` settles, as it
-     always sends an accept, and `read_prefix()` does not. Lir builds nothing on it yet; Lir and Dagda are told (2026-12-16).
+     always sends an accept, and `read_prefix()` does not. Lir builds nothing on it yet. Dagda has the signature of
+     `load_prefix()`, and stays on 0.15.0 for its 0.9.0. The coordinating session has the word on Lir's behalf.
+     **In hand: its mend before the tag** (the coordinating session, 2026-12-16; by reading, the hole is real). `Registers::change()` with a prefix looks only in
+     the changed name's slot, and `slot_of()`, or a caller's function, may put names under the prefix in others: the guard then holds, silently wrong. On
+     `feature/prefix-slot` off develop (to be made in build/wt-progress). Design, not built:
+     - `Registers` takes last a `PrefixSlotFn`: the one slot that holds every name beginning with a prefix, or none. Without it, or where it answers none,
+       `read_prefix()` and a change with a prefix are refused, saying so; a change whose name is in another slot than the prefix's is refused too.
+     - The answer is held to: whenever the facade places a name, every prefix of it (the empty one and the whole name included) that has a slot must have the name's, or the call is
+       refused, saying so. So no name can be put by such a facade where a guard would miss it. Costs a call per byte of a name, only where the function is given.
+     - `Registers::read_prefix()` loses its slot argument (not released, so nothing breaks). In `Agreement`, the slot is part of which register is meant, so its
+       contract says that a prefix there is of one slot's names.
+     - Red first, in `agree_registers_transaction_test.cpp` (suite RegistersPrefixGuard): with `slot_of()`, read R, write a name under the prefix that lives in another slot,
+       and the guarded change commits. Then: each refusal; a function that contradicts the slot function, caught at the write, the read, the forget, transact and `apply()`; a delimiter grouping that works.
+     - Then its broken copies, the guide, CHANGELOG, LLMS.yaml, upgrading.md, the gate, landing, and word to Lir and the coordinating session.
   6. **What is left before the tag:** item 2's green run; five items the maintainer was not asked about on 2026-12-15 and so are still 0.16.0's
-     (small calls behind bulk on a relayed session, a clock offset's age, D11's constants, Host and the absolute form, the sanitized packages): asked on 2026-12-16; LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
+     (small calls behind bulk on a relayed session, a clock offset's age, D11's constants, Host and the absolute form, the sanitized packages): **to be asked** of the maintainer, each in 0.16.0 or moved; LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
      the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
   7. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
@@ -569,6 +582,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **2026-12-16, a prefix guard must not hold silently wrong (the coordinating session).** "Make it impossible or make it visible, before the tag."
+  Supersedes "the contract says that names under the prefix in other slots are not seen". Reason: evidence, never a bare yes. Met by a prefix's slot
+  that the caller declares and every placement is checked against ("Resume here", item 5).
 
 - **A request with a prefix always asks for the floors (2026-12-16):** on the wire the prefix trails the stamp and forget floors and is never without them, as a revision is of
   the forget floor too; so the guard's advert is published only where the store keeps both floors. `load_prefix` gives names in any order, cleared and promise-only ones included, and no value but an intent.
