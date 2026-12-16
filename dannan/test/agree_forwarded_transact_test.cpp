@@ -148,7 +148,7 @@ struct Outside {
     };
   }
   // Slot 0 is moved to `nodes` once its lock is laid, before the other part's is: the set it moves to.
-  ReplicaSet moved_once_locked(std::vector<size_t> nodes) {
+  ReplicaSet moved_once_locked(std::initializer_list<size_t> nodes) {
     const auto to = ReplicaSet::of(cluster.ids(nodes), sets[0].version + 1);
     cluster.holding = [this, to, begun = false](size_t from, size_t at, net::MessageType type) mutable {
       if (begun || from != 0 || at != 4 || type != net::message::agree_step) return false;
