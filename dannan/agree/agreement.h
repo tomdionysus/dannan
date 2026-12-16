@@ -1099,7 +1099,7 @@ class DANNAN_API Agreement {
                          std::optional<uint64_t> raise = std::nullopt, std::optional<PrefixGuard> prefix = std::nullopt);
   static void read_prefix_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, Bytes prefix, std::vector<identity::NodeId> replicas,
                              uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
-                             net::Progress moving = {});
+                             std::function<std::optional<uint64_t>(const Intent&)> judge = {});
   // forget()'s and transact()'s. `only_absent`: declined where any name holds a value, for records, of which a
   // committed one must outlive its intents. transact_on() throws what its clock does at begin.
   static void forget_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,

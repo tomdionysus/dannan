@@ -866,5 +866,92 @@ TEST(RegistersTxn, AFunctionIsNeverRunAfterDone) {
   EXPECT_EQ(t.raw(0, a), bytes("old a"));
 }
 
+// The prefix guard through the facade (TODO/2026-12-13-0.16.0-design.md section 5c). Every name of the caller's in one slot.
+Slot together(std::span<const uint8_t>, uint32_t) { return 0; }
+
+TEST(RegistersPrefixGuard, AChangeCommitsOnlyWhileNothingUnderThePrefixChanged) {
+  Bench t{71};
+  auto registers = t.slotted(0, together);
+  ASSERT_TRUE(t.change(registers, bytes("p/a")).committed);
+  const auto read = [&] { return t.ran([&](auto done) { registers.read_prefix(0, bytes("p/"), 5000ms, t.executor(), done); }); };
+  const auto guarded = [&](const Bytes& revision, std::vector<Guard> guards = {}) {
+    return t.ran([&](auto done) { registers.change(bytes("k"), guards, PrefixGuard{bytes("p/"), revision}, appended, 5000ms, t.executor(), done); });
+  };
+  const auto before = read();
+  ASSERT_TRUE(before.committed) << before.why;
+  EXPECT_EQ(before.names, (std::vector<Name>{bytes("p/a")}));
+  EXPECT_TRUE(guarded(before.prefix_revision).committed);
+  const Guard named{bytes("p/a"), before.changed_at.at(0)};
+  EXPECT_TRUE(guarded(before.prefix_revision, {named}).committed);
+  ASSERT_TRUE(t.change(registers, bytes("p/b")).committed);
+  const auto refused = guarded(before.prefix_revision, {named});
+  EXPECT_FALSE(refused.committed);
+  EXPECT_TRUE(refused.prefix_failed) << refused.why;
+  EXPECT_EQ(refused.prefix_revision, read().prefix_revision);
+  EXPECT_EQ(t.read(registers, bytes("k")).values.at(0), bytes("++"));
+  EXPECT_TRUE(guarded(refused.prefix_revision).committed);
+}
+
+// An orphan past its lifetime is aborted by a facade with a clock, as it is on a name; without one it holds the read to its deadline.
+TEST(RegistersPrefixGuard, AnExpiredHolderUnderThePrefixIsAborted) {
+  Bench t{72};
+  const LeftOver left(t, TxnState::pending);
+  auto without = t.plain(0);
+  auto with = t.on(0);
+  const auto read = [&](Registers& by) { return t.ran([&](auto done) { by.read_prefix(0, a, 1000ms, t.executor(), done); }); };
+  EXPECT_FALSE(read(without).committed);
+  EXPECT_TRUE(is_intent(*t.raw(0, a)));
+  const auto out = read(with);
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(t.raw(0, a), bytes("old a"));
+}
+
+TEST(RegistersPrefixGuard, AGuardedChangeAbortsAnExpiredHolderUnderThePrefix) {
+  Bench t{73};
+  auto registers = t.slotted(0, together);
+  ASSERT_TRUE(t.change(registers, a).committed);
+  const auto read = [&] { return t.ran([&](auto done) { registers.read_prefix(0, a, 5000ms, t.executor(), done); }); };
+  const auto before = read();
+  ASSERT_TRUE(before.committed) << before.why;
+  const LeftOver left(t, TxnState::pending);
+  const auto out = t.ran([&](auto done) { registers.change(bytes("k"), {}, PrefixGuard{a, before.prefix_revision}, appended, 5000ms, t.executor(), done); });
+  EXPECT_FALSE(out.committed) << "the name was written since, by the lock and by its abort";
+  EXPECT_FALSE(out.guard_held) << out.why;
+  EXPECT_TRUE(out.prefix_failed) << out.why;
+  EXPECT_EQ(t.raw(0, a), bytes("old a"));
+  EXPECT_EQ(out.prefix_revision, read().prefix_revision);
+}
+
+TEST(RegistersPrefixGuard, ASlotMovedIsFollowedByTheReadAndTheChange) {
+  Bench t{74};
+  auto writer = t.slotted(0, together);
+  ASSERT_TRUE(t.change(writer, bytes("p/a")).committed);
+  const auto& nodes = t.cluster.genesis().nodes;
+  auto reader = t.slotted(0, together);
+  auto changer = t.slotted(1, together);
+  const auto to = t.move(0, 0, writer.serving(0), {nodes[0], nodes[1]});
+  const auto read = t.ran([&](auto done) { reader.read_prefix(0, bytes("p/"), 5000ms, t.executor(), done); });
+  ASSERT_TRUE(read.committed) << read.why;
+  EXPECT_EQ(reader.serving(0), to);
+  const auto out =
+      t.ran([&](auto done) { changer.change(bytes("k"), {}, PrefixGuard{bytes("p/"), read.prefix_revision}, appended, 5000ms, t.executor(), done); });
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(changer.serving(0), to);
+}
+
+TEST(RegistersPrefixGuard, WhatCannotBeAskedIsRefused) {
+  Bench t{75};
+  auto registers = t.on(0);
+  const auto past = t.ran([&](auto done) { registers.read_prefix(Cluster::slots, bytes("p/"), 5000ms, t.executor(), done); });
+  EXPECT_FALSE(past.committed);
+  EXPECT_NE(past.why.find("past the table"), std::string::npos) << past.why;
+  const auto never = [](Outcome) { ADD_FAILURE() << "told, though it threw"; };
+  const Bytes revision(33, 1);
+  EXPECT_THROW(registers.read_prefix(0, Bytes(max_name + 1, 'p'), 5000ms, t.executor(), never), std::invalid_argument);
+  EXPECT_THROW(registers.change(a, {}, PrefixGuard{bytes("p/"), {}}, appended, 5000ms, t.executor(), never), std::invalid_argument);
+  EXPECT_THROW(registers.change(a, {Guard{b, {}}}, PrefixGuard{bytes("p/"), revision}, appended, 5000ms, t.executor(), never), std::invalid_argument);
+  EXPECT_THROW(registers.change(a, {Guard{a, {}}}, PrefixGuard{bytes("p/"), revision}, appended, 5000ms, t.executor(), never), std::invalid_argument);
+}
+
 }  // namespace
 }  // namespace dannan::agree

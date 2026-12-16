@@ -2974,7 +2974,7 @@ void Agreement::read_prefix(std::string space, Slot slot, Bytes prefix, std::vec
 
 void Agreement::read_prefix_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, Bytes prefix, std::vector<identity::NodeId> replicas,
                                uint64_t version, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done,
-                               net::Progress moving) {
+                               std::function<std::optional<uint64_t>(const Intent&)> judge) {
   check_slot(slot, core->table);
   if (prefix.size() > max_name) throw std::invalid_argument("a prefix is no longer than a name may be");
   auto reading = std::make_shared<PrefixReading>();
@@ -2986,7 +2986,7 @@ void Agreement::read_prefix_on(const std::shared_ptr<Core>& core, std::string sp
   reading->until = core->time->now() + deadline;
   reading->executor = std::move(executor);
   reading->done = std::move(done);
-  reading->moving = std::move(moving);
+  reading->judge = std::move(judge);
   reading->start();
 }
 

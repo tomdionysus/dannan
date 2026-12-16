@@ -107,6 +107,14 @@
   failing guard aborts a transaction. No fast path and no reservation for a guarded change. A node publishes
   `Agreement::guards_advert(space)` while serving a space, and a guarded call is refused before any prepare,
   and again before the accept, unless every replica of the set publishes it.
+- Added, the prefix guard (Lir's ask; docs/guide/transactions.md): `agree::PrefixGuard {prefix, revision}`, taken by new overloads
+  of `Agreement::change` and `Registers::change`, alone or with named guards. The change commits only if nothing under the prefix in its
+  slot was written, cleared or created since `read_prefix()` gave the revision, a digest of every name under it and its version,
+  made by the port `crypto::Hash` (the last argument of `Agreement`'s constructor). Each acceptor gives its revision with the
+  promise; where they differ the prefix's names are paged (`agree_prefix`, message 38, answered by 124) and the majority's
+  revision worked out; each checks again at the accept. A refusal tells `prefix_failed` and the revision held now. Names in
+  other slots are not seen. `AcceptorStore::load_prefix()` has a default. Refused unless every replica of the set publishes
+  `Agreement::prefix_advert(space)`; an unguarded message's bytes do not change.
 - Added, the applied window's release and grouped encoding (Mimir's ask B): `AppliedWindow::release(issuer,
   open)` keeps a rising watermark per issuer (`OperationIssuer`, an id's node and epoch; `OperationId::issuer()`
   and `counter()`) and drops that issuer's ids below it, leaving no span; a note of one is `Noted::released`,
