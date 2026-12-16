@@ -57,9 +57,16 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     **Where it is (2026-12-16):** steps (1) to (6) are written and committed there as work in progress, with their tests and docs; only step (1) has been compiled and seen
     red (9 of 11 on its stub). Steps (2) and (3) run red on their stubs, then the branch green (`build/prefix-red23.log`, `prefix-green.log`). Step (5)'s runtime half is in
     `agreement.cpp` (`ask_prefix`, `Run::compare`, `PrefixReading`, `Guarded::read_prefix`), its tests in `agree_prefix_guard_test.cpp` (suite PrefixGuardedChange), not run yet.
-    Step (6): the facade's `change()` with a prefix guard and `read_prefix()` (suite RegistersPrefixGuard, 5 tests, not run), the fuzz decoders and seeds, the guide, upgrading,
-    CHANGELOG and LLMS.yaml. Next: (a) read those runs and fix what they show; (b) run PrefixGuardedChange, RegistersPrefixGuard and the fuzz seeds; (c) broken
-    copies for steps (4) to (6); (d) merge develop, the gate, landing; (e) send Dagda the signature of `load_prefix()` and tell Lir.
+    Step (6): the facade's `change()` with a prefix guard and `read_prefix()`, the fuzz decoders and seeds, the guide, upgrading, CHANGELOG and LLMS.yaml.
+    First compile and run, 2026-12-16 14:27Z: it builds in Release with no warning; 136 passed, 18 failed, RegistersPrefixGuard among the passed. Both causes
+    are the tests': (i) PrefixGuardedChange proposes from node 3, which is not in the set, and an acceptor refuses a sender outside the set: guarded changes
+    are to be proposed by a member (node 0, with the page counts and the held links of each test worked out again; a read may come from outside);
+    (ii) MemoryStoreTest.LoadingAPrefix... keeps a second slot with a zero floor, and the store's floor is of every slot: keep it with the same floor.
+    To prove, not assume: a member's own acceptor takes its accept before the others refuse it, so ANameCreatedBetweenThePrepareAndTheAccept... must say what
+    the outcome is then (`unknown`, and whether a later read completes the change); compare with what a named guard does in the same place.
+    Next: (a) those two; (b) the stubs' red run again (its tests did not compile the first time; mended in both trees); (c) the 23 broken copies
+    (build/breaks-prefix.py) and the fuzz seeds; (d) merge develop, the gate, landing (message written, build/land-prefix.txt; rec.py needs its entry);
+    (e) send Dagda the signature of `load_prefix()` and tell Lir.
     Section 5c's end is what it is built from. Plan and design changes are made on develop, as a landing keeps develop's TODO.
     Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
     must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
