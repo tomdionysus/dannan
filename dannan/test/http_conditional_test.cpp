@@ -270,6 +270,14 @@ TEST(HttpConditional, AYearOfTwoDigitsIsTheLatestNotMoreThanFiftyYearsAhead) {
   EXPECT_FALSE(there("00", at(2060, 1, 1), "29-Feb-"));
 }
 
+// The clock's first moment is later than its day's midnight, which the clock cannot hold.
+TEST(HttpConditional, TheFirstAndLastTimesTheClockHoldsAreWritten) {
+  EXPECT_EQ(http_date(Clock::time_point::min()), "Tue, 21 Sep 1677 00:12:43 GMT");
+  EXPECT_EQ(http_date(Clock::time_point::max()), "Fri, 11 Apr 2262 23:47:16 GMT");
+  // A two-digit year is read against a `now` as early.
+  EXPECT_EQ(parse_http_date("Monday, 06-Nov-80 08:49:37 GMT", Clock::time_point::min()), at(1680, 11, 6, 8h + 49min + 37s));
+}
+
 TEST(HttpConditional, ATimeTheClockCannotHoldIsTheNearestItCan) {
   const auto far = parse_http_date("Fri, 31 Dec 9999 23:59:59 GMT", now);
   const auto old = parse_http_date("Sat, 01 Jan 0000 00:00:00 GMT", now);
