@@ -165,10 +165,11 @@ at the read.
   the changed name must be in the prefix's slot, as every name with the same first part is. Any other prefix is refused
   with `std::invalid_argument`: its names may be in several slots, and a guard sees one.
 - Every node's facades for the space must be given the same slot function and separator, as placement already needs.
-- **A space that has names already:** one written under another placement, or through `Agreement` in a slot of the caller's choosing, is not
-  seen by the guard. `Registers::misplaced()` looks through every slot once and tells each such name, the slot it is in and
-  the slot it belongs in. Ask it once, before relying on a prefix guard, wherever the space's placement has ever changed. `checked` false means the
-  pass was cut short, and says why.
+- **Call `Registers::misplaced()` once at the start.** A name written under another placement, or through `Agreement` in a slot of the
+  caller's choosing, would not be seen by the guard. So `read_prefix()` and a change with a prefix guard are refused until a pass over every slot's names has
+  been made whole and found none out of place. It tells each such name, the slot it is in and the slot it belongs in, for the system to
+  move or forget; then ask again. `checked` false means that the pass was cut short, and says why. It walks the whole space,
+  not the prefix alone.
 - In `Agreement` the caller names the slot, so a prefix there is of that slot's names alone.
 - A failed guard sets `guard_failed`, `prefix_failed` and `prefix_revision`, the revision held now, and `unknown` as above. Never try again with that
   one without reading the names again: it covers the change that failed the guard.

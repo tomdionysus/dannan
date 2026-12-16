@@ -59,7 +59,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `feature/prefix-slot`, in build/wt-progress:
      - Built: `Registers` takes a separator byte last, and a name is placed by the part before the first one. A prefix must hold it, so its names are in one slot by construction,
        nested prefixes included; any other prefix, and a change in another slot than the prefix's, is refused. `read_prefix()` has no slot argument.
-     - Built: `Registers::misplaced()`, one pass over every slot's names, tells those kept elsewhere than the facade places them. Only where it is asked.
+     - Built: `Registers::misplaced()`, one pass over every slot's names, tells those kept elsewhere than the facade places them. No prefix is guarded by until a whole pass has found none.
      - The red test was seen: with `slot_of()`, a name written under the prefix in another slot, and the guarded change committed.
      - Then its broken copies, the guide, CHANGELOG, LLMS.yaml, upgrading.md, the gate, landing, and word to Lir and the coordinating session.
   6. **What is left before the tag:** item 2's green run; five items the maintainer was not asked about on 2026-12-15 and so are still 0.16.0's

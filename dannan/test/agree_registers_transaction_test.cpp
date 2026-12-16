@@ -98,6 +98,14 @@ struct Bench {
     return out ? *out : PlacementCheck{};
   }
 
+  // grouped(), its space gone through and every name found in its place, so it may guard by a prefix.
+  Registers guarding(size_t at, Registers::SlotFn slot = slot_of) {
+    auto registers = grouped(at, std::move(slot));
+    const auto found = misplaced(registers);
+    EXPECT_TRUE(found.checked && found.misplaced.empty()) << found.why;
+    return registers;
+  }
+
   template <class Call>
   Outcome ran(Call call) {
     std::optional<Outcome> out;
@@ -882,7 +890,7 @@ Slot together(std::span<const uint8_t>, uint32_t) { return 0; }
 
 TEST(RegistersPrefixGuard, AChangeCommitsOnlyWhileNothingUnderThePrefixChanged) {
   Bench t{71};
-  auto registers = t.grouped(0, together);
+  auto registers = t.guarding(0, together);
   ASSERT_TRUE(t.change(registers, bytes("p/a")).committed);
   const auto read = [&] { return t.ran([&](auto done) { registers.read_prefix(bytes("p/"), 5000ms, t.executor(), done); }); };
   const auto guarded = [&](const Bytes& revision, std::vector<Guard> guards = {}) {
@@ -925,7 +933,7 @@ TEST(RegistersPrefixGuard, AFacadeWithoutASeparatorGuardsByNoPrefix) {
 // With one, every name under the prefix is in the prefix's slot, though slot_of() of the whole names would spread them.
 TEST(RegistersPrefixGuard, EveryNameUnderThePrefixIsSeen) {
   Bench t{77};
-  auto registers = t.grouped(0);
+  auto registers = t.guarding(0);
   const auto at = slot_of(bytes("p"), Cluster::slots);
   const auto read = [&] { return t.ran([&](auto done) { registers.read_prefix(bytes("p/"), 5000ms, t.executor(), done); }); };
   const auto guarded = [&](const Bytes& revision) {
@@ -950,7 +958,7 @@ TEST(RegistersPrefixGuard, EveryNameUnderThePrefixIsSeen) {
 // Prefixes within prefixes are of one slot, by the first separator alone: a write under the inner one fails a guard by either.
 TEST(RegistersPrefixGuard, NestedPrefixesAreOfOneSlot) {
   Bench t{78};
-  auto registers = t.grouped(0);
+  auto registers = t.guarding(0);
   const auto read = [&](const char* prefix) {
     const auto out = t.ran([&](auto done) { registers.read_prefix(bytes(prefix), 5000ms, t.executor(), done); });
     EXPECT_TRUE(out.committed) << out.why;
@@ -971,7 +979,7 @@ TEST(RegistersPrefixGuard, NestedPrefixesAreOfOneSlot) {
 // An empty part before the separator is a part as any other.
 TEST(RegistersPrefixGuard, TheSeparatorAloneIsAPrefix) {
   Bench t{79};
-  auto registers = t.grouped(0);
+  auto registers = t.guarding(0);
   ASSERT_TRUE(t.change(registers, bytes("/x")).committed);
   const auto out = t.ran([&](auto done) { registers.read_prefix(bytes("/"), 5000ms, t.executor(), done); });
   ASSERT_TRUE(out.committed) << out.why;
@@ -1007,6 +1015,55 @@ TEST(RegistersMisplaced, NamesWrittenByAnotherPlacementAreTold) {
   const auto clean = t.misplaced(after);
   EXPECT_TRUE(clean.checked) << clean.why;
   EXPECT_TRUE(clean.misplaced.empty());
+}
+
+// No prefix is guarded by until a whole pass has found every name in its place: not before one, nor after one that found a name
+// astray or was cut short, and no longer once a later one finds one.
+TEST(RegistersMisplaced, APrefixIsGuardedByOnlyAfterACleanPass) {
+  Bench t{85};
+  auto registers = t.grouped(0);
+  const auto belongs = slot_of(bytes("p"), Cluster::slots);
+  const Slot elsewhere = (belongs + 1) % Cluster::slots;
+  const auto stray = bytes("p/old");
+  t.put(elsewhere, stray, bytes("v"));
+  const auto read = [&](Registers& by) { return t.ran([&](auto done) { by.read_prefix(bytes("p/"), 5000ms, t.executor(), done); }); };
+  const auto guarded = [&](const Bytes& revision) {
+    return t.ran([&](auto done) { registers.change(bytes("p/k"), {}, PrefixGuard{bytes("p/"), revision}, appended, 5000ms, t.executor(), done); });
+  };
+  const auto refused = [&](const char* when) {
+    for (const auto& out : {read(registers), guarded(Bytes(33, 1))}) {
+      EXPECT_FALSE(out.committed) << when;
+      EXPECT_FALSE(out.guard_failed) << when;
+      EXPECT_NE(out.why.find("misplaced()"), std::string::npos) << when << ": " << out.why;
+    }
+  };
+  refused("before a pass");
+  const auto found = t.misplaced(registers);
+  EXPECT_TRUE(found.checked) << found.why;
+  ASSERT_EQ(found.misplaced.size(), 1u);
+  EXPECT_EQ(found.misplaced[0].name, stray);
+  EXPECT_EQ(found.misplaced[0].slot, elsewhere);
+  EXPECT_EQ(found.misplaced[0].belongs, belongs);
+  refused("a name astray");
+
+  // Moved to where it belongs; a pass cut short still proves nothing.
+  t.put(belongs, stray, bytes("v"));
+  t.put(elsewhere, stray, std::nullopt);
+  EXPECT_FALSE(t.misplaced(registers, 0ms).checked);
+  refused("a pass cut short");
+
+  EXPECT_TRUE(t.misplaced(registers).checked);
+  auto copy = registers;
+  const auto before = read(copy);
+  ASSERT_TRUE(before.committed) << before.why;
+  EXPECT_EQ(before.names, (std::vector<Name>{stray}));
+  EXPECT_FALSE(t.misplaced(registers, 0ms).checked);
+  const auto out = guarded(before.prefix_revision);
+  EXPECT_TRUE(out.committed) << "a pass cut short takes nothing back: " << out.why;
+
+  t.put(elsewhere, stray, bytes("v"));
+  EXPECT_EQ(t.misplaced(registers).misplaced.size(), 1u);
+  refused("a name astray again");
 }
 
 TEST(RegistersMisplaced, ANameTheSlotFunctionHasNoSlotForIsTold) {
@@ -1049,11 +1106,12 @@ TEST(RegistersMisplaced, APassThatCannotBeMadeSaysSo) {
 // An orphan past its lifetime is aborted by a facade with a clock, as it is on a name; without one it holds the read to its deadline.
 TEST(RegistersPrefixGuard, AnExpiredHolderUnderThePrefixIsAborted) {
   Bench t{72};
+  auto without = Registers(t.cluster.agreement(0), Cluster::space, t.cluster.time(), {}, together, '/');
+  auto with = t.guarding(0, together);
+  ASSERT_TRUE(t.misplaced(without).checked);
   const LeftOver left(t, TxnState::pending);
   const auto name = bytes("p/a");
   t.put(0, name, left.lock("old"));
-  auto without = Registers(t.cluster.agreement(0), Cluster::space, t.cluster.time(), {}, together, '/');
-  auto with = t.grouped(0, together);
   const auto read = [&](Registers& by) { return t.ran([&](auto done) { by.read_prefix(bytes("p/"), 1000ms, t.executor(), done); }); };
   EXPECT_FALSE(read(without).committed);
   EXPECT_TRUE(is_intent(*t.raw(0, name)));
@@ -1064,7 +1122,7 @@ TEST(RegistersPrefixGuard, AnExpiredHolderUnderThePrefixIsAborted) {
 
 TEST(RegistersPrefixGuard, AGuardedChangeAbortsAnExpiredHolderUnderThePrefix) {
   Bench t{73};
-  auto registers = t.grouped(0, together);
+  auto registers = t.guarding(0, together);
   const auto name = bytes("p/a");
   ASSERT_TRUE(t.change(registers, name).committed);
   const auto read = [&] { return t.ran([&](auto done) { registers.read_prefix(bytes("p/"), 5000ms, t.executor(), done); }); };
@@ -1083,11 +1141,11 @@ TEST(RegistersPrefixGuard, AGuardedChangeAbortsAnExpiredHolderUnderThePrefix) {
 
 TEST(RegistersPrefixGuard, ASlotMovedIsFollowedByTheReadAndTheChange) {
   Bench t{74};
-  auto writer = t.grouped(0, together);
+  auto writer = t.guarding(0, together);
   ASSERT_TRUE(t.change(writer, bytes("p/a")).committed);
   const auto& nodes = t.cluster.genesis().nodes;
-  auto reader = t.grouped(0, together);
-  auto changer = t.grouped(1, together);
+  auto reader = t.guarding(0, together);
+  auto changer = t.guarding(1, together);
   const auto to = t.move(0, 0, writer.serving(0), {nodes[0], nodes[1]});
   const auto read = t.ran([&](auto done) { reader.read_prefix(bytes("p/"), 5000ms, t.executor(), done); });
   ASSERT_TRUE(read.committed) << read.why;
@@ -1100,7 +1158,7 @@ TEST(RegistersPrefixGuard, ASlotMovedIsFollowedByTheReadAndTheChange) {
 
 TEST(RegistersPrefixGuard, WhatCannotBeAskedIsRefused) {
   Bench t{75};
-  auto registers = t.grouped(0);
+  auto registers = t.guarding(0);
   const auto never = [](Outcome) { ADD_FAILURE() << "told, though it threw"; };
   const Bytes revision(33, 1);
   const auto change = [&](const Name& name, std::vector<Guard> guards, PrefixGuard prefix) {
