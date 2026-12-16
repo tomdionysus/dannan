@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <boost/asio/io_context.hpp>
 #include <stdexcept>
+#include <utility>
 
 #include "dannan/agree/registers.h"
 #include "dannan/agree/transaction.h"
@@ -257,12 +258,190 @@ TEST(RegistersNames, ASlotThatMovesBetweenPagesIsFollowed) {
   EXPECT_FALSE(second.more);
 }
 
-// A node outside the slot's set is told which set serves it, as change() is.
+// Slot 0 of five nodes served by 2, 3 and 4, with `names` in it, so that nodes 0 and 1 are outside its set.
+struct FromOutside : Bench {
+  size_t asked = 0;
+  explicit FromOutside(uint64_t seed, const std::vector<Name>& all) : Bench(seed, 5) {
+    auto founder = on(2);
+    EXPECT_TRUE(ran([&](auto done) { founder.found_on(cluster.ids({2, 3, 4}), 20000ms, executor(), done); }).committed);
+    for (const auto& name : all) write(2, name);
+    cluster.arriving = [this](size_t, size_t, net::MessageType type, const net::Bytes&) { asked += type == net::message::agree_list; };
+  }
+  // The member asked first, by the set's own order of its nodes.
+  size_t first() {
+    const auto set = ReplicaSet::of(cluster.ids({2, 3, 4}), 0);
+    for (const size_t at : {2, 3, 4})
+      if (cluster.id(at) == set.nodes[0]) return at;
+    return 0;
+  }
+};
+
+// From outside the slot's set a member makes the page: the same names, cursor and order as from inside, and told by whom.
+TEST(RegistersNames, ANodeOutsideTheSetHasAMemberPageIt) {
+  const std::vector<Name> all = {bytes("a"), bytes("b"), bytes("c"), bytes("d")};
+  FromOutside t(412, all);
+  const auto first = t.names(0, std::nullopt, 3);
+  ASSERT_TRUE(first.listed) << first.why;
+  EXPECT_EQ(first.names, std::vector<Name>(all.begin(), all.begin() + 3));
+  EXPECT_TRUE(first.more);
+  EXPECT_EQ(first.last, all[2]);
+  EXPECT_FALSE(first.answered.empty());
+  for (const auto& node : first.answered) EXPECT_NE(node, t.cluster.id(0));
+  const auto rest = t.names(0, first.last, 3);
+  ASSERT_TRUE(rest.listed) << rest.why;
+  EXPECT_EQ(rest.names, std::vector<Name>{all[3]});
+  EXPECT_FALSE(rest.more);
+  EXPECT_EQ(t.asked, 2u);
+}
+
+// More than a member answers at once: asked again after each page's last name, until the caller's limit.
+TEST(RegistersNames, ALimitAboveOnePageIsHonouredFromOutsideTheSet) {
+  std::vector<Name> all;
+  for (int i = 0; i < 1500; ++i) all.push_back(bytes("name " + std::to_string(i)));
+  FromOutside t(413, all);
+  const auto want = sorted(all);
+  const auto page = t.names(0, std::nullopt, 1300, 60000ms);
+  ASSERT_TRUE(page.listed) << page.why;
+  EXPECT_EQ(page.names, std::vector<Name>(want.begin(), want.begin() + 1300));
+  EXPECT_TRUE(page.more);
+  EXPECT_EQ(page.last, want[1299]);
+  EXPECT_EQ(t.asked, 2u);
+}
+
+// Names too long for one message are answered over several, none lost between them.
+TEST(RegistersNames, APageOfLongNamesIsCutToAMessageAndAskedOn) {
+  std::vector<Name> all;
+  for (uint8_t i = 0; i < 40; ++i) all.push_back(Name(60 * 1024, i));
+  FromOutside t(414, all);
+  const auto page = t.names(0, std::nullopt, 100, 60000ms);
+  ASSERT_TRUE(page.listed) << page.why;
+  EXPECT_EQ(page.names, all);
+  EXPECT_FALSE(page.more);
+  EXPECT_GT(t.asked, 1u);
+}
+
+// A member that goes silent changed nothing, so the next pages instead.
+TEST(RegistersNames, ASilentMemberIsPassedForTheNext) {
+  FromOutside t(415, {bytes("n")});
+  t.cluster.block(t.first(), 0);
+  const auto page = t.names(0, std::nullopt, 10);
+  ASSERT_TRUE(page.listed) << page.why;
+  EXPECT_EQ(page.names, std::vector<Name>{bytes("n")});
+  EXPECT_EQ(t.asked, 2u);
+}
+
+// A page that answers no further than it was asked after would be asked for ever: its member is passed.
+TEST(RegistersNames, AMemberWhosePageDoesNotMoveOnIsPassed) {
+  FromOutside t(416, {bytes("a"), bytes("b")});
+  t.cluster.altered = [stuck_at = t.first()](size_t to, net::MessageType type, net::Bytes payload) {
+    if (type != net::message::agree_list || to != stuck_at) return payload;
+    NamesPage stuck;
+    stuck.listed = stuck.more = true;
+    stuck.last = bytes("a");
+    return encode_names_page(stuck);
+  };
+  const auto page = t.names(0, bytes("a"), 10);
+  ASSERT_TRUE(page.listed) << page.why;
+  EXPECT_EQ(page.names, std::vector<Name>{bytes("b")});
+  EXPECT_EQ(t.asked, 2u);
+}
+
+// The members stop answering after the first page: what it proved is answered, with more to ask for.
+TEST(RegistersNames, WhatWasProvenIsAnsweredOnceNoMemberAnswers) {
+  std::vector<Name> all;
+  for (int i = 0; i < 1100; ++i) all.push_back(bytes("name " + std::to_string(i)));
+  FromOutside t(417, all);
+  t.cluster.refused = [&t](size_t, net::MessageType type) -> std::optional<net::Message> {
+    if (type == net::message::agree_list && t.asked > 1) return refusal();
+    return std::nullopt;
+  };
+  const auto page = t.names(0, std::nullopt, 1100, 60000ms);
+  ASSERT_TRUE(page.listed) << page.why;
+  const auto want = sorted(all);
+  EXPECT_EQ(page.names, std::vector<Name>(want.begin(), want.begin() + max_names_page));
+  EXPECT_TRUE(page.more);
+  EXPECT_FALSE(page.serving);
+}
+
+// The slot moved since this node last learned its set: the member asked names the new one, and is followed.
+TEST(RegistersNames, AMovedSlotIsFollowedFromOutsideTheSet) {
+  Bench t(418, 7);
+  auto mover = t.on(2);
+  ASSERT_TRUE(t.ran([&](auto done) { mover.found_on(t.cluster.ids({1, 2, 3}), 20000ms, t.executor(), done); }).committed);
+  t.write(2, bytes("n"));
+  auto registers = t.on(0);
+  const auto paged = [&] {
+    std::optional<NamesPage> out;
+    registers.names(0, std::nullopt, 10, 5000ms, t.executor(), [&](NamesPage page) { out = std::move(page); });
+    t.world.run_until([&] { return out.has_value(); }, 8'000'000);
+    return out.value_or(NamesPage{});
+  };
+  ASSERT_TRUE(paged().listed);
+  ASSERT_TRUE(t.ran([&](auto done) { mover.found_on(t.cluster.ids({2, 5, 6}), 20000ms, t.executor(), done); }).committed);
+  const auto page = paged();
+  ASSERT_TRUE(page.listed) << page.why;
+  EXPECT_EQ(page.names, std::vector<Name>{bytes("n")});
+  EXPECT_EQ(registers.serving(0).nodes, ReplicaSet::of(t.cluster.ids({2, 5, 6}), 0).nodes);
+}
+
+// The wire of both: every field crosses, what a later version appends is passed over, and what no member sends is refused.
+TEST(RegistersNames, TheRequestAndThePageCrossTheWire) {
+  const auto set = ReplicaSet::of({node(1), node(2)}, 3);
+  const ListMessage asked{"s", 7, set, 5, bytes("k"), 10, 900ms};
+  auto sent = encode(asked);
+  sent.push_back(0xab);
+  const auto read = decode_list(sent);
+  EXPECT_EQ(read.space, "s");
+  EXPECT_EQ(read.table, 7u);
+  EXPECT_EQ(read.set, set);
+  EXPECT_EQ(read.slot, 5u);
+  EXPECT_EQ(read.after, bytes("k"));
+  EXPECT_EQ(read.limit, 10u);
+  EXPECT_EQ(read.deadline, 900ms);
+  for (const uint32_t limit : {0u, max_names_page + 1}) {
+    auto wrong = asked;
+    wrong.limit = limit;
+    EXPECT_THROW(decode_list(encode(wrong)), net::DecodeError) << limit;
+  }
+
+  NamesPage page{true, {bytes("a"), bytes("b")}, true, bytes("c"), {node(1)}, "why", set};
+  auto told = encode_names_page(page);
+  told.push_back(0xab);
+  const auto back = decode_names_page(told);
+  EXPECT_TRUE(back.listed);
+  EXPECT_EQ(back.names, page.names);
+  EXPECT_TRUE(back.more);
+  EXPECT_EQ(back.last, page.last);
+  EXPECT_EQ(back.answered, page.answered);
+  EXPECT_EQ(back.why, "why");
+  EXPECT_EQ(back.serving, set);
+
+  auto disordered = page;
+  std::swap(disordered.names[0], disordered.names[1]);
+  EXPECT_THROW(decode_names_page(encode_names_page(disordered)), net::DecodeError);
+  auto unproven = page;
+  unproven.listed = false;
+  EXPECT_THROW(decode_names_page(encode_names_page(unproven)), net::DecodeError);
+  auto short_of = page;
+  short_of.last = bytes("a");
+  EXPECT_THROW(decode_names_page(encode_names_page(short_of)), net::DecodeError);
+  short_of.last.reset();
+  EXPECT_THROW(decode_names_page(encode_names_page(short_of)), net::DecodeError);
+  auto over = page;
+  over.names.resize(max_names_page + 1);
+  EXPECT_THROW(encode_names_page(over), std::invalid_argument);
+}
+
+// With every member refusing, a node outside the slot's set is told which set serves it, as change() is.
 TEST(RegistersNames, ANodeOutsideTheSetIsRefusedWithTheSet) {
   Bench t(410, 5);
   auto founder = t.on(2);
   ASSERT_TRUE(t.ran([&](auto done) { founder.found_on(t.cluster.ids({2, 3, 4}), 20000ms, t.executor(), done); }).committed);
   t.write(2, bytes("n"));
+  t.cluster.refused = [](size_t, net::MessageType type) -> std::optional<net::Message> {
+    if (type == net::message::agree_list) return refusal();
+    return std::nullopt;
+  };
   const auto page = t.names(0, std::nullopt, 10);
   EXPECT_FALSE(page.listed);
   ASSERT_TRUE(page.serving);

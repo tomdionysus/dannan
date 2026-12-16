@@ -33,6 +33,12 @@ const Registration agreement(
       decoding([&] { (void)agree::decode_seed_answer(data); });
       decoding([&] { (void)agree::decode_prepare_answer(data); });
       decoding([&] { (void)agree::decode_accept_answer(data); });
+      decoding([&] { (void)agree::decode_forward(data); });
+      decoding([&] { (void)agree::decode_forward_answer(data); });
+      decoding([&] { (void)agree::decode_step(data); });
+      decoding([&] { (void)agree::decode_step_answer(data); });
+      decoding([&] { (void)agree::decode_list(data); });
+      decoding([&] { (void)agree::decode_names_page(data); });
     },
     [] {
       identity::NodeId a;
@@ -43,6 +49,18 @@ const Registration agreement(
       const auto next = agree::ReplicaSet::of({b}, 4);
       const agree::Ballot ballot{7, a, b};
       const agree::Name name{'k', 0, 'x'};
+      agree::StepMessage step{"mimir", 7, set, 5, {}, std::chrono::milliseconds(900)};
+      step.step.kind = agree::TxnStep::Kind::commit;
+      step.step.id = agree::TxnId::of(3, a, b);
+      step.step.names = {agree::record_name(step.step.id)};
+      step.step.decision.state = agree::TxnState::committed;
+      step.step.guards = {{name, ballot}};
+      step.step.ended = {agree::TxnId::of(2, b, a)};
+      agree::StepAnswer told;
+      told.outcome.values = {agree::Bytes{9}};
+      told.outcome.serving = next;
+      told.told.theirs = agree::Intent{step.step.ended[0], 4, std::nullopt};
+      told.told.held = {{step.step.ended[0], 4, {name}}};
       return std::vector<net::Bytes>{
           agree::encode(agree::PrepareMessage{"mimir", {set, std::nullopt, 5, ballot, {name}}}),
           agree::encode(agree::PrepareMessage{"mimir", {set, next, 5, ballot, {}}}),
@@ -54,7 +72,13 @@ const Registration agreement(
           agree::encode(agree::SeedMessage{"mimir", {set, 5, {name}, {{ballot, agree::Bytes{9}, ballot}}}}),
           agree::encode(agree::SeedAnswer{std::nullopt, {0, 2}}),
           agree::encode(agree::PrepareAnswer{std::nullopt, next, set, {name}, {{ballot, agree::Bytes{9}, ballot}}}),
-          agree::encode(agree::AcceptAnswer{agree::Refusal{"the slot is served by another replica set", ballot, next, set}})};
+          agree::encode(agree::AcceptAnswer{agree::Refusal{"the slot is served by another replica set", ballot, next, set}}),
+          agree::encode(agree::ForwardMessage{"mimir", 7, set, 5, agree::RegisterOp::set(name, agree::Bytes{1}), std::chrono::milliseconds(900)}),
+          agree::encode_forward_answer(told.outcome),
+          agree::encode(step),
+          agree::encode(agree::ListMessage{"mimir", 7, set, 5, name, 10, std::chrono::milliseconds(900)}),
+          agree::encode_names_page(agree::NamesPage{true, {name}, true, name, {a, b}, {}, std::nullopt}),
+          agree::encode(told)};
     });
 
 }  // namespace

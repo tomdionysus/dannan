@@ -20,8 +20,9 @@ order: every name committed with a value, and no other. Every replica of the set
 merged; a name they do not agree on, held by too few, locked by a transaction or cleared on some, is decided by
 a strict read, which finishes what it can, as `read()` does. A transaction's record is never listed. The page's
 `last` is the cursor for the next, and `more` says whether to ask again; past the deadline, what was proven is
-answered with `more`. It is answered from a node in the slot's set; one outside it is refused with
-`NamesPage::serving`, and forwarding it is planned.
+answered with `more`. A node outside the slot's set has a member make each page, and
+asks the next member if one refuses or goes silent, since a page changes nothing. If none answers, what was proven
+is answered with `more`; with nothing proven, the call fails with `NamesPage::serving` naming the set.
 
 ## From a node outside the set: apply
 
@@ -46,10 +47,8 @@ So a caller that must retry safely uses `compare_and_set`, and reads a decline w
 own as done: Manannan's journal step is a compare-and-set from the expected entry, or absent, to the next.
 With no member that would make it, the caller is told `Outcome::serving`, as `change` is.
 
-Not yet forwarded: a transaction. `transact` from a node outside any part's set is refused at once, before
-anything is changed, with `Outcome::serving` and a reason that says so. A transaction is coordinated by a node in
-every part's set, which a forwarder may not find; forwarding one, coordinated from outside the sets, is planned
-for 0.16.0.
+A transaction needs no such choice: `transact` from a node outside any of its sets, or all of them, is coordinated
+there (0.16.0). See the end of the next section.
 
 ## Several names: all or none
 
@@ -78,6 +77,24 @@ their new values after it, and `resolved` is told.
   would not have the floor a snapshot's reader may have left in the first.
 - dannan::agree::Outcome::unknown: the decision was tried and its record could not be read after. Put a mark of your own
   in what you write, and decline on seeing it, if you must try again.
+
+A transaction may be begun on any node that serves the space, in its names' sets or not (0.16.0). Its function runs where it was begun, and
+each of its steps in a slot whose set does not hold that node is made by a member of the set. The members are asked in
+turn:
+
+- One that refuses (it does not serve the space, or is of 0.15 and knows no steps) did nothing, and is passed for the
+  next. Where every member refused, the slot's acceptors are asked where it is now, and the step follows it there, perhaps
+  to this node. If it has not moved, nothing is written, and `Outcome::serving` names the set.
+- One that goes silent while it lays a lock ends the transaction: not committed, not `unknown`, and `why` names
+  the member. No other is asked to lay it, as the silent one may yet do so, late. Begin it again.
+- One that goes silent at any later step is passed for the next, which makes the step again to no further effect.
+- A commit with guards that a later member refuses for its guards, once one was silent, is told `unknown`: the silent one may
+  have committed while they held.
+
+dannan::agree::TxnOutcome::forwarded, and dannan::agree::Outcome::forwarded from the facade, list those steps: the slot, the
+member that made each, and the members passed over before it, each with why and whether it may have made the step all the
+same (`unknown`). A step that this node makes itself is not in the list, nor are those that resolve the transaction after
+its answer.
 
 A facade needs a clock to transact: dannan::agree::TxnClock, made of the node's hybrid clock and a lifetime in
 its stamps. The new values together are bounded by one value's size, and a transaction by
