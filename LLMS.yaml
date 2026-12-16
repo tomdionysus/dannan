@@ -314,6 +314,7 @@ interfaces:
       - path: dannan/http/caching.h
         authority: normative
       - path: dannan/http/compression.h
+      - path: dannan/http/signed_url.h
         authority: normative
       - path: dannan/http/client.h
         authority: normative

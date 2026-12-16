@@ -50,6 +50,7 @@ set(DANNAN_DOC_HEADERS
   http/representation.h
   http/requester.h
   http/server.h
+  http/signed_url.h
   http/static_site.h
   http/upgrade.h
   contract/completion.h

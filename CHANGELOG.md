@@ -1,5 +1,10 @@
 # Unreleased
 
+- New, HTTP: URLs that carry their own permission (`dannan/http/signed_url.h`). `http::UrlSigner` signs a `UrlGrant`: a method, a path
+  or everything under a prefix, the time it expires, the query's parameters, and one client where wanted. `check(exchange, now)` gives
+  back what was granted, or why not: unsigned or unreadable, not matching, or expired. It is HMAC-SHA3-256 under a key of 32 bytes or
+  more, with older keys taken beside the current one while it is changed. A key from `Identity::derive_key` makes one node's URL good at
+  every node of the cluster. Whoever holds such a URL can use it until it expires, so keep the time short and the query out of logs.
 - Fixed, transactions: a transaction could commit at a stamp below one whose name it overwrote, or one guarded by a
   name it changed, where its node's clock was behind, so a snapshot between the two held the later without the
   earlier. Each slot now keeps a stamp floor (`SlotState::stamp_floor`), raised by a resolve and by a guarded commit

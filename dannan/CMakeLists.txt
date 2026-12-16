@@ -92,6 +92,7 @@ add_library(dannan SHARED
   http/head.cpp
   http/representation.cpp
   http/server.cpp
+  http/signed_url.cpp
   http/static_site.cpp
   admin/api.cpp
   admin/common.cpp
