@@ -16,11 +16,15 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "dannan/export.h"
 
 namespace dannan::encoding {
+
+/// The version of the zlib in use, as it names itself: "1.3.1". Two versions may deflate the same bytes differently.
+DANNAN_API std::string zlib_library_version();
 
 /// How a stream is framed.
 enum class Framing : uint8_t {

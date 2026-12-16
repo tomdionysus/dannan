@@ -21,6 +21,7 @@
 
 #include "dannan/contract/completion.h"
 #include "dannan/export.h"
+#include "dannan/http/compression.h"
 #include "dannan/http/fields.h"
 
 namespace dannan::storage {
@@ -98,6 +99,12 @@ struct DANNAN_API ServeOptions {
   /// The most ranges one request may ask for: past it the answer is whole, as it is when the ranges as asked come to more
   /// bytes than there are. 0: every answer is whole, and no Accept-Ranges is sent.
   size_t most_ranges = 64;
+  /// What is sent as gzip to who accepts it: a 200 of a type named, of a length within the bounds and with no Content-Encoding of its own.
+  /// Accept-Encoding is then in its Vary, whichever form is sent, and the gzip form has a tag of its own, made from the
+  /// representation's: "v1" is "v1-gzip-1.3.1-6", with zlib's version and the level, so one tag is the same bytes from every
+  /// node. Preconditions and ranges are of the form sent. The source is read whole before the head goes. A HEAD reads nothing
+  /// and, where a GET would be sent gzip, has no Content-Length. A level outside 0 to 9 answers 500 with a WARN.
+  Compression compress;
 };
 
 /// The bytes of one open file, read on an executor whose threads may block. A busy file is Fault::unavailable, an

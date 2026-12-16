@@ -33,6 +33,7 @@
 #include <thread>
 #include <vector>
 
+#include "dannan/encoding/zlib.h"
 #include "dannan/http/head.h"
 #include "dannan/http/representation.h"
 #include "dannan/http/server.h"
@@ -829,6 +830,360 @@ TEST(HttpRepresentation, AFieldThatFramesOrDescribesTheBodyIsNotForEveryAnswer) 
   Headers fields;
   for (const std::string name : {"Vary", "Access-Control-Allow-Origin", "Cache-Control", "Content-Security-Policy", "X-Host"}) fields.set(name, "1");
   EXPECT_NO_THROW(AnswerFields{fields});
+}
+
+// --- Compression (TODO/2026-12-15-d5-compression.md, tests 2 to 8) --------------------------
+
+const std::string accepts = "Accept-Encoding: gzip\r\n";
+
+ServeOptions compressing(int level = 6) {
+  ServeOptions options;
+  options.compress.types = {"text/plain"};
+  options.compress.level = level;
+  return options;
+}
+
+Representation tagged(std::shared_ptr<BodySource> source) {
+  auto what = of(std::move(source));
+  what.validators.etag = "\"v1\"";
+  what.validators.last_modified = at(2026, 12, 6, 12h);
+  return what;
+}
+
+std::string gzip_tag(int level = 6) { return "\"v1-gzip-" + encoding::zlib_library_version() + "-" + std::to_string(level) + "\""; }
+
+// The whole of one gzip stream, with nothing after it.
+std::string inflated(const std::string& gzip) {
+  try {
+    const std::vector<uint8_t> bytes(gzip.begin(), gzip.end());
+    const auto got = encoding::inflate(bytes, 64 * 1024 * 1024, encoding::Framing::gzip);
+    EXPECT_EQ(got.consumed, gzip.size());
+    return {got.bytes.begin(), got.bytes.end()};
+  } catch (const std::runtime_error& refused) {
+    return std::string("not gzip: ") + refused.what();
+  }
+}
+
+TEST(HttpCompression, AnAnswerIsGzipForWhoAcceptsItAndPlainForWhoDoesNot) {
+  Serving serving(tagged(std::make_shared<ScriptedSource>(pattern(10000))), compressing());
+  Client client(serving);
+  for (const std::string asked : {"Accept-Encoding: gzip\r\n", "Accept-Encoding: br\r\nAccept-Encoding: x-gzip;q=0.5\r\n"}) {
+    SCOPED_TRACE(asked);
+    const auto got = client.ask("GET", asked);
+    ASSERT_FALSE(got.error) << got.error.message();
+    EXPECT_EQ(got.response.result(), Status::ok);
+    EXPECT_EQ(got.response["Content-Encoding"], "gzip");
+    EXPECT_EQ(got.response["Content-Type"], "text/plain");
+    EXPECT_EQ(got.response["Content-Length"], std::to_string(got.response.body().size()));
+    EXPECT_LT(got.response.body().size(), 1000u);
+    EXPECT_EQ(inflated(got.response.body()), pattern(10000));
+    EXPECT_EQ(got.response["ETag"], gzip_tag());
+    EXPECT_EQ(got.response["Last-Modified"], "Sun, 06 Dec 2026 12:00:00 GMT");
+    EXPECT_EQ(got.response["Vary"], "Accept-Encoding");
+  }
+  // The last: both lines are one list, in which identity is liked better.
+  for (const std::string asked :
+       {"", "Accept-Encoding: br\r\n", "Accept-Encoding: gzip;q=0\r\n", "Accept-Encoding: gzip;q=0.5\r\nAccept-Encoding: identity\r\n"}) {
+    SCOPED_TRACE(asked);
+    const auto got = client.ask("GET", asked);
+    ASSERT_FALSE(got.error) << got.error.message();
+    EXPECT_EQ(got.response.count("Content-Encoding"), 0u);
+    EXPECT_EQ(got.response["Content-Length"], "10000");
+    EXPECT_EQ(got.response.body(), pattern(10000));
+    EXPECT_EQ(got.response["ETag"], "\"v1\"");
+    EXPECT_EQ(got.response["Vary"], "Accept-Encoding");
+  }
+}
+
+TEST(HttpCompression, OnlyAnAnswerOfATypeNamedAndALengthWithinTheBoundsIsCompressed) {
+  struct Case {
+    std::string name;
+    std::string type;
+    size_t length;
+    bool gzip;
+  };
+  for (const auto& c :
+       {Case{"the least", "text/plain", 1024, true}, Case{"under the least", "text/plain", 1023, false}, Case{"the most", "text/plain", 5000, true},
+        Case{"over the most", "text/plain", 5001, false}, Case{"a parameter", "Text/Plain ; charset=utf-8", 2000, true},
+        Case{"another type", "text/plainer", 2000, false}, Case{"no type", "", 2000, false}}) {
+    SCOPED_TRACE(c.name);
+    auto options = compressing();
+    options.compress.most = 5000;
+    auto what = tagged(std::make_shared<ScriptedSource>(pattern(c.length)));
+    what.media_type = c.type;
+    const auto got = ask(Serving(what, options), "GET", accepts);
+    ASSERT_FALSE(got.error) << got.error.message();
+    EXPECT_EQ(got.response["Content-Encoding"], c.gzip ? "gzip" : "");
+    EXPECT_EQ(c.gzip ? inflated(got.response.body()) : got.response.body(), pattern(c.length));
+    EXPECT_EQ(got.response["ETag"], c.gzip ? gzip_tag() : "\"v1\"");
+    // What no request could have compressed does not vary by it.
+    EXPECT_EQ(got.response["Vary"], c.gzip ? "Accept-Encoding" : "");
+  }
+}
+
+TEST(HttpCompression, TheTypeMayBeTheHeadersAndTheTypesNamedInAnyCase) {
+  auto options = compressing();
+  options.compress.types = {"Text/CSS"};
+  auto what = of(std::make_shared<ScriptedSource>(pattern(2000)));
+  what.media_type.clear();
+  what.headers.set("Content-Type", "text/css; charset=utf-8");
+  const auto got = ask(Serving(what, options), "GET", accepts);
+  EXPECT_EQ(got.response["Content-Encoding"], "gzip");
+  EXPECT_EQ(got.response["Content-Type"], "text/css; charset=utf-8");
+  EXPECT_EQ(got.response.count("ETag"), 0u);
+}
+
+TEST(HttpCompression, WhatIsEncodedAlreadyOrIsNot200OrHasNoTypesNamedIsSentAsItIs) {
+  auto encoded = tagged(std::make_shared<ScriptedSource>(pattern(2000)));
+  encoded.headers.set("Content-Encoding", "br");
+  auto missing = tagged(std::make_shared<ScriptedSource>(pattern(2000)));
+  missing.status = Status::not_found;
+  const auto plain = tagged(std::make_shared<ScriptedSource>(pattern(2000)));
+  struct Case {
+    const Representation& what;
+    const ServeOptions& options;
+    std::string coding;
+  };
+  const auto on = compressing();
+  const ServeOptions off;
+  for (const auto& c : {Case{encoded, on, "br"}, Case{missing, on, ""}, Case{plain, off, ""}}) {
+    const auto got = ask(Serving(c.what, c.options), "GET", accepts);
+    EXPECT_EQ(got.response["Content-Encoding"], c.coding);
+    EXPECT_EQ(got.response.body(), pattern(2000));
+    EXPECT_EQ(got.response["ETag"], "\"v1\"");
+    EXPECT_EQ(got.response.count("Vary"), 0u);
+  }
+}
+
+TEST(HttpCompression, AnEmptyBodyIsCompressedWithNoRead) {
+  auto options = compressing();
+  options.compress.least = 0;
+  const auto source = std::make_shared<ScriptedSource>("");
+  const auto got = ask(Serving(of(source), options), "GET", accepts);
+  ASSERT_FALSE(got.error) << got.error.message();
+  EXPECT_EQ(got.response["Content-Encoding"], "gzip");
+  EXPECT_FALSE(got.response.body().empty());
+  EXPECT_EQ(inflated(got.response.body()), "");
+  EXPECT_EQ(source->reads(), 0u);
+}
+
+// Every answer the choice was made for says so, whichever way it went, beside what the caller gave and once.
+TEST(HttpCompression, EveryStatusOfAnAnswerThatMightBeCompressedVaries) {
+  struct Case {
+    std::optional<std::string> own;
+    std::optional<std::string> every;
+    std::string vary;
+  };
+  struct Asked {
+    std::string fields;
+    Status status;
+  };
+  for (const auto& c : {Case{{}, {}, "Accept-Encoding"}, Case{"Accept", {}, "Accept, Accept-Encoding"}, Case{"accept-encoding", {}, "accept-encoding"},
+                        Case{{}, "Origin", "Origin, Accept-Encoding"}, Case{"Accept", "Origin", "Origin, Accept-Encoding"}, Case{{}, "*", "*"}}) {
+    auto what = tagged(std::make_shared<ScriptedSource>(pattern(10000)));
+    if (c.own) what.headers.set("Vary", *c.own);
+    auto options = compressing();
+    if (c.every) {
+      Headers every;
+      every.set("Vary", *c.every);
+      options.always = every;
+    }
+    Serving serving(what, options);
+    Client client(serving);
+    for (const std::string& coding : {accepts, std::string()})
+      for (const auto& asked : {Asked{"", Status::ok}, Asked{range("bytes=0-0"), Status::partial_content}, Asked{"If-None-Match: *\r\n", Status::not_modified},
+                                Asked{"If-Match: \"v0\"\r\n", Status::precondition_failed}, Asked{range("bytes=20000-"), Status::range_not_satisfiable}}) {
+        const auto got = client.ask("GET", coding + asked.fields);
+        ASSERT_FALSE(got.error) << got.error.message();
+        EXPECT_EQ(got.response.result(), asked.status) << coding << asked.fields;
+        EXPECT_EQ(got.response["Vary"], c.vary) << coding << asked.fields;
+        EXPECT_EQ(got.response.count("Vary"), 1u) << coding << asked.fields;
+      }
+  }
+}
+
+TEST(HttpCompression, TheGzipFormHasATagOfItsOwnAndPreconditionsAreOfTheFormSent) {
+  const auto source = std::make_shared<ScriptedSource>(pattern(10000));
+  Serving serving(tagged(source), compressing());
+  Client client(serving);
+  const std::string plain = "\"v1\"";
+  struct Case {
+    std::string fields;
+    Status status;
+    std::string tag;
+  };
+  for (const auto& c :
+       {Case{accepts + "If-None-Match: " + gzip_tag() + "\r\n", Status::not_modified, gzip_tag()},
+        Case{"If-None-Match: " + plain + "\r\n", Status::not_modified, plain}, Case{accepts + "If-Match: " + plain + "\r\n", Status::precondition_failed, ""},
+        Case{"If-Match: " + gzip_tag() + "\r\n", Status::precondition_failed, ""}}) {
+    const auto got = client.ask("GET", c.fields);
+    ASSERT_FALSE(got.error) << got.error.message();
+    EXPECT_EQ(got.response.result(), c.status) << c.fields;
+    EXPECT_EQ(got.response["ETag"], c.tag) << c.fields;
+    EXPECT_EQ(got.response.count("Content-Encoding"), 0u) << c.fields;
+  }
+  EXPECT_EQ(source->reads(), 0u);
+  for (const auto& c :
+       {Case{accepts + "If-None-Match: " + plain + "\r\n", Status::ok, gzip_tag()}, Case{"If-None-Match: " + gzip_tag() + "\r\n", Status::ok, plain},
+        Case{accepts + "If-Match: " + gzip_tag() + "\r\n", Status::ok, gzip_tag()}, Case{"If-Match: " + plain + "\r\n", Status::ok, plain}}) {
+    const auto got = client.ask("GET", c.fields);
+    EXPECT_EQ(got.response.result(), c.status) << c.fields;
+    EXPECT_EQ(got.response["ETag"], c.tag) << c.fields;
+  }
+  auto weak = tagged(source);
+  weak.validators.weak = true;
+  EXPECT_EQ(ask(Serving(weak, compressing()), "GET", accepts).response["ETag"], "W/" + gzip_tag());
+  EXPECT_EQ(ask(Serving(tagged(source), compressing(9)), "GET", accepts).response["ETag"], gzip_tag(9));
+}
+
+// A strong tag promises the same bytes, however the source answered and whatever the server's pieces. Level 0 stores what it is given as it is
+// given it, so there the joins would show.
+TEST(HttpCompression, TheSameTagIsTheSameBytesHoweverTheSourceIsRead) {
+  const auto bytes = pattern(200000);
+  for (const int level : {0, 1, 6}) {
+    SCOPED_TRACE(level);
+    std::optional<std::string> first;
+    for (const size_t piece : {size_t{1000000}, size_t{777}, size_t{65536}})
+      for (const size_t most : {size_t{1000000}, size_t{5001}}) {
+        SCOPED_TRACE(std::to_string(piece) + " asked, " + std::to_string(most) + " given");
+        auto options = compressing(level);
+        options.piece_bytes = piece;
+        const auto source =
+            std::make_shared<ScriptedSource>(bytes, [&bytes, most](uint64_t offset, size_t room, const asio::any_io_executor& executor, const Done& done) {
+              contract::answer_now<Read>(executor, done, Read::success(bytes.substr(offset, std::min(room, most))));
+              return true;
+            });
+        const auto got = ask(Serving(tagged(source), options), "GET", accepts);
+        ASSERT_FALSE(got.error) << got.error.message();
+        EXPECT_EQ(got.response["ETag"], gzip_tag(level));
+        EXPECT_FALSE(source->overlapped());
+        if (!first) {
+          first = got.response.body();
+          EXPECT_EQ(inflated(*first), bytes);
+        }
+        EXPECT_TRUE(got.response.body() == *first);
+      }
+  }
+}
+
+TEST(HttpCompression, ARangeOfTheGzipFormIsOfTheBytesAWholeAnswerSends) {
+  RisingEntropy entropy;
+  Serving serving(tagged(std::make_shared<ScriptedSource>(pattern(10000))), compressing(), {}, true, &entropy);
+  Client client(serving);
+  const auto whole = client.ask("GET", accepts).response.body();
+  ASSERT_GT(whole.size(), 40u);
+  const auto size = std::to_string(whole.size());
+  const auto part = client.ask("GET", accepts + range("bytes=5-14"));
+  ASSERT_FALSE(part.error) << part.error.message();
+  EXPECT_EQ(part.response.result(), Status::partial_content);
+  EXPECT_EQ(part.response["Content-Range"], "bytes 5-14/" + size);
+  EXPECT_EQ(part.response["Content-Encoding"], "gzip");
+  EXPECT_EQ(part.response["ETag"], gzip_tag());
+  EXPECT_EQ(part.response.body(), whole.substr(5, 10));
+  const auto several = client.ask("GET", accepts + range("bytes=0-0,20-29"));
+  EXPECT_EQ(several.response.result(), Status::ok);
+  EXPECT_EQ(several.response.body(), whole);
+  EXPECT_EQ(client.ask("GET", accepts + range("bytes=" + size + "-")).response["Content-Range"], "bytes */" + size);
+}
+
+// A date tells the two forms of one version apart no more than it does two writes in a second, so it stands for the plain form alone.
+TEST(HttpCompression, IfRangeStandsForTheGzipFormByItsTagAlone) {
+  Serving serving(tagged(std::make_shared<ScriptedSource>(pattern(10000))), compressing());
+  Client client(serving);
+  const auto asked = [&](const std::string& coding, const std::string& version) {
+    return client.ask("GET", coding + range("bytes=5-14") + "If-Range: " + version + "\r\n").response.result();
+  };
+  const std::string date = "Sun, 06 Dec 2026 12:00:00 GMT";
+  EXPECT_EQ(asked(accepts, gzip_tag()), Status::partial_content);
+  EXPECT_EQ(asked(accepts, "\"v1\""), Status::ok);
+  EXPECT_EQ(asked(accepts, date), Status::ok);
+  EXPECT_EQ(asked("", "\"v1\""), Status::partial_content);
+  EXPECT_EQ(asked("", gzip_tag()), Status::ok);
+  EXPECT_EQ(asked("", date), Status::partial_content);
+}
+
+// The form is made whole before the head goes, so a fault in the last read is still answered, and the connection serves on.
+TEST(HttpCompression, AFaultInAnyReadIsAnsweredBeforeTheHead) {
+  struct Case {
+    Read answer;
+    Status status;
+    std::string said;
+  };
+  for (const auto& c : {Case{Read::failure(Fault::failed, "broken"), Status::internal_server_error, "could not be read: broken"},
+                        Case{Read::failure(Fault::unavailable, "away"), Status::service_unavailable, "could not be read: away"},
+                        Case{Read::success(""), Status::internal_server_error, "ended at 2000 of 2500 bytes"},
+                        Case{Read::success(std::string(501, 'x')), Status::internal_server_error, "gave 501 bytes where 500 were asked"}}) {
+    SCOPED_TRACE(c.said);
+    auto options = compressing();
+    options.piece_bytes = 1000;
+    options.retry_after = 7s;
+    Serving serving(tagged(std::make_shared<ScriptedSource>(pattern(2500), answering(2000, c.answer))), options);
+    Client client(serving);
+    for (int time = 0; time < 2; ++time) {
+      const auto got = client.ask("GET", accepts);
+      ASSERT_FALSE(got.error) << got.error.message();
+      EXPECT_EQ(got.response.result(), c.status);
+      EXPECT_EQ(got.response["Retry-After"], c.status == Status::service_unavailable ? "7" : "");
+      for (const std::string none : {"ETag", "Content-Encoding"}) EXPECT_EQ(got.response.count(none), 0u) << none;
+    }
+    EXPECT_EQ(serving.warned(c.said), 2u) << serving.sink->text();
+  }
+}
+
+TEST(HttpCompression, AReadPastItsDeadlineIsAnswered503) {
+  auto held = std::make_shared<Held>();
+  auto options = compressing();
+  options.piece_bytes = 1000;
+  options.read_deadline = 2s;
+  Serving serving(tagged(std::make_shared<ScriptedSource>(pattern(2500), Held::at(2000, held))), options);
+  Client client(serving);
+  client.send("GET", accepts);
+  auto taken = held->taken.get_future();
+  ASSERT_EQ(taken.wait_for(10s), std::future_status::ready);
+  serving.time.advance(2s);
+  const auto got = client.answer();
+  ASSERT_FALSE(got.error) << got.error.message();
+  EXPECT_EQ(got.response.result(), Status::service_unavailable);
+  // The late answer is dropped, and its source with it.
+  taken.get()(Read::success(pattern(500)));
+  EXPECT_EQ(client.ask("HEAD").response.result(), Status::ok);
+}
+
+// RFC 9110 9.3.2: a HEAD may leave out what only making the body would tell.
+TEST(HttpCompression, AHeadReadsNothingAndHasTheFieldsOfTheGetButItsLength) {
+  const auto source = std::make_shared<ScriptedSource>(pattern(10000));
+  Serving serving(tagged(source), compressing());
+  Client client(serving);
+  const auto head = client.ask("HEAD", accepts);
+  ASSERT_FALSE(head.error) << head.error.message();
+  EXPECT_EQ(head.response.result(), Status::ok);
+  for (const std::string none : {"Content-Length", "Transfer-Encoding"}) EXPECT_EQ(head.response.count(none), 0u) << none;
+  const auto plain = client.ask("HEAD");
+  ASSERT_FALSE(plain.error) << plain.error.message();
+  EXPECT_EQ(plain.response["Content-Length"], "10000");
+  EXPECT_EQ(client.ask("HEAD", accepts + "If-None-Match: " + gzip_tag() + "\r\n").response.result(), Status::not_modified);
+  EXPECT_EQ(source->reads(), 0u);
+  const auto got = client.ask("GET", accepts);
+  for (const std::string name : {"Content-Type", "Content-Encoding", "ETag", "Last-Modified", "Vary", "Accept-Ranges"}) {
+    EXPECT_EQ(got.response.count(name), 1u) << name;
+    EXPECT_EQ(head.response[name], got.response[name]) << name;
+  }
+}
+
+TEST(HttpCompression, ALevelThatIsNotOneIsAnswered500WithAWarning) {
+  for (const int level : {-1, 10}) {
+    const auto source = std::make_shared<ScriptedSource>(pattern(10000));
+    Serving serving(tagged(source), compressing(level));
+    Client client(serving);
+    for (const std::string method : {"GET", "HEAD"}) {
+      const auto got = client.ask(method, accepts);
+      ASSERT_FALSE(got.error) << got.error.message();
+      EXPECT_EQ(got.response.result(), Status::internal_server_error);
+      EXPECT_EQ(serving.warned(method + " /thing: there is no compression level " + std::to_string(level)), 1u) << serving.sink->text();
+    }
+    EXPECT_EQ(source->reads(), 0u);
+    EXPECT_EQ(client.ask("GET").response.body(), pattern(10000));
+  }
 }
 
 // --- Faults -------------------------------------------------------------------------------
