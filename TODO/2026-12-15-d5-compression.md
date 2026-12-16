@@ -49,6 +49,15 @@ Compression compress;
 - **`most` at 1 MiB.** It is memory held for each such answer under way. A caller raises it. Accepted, with the rest of the defaults: off unless types are
   named, 1 KiB at least. The docs warn against compressing an answer that has a secret beside what a client sent.
 
+## Settled while building (2026-12-16)
+
+- `AnswerFields always` puts its own Vary in place of the representation's, so Accept-Encoding is added after it: what decides the answer is always named.
+- The source is fed to zlib in fixed blocks, filled from however it answers, so rule 6's "same bytes" does not rest on zlib hiding the joins.
+- `evaluate()` takes off `-gzip-<version>-<level>` whatever the version is, as another node may have made the form. It is taken off once, and only
+  after the tag as sent has matched nothing.
+- A level outside 0 to 9 is the caller's mistake: `StaticSite` throws as it is made, and `serve()`, which has no way to throw to its caller, answers 500 with a warning.
+- A site's gzip form has its own key in the cache, one no file's name can be, and goes when the file's size or time changes, as the plain form does.
+
 ## Tests, each seen red first
 
 1. `choose_encoding` by table: each line of rule 2, and 12.5.3's own examples.
