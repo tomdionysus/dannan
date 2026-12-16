@@ -249,7 +249,8 @@ struct DANNAN_API Outcome {
   /// catches them up by its own copy, or by an identity change().
   std::vector<identity::NodeId> need_whole;
   /// A guarded change (0.16.0) refused because a guard's name was altered since the guard's ballot:
-  /// not committed, and this attempt wrote nothing.
+  /// not committed. This attempt wrote nothing, unless `unknown` is set too: an acceptor took its accept before the rest
+  /// refused it, as the proposer's own may, and it is settled as any unknown is.
   bool guard_failed = false;
   /// A guarded change refused because a guard's name is held by a live transaction's intent: told at once,
   /// not waited out (a name being written is not unchanged). Not committed; this attempt wrote nothing.
@@ -260,7 +261,7 @@ struct DANNAN_API Outcome {
   /// guard_failed: the ballot that last altered each guard's name, as `guard_values` was read.
   std::vector<Ballot> guard_changed_at;
   /// A change with a prefix guard (0.16.0) refused because something under the prefix was written, cleared or forgotten, or
-  /// created, since the guard's revision, or a name of the slot was forgotten; `guard_failed` too. This attempt wrote nothing.
+  /// created, since the guard's revision, or a name of the slot was forgotten; `guard_failed` too, and `unknown` as there.
   bool prefix_failed = false;
   /// read_prefix(): the prefix's revision, for a PrefixGuard. prefix_failed: the revision as it is now, read after the refusal,
   /// empty when that read did not commit within the deadline; a caller that guards by it without reading what changed
@@ -698,8 +699,8 @@ class DANNAN_API Agreement {
   ///
   /// The guarantee: a guarded change is linearized before any change of a guard name that does not
   /// refuse it. Its accept may still reach a majority after such a change has committed; only an
-  /// observer that is not a linearizable read can see that (names(), a commit notice, a store's own
-  /// view). A strict read, a change, or a transaction sees the two in that order.
+  /// observer that sends no accept can see that (names(), a commit notice, a store's own view, read_prefix(), a
+  /// change_deltas() that makes no delta). A strict read, a change, or a transaction sees the two in that order.
   ///
   /// A guard whose name holds a transaction's intent: the transaction is finished if decided (txn_finish(),
   /// judging no expiry) and the guards checked again, where one that was aborted fails no guard whose version its

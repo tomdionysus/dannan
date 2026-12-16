@@ -183,8 +183,8 @@ struct DANNAN_API NameState {
 /// read of it tells: forgetting another name of the slot may so fail a guard on an absent one, once. It holds
 /// no lock and is never written: the acceptors promise its name in the prepare and check that promise at
 /// the accept. A guarded change is linearized before any change of a guard name that does not refuse it.
-/// It may still reach a majority after such a change has committed, which only an observer that is not a
-/// linearizable read can see (names(), a commit notice, a store's own view).
+/// It may still reach a majority after such a change has committed, which only an observer that sends no accept
+/// can see (names(), a commit notice, a store's own view, read_prefix(), a change_deltas() that makes no delta).
 struct DANNAN_API Guard {
   Name name;          ///< The guarded name.
   Ballot changed_at;  ///< The ballot that last altered it, as the caller read it.

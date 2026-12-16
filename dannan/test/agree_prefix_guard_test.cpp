@@ -201,7 +201,7 @@ TEST(PrefixGuardedChange, APrefixWithNoNameIsGuardedAgainstOneCreated) {
 
 TEST(PrefixGuardedChange, RefusedOnceANameUnderThePrefixWasWrittenClearedOrCreated) {
   const std::map<std::string, std::function<void(Prefixed&)>> changes{
-      {"written", [](Prefixed& p) { p.set("p/a", bytes("1")); }},
+      {"written", [](Prefixed& p) { p.set("p/a", bytes("2")); }},
       {"cleared", [](Prefixed& p) { p.set("p/a", std::nullopt); }},
       {"created", [](Prefixed& p) { p.set("p/b", bytes("2")); }},
       {"created, cleared and forgotten", [](Prefixed& p) { p.written_and_forgotten("p/b"); }},
@@ -214,6 +214,17 @@ TEST(PrefixGuardedChange, RefusedOnceANameUnderThePrefixWasWrittenClearedOrCreat
     change(p);
     p.refused_then_made(read);
   }
+}
+
+// A value written as it was keeps the version that last altered it, as for a named guard.
+TEST(PrefixGuardedChange, ANameWrittenWithTheValueItHasFailsNoGuard) {
+  Prefixed p;
+  p.set("p/a", bytes("1"));
+  const auto read = p.revision("p/");
+  p.set("p/a", bytes("1"));
+  EXPECT_EQ(p.revision("p/"), read);
+  const auto out = p.guarded("k", "v", "p/", read);
+  EXPECT_TRUE(out.committed) << out.why;
 }
 
 TEST(PrefixGuardedChange, ANameBesideThePrefixFailsNoGuard) {
@@ -400,30 +411,55 @@ TEST(PrefixGuardedChange, AReadCompletesWhatFewerThanAMajorityTook) {
   EXPECT_TRUE(out.committed) << out.why;
 }
 
-// A name created between the guard's check and its accept: the accept is refused wherever the creation was prepared.
+// A name created between the guard's check and its accept: the accept is refused wherever the creation was prepared. The
+// proposer's own acceptor took it before, so the change is told unknown, and the next strict read settles it.
+struct CreatedBetween : Prefixed {
+  Outcome told;
+  CreatedBetween() {
+    set("p/a", bytes("1"));
+    const auto read = revision("p/");
+    std::set<size_t> accepts;
+    cluster.holding = [&](size_t from, size_t to, net::MessageType type) {
+      if (from != proposer) return false;
+      if (type == net::message::agree_accept) accepts.insert(to);
+      return accepts.contains(to);
+    };
+    std::optional<Outcome> out;
+    begin_guarded("k", "v", "p/", read, out);
+    world.run_until([&] { return accepts.size() >= 2; }, 4'000'000);
+    EXPECT_EQ(accepts, (std::set<size_t>{1, 2}));
+    // At nodes 1 and 2 alone: the proposer's own acceptor hears nothing of it.
+    cluster.block(1, proposer);
+    set("p/new", bytes("1"), 1);
+    cluster.unblock_all();
+    cluster.holding = nullptr;
+    for (const size_t to : {size_t{1}, size_t{2}}) cluster.release(proposer, to);
+    told = await(out).value_or(Outcome{});
+    EXPECT_FALSE(told.committed);
+    EXPECT_TRUE(told.prefix_failed) << told.why;
+    EXPECT_TRUE(told.unknown);
+  }
+};
+
 TEST(PrefixGuardedChange, ANameCreatedBetweenThePrepareAndTheAcceptFailsTheGuard) {
-  Prefixed p;
-  p.set("p/a", bytes("1"));
-  const auto read = p.revision("p/");
-  std::set<size_t> accepts;
-  p.cluster.holding = [&](size_t from, size_t to, net::MessageType type) {
-    if (from != Prefixed::proposer) return false;
-    if (type == net::message::agree_accept) accepts.insert(to);
-    return accepts.contains(to);
-  };
-  std::optional<Outcome> out;
-  p.begin_guarded("k", "v", "p/", read, out);
-  p.world.run_until([&] { return accepts.size() >= 2; }, 4'000'000);
-  ASSERT_GE(accepts.size(), 2u);
-  p.set("p/new", bytes("1"), 1);
-  p.cluster.holding = nullptr;
-  for (const size_t to : {size_t{1}, size_t{2}}) p.cluster.release(Prefixed::proposer, to);
-  const auto told = p.await(out).value_or(Outcome{});
-  EXPECT_FALSE(told.committed);
-  EXPECT_TRUE(told.prefix_failed) << told.why;
-  EXPECT_FALSE(told.unknown);
-  EXPECT_EQ(told.prefix_revision, p.revision("p/"));
+  CreatedBetween p;
+  EXPECT_EQ(p.told.prefix_revision, p.revision("p/"));
+  // Read without the proposer: never made, whoever reads after.
+  p.cluster.block(1, Prefixed::proposer);
   EXPECT_FALSE(p.get("k"));
+  p.cluster.unblock_all();
+  p.cluster.block(1, 2);
+  EXPECT_FALSE(p.get("k"));
+}
+
+TEST(PrefixGuardedChange, AnAcceptTakenBeforeANameWasCreatedIsMadeWhereAReadFindsIt) {
+  CreatedBetween p;
+  // Read with the proposer: made, ordered before the creation that refused it, whoever reads after.
+  p.cluster.block(1, 2);
+  EXPECT_EQ(p.get("k"), bytes("v"));
+  p.cluster.unblock_all();
+  p.cluster.block(1, Prefixed::proposer);
+  EXPECT_EQ(p.get("k"), bytes("v"));
 }
 
 TEST(PrefixGuardedChange, OfTwoUnderOnePrefixExactlyOneCommits) {

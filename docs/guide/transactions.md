@@ -114,6 +114,8 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
 
 - A failed guard is told `guard_failed`, with every guard's value and `changed_at` in `guard_values` and
   `guard_changed_at`, read strictly after the refusal (empty if that read failed): what to try again with.
+- `unknown` may be set with it: a replica, often the proposer itself, took the write before the others refused it. Read the name
+  strictly to settle it: the write is there, ordered before the change that failed the guard, or never will be.
 - Guard an absent name at the `changed_at` a strict read told for it, never at a zero of your own. A name cleared
   long enough is forgotten, its `changed_at` with it; each slot keeps the highest it has forgotten, its **forget
   floor**, and every absent name of the slot without a `changed_at` of its own reads as that (zero until one is
@@ -161,7 +163,7 @@ at the read.
 - **Only one slot is looked at: the changed name's.** A name under the prefix that lives in another slot is not seen,
   and nothing fails to say so. slot_of() spreads names over every slot, so a system that guards by a prefix gives its
   facades a slot function that keeps every name under the prefix together.
-- A failed guard sets `guard_failed`, `prefix_failed` and `prefix_revision`, the revision held now. Never try again with that
+- A failed guard sets `guard_failed`, `prefix_failed` and `prefix_revision`, the revision held now, and `unknown` as above. Never try again with that
   one without reading the names again: it covers the change that failed the guard.
 - A revision is compared for equality alone: it says that something changed, not what. It can fail with nothing under the
   prefix altered, never hold where something was: any name of the slot forgotten moves it, once, as does a transaction that
