@@ -54,8 +54,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
     coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
     a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on `feature/prefix-guard` (build/wt-progress), off develop.
     **Where it is (2026-12-16):** steps (1) to (3) are written and committed there as work in progress (`agree/prefix.{h,cpp}`, the rules in `caspaxos.cpp`,
-    `AcceptorStore::load_prefix` with its default and `MemoryStore`'s); one run shows their tests red on stubs, then green
-    (logs `build/prefix-red.log`, `prefix-red23.log`, `prefix-green.log`). Next is step (4), the wire. The construction is worked out by reading, in section 5c's last part, and
+    `AcceptorStore::load_prefix` with its default and `MemoryStore`'s); step (1)'s tests were seen red on its stub (9 of 11); those of (2) and (3) run red on theirs, then
+    the branch's tip green (`build/prefix-red23.log`, `prefix-green.log`). Step (4), the wire (`PrefixMessage`, `PrefixAnswer`, the trailing prefix and
+    revision), and the attempt's half of step (5) (`Attempt::guard_prefix`, the `comparing` phase, `told_prefix`, `prefix_before`) are written with their tests and not
+    built yet. Next in step (5): `serve` (the revision and `Held::under` from `load_prefix`, the paged `agree_prefix` request, its advert), the Run's comparing, reading R, the
+    public calls, and the hash passed in. The construction is worked out by reading, in section 5c's last part, and
     is what to build from. In order, each with its tests red first: (1) R as a pure function (`agree/prefix.h`), its hash through the crypto port, not named
     directly; (2) `on_prepare` and `on_accept` with a prefix (caspaxos.cpp); (3) `load_prefix` in AcceptorStore and MemoryStore; (4) the wire: `agree_prefix`, the prefix in
     Prepare and Accept, its advert; (5) the Attempt and `Guarded` (agreement.cpp), reading R, the public calls; (6) Registers, the simulator, the fuzz
