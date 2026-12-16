@@ -60,7 +60,11 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      `feature/compression` (build/wt-compress) has `choose_encoding` committed, 20 of 20. Written and not committed: the note's tests, the code (`serve()`,
      the gzip tag in `evaluate()`, `StaticSite`; the shared part is http/gzip_form.h, not installed) and the docs. The code has not been compiled yet.
      Going: the tests on the old code, to see them red (build/gzred.log, claim `compress`). Next: the same filter with the code in the tree, then
-     the 40 broken copies (build/breaks-d5.py, run by red-all.sh), develop merged, the gate, one squash, push. Then D7 on a new branch from develop.
+     the 40 broken copies (build/breaks-d5.py, run by red-all.sh), develop merged, the gate, one squash, push. A build of the code itself
+     goes too (build/gzgreen.log, claim `compress-new`).
+     D7 is begun on `feature/signed-urls` (build/wt-ranges, from develop): http/signed_url.{h,cpp} are written, not compiled and not committed. Next: its tests
+     (the note's list, and one for each reason of refusal), the fuzz target, the three CMake lists and the docs; its tests seen red on a stub
+     first; develop merged once D5 has landed.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
     the last thing waiting (we ask; the coordinating session is told the answer).**

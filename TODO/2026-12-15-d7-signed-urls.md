@@ -51,6 +51,18 @@ Accepted as proposed, the signatures and the covered query with `open_query` sig
 - The expiry is judged against a `now` that the host passes to `check()`, from its own clock, as `evaluate()` has it. `UrlSigner` takes no clock.
 - Each reason for a refusal has a test of its own.
 
+## Settled while building (2026-12-16)
+
+- `dn-open` holds the names that are signed, not `1`: with an open query `check()` must tell them from what the client added. A name there
+  covers every parameter sent under it, so one repeated is refused.
+- The method is not written in the URL, as the client is not: a wrong one of either gives another MAC, and is told as a signature that does not match. Rule 6's
+  order is then the MAC, the path under the prefix, the expiry.
+- The reasons have kinds a program can tell apart: `invalid` for no signature or one that cannot be read, `refused` for one that does not match or a path outside its
+  prefix, `timed_out` for an expired one, with what it granted beside it.
+- A prefix's last `/` counts for nothing: `/a/b/` is `/a/b`. The `.` and `..` of rule 3 are looked for behind a `%2F` too, as `Exchange::path()` decodes it.
+- `check()` is also given a request's head and an address, which is what the tests and the fuzz target call.
+- `UrlSigner` refuses a MAC that is not HMAC-SHA3-256, as it is made. There is no KMAC256 adapter.
+
 ## Changed from the ask
 
 - `check()` gives an `Outcome`, not an optional: a caller answers an expired URL otherwise than a forged one, and an operator needs to know which.
