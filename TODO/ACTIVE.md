@@ -36,7 +36,7 @@ by a test that forces it; where it cannot be forced, the missing seam is the wor
 
 ## Resume here
 
-**In progress, 2026-12-15 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
+**In progress, 2026-12-16 (the maintainer, 2026-12-14: "Continue autonomously, until you need me. Ask interactive
 questions when you need to. Commit and push as required.").** Everything before is in COMPLETED.md. History was
 rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-map.txt maps them).
 
@@ -47,7 +47,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80).
   2. **Develop's hosted CI must be green.** It is at 87bf0870 (run 49667669465), which mends `Node.ACleanStopGivesUpTheVoteBeforeItCloses`. Going: df8e2ae1
-     (run 49667770865, build/ci-df8e.log), and after it the push that holds D3, D2 and D1.
+     (run 49667770865, build/ci-df8e.log); queued behind it: 50139d15 (run 49675894647), which holds D3, D2 and D1.
   3. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
      transaction, not a list of operations, since sets may share no node. On `feature/forwarded-transact` (build/wt-progress), `ci.sh check` 0:
      - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
@@ -55,9 +55,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        member that cleared it, and the guide's part. Guards' and floors' adverts need nothing: they are the roster's, read from any node.
      - Written since: `names()` from outside the set (`agree_list` 37, reply 123, `serve_list()`, `Registers::Names` asking one member after another),
        the rest of the design's tests (`ForwardedTransact`, 21), the comments, CHANGELOG, LLMS.yaml, upgrading.md and the guide; develop is merged in.
-     - Seen: at 87b293a0 build 0 and the step tests, 201 of 201. Nothing later has been seen to build whole, pass or go red. The tip, af6f606e, is
-       building (build/fwd6.log, claim `fwd`).
-     - Next, in order: those suites passing; the 34 broken copies (build/breaks-5b.py, all fit), each red; the gate; land.
+     - Seen: at 0ed6bf6f build 0 and 282 of 283 (all 21 `ForwardedTransact` tests pass). Three older tests stated the refusal this item removes; their
+       members now make no steps, and three new tests state the new behaviour.
+     - **A regression found, to be mended before landing:** `RegistersTxn.ATransactionLearnsWhereItsSlotsAre`. A slot moved away and came back to this
+       node; the facade still holds the set without it, and that set's members are of 0.15, which refuse a step (501) and say nothing of where the slot is.
+       Develop read such a part first (`find()`, registers.cpp) and so learned; the branch took that out. Planned mend, to be checked: where every member
+       refused and none was silent, `Agreement::Stepping` asks the slot's acceptors for its present set, then goes on there, bounded by `registers_moves`
+       and the deadline. To check also: whether `names()` from outside has the same hole.
+     - Next, in order: the mend, with a test at the Agreement level and a broken copy of its own; the suites passing; the broken copies
+       (build/breaks-5b.py, 34 before the mend's, none run yet), each red; develop's tip merged; the gate; land.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
        silence is bounded by `page_wait` and `first_round` together, since it waits `page_wait` itself on a replica that is gone.
@@ -581,6 +587,10 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **A set whose members make no steps is refused as in 0.15 (2026-12-16, 5b).** A member of 0.15 answers a step with 501. Where every member of a set
+  without this node does, nothing was done, and the transaction is refused in 0.15's words with the set told (`serving`). Reason: it is the design's
+  rule for a cluster part-way through an upgrade, and the old tests of that refusal stay true of it.
 
 - **What a transaction's outcome tells of its forwarded steps (2026-12-15, 5b, condition 3).** `forwarded` lists each step a member was asked for, up to the
   answer: its kind, slot, maker, and those passed over, each with why and whether it may have made the step (`unknown`, which a silent one always is).
