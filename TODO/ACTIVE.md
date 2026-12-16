@@ -46,8 +46,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
 - **Next, in order:**
   1. **Landed** (COMPLETED.md): progress frames (36488cac), the standing 400 (f18ff64f), a message too large to send (09223e6b), the
      whole-bounds hook (7ff06678), the stamp floor, the forget floor and guards across several slots (df8e2ae1), Aonbharr's D3 (62ae107e), D2 (fe15cfb2) and D1 (63034a80).
-  2. **Develop's hosted CI must be green.** It is at 87bf0870 (run 49667669465), which mends `Node.ACleanStopGivesUpTheVoteBeforeItCloses`. Going: df8e2ae1
-     (run 49667770865, build/ci-df8e.log); queued behind it: 50139d15 (run 49675894647), which holds D3, D2 and D1.
+  2. **Develop's hosted CI must be green.** It is at df8e2ae1 (run 49667770865, all 15 jobs). Going: 50139d15 (run 49675894647, build/ci-5013.log),
+     which holds D3, D2 and D1.
   3. **The forwarded data transact with names()**: section 5b of the 0.16.0 design, accepted with three conditions (written there). It forwards each step of a
      transaction, not a list of operations, since sets may share no node. On `feature/forwarded-transact` (build/wt-progress), `ci.sh check` 0:
      - Written: the steps as data (`agree/txn_step.h`), the wire (`StepMessage`, `StepAnswer`), `serve_step()`, `Agreement::Stepping`, the guards as steps, the
@@ -59,7 +59,7 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        members now make no steps, and three new tests state the new behaviour.
      - A regression against 0.15 found there (`RegistersTxn.ATransactionLearnsWhereItsSlotsAre`) and mended at 58bf4431, with three tests
        (Decisions, 2026-12-16). Not yet seen to build.
-     - Going: the suites, then the 36 broken copies (build/breaks-5b.py), each to be red: build/fwd8.log and build/fwd8-red.log, claim `fwd`.
+     - Going: the suites, then the 36 broken copies (build/breaks-5b.py), each to be red: build/fwd9.log and build/fwd9-red.log, claim `fwd`.
      - Next, in order: develop's tip merged; the gate; land as one squash; COMPLETED.md.
      - **A lock is not asked of a second member after a silent one** (Decisions, 2026-12-15).
      - **A names page is asked of the next member after a silent one**, unlike a lock: a page changes nothing, so a second asking does no harm. The member's
