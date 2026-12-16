@@ -50,25 +50,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      The prefix guard's landing needs its own green run.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
   4. **Aonbharr's D5 and D7** have landed (8352d798, 45cd4c86; COMPLETED.md). Hosted CI's asan and tsan jobs passed with both.
-  - **Lir's prefix guard**: designed (section 5c), written, not yet tested. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
-    coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
-    a prefix and named guards together, a version byte in R. On `feature/prefix-guard` (build/wt-progress), off develop.
-    **Where it is (2026-12-16):** all of it is written there, with its tests, fuzz decoders and docs, and passes in Release. Two things its first runs settled:
-    a value written as it was keeps its version by design, so it fails no guard (now a test of its own); and the proposer's own acceptor takes its accept before
-    the others refuse it, so a guard failed by a name created in between is told `unknown` too. Both ends of that are forced: a strict read without the
-    proposer settles it as never made, one with it as made, ordered before the creation. `read()` always sends an accept, so it settles it; what sends none
-    (`read_prefix()`, a `change_deltas()` that makes no delta) does not, and the contract of named guards now says so too.
-    Broken copies, 2026-12-16 15:30Z: 19 of 23 red at first. Each of the other four is met by a new test (a change that never was; a node whose old advert is
-    still seen; a page repeated; an empty prefix without a majority) and is red. The check in `ask_prefix` for an empty page with more to come never ran, as
-    the decoder refuses one, and is removed; its copy now breaks the decoder.
-    The stubs' red run: 6 tests red, as the design wants.
-    Next: (a) copies 6 and 7 again and then the gate, one background run since 16:02Z (build/prefix-last-red.log, build/gate-prefix.log), develop merged in;
-    (b) landing with build/land.sh (message build/land-prefix.txt, tag `prefix`, gate log build/gate-prefix.log);
-    (c) send Dagda the signature of `load_prefix()` and tell Lir.
-    Section 5c's end is what it is built from. Plan and design changes are made on develop, as a landing keeps develop's TODO.
-    Nothing is open: Lir agreed to all of it on 2026-12-16 (the register written is in the prefix's slot; it keeps its own forgets rare there). The contract
-    must say plainly that names under the prefix in another slot are not seen, as nothing fails when a caller gets that wrong. Dagda has early word of the
-    load by prefix; owed to it: the exact signature, once on develop. Lir builds nothing on this yet. Figures: build/prefix-cost/cost.log, small.log.
+  5. **Lir's prefix guard** has landed (37397b0f; COMPLETED.md). Two things it settled, both in the contract: a value written as it was
+     keeps its version, so it fails no guard; and a guard failed by a name created in between may be told `unknown` too, which a strict `read()` settles, as it
+     always sends an accept, and `read_prefix()` does not. Lir builds nothing on it yet; Lir and Dagda are told (2026-12-16).
+  6. **What is left before the tag:** item 2's green run; the "To decide" and other open items under "0.16.0, after the 0.15.0 tag" checked against what
+     has landed; LLMS.yaml rationalised (Agreement's long description; `compression.h` lacks its authority; versions only at the version step);
+     the full matrix (ASan, UBSan, TSan) once; then the maintainer's own yes.
   5. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -159,8 +146,6 @@ two moves out of one set that each hold one acceptor block each other.
 - `Agreement::Repair` pages one replica: a page that lacks a name costs a notice, never a commit.
 - `agree::Registers` takes a caller's slot function, defaulting to `slot_of` (Mimir's ask; the
   maintainer, 2026-12-08).
-- Lir's prefix guard, after transact: write or clear one register only if nothing under a name
-  prefix changed since revision R, absent names and phantoms included (ruled 2026-12-07).
 - **`http::check_openapi(document, router, prefix)` and a documented read-only route table.** Two
   reports: each route under the prefix missing from `paths`, and each documented path and method
   with no route. `{name}` segments compare by position; a `{name...}` tail is one segment; no
