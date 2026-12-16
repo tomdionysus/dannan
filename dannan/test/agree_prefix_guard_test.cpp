@@ -334,9 +334,10 @@ TEST(PrefixGuardedChange, AReplicaThatDoesNotTellWhatItHoldsIsAskedAgain) {
   const std::map<std::string, std::function<std::optional<net::Bytes>(const net::Bytes&, size_t)>> broken{
       {"no answer that decodes", [](const net::Bytes&, size_t nth) { return nth == 0 ? std::optional(net::Bytes{1}) : std::nullopt; }},
       {"a page with more to come and nothing in it",
-       [](const net::Bytes&, size_t nth) -> std::optional<net::Bytes> {
+       [](const net::Bytes& sent, size_t nth) -> std::optional<net::Bytes> {
          if (nth != 0) return std::nullopt;
-         PrefixAnswer page;
+         auto page = decode_prefix_answer(sent);
+         page.held.entries.clear();
          page.more = true;
          return encode(page);
        }},
