@@ -73,10 +73,11 @@ std::optional<Seconds> time_of(int year, unsigned month, unsigned day, seconds w
 
 // The latest year ending in `digits` that puts the date no more than 50 years after `now`.
 std::optional<Seconds> recent(int digits, unsigned month, unsigned day, seconds within, Clock::time_point now) {
-  const auto today = std::chrono::floor<std::chrono::days>(now);
+  const Seconds whole = std::chrono::floor<seconds>(now);
+  const auto today = std::chrono::floor<std::chrono::days>(whole);
   const auto ahead = std::chrono::year_month_day(today) + std::chrono::years(50);
   // The 29th of February in a year without one is the 1st of March.
-  const Seconds limit = std::chrono::sys_days(ahead) + std::chrono::floor<seconds>(now - today);
+  const Seconds limit = std::chrono::sys_days(ahead) + (whole - today);
   const int last = static_cast<int>(ahead.year());
   int year = last - last % 100 + digits;
   if (year > last) year -= 100;
@@ -176,9 +177,11 @@ std::optional<Seconds> since(const Request& request, bhttp::field name, std::opt
 }  // namespace
 
 std::string http_date(Clock::time_point at) {
-  const auto day = std::chrono::floor<std::chrono::days>(at);
+  // In seconds throughout: the midnight before the clock's first moment is more than its own unit can count.
+  const Seconds whole = std::chrono::floor<seconds>(at);
+  const auto day = std::chrono::floor<std::chrono::days>(whole);
   const std::chrono::year_month_day date(day);
-  const std::chrono::hh_mm_ss time(std::chrono::floor<seconds>(at - day));
+  const std::chrono::hh_mm_ss time(whole - day);
   const auto padded = [](long long value, size_t width) {
     auto out = std::to_string(value);
     if (out.size() < width) out.insert(0, width - out.size(), '0');

@@ -47,6 +47,7 @@ class DANNAN_API BodySource {
   virtual uint64_t length() const = 0;
   /// At most `room` bytes from `offset`: an empty piece only at the end, a fault when it cannot read. `done` is
   /// posted to `executor`, never called inline. The caller keeps the deadline, and drops an answer that comes after it.
+  /// Every read is answered in the end, however late: `done` keeps the source, and the connection, until it is let go.
   virtual void read(uint64_t offset, size_t room, boost::asio::any_io_executor executor, std::function<void(contract::Outcome<std::string>)> done) = 0;
 };
 

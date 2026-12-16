@@ -125,7 +125,8 @@ ScriptedSource::Script answering(uint64_t at, Read answer) {
   };
 }
 
-// The read at `at`, held until the test answers it.
+// The read at `at`, held until the test answers it or lets it go. It holds the source, which holds this, so one left here
+// is never freed.
 struct Held {
   std::promise<std::function<void(Read)>> taken;
   static ScriptedSource::Script at(uint64_t at, const std::shared_ptr<Held>& held) {
@@ -1006,6 +1007,7 @@ TEST(HttpRepresentation, AReadPastItsDeadlineAfterTheHeadClosesTheConnection) {
   serving.time.advance(2s);
   EXPECT_EQ(client.answer().error, bhttp::error::partial_message);
   EXPECT_EQ(serving.warned("did not answer a read in 2000 ms; the connection is closed"), 1u) << serving.sink->text();
+  taken.get();
 }
 
 // The deadline has passed and its end is on its way, but the source's answer comes first: that answer stands, and the
@@ -1087,9 +1089,11 @@ TEST(HttpRepresentation, TheHandlerBoundRunsAgainForTheNextRequest) {
   Client client(serving);
   EXPECT_EQ(client.ask("GET").response.body(), "first");
   client.send("GET");
-  ASSERT_EQ(held->taken.get_future().wait_for(10s), std::future_status::ready);
+  auto taken = held->taken.get_future();
+  ASSERT_EQ(taken.wait_for(10s), std::future_status::ready);
   serving.time.advance(1s);
   EXPECT_EQ(client.answer().error, bhttp::error::end_of_stream);
+  taken.get();
 }
 
 // With no read deadline the handler bound alone governs, and closes the connection unanswered.
@@ -1104,6 +1108,7 @@ TEST(HttpRepresentation, WithNoReadDeadlineTheHandlerBoundGoverns) {
   ASSERT_EQ(taken.wait_for(10s), std::future_status::ready);
   serving.time.advance(1s);
   EXPECT_EQ(client.answer().error, bhttp::error::end_of_stream);
+  taken.get();
 }
 
 // The route's total holds during a read with a deadline. What the source says after is dropped, and it is let go.
