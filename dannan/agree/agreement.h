@@ -28,6 +28,7 @@
 #include "dannan/agree/txn_step.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
@@ -558,6 +559,10 @@ class DANNAN_API Agreement {
   /// forget floor (0.16.0, AcceptorStore::keeps_stamp_floor()): both are raised and asked for only where every
   /// replica publishes it.
   static std::string stamps_advert(const std::string& space) { return "agree.stamps/" + space; }
+  /// The advert a node publishes while it serves `space`, saying its acceptors check a prefix guard (0.16.0): its store
+  /// keeps the floors, which a revision is of, and it has a hash to make one with. A change with a prefix guard is made
+  /// only on a set every node of which publishes it.
+  static std::string prefix_advert(const std::string& space) { return "agree.prefix/" + space; }
 
   /// The runtime's pacing and bounds (AgreementTuning).
   using Tuning = AgreementTuning;
@@ -581,12 +586,14 @@ class DANNAN_API Agreement {
   /// @param memory the node's ledger, charged with what a holder keeps for a fetch begun again past
   ///   fetch_keep_bytes (sched::MemoryOwner::fetch_kept); outlives the agreement. Without it nothing is
   ///   charged and that copy is kept all the same.
+  /// @param hash makes the revisions of prefix guards; every node of a cluster has the same algorithm. Outlives the
+  ///   agreement. Without it this node serves no prefix guard.
   /// @throws std::invalid_argument for a table of no slots or more than max_slots, or a tuning with
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
             const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {},
-            sched::RetainedMemoryLedger* memory = nullptr);
+            sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr);
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.

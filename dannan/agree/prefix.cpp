@@ -13,6 +13,7 @@
 
 #include "dannan/agree/agreement.h"
 #include "dannan/agree/transaction.h"
+#include "dannan/agree/wire.h"
 
 namespace dannan::agree {
 
@@ -72,7 +73,7 @@ PrefixHeld held_under(const Held& loaded, uint64_t version) {
     if (state.accepted.zero() || !counts_for(state, version) || is_reserved(loaded.names[i])) continue;
     out.entries.push_back({loaded.names[i], state.accepted, state.changed_at, holds_value(state), state.value && is_intent(*state.value)});
   }
-  std::sort(out.entries.begin(), out.entries.end(), [](const PrefixEntry& a, const PrefixEntry& b) { return a.name < b.name; });
+  std::sort(out.entries.begin(), out.entries.end(), [](const PrefixEntry& a, const PrefixEntry& b) { return name_before(a.name, b.name); });
   return out;
 }
 
@@ -86,7 +87,7 @@ Ballot highest_under(const Held& loaded) {
 PrefixMerged merge(const std::vector<PrefixHeld>& answers, size_t majority) {
   PrefixMerged out;
   // Each name's highest accepted, and how many answers hold it.
-  std::map<Name, std::pair<PrefixEntry, size_t>> highest;
+  std::map<Name, std::pair<PrefixEntry, size_t>, NameBefore> highest;
   for (const auto& answer : answers) {
     out.forget_floor = std::max(out.forget_floor, answer.forget_floor);
     for (const auto& entry : answer.entries) {

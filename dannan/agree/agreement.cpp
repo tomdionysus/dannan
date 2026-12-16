@@ -24,6 +24,7 @@
 #include <tuple>
 #include <utility>
 
+#include "dannan/agree/prefix.h"
 #include "dannan/agree/wire.h"
 #include "dannan/identity/crypto.h"
 #include "dannan/net/routes.h"
@@ -424,6 +425,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
   const contract::TimeSource* time;
   // Charged with what is kept for a fetch begun again past fetch_keep_bytes; may be null.
   sched::RetainedMemoryLedger* memory = nullptr;
+  // Makes the revisions of prefix guards; null: none is served.
+  const crypto::Hash* hash = nullptr;
   Schedule schedule;
   Publish publish;
   Adverts adverts;
@@ -624,6 +627,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     if (message.type == net::message::agree_fetch) return serve_fetch(from, message, std::move(answer), again);
     if (message.type == net::message::agree_notice) return receive_notice(from, message);
     if (message.type == net::message::agree_names) return serve_names(from, message, std::move(answer), again);
+    if (message.type == net::message::agree_prefix) return serve_prefix(from, message, std::move(answer), again);
     if (message.type == net::message::agree_forward) return serve_forward(from, message, std::move(answer), std::move(progress), again);
     if (message.type == net::message::agree_step) return serve_step(from, message, std::move(answer), std::move(progress), again);
     if (message.type == net::message::agree_list) return serve_list(from, message, std::move(answer), std::move(progress), again);
@@ -650,9 +654,13 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       return refusal("the sender's slot table (count or genesis set) differs from this node's");
     }
     if (!space->store->ready()) return refusal("this acceptor is catching up");
+    std::optional<Bytes> prefix;
+    if (request.prepare) prefix = request.prepare->prefix;
+    if (request.accept) prefix = request.accept->prefix;
+    if (prefix && !checks_prefixes(*space)) return refusal("this acceptor checks no prefix guard");
     const auto stopped = [answer, refusal] { answer(refusal("this node no longer serves the space")); };
     auto task = [core = shared_from_this(), weak = std::weak_ptr<Space>(space), me = self, genesis = current_genesis(), from, refusal,
-                 request = std::move(request), replied, answer, progress](std::function<void()> done) mutable {
+                 request = std::move(request), prefix = std::move(prefix), replied, answer, progress](std::function<void()> done) mutable {
       const auto served = weak.lock();
       if (!served) {
         answer(refusal("this node no longer serves the space"));
@@ -664,9 +672,8 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
       auto names = request.names;
       // Held by the store until it answers: the space only weakly, and the keep's completion not
       // at all, so a store still busy as the owner goes holds nothing of the space's.
-      served->store->load(
-          slot, names, every, values,
-          [core, weak, me, genesis, from, refusal, request = std::move(request), replied, answer, done, progress](Held held) mutable {
+      auto judge =
+          [core, weak, me, genesis, from, refusal, request = std::move(request), replied, answer, done, progress](Held held, Bytes revised) mutable {
             progress.note();  // loaded
             const auto serving = weak.lock();
             if (!serving) {
@@ -696,6 +703,7 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                 } else if ((promised || (step.answer.refused && step.answer.refused->higher)) && (held.slot.served != prepare.to || held.slot.pending_from)) {
                   serving->moves.prepared(request.slot, prepare.to->version, prepare.ballot, promised, core->time->now(), core->tuning.move_hold);
                 }
+                if (prepare.prefix && !step.answer.refused) step.answer.revision = std::move(revised);
                 keep = std::move(step.keep);
                 reply = encode(step.answer);
                 break;
@@ -760,6 +768,23 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
                   done();
                 },
                 progress);
+          };
+      if (!prefix) return served->store->load(slot, names, every, values, [judge = std::move(judge)](Held held) mutable { judge(std::move(held), {}); });
+      // What is held under the prefix, read in the same turn of the space's queue, so nothing is kept between the two.
+      served->store->load(
+          slot, names, every, values, [core, weak, refusal, answer, done, slot, prefix = std::move(*prefix), judge = std::move(judge)](Held held) mutable {
+            const auto serving = weak.lock();
+            if (!serving) {
+              answer(refusal("this node no longer serves the space"));
+              return done();
+            }
+            const Bytes of = prefix;
+            serving->store->load_prefix(slot, of, [core, slot, prefix = std::move(prefix), judge = std::move(judge), held = std::move(held)](Held loaded) mutable {
+              held.under = highest_under(loaded);
+              const auto version = held.slot.served ? held.slot.served->version : 0;
+              auto revised = revision(*core->hash, prefix, slot, held_under(loaded, version));
+              judge(std::move(held), std::move(revised));
+            });
           });
     };
     space->enqueue({std::move(task), stopped}, space);
@@ -1301,6 +1326,61 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
     return std::nullopt;
   }
 
+  // Whether this node's acceptors of `space` can check a prefix guard.
+  bool checks_prefixes(const Space& space) const { return hash != nullptr && space.store->keeps_stamp_floor(); }
+
+  // A page of what this acceptor holds under a prefix: it promises nothing and changes nothing.
+  std::optional<net::Message> serve_prefix(const identity::NodeId& from, const net::Message& message, std::function<void(net::Message)> answer, bool again) {
+    PrefixMessage request;
+    try {
+      request = decode_prefix(message.payload);
+    } catch (const net::DecodeError& error) {
+      return net::error_reply(400, "invalid_request", error.what());
+    }
+    const auto refused = [](std::string why) {
+      PrefixAnswer out;
+      out.refused = refusal_of(std::move(why));
+      return net::Message{net::message::agree_prefix_reply, encode(out), {}};
+    };
+    if (request.slot >= table.slots) return net::error_reply(400, "invalid_request", "slot " + std::to_string(request.slot) + " is past this cluster's table");
+    const auto space = find(request.space);
+    if (!space) return net::error_reply(404, "no_space", "this node serves no space " + request.space);
+    if (from != self && !capable(from, space->capability)) return net::error_reply(403, "not_permitted", "the sender does not advertise " + space->capability);
+    if (request.table != current_fingerprint()) {
+      if (defer_unknown(from, request.table, message, answer, again)) return std::nullopt;
+      return refused("the sender's slot table (count or genesis set) differs from this node's");
+    }
+    if (!space->store->ready()) return refused("this acceptor is catching up");
+    if (!checks_prefixes(*space)) return refused("this acceptor checks no prefix guard");
+    const Bytes of = request.prefix;
+    space->store->load_prefix(request.slot, of, [request = std::move(request), genesis = current_genesis(), answer](Held loaded) {
+      PrefixAnswer out;
+      out.served = loaded.slot.served;
+      if (out.served) out.pending_from = loaded.slot.pending_from;
+      const auto serving = out.served.value_or(genesis);
+      if (serving != request.set) {
+        out.refused = refusal_of("the slot is served by another set here");
+        out.refused->serving = out.served;
+        return answer(net::Message{net::message::agree_prefix_reply, encode(out), {}});
+      }
+      auto held = held_under(loaded, serving.version);
+      out.held.forget_floor = held.forget_floor;
+      // Bounded by count and by bytes, so a page of long names stays one message.
+      size_t bytes = 0;
+      for (auto& entry : held.entries) {
+        if (request.after && !name_before(*request.after, entry.name)) continue;
+        if (out.held.entries.size() >= request.limit || (!out.held.entries.empty() && bytes + entry.name.size() > max_piece)) {
+          out.more = true;
+          break;
+        }
+        bytes += entry.name.size() + 96;
+        out.held.entries.push_back(std::move(entry));
+      }
+      answer(net::Message{net::message::agree_prefix_reply, encode(out), {}});
+    });
+    return std::nullopt;
+  }
+
   // Every node's advert `key`, by node. None without adverts, and none once the owner has gone.
   std::optional<std::vector<std::pair<identity::NodeId, net::Bytes>>> published(const std::string& key) const {
     contract::ReadLock lock(lifetime);
@@ -1323,13 +1403,14 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 
   // What this node's acceptors of `space` do, in its advert while it serves the space: they check guards,
   // and tag each fetched piece with its version's summary; and, where `stamps`, its store keeps the stamp floor.
-  void advertise_serving(const std::string& space, bool on, bool stamps) {
+  void advertise_serving(const std::string& space, bool on, bool stamps, bool prefixes) {
     contract::Lock lock(publishing);
     if (!may_publish || !publish) return;
     const auto value = on ? std::optional<net::Bytes>(net::Bytes{1}) : std::nullopt;
     publish(Agreement::guards_advert(space), value);
     publish(Agreement::summaries_advert(space), value);
     publish(Agreement::stamps_advert(space), stamps ? value : std::nullopt);
+    publish(Agreement::prefix_advert(space), prefixes ? value : std::nullopt);
   }
 
   // Whether `node`'s acceptors of `space` tag fetched pieces with summaries: this node's own do.
@@ -1345,6 +1426,9 @@ struct Agreement::Core : std::enable_shared_from_this<Core> {
 
   // Whether every one of `nodes` says its store of `space` keeps the stamp floor, as their adverts are now.
   bool stamps_served(const std::string& space, const std::vector<identity::NodeId>& nodes) const { return all_publish(Agreement::stamps_advert(space), nodes); }
+
+  // Whether every node of `set` says its acceptors of `space` check a prefix guard.
+  bool prefixes_served(const std::string& space, const ReplicaSet& set) const { return all_publish(Agreement::prefix_advert(space), set.nodes); }
 
   bool all_publish(const std::string& advert, const std::vector<identity::NodeId>& nodes) const {
     const auto published_by = published(advert);
@@ -1731,7 +1815,9 @@ struct Agreement::Run : std::enable_shared_from_this<Run> {
       for (const auto& node : accept.to->nodes)
         if (!attempt->prepare().set.contains(node) && !core->stamps_served(space, {node}))
           return fail("the slot's transactions need a stamp floor, which the store of joining node " + to_string(node) + " does not keep", false);
-    if (!accept.to && accept.guards.empty()) {
+    if (accept.prefix && !core->prefixes_served(space, attempt->prepare().set))
+      return fail("a replica of the set no longer publishes that it checks a prefix guard", false);
+    if (!accept.to && accept.guards.empty() && !accept.prefix) {
       // This node's next ballot, reserved by the acceptors that take this, for the fast path. A guarded
       // change takes no fast path and reserves nothing.
       accept.reserve = core->next_ballot(0);
@@ -2045,7 +2131,7 @@ Unanswered refused_by(const net::Refusal& refusal) {
 
 Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
                      const contract::TimeSource* time, Schedule schedule, Publish publish, Adverts adverts, Tuning tuning, Unknown unknown,
-                     sched::RetainedMemoryLedger* memory)
+                     sched::RetainedMemoryLedger* memory, const crypto::Hash* hash)
     : _core(std::make_shared<Core>()) {
   if (table.slots == 0 || table.slots > max_slots) throw std::invalid_argument("a slot table holds 1 to 8192 slots");
   if (tuning.first_round.count() <= 0) throw std::invalid_argument("an agreement's first round must be positive");
@@ -2073,6 +2159,7 @@ Agreement::Agreement(asio::any_io_executor executor, identity::NodeId self, iden
   _core->adverts = std::move(adverts);
   _core->time = time;
   _core->memory = memory;
+  _core->hash = hash;
   _core->schedule = schedule ? std::move(schedule) : Schedule([executor = _core->executor, time](std::chrono::milliseconds after, std::function<void()> task) {
     after_on(executor, time, time->now() + after, std::move(task));
   });
@@ -2196,7 +2283,7 @@ void Agreement::serve(std::string space, std::string capability, std::shared_ptr
     if (!_core->spaces.emplace(space, std::move(served)).second) throw std::invalid_argument("the space " + space + " is already served");
   }
   if (notices) _core->advertise_notices(space, true);
-  _core->advertise_serving(space, true, store->keeps_stamp_floor());
+  _core->advertise_serving(space, true, store->keeps_stamp_floor(), _core->hash && store->keeps_stamp_floor());
   if (interval.count() > 0) start_repair(_core, space, interval);
   // The slot advert from what the store already holds.
   store->records([weak = std::weak_ptr<Core>(_core), space](std::vector<std::pair<Slot, SlotState>> records) {
@@ -2220,7 +2307,7 @@ void Agreement::unserve(const std::string& space) {
   if (served) served->close();
   _core->withdraw(space);
   if (served && served->options.on_committed) _core->advertise_notices(space, false);
-  _core->advertise_serving(space, false, false);
+  _core->advertise_serving(space, false, false, false);
 }
 
 std::vector<identity::NodeId> Agreement::hint(const std::string& space, Slot slot) const {
