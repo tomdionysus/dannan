@@ -114,6 +114,8 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
 
 - A failed guard is told `guard_failed`, with every guard's value and `changed_at` in `guard_values` and
   `guard_changed_at`, read strictly after the refusal (empty if that read failed): what to try again with.
+- `unknown` may be set with it: a replica, often the proposer itself, took the write before the others refused it. Read the name
+  strictly to settle it: the write is there, ordered before the change that failed the guard, or never will be.
 - Guard an absent name at the `changed_at` a strict read told for it, never at a zero of your own. A name cleared
   long enough is forgotten, its `changed_at` with it; each slot keeps the highest it has forgotten, its **forget
   floor**, and every absent name of the slot without a `changed_at` of its own reads as that (zero until one is
@@ -142,6 +144,38 @@ acceptor at the accept, so nothing about it is kept, and no guard value crosses 
   refused with `std::invalid_argument`, naming the slot and both counts, before anything is sent.
 - Every replica of each guarded slot's set must publish `Agreement::guards_advert(space)`, as a 0.16.0 node serving the
   space does; otherwise the call is refused before anything is sent, so an older replica never ignores a guard.
+
+## Unchanged under a prefix: the prefix guard
+
+A dannan::agree::PrefixGuard (0.16.0) commits a change only if nothing whose name begins with a prefix was written,
+cleared or created since the names under it were read. A guard needs a name; this one sees a name that did not exist
+at the read.
+
+1. `Registers::read_prefix(slot, prefix, ...)` tells the names under the prefix (`Outcome::names`), the version each is at
+   (`changed_at`) and their **revision** (`prefix_revision`), an opaque value that any node of the cluster works out alike.
+   A cleared name is told until it is forgotten.
+2. Read the values needed, each with `read()`. One whose `changed_at` is not what step 1 told has changed since: begin again.
+3. `Registers::change(name, guards, PrefixGuard{prefix, revision}, fn, ...)` commits only at that revision. `guards` may be
+   empty; with both, both must hold. The name may itself be under the prefix.
+
+`Agreement::read_prefix()` and `Agreement::change()` take the same, with the slot and its set named.
+
+- **Only one slot is looked at: the changed name's.** A name under the prefix that lives in another slot is not seen,
+  and nothing fails to say so. slot_of() spreads names over every slot, so a system that guards by a prefix gives its
+  facades a slot function that keeps every name under the prefix together.
+- A failed guard sets `guard_failed`, `prefix_failed` and `prefix_revision`, the revision held now, and `unknown` as above. Never try again with that
+  one without reading the names again: it covers the change that failed the guard.
+- A revision is compared for equality alone: it says that something changed, not what. It can fail with nothing under the
+  prefix altered, never hold where something was: any name of the slot forgotten moves it, once, as does a transaction that
+  locked a name under the prefix, even one aborted. Keep forgets rare in a slot guarded this way.
+- A live transaction's lock under the prefix ends the change at once, told `guard_held`, as on a guard's name. `read_prefix()`
+  waits for it, until its deadline. The facade aborts a holder past its lifetime.
+- It is for a prefix of few names: each replica walks every name under the prefix twice for a change, and once for a read. A store
+  that can walk its names in order answers from the prefix's range alone (`AcceptorStore::load_prefix()`); the default loads the
+  slot. Only names and versions cross the wire, and for a change only where the replicas' revisions differ.
+- It takes no fast path. `transact()` takes no prefix guard.
+- Every replica of the slot's set must publish `Agreement::prefix_advert(space)`, as a 0.16.0 node does while its store keeps
+  the floors (`AcceptorStore::keeps_stamp_floor()`) and it has a hash; otherwise the call is refused before anything is sent.
 
 ## The order of commit stamps
 

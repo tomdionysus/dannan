@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "dannan/agree/agreement.h"
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/net/message.h"
 #include "dannan/test/fixtures/sim/world.h"
 
@@ -339,6 +340,8 @@ class Cluster {
   // How node `i` serves the space from its next start (restart() it to apply): commit notices
   // asked for, say. Empty: plain serving.
   std::function<agree::ServeOptions(size_t)> options_for;
+  // Whether a node has a hash from its next start: without one it serves no prefix guard.
+  bool hashing = true;
   // Node `i`'s agreement tuning from its next start. Empty: the defaults.
   std::function<agree::Agreement::Tuning(size_t)> tuning_for;
 
@@ -430,12 +433,14 @@ class Cluster {
             if (at.second == key) out.emplace_back(id(at.first), value);
           return out;
         },
-        tuning_for ? tuning_for(i) : agree::Agreement::Tuning{});
+        tuning_for ? tuning_for(i) : agree::Agreement::Tuning{}, agree::Agreement::Unknown{}, nullptr, hashing ? &_hash : nullptr);
     if (options_for)
       node.agreement->serve(space, space, node.store, options_for(i));
     else
       node.agreement->serve(space, space, node.store);
   }
+
+  crypto::openssl::EvpHash _hash{crypto::algorithm::sha3_256};
 
   size_t index(const identity::NodeId& id) const {
     for (size_t i = 0; i < _nodes.size(); ++i)

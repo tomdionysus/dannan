@@ -58,6 +58,9 @@ that.
 - `agree::SlotState` gains `forget_floor` beside it, an `agree::Ballot`: the highest `changed_at` of any name of the
   slot forgotten. `keeps_stamp_floor()` answers for both, so a store that says yes keeps both, reads back a zero one
   from what it already holds, and, on a purge, erases the names and keeps the slot's record in one durable step.
+- `agree::AcceptorStore` gains `load_prefix(slot, prefix, done)`, for the prefix guard: the slot's record and every name
+  under the prefix with its versions, values not needed. Its default loads the whole slot and drops the rest, so nothing need
+  change; a store that keeps its names in order overrides it to walk the prefix's range alone.
 - A transaction's lock is written in a second format (`agree::Intent::base`), 40 bytes longer, where every replica of
   the name's set publishes `Agreement::stamps_advert(space)`, and in 0.15's elsewhere. A 0.15 node outside that set that reads
   such a name is told that it cannot read the lock; it never takes one for a value.
@@ -95,6 +98,11 @@ that.
   `TxnOutcome` gain `guard_failed`, `guard_held`, `guard_values` and `guard_changed_at`;
   `Agreement::guards_advert(space)`. An unguarded call's bytes are 0.15.0's. A guarded call is refused before
   anything is sent until every replica of the slot's set runs 0.16.0, so upgrade a set before guarding on it.
+- The prefix guard ([guide/transactions.md](guide/transactions.md)): `agree::PrefixGuard`; `Agreement::read_prefix()` and
+  `Registers::read_prefix()`; an overload of each `change` taking one after its guards; `Outcome` gains `prefix_failed` and
+  `prefix_revision`; `Agreement::prefix_advert(space)`. `Agreement`'s constructor takes a `const crypto::Hash*` last, none by default: a
+  program that makes its own `Agreement` passes one to serve or use a prefix guard, the same algorithm on every node of the
+  cluster. `Node` passes its suite's. Refused until every replica of the set publishes the advert.
 - `http::RouteOptions` gains `handler_idle`, and `idle` changes meaning. `idle` is the wire bound: it runs only
   while a read or a write is pending and is reset by every partial read and write. `handler_idle` bounds an
   exchange held with nothing pending; unset it equals `idle`, so a route that sets only `idle` is closed when it

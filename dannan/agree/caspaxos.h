@@ -133,7 +133,8 @@ struct DANNAN_API SlotState {
   // The set it is moving from while a transfer is not known to be committed; cleared by
   // settle, or by a plain change accepted on `served`.
   std::optional<ReplicaSet> pending_from;
-  // The highest transfer ballot promised: a plain change must be above it.
+  // The highest ballot promised for the whole slot, by a transfer or a change with a prefix guard: a plain
+  // change must be above it.
   Ballot promised;
   /// The stamp floor (0.16.0): a transaction that locks a name of the slot commits above it. It only
   /// rises, and is kept as durably as a promise.
@@ -154,6 +155,8 @@ struct DANNAN_API Held {
   Ballot floor;
   std::vector<Name> names;
   std::vector<AcceptorState> states;
+  /// For a request with a prefix: the highest ballot promised or accepted of any name under it (highest_under()).
+  Ballot under{};
 };
 
 // One name's state as a prepare answer carries it: the value only when the prepare wanted
@@ -180,8 +183,8 @@ struct DANNAN_API NameState {
 /// read of it tells: forgetting another name of the slot may so fail a guard on an absent one, once. It holds
 /// no lock and is never written: the acceptors promise its name in the prepare and check that promise at
 /// the accept. A guarded change is linearized before any change of a guard name that does not refuse it.
-/// It may still reach a majority after such a change has committed, which only an observer that is not a
-/// linearizable read can see (names(), a commit notice, a store's own view).
+/// It may still reach a majority after such a change has committed, which only an observer that sends no accept
+/// can see (names(), a commit notice, a store's own view, read_prefix(), a change_deltas() that makes no delta).
 struct DANNAN_API Guard {
   Name name;          ///< The guarded name.
   Ballot changed_at;  ///< The ballot that last altered it, as the caller read it.
@@ -214,6 +217,9 @@ struct DANNAN_API Prepare {
   /// Raises the slot's stamp floor to this once promised, and asks to be told it (0.16.0): zero asks
   /// alone. The forget floor is told with it. Sent only to nodes whose stores keep both floors.
   std::optional<uint64_t> raise_stamp{};
+  /// A plain change's prefix guard (PrefixGuard): the ballot must pass every promise under it, and the slot's
+  /// promise rises to it, so that no older change of any name of the slot, written yet or not, is accepted after.
+  std::optional<Bytes> prefix{};
 };
 
 // A refusal names why: a higher ballot to pass, or the set this acceptor serves the slot by
@@ -240,6 +246,8 @@ struct DANNAN_API PrepareAnswer {
   std::optional<uint64_t> stamp_floor{};
   /// The slot's forget floor, told with the stamp floor and never without it.
   Ballot forget_floor{};
+  /// The revision of the prepare's prefix here (prefix.h), when promised and asked for.
+  Bytes revision{};
 };
 
 struct DANNAN_API Accept {
@@ -282,6 +290,9 @@ struct DANNAN_API Accept {
   /// Raises the slot's forget floor to the highest its promisers told, so no later read is told a lower one, and
   /// a transfer's new set holds it. Carried with raise_stamp and never without it; below the accept's ballot.
   Ballot forget_floor{};
+  /// The prepare's prefix: refused where any name under it is promised above the ballot, and taken at the slot's
+  /// promise as well as above it, since its own prepare raised that. Nothing is kept for it.
+  std::optional<Bytes> prefix{};
 };
 
 // Refused; or, for an accept whose deltas this acceptor could not take (its state not at a
@@ -461,6 +472,29 @@ struct DANNAN_API Deltas {
 };
 using DeltaChange = std::function<Deltas(std::span<const Base> bases)>;
 
+/// What one acceptor holds of a name under a prefix, never its value.
+struct DANNAN_API PrefixEntry {
+  Name name;               ///< The name, whole.
+  Ballot accepted;         ///< The ballot its state was accepted at.
+  Ballot changed_at;       ///< The ballot that last altered it.
+  bool has_value = false;  ///< Whether a value is held (false: cleared).
+  bool intent = false;     ///< Whether that value is a transaction's intent (transaction.h).
+  bool operator==(const PrefixEntry&) const = default;
+};
+
+/// What one acceptor holds under a prefix in a slot.
+struct DANNAN_API PrefixHeld {
+  Ballot forget_floor;               ///< The slot's forget floor there.
+  std::vector<PrefixEntry> entries;  ///< In the names' byte order.
+};
+
+/// A guard on every name of a slot under a prefix (0.16.0): the change commits only while the prefix's revision there is this.
+struct DANNAN_API PrefixGuard {
+  Bytes prefix;    ///< The prefix; empty: every name of the slot.
+  Bytes revision;  ///< What the prefix was read at (prefix.h, revision()).
+  bool operator==(const PrefixGuard&) const = default;
+};
+
 // One proposer's attempt under one ballot: prepare, reduce, change, accept. Fed each answer
 // as it arrives, in any order; once committed or refused it ignores more.
 //
@@ -473,7 +507,7 @@ using DeltaChange = std::function<Deltas(std::span<const Base> bases)>;
 // sets, and its accept carries every name the promisers hold, reduced, unchanged.
 class DANNAN_API Attempt {
  public:
-  enum class Phase : uint8_t { preparing, fetching, accepting, committed, refused };
+  enum class Phase : uint8_t { preparing, comparing, fetching, accepting, committed, refused };
 
   // A value to fetch (the design's "Value-less prepare and deltas"): a name's base, or an
   // answer the owner's reduction asked for. The index of the name, and of the answer (none:
@@ -585,6 +619,30 @@ class DANNAN_API Attempt {
   bool guard_failed() const noexcept { return _guard_failed; }
   /// Refused because a guard's name holds a transaction's intent: finish it, then try again.
   bool guard_intent() const noexcept { return _guard_intent; }
+  /// The revision of what is held under the guarded prefix in the slot: prefix.h's revision(), with the owner's hash.
+  using Revise = std::function<Bytes(const PrefixHeld& held)>;
+  /// Guards the change by a prefix, beside any guards on names: set before the prepare is answered, on a plain change of
+  /// names. A majority that all answer with the guard's revision hold it. Where they differ the attempt is `comparing`
+  /// until each has told what it holds (told_prefix()), and judges the highest of each name. The change may write under the
+  /// prefix: a name found as an earlier accept of it (own()) left it is judged as `before` has it, the prefix_before() of the first
+  /// attempt that sent an accept. Throws std::invalid_argument for a transfer, once answered, for no `revise`, or for a guard with
+  /// no revision.
+  void guard_prefix(PrefixGuard guard, Revise revise, std::optional<std::vector<PrefixEntry>> before = std::nullopt);
+  /// Comparing: the promisers still to tell what they hold under the prefix.
+  const std::vector<identity::NodeId>& comparing() const noexcept { return _comparing; }
+  /// What a promiser holds under the prefix, whole, read since it promised; the accept to send, as on_prepare()'s. Ignored unless
+  /// comparing and `from` is still to tell.
+  std::optional<Accept> told_prefix(const identity::NodeId& from, PrefixHeld held);
+  /// A promiser did not tell what it holds: refused, for another ballot.
+  void untold_prefix(std::string why);
+  /// Once the prefix guard held: the change's own names under the prefix as they stood in its revision, for a later attempt's
+  /// `before`.
+  const std::optional<std::vector<PrefixEntry>>& prefix_before() const noexcept { return _before; }
+  /// Refused because what is held under the prefix is not the guard's revision; guard_failed() too.
+  bool prefix_failed() const noexcept { return _prefix_failed; }
+  /// Refused so: the prefix's revision as the promisers hold it. It may count a write that never commits, and says nothing of what
+  /// changed: read the prefix again before writing at it.
+  const Bytes& prefix_found() const noexcept { return _prefix_found; }
   // Asks for no values where it can: a change or a transfer, not yet prepared. Its answers then
   // say what is held, and once enough have promised the attempt is fetching until every base
   // that holds a value, and every answer the reduction asks for, is in. Returns whether it
@@ -703,6 +761,22 @@ class DANNAN_API Attempt {
   }
   // Once a majority has promised: refused, and true, where a guard does not hold.
   bool guards_broken();
+  // Once a majority has promised: whether the prefix guard holds, or is refused, or is to be compared.
+  bool prefix_holds();
+  void prefix_altered(Bytes found);
+  // Whether an earlier accept of this change left `entry` as it is.
+  bool own_write(const PrefixEntry& entry) const;
+  // The change's own names among `entries`, kept as _before where there is none yet.
+  void note_before(const std::vector<PrefixEntry>& entries);
+  // Every guard holds: the change's accept, or a transfer's.
+  std::optional<Accept> proceed();
+  std::optional<PrefixGuard> _prefix;
+  Revise _revise;
+  std::optional<std::vector<PrefixEntry>> _before;
+  std::vector<identity::NodeId> _comparing;
+  std::vector<PrefixHeld> _told_held;
+  Bytes _prefix_found;
+  bool _prefix_failed = false;
   Phase _phase = Phase::preparing;
   std::vector<identity::NodeId> _heard;
   std::vector<PrepareAnswer> _answers;  // per promise

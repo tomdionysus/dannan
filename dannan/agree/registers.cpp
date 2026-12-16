@@ -197,9 +197,9 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
     asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
   }
 
-  // change()'s attempt, by `fn`, under `guards` (none: unguarded); false, `done` told why, for a name under
-  // the reserved prefix.
-  bool changing(Fn fn, std::vector<Guard> guards = {}) {
+  // change()'s attempt, by `fn`, under `guards` and `prefix` (neither: unguarded); false, `done` told why, for a
+  // name under the reserved prefix.
+  bool changing(Fn fn, std::vector<Guard> guards = {}, std::optional<PrefixGuard> prefix = std::nullopt) {
     if (is_reserved(name)) {
       refuse("the name is under the reserved prefix");
       return false;
@@ -217,13 +217,14 @@ struct Registers::Call : std::enable_shared_from_this<Call> {
       return made;
     };
     attempt = [core = core, space = shared->space, slot = slot, name = name, change = std::move(change), executor = executor, guards = std::move(guards),
-               shared = shared, moving = moving](const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
-      if (guards.empty())
+               prefix = std::move(prefix), shared = shared,
+               moving = moving](const ReplicaSet& set, std::chrono::milliseconds remaining, std::function<void(Outcome)> next) {
+      if (guards.empty() && !prefix)
         return Agreement::any_change_on(core, space, slot, {name}, set.nodes, set.version, change, {}, remaining, executor, std::move(next), false, moving);
       // A guard's holder judged as a lock on the name is (look_again()).
       Agreement::guarded_on(
           core, space, slot, {name}, guards, set.nodes, set.version, change, {}, remaining, executor, std::move(next),
-          [shared](const Intent&) -> std::optional<uint64_t> { return shared->judged_at(); }, moving);
+          [shared](const Intent&) -> std::optional<uint64_t> { return shared->judged_at(); }, moving, std::nullopt, prefix);
     };
     return true;
   }
@@ -955,6 +956,34 @@ void Registers::change(Name name, std::vector<Guard> guards, Fn fn, std::chrono:
     throw std::invalid_argument("a guard's name is in another slot than the name's: a guard is checked by the name's own slot's replicas");
   const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
   if (call && call->changing(std::move(fn), std::move(guards))) call->start();
+}
+
+void Registers::change(Name name, std::vector<Guard> guards, PrefixGuard prefix, Fn fn, std::chrono::milliseconds deadline, asio::any_io_executor executor,
+                       std::function<void(Outcome)> done) {
+  const auto slots = guards_slots([this](const Name& n) { return _shared->place(n); }, {name}, guards);
+  const auto placed = _shared->place(name);
+  if (!slots.empty() && std::holds_alternative<Slot>(placed) && slots != std::set<Slot>{std::get<Slot>(placed)})
+    throw std::invalid_argument("a guard's name is in another slot than the name's: a guard is checked by the name's own slot's replicas");
+  const auto call = Call::of(_shared, std::move(name), deadline, std::move(executor), std::move(done));
+  if (call && call->changing(std::move(fn), std::move(guards), std::move(prefix))) call->start();
+}
+
+void Registers::read_prefix(Slot slot, Bytes prefix, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {
+  const auto refuse = [&](std::string why) {
+    Outcome out;
+    out.why = std::move(why);
+    asio::post(executor, [done = std::move(done), out = std::move(out)] { done(out); });
+  };
+  if (slot >= _shared->table.slots) return refuse("slot " + std::to_string(slot) + " is past the table's " + std::to_string(_shared->table.slots));
+  const auto core = Agreement::open_core(_shared->core);
+  if (!core) return refuse("this node's agreement has ended");
+  Try attempt = [core, shared = _shared, slot, prefix = std::move(prefix), executor](const ReplicaSet& set, std::chrono::milliseconds remaining,
+                                                                                     std::function<void(Outcome)> next) {
+    // A holder under the prefix judged as a lock on a name is (look_again()).
+    Agreement::read_prefix_on(core, shared->space, slot, prefix, set.nodes, set.version, remaining, executor, std::move(next),
+                              [shared](const Intent&) -> std::optional<uint64_t> { return shared->judged_at(); });
+  };
+  _shared->run(slot, std::move(attempt), _shared->time->now() + deadline, 0, std::move(done));
 }
 
 void Registers::apply(RegisterOp op, std::chrono::milliseconds deadline, asio::any_io_executor executor, std::function<void(Outcome)> done) {

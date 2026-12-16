@@ -28,6 +28,7 @@
 #include "dannan/agree/txn_step.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/ports.h"
 #include "dannan/export.h"
 #include "dannan/net/codec.h"
 #include "dannan/net/message.h"
@@ -87,6 +88,13 @@ class DANNAN_API AcceptorStore {
   /// @param values without, each state's value is left empty, with `has_value` and `summary` saying
   ///   what is held (a value-less prepare).
   virtual void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) = 0;
+  /// What is held under `prefix` in `slot`, for a prefix guard (0.16.0): the slot's record, the space's floor, and every
+  /// name that begins with `prefix` (an empty one: every name), each once and in any order. A name holding
+  /// only a promise, or cleared, is one of them, and so is one accepted under an older set. No value is
+  /// wanted but a transaction's intent (is_intent()), which is given whole; any other is left empty, with `has_value` saying one
+  /// is held. The default loads the whole slot, values and all, and drops the rest: a store that can walk its
+  /// names in order answers from the prefix's range alone.
+  virtual void load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done);
   /// What keep() did: everything, or nothing.
   struct Kept {
     /// Kept, durably.
@@ -222,7 +230,8 @@ struct DANNAN_API Outcome {
   bool unknown = false;
   /// A set refusal: the set that serves the slot now, and its version.
   std::optional<ReplicaSet> serving;
-  /// A transfer: the names it carried to the new set.
+  /// A transfer: the names it carried to the new set. read_prefix(): the names under the prefix, in byte order, a cleared
+  /// one above the forget floor included, each one's `changed_at` beside it.
   std::vector<Name> names;
   /// Unfinished transfers this call finished on its way.
   uint32_t finished = 0;
@@ -240,7 +249,8 @@ struct DANNAN_API Outcome {
   /// catches them up by its own copy, or by an identity change().
   std::vector<identity::NodeId> need_whole;
   /// A guarded change (0.16.0) refused because a guard's name was altered since the guard's ballot:
-  /// not committed, and this attempt wrote nothing.
+  /// not committed. This attempt wrote nothing, unless `unknown` is set too: an acceptor took its accept before the rest
+  /// refused it, as the proposer's own may, and it is settled as any unknown is.
   bool guard_failed = false;
   /// A guarded change refused because a guard's name is held by a live transaction's intent: told at once,
   /// not waited out (a name being written is not unchanged). Not committed; this attempt wrote nothing.
@@ -250,6 +260,13 @@ struct DANNAN_API Outcome {
   std::vector<std::optional<Bytes>> guard_values;
   /// guard_failed: the ballot that last altered each guard's name, as `guard_values` was read.
   std::vector<Ballot> guard_changed_at;
+  /// A change with a prefix guard (0.16.0) refused because something under the prefix was written, cleared or forgotten, or
+  /// created, since the guard's revision, or a name of the slot was forgotten; `guard_failed` too, and `unknown` as there.
+  bool prefix_failed = false;
+  /// read_prefix(): the prefix's revision, for a PrefixGuard. prefix_failed: the revision as it is now, read after the refusal,
+  /// empty when that read did not commit within the deadline; a caller that guards by it without reading what changed
+  /// writes over it unseen.
+  Bytes prefix_revision;
   /// Committed, by a call that asked for the slot's stamp floor of a set whose every store keeps it (0.16.0): the
   /// highest its acceptors told. Empty where it was not asked for, or a replica's store keeps none.
   std::optional<uint64_t> stamp_floor;
@@ -551,6 +568,10 @@ class DANNAN_API Agreement {
   /// forget floor (0.16.0, AcceptorStore::keeps_stamp_floor()): both are raised and asked for only where every
   /// replica publishes it.
   static std::string stamps_advert(const std::string& space) { return "agree.stamps/" + space; }
+  /// The advert a node publishes while it serves `space`, saying its acceptors check a prefix guard (0.16.0): its store
+  /// keeps the floors, which a revision is of, and it has a hash to make one with. A change with a prefix guard is made
+  /// only on a set every node of which publishes it.
+  static std::string prefix_advert(const std::string& space) { return "agree.prefix/" + space; }
 
   /// The runtime's pacing and bounds (AgreementTuning).
   using Tuning = AgreementTuning;
@@ -574,12 +595,14 @@ class DANNAN_API Agreement {
   /// @param memory the node's ledger, charged with what a holder keeps for a fetch begun again past
   ///   fetch_keep_bytes (sched::MemoryOwner::fetch_kept); outlives the agreement. Without it nothing is
   ///   charged and that copy is kept all the same.
+  /// @param hash makes the revisions of prefix guards; every node of a cluster has the same algorithm. Outlives the
+  ///   agreement. Without it this node serves no prefix guard.
   /// @throws std::invalid_argument for a table of no slots or more than max_slots, or a tuning with
   ///   a first round or page wait of zero or less, more than 30 doublings, a negative jitter or
   ///   notice wait, or a window or batch of 0.
   Agreement(boost::asio::any_io_executor executor, identity::NodeId self, identity::NodeId epoch, Table table, Call call, Advertises advertises,
             const contract::TimeSource* time, Schedule schedule = {}, Publish publish = {}, Adverts adverts = {}, Tuning tuning = {}, Unknown unknown = {},
-            sched::RetainedMemoryLedger* memory = nullptr);
+            sched::RetainedMemoryLedger* memory = nullptr, const crypto::Hash* hash = nullptr);
   /// Ends every call in flight.
   ~Agreement();
   /// Not copyable.
@@ -676,8 +699,8 @@ class DANNAN_API Agreement {
   ///
   /// The guarantee: a guarded change is linearized before any change of a guard name that does not
   /// refuse it. Its accept may still reach a majority after such a change has committed; only an
-  /// observer that is not a linearizable read can see that (names(), a commit notice, a store's own
-  /// view). A strict read, a change, or a transaction sees the two in that order.
+  /// observer that sends no accept can see that (names(), a commit notice, a store's own view, read_prefix(), a
+  /// change_deltas() that makes no delta). A strict read, a change, or a transaction sees the two in that order.
   ///
   /// A guard whose name holds a transaction's intent: the transaction is finished if decided (txn_finish(),
   /// judging no expiry) and the guards checked again, where one that was aborted fails no guard whose version its
@@ -691,6 +714,37 @@ class DANNAN_API Agreement {
   void change(std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards, std::vector<identity::NodeId> replicas, uint64_t version,
               Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
               std::optional<uint64_t> raise_stamp = std::nullopt);
+  /// change() above, guarded by a prefix too (0.16.0): made only if nothing under `prefix.prefix` in this slot was written,
+  /// cleared or created since read_prefix() gave `prefix.revision`, checked in the round that commits. `guards` may be empty; with both, both
+  /// must hold. The name changed may itself be under the prefix.
+  ///
+  /// **Only names of this slot are seen.** A name under the prefix that the caller's slot function puts in another slot
+  /// is not looked at, and nothing fails to say so: a system that guards by a prefix keeps every name under it in one slot.
+  ///
+  /// Compared for equality alone. Any forget() in the slot alters the revision, so the guard then fails once though nothing under the
+  /// prefix changed; clearing a transaction's record does not. A refusal sets `guard_failed`, `prefix_failed` and the
+  /// `prefix_revision` held now: read the names again before guarding by it. A transaction's intent under the prefix is
+  /// treated as on a guard's name: finished if decided, and `guard_held` at once if live. Finishing one
+  /// writes its name, so a transaction under the prefix fails the guard even where it aborted.
+  ///
+  /// It costs each replica a walk of every name under the prefix, twice. Other changes in flight in the slot are made again once, at a
+  /// higher ballot.
+  /// @throws std::invalid_argument as the guarded change() does, and for a prefix longer than a name may be, or a revision
+  ///   that is empty or longer than max_revision. Refused, before any prepare is sent, unless every node of the set publishes
+  ///   prefix_advert(), and guards_advert() where there are guards.
+  void change(std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards, PrefixGuard prefix, std::vector<identity::NodeId> replicas,
+              uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+              std::function<void(Outcome)> done, std::optional<uint64_t> raise_stamp = std::nullopt);
+  /// A strict read of what is under `prefix` in `slot` (0.16.0), an empty prefix being every name: Outcome::names and `changed_at`, and their
+  /// `prefix_revision` for a guarded change. No values: read() gives them, each with the `changed_at` to match against
+  /// these. Dannan's own names are left out.
+  ///
+  /// Every name told was committed at the version told. It is no snapshot over them, and need not be: a guard by the revision holds only while every one is
+  /// still at the version read. It makes no promise, so it sends no writer round again, but a name found at fewer than a majority is read strictly first, and a
+  /// transaction's intent is finished or waited out, until the deadline.
+  /// @throws std::invalid_argument for a slot out of the table, or a prefix longer than a name may be.
+  void read_prefix(std::string space, Slot slot, Bytes prefix, std::vector<identity::NodeId> replicas, uint64_t version, std::chrono::milliseconds deadline,
+                   boost::asio::any_io_executor executor, std::function<void(Outcome)> done);
   /// A value-less change: `change` is given each name's base (ballot, summary, whether it holds a
   /// value, whether this node's own acceptor holds exactly it) and returns a delta per name, or
   /// declines. No value is fetched, built or sent: holders take the delta. It commits on a majority
@@ -1009,6 +1063,7 @@ class DANNAN_API Agreement {
   struct Core;
   struct Run;
   struct Guarded;
+  struct PrefixReading;
   struct Recovery;
   struct Seeding;
   struct Repair;
@@ -1036,13 +1091,16 @@ class DANNAN_API Agreement {
                             uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                             std::function<void(Outcome)> done, bool finish_moves = false, net::Progress moving = {},
                             std::optional<uint64_t> raise = std::nullopt, std::shared_ptr<Attempt::Bases> bases = {});
-  // change() with guards, which must be some, holding only the core: the facade's. `judge`: the stamp a guard
+  // change() with guards or a prefix guard, holding only the core: the facade's. `judge`: the stamp a guard
   // holder's expiry is judged at; none judges no holder expired.
   static void guarded_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<Guard> guards,
                          std::vector<identity::NodeId> replicas, uint64_t version, Change change, Reduce reduce, std::chrono::milliseconds deadline,
                          boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
                          std::function<std::optional<uint64_t>(const Intent&)> judge = {}, net::Progress moving = {},
-                         std::optional<uint64_t> raise = std::nullopt);
+                         std::optional<uint64_t> raise = std::nullopt, std::optional<PrefixGuard> prefix = std::nullopt);
+  static void read_prefix_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, Bytes prefix, std::vector<identity::NodeId> replicas,
+                             uint64_t version, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Outcome)> done,
+                             std::function<std::optional<uint64_t>(const Intent&)> judge = {});
   // forget()'s and transact()'s. `only_absent`: declined where any name holds a value, for records, of which a
   // committed one must outlive its intents. transact_on() throws what its clock does at begin.
   static void forget_on(const std::shared_ptr<Core>& core, std::string space, Slot slot, std::vector<Name> names, std::vector<identity::NodeId> replicas,

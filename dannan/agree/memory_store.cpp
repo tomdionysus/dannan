@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <boost/asio/post.hpp>
 
+#include "dannan/agree/transaction.h"
 #include "dannan/identity/crypto.h"
 
 namespace dannan::agree {
@@ -49,6 +50,33 @@ void MemoryStore::load(Slot slot, std::span<const Name> names, bool every, bool 
   }
   if (!values)
     for (auto& state : out.states) state.value.reset();
+  boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+}
+
+void MemoryStore::load_prefix(Slot slot, std::span<const uint8_t> prefix, std::function<void(Held)> done) {
+  Held out;
+  {
+    contract::Lock lock(_mutex);
+    out.floor = _floor;
+    const auto found = _slots.find(slot);
+    if (found != _slots.end()) {
+      out.slot = found->second.record;
+      const auto& names = found->second.names;
+      const auto key = key_of(prefix);
+      for (auto it = names.lower_bound(key); it != names.end() && it->first.starts_with(key); ++it) {
+        const auto& state = it->second;
+        out.names.emplace_back(it->first.begin(), it->first.end());
+        if (!state.value || is_intent(*state.value)) {
+          out.states.push_back(state);
+          continue;
+        }
+        AcceptorState bare{state.promised, state.accepted, std::nullopt, state.changed_at, state.summary, true};
+        bare.ancestry = state.ancestry;
+        bare.set_version = state.set_version;
+        out.states.push_back(std::move(bare));
+      }
+    }
+  }
   boost::asio::post(_executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
 }
 

@@ -13,11 +13,13 @@
 #include <gtest/gtest.h>
 
 #include <boost/asio/io_context.hpp>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "dannan/agree/memory_store.h"
+#include "dannan/agree/transaction.h"
 #include "dannan/agree/wire.h"
 #include "dannan/identity/crypto.h"
 
@@ -184,6 +186,84 @@ TEST_F(MemoryStoreTest, LoadingEveryNameOfASlotNeverHeldGivesOnlyTheAsked) {
   MemoryStore store(io.get_executor(), true);
   const auto held = load(store, 4, {name("a")}, true);
   EXPECT_EQ(held.names.size(), 1u);
+}
+
+// A store that leaves load_prefix() to the interface's default.
+class DefaultPrefixStore final : public AcceptorStore {
+ public:
+  explicit DefaultPrefixStore(MemoryStore& store) : _store(store) {}
+  void load(Slot slot, std::span<const Name> names, bool every, bool values, std::function<void(Held)> done) override {
+    _store.load(slot, names, every, values, std::move(done));
+  }
+  void keep(Slot slot, const Held& held, std::function<void(Kept)> done) override { _store.keep(slot, held, std::move(done)); }
+  bool ready() const override { return _store.ready(); }
+
+ private:
+  MemoryStore& _store;
+};
+
+TEST_F(MemoryStoreTest, LoadingAPrefixGivesEveryNameUnderItAndNoValueButAnIntent) {
+  MemoryStore store(io.get_executor(), true);
+  DefaultPrefixStore by_default(store);
+  const auto intent = encode_intent(Intent{});
+  auto locked = whole(6, "");
+  locked.value = intent;
+  AcceptorState promise;
+  promise.promised = ballot(9);
+  AcceptorState cleared;
+  cleared.promised = cleared.accepted = cleared.changed_at = ballot(4);
+  auto older = whole(3, "old");
+  older.set_version = 7;
+  auto held = held_of({{name("a"), whole(1, "before")},
+                       {name("a/"), whole(2, "itself")},
+                       {name("a/cleared"), cleared},
+                       {name("a/locked"), locked},
+                       {name("a/older"), older},
+                       {name("a/promised"), promise},
+                       {name("a0"), whole(1, "after")},
+                       {Name{'a', '/', 0xff}, whole(5, "last")}},
+                      ballot(2));
+  held.slot.forget_floor = ballot(1);
+  ASSERT_TRUE(keep(store, 1, held).kept);
+  ASSERT_TRUE(keep(store, 2, held_of({{name("a/elsewhere"), whole(1, "v")}}, ballot(2))).kept);
+
+  const auto loaded = [this](AcceptorStore& from, Slot slot, const Bytes& prefix) {
+    std::optional<Held> out;
+    from.load_prefix(slot, prefix, [&](Held h) { out = std::move(h); });
+    EXPECT_FALSE(out) << "load_prefix answered inline";
+    io.run();
+    io.restart();
+    EXPECT_TRUE(out);
+    return out ? *out : Held{};
+  };
+  for (AcceptorStore* each : {static_cast<AcceptorStore*>(&store), static_cast<AcceptorStore*>(&by_default)}) {
+    SCOPED_TRACE(each == &store ? "its own" : "the default");
+    const auto out = loaded(*each, 1, bytes("a/"));
+    EXPECT_EQ(out.slot, held.slot);
+    EXPECT_EQ(out.floor, ballot(2));
+    std::map<Name, AcceptorState, NameBefore> at;
+    ASSERT_EQ(out.names.size(), out.states.size());
+    for (size_t i = 0; i < out.names.size(); ++i) EXPECT_TRUE(at.emplace(out.names[i], out.states[i]).second) << "a name given twice";
+    ASSERT_EQ(at.size(), 6u);
+    for (const auto& under : {name("a/"), name("a/older"), Name{'a', '/', 0xff}}) {
+      ASSERT_TRUE(at.contains(under));
+      EXPECT_TRUE(at[under].has_value);
+      EXPECT_FALSE(at[under].value);
+    }
+    EXPECT_EQ(at[name("a/older")].set_version, 7u);
+    EXPECT_EQ(at[name("a/older")].changed_at, ballot(3));
+    EXPECT_EQ(at[name("a/promised")].promised, ballot(9));
+    EXPECT_EQ(at[name("a/cleared")].changed_at, ballot(4));
+    EXPECT_FALSE(at[name("a/cleared")].has_value);
+    EXPECT_EQ(at[name("a/locked")].value, intent);
+    EXPECT_EQ(loaded(*each, 1, {}).names.size(), 8u) << "an empty prefix is of every name";
+    const auto none = loaded(*each, 1, bytes("b/"));
+    EXPECT_TRUE(none.names.empty());
+    EXPECT_EQ(none.slot, held.slot) << "the record is told though no name is";
+    const auto nowhere = loaded(*each, 9, bytes("a/"));
+    EXPECT_TRUE(nowhere.names.empty());
+    EXPECT_EQ(nowhere.floor, ballot(2));
+  }
 }
 
 TEST_F(MemoryStoreTest, ADeltaOnANameNeverHeldAppliesToAnEmptyValueAtTheZeroBase) {

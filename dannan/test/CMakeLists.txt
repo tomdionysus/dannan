@@ -19,6 +19,8 @@ add_executable(dannan_tests
   agree_caspaxos_test.cpp
   agree_guarded_change_test.cpp
   agree_memory_store_test.cpp
+  agree_prefix_guard_test.cpp
+  agree_prefix_test.cpp
   agree_registers_names_test.cpp
   agree_registers_test.cpp
   agree_stepwise_test.cpp
