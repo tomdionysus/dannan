@@ -45,6 +45,7 @@ Read these first: each says what Dannan does and why.
 - An answer compressed for who accepts it: dannan::http::Compression, in dannan::http::ServeOptions and dannan::http::StaticSiteOptions; the
   negotiation by itself is dannan::http::choose_encoding. Off until a media type is named. Do not compress an answer that holds a secret beside what the
   client sent: its length tells the secret (the BREACH attack).
+- URLs that let whoever holds them do one thing until a time (signed downloads): dannan::http::UrlSigner.
 - A connection handed over to another protocol (HTTP/1.1 Upgrade): dannan::http::Exchange::upgrade, dannan::http::Upgrader
   and dannan::http::UpgradedStream.
 - Name lookups: dannan::dns::Resolver.

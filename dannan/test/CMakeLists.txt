@@ -66,6 +66,7 @@ add_executable(dannan_tests
   http_forms_test.cpp
   http_representation_test.cpp
   http_server_test.cpp
+  http_signed_url_test.cpp
   http_static_site_test.cpp
   http_upgrade_test.cpp
   admin_api_test.cpp
