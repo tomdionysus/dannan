@@ -51,20 +51,20 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - x86-64: `http_date()` overflowed (undefined) for a time in the clock's first day, 21 September 1677, as a request's date can be.
      - arm64: all 2530 tests passed, then a leak was reported. It is the tests': three leave a held read's callback where it holds its own source.
      - Found beside them: the fuzz smoke's inputs depended on the compiler, so only x86-64 met the first.
-     - Mended on `feature/http-sanitizer-faults` (build/wt-cond, from develop; partly staged, not committed). Going: the ASan build
-       with the new date test and none of the mends, to see both red (build/sanred.log, claim `asan`). Next: the same run with the mends in the tree
-       (`asan-run.sh <ip> <label> '<filters>' wt-cond`), where only `FuzzHarness.MutationIsTheSameOnEveryCompiler` may fail; then
-       build/harnessfix.py, and `Http*`, `Fuzz*` all pass; develop merged; the gate; one squash; push.
+     - Mended on `feature/http-sanitizer-faults` (build/wt-cond, from develop; partly staged, not committed). Seen on the old code under ASan and UBSan:
+       both faults (build/sanred.log). Seen with the old harness, on arm64: the pinned `FuzzHarness.MutationIsTheSameOnEveryCompiler` red, which
+       proves the third (build/sanfix1.log; that run had neither other mend in it, as the sync kept old file times: asan-run.sh now goes by content).
+       Going: all three mends, `Http*` and `Fuzz*` (build/sanfix2.log, claim `asan`). Next: commit; develop merged; the gate; one squash; push.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
   4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
      `feature/compression` (build/wt-compress) has `choose_encoding` committed, 20 of 20. Written and not committed: the note's tests, the code (`serve()`,
-     the gzip tag in `evaluate()`, `StaticSite`; the shared part is http/gzip_form.h, not installed) and the docs. The code has not been compiled yet.
-     Going: the tests on the old code, to see them red (build/gzred.log, claim `compress`). Next: the same filter with the code in the tree, then
-     the 40 broken copies (build/breaks-d5.py, run by red-all.sh), develop merged, the gate, one squash, push. A build of the code itself
-     goes too (build/gzgreen.log, claim `compress-new`).
-     D7 is begun on `feature/signed-urls` (build/wt-ranges, from develop): http/signed_url.{h,cpp} are written, not compiled and not committed. Next: its tests
-     (the note's list, and one for each reason of refusal), the fuzz target, the three CMake lists and the docs; its tests seen red on a stub
-     first; develop merged once D5 has landed.
+     the gzip tag in `evaluate()`, `StaticSite`; the shared part is http/gzip_form.h, not installed) and the docs. Its tests are seen red on the old
+     code: 20 fail, 98 pass (build/gzred.log). Eleven of the new pass there, `choose_encoding`'s ten and the one on what is sent as it is: the broken
+     copies must show the last of these can fail. Going: the same filter on the code (build/gzgreen.log, claim `compress-new`). Next: the 40 broken copies
+     (build/breaks-d5.py, run by red-all.sh), develop merged, the gate, one squash, push.
+     D7 on `feature/signed-urls` (build/wt-ranges, from develop) is written whole, code, 16 tests, fuzz target and docs, in a local commit (72e4d9a7); the code is
+     not compiled. Going: its tests on a stub, to see them red (build/d7red.log, tree build/red/h, claim `signed`). Next: the same on the code, the 47
+     broken copies (build/breaks-d7.py), the fuzz smoke, develop merged once D5 has landed, the gate, one squash, push.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
     maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
     the last thing waiting (we ask; the coordinating session is told the answer).**
