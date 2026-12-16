@@ -77,12 +77,15 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      guard; Aonbharr's D3, D2, D1, D5 and D7. Where a list below says
      otherwise, that decision wins.
 - **Waiting on the maintainer:** nothing that blocks 0.16.0. Tir Admin is paused.
-- **Mimir's part count** (over 256 parts, for FLUSHALL and the like): settled between the maintainer and Mimir, the coordinating
-  session says. Nothing to do unless Mimir asks. Kvasir is told of 0.16.0 by the coordinating session, not from here.
+- **Mimir's part count** (over 256 parts in one transaction, for FLUSHALL, FLUSHDB and SWAPDB): the maintainer ruled, Mimir says
+  (2026-12-16), that Mimir 0.3.0 refuses them above 256 shards and that Dannan is asked to raise the count in a later release. Nothing in
+  0.16.0. After it, ask the maintainer which release, and whether it is worth the advert and the proof at thousands of parts.
+  Kvasir is told of 0.16.0 by the coordinating session, not from here.
 - **Large objects, not Dannan's work:** the maintainer ruled on Mimir's proposal on 2026-12-15
   (../mimir/build/designs/large-objects-proposal.md): one chosen node deletes, the upload's lifecycle lives in Dagda, a fresh
   period after a whole-cluster stop, extents in the first version. No go-ahead to build, and nothing new is asked of Dannan.
-  It does lean on the forwarded transact (0.16.0, landed) where lease and key are in slots no one node serves; Mimir is told.
+  It does lean on the forwarded transact (0.16.0, landed) where lease and key are in slots no one node serves. Mimir 0.3.0
+  now waits for large objects (the maintainer, as Mimir says, 2026-12-16), so for the forwarded transact: tell Mimir if it leaves 0.16.0.
 - **Who waits on the 0.16.0 tag (asked 2026-12-15):** Mimir 0.3.0 (also on Dagda 0.9.0 and its own work; stopped by the
   maintainer for now); Anghammarad's store, through a Dagda built on 0.16; Aonbharr 0.2.0 (also on Dagda 0.9.0).
   Dagda, Ilmarinen, Manannan and a private project hold no release for it; Manannan 0.6.0 ships on 0.15.0 (confirmed by the
