@@ -38,6 +38,9 @@ enum class Precondition {
 /// If-Match compares strongly, so a weak tag matches nothing; If-None-Match weakly. What is not a tag matches nothing. Times
 /// compare to the second. A date that is not one, or a date field sent twice, is ignored, and so is either date field when
 /// `current` has no time. CONNECT, OPTIONS and TRACE have no preconditions.
+///
+/// A client may have read the resource as gzip (ServeOptions::compress), and then holds that form's tag. For a method other than
+/// GET and HEAD, which is of the resource and not of one form, such a tag is compared as the plain one it was made from.
 DANNAN_API Precondition evaluate(const Request& request, const std::optional<Validators>& current, std::chrono::system_clock::time_point now);
 
 /// A time as a field gives it, to the second: "Sun, 06 Nov 1994 08:49:37 GMT".

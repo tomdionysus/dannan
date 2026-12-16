@@ -42,6 +42,9 @@ Read these first: each says what Dannan does and why.
 - Conditional requests, and the fields a cache reads: dannan::http::evaluate, dannan::http::Validators,
   dannan::http::CacheControl and dannan::http::add_vary.
 - Parts of a file or any source of bytes (Range): dannan::http::Exchange::serve, and dannan::http::parse_ranges by itself.
+- An answer compressed for who accepts it: dannan::http::Compression, in dannan::http::ServeOptions and dannan::http::StaticSiteOptions; the
+  negotiation by itself is dannan::http::choose_encoding. Off until a media type is named. Do not compress an answer that holds a secret beside what the
+  client sent: its length tells the secret (the BREACH attack).
 - A connection handed over to another protocol (HTTP/1.1 Upgrade): dannan::http::Exchange::upgrade, dannan::http::Upgrader
   and dannan::http::UpgradedStream.
 - Name lookups: dannan::dns::Resolver.

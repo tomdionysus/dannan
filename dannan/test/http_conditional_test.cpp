@@ -168,6 +168,49 @@ TEST(HttpConditional, WhatIsNotATagMatchesNothing) {
   EXPECT_TRUE(weakly({"v0, \"v1\""}, v1()));
 }
 
+// A client that read the gzip form has its tag, and writes back with it: it is of the same version as the plain one (D5's ruling).
+TEST(HttpConditional, AWriteTakesTheGzipFormsTagForThePlainOne) {
+  using enum Precondition;
+  for (const auto method : {Verb::put, Verb::post, Verb::patch, Verb::delete_}) {
+    SCOPED_TRACE(method);
+    EXPECT_EQ(judge(method, {{"If-Match", "\"v1-gzip-1.3.1-6\""}}), proceed);
+    // Another node's zlib and another level.
+    EXPECT_EQ(judge(method, {{"If-Match", "\"v0\", \"v1-gzip-1.2.13.f-9\""}}), proceed);
+    EXPECT_EQ(judge(method, {{"If-None-Match", "\"v1-gzip-1.3.1-6\""}}), failed);
+    // A stale one.
+    EXPECT_EQ(judge(method, {{"If-Match", "\"v0-gzip-1.3.1-6\""}}), failed);
+    EXPECT_EQ(judge(method, {{"If-None-Match", "\"v0-gzip-1.3.1-6\""}}), proceed);
+    EXPECT_EQ(judge(method, {{"If-Match", "\"v1-gzip-1.3.1-6\""}}, std::nullopt), failed);
+  }
+  auto weak = v1();
+  weak.weak = true;
+  EXPECT_EQ(judge(Verb::put, {{"If-Match", "\"v1-gzip-1.3.1-6\""}}, weak), failed);
+  EXPECT_EQ(judge(Verb::put, {{"If-Match", "W/\"v1-gzip-1.3.1-6\""}}), failed);
+  EXPECT_EQ(judge(Verb::put, {{"If-None-Match", "W/\"v1-gzip-1.3.1-6\""}}, weak), failed);
+}
+
+TEST(HttpConditional, AReadTellsTheGzipFormsTagFromThePlainOne) {
+  EXPECT_FALSE(strongly({"\"v1-gzip-1.3.1-6\""}, v1()));
+  EXPECT_FALSE(weakly({"\"v1-gzip-1.3.1-6\""}, v1()));
+  EXPECT_EQ(judge(Verb::head, {{"If-None-Match", "\"v1-gzip-1.3.1-6\""}}), Precondition::proceed);
+}
+
+// Only what Dannan itself adds is taken off, and once.
+TEST(HttpConditional, AWriteTakesNoOtherTagForThePlainOne) {
+  for (const std::string tag : {"v1-gzip--6", "v1-gzip-1.3.1-", "v1-gzip-1.3.1", "v1-gzip-1.3.1-10", "v1-gzip-1.3.1-x", "v1-gzip-1.3.1-6x", "v1-br-1.3.1-6",
+                                "v1-GZIP-1.3.1-6", "v1-gzip-1.3_1-6", "v1-gzip", "v1gzip-1.3.1-6", "v1-gzip-1.3.1-6-gzip-1.3.1-6", "v11-gzip-1.3.1-6"}) {
+    EXPECT_EQ(judge(Verb::put, {{"If-Match", "\"" + tag + "\""}}), Precondition::failed) << tag;
+  }
+  // A caller's own tag of that shape is compared as it is first.
+  auto shaped = v1();
+  shaped.etag = "\"v1-gzip-1.3.1-6\"";
+  EXPECT_EQ(judge(Verb::put, {{"If-Match", "\"v1-gzip-1.3.1-6\""}}, shaped), Precondition::proceed);
+  EXPECT_EQ(judge(Verb::put, {{"If-Match", "\"v1\""}}, shaped), Precondition::failed);
+  auto empty = v1();
+  empty.etag = "\"\"";
+  EXPECT_EQ(judge(Verb::put, {{"If-Match", "\"-gzip-1.3.1-6\""}}, empty), Precondition::proceed);
+}
+
 // An empty field is still there, so the date beside it is not looked at.
 TEST(HttpConditional, AnEmptyListStillStandsBeforeItsDate) {
   EXPECT_EQ(judge(Verb::get, {{"If-None-Match", ""}, {"If-Modified-Since", changed}}), Precondition::proceed);

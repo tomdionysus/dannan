@@ -24,6 +24,7 @@
 #include <limits>
 #include <thread>
 
+#include "dannan/encoding/zlib.h"
 #include "dannan/http/static_site.h"
 #include "dannan/storage/faulting_file_system.h"
 #include "dannan/test/fixtures/temp_dir.h"
@@ -418,6 +419,131 @@ TEST(StaticSite, ARewriteOfTheSameSizeChangesTheEtagAndTheBody) {
   // A file removed is gone at once.
   std::filesystem::remove(path);
   EXPECT_EQ(site.ask("/data.bin").result(), Status::not_found);
+}
+
+// --- Compression (TODO/2026-12-15-d5-compression.md, test 9) --------------------------------
+
+const std::string accepts = "Accept-Encoding: gzip\r\n";
+
+StaticSiteOptions compressing() {
+  StaticSiteOptions options;
+  options.compress.types = {"text/plain"};
+  return options;
+}
+
+std::string inflated(const std::string& gzip) {
+  try {
+    const std::vector<uint8_t> bytes(gzip.begin(), gzip.end());
+    const auto got = encoding::inflate(bytes, 64 * 1024 * 1024, encoding::Framing::gzip);
+    return {got.bytes.begin(), got.bytes.end()};
+  } catch (const std::runtime_error& refused) {
+    return std::string("not gzip: ") + refused.what();
+  }
+}
+
+// A small file's form and a streamed one's are one to a client: fields, ranges, preconditions and HEAD.
+TEST(StaticSite, AFileIsSentAsGzipToWhoAcceptsIt) {
+  auto options = compressing();
+  options.cache_file_bytes = 2000;
+  Headers extra;
+  extra.set(bhttp::field::vary, "Origin");
+  Site site(
+      options, "/",
+      [](const std::filesystem::path& root) {
+        write_file(root / "small.txt", pattern(2000));
+        write_file(root / "large.txt", pattern(2001));
+        write_file(root / "short.txt", pattern(1023));
+      },
+      extra);
+  for (const auto& [path, size] : {std::pair{"/small.txt", size_t{2000}}, std::pair{"/large.txt", size_t{2001}}}) {
+    SCOPED_TRACE(path);
+    const auto plain = site.ask(path);
+    EXPECT_EQ(plain.body(), pattern(size));
+    EXPECT_EQ(plain.count(bhttp::field::content_encoding), 0u);
+    EXPECT_EQ(plain[bhttp::field::vary], "Origin, Accept-Encoding");
+    const std::string own(plain[bhttp::field::etag]);
+    const auto tag = own.substr(0, own.size() - 1) + "-gzip-" + encoding::zlib_library_version() + "-6\"";
+    for (int time = 0; time < 2; ++time) {
+      const auto got = site.ask(path, accepts);
+      EXPECT_EQ(got.result(), Status::ok);
+      EXPECT_EQ(got[bhttp::field::content_encoding], "gzip");
+      EXPECT_EQ(got[bhttp::field::content_type], "text/plain; charset=utf-8");
+      EXPECT_EQ(got[bhttp::field::etag], tag);
+      EXPECT_EQ(got[bhttp::field::vary], "Origin, Accept-Encoding");
+      EXPECT_EQ(inflated(got.body()), pattern(size));
+      const auto part = site.ask(path, accepts + "Range: bytes=3-9\r\n");
+      EXPECT_EQ(part.result(), Status::partial_content);
+      EXPECT_EQ(part.body(), got.body().substr(3, 7));
+    }
+    EXPECT_EQ(site.ask(path, accepts + "If-Match: " + own + "\r\n").result(), Status::precondition_failed);
+    EXPECT_EQ(site.ask(path, accepts + "If-None-Match: " + own + "\r\n").result(), Status::ok);
+    // What sends no body opens no file.
+    site.files.arm({.under = site.dir.path() / (path + 1), .operations = storage::reading_files, .code = EIO});
+    const auto head = site.ask(path, accepts, "HEAD");
+    EXPECT_EQ(head.result(), Status::ok);
+    EXPECT_EQ(head[bhttp::field::etag], tag);
+    EXPECT_EQ(head[bhttp::field::content_encoding], "gzip");
+    EXPECT_EQ(head.count(bhttp::field::content_length), 0u);
+    const auto same = site.ask(path, accepts + "If-None-Match: " + tag + "\r\n");
+    EXPECT_EQ(same.result(), Status::not_modified);
+    EXPECT_EQ(same[bhttp::field::etag], tag);
+    EXPECT_EQ(same[bhttp::field::vary], "Origin, Accept-Encoding");
+  }
+  for (const std::string path : {"/short.txt", "/"}) {
+    const auto got = site.ask(path, accepts);
+    EXPECT_EQ(got.count(bhttp::field::content_encoding), 0u) << path;
+    EXPECT_EQ(got[bhttp::field::vary], "Origin") << path;
+  }
+}
+
+// The cache has no room for the plain form here, so it is the gzip one that answers with the disk refusing.
+TEST(StaticSite, TheGzipFormOfASmallFileIsCached) {
+  auto options = compressing();
+  options.cache_bytes = 1500;
+  Site site(options, "/", [](const std::filesystem::path& root) { write_file(root / "small.txt", pattern(2000)); });
+  const auto first = site.ask("/small.txt", accepts).body();
+  EXPECT_EQ(inflated(first), pattern(2000));
+  site.files.arm({.under = site.dir.path() / "small.txt", .operations = storage::opening_to_read | storage::reading_files, .code = EIO});
+  EXPECT_EQ(site.ask("/small.txt", accepts).body(), first);
+  EXPECT_EQ(site.ask("/small.txt").result(), Status::internal_server_error);
+}
+
+TEST(StaticSite, TheCachesBoundCountsBothForms) {
+  const auto with = [](uint64_t cache_bytes) {
+    auto options = compressing();
+    options.cache_bytes = cache_bytes;
+    return std::make_unique<Site>(options, "/", [](const std::filesystem::path& root) { write_file(root / "small.txt", pattern(2000)); });
+  };
+  const auto size = with(1 << 20)->ask("/small.txt", accepts).body().size();
+  for (const bool room : {true, false}) {
+    SCOPED_TRACE(room);
+    const auto site = with(2000 + size - (room ? 0 : 1));
+    site->ask("/small.txt", accepts);
+    site->files.arm({.under = site->dir.path() / "small.txt", .operations = storage::opening_to_read | storage::reading_files, .code = EIO});
+    // The one used longest ago goes.
+    EXPECT_EQ(site->ask("/small.txt", accepts).result(), Status::ok);
+    EXPECT_EQ(site->ask("/small.txt").result(), room ? Status::ok : Status::internal_server_error);
+  }
+}
+
+TEST(StaticSite, AChangedFileIsCompressedAnew) {
+  Site site(compressing(), "/", [](const std::filesystem::path& root) { write_file(root / "small.txt", pattern(2000)); });
+  const auto first = site.ask("/small.txt", accepts);
+  const auto path = site.dir.path() / "small.txt";
+  const auto when = std::filesystem::last_write_time(path);
+  write_file(path, std::string(2000, 'x'));
+  std::filesystem::last_write_time(path, when + 1s);
+  const auto second = site.ask("/small.txt", accepts);
+  EXPECT_EQ(inflated(second.body()), std::string(2000, 'x'));
+  EXPECT_NE(second[bhttp::field::etag], first[bhttp::field::etag]);
+}
+
+TEST(StaticSite, ALevelThatIsNotOneIsRefusedAsTheSiteIsMade) {
+  for (const int level : {-1, 10}) {
+    auto options = compressing();
+    options.compress.level = level;
+    EXPECT_THROW(Site site(options), std::invalid_argument) << level;
+  }
 }
 
 // The listing is what may be served: a file added is served after reload(), and a reload that fails

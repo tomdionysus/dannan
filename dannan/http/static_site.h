@@ -23,6 +23,7 @@
 #include <string>
 
 #include "dannan/export.h"
+#include "dannan/http/compression.h"
 #include "dannan/http/server.h"
 #include "dannan/storage/file_system.h"
 
@@ -58,6 +59,9 @@ struct DANNAN_API StaticSiteOptions {
   /// Where a streamed file's pieces are read (0.16.0): an executor whose threads may wait on the device. Empty: on the
   /// server's own.
   boost::asio::any_io_executor blocking;
+  /// What is sent as gzip to who accepts it (0.16.0), as ServeOptions::compress. The gzip form of a file small enough to cache
+  /// is cached beside it, within `cache_bytes`; a larger file's, up to `compress.most`, is made for each answer.
+  Compression compress;
 };
 
 /// A static site. Thread-safe; copies share one listing and one cache.
@@ -82,6 +86,7 @@ class DANNAN_API StaticSite {
   /// Lists every file under options.root, read through `files`, which outlives the site and its
   /// routes.
   /// @throws std::runtime_error for a root that cannot be listed, or past max_files or max_bytes.
+  /// @throws std::invalid_argument for a compression level outside 0 to 9.
   StaticSite(StaticSiteOptions options, storage::FileSystem& files);
 
   /// Lists the root again: a file added is served from then on. Waits on the device.
