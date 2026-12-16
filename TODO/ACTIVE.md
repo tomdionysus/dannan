@@ -61,9 +61,8 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
      - Next: land the two as two squashes in that order, each record in COMPLETED.md (build/rec.py, build/land-d5.txt, build/land-d7.txt); push to both
        remotes; develop's hosted CI green, the asan jobs above all (the sanitizers have not run on D5 or D7).
   - **Lir's prefix guard**: designed, section 5c, proposed. **Lir is running again (the maintainer, 2026-12-16), so the item stays in 0.16.0**; the
-    coordinating session is told. The design went to Lir on 2026-12-16 with its three questions, and two more: how many names under one prefix, and how
-    often a guarded write is made. Waits on Lir's answers; no code before them. Ours meanwhile: what reading and hashing 1,000, 10,000 and
-    100,000 names costs on a build machine, for Lir.
+    coordinating session is told. Lir has reviewed the design (2026-12-16; section 5c, "As reviewed"): the plain form, one slot,
+    a prefix and named guards together, a version byte in R. Next: its tests, red first, then the code, on a branch off develop once D5 and D7 have landed.
   5. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -586,6 +585,9 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **The prefix guard's form (2026-12-16, after Lir's review):** a plain SHA3-256 over the names, no hash tree: about 0.1 ms at 100 names, and Lir's known use has 4.
+  One slot only, as nobody needs several. The new R after a committed write is left for later. The reasons are in section 5c.
 
 - **D5 and D7 accepted (2026-12-16, the coordinating session).** D5: `evaluate()` takes off only Dannan's own gzip suffix, only for a method other than GET
   and HEAD, and what is left must be the current plain tag; off unless types are named, 1 KiB to 1 MiB. Reason: both forms are one version, and a client
