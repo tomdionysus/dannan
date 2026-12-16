@@ -4,6 +4,19 @@ What has landed, newest first, with what shipped and the gate counts it
 left green. `ACTIVE.md` is the plan and this is the record.
 
 
+## The prefix guard (Lir's), in 0.16.0 (2026-12-16)
+
+One squash onto develop, 37397b0f, from feature/prefix-guard (TODO/2026-12-13-0.16.0-design.md, section 5c, reviewed by Lir).
+
+- `Agreement::change()` and `Registers::change()` take a `PrefixGuard`: committed only if no name under the prefix in its slot was written, cleared or
+  created since the revision `read_prefix()` gave. Refused unless every replica of the set publishes that it checks one.
+- `AcceptorStore::load_prefix()` has a default, so a store need not change. A failed guard may come with `unknown`; a strict read settles it.
+- Red checks: step 1 9 of 11 tests red on its stub; steps 2 and 3 6 tests red on theirs (the acceptor's rules and the load by prefix; two more state what a stub does not break); 24 of 24 broken copies red (build/breaks-prefix.py). Four passed at first and
+  were met by new tests (a change that never was; an old advert; a page repeated; an empty prefix without a majority).
+- Gate on a build machine, at 88e380fc: build 0, dannan_tests 2703 passed, none failed, docs 0. ci.sh check 0. The gated tip is what landed.
+
+Docs: CHANGELOG, LLMS.yaml, guide/transactions.md, upgrading.md.
+
 ## Signed URLs (Aonbharr's D7), in 0.16.0 (2026-12-16)
 
 One squash onto develop, 45cd4c86, from feature/signed-urls (TODO/2026-12-15-d7-signed-urls.md, with the coordinating session's rulings).
