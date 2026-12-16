@@ -62,7 +62,7 @@ struct DANNAN_API UrlKeys {
 /// its time short, and leave the query out of logs (the server's own never have it).
 ///
 /// @code
-/// const crypto::EvpHmac mac(crypto::algorithm::sha3_256);
+/// const crypto::openssl::EvpHmac mac(crypto::algorithm::sha3_256);
 /// const http::UrlSigner signer(mac, {identity.derive_key("downloads"), {}});
 /// const auto url = "/files/7?" + signer.sign({.path = "/files/7", .expires_unix_s = now_s + 300});
 /// // ... in the route's handler:

@@ -45,7 +45,7 @@ const auto someone = make_address("192.0.2.7");
 crypto::Secret key(uint8_t fill, size_t size = 32) { return crypto::Secret(std::span<const uint8_t>(crypto::Bytes(size, fill))); }
 
 struct Signing {
-  crypto::EvpHmac mac{crypto::algorithm::sha3_256};
+  crypto::openssl::EvpHmac mac{crypto::algorithm::sha3_256};
   UrlSigner signer;
   explicit Signing(uint8_t current = 1, const std::vector<uint8_t>& accepted = {}) : signer(mac, keys(current, accepted)) {}
   static UrlKeys keys(uint8_t current, const std::vector<uint8_t>& accepted) {
@@ -325,7 +325,7 @@ TEST(HttpSignedUrl, AGrantThatCannotBeSignedIsRefused) {
 }
 
 TEST(HttpSignedUrl, AShortKeyOrAnotherMacIsRefused) {
-  const crypto::EvpHmac mac(crypto::algorithm::sha3_256);
+  const crypto::openssl::EvpHmac mac(crypto::algorithm::sha3_256);
   const auto make = [](const crypto::Mac& with, size_t current, size_t accepted) {
     UrlKeys keys;
     keys.current = key(1, current);
@@ -336,7 +336,7 @@ TEST(HttpSignedUrl, AShortKeyOrAnotherMacIsRefused) {
   EXPECT_NO_THROW(make(mac, 32, 64));
   EXPECT_THROW(make(mac, 31, 32), std::invalid_argument);
   EXPECT_THROW(make(mac, 32, 31), std::invalid_argument);
-  EXPECT_THROW(make(crypto::EvpHmac(crypto::algorithm::sha256), 32, 32), std::invalid_argument);
+  EXPECT_THROW(make(crypto::openssl::EvpHmac(crypto::algorithm::sha256), 32, 32), std::invalid_argument);
 }
 
 // A handler gives what it was handed: the head, and the client as the server judged it.

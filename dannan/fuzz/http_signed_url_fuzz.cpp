@@ -50,7 +50,7 @@ bool same(const http::UrlGrant& a, const http::UrlGrant& b) {
 
 void judge(std::span<const uint8_t> data) {
   if (data.empty() || data.size() > 4096) return;
-  const crypto::EvpHmac mac(crypto::algorithm::sha3_256);
+  const crypto::openssl::EvpHmac mac(crypto::algorithm::sha3_256);
   const http::UrlSigner signer(mac, keys());
   http::Request request;
   const http::Verb methods[] = {http::Verb::get, http::Verb::head, http::Verb::post};
@@ -63,11 +63,11 @@ void judge(std::span<const uint8_t> data) {
 }
 
 const Registration http_signed_url("http_signed_url", judge, [] {
-  const crypto::EvpHmac mac(crypto::algorithm::sha3_256);
+  const crypto::openssl::EvpHmac mac(crypto::algorithm::sha3_256);
   const http::UrlSigner signer(mac, keys());
   std::vector<std::vector<uint8_t>> out;
-  for (const std::string seed : {"0/a/b?" + signer.sign(whole()), "0/p/q?" + signer.sign(under()), "0/p/%2e%2e/x?x=1&" + signer.sign(under()),
-                                 std::string("1/a?dn-sig=&dn-expires=-1&dn-client=1&dn-open=%2C&dn-prefix=%2F")})
+  for (const std::string& seed : {"0/a/b?" + signer.sign(whole()), "0/p/q?" + signer.sign(under()), "0/p/%2e%2e/x?x=1&" + signer.sign(under()),
+                                  std::string("1/a?dn-sig=&dn-expires=-1&dn-client=1&dn-open=%2C&dn-prefix=%2F")})
     out.emplace_back(seed.begin(), seed.end());
   return out;
 });
