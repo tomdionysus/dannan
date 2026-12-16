@@ -1,4 +1,4 @@
-# D7: signed, expiring URLs (design, 2026-12-15, proposed)
+# D7: signed, expiring URLs (design, 2026-12-15, accepted 2026-12-16)
 
 Aonbharr's ask D7 (`../aonbharr/TODO/2026-12-06-requests.md`), in 0.16.0. On the `Mac` port; the key is the caller's, as a rule from
 `Identity::derive_key(label)`, which is the same on every node, so one node's URL is good at another.
@@ -42,6 +42,14 @@ class UrlSigner {
 7. The client is `Exchange::client()`: behind a proxy it is right only where `trusted_proxies` names the proxy. An IPv4 address in its IPv6 form is the same one.
 8. Rotation: the new key is `current`, the old one in `accepted` until the last URL signed with it has expired. `UrlSigner` is remade, and holds no window itself.
 9. It never logs a URL, and the reason `check()` gives has no part of one. The docs say that a signed URL in an access log or a Referer is a key until it expires.
+
+## Ruled (the coordinating session, 2026-12-16)
+
+Accepted as proposed, the signatures and the covered query with `open_query` signed itself, and with these, which win over the text above:
+
+- The MAC is HMAC-SHA3-256 or KMAC256, and a key is 256 bits or more; a shorter one is refused. The comparison is in constant time.
+- The expiry is judged against a `now` that the host passes to `check()`, from its own clock, as `evaluate()` has it. `UrlSigner` takes no clock.
+- Each reason for a refusal has a test of its own.
 
 ## Changed from the ask
 
