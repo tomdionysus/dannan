@@ -241,7 +241,7 @@ TEST_F(MemoryStoreTest, LoadingAPrefixGivesEveryNameUnderItAndNoValueButAnIntent
     const auto out = loaded(*each, 1, bytes("a/"));
     EXPECT_EQ(out.slot, held.slot);
     EXPECT_EQ(out.floor, ballot(2));
-    std::map<Name, AcceptorState> at;
+    std::map<Name, AcceptorState, NameBefore> at;
     ASSERT_EQ(out.names.size(), out.states.size());
     for (size_t i = 0; i < out.names.size(); ++i) EXPECT_TRUE(at.emplace(out.names[i], out.states[i]).second) << "a name given twice";
     ASSERT_EQ(at.size(), 6u);
