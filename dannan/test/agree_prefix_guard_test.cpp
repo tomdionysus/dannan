@@ -330,13 +330,25 @@ TEST(PrefixGuardedChange, WhereEveryRevisionIsTheGuardsNoNameIsAskedFor) {
 
 // The one that differs does not tell what it holds: the attempt ends and another is made, until it does.
 TEST(PrefixGuardedChange, AReplicaThatDoesNotTellWhatItHoldsIsAskedAgain) {
-  const std::map<std::string, std::function<net::Bytes(net::Bytes)>> broken{
-      {"no answer that decodes", [](net::Bytes) { return net::Bytes{1}; }},
+  // What is sent in place of the first answers: none, the answer as it is.
+  const std::map<std::string, std::function<std::optional<net::Bytes>(const net::Bytes&, size_t)>> broken{
+      {"no answer that decodes", [](const net::Bytes&, size_t nth) { return nth == 0 ? std::optional(net::Bytes{1}) : std::nullopt; }},
       {"a page with more to come and nothing in it",
-       [](net::Bytes) {
+       [](const net::Bytes&, size_t nth) -> std::optional<net::Bytes> {
+         if (nth != 0) return std::nullopt;
          PrefixAnswer page;
          page.more = true;
          return encode(page);
+       }},
+      {"a second page that goes no further than the first",
+       [first = std::make_shared<net::Bytes>()](const net::Bytes& sent, size_t nth) -> std::optional<net::Bytes> {
+         if (nth > 1) return std::nullopt;
+         if (nth == 0) {
+           auto page = decode_prefix_answer(sent);
+           page.more = true;
+           *first = encode(page);
+         }
+         return *first;
        }},
   };
   for (const auto& [what, answer] : broken) {
@@ -352,7 +364,8 @@ TEST(PrefixGuardedChange, AReplicaThatDoesNotTellWhatItHoldsIsAskedAgain) {
     p.cluster.block(Prefixed::proposer, 1);
     size_t times = 0;
     p.cluster.altered = [&](size_t to, net::MessageType type, net::Bytes sent) {
-      return type == net::message::agree_prefix && to == 2 && times++ == 0 ? answer(std::move(sent)) : sent;
+      if (type != net::message::agree_prefix || to != 2) return sent;
+      return answer(sent, times++).value_or(sent);
     };
     const auto out = p.guarded("k", "v", "p/", read);
     EXPECT_TRUE(out.committed) << out.why;
@@ -409,6 +422,40 @@ TEST(PrefixGuardedChange, AReadCompletesWhatFewerThanAMajorityTook) {
   p.cluster.unblock_all();
   const auto out = p.guarded("k", "v", "p/", read.prefix_revision);
   EXPECT_TRUE(out.committed) << out.why;
+}
+
+// What failed the guard was taken by one replica alone, and the read that settles it never meets it: the revision is the guard's
+// still, so the change is made again and not refused.
+TEST(PrefixGuardedChange, AChangeThatNeverWasFailsNoGuard) {
+  Prefixed p;
+  p.set("p/a", bytes("1"));
+  const auto read = p.revision("p/");
+  bool held = false;
+  p.cluster.holding = [&](size_t from, size_t, net::MessageType type) {
+    held = held || (from == 2 && type == net::message::agree_accept);
+    return from == 2 && held;
+  };
+  std::optional<Outcome> late;
+  p.begin_set(bytes("p/late"), bytes("1"), late, 2);
+  p.world.run_until([&] { return held && p.cluster.store(2).state(slot, bytes("p/late")).value_or(AcceptorState{}).has_value; }, 4'000'000);
+  ASSERT_TRUE(held);
+  // Prepared at nodes 0 and 2, and read at nodes 0 and 1.
+  p.cluster.block(Prefixed::proposer, 1);
+  bool compared = false;
+  p.cluster.altered = [&](size_t to, net::MessageType type, net::Bytes sent) {
+    if (type == net::message::agree_prefix && to == 2 && !compared) {
+      compared = true;
+      p.cluster.unblock_all();
+      p.cluster.block(Prefixed::proposer, 2);
+    }
+    return sent;
+  };
+  const auto out = p.guarded("k", "v", "p/", read);
+  EXPECT_TRUE(compared);
+  EXPECT_TRUE(out.committed) << out.why;
+  EXPECT_FALSE(out.guard_failed);
+  EXPECT_FALSE(out.prefix_failed);
+  EXPECT_GT(out.attempts, 1u);
 }
 
 // A name created between the guard's check and its accept: the accept is refused wherever the creation was prepared. The
@@ -574,10 +621,13 @@ TEST(PrefixGuardedChange, AReadWithoutAMajorityEndsAtItsDeadline) {
   p.set("p/a", bytes("1"));
   p.cluster.block(1, 0);
   p.cluster.block(1, 2);
-  const auto out = p.try_read("p/", 1, 1000ms);
-  EXPECT_FALSE(out.committed);
-  EXPECT_TRUE(out.prefix_revision.empty());
-  EXPECT_NE(out.why.find("deadline"), std::string::npos) << out.why;
+  // Its own acceptor alone answers, with a name under the one and none under the other.
+  for (const auto* prefix : {"p/", "q/"}) {
+    const auto out = p.try_read(prefix, 1, 1000ms);
+    EXPECT_FALSE(out.committed) << prefix;
+    EXPECT_TRUE(out.prefix_revision.empty());
+    EXPECT_NE(out.why.find("deadline"), std::string::npos) << out.why;
+  }
 }
 
 TEST(PrefixGuardedChange, RefusedBeforeAnythingIsSentUnlessEveryNodeOfTheSetChecksAPrefix) {
@@ -626,6 +676,24 @@ TEST(PrefixGuardedChange, ANodeWithoutAHashServesNoPrefixGuardAndMakesNone) {
   const auto told = p.try_read("p/", 2);
   EXPECT_FALSE(told.committed);
   EXPECT_NE(told.why.find("no hash"), std::string::npos) << told.why;
+}
+
+// Its advert from before it lost its hash is still seen: it refuses what it is asked, and makes no majority.
+TEST(PrefixGuardedChange, ANodeWithoutAHashRefusesWhatAnOldAdvertBringsIt) {
+  Prefixed p;
+  p.set("p/a", bytes("1"));
+  const auto read = p.revision("p/");
+  p.cluster.hashing = false;
+  p.cluster.restart(2);
+  p.cluster.set_advert(2, Agreement::prefix_advert(Cluster::space), net::Bytes{1});
+  p.cluster.block(Prefixed::proposer, 1);
+  const auto out = p.guarded("k", "v", "p/", read, Prefixed::proposer, {}, 1000ms);
+  EXPECT_FALSE(out.committed);
+  EXPECT_FALSE(out.guard_failed);
+  EXPECT_FALSE(p.try_read("p/", Prefixed::proposer, 1000ms).committed);
+  p.cluster.unblock_all();
+  const auto without_it = p.guarded("k", "v", "p/", read);
+  EXPECT_TRUE(without_it.committed) << without_it.why;
 }
 
 // The set the caller names no longer serves the slot: both are told the one that does, where the revision is still what it was.
