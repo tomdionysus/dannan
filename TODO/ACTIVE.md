@@ -594,6 +594,15 @@ once they are on apt.
 - **The prefix guard in the attempt (2026-12-16):** the attempt is given its revision as a function, so it holds no hash. Promisers all at R hold the guard; all alike at another
   revision, with no earlier accept outstanding, fail it without asking more; otherwise each promiser is asked for its page and the highest of each name is judged. A promiser that does not tell ends the
   attempt for another ballot. An answer with no revision where one was asked for counts as a refusal. With an earlier accept outstanding a failed guard ends as outcome unknown, by the rule every run already has.
+- **The prefix guard in the runtime (2026-12-16, by reading, not built):**
+  - `Agreement` takes a `const crypto::Hash*` last in its constructor, from the node's suite. Without one, or with a store that does not keep the floors, `agree.prefix/<space>` is not published and
+    a request with a prefix is refused. A guarded change is refused with nothing sent unless every node of the set publishes it, and looked at again at the accept.
+  - A change with a prefix counts as guarded: no fast path, and its accept reserves no next ballot.
+  - `agree_prefix` (38, reply 124) is answered from `load_prefix()` as `agree_names` is, outside the space's queue; refused unless the slot is served there by the set asked of (unrecorded: the genesis set).
+  - Reading R asks every node of the set and takes a majority of whole answers. An uncertain name is read strictly, an intent finished, a pending move finished by a strict read; then the pages are read again, until
+    the deadline.
+  - After a prefix guard fails with nothing perhaps taken, R is read once. Equal to the guard's: an aborted intent or a change that never committed was seen, so the change is tried again. Otherwise it is
+    refused with the R read. A live holder ends the guarded change at once, but not a plain read of R. So the attempt need not tell intents from writes.
 - **`serve` and the prefix (2026-12-16):** a guarded prepare or accept calls `load_prefix()` after `load()` in the same queued task of the space, so nothing is kept between the two.
 - **The prefix guard's seams (2026-12-16, while building):** the acceptor's pure rules are given one ballot, the highest promised or accepted under the prefix
   (`Held::under`), and never the names, so they stay free of the hash and the store. `serve` works the revision out beside them. The hash is injected through the crypto port. Where digests differ the Attempt
