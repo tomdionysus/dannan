@@ -56,12 +56,12 @@ rewritten on 2026-12-14 (ids before then are old; build/author-rewrite-commit-ma
        (`asan-run.sh <ip> <label> '<filters>' wt-cond`), where only `FuzzHarness.MutationIsTheSameOnEveryCompiler` may fail; then
        build/harnessfix.py, and `Http*`, `Fuzz*` all pass; develop merged; the gate; one squash; push.
   3. **The forwarded data transact with names()** has landed (474b4fde; COMPLETED.md).
-  4. **Aonbharr's D5 and D7**: their notes are proposed (`2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`) and with the coordinating session.
-     D5 has one question, If-Match on a write by a client that read the gzip form. `feature/compression` (build/wt-compress)
-     has `choose_encoding` with its tests and fuzz target: built, 20 of 20 pass; with develop merged in since, build 0 and 70 of 70 of its and the HTTP tests chosen. The rest waits for the review.
+  4. **Aonbharr's D5, then D7**: both notes are accepted (Decisions, 2026-12-16; `2026-12-15-d5-compression.md`, `2026-12-15-d7-signed-urls.md`).
+     `feature/compression` (build/wt-compress) has `choose_encoding` with its tests and fuzz target, 20 of 20. Next there: develop merged in, the rest of
+     D5's tests seen red, then `Compression`, `serve()`, the gzip tag in `evaluate()`, `StaticSite`, the docs.
   - **Lir's prefix guard**: designed, section 5c, proposed. Lir reviews it and answers its three questions before any code. **Lir is stopped at the
-    maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when the
-    rest of the scope is near its end.**
+    maintainer's word, so this cannot be finished until it is started again, or the item leaves 0.16.0: the maintainer's choice, to be asked when it is
+    the last thing waiting (we ask; the coordinating session is told the answer).**
   5. **0.15.0 has the stamp fault** (run on the tag's own code, 2026-12-15): an overwrite by a node whose clock is behind commits
      below the transaction it overwrites; with `TxnChanged::after` at the first's stamp it commits above, but nothing tells a
      `txn` writer that stamp. Data is right either way. Told to the coordinating session, who takes it to the maintainer
@@ -576,6 +576,16 @@ once they are on apt.
 - **The forge** is a carbon copy: with each origin push, push the same named branches and tags to `forge`, whose credential helper reads the token file.
 
 ## Decisions
+
+- **D5 and D7 accepted (2026-12-16, the coordinating session).** D5: `evaluate()` takes off only Dannan's own gzip suffix, only for a method other than GET
+  and HEAD, and what is left must be the current plain tag; off unless types are named, 1 KiB to 1 MiB. Reason: both forms are one version, and a client
+  that read the gzip form must be able to write. D7: an `Outcome` with the reason, several keys, the client as an address, the query covered unless
+  `open_query`, which is signed; HMAC-SHA3-256 or KMAC256 with keys of 256 bits or more; `now` passed in. Reason: the post-quantum rule, and nothing unsigned granted.
+- **5b's lock rule and D1's bound confirmed (2026-12-16, the coordinating session).** Silence at any lock ends the transaction not committed, naming the
+  member: a late lock after it is a lost write, and no repeat is safe without reading the record. `most_ranges` stays in `ServeOptions` alone, 64 a call;
+  `bytes=0-,0-` answered whole stands, and is documented.
+- **Every read of a `BodySource` is answered in the end (2026-12-16).** The server keeps the source through a read's `done` on purpose, as the source must
+  outlive its own read; so a source that keeps `done` for ever keeps itself and the connection. It is in the contract, not guarded against.
 
 - **A slot whose members all refuse a step is looked for at its acceptors (2026-12-16, 5b).** Members of 0.15 refuse a step and say nothing of where the
   slot is, so a node whose slot had come back to it was refused for as long as it held the old set, where 0.15's facade read the slot first and learned.
