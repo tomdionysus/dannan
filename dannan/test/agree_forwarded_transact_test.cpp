@@ -147,6 +147,23 @@ struct Outside {
       return true;
     };
   }
+  // Slot 0 is moved to `nodes` once its lock is laid, before the other part's is: the set it moves to.
+  ReplicaSet moved_once_locked(std::vector<size_t> nodes) {
+    const auto to = ReplicaSet::of(cluster.ids(nodes), sets[0].version + 1);
+    cluster.holding = [this, to, begun = false](size_t from, size_t at, net::MessageType type) mutable {
+      if (begun || from != 0 || at != 4 || type != net::message::agree_step) return false;
+      begun = true;
+      world.after(0, [this, to] {
+        cluster.agreement(1).transfer(Cluster::space, 0, sets[0].nodes, sets[0].version, to.nodes, to.version, 5000ms, world.io.get_executor(),
+                                      [this](Outcome moved) {
+                                        EXPECT_TRUE(moved.committed) << moved.why;
+                                        cluster.release(0, 4);
+                                      });
+      });
+      return true;
+    };
+    return to;
+  }
   // `name` of slot 0 written by node 3, `done` once it is; none clears it.
   void write(const Name& name, std::optional<Bytes> value, std::function<void()> done) {
     cluster.agreement(3).change(
@@ -594,25 +611,29 @@ TEST(ForwardedTransact, AGuardedCommitRefusedAfterASilentMemberIsToldUnknown) {
 // and the commit is made there.
 TEST(ForwardedTransact, ASlotMovedBetweenTheLockAndTheCommitIsFollowed) {
   Outside o;
-  const auto to = ReplicaSet::of(o.cluster.ids({2, 3, 5}), o.sets[0].version + 1);
-  o.cluster.holding = [&o, &to, begun = false](size_t from, size_t at, net::MessageType type) mutable {
-    if (begun || from != 0 || at != 4 || type != net::message::agree_step) return false;
-    begun = true;
-    o.world.after(0, [&o, &to] {
-      o.cluster.agreement(1).transfer(Cluster::space, 0, o.sets[0].nodes, o.sets[0].version, to.nodes, to.version, 5000ms, o.world.io.get_executor(),
-                                      [&o](Outcome moved) {
-                                        EXPECT_TRUE(moved.committed) << moved.why;
-                                        o.cluster.release(0, 4);
-                                      });
-    });
-    return true;
-  };
+  const auto to = o.moved_once_locked({2, 3, 5});
   const auto [out, resolved] = o.swap();
   ASSERT_TRUE(out.committed) << out.why;
   EXPECT_EQ(resolved, "");
   o.sets[0] = to;
   o.expect_swapped();
   EXPECT_FALSE(o.get(0, record_name(out.id)));
+}
+
+// Moved to a set with none of the old members: the first one's word is enough, and the other two are not asked.
+TEST(ForwardedTransact, ASlotMovedToOtherNodesIsFollowedAtTheFirstMembersWord) {
+  Outside o;
+  const auto to = o.moved_once_locked({4, 5, 6});
+  const auto [out, resolved] = o.swap();
+  ASSERT_TRUE(out.committed) << out.why;
+  EXPECT_EQ(resolved, "");
+  const auto commit = Outside::told(out, Kind::commit, 0);
+  EXPECT_EQ(commit.passed.size(), 1u);
+  ASSERT_TRUE(commit.member);
+  EXPECT_TRUE(to.contains(*commit.member));
+  o.sets[0] = to;
+  o.reader[0] = 6;
+  o.expect_swapped();
 }
 
 // The record laid and its reply lost, and nobody in its slot heard again: told not committed, with the abort unconfirmed.

@@ -333,8 +333,8 @@ TEST(RegistersNames, ASilentMemberIsPassedForTheNext) {
 // A page that answers no further than it was asked after would be asked for ever: its member is passed.
 TEST(RegistersNames, AMemberWhosePageDoesNotMoveOnIsPassed) {
   FromOutside t(416, {bytes("a"), bytes("b")});
-  t.cluster.altered = [done = false](size_t, net::MessageType type, net::Bytes payload) mutable {
-    if (type != net::message::agree_list || std::exchange(done, true)) return payload;
+  t.cluster.altered = [stuck_at = t.first()](size_t to, net::MessageType type, net::Bytes payload) {
+    if (type != net::message::agree_list || to != stuck_at) return payload;
     NamesPage stuck;
     stuck.listed = stuck.more = true;
     stuck.last = bytes("a");
